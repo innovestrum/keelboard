@@ -1,6 +1,130 @@
-# Agents working on keelboard
+# AGENTS.md — rules for AI agents working on keelboard
 
-- Every behaviour cruiso's `ask-board` skill relies on has a test in `tests/contract.rs`. A change to a refusal changes its test in the same PR, and says why.
-- `schema/question.schema.json` mirrors cruiso's. Change it in both places or extend it, never fork it silently.
-- Keep the binary small: a new dependency states what it costs in the PR body (`cargo bloat` or the release binary size before and after).
-- `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and `cargo test` gate every PR in CI.
+The single authoritative briefing for any AI agent acting on this repository. Read it first. If a rule here conflicts with anything else, this file wins: fix the conflict in a PR, never work around it.
+
+Global engineering rules apply through the `innovestrum-standards` plugin, declared in [`.claude/settings.json`](.claude/settings.json) (source: [agent-skills `AGENTS.md`](https://github.com/InnoVestrum/agent-skills/blob/main/AGENTS.md)). This file holds only keelboard's deltas. The harness is a port of cruiso's, sized for one Rust crate ([ADR-0003](docs/decisions/0003-harness-ported-from-cruiso.md)).
+
+## 1 · Source of truth
+
+- [`README.md`](README.md): what keelboard is, the quickstart, the layout. An executable quickstart: clone → working dev loop in under 10 minutes.
+- [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
+- [`docs/decisions/`](docs/decisions/): why things are the way they are.
+- [`schema/question.schema.json`](schema/question.schema.json): the ask shape, mirrored from cruiso.
+- [`tests/contract.rs`](tests/contract.rs): the behaviour clients rely on.
+
+The concept doc is private; this repo is public. Anything the code relies on from it lands here as a decision record first.
+
+## 2 · The loop
+
+Every change rides **frame → plan → implement → open → review → merge** (`frame-the-change`, `plan-the-work`, `implement-a-change`, `open-a-pr`, `update-issue-status`).
+
+- **Tactical moves need no permission:** file the issue, branch, code + doc + test, open the PR, set labels. Do them and chain.
+- **Strategic calls escalate:** a new dependency, a change to a refusal in `tests/contract.rs`, a schema change, a decision worth a record, a scope split, a deviation from the roadmap or a decision record, an ambiguity. Escalate = ask the owner (`ask-board`); a subagent returns `ESCALATE` instead (§11).
+- A tactical, reversible choice isn't an escalation: take the conservative option and record it on the issue.
+
+## 3 · Doc-update rule
+
+A PR that changes any of these updates its doc in the same PR; review enforces it (`code-reviewer` item 7).
+
+| Change | Doc |
+|---|---|
+| A refusal or store rule | its test in `tests/contract.rs`, the rules list in ADR-0001 |
+| The ask shape | `schema/question.schema.json` here **and** in cruiso (`.claude/skills/ask-board/`), or an extension, never a silent fork |
+| An interface: HTTP route, MCP tool, CLI command, env var | `README.md` |
+| Build, run or container | `README.md` quickstart |
+| A gate, threshold or CI job | §6 here and `.github/workflows/` |
+| A step's scope or exit | `docs/roadmap.md` |
+| The harness (`AGENTS.md`, `.claude/**`) | ADR-0003 when it changes what was ported or why |
+
+## 4 · Decision records
+
+Non-trivial decisions (a new dependency or service, a storage or protocol change, a deviation from the concept or a standard) get `docs/decisions/NNNN-short-title.md` from [`0000-template.md`](docs/decisions/0000-template.md), numbered monotonically. An agent writes `Status: Proposed`; the owner's ack on the PR makes it Accepted. Superseded → `Status: Superseded by NNNN`. Two open PRs claiming one number: the later one renumbers.
+
+## 5 · Branch & PR rules
+
+- **Trunk-based:** `main` is always green and releasable. Work on `feature/<issue>-<slug>` in a worktree under `.claude/worktrees/<issue>-<slug>/` (gitignored); the primary checkout stays clean on `main`. Read another ref by SHA (`git show <ref>:<path>`), never move a HEAD you don't own.
+- **Every PR references an issue in its body** (`Closes #N` or `Refs #N`); `pr-check` fails without one.
+- **PR title and every commit:** `<type>(<scope>): <summary>`, summary starting with a lowercase word. Types: `feat fix perf refactor test docs ci chore build revert`. Scopes: `store schema http page mcp cli blobs wake container ci harness docs deps`; a scope is optional. `pr-check` gates each commit, so amend and force-push your feature branch to fix one.
+- **Squash-merge only.** Merge commits and rebase merges are off in the repo settings.
+- **Size:** 600 added lines is a split-or-justify trigger, not a target. `Cargo.lock`, `LICENSE-*` and `docs/**` don't count. A cohesive change goes over with the `large-change` label and a reason in the body.
+- **No binaries over 512 KiB in git.** History keeps every blob; fixtures that big are generated in the test.
+- **CI runs on GitHub-hosted runners only** (`ubuntu-latest`). Never `self-hosted`: those are the owner's cruiso machines, and a public repo must never let a fork's PR reach one.
+- **Post-push gate:** `code-reviewer` beside the first CI watch after every push that changes code (`open-a-pr`); main merges only on a verdict at the PR head.
+
+## 6 · Quality gates
+
+A red job blocks the merge; there is no branch protection, so review holds it. Do not relax a threshold without a decision record.
+
+| Job | What | Config |
+|---|---|---|
+| `rust` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` | `[lints]` in `Cargo.toml`, `clippy.toml` |
+| `msrv` | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
+| `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
+| `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
+| `pr-check` | issue link, title and commit format, size cap, large files | `.github/scripts/pr_check.py` |
+
+Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()` outside tests, no `dbg!`/`todo!`/`unimplemented!`, `unsafe` forbidden. A `#[allow]` carries a comment at the site saying why the lint is wrong there.
+
+Locally, before every push: `cargo fmt --check && cargo clippy --all-targets -- -D warnings` (seconds on this crate). `cargo test` runs locally too while it stays under a minute; past that, CI owns it.
+
+## 7 · Coding principles (keelboard deltas)
+
+- **Config through the environment** (`KEELBOARD_*`), parsed in one place with its defaults. Never hardcode a value to fix a bug; ask first (standards).
+- **Errors:** `thiserror` types in the library, every refusal a distinct variant clients can match. `expect()` only for an invariant, with the invariant as its message.
+- **A new dependency states its cost** in the PR body: release binary size before and after (the `size` job prints it), and why the standard library or an existing crate won't do (`check-prior-art`). It must pass `deny`.
+- **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.
+- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Bind to `127.0.0.1` by default, a token per role, Host and Origin checks (concept, Access).
+- **Failure-path tests:** a change to a write, a lifecycle (start, stop, recovery) or an auth path ships a test that drives the failure and fails on the defect.
+- Comments: the why, in as few lines as it needs. Cite an issue or record only when the why lives only there.
+
+## 8 · Roadmap discipline
+
+`docs/roadmap.md` lists the steps in order; each is a GitHub milestone. Work the open milestone; don't build a later step's scope without the owner's approval recorded on the issue. A step closes when its exit criterion holds, with evidence on the milestone's last issue.
+
+## 9 · Containers & infra
+
+- 12-factor: config from the environment, state on one volume (`/data`), one port, logs to stdout.
+- Runtime image on Alpine with a static musl binary, running as a non-root user ([ADR-0002](docs/decisions/0002-alpine-runtime-image.md)).
+- Secrets only in GitHub Actions Secrets or the host's keychain. Never in the repo, never in logs, never in an ask.
+
+## 10 · Asking the owner
+
+Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.md), in the owner's chat language, plain words: the question, options with consequences, a recommendation. Callers name the operation, never the store: today the store is a claude.ai Artifact running cruiso's board page, and once keelboard's own board serves asks, only the skill's **Store** section changes ([ADR-0003](docs/decisions/0003-harness-ported-from-cruiso.md)).
+
+## 11 · Delegation
+
+`.claude/skills/` are shared by main and its subagents; this section says who runs them. Roles: [`.claude/agents/`](.claude/agents/).
+
+| Role | Runs | Hands back |
+|---|---|---|
+| **Main — orchestrator** | `frame-the-change`, picking the next issue (§8), `ask-board`, `update-issue-status` (merge, recap, close), `tune-the-harness` | the recap; every call that is the owner's |
+| **`issue-implementer`** | `plan-the-work` → `implement-a-change` → `open-a-pr` → review, in the issue's worktree | a green, reviewed PR + `follow-ups` + `blockers found`, or `ESCALATE`; never merges |
+| **`code-reviewer`** | one fresh-context review of a PR diff against its issue | `clean` or findings with `path:line` |
+| **`ask-critic`** | pressure-tests each ask before the board | `pass` or a fix list |
+| **`scout`** | read-heavy legs: doc constraints, prior art | compact cited records; never decides |
+
+- **Delegate code work by default:** one `issue-implementer` per issue, at most 2 in parallel on disjoint files, each dispatch naming its sibling. Never two at once on these hot spots: `Cargo.toml` + `Cargo.lock`, `schema/`, the store's migrations, the next decision-record number. Main works inline only on GitHub admin with no PR and a one-line fix the owner approved.
+- **Escalation contract.** A subagent can't ask the owner. It stops and returns `ESCALATE: {question, options, recommendation, blocked step}`, plus the path of an ask JSON per the schema when it wrote one. Main pushes it through `ask-board`, then resumes the same agent with the answer. Resume only for that answer or a pre-merge fix; the next PR or a follow-up is a fresh dispatch. Never park a strategic call as a PR-body footnote.
+- **Nested dispatch is foreground only** (`run_in_background: false`): a background child reports to the top-level session, not to its dispatcher.
+- **Kill by PID, never by pattern** (`pkill`/`killall` on macOS once took every Claude session down).
+
+## 12 · When in doubt
+
+Ask; never invent or silently choose. Precedence: this file > a decision record > `docs/roadmap.md` > README > the concept doc. To keep moving, take the conservative option and record the assumption on the issue for the owner to ratify (`respond-to-uncertainty`).
+
+## 13 · Finish where found
+
+1. A defect on the thing the PR names, needing no new decision, is fixed in that PR, even if `main` has it.
+2. Reviewers tag findings `defect` (it breaks, loses data, a claim is false) or `preference`. A defect holds the PR; a preference is a note, never a round.
+3. A follow-up names its reason: a new decision, new development, or a thing this work doesn't touch. None → it is this PR's debt.
+4. The owner gets decisions, not defects, and decides on the thing itself (a run, a sample output, a worked example), never on its description.
+5. Every issue names who gains outside the harness and why: the owner as a user of the board, an agent client, an adopter of the public repo.
+
+## Tracker notes (GitHub)
+
+- **Status:** an open issue is backlog; a linked open PR is in progress; closed is done. `needs-user` = waits on the owner; `needs-triage` = not yet placed. There is no Projects board yet: add one only by a decision record.
+- **Queue:** the open milestone first (§8), then labels `priority:now` → `priority:next` → `priority:later`, then lowest number. Dependencies are native `blocked_by`: `POST repos/innovestrum/keelboard/issues/<n>/dependencies/blocked_by` with the blocker's REST `.id`, never the node id.
+- Every new issue gets a milestone (or none + `needs-triage`) and a priority label in the same step. REST issue creation silently mints an unknown label name: copy labels from the list `gh api repos/innovestrum/keelboard/labels`.
+- `gh pr checks <N> --watch` without `--required`: the repo defines no required checks, so `--required` exits at once.
+- Confirm a merge with `gh pr view <N> --json state,mergedAt` (`state == MERGED`) before any cleanup; `--json merged` doesn't exist.
+- `gh pr create` is GraphQL. On "GraphQL rate limit", or where only REST works, `gh api repos/innovestrum/keelboard/pulls -X POST -f title=… -F body=@<file> -f head=<branch> -f base=main`.

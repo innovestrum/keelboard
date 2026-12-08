@@ -10,11 +10,16 @@ Step 1 of the plan: the store. Asks, answers and the event log in SQLite, with t
 
 ## Develop
 
+Rust 1.89 or newer (`rust-version` in `Cargo.toml`).
+
 ```sh
 cargo test
-cargo clippy --all-targets -- -D warnings
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cargo deny check          # cargo install cargo-deny
 cargo run -- /tmp/board.db
 ```
+
+Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/` and the InnoVestrum standards plugin declared in `.claude/settings.json` (accept the marketplace prompt on first start).
 
 ## Layout
 
@@ -22,6 +27,8 @@ cargo run -- /tmp/board.db
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
 - `tests/contract.rs`: the behaviour the cruiso skill depends on.
 - `docs/decisions/`: why things are the way they are.
+- `docs/roadmap.md`: the steps and their exit criteria.
+- `.claude/`, `AGENTS.md`: the agent harness, ported from cruiso through [keelson](https://github.com/innovestrum/keelson).
 
 ## License
 
