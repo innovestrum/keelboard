@@ -81,7 +81,7 @@ def main():
     errors = subject_errors("title", os.environ["PR_TITLE"]) + link_errors(os.environ.get("PR_BODY"))
     for subject in git("log", "--no-merges", "--format=%s", f"{base}..{head}").splitlines():
         errors += subject_errors("commit", subject)
-    errors += size_errors(counted_additions(git("diff", "--numstat", f"{base}...{head}")), labels)
+    errors += size_errors(counted_additions(git("-c", "core.quotePath=false", "diff", "--numstat", "--no-renames", f"{base}...{head}")), labels)
     errors += large_file_errors(blob_sizes(base, head))
     for e in errors:
         print(f"::error::{e}")
