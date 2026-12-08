@@ -22,3 +22,9 @@ cargo run -- /tmp/board.db
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
 - `tests/contract.rs`: the behaviour the cruiso skill depends on.
 - `docs/decisions/`: why things are the way they are.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or [MIT license](LICENSE-MIT) at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in keelboard by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
