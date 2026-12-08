@@ -1,6 +1,8 @@
 //! Contract tests: the behaviour cruiso's `ask-board` skill and ADR-0117 rely on, so the skill's
 //! adapter can move from the claude.ai Artifact store to keelboard without its callers changing.
 
+#![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
