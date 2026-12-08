@@ -2,7 +2,7 @@
 
 The single authoritative briefing for any AI agent acting on this repository. Read it first. If a rule here conflicts with anything else, this file wins: fix the conflict in a PR, never work around it.
 
-Global engineering rules apply through the `innovestrum-standards` plugin, declared in [`.claude/settings.json`](.claude/settings.json) (source: [agent-skills `AGENTS.md`](https://github.com/InnoVestrum/agent-skills/blob/main/AGENTS.md)). This file holds only keelboard's deltas. The harness is a port of cruiso's, sized for one Rust crate ([ADR-0003](docs/decisions/0003-harness-ported-from-cruiso.md)).
+The engineering standards (§7) are written into this file and apply as written here; nothing outside the repo adds to them. The harness is a port of cruiso's, sized for one Rust crate ([ADR-0003](docs/decisions/0003-harness-ported-from-cruiso.md)).
 
 ## 1 · Source of truth
 
@@ -67,9 +67,45 @@ Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()`
 
 Locally, before every push: `cargo fmt --check && cargo clippy --all-targets -- -D warnings` (seconds on this crate). `cargo test` runs locally too while it stays under a minute; past that, CI owns it.
 
-## 7 · Coding principles (keelboard deltas)
+## 7 · Engineering standards
 
-- **Config through the environment** (`KEELBOARD_*`), parsed in one place with its defaults. Never hardcode a value to fix a bug; ask first (standards).
+InnoVestrum's standards, the floor for every change. keelboard's own rules follow them.
+
+**Code quality**
+- Follow clean-code, DRY, SOLID, KISS, YAGNI and GRASP practices.
+- Keep cyclomatic complexity, cognitive complexity, coupling and depth of inheritance low.
+- Use code comments only to explain something non-obvious or tricky.
+
+**Architecture**
+- Prefer composition and polymorphism (in Rust: traits and generics) over ad-hoc branching.
+- Apply dependency injection and inversion of control.
+- Design a project structure that is extensible but not overengineered.
+- Prefer modern libraries and frameworks.
+
+**Process**
+- Always ask before hardcoding a value to fix a bug or issue.
+- Keep `README.md` updated as the project evolves.
+- Tag every temporary doc passage or code workaround with `TODO(ref):` and its removal trigger; the TODO and what it guards must be removable in one cut when the trigger fires.
+- Before every push, run the linters and formatters that fail in seconds, on the changed files with CI's flags and config; heavy builds, test suites and renders stay in CI.
+- Send every fix known in a round (CI red, review findings, critic items) in one push, never one push per fix.
+
+**Cloud and infrastructure**
+- Follow 12-factor app and cloud-native principles.
+- Prefer Alpine-based images for containers.
+
+**Documentation and authoring** (skills, commands, `AGENTS.md`, READMEs, decision records)
+- Write only gaps (what's missing where the agent would expect it), gotchas (silent failures, paywalls, exit-code lies, auto-behaviours) and pointers (use X here, not Y).
+- Cut anything a competent agent already knows: generic CLI or API syntax, flag enums, obvious patterns, rules restated from this file.
+- Read like a senior engineer's terse handover note, not a tutorial; aim short and re-cut after drafting.
+
+**Diagrams in Markdown**
+- Default to Mermaid in fenced `mermaid` blocks: it renders on GitHub and adapts to dark themes. PlantUML only for UML class or abstraction-layer views Mermaid can't show.
+- Never a transparent background: invisible on dark themes. Use an explicit light fill with dark text.
+- Colour carries meaning (clusters, stages, terminals, decisions), not decoration; related diagrams share one palette.
+
+### keelboard rules on top
+
+- **Config through the environment** (`KEELBOARD_*`), parsed in one place with its defaults. Never hardcode a value to fix a bug.
 - **Errors:** `thiserror` types in the library, every refusal a distinct variant clients can match. `expect()` only for an invariant, with the invariant as its message.
 - **A new dependency states its cost** in the PR body: release binary size before and after (the `size` job prints it), and why the standard library or an existing crate won't do (`check-prior-art`). It must pass `deny`.
 - **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.

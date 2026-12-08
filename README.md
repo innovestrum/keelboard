@@ -19,7 +19,7 @@ cargo deny check          # cargo install cargo-deny
 cargo run -- /tmp/board.db
 ```
 
-Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/` and the InnoVestrum standards plugin declared in `.claude/settings.json` (accept the marketplace prompt on first start).
+Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
 
 ## Layout
 

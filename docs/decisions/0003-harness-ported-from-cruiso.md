@@ -13,7 +13,7 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 **Not ported, and why:** the stage coordinator loop (`run-the-stage`, `close-a-stage`, the product coordinator and roles), since one owner and one main session cover it and §8 picks the next issue; visual, design, parity, landing and localisation gates and their critics (no UI yet: revisit with the page in step 2); `verify-runner` and the host slot (the crate's gates take seconds, and CI runs on GitHub-hosted runners); `gh-guard`, role hooks and the workflows; `set-issue-status` (no Projects board: labels and milestones carry status and queue).
 
-**Standards:** `.claude/settings.json` declares the `innovestrum` marketplace (`InnoVestrum/agent-skills`) and enables `innovestrum-standards`, so cloud sessions get them too, not only the owner's Mac.
+**Standards:** written into `AGENTS.md` §7 from `InnoVestrum/agent-skills` as of 2026-12-08, not loaded from a plugin (the owner's call, 2026-12-08: keeping them apart from the repo was a mistake). Every session, local or cloud, reads the same text from the repo. `.claude/settings.json` turns the `innovestrum-standards` plugin off here, so a user-level install doesn't load a second, possibly different copy. A later change to the standards reaches keelboard as a PR to §7.
 
 **Runners:** GitHub-hosted only. cruiso's self-hosted runners stay cruiso's. Third-party actions are pinned to tags, not SHAs: every workflow has read-only `contents` and no secrets, so a moved tag can't push or leak anything. Pin by SHA the day a workflow gets a write permission or a secret (step 2's image publish).
 
@@ -21,6 +21,7 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 ## Rejected
 
+- **Loading the standards from the `innovestrum-standards` plugin.** Cloud sessions don't get user-level plugins, and a repo whose rules live elsewhere can drift without a PR.
 - **Copying cruiso's files and renaming.** Most would describe gates and roles with nothing to act on, and every session would pay for them in context.
 - **Sharing cruiso's board.** Its two roles and wake button belong to cruiso's coordinators; a keelboard session publishing it would take their wakes.
 - **Copying cruiso's `board.html` here.** It is ~76 KB for a bridge that #4 retires; the skill reads it from cruiso instead.

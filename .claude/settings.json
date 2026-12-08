@@ -1,14 +1,6 @@
 {
-  "extraKnownMarketplaces": {
-    "innovestrum": {
-      "source": {
-        "source": "github",
-        "repo": "InnoVestrum/agent-skills"
-      }
-    }
-  },
   "enabledPlugins": {
-    "innovestrum-standards@innovestrum": true,
+    "innovestrum-standards@innovestrum": false,
     "anthropic-skills@inline": false,
     "cowork-plugin-management@inline": false
   },
