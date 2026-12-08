@@ -55,6 +55,22 @@ def large_file_errors(sizes):
             for p, s in sizes.items() if s > LARGE_FILE]
 
 
+def parse_ls_tree(out):
+    """`git ls-tree -z -r -l` records → {path: size}; gitlinks (submodules) have no size and are skipped."""
+    sizes = {}
+    for rec in filter(None, out.split("\0")):
+        meta, path = rec.split("\t", 1)
+        kind, size = meta.split()[1], meta.split()[3]
+        if kind == "blob":
+            sizes[path] = int(size)
+    return sizes
+
+
+def blob_sizes(base, head):
+    changed = set(filter(None, git("diff", "-z", "--name-only", "--diff-filter=AM", f"{base}...{head}").split("\0")))
+    return {p: s for p, s in parse_ls_tree(git("ls-tree", "-z", "-r", "-l", head)).items() if p in changed}
+
+
 def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
@@ -66,8 +82,7 @@ def main():
     for subject in git("log", "--no-merges", "--format=%s", f"{base}..{head}").splitlines():
         errors += subject_errors("commit", subject)
     errors += size_errors(counted_additions(git("diff", "--numstat", f"{base}...{head}")), labels)
-    changed = git("diff", "--name-only", "--diff-filter=AM", f"{base}...{head}").splitlines()
-    errors += large_file_errors({p: int(git("cat-file", "-s", f"{head}:{p}")) for p in changed})
+    errors += large_file_errors(blob_sizes(base, head))
     for e in errors:
         print(f"::error::{e}")
     return 1 if errors else 0

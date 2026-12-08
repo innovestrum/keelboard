@@ -44,7 +44,7 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 
 - **Trunk-based:** `main` is always green and releasable. Work on `feature/<issue>-<slug>` in a worktree under `.claude/worktrees/<issue>-<slug>/` (gitignored); the primary checkout stays clean on `main`. Read another ref by SHA (`git show <ref>:<path>`), never move a HEAD you don't own.
 - **Every PR references an issue in its body** (`Closes #N` or `Refs #N`); `pr-check` fails without one.
-- **PR title and every commit:** `<type>(<scope>): <summary>`, summary starting with a lowercase word. Types: `feat fix perf refactor test docs ci chore build revert`. Scopes: `store schema http page mcp cli blobs wake container ci harness docs deps`; a scope is optional. `pr-check` gates each commit, so amend and force-push your feature branch to fix one.
+- **PR title and every commit:** `<type>(<scope>): <summary>`, summary starting with a lowercase word. Types: `feat fix perf refactor test docs ci chore build revert`. Scopes: `store schema http page mcp cli blobs wake container ci harness docs deps`; a scope is optional. `pr-check` gates each commit, so amend and force-push your feature branch to fix one. GitHub's default `Revert "…"` title fails it: retitle as `revert(<scope>): <what>`.
 - **Squash-merge only.** Merge commits and rebase merges are off in the repo settings.
 - **Size:** 600 added lines is a split-or-justify trigger, not a target. `Cargo.lock`, `LICENSE-*` and `docs/**` don't count. A cohesive change goes over with the `large-change` label and a reason in the body.
 - **No binaries over 512 KiB in git.** History keeps every blob; fixtures that big are generated in the test.
@@ -57,7 +57,7 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 
 | Job | What | Config |
 |---|---|---|
-| `rust` | `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` | `[lints]` in `Cargo.toml`, `clippy.toml` |
+| `rust` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `[lints]` in `Cargo.toml`, `clippy.toml` |
 | `msrv` | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
 | `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
 | `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |

@@ -38,5 +38,11 @@ class Size(unittest.TestCase):
         self.assertTrue(c.large_file_errors({"a": 512 * 1024 + 1}))
 
 
+class Tree(unittest.TestCase):
+    def test_sizes_skip_gitlinks_and_keep_odd_names(self):
+        out = "100644 blob aa    12\tsrc/é.rs\0" "160000 commit bb       -\tvendor/sub\0" "100644 blob cc 999\ta b.bin\0"
+        self.assertEqual(c.parse_ls_tree(out), {"src/é.rs": 12, "a b.bin": 999})
+
+
 if __name__ == "__main__":
     unittest.main()

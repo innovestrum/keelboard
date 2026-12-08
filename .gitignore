@@ -4,3 +4,4 @@
 *.db-shm
 /.claude/worktrees/
 /.claude/settings.local.json
+__pycache__/

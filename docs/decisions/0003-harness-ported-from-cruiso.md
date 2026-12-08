@@ -15,7 +15,7 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 **Standards:** `.claude/settings.json` declares the `innovestrum` marketplace (`InnoVestrum/agent-skills`) and enables `innovestrum-standards`, so cloud sessions get them too, not only the owner's Mac.
 
-**Runners:** GitHub-hosted only. cruiso's self-hosted runners stay cruiso's.
+**Runners:** GitHub-hosted only. cruiso's self-hosted runners stay cruiso's. Third-party actions are pinned to tags, not SHAs: every workflow has read-only `contents` and no secrets, so a moved tag can't push or leak anything. Pin by SHA the day a workflow gets a write permission or a secret (step 2's image publish).
 
 **Asking the owner:** until keelboard serves its own asks (#4), `ask-board` uses cruiso's board page on a separate claude.ai Artifact. The skill names operations, keeps every store call in one **Store** section and maps each operation to the `Store` method with the same refusal, so #4 swaps that section alone.
 
