@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ask-board question (questions/<id>)",
+  "type": "object",
+  "required": ["issue", "title", "ask", "status", "createdAt", "coordinator"],
+  "additionalProperties": false,
+  "properties": {
+    "issue": { "type": "integer" },
+    "pr": { "type": ["integer", "null"] },
+    "coordinator": { "enum": ["engineering", "product"], "description": "Role that pushed it and alone reads, closes and prunes it. Missing on old asks = engineering" },
+    "from": { "type": "string", "description": "Agent that raised it, e.g. issue-implementer" },
+    "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$" },
+    "status": { "enum": ["open", "closed", "removed"], "description": "closed = its coordinator is recording the decision, then drops the ask; removed = the owner deleted it on the page" },
+    "closedAt": { "type": "string", "format": "date-time", "description": "Written by the close; a closed ask without it is the pre-#1976 skill's, decision recorded" },
+    "removedAt": { "type": "string", "format": "date-time", "description": "Written by the page on delete; marks the ask removed whatever its status" },
+    "removedFrom": { "enum": ["open", "closed"], "description": "Status the owner deleted it from" },
+    "title": { "type": "string", "maxLength": 90 },
+    "ask": { "type": "string", "maxLength": 200, "description": "The decision in one line" },
+    "context": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
+    "options": { "type": "array", "maxItems": 9, "items": { "$ref": "#/$defs/option" } },
+    "recommended": { "type": ["string", "null"], "pattern": "^[a-z]$" },
+    "images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "after"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "look": { "type": "string", "description": "Region in words" },
+          "before": { "type": ["string", "null"], "pattern": "^/_blob/[0-9a-f]{32}$" },
+          "after": { "type": "string", "pattern": "^/_blob/[0-9a-f]{32}$" }
+        }
+      }
+    },
+    "audio": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "after"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "listen": { "type": "string", "description": "What to listen for, in words" },
+          "before": { "type": ["string", "null"], "pattern": "^/_blob/[0-9a-f]{32}$" },
+          "after": { "type": "string", "pattern": "^/_blob/[0-9a-f]{32}$" }
+        }
+      }
+    },
+    "maps": {
+      "type": "array",
+      "maxItems": 4,
+      "description": "Staged by stage-map.py: pixels and times only, never lat/lon (ADR-0125)",
+      "items": {
+        "type": "object",
+        "required": ["name", "basemap", "width", "height", "t0", "tracks"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "look": { "type": "string", "description": "Region in words" },
+          "basemap": { "type": "string", "pattern": "^/_blob/[0-9a-f]{32}$" },
+          "width": { "type": "integer", "minimum": 64, "maximum": 4096 },
+          "height": { "type": "integer", "minimum": 64, "maximum": 4096 },
+          "t0": { "type": "string", "format": "date-time", "description": "Wall time of t = 0, with its offset" },
+          "tracks": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": ["name", "points"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "points": {
+                  "type": "array",
+                  "maxItems": 7200,
+                  "items": {
+                    "type": "array",
+                    "description": "[t s, x px, y px, speed km/h, longitudinal accel m/s²]",
+                    "prefixItems": [
+                      { "type": "number" }, { "type": "number" }, { "type": "number" },
+                      { "type": ["number", "null"] }, { "type": ["number", "null"] }
+                    ],
+                    "minItems": 5,
+                    "items": false
+                  }
+                }
+              }
+            }
+          },
+          "marks": {
+            "type": "array",
+            "maxItems": 30,
+            "items": {
+              "type": "object",
+              "required": ["id", "kind", "t", "x", "y", "label"],
+              "additionalProperties": false,
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,31}$", "description": "Key under answers' marks. stage-map.py checks one map; push checks the ask (SKILL.md)" },
+                "kind": { "enum": ["brake", "accel", "pause", "stop", "start", "end", "note"] },
+                "t": { "type": "number" },
+                "t2": { "type": "number", "description": "End of a span (stop, pause)" },
+                "track": { "type": "integer", "minimum": 0 },
+                "x": { "type": "number" },
+                "y": { "type": "number" },
+                "label": { "type": "string", "maxLength": 90 },
+                "tag": { "type": "string", "maxLength": 40, "description": "Short text drawn next to the sign on the map" },
+                "note": { "type": "string" },
+                "options": { "type": "array", "maxItems": 9, "items": { "$ref": "#/$defs/option" } }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "option": {
+      "type": "object",
+      "required": ["key", "label"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z]$" },
+        "label": { "type": "string" },
+        "detail": { "type": "string" }
+      }
+    }
+  }
+}

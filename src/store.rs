@@ -1,0 +1,620 @@
+//! The board's state: an append-only event log plus the `asks` and `answers` tables it projects to.
+//! Every write appends its event and updates the projection in one transaction, so a reader never
+//! sees one without the other. Refusals follow ADR-0117 in cruiso, whose page and skill this store replaces.
+
+use std::sync::OnceLock;
+
+use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use serde_json::{json, Map, Value};
+
+use crate::error::{Error, Result};
+use crate::model::{Actor, AnswerIn, Answered, Event, Role, Versioned};
+
+const SCHEMA_VERSION: i64 = 1;
+const QUESTION_SCHEMA: &str = include_str!("../schema/question.schema.json");
+
+const MIGRATION_1: &str = "
+create table events(
+  seq integer primary key autoincrement,
+  at text not null,
+  actor text not null,
+  kind text not null,
+  subject text,
+  coordinator text,
+  payload text not null
+);
+create index events_subject on events(subject);
+create table asks(
+  id text primary key,
+  coordinator text not null,
+  issue integer not null,
+  n integer not null,
+  status text not null,
+  version integer not null,
+  doc text not null
+);
+create index asks_issue on asks(issue);
+create table answers(
+  id text primary key,
+  version integer not null,
+  doc text not null
+);
+";
+
+type Clock = Box<dyn Fn() -> String + Send>;
+
+pub struct Store {
+    conn: Connection,
+    clock: Clock,
+}
+
+fn now_utc() -> String {
+    humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string()
+}
+
+fn validator() -> &'static jsonschema::Validator {
+    static V: OnceLock<jsonschema::Validator> = OnceLock::new();
+    V.get_or_init(|| {
+        let schema: Value = serde_json::from_str(QUESTION_SCHEMA).expect("embedded schema is JSON");
+        jsonschema::validator_for(&schema).expect("embedded schema compiles")
+    })
+}
+
+/// `q<issue>-<n>`, the id shape both coordinators already use.
+fn parse_id(id: &str) -> Option<(i64, i64)> {
+    let rest = id.strip_prefix('q')?;
+    let (issue, n) = rest.split_once('-')?;
+    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if !ok(issue) || !ok(n) {
+        return None;
+    }
+    Some((issue.parse().ok()?, n.parse().ok()?))
+}
+
+fn str_field<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
+    doc.get(key).and_then(Value::as_str)
+}
+
+impl Store {
+    pub fn open(path: &str) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if v > SCHEMA_VERSION {
+            return Err(Error::Invalid(format!(
+                "database schema {v} is newer than this build ({SCHEMA_VERSION})"
+            )));
+        }
+        if v < 1 {
+            conn.execute_batch(MIGRATION_1)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        Ok(Store {
+            conn,
+            clock: Box::new(now_utc),
+        })
+    }
+
+    /// Tests pin the clock; production reads the system time in UTC.
+    pub fn with_clock(mut self, clock: impl Fn() -> String + Send + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
+    }
+
+    fn now(&self) -> String {
+        (self.clock)()
+    }
+
+    // ---- reads ----
+
+    pub fn ask(&self, id: &str) -> Result<Option<Versioned>> {
+        read_ask(&self.conn, id)
+    }
+
+    pub fn answer(&self, id: &str) -> Result<Option<Versioned>> {
+        read_answer(&self.conn, id)
+    }
+
+    /// Asks of one role (or all), optionally of one status. Removed asks are listed only when asked for by status.
+    pub fn list(&self, role: Option<Role>, status: Option<&str>) -> Result<Vec<Versioned>> {
+        let mut stmt = self.conn.prepare(
+            "select id, version, doc from asks
+             where (?1 is null or coordinator = ?1) and (?2 is null or status = ?2)
+             order by issue, n",
+        )?;
+        let rows = stmt.query_map(params![role.map(Role::as_str), status], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.map(|r| {
+            let (id, version, doc) = r?;
+            Ok(Versioned {
+                id,
+                version,
+                doc: serde_json::from_str(&doc)?,
+            })
+        })
+        .collect()
+    }
+
+    /// One more than any `n` the board holds for the issue, over both roles. A dropped ask's id comes back.
+    pub fn next_id(&self, issue: i64) -> Result<String> {
+        let max: Option<i64> =
+            self.conn
+                .query_row("select max(n) from asks where issue = ?1", [issue], |r| {
+                    r.get(0)
+                })?;
+        Ok(format!("q{issue}-{}", max.unwrap_or(0) + 1))
+    }
+
+    /// Open asks of `role` carrying an answer given to them, oldest first.
+    pub fn answered(&self, role: Role) -> Result<Vec<Answered>> {
+        let mut out = Vec::new();
+        for ask in self.list(Some(role), Some("open"))? {
+            if let Some(answer) = self.answer(&ask.id)? {
+                if str_field(&answer.doc, "for") == str_field(&ask.doc, "createdAt") {
+                    out.push(Answered { ask, answer });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
+        let mut stmt = self.conn.prepare(
+            "select seq, at, actor, kind, subject, coordinator, payload from events where seq > ?1 order by seq limit ?2",
+        )?;
+        let rows = stmt.query_map(params![cursor, limit], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, String>(6)?,
+            ))
+        })?;
+        rows.map(|r| {
+            let (seq, at, actor, kind, subject, coordinator, payload) = r?;
+            Ok(Event {
+                seq,
+                at,
+                actor,
+                kind,
+                subject,
+                coordinator,
+                payload: serde_json::from_str(&payload)?,
+            })
+        })
+        .collect()
+    }
+
+    // ---- coordinator writes ----
+
+    /// Puts an ask on the board. A new id needs no version; an existing one must name the version it read,
+    /// and a re-push keeps `createdAt` (it fixes a typo in place; a changed ask is a new id).
+    pub fn push(
+        &mut self,
+        role: Role,
+        id: &str,
+        doc: Value,
+        if_version: Option<i64>,
+    ) -> Result<Versioned> {
+        let (issue, n) =
+            parse_id(id).ok_or_else(|| Error::Invalid(format!("id {id} is not q<issue>-<n>")))?;
+        let errors: Vec<String> = validator()
+            .iter_errors(&doc)
+            .map(|e| format!("{} at {}", e, e.instance_path()))
+            .collect();
+        if !errors.is_empty() {
+            return Err(Error::Invalid(errors.join("; ")));
+        }
+        if doc.get("issue").and_then(Value::as_i64) != Some(issue) {
+            return Err(Error::Invalid(format!(
+                "id {id} names issue {issue}, the doc another"
+            )));
+        }
+        let owner = Role::from_doc(str_field(&doc, "coordinator"));
+        if owner != role {
+            return Err(Error::WrongRole {
+                id: id.into(),
+                owner: owner.as_str().into(),
+                caller: role.as_str().into(),
+            });
+        }
+        if str_field(&doc, "status") != Some("open") {
+            return Err(Error::Invalid("a pushed ask is open".into()));
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let version = match read_ask(&tx, id)? {
+            None => 1,
+            Some(live) => {
+                let given = if_version.ok_or(Error::VersionRequired {
+                    id: id.into(),
+                    current: live.version,
+                })?;
+                check_owner(id, &live, role)?;
+                if given != live.version {
+                    return Err(Error::Conflict {
+                        id: id.into(),
+                        current: live.version,
+                        given,
+                    });
+                }
+                if live.doc.get("removedAt").is_some() {
+                    return Err(Error::Removed(id.into()));
+                }
+                let status = str_field(&live.doc, "status").unwrap_or_default();
+                if status != "open" {
+                    return Err(Error::NotOpen {
+                        id: id.into(),
+                        status: status.into(),
+                    });
+                }
+                if str_field(&live.doc, "createdAt") != str_field(&doc, "createdAt") {
+                    return Err(Error::CreatedAtChanged(id.into()));
+                }
+                live.version + 1
+            }
+        };
+        tx.execute(
+            "insert into asks(id, coordinator, issue, n, status, version, doc) values(?1, ?2, ?3, ?4, 'open', ?5, ?6)
+             on conflict(id) do update set status = 'open', version = ?5, doc = ?6",
+            params![id, role.as_str(), issue, n, version, doc.to_string()],
+        )?;
+        append(
+            &tx,
+            &now,
+            Actor::Coordinator(role),
+            "ask.pushed",
+            Some(id),
+            Some(role),
+            json!({ "version": version }),
+        )?;
+        tx.commit()?;
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc,
+        })
+    }
+
+    /// Freezes the ask while its coordinator records the decision: the page takes no new answer.
+    pub fn close(&mut self, role: Role, id: &str, if_version: i64) -> Result<Versioned> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
+        check_owner(id, &live, role)?;
+        if live.doc.get("removedAt").is_some() {
+            return Err(Error::Removed(id.into()));
+        }
+        if if_version != live.version {
+            return Err(Error::Conflict {
+                id: id.into(),
+                current: live.version,
+                given: if_version,
+            });
+        }
+        let mut doc = live.doc;
+        merge(&mut doc, json!({ "status": "closed", "closedAt": now }));
+        let version = write_ask(&tx, id, &doc, live.version)?;
+        append(
+            &tx,
+            &now,
+            Actor::Coordinator(role),
+            "ask.closed",
+            Some(id),
+            Some(role),
+            json!({ "version": version }),
+        )?;
+        tx.commit()?;
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc,
+        })
+    }
+
+    /// Deletes an ask and its answer once the decision line is on the issue. Both versions must be the ones read:
+    /// an answer that moved after the read gets its own decision line first.
+    pub fn drop_ask(
+        &mut self,
+        role: Role,
+        id: &str,
+        ask_version: i64,
+        answer_version: Option<i64>,
+    ) -> Result<()> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
+        check_owner(id, &live, role)?;
+        if ask_version != live.version {
+            return Err(Error::Conflict {
+                id: id.into(),
+                current: live.version,
+                given: ask_version,
+            });
+        }
+        let answer = read_answer(&tx, id)?.map(|a| a.version);
+        if answer != answer_version {
+            return Err(Error::AnswerMoved {
+                id: id.into(),
+                current: answer,
+                given: answer_version,
+            });
+        }
+        tx.execute("delete from answers where id = ?1", [id])?;
+        tx.execute("delete from asks where id = ?1", [id])?;
+        append(
+            &tx,
+            &now,
+            Actor::Coordinator(role),
+            "ask.dropped",
+            Some(id),
+            Some(role),
+            json!({}),
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Drops every ask `role` left on a closed issue. The other role's stay.
+    pub fn prune(&mut self, role: Role, issue: i64) -> Result<Vec<String>> {
+        let ids: Vec<(String, i64)> = {
+            let mut stmt = self
+                .conn
+                .prepare("select id, version from asks where issue = ?1 and coordinator = ?2")?;
+            let rows = stmt.query_map(params![issue, role.as_str()], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let mut dropped = Vec::new();
+        for (id, version) in ids {
+            let answer = self.answer(&id)?.map(|a| a.version);
+            self.drop_ask(role, &id, version, answer)?;
+            dropped.push(id);
+        }
+        Ok(dropped)
+    }
+
+    // ---- owner writes ----
+
+    /// The owner's answer from the page. It names the `createdAt` of the ask it was given to,
+    /// so a late write or a stale draft never answers a re-pushed ask.
+    pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
+        if live.doc.get("removedAt").is_some() {
+            return Err(Error::Removed(id.into()));
+        }
+        let status = str_field(&live.doc, "status").unwrap_or_default();
+        if status != "open" {
+            return Err(Error::NotOpen {
+                id: id.into(),
+                status: status.into(),
+            });
+        }
+        let created = str_field(&live.doc, "createdAt").unwrap_or_default();
+        if input.for_created_at != created {
+            return Err(Error::StaleAnswer {
+                id: id.into(),
+                given: input.for_created_at,
+                live: created.into(),
+            });
+        }
+        let note = input.note.trim().to_string();
+        match input.choice.as_deref() {
+            None if note.is_empty() && input.marks.is_none() => {
+                return Err(Error::Invalid(
+                    "an answer without a choice carries a note or marks".into(),
+                ));
+            }
+            Some(c) if c != "later" && !has_option(&live.doc, c) => {
+                return Err(Error::Invalid(format!("{id} has no option {c}")));
+            }
+            _ => {}
+        }
+        let mut doc = json!({ "choice": input.choice, "note": note, "at": now, "for": created });
+        if let Some(marks) = input.marks {
+            doc["marks"] = marks;
+        }
+        let version = read_answer(&tx, id)?.map_or(1, |a| a.version + 1);
+        tx.execute(
+            "insert into answers(id, version, doc) values(?1, ?2, ?3)
+             on conflict(id) do update set version = ?2, doc = ?3",
+            params![id, version, doc.to_string()],
+        )?;
+        let role = Role::from_doc(str_field(&live.doc, "coordinator"));
+        append(
+            &tx,
+            &now,
+            Actor::Owner,
+            "ask.answered",
+            Some(id),
+            Some(role),
+            json!({ "version": version }),
+        )?;
+        tx.commit()?;
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc,
+        })
+    }
+
+    /// The owner deletes an ask. `removedAt` is the record: a close merged over it later leaves it in place.
+    /// The answer goes with it; a removal is never handed to an agent as an answer.
+    pub fn remove(&mut self, id: &str) -> Result<Versioned> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
+        if live.doc.get("removedAt").is_some() {
+            return Ok(live);
+        }
+        let from = match str_field(&live.doc, "status") {
+            Some("closed") => "closed",
+            _ => "open",
+        };
+        let mut doc = live.doc;
+        merge(
+            &mut doc,
+            json!({ "status": "removed", "removedAt": now, "removedFrom": from }),
+        );
+        let version = write_ask(&tx, id, &doc, live.version)?;
+        tx.execute("delete from answers where id = ?1", [id])?;
+        let role = Role::from_doc(str_field(&doc, "coordinator"));
+        append(
+            &tx,
+            &now,
+            Actor::Owner,
+            "ask.removed",
+            Some(id),
+            Some(role),
+            json!({ "version": version, "from": from }),
+        )?;
+        tx.commit()?;
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc,
+        })
+    }
+
+    /// The owner's "send answers" button: one event listing the answered ids per role. It replaces the
+    /// claude.ai comment that woke only the last publisher; each role's listener takes its own ids.
+    pub fn submit(&mut self) -> Result<Event> {
+        let mut per_role = Map::new();
+        for role in [Role::Engineering, Role::Product] {
+            let ids: Vec<Value> = self
+                .answered(role)?
+                .into_iter()
+                .map(|a| Value::String(a.ask.id))
+                .collect();
+            if !ids.is_empty() {
+                per_role.insert(role.as_str().into(), Value::Array(ids));
+            }
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let seq = append(
+            &tx,
+            &now,
+            Actor::Owner,
+            "answers.submitted",
+            None,
+            None,
+            Value::Object(per_role.clone()),
+        )?;
+        tx.commit()?;
+        Ok(Event {
+            seq,
+            at: now,
+            actor: Actor::Owner.as_str().into(),
+            kind: "answers.submitted".into(),
+            subject: None,
+            coordinator: None,
+            payload: Value::Object(per_role),
+        })
+    }
+}
+
+fn read_ask(conn: &Connection, id: &str) -> Result<Option<Versioned>> {
+    let row = conn
+        .query_row("select version, doc from asks where id = ?1", [id], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })
+        .optional()?;
+    row.map(|(version, doc)| {
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc: serde_json::from_str(&doc)?,
+        })
+    })
+    .transpose()
+}
+
+fn read_answer(conn: &Connection, id: &str) -> Result<Option<Versioned>> {
+    let row = conn
+        .query_row(
+            "select version, doc from answers where id = ?1",
+            [id],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?;
+    row.map(|(version, doc)| {
+        Ok(Versioned {
+            id: id.into(),
+            version,
+            doc: serde_json::from_str(&doc)?,
+        })
+    })
+    .transpose()
+}
+
+fn write_ask(tx: &Transaction, id: &str, doc: &Value, live_version: i64) -> Result<i64> {
+    let version = live_version + 1;
+    let status = str_field(doc, "status").unwrap_or("open");
+    tx.execute(
+        "update asks set status = ?2, version = ?3, doc = ?4 where id = ?1",
+        params![id, status, version, doc.to_string()],
+    )?;
+    Ok(version)
+}
+
+fn check_owner(id: &str, live: &Versioned, role: Role) -> Result<()> {
+    let owner = Role::from_doc(str_field(&live.doc, "coordinator"));
+    if owner == role {
+        Ok(())
+    } else {
+        Err(Error::WrongRole {
+            id: id.into(),
+            owner: owner.as_str().into(),
+            caller: role.as_str().into(),
+        })
+    }
+}
+
+fn has_option(doc: &Value, key: &str) -> bool {
+    doc.get("options")
+        .and_then(Value::as_array)
+        .is_some_and(|opts| opts.iter().any(|o| str_field(o, "key") == Some(key)))
+}
+
+fn merge(doc: &mut Value, patch: Value) {
+    if let (Some(d), Value::Object(p)) = (doc.as_object_mut(), patch) {
+        d.extend(p);
+    }
+}
+
+fn append(
+    tx: &Transaction,
+    at: &str,
+    actor: Actor,
+    kind: &str,
+    subject: Option<&str>,
+    coordinator: Option<Role>,
+    payload: Value,
+) -> Result<i64> {
+    tx.execute(
+        "insert into events(at, actor, kind, subject, coordinator, payload) values(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![at, actor.as_str(), kind, subject, coordinator.map(Role::as_str), payload.to_string()],
+    )?;
+    Ok(tx.last_insert_rowid())
+}
