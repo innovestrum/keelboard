@@ -1,0 +1,36 @@
+# cargo-deny: the `deny` CI job (AGENTS.md §6).
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec: every vulnerability and unmaintained crate fails; an ignore carries its reason and removal trigger.
+yanked = "deny"
+ignore = [
+    # humantime wraps unmaintained chrono; no safe upgrade. TODO(#3): drop once now_utc() no longer uses it.
+    { id = "RUSTSEC-2026-0542", reason = "single RFC 3339 formatter call, replaced in #3" },
+]
+
+[licenses]
+# Compatible with shipping keelboard as MIT OR Apache-2.0.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

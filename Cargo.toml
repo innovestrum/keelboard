@@ -2,7 +2,7 @@
 name = "keelboard"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Self-contained escalation board for AI agents: one container, MCP, event log"
 publish = false
 license = "MIT OR Apache-2.0"
@@ -22,3 +22,15 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Gate thresholds: AGENTS.md §5. Relaxing one needs a decision record.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "warn"
+too_many_lines = "warn"
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
