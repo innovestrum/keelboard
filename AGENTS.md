@@ -131,9 +131,11 @@ Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.m
 
 `.claude/skills/` are shared by main and its subagents; this section says who runs them. Roles: [`.claude/agents/`](.claude/agents/).
 
+keelboard has **one coordinator**, main itself: the engineering role with the product calls this size needs, no role variants or presets (ADR-0003). "ты координатор" on a session start runs `coordinate`.
+
 | Role | Runs | Hands back |
 |---|---|---|
-| **Main — orchestrator** | `frame-the-change`, picking the next issue (§8), `ask-board`, `update-issue-status` (merge, recap, close), `tune-the-harness` | the recap; every call that is the owner's |
+| **Main — the coordinator** | [`coordinate`](.claude/skills/coordinate/SKILL.md) (the loop: queue, dispatch, hand-backs, product calls, step close), `frame-the-change`, `ask-board`, `update-issue-status` (merge, recap, close), `tune-the-harness` | the recap; every call that is the owner's |
 | **`issue-implementer`** | `plan-the-work` → `implement-a-change` → `open-a-pr` → review, in the issue's worktree | a green, reviewed PR + `follow-ups` + `blockers found`, or `ESCALATE`; never merges |
 | **`code-reviewer`** | one fresh-context review of a PR diff against its issue | `clean` or findings with `path:line` |
 | **`ask-critic`** | pressure-tests each ask before the board | `pass` or a fix list |
