@@ -6,10 +6,7 @@ all-features = true
 [advisories]
 # RustSec: every vulnerability and unmaintained crate fails; an ignore carries its reason and removal trigger.
 yanked = "deny"
-ignore = [
-    # humantime wraps unmaintained chrono; no safe upgrade. TODO(#3): drop once now_utc() no longer uses it.
-    { id = "RUSTSEC-2026-0542", reason = "single RFC 3339 formatter call, replaced in #3" },
-]
+ignore = []
 
 [licenses]
 # Compatible with shipping keelboard as MIT OR Apache-2.0.

@@ -49,7 +49,34 @@ pub struct Store {
 }
 
 fn now_utc() -> String {
-    humantime::format_rfc3339_millis(std::time::SystemTime::now()).to_string()
+    // A clock set before 1970 clamps to the epoch: a wrong timestamp beats a refused write.
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    format_rfc3339_millis(since.as_secs(), since.subsec_millis())
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.mmmZ`, the exact shape asks and events have always carried.
+fn format_rfc3339_millis(epoch_secs: u64, millis: u32) -> String {
+    let (days, secs) = (epoch_secs / 86_400, epoch_secs % 86_400);
+    let (y, m, d) = civil_from_days(days);
+    let (hh, mm, ss) = (secs / 3600, secs % 3600 / 60, secs % 60);
+    format!("{y:04}-{m:02}-{d:02}T{hh:02}:{mm:02}:{ss:02}.{millis:03}Z")
+}
+
+/// Days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's `civil_from_days`,
+/// unsigned because the input never precedes the epoch).
+fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468; // shift the epoch to 0000-03-01
+    let era = z / 146_097;
+    let doe = z % 146_097; // [0, 146096]
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365; // [0, 399]
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100); // [0, 365], March-based
+    let mp = (5 * doy + 2) / 153; // [0, 11]
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + u64::from(m <= 2);
+    (y, m, d)
 }
 
 fn validator() -> &'static jsonschema::Validator {
@@ -617,4 +644,61 @@ fn append(
         params![at, actor.as_str(), kind, subject, coordinator.map(Role::as_str), payload.to_string()],
     )?;
     Ok(tx.last_insert_rowid())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{civil_from_days, format_rfc3339_millis, now_utc};
+
+    #[test]
+    fn formats_known_instants() {
+        let cases = [
+            (0, 0, "1970-01-01T00:00:00.000Z"),
+            (1_796_769_398, 123, "2026-12-08T22:36:38.123Z"),
+            (951_782_400, 7, "2000-02-29T00:00:00.007Z"),
+            (1_709_164_800, 0, "2024-02-29T00:00:00.000Z"),
+            (4_107_542_400, 0, "2100-03-01T00:00:00.000Z"),
+            (1_798_761_599, 999, "2026-12-31T23:59:59.999Z"),
+            (253_402_300_799, 999, "9999-12-31T23:59:59.999Z"),
+        ];
+        for (secs, millis, want) in cases {
+            assert_eq!(format_rfc3339_millis(secs, millis), want, "{secs}.{millis}");
+        }
+    }
+
+    /// Walks day by day from the epoch with plain month lengths, so a slip in the closed-form
+    /// arithmetic at any month, leap or century boundary in 1970..2500 fails here.
+    #[test]
+    fn civil_from_days_matches_a_day_by_day_walk() {
+        let leap =
+            |y: u64| (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400);
+        let (mut y, mut m, mut d) = (1970, 1, 1);
+        for days in 0..(530 * 366) {
+            assert_eq!(civil_from_days(days), (y, m, d), "day {days}");
+            let len = match m {
+                2 if leap(y) => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            d += 1;
+            if d > len {
+                (d, m) = (1, m + 1);
+                if m > 12 {
+                    (m, y) = (1, y + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn now_has_the_stored_shape() {
+        let now = now_utc();
+        let shape: String = now
+            .chars()
+            .map(|c| if c.is_ascii_digit() { '9' } else { c })
+            .collect();
+        assert_eq!(shape, "9999-99-99T99:99:99.999Z", "{now}");
+        assert!(now.as_str() > "2026-01-01", "{now}");
+    }
 }
