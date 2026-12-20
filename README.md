@@ -26,7 +26,7 @@ Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, 
 
 ## Container
 
-Docker (or OrbStack) on the host; the image is Alpine with a static musl binary ([ADR-0002](docs/decisions/0002-alpine-runtime-image.md)).
+Docker 25 or newer (or OrbStack) on the host; the image is Alpine with a static musl binary ([ADR-0002](docs/decisions/0002-alpine-runtime-image.md)).
 
 ```sh
 docker build -t keelboard .
@@ -36,7 +36,7 @@ docker stop keelboard                     # SIGTERM: drains, closes SQLite, exit
 .github/scripts/container_smoke.sh keelboard   # what CI checks
 ```
 
-Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; publish on the host's `127.0.0.1` only, as above. It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
+Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; keep the bind at `0.0.0.0` (the `HEALTHCHECK` probes `127.0.0.1`) and publish on the host's `127.0.0.1` only, as above. It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
 
 ## Configure
 

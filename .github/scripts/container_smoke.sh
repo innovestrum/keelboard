@@ -2,7 +2,7 @@
 # Container smoke test, run by CI's `container` job and by hand against a local image:
 #   .github/scripts/container_smoke.sh keelboard:dev
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
-# on docker stop's SIGTERM and opens its store again on the same volume.
+# on docker stop's SIGTERM and starts healthy again on the same store file.
 set -euo pipefail
 
 image="${1:?usage: container_smoke.sh <image>}"
@@ -52,6 +52,10 @@ stop_clean() {
   if grep -qx 'board.db-wal' <<<"$files"; then fail "board.db-wal left after a clean stop"; fi
 }
 
+store_inode() {
+  docker run --rm -v "$volume:/data" --entrypoint stat "$image" -c %i /data/board.db
+}
+
 start
 wait_healthy
 uid="$(docker exec "$name" id -u)"
@@ -61,8 +65,11 @@ foreign="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: rebind.example' "htt
 [ "$foreign" = 421 ] || fail "foreign Host got $foreign, want 421"
 # TODO(#11): an ask round-trip (push, answer, export, import on a fresh volume) goes here once #11's export/import lands.
 stop_clean
+inode="$(store_inode)"
 
 start
 wait_healthy
 stop_clean
-echo "smoke: ok (uid $uid, read-only root, clean stop, store reopened)"
+# The same file, opened again, not a new store created in its place.
+[ "$(store_inode)" = "$inode" ] || fail "board.db was recreated on restart"
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened)"
