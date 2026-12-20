@@ -1,0 +1,286 @@
+//! The HTTP surface: routes, and the Host/Origin guard in front of every one of them.
+//!
+//! Guard threat model. It must stop a web page the owner visits from reaching the board through his
+//! browser: DNS rebinding (a foreign name resolving to 127.0.0.1 arrives with a foreign `Host`) and
+//! cross-site requests (a foreign `Origin`, or `Origin: null` from a sandboxed frame or a file).
+//! It lets through any client that sends no `Origin` (CLI, `wget`, MCP clients), and any `Origin`
+//! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
+//! local callers apart is the role tokens' job (step 3), not this guard's.
+
+use std::sync::Arc;
+
+use axum::extract::{Request, State};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::Router;
+use thiserror::Error;
+use tokio::sync::Mutex;
+use tokio::task::JoinError;
+
+use crate::store::Store;
+
+/// The store shared by every request. Callers queue on an async lock, so waiting holds no thread;
+/// the call itself runs on the blocking pool, so a slow SQLite write never stalls the reactor.
+#[derive(Clone)]
+pub struct Board {
+    store: Arc<Mutex<Option<Store>>>,
+}
+
+#[derive(Debug, Error)]
+pub enum CallError {
+    /// The process is stopping and the store has been taken to close it.
+    #[error("the store is closed")]
+    Closed,
+    #[error("store call did not finish: {0}")]
+    Task(#[from] JoinError),
+}
+
+impl Board {
+    pub fn new(store: Store) -> Self {
+        Board {
+            store: Arc::new(Mutex::new(Some(store))),
+        }
+    }
+
+    /// Runs `f` with the store locked. The lock moves into the blocking task, so a call whose
+    /// request was dropped still holds the store until it finishes, and `idle` waits for it.
+    pub async fn call<T, F>(&self, f: F) -> Result<T, CallError>
+    where
+        F: FnOnce(&mut Store) -> T + Send + 'static,
+        T: Send + 'static,
+    {
+        let mut guard = Arc::clone(&self.store).lock_owned().await;
+        tokio::task::spawn_blocking(move || guard.as_mut().map(f))
+            .await?
+            .ok_or(CallError::Closed)
+    }
+
+    /// Resolves once no call holds the store.
+    pub async fn idle(&self) {
+        drop(self.store.lock().await);
+    }
+
+    /// Takes the store out to close it; later calls get `Closed`. `None` while a call still holds it.
+    pub fn take(&self) -> Option<Store> {
+        self.store.try_lock().ok()?.take()
+    }
+}
+
+/// The names a request may address the board by: the loopback ones and `KEELBOARD_ALLOWED_HOSTS`.
+#[derive(Clone, Debug)]
+pub struct HostPolicy {
+    names: Arc<[String]>,
+}
+
+const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
+
+impl HostPolicy {
+    pub fn new(extra: &[String]) -> Self {
+        let names = LOOPBACK.iter().map(|n| (*n).to_owned());
+        HostPolicy {
+            names: names.chain(extra.iter().cloned()).collect(),
+        }
+    }
+
+    /// `authority` is `host[:port]` as a `Host` header or a URI carries it.
+    fn allows(&self, authority: &str) -> bool {
+        host_of(authority).is_some_and(|h| self.names.iter().any(|n| n.eq_ignore_ascii_case(h)))
+    }
+}
+
+/// The host part of `host[:port]` or `[v6][:port]`, without a trailing root dot.
+fn host_of(authority: &str) -> Option<&str> {
+    let host = if let Some(rest) = authority.strip_prefix('[') {
+        let (v6, after) = rest.split_once(']')?;
+        if !(after.is_empty() || port_ok(after.strip_prefix(':')?)) {
+            return None;
+        }
+        v6
+    } else {
+        match authority.rsplit_once(':') {
+            Some((h, port)) if port_ok(port) => h,
+            Some(_) => return None,
+            None => authority,
+        }
+    };
+    let host = host.strip_suffix('.').unwrap_or(host);
+    (!host.is_empty()).then_some(host)
+}
+
+fn port_ok(port: &str) -> bool {
+    !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The authority of an `http` or `https` origin; `null` and every other scheme have none.
+fn origin_authority(origin: &str) -> Option<&str> {
+    let rest = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))?;
+    (!rest.contains(['/', '?', '#', '@'])).then_some(rest)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Refusal {
+    Host,
+    Origin,
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        match self {
+            Refusal::Host => (StatusCode::MISDIRECTED_REQUEST, "host not allowed\n"),
+            Refusal::Origin => (StatusCode::FORBIDDEN, "origin not allowed\n"),
+        }
+        .into_response()
+    }
+}
+
+/// Exactly one `Host`, allowed, and the URI's authority too when the request names one;
+/// at most one `Origin`, and its host allowed.
+fn check(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refusal> {
+    let mut hosts = headers.get_all(header::HOST).iter();
+    let host = match (hosts.next(), hosts.next()) {
+        (Some(h), None) => h.to_str().map_err(|_| Refusal::Host)?,
+        _ => return Err(Refusal::Host),
+    };
+    let uri_ok = uri.authority().is_none_or(|a| policy.allows(a.as_str()));
+    if !policy.allows(host) || !uri_ok {
+        return Err(Refusal::Host);
+    }
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    match (origins.next(), origins.next()) {
+        (None, _) => Ok(()),
+        (Some(o), None) => {
+            let authority = o.to_str().ok().and_then(origin_authority);
+            match authority {
+                Some(a) if policy.allows(a) => Ok(()),
+                _ => Err(Refusal::Origin),
+            }
+        }
+        (Some(_), Some(_)) => Err(Refusal::Origin),
+    }
+}
+
+async fn guard(State(policy): State<HostPolicy>, request: Request, next: Next) -> Response {
+    match check(&policy, request.headers(), request.uri()) {
+        Ok(()) => next.run(request).await,
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
+/// `200 ok` once SQLite answers, `503` otherwise: what the container's `HEALTHCHECK` polls.
+async fn health(State(board): State<Board>) -> Response {
+    match board.call(|s| s.ping()).await {
+        Ok(Ok(())) => (StatusCode::OK, "ok\n").into_response(),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
+    }
+}
+
+/// Every route, the fallback included, sits behind the guard.
+pub fn router(board: Board, policy: HostPolicy) -> Router {
+    Router::new()
+        .route("/healthz", get(health))
+        .with_state(board)
+        .layer(middleware::from_fn_with_state(policy, guard))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::HeaderValue;
+
+    fn policy() -> HostPolicy {
+        HostPolicy::new(&["mac.tailnet.ts.net".into()])
+    }
+
+    fn headers(pairs: &[(header::HeaderName, &str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.append(k, HeaderValue::from_str(v).unwrap());
+        }
+        h
+    }
+
+    #[test]
+    fn host_forms() {
+        let p = policy();
+        for ok in [
+            "localhost",
+            "LOCALHOST:8080",
+            "localhost.",
+            "127.0.0.1:1",
+            "[::1]:8080",
+            "[::1]",
+        ] {
+            assert!(p.allows(ok), "{ok}");
+        }
+        assert!(p.allows("Mac.Tailnet.ts.net:443"));
+        for bad in [
+            "",
+            ":80",
+            "evil.example",
+            "localhost.evil.example",
+            "localhost:x",
+            "[::1]x",
+            "127.0.0.2",
+        ] {
+            assert!(!p.allows(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn origin_forms() {
+        let p = policy();
+        let uri = Uri::from_static("/healthz");
+        let with = |o: &str| {
+            check(
+                &p,
+                &headers(&[(header::HOST, "localhost"), (header::ORIGIN, o)]),
+                &uri,
+            )
+        };
+        assert_eq!(with("http://localhost:8080"), Ok(()));
+        assert_eq!(with("https://mac.tailnet.ts.net"), Ok(()));
+        for bad in [
+            "null",
+            "file://",
+            "ws://localhost",
+            "http://evil.example",
+            "http://localhost@evil.example",
+            "http://localhost/x",
+        ] {
+            assert_eq!(with(bad), Err(Refusal::Origin), "{bad}");
+        }
+    }
+
+    #[test]
+    fn duplicate_or_missing_headers_refused() {
+        let p = policy();
+        let uri = Uri::from_static("/");
+        assert_eq!(check(&p, &HeaderMap::new(), &uri), Err(Refusal::Host));
+        let two_hosts = headers(&[(header::HOST, "localhost"), (header::HOST, "evil.example")]);
+        assert_eq!(check(&p, &two_hosts, &uri), Err(Refusal::Host));
+        let two_origins = headers(&[
+            (header::HOST, "localhost"),
+            (header::ORIGIN, "http://localhost"),
+            (header::ORIGIN, "http://localhost"),
+        ]);
+        assert_eq!(check(&p, &two_origins, &uri), Err(Refusal::Origin));
+    }
+
+    #[test]
+    fn absolute_uri_authority_is_checked_too() {
+        let p = policy();
+        let h = headers(&[(header::HOST, "localhost")]);
+        assert_eq!(
+            check(&p, &h, &Uri::from_static("http://evil.example/healthz")),
+            Err(Refusal::Host)
+        );
+        assert_eq!(
+            check(&p, &h, &Uri::from_static("http://localhost/healthz")),
+            Ok(())
+        );
+    }
+}

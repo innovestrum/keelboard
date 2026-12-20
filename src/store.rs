@@ -2,6 +2,7 @@
 //! Every write appends its event and updates the projection in one transaction, so a reader never
 //! sees one without the other. Refusals follow ADR-0117 in cruiso, whose page and skill this store replaces.
 
+use std::path::Path;
 use std::sync::OnceLock;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -103,7 +104,7 @@ fn str_field<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 impl Store {
-    pub fn open(path: &str) -> Result<Self> {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         Self::init(conn)
@@ -139,6 +140,18 @@ impl Store {
 
     fn now(&self) -> String {
         (self.clock)()
+    }
+
+    /// A round trip to SQLite, for the health check.
+    pub fn ping(&self) -> Result<()> {
+        self.conn.query_row("select 1", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// Closes the connection and reports what a plain drop would swallow: on the last close SQLite
+    /// checkpoints the WAL into the database and removes it.
+    pub fn shutdown(self) -> Result<()> {
+        self.conn.close().map_err(|(_, e)| Error::Db(e))
     }
 
     // ---- reads ----

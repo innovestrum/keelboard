@@ -1,12 +1,17 @@
 //! keelboard: a self-contained escalation board for AI agents.
 //!
-//! This crate holds the store: asks, the owner's answers and the event log they project from.
-//! The HTTP page, the MCP server and the wake listeners build on it in later steps.
+//! The store holds asks, the owner's answers and the event log they project from; the server puts
+//! it behind HTTP. The page, the MCP server and the wake listeners build on both in later steps.
 
+pub mod config;
 pub mod error;
+pub mod http;
 pub mod model;
+pub mod server;
 pub mod store;
 
+pub use config::{Config, ConfigError};
 pub use error::{Error, Result};
 pub use model::{Actor, AnswerIn, Answered, Event, Role, Versioned};
+pub use server::{ServerError, Stopped};
 pub use store::Store;

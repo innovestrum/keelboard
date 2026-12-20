@@ -1,11 +1,14 @@
-fn main() {
-    // The server, MCP and CLI land in step 2; this binary only proves the store opens.
-    let path = std::env::args().nth(1).unwrap_or_else(|| "board.db".into());
-    match keelboard::Store::open(&path) {
-        Ok(_) => println!("keelboard {}: {path} ready", env!("CARGO_PKG_VERSION")),
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let run = keelboard::Config::from_env()
+        .map_err(keelboard::ServerError::from)
+        .and_then(|config| keelboard::server::run(&config));
+    match run {
+        Ok(_) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("keelboard: {e}");
-            std::process::exit(1);
+            ExitCode::FAILURE
         }
     }
 }
