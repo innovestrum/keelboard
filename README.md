@@ -6,7 +6,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route; the board page, the image and export come next, then the MCP server, CLI and wake listeners.
+Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; the board page and export come next, then the MCP server, CLI and wake listeners.
 
 ## Develop
 
@@ -23,6 +23,20 @@ curl http://127.0.0.1:8080/healthz        # ok
 Ctrl-C or SIGTERM stops it: in-flight requests, and the store calls they started, get the drain time; then SQLite closes cleanly.
 
 Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
+
+## Container
+
+Docker (or OrbStack) on the host; the image is Alpine with a static musl binary ([ADR-0002](docs/decisions/0002-alpine-runtime-image.md)).
+
+```sh
+docker build -t keelboard .
+docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
+curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy)
+docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
+.github/scripts/container_smoke.sh keelboard   # what CI checks
+```
+
+Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; publish on the host's `127.0.0.1` only, as above. It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
 
 ## Configure
 
@@ -50,6 +64,7 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
 - `tests/contract.rs`: the behaviour the cruiso skill depends on; `tests/server.rs`: the guard and the stop lifecycle over real sockets.
+- `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.
 - `.claude/`, `AGENTS.md`: the agent harness, ported from cruiso through [keelson](https://github.com/innovestrum/keelson).

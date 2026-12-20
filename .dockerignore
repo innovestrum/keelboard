@@ -1,0 +1,6 @@
+# The build needs Cargo.toml, Cargo.lock, schema/ and src/; keep worktrees, targets and local data out.
+*
+!Cargo.toml
+!Cargo.lock
+!schema/
+!src/
