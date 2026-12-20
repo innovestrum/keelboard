@@ -21,6 +21,8 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 **One coordinator** (owner, chat, 2026-12-15: "one coordinator for this project from the start, no variants: mostly the engineering role with some product mixed in"; #28): cruiso's `run-the-stage` and `close-a-stage` are ported as one skill, `coordinate`, cut to milestones and labels, with the product calls this size needs (Value, owner decisions, roadmap scope) folded in. The first port left the loop out because main could cover it; with no skill to run, nothing made a session *be* that main.
 
+**`KEELBOARD_ROLE`** (owner, chat, 2026-12-20; #32): cruiso's `CRUISO_ROLE` is ported as one variable with one value, `coordinator`, read by a `SessionStart` hook that tells the session to run `coordinate`. It is not cruiso's role presets: there is no second role and no preset file, only a way to start the one coordinator without typing "ты координатор". It lives in the Claude environment, never in the service's `KEELBOARD_*` config.
+
 ## Rejected
 
 - **Loading the standards from the `innovestrum-standards` plugin.** Cloud sessions don't get user-level plugins, and a repo whose rules live elsewhere can drift without a PR.
