@@ -133,7 +133,7 @@ Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.m
 
 keelboard has **one coordinator**, main itself: the engineering role with the product calls this size needs, no role variants or presets (ADR-0003). "ты координатор" on a session start runs `coordinate`.
 
-**`KEELBOARD_ROLE=coordinator`** in the Claude environment's variables does the same with nothing typed: a `SessionStart` hook in [`.claude/settings.json`](.claude/settings.json) tells the session to run `coordinate`. `coordinator` is the only value; unset means no role, any other value is ignored with a one-line note. Subagents inherit the variable and ignore it: they keep the role they were dispatched as. It is harness-only, not service config (§7): the binary never reads it.
+**`KEELBOARD_ROLE=coordinator`** in the Claude environment's variables does the same with nothing typed: a `SessionStart` hook (matcher `startup`) in [`.claude/settings.json`](.claude/settings.json) tells a new session to run `coordinate`; a resume or compaction gets no note, so a live run isn't restarted. `coordinator` is the only value; unset means no role, any other value gets a fixed one-line "ignored" note. Subagents get no `SessionStart` (it fires for the top-level session only) and keep the role they were dispatched as; a subagent that sees the note anyway ignores it. It is harness-only, not service config (§7): the binary never reads it.
 
 | Role | Runs | Hands back |
 |---|---|---|

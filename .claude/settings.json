@@ -34,10 +34,11 @@
   "hooks": {
     "SessionStart": [
       {
+        "matcher": "startup",
         "hooks": [
           {
             "type": "command",
-            "command": "case \"${KEELBOARD_ROLE:-}\" in \"\") ;; coordinator) echo \"KEELBOARD_ROLE=coordinator: this session is keelboard's coordinator (AGENTS.md §11). Run the coordinate skill now, as if the owner had said \\\"ты координатор\\\".\" ;; *) printf 'KEELBOARD_ROLE=%s is not a keelboard role and is ignored; the only value is coordinator (AGENTS.md §11).\\n' \"$KEELBOARD_ROLE\" ;; esac; exit 0"
+            "command": "case \"${KEELBOARD_ROLE:-}\" in \"\") ;; coordinator) echo \"KEELBOARD_ROLE=coordinator: this session is keelboard's coordinator (AGENTS.md §11). Run the coordinate skill now, as if the owner had said \\\"ты координатор\\\".\" ;; *) echo \"KEELBOARD_ROLE is set to a value that is not a keelboard role and is ignored; the only value is coordinator (AGENTS.md §11).\" ;; esac; exit 0"
           }
         ]
       }
