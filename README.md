@@ -20,7 +20,7 @@ KEELBOARD_DATA_DIR=/tmp/kb cargo run      # serves http://127.0.0.1:8080
 curl http://127.0.0.1:8080/healthz        # ok
 ```
 
-Ctrl-C or SIGTERM stops it: in-flight requests get the drain time, then SQLite closes cleanly.
+Ctrl-C or SIGTERM stops it: in-flight requests, and the store calls they started, get the drain time; then SQLite closes cleanly.
 
 Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
 
@@ -34,7 +34,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
 | `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
-| `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests before cutting them. |
+| `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 

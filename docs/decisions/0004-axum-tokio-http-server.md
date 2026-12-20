@@ -18,7 +18,7 @@ Measured 2026-12-20 in the release profile (`opt-level = "z"`, LTO, strip; Linux
 | step 3: hyper + rmcp 3.16 | 2,979,320 B | +1.55 MB | — |
 | step 3: axum + rmcp 3.16 | 3,072,504 B | +1.65 MB | 155 |
 
-All pass `cargo deny`; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). As locked (tokio 1.55, 31 new crates, 1,835,376 B in CI's `size` job against 1,420,328 B on main), the one new duplicate is `windows-link` (0.101 via tokio, 0.2 via `parking_lot` and `windows-sys`), Windows-only and so never in the Linux or macOS binary; `deny` warns on duplicates, it doesn't fail. The step-3 axum total matches ADR-0001's prototype (3.1 MB).
+All pass `cargo deny`; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). As locked (tokio 1.55, 31 new crates, 1,840,112 B in CI's `size` job against 1,420,328 B on main), the one new duplicate is `windows-link` (0.101 via tokio, 0.2 via `parking_lot` and `windows-sys`), Windows-only and so never in the Linux or macOS binary; `deny` warns on duplicates, it doesn't fail. The step-3 axum total matches ADR-0001's prototype (3.1 MB).
 
 ## Decision
 
