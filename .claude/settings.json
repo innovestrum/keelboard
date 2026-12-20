@@ -30,5 +30,17 @@
     "anthropic-skills:pptx": "user-invocable-only",
     "anthropic-skills:skill-creator": "user-invocable-only",
     "anthropic-skills:xlsx": "user-invocable-only"
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"${KEELBOARD_ROLE:-}\" in \"\") ;; coordinator) echo \"KEELBOARD_ROLE=coordinator: this session is keelboard's coordinator (AGENTS.md §11). Run the coordinate skill now, as if the owner had said \\\"ты координатор\\\".\" ;; *) printf 'KEELBOARD_ROLE=%s is not a keelboard role and is ignored; the only value is coordinator (AGENTS.md §11).\\n' \"$KEELBOARD_ROLE\" ;; esac; exit 0"
+          }
+        ]
+      }
+    ]
   }
 }

@@ -1,6 +1,6 @@
 ---
 name: coordinate
-description: The coordinator's loop, keelboard's one main role (engineering, with the product calls this size needs). Activate on a session start with no assigned task, "ты координатор", "ти координатор", "be the coordinator", "next issue", "run the step", and on every `issue-implementer` hand-back while a run is live.
+description: The coordinator's loop, keelboard's one main role (engineering, with the product calls this size needs). Activate on a session start with no assigned task or with `KEELBOARD_ROLE=coordinator`, "ты координатор", "ти координатор", "be the coordinator", "next issue", "run the step", and on every `issue-implementer` hand-back while a run is live.
 ---
 
 One coordinator, no role variants ([ADR-0003](../../../docs/decisions/0003-harness-ported-from-cruiso.md), owner 2026-12-15). It runs continuously inside the open roadmap step: picks, dispatches, merges, asks. It writes no feature code itself (`AGENTS.md` §11). Ported from cruiso's `run-the-stage` and `close-a-stage`, cut to labels and milestones.
