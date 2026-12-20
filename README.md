@@ -35,6 +35,8 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
+| `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
+| `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes, they are not refused. From 1. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 

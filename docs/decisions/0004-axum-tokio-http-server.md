@@ -1,6 +1,6 @@
 # 0004: axum and tokio as the HTTP server and async runtime
 
-- Status: Accepted (owner, 2026-12-21)
+- Status: Accepted (owner, 2026-12-21); the request-limits amendment (#35) Proposed
 - Issue: #8
 
 ## Context
@@ -26,6 +26,16 @@ All pass `cargo deny`; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). As l
 - **tokio with only `rt`, `net`, `signal`, `time`, `sync`, `macros`** (`macros` adds no crate: axum's `tokio` feature already pulls `tokio-macros`). A **current-thread** runtime: a board serves a handful of clients. Store calls queue on one async `Mutex`, so a waiting request holds no thread, and run on the blocking pool, so a slow write never stalls the reactor.
 - **A guard on every route**, the fallback included: a `Host` (and an absolute-form URI authority) outside loopback plus `KEELBOARD_ALLOWED_HOSTS` → `421`; an `Origin` that is present and whose host isn't allowed → `403`, `null` included. No `Origin` passes: CLI, `wget` and MCP clients send none.
 - **A bounded drain.** SIGTERM or SIGINT stops accepting, waits up to `KEELBOARD_DRAIN_SECS` (default 8, under Docker's 10 s stop timeout) for in-flight requests and for any store call they started, even one whose client went away, drops what's left, then closes the `Store` explicitly so SQLite checkpoints the WAL.
+- **Request limits** (amendment, #35): a header-read timeout, `KEELBOARD_HEADER_TIMEOUT_SECS` (default 30), on every request head, the first and each one after on keep-alive; and a cap of `KEELBOARD_MAX_CONNECTIONS` (default 256) connections served at once. Over the cap the server stops accepting until a connection closes, so new clients wait in the listen backlog rather than being refused.
+
+## Amendment: our own accept loop (#35)
+
+axum 0.8.9's `serve` builds hyper's connection builder without a timer, so it has no header-read timeout, and it has no connection cap. Both are merged upstream (tokio-rs/axum#3478, #3489) but unreleased. Until then `src/server/accept.rs` owns the accept loop: hyper's plain HTTP/1 `server::conn::http1::Builder` with `TokioTimer` and `header_read_timeout`, the `Router` through hyper-util's `TowerToHyperService`, a `Semaphore` slot taken before each `accept`, and hyper-util's `GracefulShutdown` for the stop. Not hyper-util's protocol-detecting `auto` builder: it doesn't time out a connection that sends nothing (hyperium/hyper#3756).
+
+- **hyper 1.13 (`http1`, `server`) and hyper-util 0.1.22 (`http1`, `server-graceful`, `service`, `tokio`) become direct dependencies.** Both were already locked through axum; `server-graceful` adds only `tokio/sync`, which we enable. No new crate enters `Cargo.lock`.
+- **The drain runs on our loop** instead of `axum::serve`'s graceful shutdown, with the same contract: on stop the listener closes, every connection is told to finish the request it is on, and `KEELBOARD_DRAIN_SECS` bounds the wait for them and their store calls. A connection stuck mid-head holds the drain until it runs out, then is cut.
+- **Removal trigger: axum 0.9 released.** Delete `src/server/accept.rs` and the two direct hyper deps, and serve through `axum::serve` with its header-read timeout and `ListenerExt::limit_connections`; the variables and their defaults stay. Each site carries `TODO(#35)`. The silent and half-sent connection tests gate that move.
+- **Out of scope:** a request-body limit and a slow-body timeout come with the first route that takes a body (#10); live-update connections (#9) each hold a slot and size against the cap.
 
 ## Rejected
 
@@ -40,8 +50,8 @@ All pass `cargo deny`; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). As l
 - A crash or kill mid-operation: each write is one transaction (ADR-0001), so SIGKILL leaves a WAL SQLite recovers on the next open; SIGTERM drains first, then closes.
 - A concurrent or repeated call: one async `Mutex` serialises store calls, and the lock moves into the blocking task, so the drain sees a call that outlived its request; a second signal during the drain is absorbed by the installed handler and doesn't restart or extend it.
 - A hostile or malformed input: DNS rebinding and cross-site requests stop at the guard before any handler; wildcards, ports and URLs are refused in `KEELBOARD_ALLOWED_HOSTS`; the bind defaults to `127.0.0.1`.
-- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. `axum::serve` sets no header-read timeout and no connection cap, so a local client can hold connections open until the drain; those limits and request-body limits are #35, due before the live-update and body routes (#9, #10).
+- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. a client that sends nothing, half a request head, or idles on keep-alive is closed after the header timeout; past the connection cap new clients wait instead of growing memory per connection. Request-body limits are #10.
 
 ## Compliance
 
-`tests/server.rs` drives each case: a foreign Host on a known and an unknown path, a foreign and a `null` Origin, a stop fired while a write holds the store (the write lands, the WAL is gone, the database reopens with it), a store call that outlived its request holding the drain open, a drain cut by a hung request, and the binary under a real SIGTERM. A new route sits behind `http::router`'s guard layer; a new tokio or axum feature is a change to this record.
+`tests/server.rs` drives each case: a foreign Host on a known and an unknown path, a foreign and a `null` Origin, a stop fired while a write holds the store (the write lands, the WAL is gone, the database reopens with it), a store call that outlived its request holding the drain open, a drain cut by a hung request, a silent, a half-sent and an idle keep-alive connection closed by the header timeout, a client over the cap waiting for a slot and then served, a drain bounded with stuck connections open, and the binary under a real SIGTERM, with stuck connections too. A new route sits behind `http::router`'s guard layer; a new tokio, axum, hyper or hyper-util feature is a change to this record.
