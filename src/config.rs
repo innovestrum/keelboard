@@ -1,0 +1,212 @@
+//! The process's configuration: `KEELBOARD_*` environment variables, parsed here and nowhere else.
+//! Unknown `KEELBOARD_*` names are ignored: `KEELBOARD_ROLE` belongs to the agent harness.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use thiserror::Error;
+
+pub const BIND: &str = "KEELBOARD_BIND";
+pub const PORT: &str = "KEELBOARD_PORT";
+pub const DATA_DIR: &str = "KEELBOARD_DATA_DIR";
+pub const ALLOWED_HOSTS: &str = "KEELBOARD_ALLOWED_HOSTS";
+pub const DRAIN_SECS: &str = "KEELBOARD_DRAIN_SECS";
+
+const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+const DEFAULT_PORT: u16 = 8080;
+const DEFAULT_DATA_DIR: &str = "./data";
+/// Under Docker's 10 s stop timeout, so a drain finishes before the SIGKILL.
+const DEFAULT_DRAIN_SECS: u64 = 8;
+
+/// The database file inside the data dir.
+pub const DB_FILE: &str = "board.db";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub bind: IpAddr,
+    /// `0` takes a free port; the startup line names it.
+    pub port: u16,
+    pub data_dir: PathBuf,
+    /// Host names accepted besides the loopback ones, lowercased.
+    pub allowed_hosts: Vec<String>,
+    /// How long a stop waits for in-flight requests before cutting them.
+    pub drain: Duration,
+}
+
+/// One variant per variable, so the message names what to fix.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ConfigError {
+    #[error("{BIND}={0:?} is not an IP address")]
+    Bind(String),
+    #[error("{PORT}={0:?} is not a port (0-65535)")]
+    Port(String),
+    #[error("{DATA_DIR} is empty")]
+    DataDir,
+    #[error("{ALLOWED_HOSTS}: {0:?} is not a host name or IP address")]
+    AllowedHost(String),
+    #[error("{DRAIN_SECS}={0:?} is not a whole number of seconds")]
+    DrainSecs(String),
+    #[error("{0} is not valid UTF-8")]
+    NotUnicode(String),
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            bind: DEFAULT_BIND,
+            port: DEFAULT_PORT,
+            data_dir: PathBuf::from(DEFAULT_DATA_DIR),
+            allowed_hosts: Vec::new(),
+            drain: Duration::from_secs(DEFAULT_DRAIN_SECS),
+        }
+    }
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        let mut vars = HashMap::new();
+        for (name, value) in std::env::vars_os() {
+            let Some(name) = name.to_str().filter(|n| n.starts_with("KEELBOARD_")) else {
+                continue;
+            };
+            let value = value
+                .into_string()
+                .map_err(|_: OsString| ConfigError::NotUnicode(name.into()))?;
+            vars.insert(name.to_owned(), value);
+        }
+        Self::from_vars(vars)
+    }
+
+    /// Parses an explicit variable set; `from_env` passes the process environment.
+    pub fn from_vars<K, V>(vars: impl IntoIterator<Item = (K, V)>) -> Result<Self, ConfigError>
+    where
+        K: Into<String>,
+        V: Into<String>,
+    {
+        let vars: HashMap<String, String> = vars
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        let mut config = Config::default();
+        if let Some(v) = vars.get(BIND) {
+            config.bind = v.parse().map_err(|_| ConfigError::Bind(v.clone()))?;
+        }
+        if let Some(v) = vars.get(PORT) {
+            config.port = v.parse().map_err(|_| ConfigError::Port(v.clone()))?;
+        }
+        if let Some(v) = vars.get(DATA_DIR) {
+            if v.is_empty() {
+                return Err(ConfigError::DataDir);
+            }
+            config.data_dir = PathBuf::from(v);
+        }
+        if let Some(v) = vars.get(ALLOWED_HOSTS) {
+            config.allowed_hosts = parse_hosts(v)?;
+        }
+        if let Some(v) = vars.get(DRAIN_SECS) {
+            let secs = v.parse().map_err(|_| ConfigError::DrainSecs(v.clone()))?;
+            config.drain = Duration::from_secs(secs);
+        }
+        Ok(config)
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.data_dir.join(DB_FILE)
+    }
+}
+
+/// Comma-separated names or IP literals, no ports and no wildcards: each one is an exact match.
+fn parse_hosts(list: &str) -> Result<Vec<String>, ConfigError> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(|h| {
+            let bare = h.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
+            let ip = bare.unwrap_or(h).parse::<IpAddr>().ok();
+            match ip {
+                Some(ip) => Ok(ip.to_string()),
+                None if is_dns_name(h) => Ok(h.to_ascii_lowercase()),
+                None => Err(ConfigError::AllowedHost(h.into())),
+            }
+        })
+        .collect()
+}
+
+fn is_dns_name(h: &str) -> bool {
+    h.split('.').all(|label| {
+        !label.is_empty()
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_bind_loopback() {
+        let c = Config::from_vars(Vec::<(String, String)>::new()).unwrap();
+        assert_eq!(c, Config::default());
+        assert_eq!(c.bind, IpAddr::V4(Ipv4Addr::LOCALHOST));
+        assert_eq!(c.port, 8080);
+        assert_eq!(c.db_path(), PathBuf::from("./data/board.db"));
+        assert_eq!(c.drain, Duration::from_secs(8));
+    }
+
+    #[test]
+    fn every_variable_overrides() {
+        let c = Config::from_vars([
+            (BIND, "0.0.0.0"),
+            (PORT, "0"),
+            (DATA_DIR, "/data"),
+            (ALLOWED_HOSTS, " Mac.Tailnet.ts.net, [::1],10.0.0.2 ,"),
+            (DRAIN_SECS, "0"),
+            ("KEELBOARD_ROLE", "coordinator"),
+        ])
+        .unwrap();
+        assert_eq!(c.bind.to_string(), "0.0.0.0");
+        assert_eq!(c.port, 0);
+        assert_eq!(c.db_path(), PathBuf::from("/data/board.db"));
+        assert_eq!(c.allowed_hosts, ["mac.tailnet.ts.net", "::1", "10.0.0.2"]);
+        assert_eq!(c.drain, Duration::ZERO);
+    }
+
+    #[test]
+    fn each_bad_value_names_its_variable() {
+        let bad = |k: &str, v: &str| Config::from_vars([(k, v)]).unwrap_err();
+        assert_eq!(
+            bad(BIND, "localhost"),
+            ConfigError::Bind("localhost".into())
+        );
+        assert_eq!(bad(PORT, "65536"), ConfigError::Port("65536".into()));
+        assert_eq!(bad(PORT, ""), ConfigError::Port(String::new()));
+        assert_eq!(bad(DATA_DIR, ""), ConfigError::DataDir);
+        assert_eq!(bad(DRAIN_SECS, "-1"), ConfigError::DrainSecs("-1".into()));
+        assert!(bad(PORT, "x").to_string().starts_with("KEELBOARD_PORT="));
+    }
+
+    #[test]
+    fn allowed_hosts_refuse_wildcards_ports_and_urls() {
+        for h in [
+            "*",
+            "*.ts.net",
+            "evil.example:80",
+            "http://evil.example",
+            "a..b",
+            "-a.b",
+        ] {
+            assert_eq!(
+                Config::from_vars([(ALLOWED_HOSTS, h)]).unwrap_err(),
+                ConfigError::AllowedHost(h.into()),
+                "{h}"
+            );
+        }
+    }
+}
