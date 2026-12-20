@@ -39,11 +39,13 @@ pub enum Stopped {
     DrainTimedOut,
 }
 
-/// Serves `app` until `shutdown` resolves, then stops accepting and gives in-flight requests
-/// `drain` to finish. A timed-out drain leaves their tasks to the runtime's shutdown.
+/// Serves `app` until `shutdown` resolves, then stops accepting and gives in-flight requests, and
+/// the `board` calls they started, `drain` to finish. A timed-out drain leaves the rest to the
+/// runtime's shutdown.
 pub async fn serve<F>(
     listener: TcpListener,
     app: Router,
+    board: &Board,
     drain: Duration,
     shutdown: F,
 ) -> io::Result<Stopped>
@@ -67,8 +69,13 @@ where
             .map_err(io::Error::other)?
             .map(|()| Stopped::Drained);
     }
-    match tokio::time::timeout(drain, &mut server).await {
-        Ok(joined) => joined.map_err(io::Error::other)?.map(|()| Stopped::Drained),
+    let drained = async {
+        (&mut server).await.map_err(io::Error::other)??;
+        board.idle().await;
+        Ok::<_, io::Error>(())
+    };
+    match tokio::time::timeout(drain, drained).await {
+        Ok(result) => result.map(|()| Stopped::Drained),
         Err(_) => {
             server.abort();
             Ok(Stopped::DrainTimedOut)
@@ -113,15 +120,15 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let stopped = runtime.block_on(listen(config, board.clone()));
+    let stopped = runtime.block_on(listen(config, &board));
     // Drop the tasks a timed-out drain left behind; don't wait on a store call still running.
     runtime.shutdown_background();
     let stopped = stopped?;
-    close(board, &path)?;
+    close(&board, &path)?;
     Ok(stopped)
 }
 
-async fn listen(config: &Config, board: Board) -> Result<Stopped, ServerError> {
+async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> {
     let stop = stop_signal()?;
     let addr = SocketAddr::new(config.bind, config.port);
     let listener = TcpListener::bind(addr)
@@ -133,31 +140,31 @@ async fn listen(config: &Config, board: Board) -> Result<Stopped, ServerError> {
         listener.local_addr()?,
         config.db_path().display()
     );
-    let app = http::router(board, HostPolicy::new(&config.allowed_hosts));
+    let app = http::router(board.clone(), HostPolicy::new(&config.allowed_hosts));
     let drain = config.drain;
     let stop = async move {
         stop.await;
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };
-    let stopped = serve(listener, app, drain, stop).await?;
+    let stopped = serve(listener, app, board, drain, stop).await?;
     if stopped == Stopped::DrainTimedOut {
         println!("keelboard: drain timed out, open requests were cut");
     }
     Ok(stopped)
 }
 
-fn close(board: Board, path: &std::path::Path) -> Result<(), ServerError> {
-    match board.into_store() {
-        Ok(store) => {
+fn close(board: &Board, path: &std::path::Path) -> Result<(), ServerError> {
+    match board.take() {
+        Some(store) => {
             store.shutdown().map_err(|source| ServerError::Store {
                 path: path.to_owned(),
                 source,
             })?;
             println!("keelboard stopped: store closed");
         }
-        // Only after a timed-out drain: SQLite rolls the open transaction back from the WAL on the next start.
-        Err(_) => println!(
-            "keelboard stopped: a store call was still running, store left to WAL recovery"
+        // A call outlived the drain: SQLite rolls its open transaction back from the WAL on the next start.
+        None => println!(
+            "keelboard stopped: a store call outlived the drain, store left to WAL recovery"
         ),
     }
     Ok(())

@@ -42,31 +42,41 @@ fn wal(db: &Path) -> PathBuf {
 struct Running {
     addr: SocketAddr,
     stop: oneshot::Sender<()>,
-    thread: JoinHandle<Stopped>,
+    /// Signals once `serve` has seen the stop.
+    fired: mpsc::Receiver<()>,
+    done: mpsc::Receiver<Stopped>,
 }
 
 /// Serves `app` on a free loopback port in its own runtime, shut down the way `server::run` does it.
-fn start(app: Router, drain: Duration) -> Running {
+fn start(app: Router, board: Board, drain: Duration) -> Running {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();
-    let thread = std::thread::spawn(move || {
+    let (fired_tx, fired) = mpsc::channel();
+    let (done_tx, done) = mpsc::channel();
+    std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         let result = rt.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            serve(listener, app, drain, async {
+            let shutdown = async move {
                 let _ = stopped.await;
-            })
-            .await
+                fired_tx.send(()).unwrap();
+            };
+            serve(listener, app, &board, drain, shutdown).await
         });
         rt.shutdown_background();
-        result.unwrap()
+        done_tx.send(result.unwrap()).unwrap();
     });
-    Running { addr, stop, thread }
+    Running {
+        addr,
+        stop,
+        fired,
+        done,
+    }
 }
 
 /// One HTTP/1.x request with exactly the headers given; returns the status code and the body.
@@ -91,22 +101,31 @@ fn get(addr: SocketAddr, path: &str, headers: &[&str]) -> (u16, String) {
     request(addr, &head)
 }
 
-fn board_app() -> (Router, Running) {
+fn board_app() -> Running {
+    let board = Board::new(Store::open_in_memory().unwrap());
     let app = router(
-        Board::new(Store::open_in_memory().unwrap()),
+        board.clone(),
         HostPolicy::new(&["mac.tailnet.ts.net".into()]),
     );
-    (app.clone(), start(app, Duration::from_secs(5)))
+    start(app, board, Duration::from_secs(5))
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// Sends the stop and waits until `serve` has seen it.
+fn fire(server: Running) -> (mpsc::Receiver<Stopped>, SocketAddr) {
+    server.stop.send(()).unwrap();
+    server.fired.recv_timeout(WAIT).unwrap();
+    (server.done, server.addr)
 }
 
 fn stop(server: Running) -> Stopped {
-    server.stop.send(()).unwrap();
-    server.thread.join().unwrap()
+    fire(server).0.recv_timeout(WAIT).unwrap()
 }
 
 #[test]
 fn health_answers_on_loopback_names() {
-    let (_, server) = board_app();
+    let server = board_app();
     let port = server.addr.port();
     for host in [
         format!("127.0.0.1:{port}"),
@@ -124,7 +143,7 @@ fn health_answers_on_loopback_names() {
 
 #[test]
 fn foreign_host_is_refused_on_every_path() {
-    let (_, server) = board_app();
+    let server = board_app();
     for path in ["/healthz", "/no-such-route"] {
         let (status, _) = get(server.addr, path, &["Host: rebind.evil.example:8080"]);
         assert_eq!(status, 421, "{path}");
@@ -142,7 +161,7 @@ fn foreign_host_is_refused_on_every_path() {
 
 #[test]
 fn foreign_origin_is_refused_own_origin_passes() {
-    let (_, server) = board_app();
+    let server = board_app();
     let port = server.addr.port();
     let host = format!("Host: 127.0.0.1:{port}");
     for (origin, want) in [
@@ -161,29 +180,45 @@ fn foreign_origin_is_refused_own_origin_passes() {
     stop(server);
 }
 
-/// A route whose store write waits at a gate while holding the store, and says when it got there.
+/// Routes whose store write waits at a gate while holding the store, and say when they got there:
+/// `/write` answers after the write, `/write-detached` at once, leaving the call running.
 fn gated_write(board: &Board) -> (Router, mpsc::Receiver<()>, mpsc::Sender<()>) {
     let (entered_tx, entered) = mpsc::channel();
     let (release, gate) = mpsc::channel::<()>();
     let gate = Arc::new(Mutex::new(gate));
     let board = board.clone();
-    let app = Router::new().route(
-        "/write",
-        post(move || {
-            let (board, entered_tx, gate) = (board.clone(), entered_tx.clone(), gate.clone());
-            async move {
-                board
-                    .call(move |store| {
-                        entered_tx.send(()).unwrap();
-                        gate.lock().unwrap().recv().unwrap();
-                        store.push(Role::Engineering, "q8-1", ask(), None).unwrap();
-                    })
-                    .await
-                    .unwrap();
-                "written\n"
-            }
-        }),
-    );
+    let write = move || {
+        let (board, entered_tx, gate) = (board.clone(), entered_tx.clone(), gate.clone());
+        async move {
+            board
+                .call(move |store| {
+                    entered_tx.send(()).unwrap();
+                    gate.lock().unwrap().recv().unwrap();
+                    store.push(Role::Engineering, "q8-1", ask(), None).unwrap();
+                })
+                .await
+                .unwrap();
+        }
+    };
+    let detached = write.clone();
+    let app = Router::new()
+        .route(
+            "/write",
+            post(move || {
+                let write = write();
+                async move {
+                    write.await;
+                    "written\n"
+                }
+            }),
+        )
+        .route(
+            "/write-detached",
+            post(move || {
+                tokio::spawn(detached());
+                async { "accepted\n" }
+            }),
+        );
     (app, entered, release)
 }
 
@@ -196,13 +231,24 @@ fn ask() -> serde_json::Value {
     })
 }
 
-fn post_write(addr: SocketAddr) -> JoinHandle<(u16, String)> {
-    std::thread::spawn(move || {
-        request(
-            addr,
-            "POST /write HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0",
-        )
-    })
+fn post_to(addr: SocketAddr, path: &str) -> JoinHandle<(u16, String)> {
+    let head = format!("POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0");
+    std::thread::spawn(move || request(addr, &head))
+}
+
+/// The store after a drain: closed cleanly, no WAL left, and the gated write in it.
+fn assert_write_landed(board: &Board, db: &Path) {
+    let store = board.take().expect("no call holds the store after a drain");
+    store.shutdown().unwrap();
+    assert!(
+        !wal(db).exists(),
+        "a clean close checkpoints and removes the WAL"
+    );
+    let reopened = Store::open(db).unwrap();
+    assert!(
+        reopened.ask("q8-1").unwrap().is_some(),
+        "the drained write is in the database"
+    );
 }
 
 #[test]
@@ -211,33 +257,43 @@ fn stop_mid_write_drains_it_and_closes_the_store() {
     let db = dir.join("board.db");
     let board = Board::new(Store::open(&db).unwrap());
     let (app, entered, release) = gated_write(&board);
-    let server = start(app, Duration::from_secs(10));
+    let server = start(app, board.clone(), WAIT);
 
-    let client = post_write(server.addr);
-    entered.recv_timeout(Duration::from_secs(10)).unwrap();
-    server.stop.send(()).unwrap();
-    // The stop has fired while the write holds the store; the write must still land and be answered.
-    std::thread::sleep(Duration::from_millis(200));
+    let client = post_to(server.addr, "/write");
+    entered.recv_timeout(WAIT).unwrap();
+    let (done, _) = fire(server);
+    // The stop has been seen while the write holds the store; the write must still land and be answered.
     release.send(()).unwrap();
 
     assert_eq!(client.join().unwrap(), (200, "written\n".into()));
-    assert_eq!(server.thread.join().unwrap(), Stopped::Drained);
-    let store = board
-        .into_store()
-        .ok()
-        .expect("no request holds the store after a drain");
-    store.shutdown().unwrap();
-    assert!(
-        !wal(&db).exists(),
-        "a clean close checkpoints and removes the WAL"
-    );
+    assert_eq!(done.recv_timeout(WAIT).unwrap(), Stopped::Drained);
+    assert_write_landed(&board, &db);
+    std::fs::remove_dir_all(dir).unwrap();
+}
 
-    let reopened = Store::open(&db).unwrap();
-    assert!(
-        reopened.ask("q8-1").unwrap().is_some(),
-        "the drained write is in the database"
+#[test]
+fn a_store_call_that_outlived_its_request_is_drained_too() {
+    let dir = temp_dir();
+    let db = dir.join("board.db");
+    let board = Board::new(Store::open(&db).unwrap());
+    let (app, entered, release) = gated_write(&board);
+    let server = start(app, board.clone(), WAIT);
+
+    assert_eq!(
+        post_to(server.addr, "/write-detached").join().unwrap().0,
+        200
     );
-    drop(reopened);
+    entered.recv_timeout(WAIT).unwrap();
+    let (done, _) = fire(server);
+    // No connection is open, but a call still holds the store: the drain must wait for it.
+    assert!(
+        done.recv_timeout(Duration::from_millis(300)).is_err(),
+        "serve returned while a store call was running"
+    );
+    release.send(()).unwrap();
+
+    assert_eq!(done.recv_timeout(WAIT).unwrap(), Stopped::Drained);
+    assert_write_landed(&board, &db);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -247,10 +303,10 @@ fn drain_is_bounded_by_a_hung_request() {
     let db = dir.join("board.db");
     let board = Board::new(Store::open(&db).unwrap());
     let (app, entered, release) = gated_write(&board);
-    let server = start(app, Duration::from_millis(300));
+    let server = start(app, board.clone(), Duration::from_millis(300));
 
-    let _client = post_write(server.addr);
-    entered.recv_timeout(Duration::from_secs(10)).unwrap();
+    let _client = post_to(server.addr, "/write");
+    entered.recv_timeout(WAIT).unwrap();
     let t0 = Instant::now();
     assert_eq!(stop(server), Stopped::DrainTimedOut);
     assert!(
@@ -260,22 +316,18 @@ fn drain_is_bounded_by_a_hung_request() {
     );
 
     // The hung call still holds the store, so nothing may close it under the call's feet.
-    let board = board
-        .into_store()
-        .err()
-        .expect("the hung call still holds the store");
+    assert!(
+        board.take().is_none(),
+        "the hung call still holds the store"
+    );
     release.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut board = board;
+    let deadline = Instant::now() + WAIT;
     let store = loop {
-        match board.into_store() {
-            Ok(store) => break store,
-            Err(b) if Instant::now() < deadline => {
-                board = b;
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(_) => panic!("the store was never released"),
+        if let Some(store) = board.take() {
+            break store;
         }
+        assert!(Instant::now() < deadline, "the store was never released");
+        std::thread::sleep(Duration::from_millis(20));
     };
     store.shutdown().unwrap();
     Store::open(&db).unwrap();

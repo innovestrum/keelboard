@@ -7,7 +7,7 @@
 //! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
 //! local callers apart is the role tokens' job (step 3), not this guard's.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
@@ -15,44 +15,56 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
+use thiserror::Error;
+use tokio::sync::Mutex;
 use tokio::task::JoinError;
 
 use crate::store::Store;
 
-/// The store shared by every request. Calls run one at a time on the blocking pool, so a slow
-/// SQLite write never stalls the async workers.
+/// The store shared by every request. Callers queue on an async lock, so waiting holds no thread;
+/// the call itself runs on the blocking pool, so a slow SQLite write never stalls the reactor.
 #[derive(Clone)]
 pub struct Board {
-    store: Arc<Mutex<Store>>,
+    store: Arc<Mutex<Option<Store>>>,
+}
+
+#[derive(Debug, Error)]
+pub enum CallError {
+    /// The process is stopping and the store has been taken to close it.
+    #[error("the store is closed")]
+    Closed,
+    #[error("store call did not finish: {0}")]
+    Task(#[from] JoinError),
 }
 
 impl Board {
     pub fn new(store: Store) -> Self {
         Board {
-            store: Arc::new(Mutex::new(store)),
+            store: Arc::new(Mutex::new(Some(store))),
         }
     }
 
-    /// Runs `f` with the store locked. Errs only if the task panicked or the runtime is stopping.
-    pub async fn call<T, F>(&self, f: F) -> Result<T, JoinError>
+    /// Runs `f` with the store locked. The lock moves into the blocking task, so a call whose
+    /// request was dropped still holds the store until it finishes, and `idle` waits for it.
+    pub async fn call<T, F>(&self, f: F) -> Result<T, CallError>
     where
         F: FnOnce(&mut Store) -> T + Send + 'static,
         T: Send + 'static,
     {
-        let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || {
-            // A panic inside a call leaves no half-written state behind: its transaction rolled back.
-            let mut guard = store.lock().unwrap_or_else(PoisonError::into_inner);
-            f(&mut guard)
-        })
-        .await
+        let mut guard = Arc::clone(&self.store).lock_owned().await;
+        tokio::task::spawn_blocking(move || guard.as_mut().map(f))
+            .await?
+            .ok_or(CallError::Closed)
     }
 
-    /// The store back once every other handle is gone; `Err` while a request still holds one.
-    pub fn into_store(self) -> Result<Store, Board> {
-        Arc::try_unwrap(self.store)
-            .map(|m| m.into_inner().unwrap_or_else(PoisonError::into_inner))
-            .map_err(|store| Board { store })
+    /// Resolves once no call holds the store.
+    pub async fn idle(&self) {
+        drop(self.store.lock().await);
+    }
+
+    /// Takes the store out to close it; later calls get `Closed`. `None` while a call still holds it.
+    pub fn take(&self) -> Option<Store> {
+        self.store.try_lock().ok()?.take()
     }
 }
 

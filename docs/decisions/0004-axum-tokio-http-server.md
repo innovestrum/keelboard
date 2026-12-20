@@ -18,14 +18,14 @@ Measured 2026-12-20 in the release profile (`opt-level = "z"`, LTO, strip; Linux
 | step 3: hyper + rmcp 3.16 | 2,979,320 B | +1.55 MB | — |
 | step 3: axum + rmcp 3.16 | 3,072,504 B | +1.65 MB | 155 |
 
-All pass `cargo deny` with no new duplicate; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). The step-3 axum total matches ADR-0001's prototype (3.1 MB).
+All pass `cargo deny`; MSRVs (axum 1.80, tokio 1.85) are under ours (1.89). As locked (tokio 1.55, 31 new crates, 1,835,376 B in CI's `size` job against 1,420,328 B on main), the one new duplicate is `windows-link` (0.101 via tokio, 0.2 via `parking_lot` and `windows-sys`), Windows-only and so never in the Linux or macOS binary; `deny` warns on duplicates, it doesn't fail. The step-3 axum total matches ADR-0001's prototype (3.1 MB).
 
 ## Decision
 
 - **axum 0.8, `default-features = false`, features `http1` and `tokio`.** Routing, extractors and middleware come ready for the routes to come; no HTTP/2, JSON or query extractors until a route needs one.
-- **tokio with only `rt`, `net`, `signal`, `time`, `sync`, `macros`** (`macros` adds no crate: axum's `tokio` feature already pulls `tokio-macros`). A **current-thread** runtime: a board serves a handful of clients, and every store call runs on the blocking pool behind one `Mutex`, so a slow write never stalls the reactor.
+- **tokio with only `rt`, `net`, `signal`, `time`, `sync`, `macros`** (`macros` adds no crate: axum's `tokio` feature already pulls `tokio-macros`). A **current-thread** runtime: a board serves a handful of clients. Store calls queue on one async `Mutex`, so a waiting request holds no thread, and run on the blocking pool, so a slow write never stalls the reactor.
 - **A guard on every route**, the fallback included: a `Host` (and an absolute-form URI authority) outside loopback plus `KEELBOARD_ALLOWED_HOSTS` → `421`; an `Origin` that is present and whose host isn't allowed → `403`, `null` included. No `Origin` passes: CLI, `wget` and MCP clients send none.
-- **A bounded drain.** SIGTERM or SIGINT stops accepting, waits up to `KEELBOARD_DRAIN_SECS` (default 8, under Docker's 10 s stop timeout) for in-flight requests, drops what's left, then closes the `Store` explicitly so SQLite checkpoints the WAL.
+- **A bounded drain.** SIGTERM or SIGINT stops accepting, waits up to `KEELBOARD_DRAIN_SECS` (default 8, under Docker's 10 s stop timeout) for in-flight requests and for any store call they started, even one whose client went away, drops what's left, then closes the `Store` explicitly so SQLite checkpoints the WAL.
 
 ## Rejected
 
@@ -38,10 +38,10 @@ All pass `cargo deny` with no new duplicate; MSRVs (axum 1.80, tokio 1.85) are u
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: each write is one transaction (ADR-0001), so SIGKILL leaves a WAL SQLite recovers on the next open; SIGTERM drains first, then closes.
-- A concurrent or repeated call: one `Mutex` serialises store calls; a second signal during the drain is absorbed by the installed handler and doesn't restart or extend it.
+- A concurrent or repeated call: one async `Mutex` serialises store calls, and the lock moves into the blocking task, so the drain sees a call that outlived its request; a second signal during the drain is absorbed by the installed handler and doesn't restart or extend it.
 - A hostile or malformed input: DNS rebinding and cross-site requests stop at the guard before any handler; wildcards, ports and URLs are refused in `KEELBOARD_ALLOWED_HOSTS`; the bind defaults to `127.0.0.1`.
-- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. Request-body limits come with the first route that takes a body (#9, #10).
+- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. `axum::serve` sets no header-read timeout and no connection cap, so a local client can hold connections open until the drain; those limits and request-body limits are #35, due before the live-update and body routes (#9, #10).
 
 ## Compliance
 
-`tests/server.rs` drives each case: a foreign Host on a known and an unknown path, a foreign and a `null` Origin, a stop fired while a write holds the store (the write lands, the WAL is gone, the database reopens with it), a drain cut by a hung request, and the binary under a real SIGTERM. A new route sits behind `http::router`'s guard layer; a new tokio or axum feature is a change to this record.
+`tests/server.rs` drives each case: a foreign Host on a known and an unknown path, a foreign and a `null` Origin, a stop fired while a write holds the store (the write lands, the WAL is gone, the database reopens with it), a store call that outlived its request holding the drain open, a drain cut by a hung request, and the binary under a real SIGTERM. A new route sits behind `http::router`'s guard layer; a new tokio or axum feature is a change to this record.
