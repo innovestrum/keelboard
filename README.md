@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Next come tokens and sign-in with the agents' calls (MCP and CLI), then a richer default page, then waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Step 3 adds tokens and sign-in with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
 
 ## Develop
 
@@ -42,12 +42,31 @@ Docker 25 or newer (or OrbStack) on the host; the image is Alpine with a static 
 ```sh
 docker build -t keelboard .
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
-curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy)
+curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy); the page is on http://127.0.0.1:8080
 docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
 .github/scripts/container_smoke.sh keelboard   # what CI checks; needs cargo too
 ```
 
 Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; keep the bind at `0.0.0.0` (the `HEALTHCHECK` probes `127.0.0.1`) and publish on the host's `127.0.0.1` only, as above. It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
+
+After a restart of the computer, start Docker or OrbStack, then run `docker start keelboard`.
+
+A new container board is empty, and agents can't push asks to it until step 3. To see one with sample asks, move the demo's board into a volume of its own. Leave the demo running in one terminal:
+
+```sh
+KEELBOARD_PORT=8099 cargo run --example demo
+```
+
+In another, once it says "One more ask is on the board":
+
+```sh
+KEELBOARD_DATA_DIR="$(ls -dt "${TMPDIR:-/tmp}"/keelboard-demo-* | head -1)" cargo run -- export /tmp/samples.keelboard &&
+docker run --rm --read-only -v keelboard-samples:/data \
+  -v /tmp/samples.keelboard:/board.keelboard:ro keelboard import /board.keelboard &&
+docker run -d --name keelboard-samples --read-only -v keelboard-samples:/data -p 127.0.0.1:8081:8080 keelboard
+```
+
+The board is on http://127.0.0.1:8081. To remove it: `docker rm -f keelboard-samples && docker volume rm keelboard-samples && rm /tmp/samples.keelboard`.
 
 ## Configure
 
@@ -81,7 +100,7 @@ docker cp keelboard:/data/board.keelboard .
 docker exec keelboard rm /data/board.keelboard                   # frees the volume and the name for the next export
 ```
 
-Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`:
+Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`. The old container holds the name and the port, so first `docker stop keelboard && docker rm keelboard`; its volume stays:
 
 ```sh
 docker run --rm --read-only -v keelboard-restored:/data \
