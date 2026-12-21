@@ -28,7 +28,7 @@ sequenceDiagram
 
 Two details matter:
 
-- **Close comes before the decision is written down.** Closing freezes the ask, so the owner's answer can't change while the agent is recording it.
+- **Close comes before the decision is written down.** Closing freezes the ask, so the owner's answer can't change while the agent is recording it. The owner can still remove the ask completely.
 - **Drop deletes the texts.** The history keeps a line saying that an ask was put up, answered, closed and dropped. It doesn't keep the question or the answer. The project's own records must hold the decision ([decision 5](05-open-decisions.md#5-whether-the-board-keeps-decisions)).
 
 ## The states of an ask
@@ -54,7 +54,7 @@ stateDiagram-v2
 | State | What it means |
 |---|---|
 | **Open** | The ask waits for the owner. An answered ask is still open, and the owner can change the answer until the agent closes it. |
-| **Closed** | Frozen. The agent is recording the decision. |
+| **Closed** | Frozen: no new answer and no correction. The agent is recording the decision. |
 | **Removed** | The owner took the ask off the board. Its answer is deleted. This is never treated as an answer. |
 | **Dropped** | The ask and its answer are deleted. Only their lines in the history remain. |
 
@@ -62,7 +62,7 @@ The answer **later** means "not now". The ask stays open.
 
 ## What the board refuses
 
-The store checks every change. When it refuses one, nothing is changed, and the agent or the page learns the exact reason.
+The store checks every change. When it refuses one, nothing is changed, and the caller learns the exact reason. These are the main cases:
 
 | Situation | Why it is refused |
 |---|---|
@@ -73,7 +73,9 @@ The store checks every change. When it refuses one, nothing is changed, and the 
 | An answer chooses an option that doesn't exist, or is empty. | The agent couldn't act on it. |
 | Someone changes or answers a closed or removed ask. | It is frozen, or the owner has taken it away. |
 | An agent drops an ask, but the answer changed after the agent read it. | The new answer would be lost. |
-| A file doesn't fit, because files of open asks fill the space. | Files the owner still needs are never deleted to make room. |
+| A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
+| A file is too big for the space that open asks leave free. | Files the owner still needs are never deleted to make room. |
+| The disk is full. | A half-saved change would be worse than none. |
 
 To change the question itself, the agent puts up a new ask. A correction in place is only for small fixes such as a typo.
 
