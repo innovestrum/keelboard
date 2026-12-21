@@ -84,12 +84,12 @@ fn require_empty(data_dir: &Path) -> Result<()> {
 }
 
 /// The database goes last: until it is there the board doesn't exist, and once it is the blobs are too.
-fn place(staging: &Path, data_dir: &Path) -> io::Result<()> {
+fn place(staging: &Path, data_dir: &Path) -> Result<()> {
     data_dir::sync(&staging.join(BLOBS_DIR))?;
     fs::rename(staging.join(BLOBS_DIR), data_dir.join(BLOBS_DIR))?;
     data_dir::sync(data_dir)?;
     fs::rename(staging.join(DB_FILE), data_dir.join(DB_FILE))?;
-    data_dir::sync(data_dir)?;
+    data_dir::sync(data_dir).map_err(ArchiveError::not_synced(data_dir))?;
     // Empty by now; left behind beside a database it means nothing.
     let _ = fs::remove_dir_all(staging);
     Ok(())

@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use rusqlite::types::{ToSqlOutput, ValueRef};
@@ -29,7 +30,7 @@ pub fn export(data_dir: &Path, dest: &Path) -> Result<Exported> {
     if !data_dir.join(DB_FILE).is_file() {
         return Err(ArchiveError::NoBoard(data_dir.to_owned()));
     }
-    let volume = DirVolume::open(data_dir.join(BLOBS_DIR))?;
+    let volume = DirVolume::at(data_dir.join(BLOBS_DIR));
     export_from(data_dir, &volume, dest)
 }
 
@@ -43,9 +44,8 @@ fn export_from(data_dir: &Path, volume: &dyn Volume, dest: &Path) -> Result<Expo
             continue;
         };
         fs::File::open(&temp.0)?.sync_all()?;
-        refuse_existing(dest)?;
-        fs::rename(&temp.0, dest)?;
-        data_dir::sync(parent(dest))?;
+        publish(&temp.0, dest)?;
+        data_dir::sync(parent(dest)).map_err(ArchiveError::not_synced(dest))?;
         return Ok(exported);
     }
     Err(ArchiveError::Unsettled)
@@ -140,6 +140,21 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(path, flags)
 }
 
+/// A hard link fails on a name taken since the export began, where a rename would replace it. Some
+/// filesystems have no links (exFAT); there only the moment between check and rename is open.
+fn publish(temp: &Path, dest: &Path) -> Result<()> {
+    match fs::hard_link(temp, dest) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            Err(ArchiveError::Exists(dest.to_owned()))
+        }
+        Err(_) => {
+            refuse_existing(dest)?;
+            Ok(fs::rename(temp, dest)?)
+        }
+    }
+}
+
 fn refuse_existing(dest: &Path) -> Result<()> {
     match dest.symlink_metadata() {
         Ok(_) => Err(ArchiveError::Exists(dest.to_owned())),
@@ -153,7 +168,7 @@ fn parent(path: &Path) -> &Path {
         .unwrap_or(Path::new("."))
 }
 
-/// The archive while it is being written; removed on drop unless renamed away first.
+/// The archive while it is being written; this name of it is removed on drop.
 struct Temp(PathBuf);
 
 impl Temp {
@@ -189,7 +204,6 @@ impl ToSql for SqlPath<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
     use std::sync::{Arc, Mutex};
 
     use serde_json::json;
@@ -271,6 +285,17 @@ mod tests {
         assert_eq!(exported.damaged, []);
         assert_eq!(exported.summary.blobs, 1);
         assert_eq!(archived(&dir), (vec![kept], 1));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_appears_under_the_target_name_during_the_export_is_kept() {
+        let dir = data_dir("taken");
+        let mut s = Store::open(dir.join(DB_FILE)).unwrap();
+        s.put_blob(b"x", "image/png").unwrap();
+        let refused = export_racing(&dir, || fs::write(dir.join("out"), b"theirs").unwrap());
+        assert!(matches!(refused, Err(ArchiveError::Exists(_))));
+        assert_eq!(fs::read(dir.join("out")).unwrap(), b"theirs");
         fs::remove_dir_all(&dir).unwrap();
     }
 

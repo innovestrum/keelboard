@@ -275,12 +275,14 @@ fn a_schema_1_board_is_exported_as_it_is_and_migrated_by_the_import() {
     drop(s);
     let db = dir.at("old/board.db");
     sql(&db, "drop table blobs; pragma user_version = 1;");
+    std::fs::remove_dir(dir.at("old/blobs")).unwrap();
     export(&dir.at("old"), &dir.at("archive")).unwrap();
     let schema: i64 = rusqlite::Connection::open(&db)
         .unwrap()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(schema, 1, "the export migrated a live board");
+    assert!(!dir.at("old/blobs").exists());
     import(&dir.at("to"), QUOTA, &dir.at("archive")).unwrap();
     let mut to = dir.board("to");
     assert!(to.ask("q1-1").unwrap().is_some());

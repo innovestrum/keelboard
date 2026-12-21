@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use thiserror::Error;
@@ -49,6 +49,9 @@ pub enum ArchiveError {
     BlobQuota { size: u64, quota: u64 },
     #[error("{path}: {source}")]
     File { path: PathBuf, source: io::Error },
+    /// The export or import itself is complete.
+    #[error("{path} is written, but a power loss could still undo it, syncing failed: {source}")]
+    NotSynced { path: PathBuf, source: io::Error },
     /// [`crate::Error::DiskFull`] among them.
     #[error(transparent)]
     Store(#[from] crate::Error),
@@ -63,6 +66,15 @@ impl From<rusqlite::Error> for ArchiveError {
 impl From<io::Error> for ArchiveError {
     fn from(e: io::Error) -> Self {
         ArchiveError::Store(e.into())
+    }
+}
+
+impl ArchiveError {
+    fn not_synced(path: &Path) -> impl FnOnce(io::Error) -> Self + '_ {
+        |source| ArchiveError::NotSynced {
+            path: path.to_owned(),
+            source,
+        }
     }
 }
 
