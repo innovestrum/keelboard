@@ -107,13 +107,18 @@ async function write(ask, action, fields, notSaved) {
 
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
 
-const drafts = new Map(readDrafts());
+/** An id can hold another question after a drop, and that is another card. */
+const keyOf = (ask) => `${ask.id} ${ask.createdAt}`;
 
+const drafts = readDrafts();
+
+/** Anything but what `keepDraft` writes, such as another build's format, is no draft: it must not stop the page. */
 function readDrafts() {
   try {
-    return JSON.parse(sessionStorage.getItem(DRAFTS)) ?? [];
+    const kept = JSON.parse(sessionStorage.getItem(DRAFTS)) ?? [];
+    return new Map(kept.filter(([key, { ask, note }]) => key === keyOf(ask) && typeof note === "string"));
   } catch {
-    return [];
+    return new Map();
   }
 }
 
@@ -128,9 +133,6 @@ function keepDraft(key, draft) {
 }
 
 // ---- one ask ----
-
-/** An id can hold another question after a drop, and that is another card. */
-const keyOf = (ask) => `${ask.id} ${ask.createdAt}`;
 
 const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim();
 

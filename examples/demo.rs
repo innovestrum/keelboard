@@ -49,7 +49,9 @@ fn run() -> Outcome<()> {
     let listener = listen(&config)?;
     std::fs::create_dir_all(&config.data_dir)?;
     let served = seed(&config.db_path()).and_then(|store| show(store, listener, &config));
-    std::fs::remove_dir_all(&config.data_dir)?;
+    if let Err(e) = std::fs::remove_dir_all(&config.data_dir) {
+        eprintln!("demo: {} is left behind: {e}", config.data_dir.display());
+    }
     served
 }
 
@@ -94,7 +96,7 @@ fn show(store: Store, listener: TcpListener, config: &Config) -> Outcome<()> {
     if let Some(store) = board.take() {
         store.shutdown()?;
     }
-    println!("Stopped, and the sample board is deleted.");
+    println!("Stopped.");
     Ok(())
 }
 
