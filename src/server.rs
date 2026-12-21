@@ -17,6 +17,7 @@ use crate::store::Store;
 
 // TODO(#35): axum 0.9 released → back to `axum::serve`; see the module.
 mod accept;
+mod stall;
 
 /// Why the process could not start or stop cleanly; `main` prints it and exits 1.
 #[derive(Debug, Error)]
@@ -33,10 +34,12 @@ pub enum ServerError {
     Io(#[from] io::Error),
 }
 
-/// What a client may hold: a connection, the time to send a request head, the stop drain.
+/// What a client may hold: a connection, the time to send a request head, the time a response
+/// may stall unread, the stop drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     pub header_timeout: Duration,
+    pub write_timeout: Duration,
     pub max_connections: usize,
     pub drain: Duration,
 }
@@ -45,6 +48,7 @@ impl From<&Config> for Limits {
     fn from(config: &Config) -> Self {
         Limits {
             header_timeout: config.header_timeout,
+            write_timeout: config.write_timeout,
             max_connections: config.max_connections,
             drain: config.drain,
         }
@@ -133,6 +137,7 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
         path: path.clone(),
         source,
     })?;
+    let store = store.with_blob_quota(config.blob_quota);
     let board = Board::new(store);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

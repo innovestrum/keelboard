@@ -35,7 +35,7 @@ axum 0.8.9's `serve` builds hyper's connection builder without a timer, so it ha
 - **hyper 1.13 (`http1`, `server`) and hyper-util 0.1.22 (`http1`, `server-graceful`, `service`, `tokio`) become direct dependencies.** Both were already locked through axum; `server-graceful` adds only `tokio/sync`, which we enable. No new crate enters `Cargo.lock`.
 - **The drain runs on our loop** instead of `axum::serve`'s graceful shutdown, with the same contract: on stop the listener closes, every connection is told to finish the request it is on, and `KEELBOARD_DRAIN_SECS` bounds the wait for them and their store calls. A connection stuck mid-head holds the drain until it runs out, then is cut.
 - **Removal trigger: axum 0.9 released.** Delete `src/server/accept.rs` and the two direct hyper deps, and serve through `axum::serve` with its header-read timeout and `ListenerExt::limit_connections`; the variables and their defaults stay. Each site carries `TODO(#35)`. The silent and half-sent connection tests gate that move.
-- **Out of scope:** the header timeout doesn't cover the rest of a request. A client that trickles a declared body, or stops reading a large response, holds its slot with no timeout. No route takes a body or sends more than a few bytes yet, so the body limit and both stall timeouts come with the first route that does (#10). Live-update connections (#9) each hold a slot and size against the cap.
+- **Out of scope:** the header timeout doesn't cover the rest of a request. The response side came with the blob route: `KEELBOARD_WRITE_TIMEOUT_SECS` cuts a client that stops reading (ADR-0005). The body limit and a body-read timeout come with the first route that takes a body (#17). Live-update connections (#9) each hold a slot and size against the cap.
 
 ## Rejected
 
@@ -50,7 +50,7 @@ axum 0.8.9's `serve` builds hyper's connection builder without a timer, so it ha
 - A crash or kill mid-operation: each write is one transaction (ADR-0001), so SIGKILL leaves a WAL SQLite recovers on the next open; SIGTERM drains first, then closes.
 - A concurrent or repeated call: one async `Mutex` serialises store calls, and the lock moves into the blocking task, so the drain sees a call that outlived its request; a second signal during the drain is absorbed by the installed handler and doesn't restart or extend it.
 - A hostile or malformed input: DNS rebinding and cross-site requests stop at the guard before any handler; wildcards, ports and URLs are refused in `KEELBOARD_ALLOWED_HOSTS`; the bind defaults to `127.0.0.1`.
-- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. a client that sends nothing, half a request head, or idles on keep-alive is closed after the header timeout; past the connection cap new clients wait in the backlog instead of growing memory per connection. Request-body limits are #10.
+- A resource exhausted: a hung request can't hold the stop past the drain; a store call still running then is left to WAL recovery rather than waited on. a client that sends nothing, half a request head, or idles on keep-alive is closed after the header timeout; past the connection cap new clients wait in the backlog instead of growing memory per connection. A response nobody reads is cut by the write timeout (ADR-0005); request-body limits are #17.
 
 ## Compliance
 

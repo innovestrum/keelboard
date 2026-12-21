@@ -3,10 +3,12 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::io;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
-use keelboard::{AnswerIn, Error, Role, Store};
+use keelboard::blobs::{MemVolume, OPAQUE};
+use keelboard::{AnswerIn, BlobId, BlobMeta, Error, Role, Store, Volume};
 use serde_json::{json, Value};
 
 const ENG: Role = Role::Engineering;
@@ -366,5 +368,194 @@ fn a_newer_database_is_refused() {
         Store::open(path.to_str().unwrap()),
         Err(Error::Invalid(_))
     ));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- blobs (ADR-0005) ----
+
+/// An ask showing `blob` as its image.
+fn ask_showing(issue: i64, blob: &BlobMeta) -> Value {
+    let mut doc = ask(issue, ENG, T1);
+    doc["images"] = json!([{ "name": "shot", "after": blob.id.url() }]);
+    doc
+}
+
+fn ids(s: &Store) -> Vec<BlobId> {
+    s.blobs().unwrap().into_iter().map(|b| b.id).collect()
+}
+
+#[test]
+fn rotation_evicts_oldest_first_and_never_an_open_asks_blob() {
+    let mut s = store().with_blob_quota(100);
+    let shown = s.put_blob(&[1; 30], "image/png").unwrap();
+    s.push(ENG, "q1-1", ask_showing(1, &shown), None).unwrap();
+    let closed = s.put_blob(&[2; 30], "image/png").unwrap();
+    s.push(ENG, "q2-1", ask_showing(2, &closed), None).unwrap();
+    s.close(ENG, "q2-1", 1).unwrap();
+    let dropped = s.put_blob(&[3; 30], "image/png").unwrap();
+    s.push(ENG, "q3-1", ask_showing(3, &dropped), None).unwrap();
+    s.drop_ask(ENG, "q3-1", 1, None).unwrap();
+
+    // 90 + 30 > 100: the oldest blob no open ask names goes, the open ask's older one stays.
+    let fourth = s.put_blob(&[4; 30], "image/png").unwrap();
+    assert_eq!(ids(&s), [shown.id, dropped.id, fourth.id]);
+    assert_eq!(s.blob(closed.id).unwrap(), None);
+    let fifth = s.put_blob(&[5; 30], "image/png").unwrap();
+    assert_eq!(ids(&s), [shown.id, fourth.id, fifth.id]);
+    let sixth = s.put_blob(&[6; 30], "image/png").unwrap();
+    assert_eq!(ids(&s), [shown.id, fifth.id, sixth.id]);
+    assert_eq!(s.blob(shown.id).unwrap().unwrap().bytes, [1; 30]);
+    let total: u64 = s.blobs().unwrap().iter().map(|b| b.size).sum();
+    assert!(total <= 100, "{total}");
+}
+
+#[test]
+fn a_blob_the_open_asks_leave_no_room_for_is_refused_and_evicts_nothing() {
+    let mut s = store().with_blob_quota(100);
+    let shown = s.put_blob(&[1; 60], "image/png").unwrap();
+    s.push(ENG, "q1-1", ask_showing(1, &shown), None).unwrap();
+    let loose = s.put_blob(&[2; 30], "image/png").unwrap();
+    assert!(matches!(
+        s.put_blob(&[3; 50], "image/png"),
+        Err(Error::BlobQuota { size: 50, room: 40 })
+    ));
+    assert!(matches!(
+        s.put_blob(&[4; 101], "image/png"),
+        Err(Error::BlobQuota { size: 101, .. })
+    ));
+    assert_eq!(
+        ids(&s),
+        [shown.id, loose.id],
+        "a refused put evicted a blob"
+    );
+    // Once the ask is removed its blob can go too.
+    s.remove("q1-1").unwrap();
+    s.put_blob(&[3; 50], "image/png").unwrap();
+    assert_eq!(s.blob(shown.id).unwrap(), None);
+}
+
+/// A volume that runs out of space on demand.
+struct Filling {
+    inner: MemVolume,
+    full: Arc<AtomicBool>,
+}
+
+impl Volume for Filling {
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
+        if self.full.load(Ordering::SeqCst) {
+            return Err(io::Error::from(io::ErrorKind::StorageFull));
+        }
+        self.inner.write(id, bytes)
+    }
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {
+        self.inner.read(id)
+    }
+    fn remove(&mut self, id: BlobId) -> io::Result<()> {
+        self.inner.remove(id)
+    }
+    fn recover(&mut self) -> io::Result<Vec<BlobId>> {
+        self.inner.recover()
+    }
+}
+
+#[test]
+fn disk_full_on_a_blob_write_is_its_own_error_and_keeps_nothing() {
+    let full = Arc::new(AtomicBool::new(false));
+    let volume = Filling {
+        inner: MemVolume::default(),
+        full: Arc::clone(&full),
+    };
+    let mut s = store().with_volume(volume).unwrap().with_blob_quota(100);
+    let old = s.put_blob(&[1; 60], "image/png").unwrap();
+    full.store(true, Ordering::SeqCst);
+    // The put would evict `old` to fit; the failed write must leave it, and add no row.
+    assert!(matches!(
+        s.put_blob(&[2; 60], "image/png"),
+        Err(Error::DiskFull(_))
+    ));
+    assert_eq!(ids(&s), [old.id]);
+    assert_eq!(s.blob(old.id).unwrap().unwrap().bytes, [1; 60]);
+    full.store(false, Ordering::SeqCst);
+    let new = s.put_blob(&[2; 60], "image/png").unwrap();
+    assert_eq!(ids(&s), [new.id]);
+}
+
+#[test]
+fn blobs_keep_only_inline_safe_types() {
+    let mut s = store();
+    let png = s.put_blob(b"png", "image/png").unwrap();
+    let svg = s
+        .put_blob(b"<svg onload=alert(1)>", "image/svg+xml")
+        .unwrap();
+    let html = s.put_blob(b"<script>", "text/html; charset=utf-8").unwrap();
+    assert_eq!(png.content_type, "image/png");
+    assert_eq!(svg.content_type, OPAQUE);
+    assert_eq!(s.blob(html.id).unwrap().unwrap().meta.content_type, OPAQUE);
+}
+
+fn blob_dir() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("keelboard-blobs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn blobs_survive_a_restart_and_crash_leftovers_are_cleared() {
+    let dir = blob_dir();
+    let db = dir.join("board.db");
+    let files = dir.join("blobs");
+    let (kept, lost) = {
+        let mut s = Store::open(&db).unwrap();
+        let kept = s.put_blob(&[7; 10], "audio/webm").unwrap();
+        let lost = s.put_blob(&[8; 10], "audio/webm").unwrap();
+        (kept, lost)
+    };
+    // What a crash can leave: a temp file, a file whose row never committed, a row whose file is gone.
+    let orphan = BlobId::parse("0123456789abcdef0123456789abcdef").unwrap();
+    std::fs::write(files.join(format!(".{orphan}.tmp")), b"half").unwrap();
+    std::fs::write(files.join(orphan.to_string()), b"no row").unwrap();
+    std::fs::remove_file(files.join(lost.id.to_string())).unwrap();
+    std::fs::write(files.join("notes.txt"), b"not ours").unwrap();
+
+    let s = Store::open(&db).unwrap();
+    assert_eq!(s.blobs().unwrap(), std::slice::from_ref(&kept));
+    assert_eq!(s.blob(kept.id).unwrap().unwrap().bytes, [7; 10]);
+    let mut left: Vec<String> = std::fs::read_dir(&files)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, [kept.id.to_string(), "notes.txt".into()]);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
+    let dir = std::env::temp_dir().join(format!("keelboard-v1-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("board.db");
+    Store::open(&db)
+        .unwrap()
+        .push(ENG, "q1-1", ask(1, ENG, T1), None)
+        .unwrap();
+    // Back to what a step-1 build wrote.
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch("drop table blobs; pragma user_version = 1;")
+        .unwrap();
+    drop(conn);
+
+    let mut s = Store::open(&db).unwrap();
+    assert!(s.ask("q1-1").unwrap().is_some());
+    let blob = s.put_blob(b"x", "image/png").unwrap();
+    assert_eq!(ids(&s), [blob.id]);
+    drop(s);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let v: i64 = conn
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(v, 2);
+    drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }

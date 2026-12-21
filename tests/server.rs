@@ -1,5 +1,5 @@
-//! The server over real sockets: the Host/Origin guard, the health route, the connection limits,
-//! and the stop lifecycle, in-process through `serve` and as the binary under a real SIGTERM.
+//! The server over real sockets: the Host/Origin guard, the health and blob routes, the connection
+//! limits, and the stop lifecycle, in-process through `serve` and as the binary under a real SIGTERM.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -158,6 +158,11 @@ fn foreign_host_is_refused_on_every_path() {
         let (status, _) = get(server.addr, path, &["Host: rebind.evil.example:8080"]);
         assert_eq!(status, 421, "{path}");
     }
+    let blob = format!("/_blob/{}", "0".repeat(32));
+    assert_eq!(
+        get(server.addr, &blob, &["Host: rebind.evil.example"]).0,
+        421
+    );
     let (status, _) = request(server.addr, "GET /healthz HTTP/1.0");
     assert_eq!(status, 421, "no Host at all");
     let (status, _) = get(
@@ -355,6 +360,7 @@ fn limited(header_timeout: Duration, max_connections: usize, drain: Duration) ->
     let app = router(board.clone(), HostPolicy::new(&[]));
     let limits = Limits {
         header_timeout,
+        write_timeout: LONG,
         max_connections,
         drain,
     };
@@ -482,6 +488,121 @@ fn a_stop_while_a_client_waits_for_a_slot_drains_at_once() {
         ),
         Err(e) => assert_eq!(e.kind(), ErrorKind::ConnectionReset, "{e}"),
     }
+}
+
+// ---- blobs ----
+
+/// The head (lowercased) and the body of `GET path`, read to the close.
+fn fetch(addr: SocketAddr, path: &str) -> (String, Vec<u8>) {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    s.write_all(req.as_bytes()).unwrap();
+    let mut out = Vec::new();
+    s.read_to_end(&mut out).unwrap();
+    let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8(out[..split].to_vec()).unwrap();
+    (head.to_ascii_lowercase(), out[split + 4..].to_vec())
+}
+
+fn blob_app(blobs: &[(&[u8], &str)], limits: Limits) -> (Running, Vec<String>) {
+    let mut store = Store::open_in_memory().unwrap();
+    let urls = blobs
+        .iter()
+        .map(|(bytes, ty)| store.put_blob(bytes, ty).unwrap().id.url())
+        .collect();
+    let board = Board::new(store);
+    let app = router(board.clone(), HostPolicy::new(&[]));
+    (start(app, board, limits), urls)
+}
+
+#[test]
+fn a_blob_is_served_with_a_type_that_cannot_run() {
+    let svg: &[u8] = b"<svg xmlns='http://www.w3.org/2000/svg' onload='alert(1)'/>";
+    let (server, urls) = blob_app(
+        &[(b"\x89PNG", "image/png"), (svg, "image/svg+xml")],
+        drain(WAIT),
+    );
+    let (head, body) = fetch(server.addr, &urls[0]);
+    assert!(head.starts_with("http/1.1 200"), "{head}");
+    for line in [
+        "content-type: image/png",
+        "content-disposition: inline",
+        "x-content-type-options: nosniff",
+        "content-security-policy: default-src 'none'; sandbox",
+    ] {
+        assert!(head.contains(line), "{line} missing from {head}");
+    }
+    assert_eq!(body, b"\x89PNG");
+
+    let (head, body) = fetch(server.addr, &urls[1]);
+    assert!(
+        head.contains("content-type: application/octet-stream"),
+        "{head}"
+    );
+    assert!(head.contains("content-disposition: attachment"), "{head}");
+    assert_eq!(body, svg);
+
+    for missing in [
+        format!("/_blob/{}", "0".repeat(32)),
+        urls[0].to_ascii_uppercase().replace("/_BLOB/", "/_blob/"),
+        "/_blob/..%2fboard.db".into(),
+        "/_blob/".into(),
+    ] {
+        let (head, _) = fetch(server.addr, &missing);
+        assert!(head.starts_with("http/1.1 404"), "{missing}: {head}");
+    }
+    stop(server);
+}
+
+#[test]
+fn a_client_that_stops_reading_a_blob_is_cut_after_the_write_timeout() {
+    // Far more than the loopback socket buffers hold, so the server's writes block.
+    let big = vec![b'x'; 32 << 20];
+    let limits = Limits {
+        header_timeout: LONG,
+        write_timeout: Duration::from_secs(1),
+        max_connections: 1,
+        drain: WAIT,
+    };
+    let (server, urls) = blob_app(&[(&big, "image/png")], limits);
+    let ask = format!("GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", urls[0]);
+
+    // A slow reader that keeps reading gets it all: each pause is under the timeout.
+    let mut slow = TcpStream::connect(server.addr).unwrap();
+    slow.set_read_timeout(Some(WAIT)).unwrap();
+    slow.write_all(ask.as_bytes()).unwrap();
+    let (mut got, mut buf) = (0, vec![0; 1 << 20]);
+    while got < big.len() {
+        if got < 4 << 20 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let n = slow.read(&mut buf).unwrap();
+        assert!(n > 0, "the slow reader was cut after {got} bytes");
+        got += n;
+    }
+    drop(slow);
+
+    // A stalled one holds the only slot until the timeout cuts it; then the next client is served.
+    let mut stalled = TcpStream::connect(server.addr).unwrap();
+    stalled.write_all(ask.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let t0 = Instant::now();
+    assert_eq!(get(server.addr, "/healthz", &["Host: localhost"]).0, 200);
+    assert!(
+        t0.elapsed() >= Duration::from_millis(500),
+        "served at once: the stalled reader didn't hold its slot"
+    );
+    let mut rest = Vec::new();
+    match stalled.read_to_end(&mut rest) {
+        Ok(_) => {}
+        Err(e) => assert_eq!(e.kind(), ErrorKind::ConnectionReset, "{e}"),
+    }
+    assert!(
+        rest.len() < big.len(),
+        "the stalled reader got the whole blob"
+    );
+    stop(server);
 }
 
 // ---- the binary ----
