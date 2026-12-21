@@ -56,7 +56,7 @@ flowchart LR
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
 | **Command-line tool** | Attaches a file to an ask from the agent's machine. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
-| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [roadmap](roadmap.md) step 3b, no issue yet |
+| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
 
 ## Who can reach what
 
@@ -82,6 +82,6 @@ Four more limits to know:
 - **The board page will come before the tokens.** Until then, any program on the computer could answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens exist ([#9](https://github.com/innovestrum/keelboard/issues/9)). Project pages come after the tokens, in step 3b.
 - **The text of an ask is not trusted.** The page must show it as plain text and never run it. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
-- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided.
+- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 
 Back to the [index](README.md).

@@ -17,7 +17,7 @@ The owner's direction: keelboard serves any project and knows nothing about crui
 5. **The project keeps decisions, the board doesn't.** Dropping an ask deletes its question and answer, as today; the event log keeps only that it happened.
 6. **One project per board at first.**
 
-The refusals in `tests/contract.rs` don't change. `schema/question.schema.json` and the two roles in the code stay as they are until #47 lands.
+The refusals in `tests/contract.rs` don't change. `schema/question.schema.json` and the two roles in the code stay as they are until #42 lands.
 
 ## Rejected
 
@@ -32,12 +32,12 @@ The refusals in `tests/contract.rs` don't change. `schema/question.schema.json` 
 
 ## Still to design
 
-Each belongs to the issue that builds it:
+Each is settled in the issue that builds it:
 
-- In #47: the exact core fields, whether pictures and sounds are among them, the shape of ids, and the migration of existing asks.
-- What cruiso's adapter (#19) translates: its issue and pull request numbers, maps and map marks move to project fields, and it cleans up a finished issue's asks itself if the core no longer knows issues.
-- Whether a project page may contact other websites. The sandbox alone doesn't stop a page from sending out what it shows.
-- How the frame and keelboard's own area exchange a prepared answer.
+- In #42: the exact core fields, whether pictures and sounds are among them, the shape of ids, and the migration of existing asks.
+- In #19: what cruiso's adapter translates: its issue and pull request numbers, maps and map marks move to project fields, and it cleans up a finished issue's asks itself if the core no longer knows issues.
+- In #44: whether a project page may contact other websites. The sandbox alone doesn't stop a page from sending out what it shows.
+- In #44: how the frame and keelboard's own area exchange a prepared answer.
 
 ## Failure and abuse cases
 

@@ -45,22 +45,22 @@ flowchart TB
 
 The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
 
-This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. The planned format ([#47](https://github.com/innovestrum/keelboard/issues/47)) replaces both: each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision record 0007](decisions/0007-universal-board.md)).
+This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. The planned format ([#42](https://github.com/innovestrum/keelboard/issues/42)) replaces both: each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision record 0007](decisions/0007-universal-board.md)).
 
 ## Tools for agents
 
 An agent works with the board through tools, which are commands it can call:
 
 - **Asks and events** (planned, [#15](https://github.com/innovestrum/keelboard/issues/15)): put up an ask, read answers, close an ask, and learn that something changed.
-- **Pages** (planned, [roadmap](roadmap.md) step 3b): create and update the project's page, and keep that page's data.
+- **Pages** (planned, [#46](https://github.com/innovestrum/keelboard/issues/46)): create and update the project's page, and keep that page's data.
 
 ## The UI kit
 
-The kit (planned, step 3b) is a set of ready parts for a page: windows, forms and a card that shows an ask. It comes with a small JavaScript interface to the core. An agent can build a useful page from these parts quickly. It can also add any HTML or JavaScript of its own.
+The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is a set of ready parts for a page: windows, forms and a card that shows an ask. It comes with a small JavaScript interface to the core. An agent can build a useful page from these parts quickly. It can also add any HTML or JavaScript of its own.
 
 ## The project page
 
-Each project describes how its own board looks (planned, step 3b). keelboard knows nothing about the project's subject. At first, one board serves one project.
+Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
 
 keelboard also brings one plain **default template** (planned, [#9](https://github.com/innovestrum/keelboard/issues/9), which will be re-planned for this design). A project that designs nothing still gets a working board.
 
