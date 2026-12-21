@@ -12,12 +12,13 @@ flowchart LR
       A["Agent"]
       W["Command-line tool<br/>and wake helper<br/>(planned)"]
     end
-    subgraph box["Container (planned)"]
+    subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(planned)"]
       M["Agent tools, MCP<br/>(planned)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
+      E["Export and import<br/>(built)"]
     end
     V[("Data directory:<br/>database, files<br/>(built)")]
     B --> G
@@ -27,6 +28,8 @@ flowchart LR
     G --> M --> S
     G --> H --> S
     S --> V
+    E <--> V
+    E <--> F[("Backup file<br/>(built)")]
   end
   classDef agent fill:#eef1f6,stroke:#33415c,color:#0b1324
   classDef owner fill:#f7e9d0,stroke:#8a5a16,color:#241a0b
@@ -34,11 +37,11 @@ flowchart LR
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class B owner
-  class G,H,S,V built
+  class G,H,S,V,E,F built
   class PG,M,W planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style machine fill:#f5f7fa,stroke:#33415c,color:#0b1324
-  style box fill:#f5f7fa,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
+  style box fill:#f5f7fa,stroke:#2f6b53,color:#0b1324,stroke-width:2px
 ```
 
 ## The parts
@@ -49,8 +52,8 @@ flowchart LR
 | **Event log** | A list of everything that happened, only ever added to. A reader remembers its place and continues from there. | Built |
 | **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask uses go first. | Built. Sending a file in is planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **HTTP server** | Answers a health check (`/healthz`) and serves stored files. Limits slow and too many connections. | Built |
-| **Container image** | Runs the program with one command. | Planned: [#12](https://github.com/innovestrum/keelboard/issues/12), in review as [PR #36](https://github.com/innovestrum/keelboard/pull/36) |
-| **Export and import** | Backs up a board or moves it to another machine. | Planned: [#11](https://github.com/innovestrum/keelboard/issues/11), being written |
+| **Container image** | Runs the program with one command. | Built |
+| **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Board page** | Shows asks to the owner and takes answers. | Planned: [#9](https://github.com/innovestrum/keelboard/issues/9), as the default template |
 | **MCP server** | The tools for agents. MCP is a common standard for giving tools to AI models. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |

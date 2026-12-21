@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; the board page and export come next, then the MCP server, CLI and wake listeners.
+Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container, and a whole board can be exported and imported; the board page comes next, then the MCP server, `keelboard upload` and wake listeners.
 
 ## Develop
 
@@ -35,7 +35,7 @@ docker build -t keelboard .
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
 curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy)
 docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
-.github/scripts/container_smoke.sh keelboard   # what CI checks
+.github/scripts/container_smoke.sh keelboard   # what CI checks; needs cargo too
 ```
 
 Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; keep the bind at `0.0.0.0` (the `HEALTHCHECK` probes `127.0.0.1`) and publish on the host's `127.0.0.1` only, as above. It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
@@ -60,6 +60,25 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 
 ## Back up and restore
 
+In a container, back up while it runs:
+
+```sh
+docker exec keelboard keelboard export /data/board.keelboard     # /data: the only path it can write
+docker cp keelboard:/data/board.keelboard .
+docker exec keelboard rm /data/board.keelboard                   # frees the volume and the name for the next export
+```
+
+Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`:
+
+```sh
+docker run --rm --read-only -v keelboard-restored:/data \
+  -v "$PWD/board.keelboard:/board.keelboard:ro" keelboard import /board.keelboard
+```
+
+Import with `docker run`, not with a binary on the host: on a Mac the containers run in a VM, and an import on the host can't see that a server in there uses the same directory.
+
+Without a container:
+
 ```sh
 KEELBOARD_DATA_DIR=/tmp/kb cargo run -- export board.keelboard        # the server may be running
 KEELBOARD_DATA_DIR=/tmp/kb-new cargo run -- import board.keelboard    # an empty data dir
@@ -82,8 +101,11 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 
 - `schema/question.schema.json`: the ask shape, copied unchanged from cruiso so existing asks validate.
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
+- `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
+- `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
+- `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: the behaviour the cruiso skill depends on; `tests/server.rs`: the guard and the stop lifecycle over real sockets.
+- `tests/contract.rs`: the behaviour the cruiso skill depends on; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.

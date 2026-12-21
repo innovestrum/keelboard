@@ -2,17 +2,21 @@
 # Container smoke test, run by CI's `container` job and by hand against a local image:
 #   .github/scripts/container_smoke.sh keelboard:dev
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
-# on docker stop's SIGTERM and starts healthy again on the same store file.
+# on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
+# running container and imported on a fresh volume comes back whole. Needs cargo besides Docker.
 set -euo pipefail
 
 image="${1:?usage: container_smoke.sh <image>}"
 port="${SMOKE_PORT:-18080}"
 name="keelboard-smoke-$$"
-volume="keelboard-smoke-$$"
+volume="$name"
+manifest="$(dirname "$0")/../../Cargo.toml"
+work="$(mktemp -d)"
 
 cleanup() {
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker volume rm -f "$volume" >/dev/null 2>&1 || true
+  docker volume rm -f "$name" "$name-seeded" "$name-restored" >/dev/null 2>&1 || true
+  rm -rf "$work"
 }
 trap cleanup EXIT
 
@@ -52,6 +56,19 @@ stop_clean() {
   if grep -qx 'board.db-wal' <<<"$files"; then fail "board.db-wal left after a clean stop"; fi
 }
 
+# One of the ignored tests in tests/archive.rs. Cargo exits 0 when no test has the name, hence the count.
+board_test() {
+  local out
+  out="$(SMOKE_DIR="$work" cargo test --locked --manifest-path "$manifest" --test archive -- --ignored --exact "$1" 2>&1)" \
+    || fail "$1: $out"
+  grep -q '^test result: ok. 1 passed' <<<"$out" || fail "$1 did not run: $out"
+}
+
+# tar as the image's own user, so what it unpacks on the volume is the board's.
+volume_tar() {
+  docker run --rm -i --read-only -v "$volume:/data" --entrypoint tar "$image" -C /data "$@"
+}
+
 store_inode() {
   docker run --rm -v "$volume:/data" --entrypoint stat "$image" -c %i /data/board.db
 }
@@ -63,7 +80,6 @@ uid="$(docker exec "$name" id -u)"
 [ "$(curl -fsS "http://127.0.0.1:$port/healthz")" = ok ] || fail "/healthz from the host is not ok"
 foreign="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: rebind.example' "http://127.0.0.1:$port/healthz")"
 [ "$foreign" = 421 ] || fail "foreign Host got $foreign, want 421"
-# TODO(#11): an ask round-trip (push, answer, export, import on a fresh volume) goes here once #11's export/import lands.
 stop_clean
 inode="$(store_inode)"
 
@@ -72,4 +88,29 @@ wait_healthy
 stop_clean
 # The same file, opened again, not a new store created in its place.
 [ "$(store_inode)" = "$inode" ] || fail "board.db was recreated on restart"
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened)"
+
+# TODO(#15): once agents push asks over MCP, seed through the running container and drop the seed test.
+board_test container_smoke_seeds_a_board
+volume="$name-seeded"
+tar -C "$work/seeded" -c board.db blobs | volume_tar -x -o
+start
+wait_healthy
+# From here to the import, the commands of README's "Back up and restore".
+docker exec "$name" keelboard export /data/board.keelboard
+docker cp -q "$name:/data/board.keelboard" "$work/board.keelboard"
+docker exec "$name" rm /data/board.keelboard
+stop_clean
+
+volume="$name-restored"
+docker run --rm --read-only -v "$volume:/data" -v "$work/board.keelboard:/board.keelboard:ro" \
+  "$image" import /board.keelboard
+start
+wait_healthy
+for blob in "$work"/seeded/blobs/*; do
+  curl -fsS "http://127.0.0.1:$port/_blob/$(basename "$blob")" | cmp - "$blob" || fail "blob $(basename "$blob") differs"
+done
+stop_clean
+mkdir "$work/restored"
+volume_tar -c board.db blobs | tar -C "$work/restored" -x
+board_test container_smoke_restored_the_seeded_board
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume)"
