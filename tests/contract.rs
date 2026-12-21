@@ -339,9 +339,9 @@ fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     s.drop_ask(&ENG, "q1-1", removed.version, None).unwrap();
 }
 
-/// Errors reach logs and other clients; a caller must not choose how long they get.
+/// The names and the ask of a push. Other calls still quote the id, choice or time they were given.
 #[test]
-fn a_refusal_never_quotes_input_of_unbounded_length() {
+fn a_refused_push_or_role_name_does_not_quote_oversized_input() {
     let mut s = store();
     let long = "x".repeat(MAX_DOC_BYTES * 2);
     let mut big_title = ask(&ENG, T1);
