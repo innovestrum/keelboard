@@ -1,6 +1,6 @@
 # 0004: axum and tokio as the HTTP server and async runtime
 
-- Status: Accepted (owner, 2026-12-21); the request-limits amendment (#35) Proposed
+- Status: Accepted (owner, 2026-12-21); the request-limits amendment Accepted (owner, 2026-12-21, [#35 decision](https://github.com/innovestrum/keelboard/issues/35#issuecomment-7897038061))
 - Issue: #8
 
 ## Context

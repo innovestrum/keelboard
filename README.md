@@ -50,7 +50,7 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 
 - `schema/question.schema.json`: the ask shape, copied unchanged from cruiso so existing asks validate.
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
-- `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
+- `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
 - `tests/contract.rs`: the behaviour the cruiso skill depends on; `tests/server.rs`: the guard and the stop lifecycle over real sockets.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.
