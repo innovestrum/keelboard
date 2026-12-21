@@ -25,6 +25,8 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 **`KEELBOARD_ROLE`** (owner, chat, 2026-12-20; #32): cruiso's `CRUISO_ROLE` is ported as one variable with one value, `coordinator`, read by a `SessionStart` hook that tells the session to run `coordinate`. It is not cruiso's role presets: there is no second role and no preset file, only a way to start the one coordinator without typing "ты координатор". It lives in the Claude environment, never in the service's `KEELBOARD_*` config.
 
+**Compaction windows** (owner, chat, 2026-12-21; #59): cruiso's values, 500000 by default and 600000 for Opus, which runs the coordinator and `issue-implementer`. A `modelSettings` entry matches one model ID, so a new Opus silently gets the default until it is added.
+
 ## Rejected
 
 - **Loading the standards from the `innovestrum-standards` plugin.** Cloud sessions don't get user-level plugins, and a repo whose rules live elsewhere can drift without a PR.
