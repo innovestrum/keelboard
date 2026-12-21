@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
@@ -140,6 +140,9 @@ impl Store {
 
     fn init(mut conn: Connection, volume: Box<dyn Volume>) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // SQLite waits for the write lock only at the start of a transaction: one that has read is
+        // refused at once. Even a reader can hold that lock for a moment (ADR-0006).
+        conn.set_transaction_behavior(TransactionBehavior::Immediate);
         migrate(&mut conn)?;
         let mut store = Store {
             conn,
