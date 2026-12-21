@@ -5,7 +5,7 @@ description: Main only. Activate whenever an owner question is about to go to ch
 
 Callers name the operation (**push**, **answers**, **close**, **removed**, **prune**), never the store. Only the **Store** section knows where asks live, so moving keelboard's own asks onto keelboard changes that section and nothing else.
 
-Ask shape: [`schema/question.schema.json`](../../../schema/question.schema.json). Role: always `engineering` (one coordinator here). Ids: `q<issue>-<n>`, keelboard issue numbers.
+Ask shape: [`schema/question.schema.json`](../../../schema/question.schema.json). Role: always `engineering` (one coordinator here). Ids: `q<issue>-<n>`, keelboard issue numbers; the number goes in `project.issue` too.
 
 ## Store
 
@@ -14,7 +14,9 @@ Today: a private claude.ai Artifact running **cruiso's board page**, its own ins
 The mechanics (tool names per app, publishing to take the wake button, version-checked writes, the comment wake) are cruiso's `ask-board` **Tools** and **own** sections: read them at `innovestrum/cruiso` `main`, `.claude/skills/ask-board/SKILL.md`, and follow them with this board's URL. Skip everything there about maps, narration, images and the product role.
 
 - **`url` is null** → bootstrap once: publish `<scratch>/board.html` as a new artifact titled `keelboard · asks` with the `db`, `assets` and `comments` capabilities, write its URL into `board.json` and commit it in a `chore(harness)` PR. Until merged, keep the URL on the issue that triggered the push.
-- No artifact tools in this session → fall back to chat: the ask's `ask`, options and recommendation as a numbered list, mirrored on the issue. Still write the JSON (push step 1), so it can be pushed later.
+- No artifact tools in this session → fall back to chat: the ask's `question`, options and recommendation as a numbered list, mirrored on the issue. Still write the JSON (push step 1), so it can be pushed later.
+
+**Field names.** That page reads cruiso's: on every write `question` → `ask`, `role` → `coordinator`, `project.issue` → `issue`; the rest of `project` and `files` stay off it. TODO(#4): goes with the Artifact.
 
 **Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to one store call, with the same refusals, which is what `tests/contract.rs` pins.
 
@@ -25,17 +27,17 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 | close | `update` `{status: closed, closedAt}` with version | `close` |
 | drop | `delete` with versions | `drop_ask` |
 | removed | `removedAt` on the ask | `remove` (owner), seen in `list` |
-| prune | delete `q<issue>-*` | `prune` |
+| prune | delete `q<issue>-*` | `list`, then `drop_ask` on each with that `project.issue` |
 
 ## push
 
 Run **removed** and close leftovers first. Push set = `needs-user` issues + unresumed `ESCALATE`s, minus asks open on the board and ones the owner removed. An open ask whose fields match what you'd write now is skipped; one that changed goes up under `n+1` and the old one is **closed**: an answer belongs to the ask it was given to.
 
-1. Write each ask to `<scratch>/<issue>/ask-<id>.json`: `id` with `n` one more than any the board holds for the issue, `coordinator: "engineering"`, `createdAt` now (UTC). Plain words in the owner's chat language; `ask` one line, `context` the why in 1–3 paragraphs, each option with a one-line consequence, `recommended` set. An owner step that isn't a decision goes up with `recommended: null`.
+1. Write each ask to `<scratch>/<issue>/ask-<id>.json`: `id` with `n` one more than any the board holds for the issue, `role: "engineering"`, `createdAt` now (UTC). Plain words in the owner's chat language; `question` one line, `context` the why in 1–3 paragraphs, each option with a one-line consequence, `recommended` set. An owner step that isn't a decision goes up with `recommended: null`.
 2. **Show the thing** (`AGENTS.md` §13.4): a command's output, a sample response or a worked example in `context` as a code span, not a description of it. Validate: `uvx check-jsonschema --schemafile schema/question.schema.json <file>`.
 3. **Pressure-test** with `ask-critic`: one foreground dispatch per push with every ask's path and issue. Fix each `fix` item or note on the issue why it's wrong; a fix that changes the options or `recommended` gets one more pass. Never push an unchecked ask.
 4. Write each ask (Store). A refusal for a stale version → re-read those ids and redo.
-5. Chat, one line per ask: `#<issue> — <ask> → <url>#<id>`. On the issue: the `needs-user` label and a comment `Ask on the board: <ask>`.
+5. Chat, one line per ask: `#<issue> — <question> → <url>#<id>`. On the issue: the `needs-user` label and a comment `Ask on the board: <question>`.
 
 ## answers
 

@@ -186,6 +186,7 @@ impl Source {
             )?;
         }
         tx.commit()?;
+        check_docs(&db)?;
         migrate_between(&mut db, self.schema, SCHEMA_VERSION)?;
         let summary = Summary::of(&db, &self.blobs)?;
         db.close().map_err(|(_, e)| e)?;
@@ -268,6 +269,17 @@ fn read_header(path: &Path) -> Result<i64> {
     Ok(int(60).into())
 }
 
+/// Before a migration rewrites the docs in SQL. There a broken one is a database error, or worse, none:
+/// SQLite also reads JSON5 and its own binary JSON, and would turn them into something that parses.
+fn check_docs(db: &Connection) -> Result<()> {
+    let mut stmt = db.prepare("select doc from asks union all select doc from answers")?;
+    for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        let doc = doc.map_err(|e| rejected(e.into()))?;
+        serde_json::from_str::<serde_json::Value>(&doc).map_err(|e| rejected(e.into()))?;
+    }
+    Ok(())
+}
+
 type Definition = (String, String, String, Option<String>);
 
 /// Every table, index, view and trigger with its SQL.
@@ -346,6 +358,28 @@ mod tests {
         s.put_blob(b"two", "image/png").unwrap();
         super::super::export(&from, &file).unwrap();
         (root, to, file)
+    }
+
+    /// SQLite writes these texts itself when a migration alters a table, and an import compares them. If
+    /// an SQLite upgrade changes one, archives from before it would be refused as damaged.
+    #[test]
+    fn altered_tables_keep_the_definition_older_archives_carry() {
+        let definitions = expected_definitions(3).unwrap();
+        let sql = |table: &str| {
+            let found = definitions.iter().find(|(_, name, ..)| name == table);
+            found.unwrap().3.clone().unwrap()
+        };
+        assert_eq!(
+            sql("asks"),
+            "CREATE TABLE asks(\n  id text primary key,\n  role text not null,\n  status text not null,\n  \
+             version integer not null,\n  doc text not null\n)"
+        );
+        assert_eq!(
+            sql("events"),
+            "CREATE TABLE events(\n  seq integer primary key autoincrement,\n  at text not null,\n  \
+             actor text not null,\n  kind text not null,\n  subject text,\n  role text,\n  \
+             payload text not null\n)"
+        );
     }
 
     #[test]

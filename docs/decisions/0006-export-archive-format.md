@@ -12,7 +12,7 @@ Neither std nor `Cargo.lock` has tar or a compressor. Measured on this code (rel
 ## Decision
 
 - **Format.** The archive is a SQLite database: the `VACUUM INTO` snapshot as it is, plus `blob_bytes(id, bytes)`. `application_id` is `KBA1`, the archive layout; `user_version` is the store's schema version, as in the live database. A changed layout takes a new `application_id`. No new crate.
-- **Rows are opaque.** Ask and answer docs and event payloads are copied as text and only checked to parse as JSON. The archive doesn't depend on roles, ids or ask fields.
+- **Rows are opaque.** Ask and answer docs and event payloads are copied as text and only checked to parse as JSON, before a migration rewrites any ([0008](0008-ask-format.md)). The archive doesn't depend on roles, ids or ask fields.
 - **Export** (`keelboard export <file>`) reads beside a running server and blocks none of its writes. It doesn't open the database as a store, because that reconciles `blobs/` and would delete a file whose put hasn't committed. It writes a temp file beside the target and links it into place, which fails on a name already taken. A filesystem without hard links gets a check and a rename.
 - **A blob rotated out between the snapshot and its copy** is left out with its row, as if the snapshot were taken after the rotation. That would be wrong if an ask open in the snapshot names the blob, which takes a close or removal during the export: then the snapshot is retaken, up to five times. A put after the snapshot isn't in the archive.
 - **A blob already missing or cut short on the volume** is left out and named on stderr. One bad file must not block a backup.

@@ -253,14 +253,16 @@ mod tests {
         export_from(dir, &volume, &dir.join("out"))
     }
 
+    fn eng() -> Role {
+        Role::new("engineering").unwrap()
+    }
+
     fn push_showing(s: &mut Store, id: &str, blob: BlobId) {
         let ask = json!({
-            "issue": 1, "title": "t", "ask": "a", "status": "open", "coordinator": "engineering",
-            "createdAt": "2026-12-21T09:00:00Z", "context": ["c"],
-            "options": [{ "key": "a", "label": "A" }, { "key": "b", "label": "B" }],
-            "recommended": "a", "images": [{ "name": "x", "before": blob.url(), "after": blob.url() }]
+            "title": "t", "question": "q", "status": "open", "role": "engineering",
+            "createdAt": "2026-12-21T09:00:00Z", "files": [{ "name": "x", "url": blob.url() }]
         });
-        s.push(Role::Engineering, id, ask, None).unwrap();
+        s.push(&eng(), id, ask, None).unwrap();
     }
 
     fn archived(dir: &Path) -> (Vec<BlobId>, i64) {
@@ -336,7 +338,7 @@ mod tests {
         let put = newer.clone();
         export_racing(&dir, || {
             put.lock().unwrap().get_or_insert_with(|| {
-                s.close(Role::Engineering, "q1-1", 1).unwrap();
+                s.close(&eng(), "q1-1", 1).unwrap();
                 s.put_blob(&[2; 10], "image/png").unwrap().id
             });
         })
@@ -359,7 +361,7 @@ mod tests {
         push_showing(&mut s, "q1-1", first);
         let mut n = 1;
         let refused = export_racing(&dir, || {
-            s.close(Role::Engineering, &format!("q1-{n}"), 1).unwrap();
+            s.close(&eng(), &format!("q1-{n}"), 1).unwrap();
             n += 1;
             let blob = s.put_blob(&[0; 10], "image/png").unwrap().id;
             push_showing(&mut s, &format!("q1-{n}"), blob);

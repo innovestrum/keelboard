@@ -1,0 +1,112 @@
+# 0008: The ask format
+
+- Status: Proposed
+- Issue: #42
+- Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
+
+## Context
+
+The board stored cruiso's asks: a required issue number, two fixed roles, driving maps. ADR-0007 decided on a small core plus one free project field. The page (#9), the agent tools (#15) and the role tokens (#16) build on the result, so it comes before them.
+
+## Decision
+
+The smallest ask:
+
+```json
+{
+  "title": "Guest orders at checkout",
+  "question": "Do we keep orders without an account?",
+  "status": "open",
+  "createdAt": "2026-12-21T09:00:00Z",
+  "role": "engineering"
+}
+```
+
+A full one:
+
+```json
+{
+  "title": "Guest orders at checkout",
+  "question": "Do we keep orders without an account?",
+  "status": "open",
+  "createdAt": "2026-12-21T09:00:00Z",
+  "role": "engineering",
+  "context": [
+    "Half of last month's checkout errors came from guest orders.",
+    "One order in three is a guest order."
+  ],
+  "options": [
+    { "key": "a", "label": "Keep and repair them", "detail": "One week of work. Nothing changes for customers." },
+    { "key": "b", "label": "Remove them", "detail": "One hour of work. Every customer must create an account." }
+  ],
+  "recommended": "a",
+  "files": [
+    { "name": "The error a guest sees", "url": "/_blob/0123456789abcdef0123456789abcdef" }
+  ],
+  "project": {
+    "issue": 118,
+    "failedOrders": [{ "order": 5012, "step": "payment" }, { "order": 5040, "step": "address" }]
+  }
+}
+```
+
+An answer as stored. The owner's side sends all of it except `at`:
+
+```json
+{
+  "choice": "a",
+  "note": "Only for orders under 500.",
+  "at": "2026-12-21T09:42:10.123Z",
+  "for": "2026-12-21T09:00:00Z",
+  "project": { "retryOrders": [5012] }
+}
+```
+
+| cruiso's field | Now | Rule |
+|---|---|---|
+| `title` | `title` | required, up to 90 characters |
+| `ask` | `question` | required, up to 200 characters |
+| `status` | `status` | required, `open` on a push |
+| `createdAt` | `createdAt` | required, a whole UTC time ending in `Z` |
+| `coordinator` | `role` | required, any well-formed name |
+| `context`, `options`, `recommended` | the same | optional |
+| `images`, `audio` | `files` | optional list of `{name, url}`, each `url` a `/_blob/` URL |
+| `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `project` |
+| none | `project` | optional JSON object |
+| `closedAt`, `removedAt`, `removedFrom` | the same | only the board writes them |
+| answer `marks` | answer `project` | optional JSON object; alone it is an answer, unless it is empty |
+
+- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from open asks' blobs ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
+- **Files are core, in one list.** The default page has to show pictures and can't look into `project`. The stored content type already says whether a file is a picture, a sound or a download.
+- **The project picks ids:** `^[a-z0-9][a-z0-9-]{0,63}$`, so `guest-orders` and `q42-1` both work. A push to an id in use without its version is `VersionRequired`, so a retry after a lost reply can't create a second ask. `next_id` is gone. `list` returns asks in the order they arrived.
+- **Roles:** `^[a-z][a-z0-9-]{0,31}$`. One spelling per name: no upper case, spaces or Unicode lookalikes. No `_`, so #16 can turn a name into a variable name without clashes. `owner` is refused because the event log writes the owner under that name. Until #16, a mistyped name creates a role nobody reads. Events carry `role`, no longer `coordinator`.
+- **`prune` is gone:** the core knows no issues. A client lists its asks, picks the finished ones by its own `project` data and drops each, naming the answer it read.
+- **64 KiB for a whole ask and 64 KiB for a whole answer,** measured on the stored JSON. Over it is `Error::TooBig { id, size, limit }`. The check runs on push and answer only, so an ask at the limit can still be closed, removed and dropped. Bigger data goes in as a file. Raising the limit later breaks nobody.
+- **`Invalid` now covers:** a push that carries `closedAt`, `removedAt` or `removedFrom` (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
+
+### Existing boards and archives
+
+Migration 3 is SQL. It renames the fields and moves the ones that left the core into `project` as they are, pictures and sounds included; an answer's `marks` become `project.marks`. Ids, versions, times, events and the cursor stay. An import runs an older archive through the same migration ([0006](0006-export-archive-format.md)).
+
+An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `project`. No command or route could store an ask before this, so such asks exist only in development.
+
+## Rejected
+
+- **Pictures in `project` only.** The default page couldn't show them.
+- **Separate lists for pictures and sounds, or `before`/`after` pairs.** The content type tells the first apart; the second is two files with names, and a project page can pair them through `project`.
+- **Ids made by the board.** A retried push would create a second ask.
+- **A fixed list of roles in the configuration.** #16's tokens will be that list.
+- **Free text as a role name.** `Engineering` and `engineering` would be two roles that look like one.
+- **A limit on `project` only.** Long context and notes had no bound either.
+- **Refusing old databases.** Little code saved, and boards lost.
+
+## Failure and abuse cases
+
+- A crash or kill mid-operation: the migration and its version number are one transaction. The next start finds the old board and repeats it.
+- A concurrent or repeated call: the second push of one id is refused. An id used again after a drop is safe, because an answer names the `createdAt` it was given to.
+- A hostile or malformed input: ids and role names are safe in URLs and logs. `project` is data, never run and never shown as HTML. On an answer it may come from a project page's script, so the confirm step (#44) has to show it. In an older archive a broken ask or answer is `Damaged`: docs are parsed before the migration, because SQLite also accepts JSON5 and its own binary JSON.
+- A resource exhausted: 64 KiB per ask and per answer. The number of asks has no limit, as before.
+
+## Compliance
+
+`tests/contract.rs` covers each rule above, and migrates a database written by the last build before this change (`tests/fixtures/schema-2.sql`): every ask and answer, rotation, and a failure halfway. `tests/archive.rs` imports archives of schemas 1 and 2. A unit test in `src/archive/import.rs` pins the table definitions SQLite writes during the migration, because an import compares them. A new core field, or code that reads `project`, changes this record.

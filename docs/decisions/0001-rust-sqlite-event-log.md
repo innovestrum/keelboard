@@ -15,4 +15,6 @@
 
 A write to an existing ask names its version. A role touches only its own asks. An answer names the `createdAt` of the ask it was given to. A close freezes the ask. The owner's removal is the record and is never an answer. A drop refuses if the answer moved after the read.
 
-Blob rules, keelboard's own: rotation never removes a blob an open ask names, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).
+keelboard's own: an ask or an answer over 64 KiB is refused ([ADR-0008](0008-ask-format.md)).
+
+Blob rules: rotation never removes a blob an open ask names, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).

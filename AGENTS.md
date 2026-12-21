@@ -10,7 +10,7 @@ The engineering standards (§7) are written into this file and apply as written 
 - [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture.
 - [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
 - [`docs/decisions/`](docs/decisions/): why things are the way they are.
-- [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0007](docs/decisions/0007-universal-board.md)). TODO(#42): the file still holds cruiso's fields; delete this sentence when the new format lands.
+- [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0008](docs/decisions/0008-ask-format.md)).
 - [`tests/contract.rs`](tests/contract.rs): the behaviour clients rely on.
 
 The concept doc is private; this repo is public. Anything the code relies on from it lands here as a decision record first.
@@ -30,7 +30,7 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 | Change | Doc |
 |---|---|
 | A refusal or store rule | its test in `tests/contract.rs`, the rules list in ADR-0001 |
-| The ask shape | `schema/question.schema.json` and [ADR-0007](docs/decisions/0007-universal-board.md); the format is keelboard's own, a client adapts to it, nothing is mirrored to cruiso |
+| The ask shape | `schema/question.schema.json` and [ADR-0008](docs/decisions/0008-ask-format.md); the format is keelboard's own, a client adapts to it, nothing is mirrored to cruiso |
 | An interface: HTTP route, MCP tool, CLI command, env var | `README.md` |
 | Build, run or container | `README.md` quickstart |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
