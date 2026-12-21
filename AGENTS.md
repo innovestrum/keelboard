@@ -10,7 +10,7 @@ The engineering standards (§7) are written into this file and apply as written 
 - [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture.
 - [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
 - [`docs/decisions/`](docs/decisions/): why things are the way they are.
-- [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0007](docs/decisions/0007-universal-board.md)); the file still holds cruiso's fields until the issue that builds the new format lands.
+- [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0007](docs/decisions/0007-universal-board.md)). TODO(#47): the file still holds cruiso's fields; delete this sentence when the new format lands.
 - [`tests/contract.rs`](tests/contract.rs): the behaviour clients rely on.
 
 The concept doc is private; this repo is public. Anything the code relies on from it lands here as a decision record first.

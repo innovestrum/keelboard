@@ -82,6 +82,6 @@ Four more limits to know:
 - **The board page will come before the tokens.** Until then, any program on the computer could answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens exist ([#9](https://github.com/innovestrum/keelboard/issues/9)). Project pages come after the tokens, in step 3b.
 - **The text of an ask is not trusted.** The page must show it as plain text and never run it. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
-- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)).
+- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided.
 
 Back to the [index](README.md).

@@ -45,7 +45,7 @@ flowchart TB
 
 The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
 
-This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. The planned format replaces both: each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision record 0007](decisions/0007-universal-board.md)).
+This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. The planned format ([#47](https://github.com/innovestrum/keelboard/issues/47)) replaces both: each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision record 0007](decisions/0007-universal-board.md)).
 
 ## Tools for agents
 
