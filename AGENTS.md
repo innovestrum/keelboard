@@ -61,6 +61,7 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `msrv` | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
 | `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
 | `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
+| `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
 | `pr-check` | issue link, title and commit format, size cap, large files | `.github/scripts/pr_check.py` |
 
 Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()` outside tests, no `dbg!`/`todo!`/`unimplemented!`, `unsafe` forbidden. A `#[allow]` carries a comment at the site saying why the lint is wrong there.

@@ -1,6 +1,6 @@
 # 0002: Alpine runtime image with a static musl binary
 
-- Status: Proposed. Merging its PR with the owner's ack makes it Accepted.
+- Status: Accepted (owner, 2026-12-21)
 - Issue: #2
 
 ## Context
@@ -14,7 +14,7 @@ keelboard is one static binary (rusqlite with bundled SQLite, no C runtime depen
 - **Build** on `rust:alpine` against musl, producing a fully static binary.
 - **Run** on `alpine` (pinned minor), as a non-root user with a fixed UID, `/data` the only writable path, the binary as entrypoint.
 - Pin both images by digest in the Dockerfile; bumps go through a `chore(container)` PR.
-- The same static binary ships as the CLI and the wake client on the agent's machine, as the concept plans, so the musl build is needed anyway.
+- The same source builds the CLI and the wake client for the agent's machine. A Linux agent machine can use this static musl binary; macOS needs its own build, which #17 settles.
 
 ## Rejected
 

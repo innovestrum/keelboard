@@ -48,3 +48,18 @@ jobs:
         run: |
           bytes=$(stat -c %s target/release/keelboard)
           echo "keelboard release binary: $bytes bytes ($((bytes / 1024)) KiB), linux x86_64 glibc" | tee -a "$GITHUB_STEP_SUMMARY"
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t keelboard:ci .
+      - name: Image and binary size
+        run: |
+          image=$(docker image inspect -f '{{.Size}}' keelboard:ci)
+          binary=$(docker run --rm --entrypoint stat keelboard:ci -c %s /usr/local/bin/keelboard)
+          {
+            echo "keelboard image: $image bytes ($((image / 1024)) KiB), linux x86_64"
+            echo "keelboard binary in the image: $binary bytes ($((binary / 1024)) KiB), static musl"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - run: .github/scripts/container_smoke.sh keelboard:ci
