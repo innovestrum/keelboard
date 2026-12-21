@@ -469,6 +469,8 @@ name = "keelboard"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hyper",
+ "hyper-util",
  "jsonschema",
  "rusqlite",
  "serde",

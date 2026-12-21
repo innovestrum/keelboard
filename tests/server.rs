@@ -1,13 +1,15 @@
-//! The server over real sockets: the Host/Origin guard, the health route, and the stop lifecycle,
-//! in-process through `serve` and as the binary under a real SIGTERM.
+//! The server over real sockets: the Host/Origin guard, the health route, the connection limits,
+//! and the stop lifecycle, in-process through `serve` and as the binary under a real SIGTERM.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -16,7 +18,7 @@ use axum::routing::post;
 use axum::Router;
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::server::serve;
-use keelboard::{Role, Stopped, Store};
+use keelboard::{Config, Limits, Role, Stopped, Store};
 use serde_json::json;
 use tokio::sync::oneshot;
 
@@ -47,8 +49,16 @@ struct Running {
     done: mpsc::Receiver<Stopped>,
 }
 
+/// The defaults, with the drain given.
+fn drain(drain: Duration) -> Limits {
+    Limits {
+        drain,
+        ..Limits::from(&Config::default())
+    }
+}
+
 /// Serves `app` on a free loopback port in its own runtime, shut down the way `server::run` does it.
-fn start(app: Router, board: Board, drain: Duration) -> Running {
+fn start(app: Router, board: Board, limits: Limits) -> Running {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
@@ -66,7 +76,7 @@ fn start(app: Router, board: Board, drain: Duration) -> Running {
                 let _ = stopped.await;
                 fired_tx.send(()).unwrap();
             };
-            serve(listener, app, &board, drain, shutdown).await
+            serve(listener, app, &board, limits, shutdown).await
         });
         rt.shutdown_background();
         done_tx.send(result.unwrap()).unwrap();
@@ -107,7 +117,7 @@ fn board_app() -> Running {
         board.clone(),
         HostPolicy::new(&["mac.tailnet.ts.net".into()]),
     );
-    start(app, board, Duration::from_secs(5))
+    start(app, board, drain(Duration::from_secs(5)))
 }
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -257,7 +267,7 @@ fn stop_mid_write_drains_it_and_closes_the_store() {
     let db = dir.join("board.db");
     let board = Board::new(Store::open(&db).unwrap());
     let (app, entered, release) = gated_write(&board);
-    let server = start(app, board.clone(), WAIT);
+    let server = start(app, board.clone(), drain(WAIT));
 
     let client = post_to(server.addr, "/write");
     entered.recv_timeout(WAIT).unwrap();
@@ -277,7 +287,7 @@ fn a_store_call_that_outlived_its_request_is_drained_too() {
     let db = dir.join("board.db");
     let board = Board::new(Store::open(&db).unwrap());
     let (app, entered, release) = gated_write(&board);
-    let server = start(app, board.clone(), WAIT);
+    let server = start(app, board.clone(), drain(WAIT));
 
     assert_eq!(
         post_to(server.addr, "/write-detached").join().unwrap().0,
@@ -303,7 +313,7 @@ fn drain_is_bounded_by_a_hung_request() {
     let db = dir.join("board.db");
     let board = Board::new(Store::open(&db).unwrap());
     let (app, entered, release) = gated_write(&board);
-    let server = start(app, board.clone(), Duration::from_millis(300));
+    let server = start(app, board.clone(), drain(Duration::from_millis(300)));
 
     let _client = post_to(server.addr, "/write");
     entered.recv_timeout(WAIT).unwrap();
@@ -334,6 +344,146 @@ fn drain_is_bounded_by_a_hung_request() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+// ---- the connection limits ----
+
+const SHORT: Duration = Duration::from_millis(300);
+const LONG: Duration = Duration::from_secs(60);
+const HALF_SENT: &str = "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1";
+
+fn limited(header_timeout: Duration, max_connections: usize, drain: Duration) -> Running {
+    let board = Board::new(Store::open_in_memory().unwrap());
+    let app = router(board.clone(), HostPolicy::new(&[]));
+    let limits = Limits {
+        header_timeout,
+        max_connections,
+        drain,
+    };
+    start(app, board, limits)
+}
+
+/// What the server sent before closing `s`; panics if `s` is still open after `within`.
+fn read_until_closed(s: &mut TcpStream, within: Duration) -> String {
+    s.set_read_timeout(Some(within)).unwrap();
+    let mut out = Vec::new();
+    match s.read_to_end(&mut out) {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
+        Err(e) => panic!("still open after {within:?}: {e}"),
+    }
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn a_silent_half_sent_or_idle_connection_is_closed_after_the_header_timeout() {
+    let server = limited(SHORT, 256, WAIT);
+    let keep_alive = "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
+    for (sent, answered) in [("", false), (HALF_SENT, false), (keep_alive, true)] {
+        let mut s = TcpStream::connect(server.addr).unwrap();
+        s.write_all(sent.as_bytes()).unwrap();
+        let t0 = Instant::now();
+        let out = read_until_closed(&mut s, Duration::from_secs(5));
+        assert!(
+            t0.elapsed() >= SHORT / 2,
+            "{sent:?} closed at once: {out:?}"
+        );
+        assert_eq!(
+            out.starts_with("HTTP/1.1 200"),
+            answered,
+            "{sent:?}: {out:?}"
+        );
+    }
+    assert_eq!(get(server.addr, "/healthz", &["Host: localhost"]).0, 200);
+    assert_eq!(stop(server), Stopped::Drained);
+}
+
+#[test]
+fn over_the_cap_a_client_waits_for_a_slot_and_is_then_served() {
+    let server = limited(LONG, 2, WAIT);
+    let mut held: Vec<TcpStream> = (0..2)
+        .map(|_| TcpStream::connect(server.addr).unwrap())
+        .collect();
+    let (answer_tx, answer) = mpsc::channel();
+    let addr = server.addr;
+    std::thread::spawn(move || {
+        answer_tx
+            .send(get(addr, "/healthz", &["Host: localhost"]))
+            .unwrap();
+    });
+    assert_eq!(
+        answer.recv_timeout(Duration::from_millis(500)),
+        Err(RecvTimeoutError::Timeout),
+        "the third client was served or refused while both slots were held"
+    );
+    held.pop();
+    assert_eq!(answer.recv_timeout(WAIT).unwrap(), (200, "ok\n".into()));
+    drop(held);
+    stop(server);
+}
+
+#[test]
+fn drain_is_bounded_with_stuck_connections_open() {
+    let server = limited(LONG, 256, SHORT);
+    let _silent = TcpStream::connect(server.addr).unwrap();
+    let mut half = TcpStream::connect(server.addr).unwrap();
+    half.write_all(HALF_SENT.as_bytes()).unwrap();
+    // Answered only once both connections above are accepted.
+    assert_eq!(get(server.addr, "/healthz", &["Host: localhost"]).0, 200);
+    let t0 = Instant::now();
+    assert_eq!(
+        stop(server),
+        Stopped::DrainTimedOut,
+        "the stuck connections held the drain"
+    );
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "stop took {:?}",
+        t0.elapsed()
+    );
+}
+
+/// Reads one keep-alive answer to `GET /healthz`, leaving the connection open and idle.
+fn health_kept_alive(addr: SocketAddr) -> TcpStream {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut out = Vec::new();
+    let mut buf = [0; 512];
+    while !out.ends_with(b"\r\n\r\nok\n") {
+        let n = s.read(&mut buf).unwrap();
+        assert!(n > 0, "closed before the answer: {out:?}");
+        out.extend_from_slice(&buf[..n]);
+    }
+    s
+}
+
+#[test]
+fn a_stop_while_a_client_waits_for_a_slot_drains_at_once() {
+    let server = limited(LONG, 1, WAIT);
+    let _idle = health_kept_alive(server.addr);
+    let mut waiting = TcpStream::connect(server.addr).unwrap();
+    // Before the stop: macOS refuses socket options on a connection already reset.
+    waiting.set_read_timeout(Some(WAIT)).unwrap();
+    waiting
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let t0 = Instant::now();
+    assert_eq!(stop(server), Stopped::Drained);
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "stop took {:?}",
+        t0.elapsed()
+    );
+    let mut out = Vec::new();
+    match waiting.read_to_end(&mut out) {
+        Ok(_) => assert!(
+            out.is_empty(),
+            "a client still waiting at the stop was served"
+        ),
+        Err(e) => assert_eq!(e.kind(), ErrorKind::ConnectionReset, "{e}"),
+    }
+}
+
 // ---- the binary ----
 
 fn binary(dir: &Path) -> std::process::Command {
@@ -346,7 +496,7 @@ fn binary(dir: &Path) -> std::process::Command {
     cmd
 }
 
-fn wait_exit(child: &mut std::process::Child) -> std::process::ExitStatus {
+fn wait_exit(child: &mut Child) -> std::process::ExitStatus {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -360,28 +510,39 @@ fn wait_exit(child: &mut std::process::Child) -> std::process::ExitStatus {
     }
 }
 
-#[cfg(unix)]
-#[test]
-fn binary_stops_cleanly_on_sigterm() {
-    let dir = temp_dir();
-    let mut child = binary(&dir).spawn().unwrap();
+/// Starts the binary and reads the address from its startup line.
+fn listening(cmd: &mut std::process::Command) -> (Child, BufReader<ChildStdout>, SocketAddr) {
+    let mut child = cmd.spawn().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     stdout.read_line(&mut line).unwrap();
-    let addr: SocketAddr = line
+    let addr = line
         .split_whitespace()
         .skip_while(|w| *w != "on")
         .nth(1)
         .unwrap_or_else(|| panic!("no address in {line:?}"))
         .parse()
         .unwrap();
-    assert_eq!(get(addr, "/healthz", &["Host: localhost"]).0, 200);
+    (child, stdout, addr)
+}
 
+#[cfg(unix)]
+fn sigterm(child: &Child) {
     let kill = std::process::Command::new("kill")
         .args(["-TERM", &child.id().to_string()])
         .status()
         .unwrap();
     assert!(kill.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn binary_stops_cleanly_on_sigterm() {
+    let dir = temp_dir();
+    let (mut child, mut stdout, addr) = listening(&mut binary(&dir));
+    assert_eq!(get(addr, "/healthz", &["Host: localhost"]).0, 200);
+
+    sigterm(&child);
     let status = wait_exit(&mut child);
     let mut rest = String::new();
     stdout.read_to_string(&mut rest).unwrap();
@@ -391,6 +552,35 @@ fn binary_stops_cleanly_on_sigterm() {
     let db = dir.join("board.db");
     assert!(!wal(&db).exists(), "SIGTERM closes SQLite, leaving no WAL");
     Store::open(&db).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn binary_drain_is_bounded_on_sigterm_with_stuck_connections_open() {
+    let dir = temp_dir();
+    let (mut child, mut stdout, addr) = listening(
+        binary(&dir)
+            .env("KEELBOARD_DRAIN_SECS", "1")
+            .env("KEELBOARD_HEADER_TIMEOUT_SECS", "60"),
+    );
+    let _silent = TcpStream::connect(addr).unwrap();
+    let mut half = TcpStream::connect(addr).unwrap();
+    half.write_all(HALF_SENT.as_bytes()).unwrap();
+    assert_eq!(get(addr, "/healthz", &["Host: localhost"]).0, 200);
+
+    let t0 = Instant::now();
+    sigterm(&child);
+    let status = wait_exit(&mut child);
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    assert!(
+        t0.elapsed() < Duration::from_secs(5),
+        "stop took {:?}",
+        t0.elapsed()
+    );
+    assert!(status.success(), "{status}: {rest}");
+    assert!(rest.contains("store closed"), "{rest}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -413,6 +603,8 @@ fn binary_refuses_to_start_on_bad_config_busy_port_or_bad_data_dir() {
     let dir = temp_dir();
     let err = start_fails(binary(&dir).env("KEELBOARD_PORT", "eighty"));
     assert!(err.contains("KEELBOARD_PORT"), "{err}");
+    let err = start_fails(binary(&dir).env("KEELBOARD_MAX_CONNECTIONS", "0"));
+    assert!(err.contains("KEELBOARD_MAX_CONNECTIONS"), "{err}");
 
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();

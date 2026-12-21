@@ -16,6 +16,9 @@ thiserror = "2"
 jsonschema = { version = "0.65", default-features = false }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 tokio = { version = "1", default-features = false, features = ["rt", "net", "signal", "time", "sync", "macros"] }
+# TODO(#35): axum 0.9 released → drop both with src/server/accept.rs, back to axum::serve.
+hyper = { version = "1.13", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", default-features = false, features = ["http1", "server-graceful", "service", "tokio"] }
 
 [profile.release]
 opt-level = "z"

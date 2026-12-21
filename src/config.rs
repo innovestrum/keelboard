@@ -8,18 +8,23 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use thiserror::Error;
+use tokio::sync::Semaphore;
 
 pub const BIND: &str = "KEELBOARD_BIND";
 pub const PORT: &str = "KEELBOARD_PORT";
 pub const DATA_DIR: &str = "KEELBOARD_DATA_DIR";
 pub const ALLOWED_HOSTS: &str = "KEELBOARD_ALLOWED_HOSTS";
 pub const DRAIN_SECS: &str = "KEELBOARD_DRAIN_SECS";
+pub const HEADER_TIMEOUT_SECS: &str = "KEELBOARD_HEADER_TIMEOUT_SECS";
+pub const MAX_CONNECTIONS: &str = "KEELBOARD_MAX_CONNECTIONS";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
 const DEFAULT_DATA_DIR: &str = "./data";
 /// Under Docker's 10 s stop timeout, so a drain finishes before the SIGKILL.
 const DEFAULT_DRAIN_SECS: u64 = 8;
+const DEFAULT_HEADER_TIMEOUT_SECS: u32 = 30;
+const DEFAULT_MAX_CONNECTIONS: usize = 256;
 
 /// The database file inside the data dir.
 pub const DB_FILE: &str = "board.db";
@@ -34,6 +39,10 @@ pub struct Config {
     pub allowed_hosts: Vec<String>,
     /// How long a stop waits for in-flight requests before cutting them.
     pub drain: Duration,
+    /// How long a connection may take to send a request head, the first one or the next on keep-alive.
+    pub header_timeout: Duration,
+    /// Connections served at once; past it the board stops accepting until one closes.
+    pub max_connections: usize,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -49,6 +58,10 @@ pub enum ConfigError {
     AllowedHost(String),
     #[error("{DRAIN_SECS}={0:?} is not a whole number of seconds")]
     DrainSecs(String),
+    #[error("{HEADER_TIMEOUT_SECS}={0:?} is not a whole number of seconds from 1")]
+    HeaderTimeoutSecs(String),
+    #[error("{MAX_CONNECTIONS}={0:?} is not a connection count from 1")]
+    MaxConnections(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -61,6 +74,8 @@ impl Default for Config {
             data_dir: PathBuf::from(DEFAULT_DATA_DIR),
             allowed_hosts: Vec::new(),
             drain: Duration::from_secs(DEFAULT_DRAIN_SECS),
+            header_timeout: Duration::from_secs(DEFAULT_HEADER_TIMEOUT_SECS.into()),
+            max_connections: DEFAULT_MAX_CONNECTIONS,
         }
     }
 }
@@ -110,6 +125,17 @@ impl Config {
             let secs = v.parse().map_err(|_| ConfigError::DrainSecs(v.clone()))?;
             config.drain = Duration::from_secs(secs);
         }
+        if let Some(v) = vars.get(HEADER_TIMEOUT_SECS) {
+            // u32: hyper adds the timeout to an `Instant`, which panics on overflow.
+            let secs = v.parse::<u32>().ok().filter(|&s| s > 0);
+            let secs = secs.ok_or_else(|| ConfigError::HeaderTimeoutSecs(v.clone()))?;
+            config.header_timeout = Duration::from_secs(secs.into());
+        }
+        if let Some(v) = vars.get(MAX_CONNECTIONS) {
+            let n = v.parse::<usize>().ok();
+            let n = n.filter(|n| (1..=Semaphore::MAX_PERMITS).contains(n));
+            config.max_connections = n.ok_or_else(|| ConfigError::MaxConnections(v.clone()))?;
+        }
         Ok(config)
     }
 
@@ -158,6 +184,8 @@ mod tests {
         assert_eq!(c.port, 8080);
         assert_eq!(c.db_path(), PathBuf::from("./data/board.db"));
         assert_eq!(c.drain, Duration::from_secs(8));
+        assert_eq!(c.header_timeout, Duration::from_secs(30));
+        assert_eq!(c.max_connections, 256);
     }
 
     #[test]
@@ -168,6 +196,8 @@ mod tests {
             (DATA_DIR, "/data"),
             (ALLOWED_HOSTS, " Mac.Tailnet.ts.net, [::1],10.0.0.2 ,"),
             (DRAIN_SECS, "0"),
+            (HEADER_TIMEOUT_SECS, "2"),
+            (MAX_CONNECTIONS, "1"),
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
@@ -176,6 +206,8 @@ mod tests {
         assert_eq!(c.db_path(), PathBuf::from("/data/board.db"));
         assert_eq!(c.allowed_hosts, ["mac.tailnet.ts.net", "::1", "10.0.0.2"]);
         assert_eq!(c.drain, Duration::ZERO);
+        assert_eq!(c.header_timeout, Duration::from_secs(2));
+        assert_eq!(c.max_connections, 1);
     }
 
     #[test]
@@ -189,6 +221,19 @@ mod tests {
         assert_eq!(bad(PORT, ""), ConfigError::Port(String::new()));
         assert_eq!(bad(DATA_DIR, ""), ConfigError::DataDir);
         assert_eq!(bad(DRAIN_SECS, "-1"), ConfigError::DrainSecs("-1".into()));
+        for v in ["0", "-1", "4294967296", "1.5"] {
+            assert_eq!(
+                bad(HEADER_TIMEOUT_SECS, v),
+                ConfigError::HeaderTimeoutSecs(v.into())
+            );
+        }
+        let over = (Semaphore::MAX_PERMITS + 1).to_string();
+        for v in ["0", "-1", "", over.as_str()] {
+            assert_eq!(
+                bad(MAX_CONNECTIONS, v),
+                ConfigError::MaxConnections(v.into())
+            );
+        }
         assert!(bad(PORT, "x").to_string().starts_with("KEELBOARD_PORT="));
     }
 

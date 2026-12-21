@@ -1,6 +1,6 @@
 //! The process lifecycle: open the store, bind, serve until told to stop, drain, close the store.
 
-use std::future::{Future, IntoFuture};
+use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -14,6 +14,9 @@ use tokio::sync::oneshot;
 use crate::config::{Config, ConfigError};
 use crate::http::{self, Board, HostPolicy};
 use crate::store::Store;
+
+// TODO(#35): axum 0.9 released → back to `axum::serve`; see the module.
+mod accept;
 
 /// Why the process could not start or stop cleanly; `main` prints it and exits 1.
 #[derive(Debug, Error)]
@@ -30,6 +33,24 @@ pub enum ServerError {
     Io(#[from] io::Error),
 }
 
+/// What a client may hold: a connection, the time to send a request head, the stop drain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub header_timeout: Duration,
+    pub max_connections: usize,
+    pub drain: Duration,
+}
+
+impl From<&Config> for Limits {
+    fn from(config: &Config) -> Self {
+        Limits {
+            header_timeout: config.header_timeout,
+            max_connections: config.max_connections,
+            drain: config.drain,
+        }
+    }
+}
+
 /// How a stop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stopped {
@@ -39,14 +60,14 @@ pub enum Stopped {
     DrainTimedOut,
 }
 
-/// Serves `app` until `shutdown` resolves, then stops accepting and gives in-flight requests, and
-/// the `board` calls they started, `drain` to finish. A timed-out drain leaves the rest to the
-/// runtime's shutdown.
+/// Serves `app` within `limits` until `shutdown` resolves, then stops accepting and gives in-flight
+/// requests, and the `board` calls they started, `limits.drain` to finish. A timed-out drain leaves
+/// the rest to the runtime's shutdown.
 pub async fn serve<F>(
     listener: TcpListener,
     app: Router,
     board: &Board,
-    drain: Duration,
+    limits: Limits,
     shutdown: F,
 ) -> io::Result<Stopped>
 where
@@ -57,11 +78,7 @@ where
         shutdown.await;
         let _ = fired_tx.send(());
     };
-    let mut server = tokio::spawn(
-        axum::serve(listener, app)
-            .with_graceful_shutdown(graceful)
-            .into_future(),
-    );
+    let mut server = tokio::spawn(accept::serve(listener, app, limits, graceful));
     if fired_rx.await.is_err() {
         // The server ended on its own, before any stop.
         return server
@@ -74,7 +91,7 @@ where
         board.idle().await;
         Ok::<_, io::Error>(())
     };
-    match tokio::time::timeout(drain, drained).await {
+    match tokio::time::timeout(limits.drain, drained).await {
         Ok(result) => result.map(|()| Stopped::Drained),
         Err(_) => {
             server.abort();
@@ -146,7 +163,7 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
         stop.await;
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };
-    let stopped = serve(listener, app, board, drain, stop).await?;
+    let stopped = serve(listener, app, board, Limits::from(config), stop).await?;
     if stopped == Stopped::DrainTimedOut {
         println!("keelboard: drain timed out, open requests were cut");
     }
