@@ -65,7 +65,8 @@ impl fmt::Display for BlobId {
     }
 }
 
-/// Every blob a doc names: any string in it that is a `/_blob/` URL, wherever the schema puts it.
+/// Every blob a doc names: any string value in it that is exactly a `/_blob/` URL, in `project` too.
+/// That is the only thing the board reads there (ADR-0008).
 pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
     match doc {
         Value::String(s) => out.extend(BlobId::from_url(s)),
@@ -266,11 +267,11 @@ mod tests {
 
     #[test]
     fn refs_are_found_anywhere_in_a_doc() {
-        let (a, b, c) = (BlobId::random(), BlobId::random(), BlobId::random());
+        let [a, b, c, unread] = [(); 4].map(|()| BlobId::random());
         let doc = json!({
-            "images": [{ "name": "x", "before": a.url(), "after": b.url() }],
-            "maps": [{ "basemap": c.url() }],
-            "context": ["/_blob/not-hex", a.to_string()],
+            "files": [{ "name": "x", "url": a.url() }],
+            "project": { "images": [{ "before": b.url() }], "map": { "base": c.url() }, unread.url(): 1 },
+            "context": ["/_blob/not-hex", unread.to_string(), format!("see {}", unread.url())],
         });
         let mut found = HashSet::new();
         refs_in(&doc, &mut found);

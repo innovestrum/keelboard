@@ -1,10 +1,10 @@
 //! The board's state: an append-only event log plus the `asks` and `answers` tables it projects to.
 //! Every write appends its event and updates the projection in one transaction, so a reader never
-//! sees one without the other. Refusals follow ADR-0117 in cruiso, whose page and skill this store replaces.
+//! sees one without the other. The refusals are ADR-0001's, the ask format is ADR-0008's.
 //! Blobs are the exception: attachments, not board state, so they stay out of the log; the ask that
 //! names one is the event (ADR-0005).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
@@ -14,10 +14,12 @@ use serde_json::{json, Map, Value};
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{Actor, AnswerIn, Answered, Event, Role, Versioned};
+use crate::model::{is_name_byte, Actor, AnswerIn, Answered, Event, Role, Versioned};
 
 /// The blob directory, next to the database file.
 pub const BLOBS_DIR: &str = "blobs";
+/// The most JSON one ask, or one answer, may take as stored.
+pub const MAX_DOC_BYTES: usize = 64 * 1024;
 const QUESTION_SCHEMA: &str = include_str!("../schema/question.schema.json");
 
 const MIGRATION_1: &str = "
@@ -57,9 +59,29 @@ create table blobs(
 );
 ";
 
+/// The ask format of ADR-0008. Fields that left the core move into `project` as they are. `->` keeps
+/// a value's own JSON text, so nothing is decoded and written anew.
+const MIGRATION_3: &str = "
+update asks set doc = json_set(
+  json_remove(doc, '$.ask', '$.coordinator', '$.issue', '$.pr', '$.from', '$.images', '$.audio', '$.maps'),
+  '$.question', doc -> '$.ask',
+  '$.role', coordinator,
+  '$.project', json_remove(doc, '$.title', '$.ask', '$.status', '$.createdAt', '$.coordinator',
+    '$.context', '$.options', '$.recommended', '$.closedAt', '$.removedAt', '$.removedFrom')
+);
+update answers
+  set doc = json_set(json_remove(doc, '$.marks'), '$.project', json_object('marks', doc -> '$.marks'))
+  where doc -> '$.marks' is not null;
+drop index asks_issue;
+alter table asks drop column issue;
+alter table asks drop column n;
+alter table asks rename column coordinator to role;
+alter table events rename column coordinator to role;
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 2] = [MIGRATION_1, MIGRATION_2];
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+const MIGRATIONS: [&str; 3] = [MIGRATION_1, MIGRATION_2, MIGRATION_3];
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -109,15 +131,75 @@ fn validator() -> &'static jsonschema::Validator {
     })
 }
 
-/// `q<issue>-<n>`, the id shape both coordinators already use.
-fn parse_id(id: &str) -> Option<(i64, i64)> {
-    let rest = id.strip_prefix('q')?;
-    let (issue, n) = rest.split_once('-')?;
-    let ok = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    if !ok(issue) || !ok(n) {
-        return None;
+/// `^[a-z0-9][a-z0-9-]{0,63}$`: the project picks ids, the board keeps them safe in a URL and a log line.
+fn is_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(is_name_byte)
+}
+
+/// The doc as it is stored, if it fits [`MAX_DOC_BYTES`] and reads back: serde_json parses 128 levels
+/// at most, and one ask nested deeper would fail every list of the board.
+fn stored_json(id: &str, doc: &Value) -> Result<String> {
+    let json = doc.to_string();
+    if json.len() > MAX_DOC_BYTES {
+        return Err(Error::TooBig {
+            id: id.into(),
+            size: json.len(),
+            limit: MAX_DOC_BYTES,
+        });
     }
-    Some((issue.parse().ok()?, n.parse().ok()?))
+    serde_json::from_str::<Value>(&json).map_err(|e| Error::Invalid(format!("{id}: {e}")))?;
+    Ok(json)
+}
+
+/// What `role` may push: an open ask of its own, in the format. The id and the size come first, so
+/// no error quotes input of unbounded length.
+fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
+    if !is_id(id) {
+        return Err(Error::Invalid(
+            "an ask id is up to 64 lower-case letters, digits and -, not starting with -".into(),
+        ));
+    }
+    let json = stored_json(id, doc)?;
+    let errors: Vec<String> = validator()
+        .iter_errors(doc)
+        .map(|e| format!("{} at {}", e, e.instance_path()))
+        .collect();
+    if !errors.is_empty() {
+        return Err(Error::Invalid(errors.join("; ")));
+    }
+    check_owner(id, doc, role)?;
+    if str_field(doc, "status") != Some("open") {
+        return Err(Error::Invalid("a pushed ask is open".into()));
+    }
+    for field in ["closedAt", "removedAt", "removedFrom"] {
+        if doc.get(field).is_some() {
+            return Err(Error::Invalid(format!("only the board writes {field}")));
+        }
+    }
+    check_options(doc)?;
+    Ok(json)
+}
+
+/// Each option answers under its own key, and the recommendation is one of them.
+fn check_options(doc: &Value) -> Result<()> {
+    let mut seen = HashSet::new();
+    if let Some(twice) = option_keys(doc).find(|k| !seen.insert(*k)) {
+        return Err(Error::Invalid(format!("two options have the key {twice}")));
+    }
+    match str_field(doc, "recommended") {
+        Some(key) if !seen.contains(key) => Err(Error::Invalid(format!(
+            "recommended names no option: {key}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn option_keys(doc: &Value) -> impl Iterator<Item = &str> {
+    let options = doc.get("options").and_then(Value::as_array);
+    options
+        .into_iter()
+        .flatten()
+        .filter_map(|o| str_field(o, "key"))
 }
 
 fn str_field<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
@@ -201,12 +283,12 @@ impl Store {
         read_answer(&self.conn, id)
     }
 
-    /// Asks of one role (or all), optionally of one status. Removed asks are listed only when asked for by status.
-    pub fn list(&self, role: Option<Role>, status: Option<&str>) -> Result<Vec<Versioned>> {
+    /// Asks of one role (or all), optionally of one status, in the order they arrived. Removed asks are listed only when asked for by status.
+    pub fn list(&self, role: Option<&Role>, status: Option<&str>) -> Result<Vec<Versioned>> {
         let mut stmt = self.conn.prepare(
             "select id, version, doc from asks
-             where (?1 is null or coordinator = ?1) and (?2 is null or status = ?2)
-             order by issue, n",
+             where (?1 is null or role = ?1) and (?2 is null or status = ?2)
+             order by rowid",
         )?;
         let rows = stmt.query_map(params![role.map(Role::as_str), status], |r| {
             Ok((
@@ -226,20 +308,15 @@ impl Store {
         .collect()
     }
 
-    /// One more than any `n` the board holds for the issue, over both roles. A dropped ask's id comes back.
-    pub fn next_id(&self, issue: i64) -> Result<String> {
-        let max: Option<i64> =
-            self.conn
-                .query_row("select max(n) from asks where issue = ?1", [issue], |r| {
-                    r.get(0)
-                })?;
-        Ok(format!("q{issue}-{}", max.unwrap_or(0) + 1))
+    /// Open asks of `role` carrying an answer given to them, oldest first.
+    pub fn answered(&self, role: &Role) -> Result<Vec<Answered>> {
+        self.answered_by(Some(role))
     }
 
-    /// Open asks of `role` carrying an answer given to them, oldest first.
-    pub fn answered(&self, role: Role) -> Result<Vec<Answered>> {
+    /// `answered`, over every role when `None`.
+    fn answered_by(&self, role: Option<&Role>) -> Result<Vec<Answered>> {
         let mut out = Vec::new();
-        for ask in self.list(Some(role), Some("open"))? {
+        for ask in self.list(role, Some("open"))? {
             if let Some(answer) = self.answer(&ask.id)? {
                 if str_field(&answer.doc, "for") == str_field(&ask.doc, "createdAt") {
                     out.push(Answered { ask, answer });
@@ -251,7 +328,7 @@ impl Store {
 
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
-            "select seq, at, actor, kind, subject, coordinator, payload from events where seq > ?1 order by seq limit ?2",
+            "select seq, at, actor, kind, subject, role, payload from events where seq > ?1 order by seq limit ?2",
         )?;
         let rows = stmt.query_map(params![cursor, limit], |r| {
             Ok((
@@ -265,56 +342,32 @@ impl Store {
             ))
         })?;
         rows.map(|r| {
-            let (seq, at, actor, kind, subject, coordinator, payload) = r?;
+            let (seq, at, actor, kind, subject, role, payload) = r?;
             Ok(Event {
                 seq,
                 at,
                 actor,
                 kind,
                 subject,
-                coordinator,
+                role,
                 payload: serde_json::from_str(&payload)?,
             })
         })
         .collect()
     }
 
-    // ---- coordinator writes ----
+    // ---- role writes ----
 
     /// Puts an ask on the board. A new id needs no version; an existing one must name the version it read,
     /// and a re-push keeps `createdAt` (it fixes a typo in place; a changed ask is a new id).
     pub fn push(
         &mut self,
-        role: Role,
+        role: &Role,
         id: &str,
         doc: Value,
         if_version: Option<i64>,
     ) -> Result<Versioned> {
-        let (issue, n) =
-            parse_id(id).ok_or_else(|| Error::Invalid(format!("id {id} is not q<issue>-<n>")))?;
-        let errors: Vec<String> = validator()
-            .iter_errors(&doc)
-            .map(|e| format!("{} at {}", e, e.instance_path()))
-            .collect();
-        if !errors.is_empty() {
-            return Err(Error::Invalid(errors.join("; ")));
-        }
-        if doc.get("issue").and_then(Value::as_i64) != Some(issue) {
-            return Err(Error::Invalid(format!(
-                "id {id} names issue {issue}, the doc another"
-            )));
-        }
-        let owner = Role::from_doc(str_field(&doc, "coordinator"));
-        if owner != role {
-            return Err(Error::WrongRole {
-                id: id.into(),
-                owner: owner.as_str().into(),
-                caller: role.as_str().into(),
-            });
-        }
-        if str_field(&doc, "status") != Some("open") {
-            return Err(Error::Invalid("a pushed ask is open".into()));
-        }
+        let json = check_pushed(role, id, &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
         let version = match read_ask(&tx, id)? {
@@ -324,7 +377,7 @@ impl Store {
                     id: id.into(),
                     current: live.version,
                 })?;
-                check_owner(id, &live, role)?;
+                check_owner(id, &live.doc, role)?;
                 if given != live.version {
                     return Err(Error::Conflict {
                         id: id.into(),
@@ -349,17 +402,17 @@ impl Store {
             }
         };
         tx.execute(
-            "insert into asks(id, coordinator, issue, n, status, version, doc) values(?1, ?2, ?3, ?4, 'open', ?5, ?6)
-             on conflict(id) do update set status = 'open', version = ?5, doc = ?6",
-            params![id, role.as_str(), issue, n, version, doc.to_string()],
+            "insert into asks(id, role, status, version, doc) values(?1, ?2, 'open', ?3, ?4)
+             on conflict(id) do update set status = 'open', version = ?3, doc = ?4",
+            params![id, role.as_str(), version, json],
         )?;
         append(
             &tx,
             &now,
-            Actor::Coordinator(role),
+            Actor::Role(role),
             "ask.pushed",
             Some(id),
-            Some(role),
+            Some(role.as_str()),
             json!({ "version": version }),
         )?;
         tx.commit()?;
@@ -370,12 +423,12 @@ impl Store {
         })
     }
 
-    /// Freezes the ask while its coordinator records the decision: the page takes no new answer.
-    pub fn close(&mut self, role: Role, id: &str, if_version: i64) -> Result<Versioned> {
+    /// Freezes the ask while its role records the decision: the page takes no new answer.
+    pub fn close(&mut self, role: &Role, id: &str, if_version: i64) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
-        check_owner(id, &live, role)?;
+        check_owner(id, &live.doc, role)?;
         if live.doc.get("removedAt").is_some() {
             return Err(Error::Removed(id.into()));
         }
@@ -392,10 +445,10 @@ impl Store {
         append(
             &tx,
             &now,
-            Actor::Coordinator(role),
+            Actor::Role(role),
             "ask.closed",
             Some(id),
-            Some(role),
+            Some(role.as_str()),
             json!({ "version": version }),
         )?;
         tx.commit()?;
@@ -406,11 +459,11 @@ impl Store {
         })
     }
 
-    /// Deletes an ask and its answer once the decision line is on the issue. Both versions must be the ones read:
-    /// an answer that moved after the read gets its own decision line first.
+    /// Deletes an ask and its answer once the project has recorded the decision. Both versions must be the ones read:
+    /// an answer that moved after the read is a decision to record first.
     pub fn drop_ask(
         &mut self,
-        role: Role,
+        role: &Role,
         id: &str,
         ask_version: i64,
         answer_version: Option<i64>,
@@ -418,7 +471,7 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
-        check_owner(id, &live, role)?;
+        check_owner(id, &live.doc, role)?;
         if ask_version != live.version {
             return Err(Error::Conflict {
                 id: id.into(),
@@ -439,34 +492,14 @@ impl Store {
         append(
             &tx,
             &now,
-            Actor::Coordinator(role),
+            Actor::Role(role),
             "ask.dropped",
             Some(id),
-            Some(role),
+            Some(role.as_str()),
             json!({}),
         )?;
         tx.commit()?;
         Ok(())
-    }
-
-    /// Drops every ask `role` left on a closed issue. The other role's stay.
-    pub fn prune(&mut self, role: Role, issue: i64) -> Result<Vec<String>> {
-        let ids: Vec<(String, i64)> = {
-            let mut stmt = self
-                .conn
-                .prepare("select id, version from asks where issue = ?1 and coordinator = ?2")?;
-            let rows = stmt.query_map(params![issue, role.as_str()], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        let mut dropped = Vec::new();
-        for (id, version) in ids {
-            let answer = self.answer(&id)?.map(|a| a.version);
-            self.drop_ask(role, &id, version, answer)?;
-            dropped.push(id);
-        }
-        Ok(dropped)
     }
 
     // ---- owner writes ----
@@ -497,34 +530,34 @@ impl Store {
         }
         let note = input.note.trim().to_string();
         match input.choice.as_deref() {
-            None if note.is_empty() && input.marks.is_none() => {
+            None if note.is_empty() && input.project.as_ref().is_none_or(Map::is_empty) => {
                 return Err(Error::Invalid(
-                    "an answer without a choice carries a note or marks".into(),
+                    "an answer without a choice carries a note or project data".into(),
                 ));
             }
-            Some(c) if c != "later" && !has_option(&live.doc, c) => {
+            Some(c) if c != "later" && !option_keys(&live.doc).any(|k| k == c) => {
                 return Err(Error::Invalid(format!("{id} has no option {c}")));
             }
             _ => {}
         }
         let mut doc = json!({ "choice": input.choice, "note": note, "at": now, "for": created });
-        if let Some(marks) = input.marks {
-            doc["marks"] = marks;
+        if let Some(project) = input.project {
+            doc["project"] = Value::Object(project);
         }
+        let json = stored_json(id, &doc)?;
         let version = read_answer(&tx, id)?.map_or(1, |a| a.version + 1);
         tx.execute(
             "insert into answers(id, version, doc) values(?1, ?2, ?3)
              on conflict(id) do update set version = ?2, doc = ?3",
-            params![id, version, doc.to_string()],
+            params![id, version, json],
         )?;
-        let role = Role::from_doc(str_field(&live.doc, "coordinator"));
         append(
             &tx,
             &now,
             Actor::Owner,
             "ask.answered",
             Some(id),
-            Some(role),
+            str_field(&live.doc, "role"),
             json!({ "version": version }),
         )?;
         tx.commit()?;
@@ -555,14 +588,13 @@ impl Store {
         );
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
-        let role = Role::from_doc(str_field(&doc, "coordinator"));
         append(
             &tx,
             &now,
             Actor::Owner,
             "ask.removed",
             Some(id),
-            Some(role),
+            str_field(&doc, "role"),
             json!({ "version": version, "from": from }),
         )?;
         tx.commit()?;
@@ -573,20 +605,15 @@ impl Store {
         })
     }
 
-    /// The owner's "send answers" button: one event listing the answered ids per role. It replaces the
-    /// claude.ai comment that woke only the last publisher; each role's listener takes its own ids.
+    /// The owner's "send answers" button: one event listing the answered ids per role, so each role's
+    /// listener takes its own.
     pub fn submit(&mut self) -> Result<Event> {
-        let mut per_role = Map::new();
-        for role in [Role::Engineering, Role::Product] {
-            let ids: Vec<Value> = self
-                .answered(role)?
-                .into_iter()
-                .map(|a| Value::String(a.ask.id))
-                .collect();
-            if !ids.is_empty() {
-                per_role.insert(role.as_str().into(), Value::Array(ids));
-            }
+        let mut per_role = BTreeMap::<String, Vec<String>>::new();
+        for Answered { ask, .. } in self.answered_by(None)? {
+            let role = str_field(&ask.doc, "role").unwrap_or_default();
+            per_role.entry(role.into()).or_default().push(ask.id);
         }
+        let payload = json!(per_role);
         let now = self.now();
         let tx = self.conn.transaction()?;
         let seq = append(
@@ -596,7 +623,7 @@ impl Store {
             "answers.submitted",
             None,
             None,
-            Value::Object(per_role.clone()),
+            payload.clone(),
         )?;
         tx.commit()?;
         Ok(Event {
@@ -605,8 +632,8 @@ impl Store {
             actor: Actor::Owner.as_str().into(),
             kind: "answers.submitted".into(),
             subject: None,
-            coordinator: None,
-            payload: Value::Object(per_role),
+            role: None,
+            payload,
         })
     }
 }
@@ -841,23 +868,18 @@ fn write_ask(tx: &Transaction, id: &str, doc: &Value, live_version: i64) -> Resu
     Ok(version)
 }
 
-fn check_owner(id: &str, live: &Versioned, role: Role) -> Result<()> {
-    let owner = Role::from_doc(str_field(&live.doc, "coordinator"));
-    if owner == role {
+/// `doc` is `role`'s own ask.
+fn check_owner(id: &str, doc: &Value, role: &Role) -> Result<()> {
+    let owner = str_field(doc, "role").unwrap_or_default();
+    if owner == role.as_str() {
         Ok(())
     } else {
         Err(Error::WrongRole {
             id: id.into(),
-            owner: owner.as_str().into(),
-            caller: role.as_str().into(),
+            owner: owner.into(),
+            caller: role.to_string(),
         })
     }
-}
-
-fn has_option(doc: &Value, key: &str) -> bool {
-    doc.get("options")
-        .and_then(Value::as_array)
-        .is_some_and(|opts| opts.iter().any(|o| str_field(o, "key") == Some(key)))
 }
 
 fn merge(doc: &mut Value, patch: Value) {
@@ -872,12 +894,12 @@ fn append(
     actor: Actor,
     kind: &str,
     subject: Option<&str>,
-    coordinator: Option<Role>,
+    role: Option<&str>,
     payload: Value,
 ) -> Result<i64> {
     tx.execute(
-        "insert into events(at, actor, kind, subject, coordinator, payload) values(?1, ?2, ?3, ?4, ?5, ?6)",
-        params![at, actor.as_str(), kind, subject, coordinator.map(Role::as_str), payload.to_string()],
+        "insert into events(at, actor, kind, subject, role, payload) values(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![at, actor.as_str(), kind, subject, role, payload.to_string()],
     )?;
     Ok(tx.last_insert_rowid())
 }

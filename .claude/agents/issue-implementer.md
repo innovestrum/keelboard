@@ -33,4 +33,4 @@ Tier: strongest.
 - Worktree `.claude/worktrees/<issue>-<slug>` on `feature/<issue>-<slug>`, cut from a freshly fetched `origin/main`.
 - Scratch files only under the directory the dispatch gives you.
 - Commit and PR attribution lines: the ones the dispatch passes.
-- An ask JSON for an `ESCALATE`: `<scratch>/<issue>/ask-<id>.json` per `schema/question.schema.json`, `coordinator: "engineering"`; main sets the id's `n`.
+- An ask JSON for an `ESCALATE`: `<scratch>/<issue>/ask-<id>.json` per `schema/question.schema.json`, `role: "engineering"`, `project.issue` the issue; main sets the id's `n`.

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use keelboard::archive::{export, import};
@@ -13,8 +14,10 @@ use keelboard::blobs::OPAQUE;
 use keelboard::{AnswerIn, ArchiveError, BlobId, Event, Role, Store, Versioned};
 use serde_json::{json, Value};
 
-const ENG: Role = Role::Engineering;
-const PROD: Role = Role::Product;
+mod common;
+
+static ENG: LazyLock<Role> = LazyLock::new(|| Role::new("engineering").unwrap());
+static PROD: LazyLock<Role> = LazyLock::new(|| Role::new("product").unwrap());
 const T1: &str = "2026-12-21T09:00:00Z";
 const QUOTA: u64 = 1 << 20;
 
@@ -60,15 +63,15 @@ impl<F: FnMut()> Drop for OnDrop<F> {
     }
 }
 
-fn ask(issue: i64, role: Role, image: Option<BlobId>) -> Value {
+fn ask(role: &Role, image: Option<BlobId>) -> Value {
     let mut ask = json!({
-        "issue": issue, "title": "Pick one", "ask": "Which ships?", "status": "open",
-        "createdAt": T1, "coordinator": role.as_str(), "context": ["Two are ready."],
+        "title": "Pick one", "question": "Which ships?", "status": "open",
+        "createdAt": T1, "role": role.as_str(), "context": ["Two are ready."],
         "options": [{ "key": "a", "label": "A" }, { "key": "b", "label": "B" }],
-        "recommended": "a"
+        "recommended": "a", "project": { "issue": 118, "failedOrders": [{ "order": 5012 }] }
     });
     if let Some(blob) = image {
-        ask["images"] = json!([{ "name": "x", "before": blob.url(), "after": blob.url() }]);
+        ask["files"] = json!([{ "name": "x", "url": blob.url() }]);
     }
     ask
 }
@@ -78,7 +81,7 @@ fn answer(choice: &str) -> AnswerIn {
         choice: Some(choice.into()),
         note: "so said the owner".into(),
         for_created_at: T1.into(),
-        marks: None,
+        project: None,
     }
 }
 
@@ -86,19 +89,19 @@ fn answer(choice: &str) -> AnswerIn {
 fn fill(s: &mut Store) {
     let shown = s.put_blob(b"shown", "image/png").unwrap();
     s.put_blob(b"<svg/>", "image/svg+xml").unwrap();
-    s.push(ENG, "q1-1", ask(1, ENG, Some(shown.id)), None)
+    s.push(&ENG, "q1-1", ask(&ENG, Some(shown.id)), None)
         .unwrap();
-    s.push(PROD, "q1-2", ask(1, PROD, None), None).unwrap();
-    s.push(ENG, "q2-1", ask(2, ENG, None), None).unwrap();
-    s.push(ENG, "q2-2", ask(2, ENG, None), None).unwrap();
-    s.push(ENG, "q3-1", ask(3, ENG, None), None).unwrap();
+    s.push(&PROD, "q1-2", ask(&PROD, None), None).unwrap();
+    s.push(&ENG, "q2-1", ask(&ENG, None), None).unwrap();
+    s.push(&ENG, "q2-2", ask(&ENG, None), None).unwrap();
+    s.push(&ENG, "q3-1", ask(&ENG, None), None).unwrap();
     s.answer_ask("q1-1", answer("a")).unwrap();
     s.answer_ask("q1-1", answer("b")).unwrap();
     s.answer_ask("q2-1", answer("a")).unwrap();
     s.submit().unwrap();
-    s.close(ENG, "q2-1", 1).unwrap();
+    s.close(&ENG, "q2-1", 1).unwrap();
     s.remove("q2-2").unwrap();
-    s.drop_ask(ENG, "q3-1", 1, None).unwrap();
+    s.drop_ask(&ENG, "q3-1", 1, None).unwrap();
 }
 
 type Contents = (
@@ -161,7 +164,7 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
     assert_eq!(imported.cursor, want.2.last().unwrap().seq);
     assert_eq!(got, want);
     for s in [&mut from, &mut to] {
-        s.push(ENG, "q9-1", ask(9, ENG, None), None).unwrap();
+        s.push(&ENG, "q9-1", ask(&ENG, None), None).unwrap();
         let next = s.events_since(imported.cursor, 10).unwrap();
         assert_eq!(next.len(), 1);
         assert_eq!(next[0].seq, imported.cursor + 1);
@@ -207,10 +210,10 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
                     break;
                 }
                 let blob = s.put_blob(&[1; 4096], "image/png").unwrap();
-                s.push(ENG, &format!("q{n}-1"), ask(n, ENG, Some(blob.id)), None)
+                s.push(&ENG, &format!("q{n}-1"), ask(&ENG, Some(blob.id)), None)
                     .unwrap();
                 if n > 2 {
-                    s.close(ENG, &format!("q{}-1", n - 2), 1).unwrap();
+                    s.close(&ENG, &format!("q{}-1", n - 2), 1).unwrap();
                 }
             }
         });
@@ -224,7 +227,7 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
             assert_eq!(asks.len(), pushed, "asks and their events disagree");
             let restored = dir.board(&to);
             for ask in asks.iter().filter(|a| a.doc["status"] == "open") {
-                let url = ask.doc["images"][0]["before"].as_str().unwrap();
+                let url = ask.doc["files"][0]["url"].as_str().unwrap();
                 let id = BlobId::from_url(url).unwrap();
                 assert!(
                     restored.blob(id).unwrap().is_some(),
@@ -244,13 +247,13 @@ fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
     let writes: [(&str, Write); 7] = [
         ("put", |s| s.put_blob(b"x", "image/png").map(drop)),
         ("push", |s| {
-            s.push(ENG, "q1-1", ask(1, ENG, None), None).map(drop)
+            s.push(&ENG, "q1-1", ask(&ENG, None), None).map(drop)
         }),
         ("answer", |s| s.answer_ask("q1-1", answer("a")).map(drop)),
         ("submit", |s| s.submit().map(drop)),
-        ("close", |s| s.close(ENG, "q1-1", 1).map(drop)),
+        ("close", |s| s.close(&ENG, "q1-1", 1).map(drop)),
         ("remove", |s| s.remove("q1-1").map(drop)),
-        ("drop", |s| s.drop_ask(ENG, "q1-1", 3, None)),
+        ("drop", |s| s.drop_ask(&ENG, "q1-1", 3, None)),
     ];
     let dir = Dir::new();
     let mut s = dir.board("live");
@@ -300,7 +303,7 @@ fn a_blob_missing_or_damaged_on_the_volume_is_named_and_the_rest_exported() {
         put(&mut s, b"two"),
         put(&mut s, b"three"),
     );
-    s.push(ENG, "q1-1", ask(1, ENG, Some(gone)), None).unwrap();
+    s.push(&ENG, "q1-1", ask(&ENG, Some(gone)), None).unwrap();
     std::fs::remove_file(dir.at("live/blobs").join(gone.to_string())).unwrap();
     std::fs::write(dir.at("live/blobs").join(cut.to_string()), b"t").unwrap();
     let exported = export(&dir.at("live"), &dir.at("archive")).unwrap();
@@ -329,26 +332,63 @@ fn an_export_never_overwrites_and_never_creates_a_board() {
     assert!(!dir.at("out").exists());
 }
 
-#[test]
-fn a_schema_1_board_is_exported_as_it_is_and_migrated_by_the_import() {
-    let dir = Dir::new();
-    let mut s = dir.board("old");
-    s.push(ENG, "q1-1", ask(1, ENG, None), None).unwrap();
-    drop(s);
-    let db = dir.at("old/board.db");
-    sql(&db, "drop table blobs; pragma user_version = 1;");
-    std::fs::remove_dir(dir.at("old/blobs")).unwrap();
-    export(&dir.at("old"), &dir.at("archive")).unwrap();
-    let schema: i64 = rusqlite::Connection::open(&db)
+/// `schema` is what the source board is at; the archive carries it on.
+fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
+    let old = dir.at("old");
+    common::schema_2_board(&old);
+    let db = old.join("board.db");
+    if schema == 1 {
+        sql(&db, "drop table blobs; pragma user_version = 1;");
+        std::fs::remove_dir_all(old.join("blobs")).unwrap();
+    }
+    export(&old, &dir.at("archive")).unwrap();
+    let left: i64 = rusqlite::Connection::open(&db)
         .unwrap()
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(schema, 1, "the export migrated a live board");
-    assert!(!dir.at("old/blobs").exists());
-    import(&dir.at("to"), QUOTA, &dir.at("archive")).unwrap();
-    let mut to = dir.board("to");
-    assert!(to.ask("q1-1").unwrap().is_some());
-    to.put_blob(b"x", "image/png").unwrap();
+    assert_eq!(left, schema, "the export migrated a live board");
+    assert_eq!(old.join("blobs").exists(), schema == 2);
+    dir.at("archive")
+}
+
+#[test]
+fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
+    for schema in [1, 2] {
+        let dir = Dir::new();
+        let file = old_archive(&dir, schema);
+        import(&dir.at("to"), QUOTA, &file).unwrap();
+        // The same board as when the server migrates the database itself.
+        assert_eq!(contents(&dir.board("to")), contents(&dir.board("old")));
+        let mut to = dir.board("to");
+        let ask = to.ask("q7-2").unwrap().unwrap().doc;
+        assert_eq!(ask["project"]["issue"], 7);
+        to.put_blob(b"x", "image/png").unwrap();
+    }
+}
+
+/// SQLite reads all of these as JSON except the first, so only a check before the migration tells.
+#[test]
+fn an_older_archive_with_a_broken_ask_or_answer_is_damaged() {
+    let dir = Dir::new();
+    let good = old_archive(&dir, 2);
+    let mut targets = (0..).map(|n| dir.at(&format!("to{n}")));
+    for table in ["asks", "answers"] {
+        for doc in ["'{'", "x'7b7d'", "x'0c'", "'{a: 1}'", "'{\"a\": 1,}'"] {
+            let bad = dir.at("bad");
+            std::fs::copy(&good, &bad).unwrap();
+            sql(
+                &bad,
+                &format!("update {table} set doc = {doc} where id = 'q7-1';"),
+            );
+            let to = targets.next().unwrap();
+            let refused = import(&to, QUOTA, &bad);
+            assert!(
+                matches!(refused, Err(ArchiveError::Damaged(_))),
+                "{table} {doc}: {refused:?}"
+            );
+            assert_eq!(entries(&to), Vec::<String>::new());
+        }
+    }
 }
 
 #[test]
@@ -373,7 +413,7 @@ fn an_import_into_anything_but_an_empty_dir_is_refused_and_changes_nothing() {
     let dir = Dir::new();
     let file = archive(&dir);
     let mut live = dir.board("live");
-    live.push(ENG, "q5-1", ask(5, ENG, None), None).unwrap();
+    live.push(&ENG, "q5-1", ask(&ENG, None), None).unwrap();
     let before = contents(&live);
     drop(live);
     std::fs::create_dir_all(dir.at("other")).unwrap();

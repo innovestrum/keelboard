@@ -45,7 +45,7 @@ flowchart TB
 
 The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
 
-This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. The planned format ([#42](https://github.com/innovestrum/keelboard/issues/42)) replaces both: each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision record 0007](decisions/0007-universal-board.md)).
+This part is built. Each project names its own roles. An ask has five required fields, a few optional ones and one free field, `project`, for the project's own data ([decision record 0008](decisions/0008-ask-format.md)).
 
 ## Tools for agents
 
@@ -85,7 +85,26 @@ An agent works on an online shop. While fixing the checkout, it finds that half 
 
 The owner can choose **a** or **b**, put it off with **later**, or write their own answer: "Keep them, but only for small orders."
 
-With the planned free field, the shop could add its own data, such as a list of the failed orders. Its page would show that list as a table. The core would store the field without reading its meaning.
+This is the same ask as the agent sends it, under an id the project picks, such as `guest-orders`:
+
+```json
+{
+  "title": "Guest orders at checkout",
+  "question": "Do we keep orders without an account?",
+  "status": "open",
+  "createdAt": "2026-12-21T09:00:00Z",
+  "role": "engineering",
+  "context": ["Half of last month's checkout errors came from guest orders."],
+  "options": [
+    { "key": "a", "label": "Keep and repair them", "detail": "One week of work. Nothing changes for customers." },
+    { "key": "b", "label": "Remove them", "detail": "One hour of work. Every customer must create an account." }
+  ],
+  "recommended": "a",
+  "project": { "failedOrders": [{ "order": 5012, "step": "payment" }] }
+}
+```
+
+The last field is the shop's own: here, a list of the failed orders. The shop's page could show it as a table. The core stores the field without reading its meaning, with one exception: a file named there is kept as long as the ask is open.
 
 ## Glossary
 
@@ -96,7 +115,8 @@ With the planned free field, the shop could add its own data, such as a list of 
 | **Ask** | A question on the board, with context and usually options and a recommendation. |
 | **Answer** | The owner's choice, a note, or both. |
 | **Decision** | What the project does after the answer. The project writes it in its own records. |
-| **Role** | The name an agent acts under. An agent can change only the asks of its own role. |
+| **Role** | The name an agent acts under, chosen by the project. An agent can change only the asks of its own role. |
+| **Project data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |
 | **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |
 | **Template** | A ready page design. |

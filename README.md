@@ -60,6 +60,8 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 
 ## Back up and restore
 
+Export before every upgrade: a newer build migrates the database when it starts, and an older build then refuses it.
+
 In a container, back up while it runs:
 
 ```sh
@@ -99,13 +101,13 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 
 ## Layout
 
-- `schema/question.schema.json`: the ask shape, copied unchanged from cruiso so existing asks validate.
+- `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: the behaviour the cruiso skill depends on; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.

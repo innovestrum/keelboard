@@ -209,7 +209,8 @@ fn gated_write(board: &Board) -> (Router, mpsc::Receiver<()>, mpsc::Sender<()>) 
                 .call(move |store| {
                     entered_tx.send(()).unwrap();
                     gate.lock().unwrap().recv().unwrap();
-                    store.push(Role::Engineering, "q8-1", ask(), None).unwrap();
+                    let role = Role::new("engineering").unwrap();
+                    store.push(&role, "q8-1", ask(), None).unwrap();
                 })
                 .await
                 .unwrap();
@@ -239,8 +240,8 @@ fn gated_write(board: &Board) -> (Router, mpsc::Receiver<()>, mpsc::Sender<()>) 
 
 fn ask() -> serde_json::Value {
     json!({
-        "issue": 8, "title": "Drain", "ask": "Does the write land?", "status": "open",
-        "createdAt": "2026-12-21T10:00:00.000Z", "coordinator": "engineering",
+        "title": "Drain", "question": "Does the write land?", "status": "open",
+        "createdAt": "2026-12-21T10:00:00.000Z", "role": "engineering",
         "context": ["A stop arrives mid-write."],
         "options": [{ "key": "a", "label": "Yes" }], "recommended": "a"
     })

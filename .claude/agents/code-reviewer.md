@@ -42,4 +42,4 @@ Tier: mid, a different model from the implementer on purpose.
 
 - Inputs: `gh pr diff <N>` (or `git diff <base>...<head>` in the named worktree, `--since <sha>` range on a delta) and `gh api repos/innovestrum/keelboard/issues/<issue> --jq .title,.body`.
 - Never move a HEAD: no `checkout`, `switch`, `reset`, `stash`, `pull`, `rebase`. Read other refs with `git show <ref>:<path>`.
-- The client contract is keelboard's own: the refusals in `tests/contract.rs` and the ask format in `schema/question.schema.json` as it stands (`docs/decisions/0007-universal-board.md`: where it is going). A client adapts to it.
+- The client contract is keelboard's own: the refusals in `tests/contract.rs` and the ask format in `schema/question.schema.json` (`docs/decisions/0008-ask-format.md`). A client adapts to it.

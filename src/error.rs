@@ -8,9 +8,16 @@ use thiserror::Error;
 pub enum Error {
     #[error("invalid: {0}")]
     Invalid(String),
+    /// An ask or answer over [`crate::store::MAX_DOC_BYTES`]; bigger data goes in as a file.
+    #[error("{id} takes {size} bytes of JSON, the limit is {limit}")]
+    TooBig {
+        id: String,
+        size: usize,
+        limit: usize,
+    },
     #[error("no ask {0}")]
     NotFound(String),
-    /// A write to an existing doc must name the version it read (ADR-0117: one role can't overwrite the other's ask).
+    /// A write to an existing doc must name the version it read (ADR-0117: nobody overwrites what they haven't read).
     #[error("ask {id} exists at version {current}: name it to overwrite")]
     VersionRequired { id: String, current: i64 },
     #[error("ask {id} is at version {current}, not {given}")]
