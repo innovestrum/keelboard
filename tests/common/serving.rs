@@ -1,8 +1,6 @@
-//! An app served in-process on a loopback port: what `tests/server.rs` and `tests/api.rs` share.
+//! An app served in-process on a loopback port, for the tests that need a real socket.
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -11,19 +9,6 @@ use keelboard::http::Board;
 use keelboard::server::serve;
 use keelboard::{Limits, Stopped};
 use tokio::sync::oneshot;
-
-/// A fresh directory per test under the system temp dir; removed by the test that made it.
-pub fn temp_dir() -> PathBuf {
-    static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "keelboard-test-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 pub const WAIT: Duration = Duration::from_secs(10);
 
@@ -37,7 +22,11 @@ pub struct Running {
 
 /// Serves `app` on a free loopback port in its own runtime, shut down the way `server::run` does it.
 pub fn start(app: Router, board: Board, limits: Limits) -> Running {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    start_at("127.0.0.1:0".parse().unwrap(), app, board, limits)
+}
+
+pub fn start_at(addr: SocketAddr, app: Router, board: Board, limits: Limits) -> Running {
+    let listener = std::net::TcpListener::bind(addr).unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();

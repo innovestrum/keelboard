@@ -1,0 +1,198 @@
+//! The owner's page: how it is served, and in a real browser what it does (`tests/page/check.mjs`).
+
+#![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::process::{Command, Stdio};
+
+use keelboard::http::{router, Board, HostPolicy};
+use keelboard::{Api, Config, Limits, Role, Store};
+use serde_json::{json, Value};
+
+#[path = "common/serving.rs"]
+mod serving;
+use serving::{start, start_at, stop, Running, WAIT};
+
+fn role() -> Role {
+    Role::new("engineering").unwrap()
+}
+
+/// The board the browser looks at. The script steers it with one JSON line per step.
+struct Bench {
+    board: Board,
+    server: Option<Running>,
+    addr: SocketAddr,
+    project_name: Option<String>,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let board = Board::new(Store::open_in_memory().unwrap());
+        let mut bench = Bench {
+            board,
+            server: None,
+            addr: "127.0.0.1:0".parse().unwrap(),
+            project_name: None,
+        };
+        bench.start();
+        bench
+    }
+
+    fn start(&mut self) {
+        let api = Api {
+            project_name: self.project_name.clone(),
+            ..Api::from(&Config::default())
+        };
+        let app = router(self.board.clone(), HostPolicy::new(&[]), api);
+        let limits = Limits::from(&Config::default());
+        let server = start_at(self.addr, app, self.board.clone(), limits);
+        self.addr = server.addr;
+        self.server = Some(server);
+    }
+
+    /// Stops the server and keeps the store, as a restarted process finds it.
+    fn stop(&mut self) {
+        if let Some(server) = self.server.take() {
+            stop(server);
+            self.board = Board::new(self.board.take().unwrap());
+        }
+    }
+
+    fn store<T: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
+        let rt = tokio::runtime::Builder::new_current_thread().build();
+        rt.unwrap().block_on(self.board.call_once(f)).unwrap()
+    }
+
+    fn act(&mut self, step: &Value) -> Value {
+        let id = step["id"].as_str().unwrap_or_default().to_owned();
+        match step["do"].as_str().unwrap() {
+            "fresh" => {
+                self.stop();
+                *self = Bench::new();
+                if step["name"].is_string() {
+                    self.stop();
+                    self.project_name = step["name"].as_str().map(Into::into);
+                    self.start();
+                }
+                json!(format!("http://{}", self.addr))
+            }
+            "stop" => {
+                self.stop();
+                Value::Null
+            }
+            "start" => {
+                self.start();
+                Value::Null
+            }
+            "blob" => {
+                let bytes: Vec<u8> = serde_json::from_value(step["bytes"].clone()).unwrap();
+                let ty = step["type"].as_str().unwrap().to_owned();
+                json!(self.store(move |s| s.put_blob(&bytes, &ty).unwrap().id.url()))
+            }
+            "push" => {
+                let ask = step["ask"].clone();
+                self.store(move |s| {
+                    let version = s.ask(&id).unwrap().map(|a| a.version);
+                    s.push(&role(), &id, ask, version).unwrap();
+                });
+                Value::Null
+            }
+            "close" => {
+                self.store(move |s| {
+                    let version = s.ask(&id).unwrap().unwrap().version;
+                    s.close(&role(), &id, version).unwrap();
+                });
+                Value::Null
+            }
+            "remove" => {
+                self.store(move |s| s.remove(&id).unwrap());
+                Value::Null
+            }
+            "drop" => {
+                self.store(move |s| {
+                    let version = s.ask(&id).unwrap().unwrap().version;
+                    let answer = s.answer(&id).unwrap().map(|a| a.version);
+                    s.drop_ask(&role(), &id, version, answer).unwrap();
+                });
+                Value::Null
+            }
+            "answer" => self.store(move |s| s.answer(&id).unwrap().map_or(Value::Null, |a| a.doc)),
+            other => panic!("no such step: {other}"),
+        }
+    }
+}
+
+/// Needs Node 22 or newer and Chrome, so it is ignored where they may be missing; CI's `page` job
+/// runs it, and there a missing one is a failure. `CHROME` names another browser binary.
+#[test]
+#[ignore = "drives Chrome: cargo test --test page -- --ignored"]
+fn the_page_in_a_real_browser() {
+    let mut script = Command::new("node")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page/check.mjs"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("node runs");
+    let mut replies = script.stdin.take().unwrap();
+    let mut bench = Bench::new();
+    for line in BufReader::new(script.stdout.take().unwrap()).lines() {
+        let line = line.unwrap();
+        match serde_json::from_str::<Value>(&line) {
+            Ok(step) => writeln!(replies, "{}", bench.act(&step)).unwrap(),
+            Err(_) => println!("{line}"),
+        }
+    }
+    let status = script.wait().unwrap();
+    bench.stop();
+    assert!(status.success(), "check.mjs: {status}");
+}
+
+fn get(addr: SocketAddr, path: &str, host: &str) -> (String, String) {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    let (head, body) = out.split_once("\r\n\r\n").unwrap();
+    (head.to_ascii_lowercase(), body.to_owned())
+}
+
+#[test]
+fn the_page_and_its_two_files_come_with_the_policy_and_behind_the_address_check() {
+    let board = Board::new(Store::open_in_memory().unwrap());
+    let api = Api::from(&Config::default());
+    let app = router(board.clone(), HostPolicy::new(&[]), api);
+    let server = start(app, board, Limits::from(&Config::default()));
+    for (path, essence, says) in [
+        ("/", "text/html", "<!doctype html>"),
+        ("/board.js", "text/javascript", "\"use strict\""),
+        ("/board.css", "text/css", ":root"),
+    ] {
+        let (head, body) = get(server.addr, path, "localhost");
+        assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
+        assert!(body.starts_with(says), "{path}: {body}");
+        for line in [
+            &format!("content-type: {essence}; charset=utf-8"),
+            "x-content-type-options: nosniff",
+            "cache-control: no-cache",
+        ] {
+            assert!(head.contains(line), "{path}: no {line} in {head}");
+        }
+        for rule in [
+            "default-src 'none'",
+            "script-src 'self';",
+            "frame-ancestors 'none'",
+            "require-trusted-types-for 'script'",
+        ] {
+            assert!(head.contains(rule), "{path}: no {rule} in {head}");
+        }
+        let (foreign, _) = get(server.addr, path, "evil.example");
+        assert!(foreign.starts_with("http/1.1 421"), "{path}: {foreign}");
+    }
+    stop(server);
+}

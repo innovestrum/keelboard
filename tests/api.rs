@@ -18,7 +18,10 @@ use serde_json::{json, Value};
 
 #[path = "common/serving.rs"]
 mod serving;
-use serving::{start, stop, temp_dir, Running, WAIT};
+use serving::{start, stop, Running, WAIT};
+#[path = "common/temp.rs"]
+mod temp;
+use temp::temp_dir;
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const T2: &str = "2026-12-21T09:30:00Z";

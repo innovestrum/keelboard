@@ -25,7 +25,7 @@ flowchart LR
       direction LR
       T["Tools for agents<br/>(planned)"]
       S["Asks and answers<br/>(built)"]
-      P["Board page<br/>(planned)"]
+      P["Board page<br/>(built)"]
       T <--> S
       S <--> P
     end
@@ -41,8 +41,8 @@ flowchart LR
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class O owner
-  class S built
-  class T,P planned
+  class S,P built
+  class T planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style kb fill:#f5f7fa,stroke:#33415c,color:#0b1324
 ```

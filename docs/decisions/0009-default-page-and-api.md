@@ -1,4 +1,4 @@
-# 0009: What the default page calls
+# 0009: The default page and what it calls
 
 - Status: Accepted (owner, 2026-12-21, [#9 decision](https://github.com/innovestrum/keelboard/issues/9#issuecomment-7921535172))
 - Issue: #9
@@ -6,7 +6,7 @@
 
 ## Context
 
-The default page needs to read the board, learn about changes without a reload, and send the owner's answers. These are the first routes that take a request body and the first that let anyone change the board over the network. This record covers the server side; the page itself adds its part when it lands.
+The default page needs to read the board, learn about changes without a reload, and send the owner's answers. These are the first routes that take a request body and the first that let anyone change the board over the network. The page then shows text that agents wrote, next to buttons that act as the owner.
 
 ## Decision
 
@@ -100,7 +100,23 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 
 The Host and Origin refusals of 0004 come first and stay plain text.
 
+### The page
+
+Three files in `src/page/`, built into the binary and served at `/`, `/board.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
+
+- **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
+- **A card is one question:** an id and its `createdAt`. A new question under an old id is a new, empty card.
+- **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab. When its ask is closed, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
+- **After each write the page reads the whole board again,** because a poll already on its way may carry the state from before the write.
+- **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
+- "Later" sends the note with it, if there is one.
+- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
+- It needs a browser from 2024 or newer (`AbortSignal.any`).
+
 ## Rejected
+
+- **A framework or a build step for the page.** It is one list with one form per item. A build would put npm between the source and the binary.
+- **A browser-test package** (Playwright, Puppeteer). Chrome's debugging port and what Node has built in are enough, and the runner image has both.
 
 - **Server-sent events.** An open stream holds a connection even for a hidden tab, needs keep-alive messages to notice a lost client, and needs its own end at a stop. A poll gets all of this from an ordinary request.
 - **Only the changes since the cursor.** Less data per change, but the page would have to apply events correctly. A board has dozens of asks, so the whole of it is small.
@@ -117,4 +133,4 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. A gate that refuses everyone shows that no `/api` route goes around it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. A gate that refuses everyone shows that no `/api` route goes around it. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail; each refusal; a restart; a lost reply. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.

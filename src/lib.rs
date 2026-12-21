@@ -1,7 +1,8 @@
 //! keelboard: a self-contained escalation board for AI agents.
 //!
 //! The store holds asks, the owner's answers and the event log they project from; the server puts
-//! it behind HTTP, with the attachments asks name. `api` is what the board page calls. The page itself, the MCP server and the wake listeners build on both in later steps.
+//! it behind HTTP, with the attachments asks name. `page` is the owner's default page and `api` what
+//! it calls. The MCP server and the wake listeners build on both in later steps.
 
 pub mod api;
 pub mod archive;
@@ -12,6 +13,7 @@ mod data_dir;
 pub mod error;
 pub mod http;
 pub mod model;
+mod page;
 pub mod server;
 pub mod store;
 

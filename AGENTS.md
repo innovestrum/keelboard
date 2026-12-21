@@ -61,13 +61,14 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `rust` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `[lints]` in `Cargo.toml`, `clippy.toml` |
 | `msrv` | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
 | `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
+| `page` | the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; a missing Chrome or Node fails it | `tests/page.rs`, `tests/page/` |
 | `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
 | `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
 | `pr-check` | issue link, title and commit format, size cap, large files | `.github/scripts/pr_check.py` |
 
 Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()` outside tests, no `dbg!`/`todo!`/`unimplemented!`, `unsafe` forbidden. A `#[allow]` carries a comment at the site saying why the lint is wrong there.
 
-Locally, before every push: `cargo fmt --check && cargo clippy --all-targets -- -D warnings` (seconds on this crate). `cargo test` runs locally too while it stays under a minute; past that, CI owns it.
+Locally, before every push: `cargo fmt --check && cargo clippy --all-targets -- -D warnings` (seconds on this crate). `cargo test` runs locally too while it stays under a minute; past that, CI owns it. It leaves out the browser test: a change to `src/page/` or `src/api.rs` also runs `cargo test --test page -- --include-ignored`.
 
 ## 7 · Engineering standards
 

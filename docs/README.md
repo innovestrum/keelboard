@@ -16,11 +16,11 @@ For more detail:
 
 ## Built and planned
 
-Much of keelboard doesn't exist yet. Every document uses the same two words, and the diagrams use the same two colours:
+Part of keelboard doesn't exist yet. Every document uses the same two words, and the diagrams use the same two colours:
 
 | Word | Meaning | In diagrams |
 |---|---|---|
 | **Built** | The code is on `main` and has tests. | Green, solid border |
 | **Planned** | It is decided, but the code is not on `main`. | Blue, dashed border |
 
-The status was checked on 2026-12-21 against commit `02187b0`.
+The status was checked on 2026-12-21 against commit `78d0a90` plus the change that adds the default page.
