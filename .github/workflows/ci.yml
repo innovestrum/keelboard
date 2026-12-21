@@ -48,6 +48,15 @@ jobs:
         run: |
           bytes=$(stat -c %s target/release/keelboard)
           echo "keelboard release binary: $bytes bytes ($((bytes / 1024)) KiB), linux x86_64 glibc" | tee -a "$GITHUB_STEP_SUMMARY"
+  # Node and Chrome come with the runner image. Without either the test fails, it doesn't skip.
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --test page -- --include-ignored --nocapture
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 20

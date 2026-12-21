@@ -21,7 +21,10 @@ use serde_json::json;
 
 #[path = "common/serving.rs"]
 mod serving;
-use serving::{fire, start, stop, temp_dir, Running, WAIT};
+use serving::{fire, start, stop, Running, WAIT};
+#[path = "common/temp.rs"]
+mod temp;
+use temp::temp_dir;
 
 fn wal(db: &Path) -> PathBuf {
     let mut p = db.as_os_str().to_owned();

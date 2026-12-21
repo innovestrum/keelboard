@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board</title>
+<link rel="stylesheet" href="/board.css">
+<script src="/board.js" defer></script>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="name" tabindex="-1">Board</h1>
+    <p id="count" class="muted">Loading…</p>
+  </div>
+  <p id="link" class="muted">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+    <span id="link-text" role="status">Updates by itself</span>
+  </p>
+</header>
+<main id="list"></main>
+<p id="announcer" class="unseen" role="status"></p>
+<noscript>This page needs JavaScript.</noscript>
+
+<template id="card">
+  <section class="card">
+    <h2>
+      <button type="button" class="head" data-part="head" aria-expanded="false">
+        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        <span class="summary">
+          <span class="title" data-part="title"></span>
+          <span class="muted" data-part="meta"></span>
+          <span class="muted" data-part="frozen" hidden>Closed by the agent. The answer can't be changed.</span>
+        </span>
+        <span class="tag" data-part="tag"></span>
+      </button>
+    </h2>
+    <div class="body" data-part="body" hidden>
+      <p class="question" data-part="question"></p>
+      <div data-part="context"></div>
+      <div data-part="files"></div>
+      <p class="muted" data-part="project">This ask has project data that this page doesn't show.</p>
+      <div data-part="form">
+        <div role="radiogroup" data-part="options"></div>
+        <button type="button" class="quiet" data-part="clear">Clear choice</button>
+        <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>
+        <textarea rows="2" data-part="note"></textarea>
+      </div>
+      <p class="problem" role="alert" data-part="problem"></p>
+      <blockquote data-part="unsent" hidden></blockquote>
+      <div class="actions">
+        <button type="button" class="primary" data-part="send">Send answer</button>
+        <button type="button" data-part="later">Later</button>
+        <button type="button" data-part="dismiss" hidden>Dismiss</button>
+        <button type="button" class="quiet" data-part="remove">Remove ask</button>
+      </div>
+    </div>
+  </section>
+</template>
+</body>
+</html>

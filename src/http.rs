@@ -23,6 +23,7 @@ use tokio::time::{sleep, timeout, Instant};
 
 use crate::api::{self, Api};
 use crate::blobs::{self, Blob, BlobId};
+use crate::page;
 use crate::store::Store;
 
 /// The store shared by every request. Callers queue on an async lock, so waiting holds no thread;
@@ -295,6 +296,7 @@ pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
         .route("/healthz", get(health))
         .route("/_blob/{id}", get(blob))
         .with_state(board.clone())
+        .merge(page::routes())
         .nest("/api", api::routes(board, api))
         .layer(middleware::from_fn_with_state(policy, guard))
 }

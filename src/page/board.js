@@ -1,0 +1,630 @@
+"use strict";
+
+// The board's default page (ADR-0009). What an ask, a file name or an answer says is data: it goes in
+// through `textContent` and nothing else. The policy in src/page.rs stands behind that.
+
+/** A quiet poll is answered after 25 s; past this the connection is dead. */
+const POLL_LIMIT = 40_000;
+const SEND_LIMIT = 20_000;
+const PAUSES = [1_000, 2_000, 5_000, 10_000, 30_000];
+/** An address comes from an ask, so only a stored file's ever becomes `src` or `href`. */
+const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
+const DRAFTS = "keelboard.drafts";
+
+/** What happened and what to do next, by the board's refusal code. */
+const REFUSALS = {
+  closed: ["The agent has closed this ask."],
+  removed: ["This ask was removed."],
+  not_found: ["This ask is no longer on the board."],
+  stale: ["The agent has replaced this ask with a new question."],
+  invalid: ["This option is no longer there.", "Choose another one."],
+  too_big: ["Your text is too long.", "Shorten it and send again."],
+  disk_full: ["The board's disk is full.", "Free some space, then try again."],
+  busy: ["The board is busy.", "Try again in a moment."],
+  stopping: ["The board is stopping.", "Try again in a moment."],
+  too_slow: ["The connection is too slow.", "Try again."],
+  not_owner: ["Only the owner can do this."],
+  internal: ["Something went wrong on the board. Its log says what."],
+};
+const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
+/** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
+const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
+
+const byId = (id) => document.getElementById(id);
+const list = byId("list");
+const cards = new Map();
+let cursor = null;
+let started = false;
+/** Ends the poll or the pause that is running. */
+let round = new AbortController();
+
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+
+/** Text of an ask beside the page's own: `bdi` keeps its direction marks from reordering the line. */
+const quoted = (text) => el("bdi", { textContent: text });
+
+function announce(text) {
+  byId("announcer").textContent = text;
+}
+
+// ---- talking to the board ----
+
+/** The reply, whatever its status; a reply that isn't JSON has null data. Throws when none came. */
+async function request(path, limit, options) {
+  const signals = [AbortSignal.timeout(limit), options.signal].filter(Boolean);
+  const reply = await fetch(`/api/${path}`, { ...options, cache: "no-store", signal: AbortSignal.any(signals) });
+  const text = await reply.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // A 204, the address check's plain text, or a proxy's error page.
+  }
+  return { status: reply.status, data };
+}
+
+/** Its message is for the owner. */
+class Unreadable extends Error {}
+
+async function readBoard(signal) {
+  const query = cursor === null ? "" : `?since=${cursor}`;
+  const { status, data } = await request(`board${query}`, POLL_LIMIT, { signal }).catch(() => {
+    throw new Unreadable("No connection. Trying again…");
+  });
+  if (status !== 200 || !Array.isArray(data?.asks)) {
+    throw new Unreadable("The board can't be read. Trying again…");
+  }
+  return data;
+}
+
+/**
+ * Sends an answer or a removal of the ask the owner sees. `{ saved }` once the board has taken it,
+ * else `{ text, code }`, with no code when nothing came back.
+ */
+async function write(ask, action, fields, notSaved) {
+  const options = {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...fields, for: ask.createdAt }),
+  };
+  let reply;
+  try {
+    reply = await request(`asks/${encodeURIComponent(ask.id)}/${action}`, SEND_LIMIT, options);
+  } catch {
+    return { text: action === "answer" ? "Not sent. Your text is kept. Try again." : "Not removed. Try again." };
+  }
+  // Not any 2xx: a proxy or a guest network can answer 200 with a page of its own.
+  if (action === "answer" && reply.status === 200 && reply.data?.for === ask.createdAt) return { saved: reply.data };
+  if (action === "remove" && reply.status === 204) return { saved: true };
+  const code = reply.data?.code ?? "unknown";
+  const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
+  return { code, text: `${happened} ${notSaved} ${next}`.trim() };
+}
+
+// ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
+
+const drafts = new Map(readDrafts());
+
+function readDrafts() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DRAFTS)) ?? [];
+  } catch {
+    return [];
+  }
+}
+
+function keepDraft(key, draft) {
+  if (draft) drafts.set(key, draft);
+  else if (!drafts.delete(key)) return;
+  try {
+    sessionStorage.setItem(DRAFTS, JSON.stringify([...drafts]));
+  } catch {
+    // Storage is off or full: the text still lives in the field.
+  }
+}
+
+// ---- one ask ----
+
+/** An id can hold another question after a drop, and that is another card. */
+const keyOf = (ask) => `${ask.id} ${ask.createdAt}`;
+
+const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim();
+
+class Card {
+  static count = 0;
+
+  constructor(ask) {
+    this.key = keyOf(ask);
+    this.draft = drafts.get(this.key) ?? null;
+    this.answer = null;
+    /** The ask is no longer on the board; the card stays for the text the owner hasn't sent. */
+    this.gone = false;
+    /** The board's refusal, when it was one of `FINAL`. */
+    this.refusal = "";
+    /** The write that is on its way: "answer", "remove" or none. */
+    this.sending = "";
+    this.armed = false;
+    this.root = byId("card").content.firstElementChild.cloneNode(true);
+    this.part = {};
+    for (const node of this.root.querySelectorAll("[data-part]")) this.part[node.dataset.part] = node;
+    this.name = `ask-${++Card.count}`;
+    this.nameParts();
+    this.listen();
+    this.show(ask, null);
+  }
+
+  /** Ids are the page's own count, never the ask's text. */
+  nameParts() {
+    const { head, body, question, options, note, noteLabel, problem } = this.part;
+    for (const [part, node] of Object.entries({ body, question, note, problem })) node.id = `${this.name}-${part}`;
+    head.setAttribute("aria-controls", body.id);
+    options.setAttribute("aria-labelledby", question.id);
+    options.setAttribute("aria-describedby", problem.id);
+    noteLabel.htmlFor = note.id;
+    note.setAttribute("aria-describedby", problem.id);
+  }
+
+  listen() {
+    const { head, options, clear, note, send, later, dismiss, remove } = this.part;
+    head.addEventListener("click", () => this.toggle(!this.expanded));
+    options.addEventListener("change", () => this.edited());
+    note.addEventListener("input", () => this.edited());
+    clear.addEventListener("click", () => {
+      this.fill({ choice: null, note: note.value });
+      this.edited();
+      options.querySelector("input")?.focus();
+    });
+    send.addEventListener("click", () => this.send(this.form().choice));
+    later.addEventListener("click", () => this.send("later"));
+    dismiss.addEventListener("click", () => this.dismiss());
+    // The second click of a double click must not confirm what the first one asked.
+    remove.addEventListener("click", (event) => {
+      if (event.detail <= 1) this.remove();
+    });
+    this.root.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && this.armed) this.arm(false);
+    });
+  }
+
+  get expanded() {
+    return !this.part.body.hidden;
+  }
+
+  get closed() {
+    return this.ask.status !== "open";
+  }
+
+  get waiting() {
+    return !this.gone && !this.closed && !this.answer;
+  }
+
+  get postponed() {
+    return !this.gone && !this.closed && this.answer?.choice === "later";
+  }
+
+  /** What the form holds when the owner has changed nothing. */
+  get saved() {
+    const { choice = null, note = "" } = this.answer ?? {};
+    return { choice: choice === "later" ? null : choice, note };
+  }
+
+  /** Text the owner wrote and can no longer send from here. */
+  get stranded() {
+    return this.gone || this.closed ? (this.draft?.note.trim() ?? "") : "";
+  }
+
+  form() {
+    const choice = this.part.options.querySelector("input:checked")?.value ?? null;
+    return { choice, note: this.part.note.value };
+  }
+
+  fill({ choice, note }) {
+    for (const input of this.part.options.querySelectorAll("input")) input.checked = input.value === choice;
+    // Setting an equal value would still move the caret.
+    if (this.part.note.value !== note) this.part.note.value = note;
+  }
+
+  setDraft(form) {
+    this.draft = form && !same(form, this.saved) ? form : null;
+    keepDraft(this.key, this.draft && { ask: this.ask, ...form });
+  }
+
+  edited() {
+    this.setDraft(this.form());
+    this.refusal = "";
+    this.tell("");
+    this.arm(false);
+    this.render();
+  }
+
+  /** The board's latest word on this ask. The owner's unsent text wins over it. */
+  show(ask, answer) {
+    const text = JSON.stringify(ask);
+    const wasClosed = this.ask ? this.closed : false;
+    const answered = answer?.at !== this.answer?.at;
+    this.ask = ask;
+    this.answer = answer;
+    if (text !== this.shown) {
+      this.shown = text;
+      this.renderAsk();
+    }
+    this.fill(this.closed ? this.saved : (this.draft ?? this.saved));
+    // Saved after all, though its reply was lost.
+    if (answered && (!this.draft || same(this.draft, this.saved))) {
+      this.setDraft(null);
+      this.tell("");
+    }
+    if (this.closed && !wasClosed) this.freeze();
+    this.render();
+  }
+
+  freeze() {
+    if (this.stranded) {
+      this.tell(this.refusal || "The agent has closed this ask. Your text was not sent.");
+      return;
+    }
+    this.setDraft(null);
+    if (this.refusal) return;
+    this.tell("");
+    this.toggle(false);
+  }
+
+  /** The ask left the board. True while the card has something the owner must still see. */
+  leave(replaced) {
+    this.gone = true;
+    if (!this.stranded && !this.refusal) return false;
+    if (!this.refusal) {
+      const [happened] = replaced ? REFUSALS.stale : REFUSALS.not_found;
+      this.tell(`${happened} Your text was not sent.`);
+    }
+    this.toggle(true);
+    this.render();
+    return true;
+  }
+
+  renderAsk() {
+    const { title, question, context, files, project, options } = this.part;
+    title.textContent = this.ask.title;
+    question.textContent = this.ask.question;
+    context.replaceChildren(...(this.ask.context ?? []).map((text) => el("p", { textContent: text })));
+    files.replaceChildren(...(this.ask.files ?? []).map(fileView));
+    project.hidden = !this.ask.hasProject;
+    options.replaceChildren(...(this.ask.options ?? []).map((option) => this.optionView(option)));
+  }
+
+  optionView({ key, label, detail }) {
+    const name = el("span", { className: "label" }, quoted(label));
+    if (key === this.ask.recommended) {
+      name.append(" ", el("span", { className: "tag success", textContent: "Recommended" }));
+    }
+    const text = el("span", {}, name);
+    if (detail) text.append(el("span", { className: "muted", textContent: detail }));
+    const input = el("input", { type: "radio", name: this.name, value: key });
+    return el("label", { className: "option" }, input, text);
+  }
+
+  render() {
+    const { part, closed, gone, stranded } = this;
+    const frozen = closed || gone;
+    const [text, tone] = this.tagText();
+    part.tag.textContent = text;
+    part.tag.className = `tag ${tone}`;
+    part.frozen.hidden = !closed || gone;
+    this.renderAge();
+    for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
+    part.form.hidden = gone;
+    part.clear.hidden = frozen || this.form().choice === null;
+    part.note.readOnly = frozen;
+    part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
+    part.unsent.textContent = stranded;
+    part.unsent.hidden = !stranded;
+    part.send.hidden = part.later.hidden = frozen;
+    part.send.textContent = this.sendText();
+    part.dismiss.hidden = !gone && !stranded;
+    part.remove.hidden = gone;
+    part.remove.textContent = this.removeText();
+    part.remove.classList.toggle("armed", this.armed);
+  }
+
+  renderAge() {
+    this.part.meta.textContent = `From ${this.ask.role}, ${ago(this.ask.createdAt)}`;
+  }
+
+  tagText() {
+    if (this.gone) return ["Off the board", ""];
+    if (this.closed) return ["Closed", ""];
+    if (!this.answer) return ["Waiting", ""];
+    const { choice } = this.answer;
+    if (choice === "later") return ["Later", "warning"];
+    return [choice ? `Answered: ${choice}` : "Answered in your own words", "success"];
+  }
+
+  /** "Later" is stored as an answer, but to the owner it isn't one. */
+  get answered() {
+    return Boolean(this.answer) && this.answer.choice !== "later";
+  }
+
+  sendText() {
+    if (this.sending === "answer") return "Sending…";
+    return this.answered ? "Change answer" : "Send answer";
+  }
+
+  removeText() {
+    if (!this.armed) return "Remove ask";
+    return this.answered ? "Remove with its answer?" : "Remove without answering?";
+  }
+
+  /** The line under the form; an empty one clears it. */
+  tell(text) {
+    this.part.problem.textContent = text;
+  }
+
+  toggle(open) {
+    this.part.body.hidden = !open;
+    this.part.head.setAttribute("aria-expanded", String(open));
+    if (!open) this.arm(false);
+  }
+
+  arm(armed) {
+    if (this.armed === armed) return;
+    this.armed = armed;
+    this.render();
+    if (armed) announce("Press again to remove the ask. Escape cancels.");
+  }
+
+  async send(choice) {
+    if (this.sending) return;
+    const form = this.form();
+    this.arm(false);
+    if (choice === null && !form.note.trim()) {
+      this.tell("Choose an option or write an answer.");
+      return;
+    }
+    const { saved } = await this.write("answer", { choice, note: form.note }, "Your answer was not saved.");
+    if (saved) this.accepted(saved, form);
+    this.render();
+    count();
+    readAgain();
+  }
+
+  accepted(answer, sent) {
+    this.answer = answer;
+    announce("Answer saved.");
+    // The owner may have gone on typing while the answer was on its way.
+    const edited = !same(this.form(), sent);
+    this.setDraft(edited ? this.form() : null);
+    if (edited) return;
+    // Hiding the pressed button leaves the focus nowhere, unless the owner has moved on to another ask.
+    const moved = !this.root.contains(document.activeElement) && document.activeElement !== document.body;
+    this.fill(this.saved);
+    this.toggle(false);
+    if (moved) return;
+    if (answer.choice === "later") this.part.head.focus();
+    else openNext(this);
+  }
+
+  async remove() {
+    if (this.sending) return;
+    if (!this.armed) {
+      this.arm(true);
+      return;
+    }
+    const { saved, code } = await this.write("remove", {}, "Nothing was removed.");
+    this.arm(false);
+    if (saved || code === "not_found") {
+      this.discard();
+      announce("Ask removed.");
+    }
+    this.render();
+    readAgain();
+  }
+
+  async write(action, fields, notSaved) {
+    this.sending = action;
+    this.tell("");
+    this.refusal = "";
+    this.render();
+    const result = await write(this.ask, action, fields, notSaved);
+    this.sending = "";
+    if (FINAL.has(result.code)) this.refusal = result.text;
+    if (result.text) this.tell(result.text);
+    return result;
+  }
+
+  /** The owner has seen what the card was kept for. A closed ask itself stays on the board. */
+  dismiss() {
+    if (this.gone) {
+      this.discard();
+      return;
+    }
+    this.setDraft(null);
+    this.refusal = "";
+    this.tell("");
+    this.toggle(false);
+    this.render();
+    this.part.head.focus();
+  }
+
+  /** Takes the card off the page; a focus it held goes to the nearest one left. */
+  discard() {
+    const near = this.root.nextElementSibling ?? this.root.previousElementSibling;
+    const held = this.root.contains(document.activeElement);
+    keepDraft(this.key, null);
+    cards.delete(this.key);
+    this.root.remove();
+    if (held) (near?.querySelector("button") ?? byId("name")).focus();
+    count();
+  }
+}
+
+/** Shown in place by its kind; a kind this page doesn't know becomes a download. */
+function fileView({ name, url, kind }) {
+  if (kind === "missing" || !FILE_URL.test(url)) {
+    return el("p", { className: "muted" }, "File no longer on the board: ", quoted(name));
+  }
+  const download = el("a", { className: "file", href: url, download: name }, "Download: ", quoted(name));
+  const players = {
+    picture: () => ["Picture from the agent: ", el("img", { src: url, alt: name })],
+    sound: () => ["Sound from the agent: ", el("audio", { src: url, controls: true, preload: "metadata" }), download],
+    video: () => ["Video from the agent: ", el("video", { src: url, controls: true, preload: "metadata" }), download],
+  };
+  if (!Object.hasOwn(players, kind)) return el("p", {}, download);
+  const [caption, ...shown] = players[kind]();
+  return el("figure", {}, el("figcaption", { className: "muted" }, caption, quoted(name)), ...shown);
+}
+
+/** The board's clock minus this device's. */
+let clockAhead = 0;
+
+function ago(createdAt) {
+  const then = new Date(createdAt);
+  const now = new Date(Date.now() + clockAhead);
+  const minutes = Math.floor((now - then) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  // Rounded, because a day with a clock change is 23 or 25 hours long.
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+// ---- the list ----
+
+function add(ask) {
+  const card = new Card(ask);
+  cards.set(card.key, card);
+  list.append(card.root);
+  return card;
+}
+
+/** Opens the next ask that waits and moves the focus there, or back to the one just answered. */
+function openNext(from) {
+  const next = [...cards.values()].find((card) => card.waiting);
+  next?.toggle(true);
+  (next ?? from).part.head.focus();
+}
+
+function count() {
+  const all = [...cards.values()];
+  const waiting = all.filter((card) => card.waiting).length;
+  const later = all.filter((card) => card.postponed).length;
+  let text = `${waiting} asks wait for you`;
+  if (waiting === 0) text = "Nothing waits for you";
+  if (waiting === 1) text = "1 ask waits for you";
+  byId("count").textContent = later ? `${text} · ${later} for later` : text;
+}
+
+function showBoard({ name, now, asks, answers }) {
+  const focused = document.activeElement;
+  const owner = [...cards.values()].find((card) => card.root.contains(focused));
+  document.title = byId("name").textContent = name ?? "Board";
+  clockAhead = Date.parse(now) - Date.now();
+  const arrived = [];
+  for (const ask of asks) {
+    const known = cards.get(keyOf(ask));
+    // Its own reply says more than this board, which may be older than the answer.
+    if (known?.sending) continue;
+    if (!known) arrived.push(ask.title);
+    (known ?? add(ask)).show(ask, answers[ask.id] ?? null);
+  }
+  dropGone(asks);
+  if (!started) openFirst(asks);
+  else if (arrived.length) announce(`New ask: ${arrived.join(", ")}`);
+  started = true;
+  count();
+  keepFocus(focused, owner);
+}
+
+function dropGone(asks) {
+  const keys = new Set(asks.map(keyOf));
+  const ids = new Set(asks.map((ask) => ask.id));
+  for (const card of [...cards.values()]) {
+    if (keys.has(card.key) || card.gone || card.sending) continue;
+    if (!card.leave(ids.has(card.ask.id))) card.discard();
+  }
+}
+
+/** The first time: text kept over a reload shows again, also when its ask has left meanwhile. */
+function openFirst(asks) {
+  const ids = new Set(asks.map((ask) => ask.id));
+  for (const [key, { ask }] of [...drafts]) {
+    if (cards.has(key)) continue;
+    const card = add(ask);
+    if (!card.leave(ids.has(ask.id))) card.discard();
+  }
+  const all = [...cards.values()];
+  const drafted = all.filter((card) => card.draft);
+  const open = drafted.length ? drafted : all.filter((card) => card.waiting).slice(0, 1);
+  for (const card of open) card.toggle(true);
+}
+
+/** An update must not throw the keyboard back to the top of the page. */
+function keepFocus(focused, owner) {
+  if (!owner?.root.isConnected) return;
+  if (focused.isConnected && !focused.closest("[hidden]") && !focused.disabled) return;
+  const options = [...owner.part.options.querySelectorAll("input:enabled")];
+  const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
+  (option || owner.part.head).focus();
+}
+
+// ---- live updates ----
+
+function link(problem) {
+  byId("link").classList.toggle("lost", Boolean(problem));
+  const text = problem || "Updates by itself";
+  if (byId("link-text").textContent !== text) byId("link-text").textContent = text;
+}
+
+/** Reads the whole board now: after a write, a poll already on its way may carry the state before it. */
+function readAgain() {
+  cursor = null;
+  round.abort();
+}
+
+function pause(ms, signal) {
+  return new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+  });
+}
+
+/** A hidden tab holds no connection. */
+async function visible() {
+  while (document.hidden) {
+    await new Promise((done) => document.addEventListener("visibilitychange", done, { once: true }));
+  }
+}
+
+async function watch() {
+  let failures = 0;
+  for (;;) {
+    await visible();
+    round = new AbortController();
+    const { signal } = round;
+    const since = cursor;
+    const asked = performance.now();
+    try {
+      const board = await readBoard(signal);
+      if (signal.aborted) continue;
+      showBoard(board);
+      cursor = board.cursor;
+      failures = 0;
+      link("");
+      // The board waits before it says "nothing new". A proxy that doesn't must not make this a busy loop.
+      if (cursor === since && performance.now() - asked < 1_000) await pause(PAUSES[0], signal);
+    } catch (cause) {
+      if (signal.aborted) continue;
+      if (!(cause instanceof Unreadable)) console.error(cause);
+      link(cause instanceof Unreadable ? cause.message : "This page has failed. Reload it.");
+      await pause(PAUSES[Math.min(failures++, PAUSES.length - 1)], signal);
+    }
+  }
+}
+
+document.addEventListener("visibilitychange", () => round.abort());
+window.addEventListener("online", () => round.abort());
+watch();

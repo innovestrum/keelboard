@@ -1,0 +1,213 @@
+// Headless Chrome through its debugging port, with what Node has built in: no npm package.
+
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const CHROME =
+  process.env.CHROME ??
+  (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "google-chrome");
+/** How long anything here may take before the test calls it broken. */
+const PATIENCE = 15_000;
+
+/** Asks until `probe` gives something truthy, and gives that back. */
+export async function until(what, probe, patience = PATIENCE) {
+  const deadline = Date.now() + patience;
+  for (;;) {
+    const got = await probe();
+    if (got) return got;
+    if (Date.now() > deadline) throw new Error(`timed out waiting until ${what}`);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
+const KEYS = {
+  Tab: [9], Enter: [13, "\r"], Space: [32, " "], Escape: [27], ArrowDown: [40], ArrowUp: [38],
+};
+
+export class Browser {
+  #socket;
+  #process;
+  #profile;
+  #calls = new Map();
+  #last = 0;
+  #pages = new Map();
+
+  static async start() {
+    const browser = new Browser();
+    browser.#profile = mkdtempSync(join(tmpdir(), "keelboard-chrome-"));
+    // A tab behind another one counts as hidden otherwise, and the page then stops polling.
+    const flags = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-background-networking",
+      "--disable-backgrounding-occluded-windows"];
+    const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    browser.#process = child;
+    process.on("exit", () => browser.#clean());
+    const address = await new Promise((found, failed) => {
+      let log = "";
+      child.on("error", (cause) => failed(new Error(`${CHROME} doesn't start: ${cause.message}`)));
+      child.on("exit", (code) => failed(new Error(`${CHROME} exited with ${code}:\n${log}`)));
+      child.stderr.on("data", (data) => {
+        log += data;
+        const line = log.match(/DevTools listening on (ws:\S+)/);
+        if (line) found(line[1]);
+      });
+      setTimeout(() => failed(new Error(`${CHROME} opened no debugging port:\n${log}`)), 2 * PATIENCE).unref();
+    });
+    browser.#socket = new WebSocket(address);
+    browser.#socket.onmessage = ({ data }) => browser.#receive(JSON.parse(data));
+    await new Promise((open, failed) => Object.assign(browser.#socket, { onopen: open, onerror: failed }));
+    return browser;
+  }
+
+  #receive({ id, result, error, method, params, sessionId }) {
+    if (id === undefined) {
+      this.#pages.get(sessionId)?.receive(method, params);
+      return;
+    }
+    const { done, failed, call } = this.#calls.get(id);
+    this.#calls.delete(id);
+    if (error) failed(new Error(`${call}: ${error.message}`));
+    else done(result);
+  }
+
+  send(call, params = {}, sessionId = undefined) {
+    const id = ++this.#last;
+    return new Promise((done, failed) => {
+      this.#calls.set(id, { done, failed, call });
+      this.#socket.send(JSON.stringify({ id, method: call, params, sessionId }));
+    });
+  }
+
+  /** A new tab. `phone` gives it a 375 px touch screen. */
+  async open(url, { phone = false } = {}) {
+    // A context of its own, so tabs share no storage.
+    const { browserContextId } = await this.send("Target.createBrowserContext");
+    const { targetId } = await this.send("Target.createTarget", { url: "about:blank", browserContextId });
+    const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+    const page = new Page((call, params) => this.send(call, params, sessionId));
+    this.#pages.set(sessionId, page);
+    for (const domain of ["Page", "Runtime", "Network", "Log", "Accessibility"]) await page.send(`${domain}.enable`);
+    if (phone) {
+      const screen = { width: 375, height: 700, deviceScaleFactor: 2, mobile: true };
+      await page.send("Emulation.setDeviceMetricsOverride", screen);
+    }
+    page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });
+    page.url = url;
+    return page;
+  }
+
+  async stop() {
+    await this.send("Browser.close");
+    await new Promise((gone) => (this.#process.exitCode === null ? this.#process.on("exit", gone) : gone()));
+    this.#clean();
+  }
+
+  #clean() {
+    if (this.#process.exitCode === null) this.#process.kill("SIGKILL");
+    rmSync(this.#profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+export class Page {
+  /** What the page asked for, and what it wrote to the console, the browser's own errors included. */
+  requests = [];
+  problems = [];
+  #answer = null;
+
+  constructor(send) {
+    this.send = send;
+  }
+
+  receive(method, params) {
+    if (method === "Network.requestWillBeSent") this.requests.push(params.request);
+    if (method === "Log.entryAdded") this.problems.push(params.entry.text);
+    if (method === "Runtime.consoleAPICalled") this.problems.push(params.args.map((arg) => arg.value).join(" "));
+    if (method === "Runtime.exceptionThrown") this.problems.push(params.exceptionDetails.exception?.description);
+    if (method === "Fetch.requestPaused") this.#reply(params);
+  }
+
+  async load() {
+    await this.send("Page.navigate", { url: this.url });
+  }
+
+  /**
+   * Answers the page's requests that match `pattern` in the board's place. `answer` may take its time,
+   * and gives null to let the board reply, or "lost" to cut the connection.
+   */
+  async intercept(pattern, answer) {
+    this.#answer = answer;
+    await this.send("Fetch.enable", { patterns: [{ urlPattern: pattern }] });
+  }
+
+  async #reply({ requestId, request }) {
+    const reply = await this.#answer(request);
+    const { status = 200, type = "application/json", body = "" } = reply ?? {};
+    const [call, params] =
+      reply === null ? ["continueRequest"]
+      : reply === "lost" ? ["failRequest", { errorReason: "ConnectionReset" }]
+      : ["fulfillRequest", {
+          responseCode: status,
+          responseHeaders: [{ name: "Content-Type", value: type }],
+          body: Buffer.from(body).toString("base64"),
+        }];
+    // The page may have given the request up meanwhile.
+    await this.send(`Fetch.${call}`, { requestId, ...params }).catch(() => {});
+  }
+
+  /** The value of `expression` in the page. */
+  async get(expression) {
+    const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, returnByValue: true });
+    if (exceptionDetails) throw new Error(`${expression}: ${exceptionDetails.exception?.description}`);
+    return result.value;
+  }
+
+  async until(what, expression, patience) {
+    try {
+      return await until(what, () => this.get(expression), patience);
+    } catch (cause) {
+      throw new Error(`${cause.message}\nThe page says:\n${await this.get("document.body.innerText")}`);
+    }
+  }
+
+  async press(...keys) {
+    for (const key of keys) {
+      const [windowsVirtualKeyCode, text] = KEYS[key];
+      const event = { key: key === "Space" ? " " : key, code: key, windowsVirtualKeyCode };
+      await this.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...event });
+      await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    }
+  }
+
+  async type(text) {
+    await this.send("Input.insertText", { text });
+  }
+
+  /** The text of what has the focus; empty when nothing has, which the browser reports as the body. */
+  focused() {
+    return this.get(`document.activeElement === document.body ? "" : document.activeElement.innerText`);
+  }
+
+  /** Tab, until the text of what has the focus contains `text`: what a keyboard user does. */
+  async tabTo(text) {
+    for (let presses = 0; presses < 60; presses++) {
+      if ((await this.focused()).includes(text)) return;
+      await this.press("Tab");
+    }
+    throw new Error(`Tab never reaches ${JSON.stringify(text)}`);
+  }
+
+  /** What a screen reader gets: `[{ role, name, ...properties }]`. */
+  async spoken() {
+    const { nodes } = await this.send("Accessibility.getFullAXTree");
+    return nodes
+      .filter((node) => !node.ignored)
+      .map(({ role, name, properties = [] }) => ({
+        ...Object.fromEntries(properties.map(({ name: key, value }) => [key, value.value])),
+        role: role?.value,
+        name: name?.value ?? "",
+      }));
+  }
+}
