@@ -247,13 +247,13 @@ fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
     let writes: [(&str, Write); 7] = [
         ("put", |s| s.put_blob(b"x", "image/png").map(drop)),
         ("push", |s| {
-            s.push(ENG, "q1-1", ask(1, ENG, None), None).map(drop)
+            s.push(&ENG, "q1-1", ask(&ENG, None), None).map(drop)
         }),
         ("answer", |s| s.answer_ask("q1-1", answer("a")).map(drop)),
         ("submit", |s| s.submit().map(drop)),
-        ("close", |s| s.close(ENG, "q1-1", 1).map(drop)),
+        ("close", |s| s.close(&ENG, "q1-1", 1).map(drop)),
         ("remove", |s| s.remove("q1-1").map(drop)),
-        ("drop", |s| s.drop_ask(ENG, "q1-1", 3, None)),
+        ("drop", |s| s.drop_ask(&ENG, "q1-1", 3, None)),
     ];
     let dir = Dir::new();
     let mut s = dir.board("live");

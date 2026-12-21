@@ -1,6 +1,6 @@
 # 0008: The ask format
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-21, [#42 decision](https://github.com/innovestrum/keelboard/issues/42#issuecomment-7909856586))
 - Issue: #42
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
