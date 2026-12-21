@@ -226,11 +226,11 @@ const checks = {
     assert(await page.get(says("one", "my own words")));
     await click(page, "one", "Dismiss");
     assert.equal(await page.get(`document.querySelectorAll(".card").length`), 0);
-    assert.equal(await page.get(`sessionStorage.getItem("keelboard.drafts")`), "[]");
-    // What another build may have left there doesn't stop the page.
+    assert.equal(await page.get(`sessionStorage.getItem("keelboard.drafts.1")`), "[]");
+    // Damaged storage doesn't stop the page.
     await push("two");
     for (const left of ["{}", "[1]", `[["two ${T1}", {}]]`, `[["x", { "ask": {}, "note": "" }]]`]) {
-      await page.get(`sessionStorage.setItem("keelboard.drafts", ${JSON.stringify(left)})`);
+      await page.get(`sessionStorage.setItem("keelboard.drafts.1", ${JSON.stringify(left)})`);
       await page.load();
       await page.until(`the board shows in spite of ${left}`, card("two"));
     }

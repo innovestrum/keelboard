@@ -9,7 +9,8 @@ const SEND_LIMIT = 20_000;
 const PAUSES = [1_000, 2_000, 5_000, 10_000, 30_000];
 /** An address comes from an ask, so only a stored file's ever becomes `src` or `href`. */
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
-const DRAFTS = "keelboard.drafts";
+/** A change to what a draft holds, the ask in it included, takes the next number: older ones are then left alone. */
+const DRAFTS = "keelboard.drafts.1";
 
 /** What happened and what to do next, by the board's refusal code. */
 const REFUSALS = {
@@ -112,7 +113,7 @@ const keyOf = (ask) => `${ask.id} ${ask.createdAt}`;
 
 const drafts = readDrafts();
 
-/** Anything but what `keepDraft` writes, such as another build's format, is no draft: it must not stop the page. */
+/** Storage that isn't what `keepDraft` writes holds no drafts, and must not stop the page. */
 function readDrafts() {
   try {
     const kept = JSON.parse(sessionStorage.getItem(DRAFTS)) ?? [];
