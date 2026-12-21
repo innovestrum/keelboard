@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::Router;
@@ -12,6 +12,7 @@ use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
 use crate::config::{Config, ConfigError};
+use crate::data_dir::{self, DirLock};
 use crate::http::{self, Board, HostPolicy};
 use crate::store::Store;
 
@@ -26,6 +27,11 @@ pub enum ServerError {
     Config(#[from] ConfigError),
     #[error("data dir {path}: {source}")]
     DataDir { path: PathBuf, source: io::Error },
+    #[error("an import into {0} is running")]
+    Importing(PathBuf),
+    /// Starting would show an empty board where the owner expects the restored one.
+    #[error("an import into {0} did not finish: run it again, or empty the directory to start a new board")]
+    UnfinishedImport(PathBuf),
     #[error("store {path}: {source}")]
     Store { path: PathBuf, source: crate::Error },
     #[error("bind {addr}: {source}")]
@@ -128,10 +134,8 @@ fn stop_signal() -> io::Result<impl Future<Output = ()> + Send + 'static> {
 
 /// The whole process: everything `main` does after reading the environment.
 pub fn run(config: &Config) -> Result<Stopped, ServerError> {
-    std::fs::create_dir_all(&config.data_dir).map_err(|source| ServerError::DataDir {
-        path: config.data_dir.clone(),
-        source,
-    })?;
+    // Held until the store is closed: an import refuses a data dir a server uses.
+    let _lock = claim(&config.data_dir)?;
     let path = config.db_path();
     let store = Store::open(&path).map_err(|source| ServerError::Store {
         path: path.clone(),
@@ -148,6 +152,20 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let stopped = stopped?;
     close(&board, &path)?;
     Ok(stopped)
+}
+
+fn claim(dir: &Path) -> Result<DirLock, ServerError> {
+    let locked = std::fs::create_dir_all(dir).and_then(|()| DirLock::shared(dir));
+    let lock = locked
+        .map_err(|source| ServerError::DataDir {
+            path: dir.to_owned(),
+            source,
+        })?
+        .ok_or_else(|| ServerError::Importing(dir.to_owned()))?;
+    if data_dir::import_unfinished(dir) {
+        return Err(ServerError::UnfinishedImport(dir.to_owned()));
+    }
+    Ok(lock)
 }
 
 async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> {
@@ -175,7 +193,7 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
     Ok(stopped)
 }
 
-fn close(board: &Board, path: &std::path::Path) -> Result<(), ServerError> {
+fn close(board: &Board, path: &Path) -> Result<(), ServerError> {
     match board.take() {
         Some(store) => {
             store.shutdown().map_err(|source| ServerError::Store {

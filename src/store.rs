@@ -59,7 +59,7 @@ create table blobs(
 
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
 const MIGRATIONS: [&str; 2] = [MIGRATION_1, MIGRATION_2];
-const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 2;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -668,6 +668,21 @@ impl Store {
         list_blobs(&self.conn)
     }
 
+    /// Reads every ask, answer and event back as the board will: a row that doesn't parse is an error
+    /// here, before an import puts the store in place, not later on the page.
+    pub(crate) fn verify(&self) -> Result<()> {
+        self.list(None, None)?;
+        let mut stmt = self.conn.prepare("select id from answers")?;
+        for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            self.answer(&id?)?;
+        }
+        let mut cursor = i64::MIN;
+        while let Some(last) = self.events_since(cursor, 500)?.last() {
+            cursor = last.seq;
+        }
+        Ok(())
+    }
+
     /// After a crash between a file and its row: drops files without a row and rows without a file.
     fn recover_blobs(&mut self) -> Result<()> {
         let present: HashSet<BlobId> = self.volume.recover()?.into_iter().collect();
@@ -687,15 +702,18 @@ impl Store {
 
 fn migrate(conn: &mut Connection) -> Result<()> {
     let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    let applied = usize::try_from(v)
-        .ok()
-        .filter(|&n| n <= MIGRATIONS.len())
-        .ok_or_else(|| {
-            Error::Invalid(format!(
-                "database schema {v} is not one this build knows (up to {SCHEMA_VERSION})"
-            ))
-        })?;
-    for (version, sql) in (1_i64..).zip(MIGRATIONS).skip(applied) {
+    if !(0..=SCHEMA_VERSION).contains(&v) {
+        return Err(Error::Invalid(format!(
+            "database schema {v} is not one this build knows (up to {SCHEMA_VERSION})"
+        )));
+    }
+    migrate_between(conn, v, SCHEMA_VERSION)
+}
+
+/// Brings a database at schema `from` to `to`. An import builds the archive's own schema first, so its
+/// rows go through the same migrations a live database does.
+pub(crate) fn migrate_between(conn: &mut Connection, from: i64, to: i64) -> Result<()> {
+    for (version, sql) in (1..=to).zip(MIGRATIONS).filter(|(v, _)| *v > from) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", version)?;
@@ -721,7 +739,7 @@ fn blob_meta((id, content_type, size, stored_at): BlobRow) -> Result<BlobMeta> {
     })
 }
 
-fn list_blobs(conn: &Connection) -> Result<Vec<BlobMeta>> {
+pub(crate) fn list_blobs(conn: &Connection) -> Result<Vec<BlobMeta>> {
     let mut stmt = conn
         .prepare("select id, content_type, size, stored_at from blobs order by stored_at, rowid")?;
     let rows = stmt.query_map([], blob_row)?;
@@ -767,7 +785,7 @@ fn fresh_id(conn: &Connection) -> Result<BlobId> {
 }
 
 /// Every blob an open ask names. Closed and removed asks' blobs, and dropped asks', can go.
-fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
+pub(crate) fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
     let mut stmt = conn.prepare("select doc from asks where status = 'open'")?;
     let mut refs = HashSet::new();
     for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {

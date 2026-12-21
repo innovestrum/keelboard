@@ -146,7 +146,12 @@ impl DirVolume {
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
-        Ok(DirVolume { dir })
+        Ok(Self::at(dir))
+    }
+
+    /// `dir` as it is, for reading: a missing one holds no blobs.
+    pub(crate) fn at(dir: PathBuf) -> Self {
+        DirVolume { dir }
     }
 
     fn path(&self, id: BlobId) -> PathBuf {

@@ -1,11 +1,17 @@
 use std::process::ExitCode;
 
+use keelboard::cli::{Command, USAGE};
+
 fn main() -> ExitCode {
-    let run = keelboard::Config::from_env()
-        .map_err(keelboard::ServerError::from)
-        .and_then(|config| keelboard::server::run(&config));
-    match run {
-        Ok(_) => ExitCode::SUCCESS,
+    let command = match Command::parse(std::env::args_os().skip(1)) {
+        Ok(command) => command,
+        Err(e) => {
+            eprintln!("keelboard: {e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match command.run() {
+        Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("keelboard: {e}");
             ExitCode::FAILURE
