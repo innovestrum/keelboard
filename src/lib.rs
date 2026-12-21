@@ -22,6 +22,6 @@ pub use archive::ArchiveError;
 pub use blobs::{Blob, BlobId, BlobMeta, Volume};
 pub use config::{Config, ConfigError};
 pub use error::{Error, Result};
-pub use model::{Actor, AnswerIn, Answered, Event, Role, Versioned};
+pub use model::{Actor, AnswerIn, Event, Exchange, Role, Versioned};
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;

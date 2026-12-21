@@ -1,0 +1,255 @@
+//! How an ask ends (ADR-0012): its role settles the answer or withdraws the ask, the owner may reopen
+//! a settled one, and after [`MEMORY_DAYS`], or at once if the owner says so, it leaves the board.
+
+use std::collections::HashSet;
+
+use rusqlite::{params, Connection, Transaction};
+use serde_json::{json, Value};
+
+use super::{
+    append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
+    refs_of, str_field, write_ask, Store, ENDED_AT,
+};
+use crate::blobs::{self, BlobId};
+use crate::error::{Error, Result};
+use crate::model::{Actor, Exchange, Role, Versioned};
+
+/// How long a settled or withdrawn ask stays readable, its files included.
+pub const MEMORY_DAYS: u32 = 7;
+/// The longest link to a record, or reason for a withdrawal.
+pub const MAX_REMARK_CHARS: usize = 500;
+
+impl Store {
+    /// Locks the answer `role` has read and recorded, or, with no `answer`, acknowledges that the
+    /// owner removed the ask. `record` says where the decision was written down. Returns the ask as
+    /// the page shows it from now on, with the locked answer. Of two callers only the first succeeds.
+    pub fn settle(
+        &mut self,
+        role: &Role,
+        id: &str,
+        answer: Option<i64>,
+        record: Option<&str>,
+    ) -> Result<Exchange> {
+        let record = record.map(|text| remark("a record", text)).transpose()?;
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = own_ask(&tx, role, id)?;
+        let mut given = read_answer(&tx, id)?;
+        check_settle(&live, given.as_ref(), answer)?;
+        if let Some(record) = record {
+            let Some(given) = &mut given else {
+                return Err(Error::Invalid("a removal has no decision to record".into()));
+            };
+            merge(&mut given.doc, json!({ "record": record }));
+            mark_answer(&tx, given)?;
+        }
+        let patch = json!({ "status": "settled", "settledAt": now });
+        let ask = change(&tx, live, patch)?;
+        let payload = json!({ "version": ask.version, "answer": answer });
+        log(&tx, &now, Actor::Role(role), "ask.settled", &ask, payload)?;
+        tx.commit()?;
+        Ok(Exchange { ask, answer: given })
+    }
+
+    /// Takes back an ask that nobody needs answered any more. Refused with the answer if there is one;
+    /// "later" is none, but what the owner wrote with it comes back here.
+    pub fn withdraw(
+        &mut self,
+        role: &Role,
+        id: &str,
+        version: i64,
+        reason: &str,
+    ) -> Result<Exchange> {
+        let reason = remark("a reason", reason)?;
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = own_ask(&tx, role, id)?;
+        check_open(&live)?;
+        let answer = read_answer(&tx, id)?;
+        if let Some(answer) = answer.as_ref().filter(|a| is_decision(a)) {
+            return Err(Error::Answered {
+                id: id.into(),
+                answer: Box::new(answer.clone()),
+            });
+        }
+        check_version(&live, version)?;
+        let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "withdrawReason": reason });
+        let ask = change(&tx, live, patch)?;
+        let payload = json!({ "version": ask.version });
+        log(&tx, &now, Actor::Role(role), "ask.withdrawn", &ask, payload)?;
+        tx.commit()?;
+        Ok(Exchange { ask, answer })
+    }
+
+    /// The owner undoes the lock. The old answer stays, marked `reopened`: it can't be settled again,
+    /// or an agent that polls would lock the ask before the owner has changed anything. An open ask
+    /// stays as it is.
+    pub fn reopen(&mut self, id: &str) -> Result<Versioned> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let mut live = live_ask(&tx, id)?;
+        if live.doc.get("settledAt").is_none() || live.doc.get("removedAt").is_some() {
+            check_open(&live)?;
+            return Ok(live);
+        }
+        if let Some(mut answer) = read_answer(&tx, id)? {
+            merge(&mut answer.doc, json!({ "reopened": true }));
+            mark_answer(&tx, &answer)?;
+        }
+        if let Some(fields) = live.doc.as_object_mut() {
+            fields.remove("settledAt");
+        }
+        let ask = change(&tx, live, json!({ "status": "open" }))?;
+        let payload = json!({ "version": ask.version });
+        log(&tx, &now, Actor::Owner, "ask.reopened", &ask, payload)?;
+        tx.commit()?;
+        Ok(ask)
+    }
+
+    /// The owner doesn't want to wait for [`MEMORY_DAYS`]: the ask, its answer and its files go now.
+    /// The event log keeps the id, never a text.
+    pub fn delete_now(&mut self, id: &str) -> Result<()> {
+        self.take_off(Actor::Owner, "ask.deleted", |tx, _| {
+            let live = live_ask(tx, id)?;
+            match str_field(&live.doc, "status").unwrap_or_default() {
+                "settled" | "withdrawn" => Ok(vec![live]),
+                status => Err(Error::NotEnded {
+                    id: id.into(),
+                    status: status.into(),
+                }),
+            }
+        })
+        .map(drop)
+    }
+
+    /// Clears the asks that were settled or withdrawn over [`MEMORY_DAYS`] ago, and returns their ids.
+    /// Nothing else ever expires, so a wrong clock can cost only this short memory.
+    pub fn expire(&mut self) -> Result<Vec<String>> {
+        self.take_off(Actor::Board, "ask.expired", overdue)
+    }
+
+    /// Deletes the asks `pick` names, with their answers and the files no other ask names.
+    fn take_off(
+        &mut self,
+        actor: Actor,
+        kind: &str,
+        pick: impl FnOnce(&Connection, &str) -> Result<Vec<Versioned>>,
+    ) -> Result<Vec<String>> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let gone = pick(&tx, &now)?;
+        for ask in &gone {
+            tx.execute("delete from answers where id = ?1", [&ask.id])?;
+            tx.execute("delete from asks where id = ?1", [&ask.id])?;
+            log(&tx, &now, actor, kind, ask, json!({}))?;
+        }
+        let files = unnamed_files(&tx, &gone)?;
+        for file in &files {
+            tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
+        }
+        tx.commit()?;
+        for file in files {
+            // A file left behind has no row, so nobody can load it; the next open removes it.
+            let _ = self.volume.remove(file);
+        }
+        // Deleted texts are still in the WAL until it is emptied. An export may be reading it: then the
+        // next call does it, which is why this runs even when nothing was deleted.
+        let empty_wal = "pragma wal_checkpoint(truncate)";
+        let _ = self.conn.query_row(empty_wal, [], |_| Ok(()));
+        Ok(gone.into_iter().map(|ask| ask.id).collect())
+    }
+}
+
+/// The asks whose time is over. SQLite does the date arithmetic; a `now` it can't read is no date, and
+/// then nothing is overdue.
+fn overdue(conn: &Connection, now: &str) -> Result<Vec<Versioned>> {
+    let mut stmt = conn.prepare(&format!(
+        "select id from asks where status in ('settled', 'withdrawn')
+         and {ENDED_AT} <= strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days') order by rowid"
+    ))?;
+    let ids = stmt.query_map([now], |r| r.get::<_, String>(0))?;
+    ids.map(|id| live_ask(conn, &id?)).collect()
+}
+
+/// The files of the deleted asks `gone` that no ask still on the board names.
+fn unnamed_files(conn: &Connection, gone: &[Versioned]) -> Result<HashSet<BlobId>> {
+    let mut files = HashSet::new();
+    for ask in gone {
+        blobs::refs_in(&ask.doc, &mut files);
+    }
+    if !files.is_empty() {
+        let named = refs_of(conn, "select doc from asks")?;
+        files.retain(|file| !named.contains(file));
+    }
+    Ok(files)
+}
+
+fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64>) -> Result<()> {
+    let id = live.id.clone();
+    if let Some(at) = str_field(&live.doc, "settledAt") {
+        let record = current.and_then(|answer| str_field(&answer.doc, "record"));
+        return Err(Error::AlreadySettled {
+            id,
+            at: at.into(),
+            record: record.map(Into::into),
+        });
+    }
+    // Only a caller that names no answer has understood that there is none.
+    if live.doc.get("removedAt").is_some() && given.is_none() {
+        return Ok(());
+    }
+    check_open(live)?;
+    match current {
+        Some(answer) if given != Some(answer.version) => Err(Error::AnswerMoved {
+            id,
+            current: Box::new(answer.clone()),
+            given,
+        }),
+        Some(answer) if is_decision(answer) && answer.doc.get("reopened").is_none() => Ok(()),
+        _ => Err(Error::NotAnswered(id)),
+    }
+}
+
+fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versioned> {
+    let live = live_ask(conn, id)?;
+    check_owner(id, &live.doc, role)?;
+    Ok(live)
+}
+
+/// What an agent tells the owner in passing; the limit keeps it a line, not another ask.
+fn remark(what: &str, text: &str) -> Result<String> {
+    let text = text.trim();
+    if text.is_empty() || text.chars().count() > MAX_REMARK_CHARS {
+        return Err(Error::Invalid(format!(
+            "{what} is 1 to {MAX_REMARK_CHARS} characters"
+        )));
+    }
+    Ok(text.into())
+}
+
+fn change(tx: &Transaction, mut ask: Versioned, patch: Value) -> Result<Versioned> {
+    merge(&mut ask.doc, patch);
+    ask.version = write_ask(tx, &ask.id, &ask.doc, ask.version)?;
+    Ok(ask)
+}
+
+/// The version stays: it counts what the owner said, and that hasn't changed.
+fn mark_answer(tx: &Transaction, answer: &Versioned) -> Result<()> {
+    tx.execute(
+        "update answers set doc = ?2 where id = ?1",
+        params![answer.id, answer.doc.to_string()],
+    )?;
+    Ok(())
+}
+
+fn log(
+    tx: &Transaction,
+    at: &str,
+    actor: Actor,
+    kind: &str,
+    ask: &Versioned,
+    payload: Value,
+) -> Result<()> {
+    let role = str_field(&ask.doc, "role");
+    append(tx, at, actor, kind, Some(&ask.id), role, payload).map(drop)
+}

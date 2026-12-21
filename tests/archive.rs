@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use keelboard::archive::{export, import};
 use keelboard::blobs::OPAQUE;
-use keelboard::{AnswerIn, ArchiveError, BlobId, Event, Role, Store, Versioned};
+use keelboard::{AnswerIn, ArchiveError, BlobId, Error, Event, Role, Store, Versioned};
 use serde_json::{json, Value};
 
 mod common;
@@ -85,7 +85,8 @@ fn answer(choice: &str) -> AnswerIn {
     }
 }
 
-/// Every kind of row: asks open, answered, closed, removed and dropped, in both roles, and blobs.
+/// Every kind of row: asks open, answered, settled, reopened, withdrawn, removed, an acknowledged removal
+/// and one that is gone, in both roles, and blobs.
 fn fill(s: &mut Store) {
     let shown = s.put_blob(b"shown", "image/png").unwrap();
     s.put_blob(b"<svg/>", "image/svg+xml").unwrap();
@@ -98,9 +99,20 @@ fn fill(s: &mut Store) {
     s.answer_ask("q1-1", answer("a")).unwrap();
     s.answer_ask("q1-1", answer("b")).unwrap();
     s.answer_ask("q2-1", answer("a")).unwrap();
-    s.close(&ENG, "q2-1", 1).unwrap();
+    s.settle(&ENG, "q2-1", Some(1), Some("docs/log.md"))
+        .unwrap();
     s.remove("q2-2").unwrap();
-    s.drop_ask(&ENG, "q3-1", 1, None).unwrap();
+    s.withdraw(&ENG, "q3-1", 1, "moot").unwrap();
+    s.delete_now("q3-1").unwrap();
+    for id in ["q4-1", "q4-2", "q4-3"] {
+        s.push(&PROD, id, ask(&PROD, None), None).unwrap();
+    }
+    s.withdraw(&PROD, "q4-1", 1, "moot").unwrap();
+    s.remove("q4-2").unwrap();
+    s.settle(&PROD, "q4-2", None, None).unwrap();
+    s.answer_ask("q4-3", answer("a")).unwrap();
+    s.settle(&PROD, "q4-3", Some(1), None).unwrap();
+    s.reopen("q4-3").unwrap();
 }
 
 type Contents = (
@@ -159,10 +171,17 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
 
     let mut to = dir.board("fresh");
     let (want, got) = (contents(&from), contents(&to));
-    assert_eq!(want.2.len(), 11);
+    assert_eq!(want.2.len(), 21);
     assert_eq!(imported.cursor, want.2.last().unwrap().seq);
     assert_eq!(got, want);
     for s in [&mut from, &mut to] {
+        // The states go on too: what is gone stays gone, and a lock holds.
+        let used = s.push(&ENG, "q3-1", ask(&ENG, None), None);
+        assert!(matches!(used, Err(Error::IdUsed(_))), "{used:?}");
+        let locked = s.settle(&ENG, "q2-1", Some(1), None);
+        assert!(matches!(locked, Err(Error::AlreadySettled { .. })));
+        let reopened = s.settle(&PROD, "q4-3", Some(1), None);
+        assert!(matches!(reopened, Err(Error::NotAnswered(_))));
         s.push(&ENG, "q9-1", ask(&ENG, None), None).unwrap();
         let next = s.events_since(imported.cursor, 10).unwrap();
         assert_eq!(next.len(), 1);
@@ -212,7 +231,11 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
                 s.push(&ENG, &format!("q{n}-1"), ask(&ENG, Some(blob.id)), None)
                     .unwrap();
                 if n > 2 {
-                    s.close(&ENG, &format!("q{}-1", n - 2), 1).unwrap();
+                    let id = format!("q{}-1", n - 2);
+                    s.withdraw(&ENG, &id, 1, "moot").unwrap();
+                    if n % 2 == 0 {
+                        s.delete_now(&id).unwrap();
+                    }
                 }
             }
         });
@@ -222,8 +245,9 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
             assert_eq!(exported.damaged, [], "a rotated blob reported as damage");
             import(&dir.at(&to), QUOTA, &file).unwrap();
             let (asks, _, events, _) = contents(&dir.board(&to));
-            let pushed = events.iter().filter(|e| e.kind == "ask.pushed").count();
-            assert_eq!(asks.len(), pushed, "asks and their events disagree");
+            let logged = |kind: &str| events.iter().filter(|e| e.kind == kind).count();
+            let left = logged("ask.pushed") - logged("ask.deleted");
+            assert_eq!(asks.len(), left, "asks and their events disagree");
             let restored = dir.board(&to);
             for ask in asks.iter().filter(|a| a.doc["status"] == "open") {
                 let url = ask.doc["files"][0]["url"].as_str().unwrap();
@@ -243,15 +267,22 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
 #[test]
 fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
     type Write = fn(&mut Store) -> keelboard::Result<()>;
-    let writes: [(&str, Write); 6] = [
+    let writes: [(&str, Write); 9] = [
         ("put", |s| s.put_blob(b"x", "image/png").map(drop)),
         ("push", |s| {
             s.push(&ENG, "q1-1", ask(&ENG, None), None).map(drop)
         }),
         ("answer", |s| s.answer_ask("q1-1", answer("a")).map(drop)),
-        ("close", |s| s.close(&ENG, "q1-1", 1).map(drop)),
+        ("settle", |s| {
+            s.settle(&ENG, "q1-1", Some(1), None).map(drop)
+        }),
+        ("reopen", |s| s.reopen("q1-1").map(drop)),
         ("remove", |s| s.remove("q1-1").map(drop)),
-        ("drop", |s| s.drop_ask(&ENG, "q1-1", 3, None)),
+        ("acknowledge", |s| {
+            s.settle(&ENG, "q1-1", None, None).map(drop)
+        }),
+        ("delete", |s| s.delete_now("q1-1")),
+        ("expire", |s| s.expire().map(drop)),
     ];
     let dir = Dir::new();
     let mut s = dir.board("live");
@@ -333,7 +364,10 @@ fn an_export_never_overwrites_and_never_creates_a_board() {
 /// `schema` is what the source board is at; the archive carries it on.
 fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
     let old = dir.at("old");
-    common::schema_2_board(&old);
+    match schema {
+        3 => common::schema_3_board(&old),
+        _ => common::schema_2_board(&old),
+    }
     let db = old.join("board.db");
     if schema == 1 {
         sql(&db, "drop table blobs; pragma user_version = 1;");
@@ -345,21 +379,22 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(left, schema, "the export migrated a live board");
-    assert_eq!(old.join("blobs").exists(), schema == 2);
+    assert_eq!(old.join("blobs").exists(), schema > 1);
     dir.at("archive")
 }
 
 #[test]
 fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
-    for schema in [1, 2] {
+    for (schema, id) in [(1, "q7-2"), (2, "q7-2"), (3, "closed")] {
         let dir = Dir::new();
         let file = old_archive(&dir, schema);
         import(&dir.at("to"), QUOTA, &file).unwrap();
         // The same board as when the server migrates the database itself.
         assert_eq!(contents(&dir.board("to")), contents(&dir.board("old")));
         let mut to = dir.board("to");
-        let ask = to.ask("q7-2").unwrap().unwrap().doc;
+        let ask = to.ask(id).unwrap().unwrap().doc;
         assert_eq!(ask["project"]["issue"], 7);
+        assert_eq!(ask["status"], "open");
         to.put_blob(b"x", "image/png").unwrap();
     }
 }
@@ -472,7 +507,7 @@ fn a_hostile_or_damaged_archive_is_refused_and_leaves_the_data_dir_empty() {
         "update asks set doc = '{' where id = 'q1-1';",
         "update asks set doc = x'7b7d' where id = 'q1-1';",
         "update answers set doc = 'null and void';",
-        "update events set payload = '' where seq = 11;",
+        "update events set payload = '' where seq = 21;",
     ];
     let dir = Dir::new();
     let good = archive(&dir);
@@ -602,7 +637,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("events: 11 (cursor 11)"), "{said}");
+    assert!(said.contains("events: 21 (cursor 21)"), "{said}");
 
     let live = keelboard(&dir.at("live"), &["import", file])
         .output()
@@ -623,7 +658,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(contents(&dir.board("fresh")).2.len(), 11);
+    assert_eq!(contents(&dir.board("fresh")).2.len(), 21);
 }
 
 #[cfg(unix)]

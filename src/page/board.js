@@ -108,7 +108,7 @@ async function write(ask, action, fields, notSaved) {
 
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
 
-/** An id can hold another question after a drop, and that is another card. */
+/** Another board at this address, a restored one say, can hold another question under the id: another card. */
 const keyOf = (ask) => `${ask.id} ${ask.createdAt}`;
 
 const drafts = readDrafts();
@@ -330,7 +330,7 @@ class Card {
     part.send.hidden = part.later.hidden = frozen;
     part.send.textContent = this.sendText();
     part.dismiss.hidden = !gone && !stranded;
-    part.remove.hidden = gone;
+    part.remove.hidden = frozen;
     part.remove.textContent = this.removeText();
     part.remove.classList.toggle("armed", this.armed);
   }

@@ -13,7 +13,7 @@ use axum::http::HeaderMap;
 use keelboard::api::OwnerGate;
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{Api, Config, Limits, Role, Stopped, Store};
+use keelboard::{AnswerIn, Api, Config, Limits, Role, Stopped, Store};
 use serde_json::{json, Value};
 
 #[path = "common/serving.rs"]
@@ -117,13 +117,15 @@ fn assert_refused(reply: &Reply, status: u16, code: &str, case: &str) {
 // ---- reading ----
 
 #[test]
-fn the_board_shows_open_and_closed_asks_and_answers() {
+fn the_board_shows_open_and_ended_asks_and_answers() {
     let mut store = Store::open_in_memory().unwrap();
-    for id in ["open", "closed", "removed"] {
+    for id in ["open", "withdrawn", "removed", "acknowledged"] {
         push(&mut store, id);
     }
-    store.close(&role(), "closed", 1).unwrap();
+    store.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
     store.remove("removed").unwrap();
+    store.remove("acknowledged").unwrap();
+    store.settle(&role(), "acknowledged", None, None).unwrap();
     let api = Api {
         project_name: Some("Guest shop".into()),
         ..api()
@@ -138,10 +140,10 @@ fn the_board_shows_open_and_closed_asks_and_answers() {
     assert!(head.contains("content-type: application/json"), "{head}");
     assert!(head.contains("cache-control: no-store"), "{head}");
     assert_eq!(board["name"], "Guest shop");
-    assert_eq!(board["cursor"], 6);
+    assert_eq!(board["cursor"], 9);
     let shown = |n: usize| (&board["asks"][n]["id"], &board["asks"][n]["status"]);
     assert_eq!(shown(0), (&json!("open"), &json!("open")));
-    assert_eq!(shown(1), (&json!("closed"), &json!("closed")));
+    assert_eq!(shown(1), (&json!("withdrawn"), &json!("withdrawn")));
     assert_eq!(board["asks"].as_array().unwrap().len(), 2);
     assert_eq!(board["answers"], json!({ "open": saved }));
     stop(server);
@@ -282,26 +284,38 @@ fn a_poll_whose_client_left_frees_its_connection() {
 #[test]
 fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
     let (server, board) = board_with(|s| {
-        for id in ["replaced", "closed", "removed", "dropped"] {
+        // As on a board restored from an export: another ask than the page has under this id.
+        s.push(&role(), "replaced", ask(T2), None).unwrap();
+        for id in ["settled", "withdrawn", "removed", "gone"] {
             push(s, id);
         }
-        s.drop_ask(&role(), "replaced", 1, None).unwrap();
-        s.push(&role(), "replaced", ask(T2), None).unwrap();
-        s.close(&role(), "closed", 1).unwrap();
+        let given = AnswerIn {
+            choice: Some("b".into()),
+            for_created_at: T1.into(),
+            ..AnswerIn::default()
+        };
+        s.answer_ask("settled", given).unwrap();
+        s.settle(&role(), "settled", Some(1), None).unwrap();
+        s.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
         s.remove("removed").unwrap();
-        s.drop_ask(&role(), "dropped", 1, None).unwrap();
+        s.withdraw(&role(), "gone", 1, "moot").unwrap();
+        s.delete_now("gone").unwrap();
     });
     let before = write(&board, |s| s.cursor().unwrap());
     let sent = json!({ "choice": "a", "note": "", "for": T1 });
     for (id, status, code) in [
         ("replaced", 409, "stale"),
-        ("closed", 409, "closed"),
+        ("settled", 409, "closed"),
+        ("withdrawn", 409, "closed"),
         ("removed", 410, "removed"),
-        ("dropped", 404, "not_found"),
+        ("gone", 404, "not_found"),
     ] {
         let refused = post(server.addr, &format!("/api/asks/{id}/answer"), &sent);
         assert_refused(&refused, status, code, id);
     }
+    let seen = json!({ "for": T1 });
+    let refused = post(server.addr, "/api/asks/settled/remove", &seen);
+    assert_refused(&refused, 409, "closed", "removing a settled ask");
     assert_eq!(write(&board, |s| s.cursor().unwrap()), before);
     stop(server);
 }

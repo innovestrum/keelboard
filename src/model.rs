@@ -61,11 +61,16 @@ pub(crate) fn is_name_byte(b: u8) -> bool {
 
 const OWNER: &str = "owner";
 
-/// Who writes. Agents act as a role; the owner answers and removes.
+/// Not a role name either, so no role can pass for the board in the log.
+const BOARD: &str = "@board";
+
+/// Who writes. Agents act as a role; the owner answers, removes and reopens; the board itself clears
+/// asks whose time is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor<'a> {
     Role(&'a Role),
     Owner,
+    Board,
 }
 
 impl<'a> Actor<'a> {
@@ -73,6 +78,7 @@ impl<'a> Actor<'a> {
         match self {
             Actor::Role(r) => r.as_str(),
             Actor::Owner => OWNER,
+            Actor::Board => BOARD,
         }
     }
 }
@@ -96,11 +102,11 @@ pub struct AnswerIn {
     pub project: Option<Map<String, Value>>,
 }
 
-/// An open ask with the answer given to it, as `answers_take` hands it to its role.
+/// An ask with the answer given to it, if there is one: what its role reads, settles or takes back.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Answered {
+pub struct Exchange {
     pub ask: Versioned,
-    pub answer: Versioned,
+    pub answer: Option<Versioned>,
 }
 
 /// One line of the append-only log. `seq` is the cursor agents and the page resume from.

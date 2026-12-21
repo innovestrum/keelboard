@@ -98,10 +98,24 @@ impl Bench {
                 });
                 Value::Null
             }
-            "close" => {
+            // Another board at the same address, as after a restore.
+            "replace" => {
+                self.stop();
+                self.board = Board::new(Store::open_in_memory().unwrap());
+                self.start();
+                Value::Null
+            }
+            "settle" => {
+                self.store(move |s| {
+                    let answer = s.answer(&id).unwrap().unwrap().version;
+                    s.settle(&role(), &id, Some(answer), None).unwrap();
+                });
+                Value::Null
+            }
+            "withdraw" => {
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().unwrap().version;
-                    s.close(&role(), &id, version).unwrap();
+                    s.withdraw(&role(), &id, version, "moot").unwrap();
                 });
                 Value::Null
             }
@@ -109,12 +123,8 @@ impl Bench {
                 self.store(move |s| s.remove(&id).unwrap());
                 Value::Null
             }
-            "drop" => {
-                self.store(move |s| {
-                    let version = s.ask(&id).unwrap().unwrap().version;
-                    let answer = s.answer(&id).unwrap().map(|a| a.version);
-                    s.drop_ask(&role(), &id, version, answer).unwrap();
-                });
+            "delete" => {
+                self.store(move |s| s.delete_now(&id).unwrap());
                 Value::Null
             }
             "answer" => self.store(move |s| s.answer(&id).unwrap().map_or(Value::Null, |a| a.doc)),

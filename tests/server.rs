@@ -624,6 +624,41 @@ fn binary_stops_cleanly_on_sigterm() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// Withdraws an ask as if at `now`.
+fn withdrawn_at(store: Store, id: &str, now: &'static str) -> Store {
+    let role = Role::new("ops").unwrap();
+    let ask = json!({
+        "title": id, "question": "q", "status": "open", "createdAt": "2020-01-01T00:00:00Z", "role": "ops"
+    });
+    let mut store = store.with_clock(move || now.into());
+    store.push(&role, id, ask, None).unwrap();
+    store.withdraw(&role, id, 1, "moot").unwrap();
+    store
+}
+
+/// A board that was off when their time ran out clears them as it starts.
+#[test]
+fn binary_clears_overdue_asks_at_the_start_and_only_those() {
+    let dir = temp_dir();
+    let store = Store::open(dir.join("board.db")).unwrap();
+    let store = withdrawn_at(store, "overdue", "2020-01-01T00:00:00.000Z");
+    withdrawn_at(store, "recent", "2999-01-01T00:00:00.000Z");
+    let (mut child, _stdout, addr) = listening(&mut binary(&dir));
+    let deadline = Instant::now() + WAIT;
+    let board = loop {
+        let (_, board) = get(addr, "/api/board", &["Host: localhost"]);
+        if !board.contains("overdue") || Instant::now() > deadline {
+            break board;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(!board.contains("overdue"), "{board}");
+    assert!(board.contains("recent"), "{board}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[cfg(unix)]
 #[test]
 fn binary_drain_is_bounded_on_sigterm_with_stuck_connections_open() {

@@ -14,7 +14,7 @@ use crate::config::DB_FILE;
 use crate::data_dir;
 use crate::store::{list_blobs, open_refs, BLOBS_DIR, SCHEMA_VERSION};
 
-/// Snapshots taken before giving up. A retake needs an ask closed and its blob rotated out while
+/// Snapshots taken before giving up. A retake needs an ask ended and its blob rotated out while
 /// the copy ran, so a second one is already rare.
 const MAX_SNAPSHOTS: usize = 5;
 
@@ -85,7 +85,8 @@ fn snapshot(
 
 /// Copies the bytes of every blob the snapshot lists. Rotation may have removed one since: then its
 /// row goes too, as if the snapshot were taken after it. That holds only while no ask open in the
-/// snapshot names the blob; when one does (it was closed during the copy), returns `None`.
+/// snapshot names the blob; when one does (it ended during the copy), returns `None`. An ask that had
+/// already ended may go without its file, as after any rotation.
 fn copy_blobs(
     live: &Connection,
     volume: &dyn Volume,
@@ -338,7 +339,7 @@ mod tests {
         let put = newer.clone();
         export_racing(&dir, || {
             put.lock().unwrap().get_or_insert_with(|| {
-                s.close(&eng(), "q1-1", 1).unwrap();
+                s.withdraw(&eng(), "q1-1", 1, "moot").unwrap();
                 s.put_blob(&[2; 10], "image/png").unwrap().id
             });
         })
@@ -349,7 +350,42 @@ mod tests {
             .unwrap()
             .query_row("select status from asks", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(status, "closed", "an open ask without the blob it shows");
+        assert_eq!(status, "withdrawn", "an open ask without the blob it shows");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The ask is in the snapshot, its text and file go while the copy runs: the archive is still one
+    /// that imports, and the next sweep clears the ask there too.
+    #[test]
+    fn an_export_that_meets_an_expiry_is_whole_without_the_file() {
+        let dir = data_dir("expiry");
+        let clock = Arc::new(Mutex::new("2026-12-01T10:00:00.000Z"));
+        let read = clock.clone();
+        let mut s = Store::open(dir.join(DB_FILE)).unwrap();
+        s = s.with_clock(move || read.lock().unwrap().to_string());
+        let (old, kept) = (
+            s.put_blob(b"old", "image/png").unwrap().id,
+            s.put_blob(b"kept", "image/png").unwrap().id,
+        );
+        push_showing(&mut s, "old", old);
+        push_showing(&mut s, "kept", kept);
+        s.withdraw(&eng(), "old", 1, "moot").unwrap();
+        *clock.lock().unwrap() = "2026-12-09T10:00:00.000Z";
+        let exported = export_racing(&dir, || {
+            s.expire().unwrap();
+        })
+        .unwrap();
+        assert!(s.ask("old").unwrap().is_none(), "nothing expired");
+        assert_eq!(exported.damaged, []);
+        assert_eq!(archived(&dir), (vec![kept], 1));
+
+        let to = dir.join("to");
+        super::super::import(&to, 100, &dir.join("out")).unwrap();
+        let mut restored = Store::open(to.join(DB_FILE)).unwrap();
+        assert!(restored.ask("old").unwrap().is_some());
+        restored = restored.with_clock(|| "2026-12-09T10:00:00.000Z".into());
+        assert_eq!(restored.expire().unwrap(), ["old"]);
+        assert_eq!(restored.blobs().unwrap().len(), 1);
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -361,7 +397,7 @@ mod tests {
         push_showing(&mut s, "q1-1", first);
         let mut n = 1;
         let refused = export_racing(&dir, || {
-            s.close(&eng(), &format!("q1-{n}"), 1).unwrap();
+            s.withdraw(&eng(), &format!("q1-{n}"), 1, "moot").unwrap();
             n += 1;
             let blob = s.put_blob(&[0; 10], "image/png").unwrap().id;
             push_showing(&mut s, &format!("q1-{n}"), blob);

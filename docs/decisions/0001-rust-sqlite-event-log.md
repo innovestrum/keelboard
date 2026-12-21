@@ -13,8 +13,10 @@
 
 ## Rules carried over from ADR-0117
 
-A write to an existing ask names its version. A role touches only its own asks. An answer names the `createdAt` of the ask it was given to. A close freezes the ask. The owner's removal is the record and is never an answer. A drop refuses if the answer moved after the read.
+A correction or a withdrawal of an existing ask names its version. A role touches only its own asks. An answer names the `createdAt` of the ask it was given to. The owner's removal is the record and is never an answer.
+
+How an ask ends ([ADR-0012](0012-how-an-ask-ends.md), in place of close and drop): `settle` names the answer it read, locks it, and is refused if the answer moved or is already settled. An ask with a decision can't be withdrawn. The owner can reopen a settled ask, and its old answer can't be settled again. A settled or withdrawn ask leaves the board after 7 days, or at once if the owner says so. An id that was ever used takes no new ask; a push of the same content to an open ask succeeds and changes nothing.
 
 Ask rules, keelboard's own ([ADR-0008](0008-ask-format.md)): a role is a lower-case name and never `owner`; an id is up to 64 lower-case letters, digits and `-`, not starting with `-`; an ask or an answer over 64 KiB, or nested too deep to read back, is refused; so is a push that carries a field only the board writes, two options with one key, or a recommendation that names no option.
 
-Blob rules: rotation never removes a blob an open ask names, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).
+Blob rules: rotation never removes a blob an open ask names and takes those of ended asks last, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).

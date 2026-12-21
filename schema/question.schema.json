@@ -8,7 +8,7 @@
   "properties": {
     "title": { "type": "string", "maxLength": 90 },
     "question": { "type": "string", "maxLength": 200, "description": "The decision in one line" },
-    "status": { "enum": ["open", "closed", "removed"], "description": "open on a push. closed = its role is recording the decision, then drops the ask; removed = the owner took it off the board" },
+    "status": { "enum": ["open", "settled", "withdrawn", "removed"], "description": "open on a push. settled = its role has recorded the decision and locked the answer, or acknowledged a removal; withdrawn = its role took it back; removed = the owner took it off the board" },
     "createdAt": {
       "type": "string",
       "format": "date-time",
@@ -19,7 +19,7 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$",
       "not": { "const": "owner" },
-      "description": "The project's own name for who asks; alone reads, corrects, closes and drops the ask. `owner` is the owner's in the event log"
+      "description": "The project's own name for who asks; alone reads, corrects, settles and withdraws the ask. `owner` is the owner's in the event log"
     },
     "context": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
     "options": { "type": "array", "maxItems": 9, "items": { "$ref": "#/$defs/option" } },
@@ -38,9 +38,10 @@
       }
     },
     "project": { "type": "object", "description": "The project's own data: stored and returned, never interpreted. A string that is exactly a /_blob/ URL keeps that blob while the ask is open" },
-    "closedAt": { "type": "string", "format": "date-time", "readOnly": true },
-    "removedAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "Marks the ask removed whatever its status" },
-    "removedFrom": { "enum": ["open", "closed"], "readOnly": true, "description": "The status the owner removed it from" }
+    "settledAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
+    "withdrawnAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
+    "withdrawReason": { "type": "string", "maxLength": 500, "readOnly": true, "description": "Why its role took it back, for the owner" },
+    "removedAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "Marks the ask removed whatever its status" }
   },
   "$defs": {
     "option": {

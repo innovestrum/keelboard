@@ -2,6 +2,8 @@ use std::io;
 
 use thiserror::Error;
 
+use crate::model::Versioned;
+
 /// Every refusal the store can return. Each maps to one retry rule for the caller,
 /// so none of them is a generic "failed".
 #[derive(Debug, Error)]
@@ -17,6 +19,9 @@ pub enum Error {
     },
     #[error("no ask {0}")]
     NotFound(String),
+    /// An ask that has left the board had this id: a new ask takes a new one.
+    #[error("the id {0} was used before: take a new one")]
+    IdUsed(String),
     /// A write to an existing doc must name the version it read (ADR-0117: nobody overwrites what they haven't read).
     #[error("ask {id} exists at version {current}: name it to overwrite")]
     VersionRequired { id: String, current: i64 },
@@ -26,13 +31,26 @@ pub enum Error {
         current: i64,
         given: i64,
     },
-    /// The answer moved since it was read: re-read it before dropping the ask.
-    #[error("answer {id} is at version {current:?}, not {given:?}")]
+    /// The answer moved since it was read: record the new one, then settle that.
+    #[error("answer {id} is at version {}, not {given:?}", current.version)]
     AnswerMoved {
         id: String,
-        current: Option<i64>,
+        current: Box<Versioned>,
         given: Option<i64>,
     },
+    #[error("ask {0} has no answer to settle: none yet, only \"later\", or reopened by the owner")]
+    NotAnswered(String),
+    /// Somebody of the same role was first, perhaps this caller before it lost the reply: `record`
+    /// tells. Only the first one may act on the answer.
+    #[error("ask {id} was settled at {at}")]
+    AlreadySettled {
+        id: String,
+        at: String,
+        record: Option<String>,
+    },
+    /// The owner has decided, so the ask can't be withdrawn: settle the answer.
+    #[error("ask {id} was answered")]
+    Answered { id: String, answer: Box<Versioned> },
     #[error("ask {id} belongs to {owner}, not {caller}")]
     WrongRole {
         id: String,
@@ -41,6 +59,9 @@ pub enum Error {
     },
     #[error("ask {id} is {status}")]
     NotOpen { id: String, status: String },
+    /// Its role doesn't know yet how it ended, and deleting it would leave nothing to tell.
+    #[error("ask {id} is {status}: only a settled or withdrawn one can be deleted")]
+    NotEnded { id: String, status: String },
     /// The owner removed it: never an answer, resume nobody with it.
     #[error("ask {0} was removed by the owner")]
     Removed(String),

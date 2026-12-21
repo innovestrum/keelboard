@@ -13,6 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
+use crate::error::Result;
+
 const URL_PREFIX: &str = "/_blob/";
 
 /// 128 bits, written as the 32 lowercase hex digits of a `/_blob/<id>` URL.
@@ -74,6 +76,46 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
         Value::Object(fields) => fields.values().for_each(|v| refs_in(v, out)),
         _ => {}
     }
+}
+
+/// Whether two docs say the same: equal as JSON, where two blob URLs are equal if `same_file` says so.
+/// A push that is repeated has uploaded its files again, under new ids.
+pub(crate) fn same_content(
+    a: &Value,
+    b: &Value,
+    same_file: &dyn Fn(BlobId, BlobId) -> Result<bool>,
+) -> Result<bool> {
+    match (a, b) {
+        (Value::String(x), Value::String(y)) if x != y => {
+            match (BlobId::from_url(x), BlobId::from_url(y)) {
+                (Some(x), Some(y)) => same_file(x, y),
+                _ => Ok(false),
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            all(x.iter().zip(y), |(x, y)| same_content(x, y, same_file))
+        }
+        (Value::Object(x), Value::Object(y)) if x.len() == y.len() => {
+            all(x, |(key, x)| match y.get(key) {
+                Some(y) => same_content(x, y, same_file),
+                None => Ok(false),
+            })
+        }
+        _ => Ok(a == b),
+    }
+}
+
+/// `Iterator::all` for a check that can fail.
+fn all<T>(
+    items: impl IntoIterator<Item = T>,
+    mut check: impl FnMut(T) -> Result<bool>,
+) -> Result<bool> {
+    for item in items {
+        if !check(item)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Served as themselves; a browser shows them in `<img>`, `<audio>` or `<video>` and runs nothing.

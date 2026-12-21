@@ -5,10 +5,18 @@ use std::path::Path;
 
 /// Fills `dir` with the board of `tests/fixtures/schema-2.sql`: what a build from before ADR-0008 left.
 pub fn schema_2_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-2.sql"));
+}
+
+/// The same with `tests/fixtures/schema-3.sql`, from before ADR-0012.
+pub fn schema_3_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-3.sql"));
+}
+
+fn old_board(dir: &Path, dump: &str) {
     fs::create_dir_all(dir.join("blobs")).unwrap();
     let conn = rusqlite::Connection::open(dir.join("board.db")).unwrap();
-    conn.execute_batch(include_str!("../fixtures/schema-2.sql"))
-        .unwrap();
+    conn.execute_batch(dump).unwrap();
     let mut blobs = conn.prepare("select id, size from blobs").unwrap();
     let mut rows = blobs.query([]).unwrap();
     while let Some(row) = rows.next().unwrap() {
