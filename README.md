@@ -42,7 +42,7 @@ Docker 25 or newer (or OrbStack) on the host; the image is Alpine with a static 
 ```sh
 docker build -t keelboard .
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
-curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy)
+curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy); the page is on http://127.0.0.1:8080
 docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
 .github/scripts/container_smoke.sh keelboard   # what CI checks; needs cargo too
 ```
@@ -60,9 +60,9 @@ KEELBOARD_PORT=8099 cargo run --example demo
 In another, once it says "One more ask is on the board":
 
 ```sh
-KEELBOARD_DATA_DIR="$(ls -dt "${TMPDIR:-/tmp}"/keelboard-demo-* | head -1)" cargo run -- export /tmp/samples.keelboard
+KEELBOARD_DATA_DIR="$(ls -dt "${TMPDIR:-/tmp}"/keelboard-demo-* | head -1)" cargo run -- export /tmp/samples.keelboard &&
 docker run --rm --read-only -v keelboard-samples:/data \
-  -v /tmp/samples.keelboard:/board.keelboard:ro keelboard import /board.keelboard
+  -v /tmp/samples.keelboard:/board.keelboard:ro keelboard import /board.keelboard &&
 docker run -d --name keelboard-samples --read-only -v keelboard-samples:/data -p 127.0.0.1:8081:8080 keelboard
 ```
 
@@ -100,7 +100,7 @@ docker cp keelboard:/data/board.keelboard .
 docker exec keelboard rm /data/board.keelboard                   # frees the volume and the name for the next export
 ```
 
-Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`:
+Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`. The old container holds the name and the port, so first `docker stop keelboard && docker rm keelboard`; its volume stays:
 
 ```sh
 docker run --rm --read-only -v keelboard-restored:/data \
