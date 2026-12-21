@@ -1,6 +1,6 @@
 # 0009: What the default page calls
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-21, [#9 decision](https://github.com/innovestrum/keelboard/issues/9#issuecomment-7921535172))
 - Issue: #9
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
