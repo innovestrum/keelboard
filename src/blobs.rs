@@ -273,6 +273,23 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_dir_write_leaves_no_file() {
+        let dir = std::env::temp_dir().join(format!("keelboard-dirvol-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let mut volume = DirVolume::open(&dir).unwrap();
+        let id = BlobId::random();
+        // A directory where the file would go: the temp file is written, the rename fails.
+        fs::create_dir(dir.join(id.to_string())).unwrap();
+        assert!(volume.write(id, b"bytes").is_err());
+        assert!(!volume.temp(id).exists(), "the temp file was left behind");
+        fs::remove_dir(dir.join(id.to_string())).unwrap();
+        volume.write(id, b"bytes").unwrap();
+        assert_eq!(volume.read(id).unwrap().unwrap(), b"bytes");
+        assert_eq!(volume.recover().unwrap(), [id]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn only_listed_types_are_served_inline() {
         assert_eq!(stored_type("image/png"), "image/png");
         assert_eq!(stored_type(" Audio/WebM; codecs=opus"), "audio/webm");

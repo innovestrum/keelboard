@@ -151,7 +151,9 @@ impl Store {
         Ok(store)
     }
 
-    /// Swaps the blob volume, reconciling it with the blob rows as `open` does.
+    /// Swaps the blob volume, reconciling it with the blob rows as `open` does: rows whose bytes the
+    /// new volume lacks are dropped, so swap only to the volume a store's blobs live on (tests use it
+    /// to inject a failing one).
     pub fn with_volume(mut self, volume: impl Volume + 'static) -> Result<Self> {
         self.volume = Box::new(volume);
         self.recover_blobs()?;
@@ -861,7 +863,34 @@ fn append(
 
 #[cfg(test)]
 mod tests {
-    use super::{civil_from_days, format_rfc3339_millis, now_utc};
+    use super::{civil_from_days, format_rfc3339_millis, now_utc, Store};
+    use crate::Error;
+
+    /// A real `SQLITE_FULL`: the database may not grow past its current pages.
+    #[test]
+    fn a_full_database_refuses_a_blob_put_and_keeps_nothing() {
+        let mut s = Store::open_in_memory().unwrap();
+        let pages: i64 = s
+            .conn
+            .pragma_query_value(None, "page_count", |r| r.get(0))
+            .unwrap();
+        s.conn.pragma_update(None, "max_page_count", pages).unwrap();
+        let mut stored = 0;
+        let err = loop {
+            match s.put_blob(b"x", "image/png") {
+                Ok(_) => stored += 1,
+                Err(e) => break e,
+            }
+            assert!(stored < 10_000, "the page cap never filled");
+        };
+        assert!(matches!(err, Error::DiskFull(_)), "{err}");
+        assert_eq!(s.blobs().unwrap().len(), stored);
+        assert_eq!(
+            s.volume.recover().unwrap().len(),
+            stored,
+            "bytes kept without a row"
+        );
+    }
 
     #[test]
     fn formats_known_instants() {

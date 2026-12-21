@@ -188,7 +188,10 @@ async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
     match board.call(move |s| s.blob(id)).await {
         Ok(Ok(Some(blob))) => blob_response(blob),
         Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no such blob\n").into_response(),
-        Ok(Err(_)) => (StatusCode::INTERNAL_SERVER_ERROR, "blob unreadable\n").into_response(),
+        Ok(Err(e)) => {
+            eprintln!("keelboard: blob {id}: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "blob unreadable\n").into_response()
+        }
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
     }
 }
