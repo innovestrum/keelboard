@@ -255,12 +255,17 @@ fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
     let dir = Dir::new();
     let mut s = dir.board("live");
     let mut other = rusqlite::Connection::open(dir.at("live/board.db")).unwrap();
+    let begin = std::sync::Barrier::new(2);
     for (name, write) in writes {
         let lock = other
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .unwrap();
         std::thread::scope(|scope| {
-            let writer = scope.spawn(|| write(&mut s));
+            let writer = scope.spawn(|| {
+                begin.wait();
+                write(&mut s)
+            });
+            begin.wait();
             std::thread::sleep(Duration::from_millis(100));
             lock.rollback().unwrap();
             let written = writer.join().unwrap();
