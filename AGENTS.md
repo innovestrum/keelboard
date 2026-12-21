@@ -7,6 +7,7 @@ The engineering standards (§7) are written into this file and apply as written 
 ## 1 · Source of truth
 
 - [`README.md`](README.md): what keelboard is, the quickstart, the layout. An executable quickstart: clone → working dev loop in under 10 minutes.
+- [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture, open decisions.
 - [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
 - [`docs/decisions/`](docs/decisions/): why things are the way they are.
 - [`schema/question.schema.json`](schema/question.schema.json): the ask shape, mirrored from cruiso.

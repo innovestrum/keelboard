@@ -1,0 +1,108 @@
+# Concepts
+
+> **This is a proposed design.** The owner has seen the outline but has not confirmed it. Some parts of the core are built, and the text says which.
+
+keelboard has four parts: a small core, tools for agents, a UI kit and a page for each project.
+
+```mermaid
+%%{init: {"theme":"base","flowchart":{"wrappingWidth":320},"themeVariables":{"lineColor":"#33415c","edgeLabelBackground":"#ffffff","tertiaryTextColor":"#0b1324"}}}%%
+flowchart TB
+  subgraph canvas[" "]
+    direction TB
+    O["Owner"]
+    A["Agents"]
+    subgraph look["What the owner sees"]
+      direction LR
+      D["Default template<br/>(planned)"]
+      P["Project page<br/>any HTML or JS<br/>(proposed)"]
+      K["UI kit<br/>windows, forms, ask card<br/>(proposed)"]
+      P -. "can use" .-> K
+    end
+    subgraph tools["Tools for agents"]
+      direction LR
+      T1["Asks and events<br/>(planned)"]
+      T2["Pages and their data<br/>(proposed)"]
+    end
+    C["Core: asks, answers, roles, events, files<br/>(built)"]
+    O --> look
+    A --> tools
+    look --> C
+    T1 --> C
+    T2 -- "creates and updates" --> P
+  end
+  classDef agent fill:#eef1f6,stroke:#33415c,color:#0b1324
+  classDef owner fill:#f7e9d0,stroke:#8a5a16,color:#241a0b
+  classDef built fill:#d6ece6,stroke:#2f6b53,color:#0b1f16,stroke-width:2px
+  classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
+  classDef proposed fill:#ece8fb,stroke:#5b4b8a,color:#1e1633,stroke-dasharray:2 3
+  class A agent
+  class O owner
+  class C built
+  class D,T1 planned
+  class P,K,T2 proposed
+  style canvas fill:#ffffff,stroke:#c5ccd8
+  style look fill:#f5f7fa,stroke:#33415c,color:#0b1324
+  style tools fill:#f5f7fa,stroke:#33415c,color:#0b1324
+```
+
+## The core
+
+The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
+
+This part is built, with two limits. It accepts only two role names, `engineering` and `product`, and its ask format comes from cruiso. In the proposal, each project names its own roles, and an ask has a small required part plus one free field for the project's own data ([decision 2](05-open-decisions.md#2-the-ask-format)).
+
+## Tools for agents
+
+An agent works with the board through tools, which are commands it can call:
+
+- **Asks and events** (planned, [#15](https://github.com/innovestrum/keelboard/issues/15)): put up an ask, read answers, close an ask, and learn that something changed.
+- **Pages** (proposed): create and update the project's page, and keep that page's data.
+
+## The UI kit
+
+The kit (proposed) is a set of ready parts for a page: windows, forms and a card that shows an ask. It comes with a small JavaScript interface to the core. An agent can build a useful page from these parts quickly. It can also add any HTML or JavaScript of its own.
+
+## The project page
+
+Each project describes how its own board looks (proposed). keelboard knows nothing about the project's subject.
+
+keelboard also brings one plain **default template** (planned, [#9](https://github.com/innovestrum/keelboard/issues/9), which will be re-planned after these documents). A project that designs nothing still gets a working board.
+
+A free page brings one risk: its JavaScript could press "answer" for the owner. This is [decision 1](05-open-decisions.md#1-project-javascript-and-the-owners-answer).
+
+## An example ask
+
+An agent works on an online shop. While fixing the checkout, it finds that half of the errors come from guest orders. Fixing them takes a week. Removing guest orders takes an hour, but changes what the shop offers. That is not the agent's call, so it asks:
+
+> **Guest orders at checkout**
+>
+> **Question:** Do we keep orders without an account?
+>
+> **Why now:** Half of last month's checkout errors came from guest orders.
+>
+> - **a. Keep and repair them.** One week of work. Nothing changes for customers.
+> - **b. Remove them.** One hour of work. Every customer must create an account.
+>
+> **The agent recommends:** a, because one order in three is a guest order.
+>
+> **From:** engineering
+
+The owner can choose **a** or **b**, put it off with **later**, or write their own answer: "Keep them, but only for small orders."
+
+With the proposed free field, the shop could add its own data, such as a list of the failed orders. Its page would show that list as a table. The core would store the field without reading its meaning.
+
+## Glossary
+
+| Word | Meaning |
+|---|---|
+| **Agent** | An AI model that works on a task by itself and can use tools. |
+| **Owner** | The person who decides. |
+| **Ask** | A question on the board, with context and usually options and a recommendation. |
+| **Answer** | The owner's choice, a note, or both. |
+| **Decision** | What the project does after the answer. The project writes it in its own records. |
+| **Role** | The name an agent acts under. An agent can change only the asks of its own role. |
+| **Event** | One line in the board's history: what happened, when, and who did it. |
+| **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |
+| **Template** | A ready page design. |
+
+Next: [How it works](03-how-it-works.md).

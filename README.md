@@ -2,6 +2,8 @@
 
 A self-contained escalation board for AI agents. One small container with a web page for the human, an MCP server for agents and an append-only event log, all state on one volume.
 
+New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
+
 It is the board half of [keelson](https://github.com/innovestrum/keelson): agents do the mechanical work and bring strategic calls to a human as asks with options and a recommendation. The first client is cruiso, whose `ask-board` skill runs on a claude.ai Artifact today ([ADR-0117](https://github.com/innovestrum/cruiso/blob/main/docs/v2/ADRs/0117-ask-board.md)).
 
 ## Status
