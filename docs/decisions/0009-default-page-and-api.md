@@ -61,7 +61,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 Each saved answer is an `ask.answered` event with the ask's id and role, in the same transaction as the answer. "Later" is one too. That event is what agents wake on (#15, #23, #24).
 
-**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself.
+**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself. *(Moved by [0010](0010-tools-first.md): the board is to send one wake per role; each answer stays its own event.)*
 
 ### Who may call
 

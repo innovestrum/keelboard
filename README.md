@@ -1,6 +1,6 @@
 # keelboard
 
-A self-contained escalation board for AI agents. One small container with a web page for the human, an MCP server for agents and an append-only event log, all state on one volume.
+A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents will reach it through a command line and a local MCP server in the same binary (planned).
 
 New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
 
@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Next come the MCP server, `keelboard upload` and wake listeners. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
+Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Next come tokens and sign-in with the agents' calls (MCP and CLI), then a richer default page, then waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
 
 ## Develop
 

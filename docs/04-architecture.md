@@ -10,24 +10,25 @@ flowchart LR
     B["Owner's browser"]
     subgraph machine["Agent's machine"]
       A["Agent"]
+      M["MCP server<br/>(planned)"]
       W["Command-line tool<br/>and wake helper<br/>(planned)"]
     end
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(built)"]
       AP["Page routes: read,<br/>wait, answer, remove<br/>(built)"]
-      M["Agent tools, MCP<br/>(planned)"]
+      AR["Agent routes<br/>(planned)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
       E["Export and import<br/>(built)"]
     end
     V[("Data directory:<br/>database, files<br/>(built)")]
     B --> G
-    A --> G
-    W --> G
+    A --> M --> G
+    A --> W --> G
     G --> PG
     G --> AP --> S
-    G --> M --> S
+    G --> AR --> S
     G --> H --> S
     S --> V
     E <--> V
@@ -40,7 +41,7 @@ flowchart LR
   class A agent
   class B owner
   class G,H,PG,AP,S,V,E,F built
-  class M,W planned
+  class AR,M,W planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style machine fill:#f5f7fa,stroke:#33415c,color:#0b1324
   style box fill:#f5f7fa,stroke:#2f6b53,color:#0b1324,stroke-width:2px
@@ -58,9 +59,9 @@ flowchart LR
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Page routes** | What the board page calls: read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
-| **MCP server** | The tools for agents. MCP is a common standard for giving tools to AI models. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
+| **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
-| **Command-line tool** | Attaches a file to an ask from the agent's machine. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
+| **Command-line tool** | Will offer the same five calls in a terminal on the agent's machine. `push` will also send the files of an ask. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
 
@@ -85,10 +86,11 @@ The page routes check two more things. They refuse a request that the browser ma
 
 So the checks protect the owner's browser from other websites. They don't tell the owner from an agent. That is the job of the tokens.
 
-Three more limits to know:
+Four more limits to know:
 
 - **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
-- **A project page will not be trusted either.** Project pages come after the tokens, in step 3b. Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
+- **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The planned tokens, sign-in and passkey won't stop that. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
+- **A project page will not be trusted either.** Project pages come after the tokens, in step 5 of the [roadmap](roadmap.md). Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 
 Back to the [index](README.md).

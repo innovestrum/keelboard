@@ -1,17 +1,22 @@
 # Roadmap
 
-The steps come from the concept doc's plan. Each is a GitHub milestone, worked in order (`AGENTS.md` §8). A step closes when its exit criterion holds, with the evidence linked here.
+The steps started from the concept doc's plan. Each is a GitHub milestone, worked in order (`AGENTS.md` §8). A step closes when its exit criterion holds, with the evidence linked here.
 
 | # | Step | Exit criterion | Evidence |
 |---|---|---|---|
 | 1 | Store and contract | Every ADR-0117 refusal has a passing contract test; the harness is in place (#2) | Closed 2026-12-16 (#6): each ADR-0001 carried-over rule has its test in `tests/contract.rs` (PR #1), green in [CI](https://github.com/innovestrum/keelboard/actions/runs/49687112315); harness PRs #5, #29; `cargo deny` with no advisory ignore (PR #30) |
 | 2 | Container | `docker run` with one volume serves the board page (the default template) on `127.0.0.1`; export → import on a fresh volume restores every ask, answer and the event cursor; the image is Alpine per ADR-0002 | |
-| 3 | MCP and CLI | The six MCP tools and `keelboard upload` work with role tokens; keelboard's own asks go through keelboard (#4) | |
-| 3b | Project pages and UI kit | A project's own page, built by an agent through the page tools and the UI kit, shows a real ask, and the owner's answer goes through keelboard's confirm step | |
-| 4 | Parallel week | cruiso runs both boards for a week; a week with no visit to the Artifact board | |
-| 5 | Wake | `keelboard channel` wakes a live session; `keelboard runner` resumes a stopped one | |
+| 3 | Tokens, calls and CLI | keelboard's own asks go through keelboard (#4): pushed with a role token, answered by the signed-in owner, settled by the agent; that board's backup, restored into an empty data directory, has the same asks, answers and cursor | |
+| 3b | Richer default page | On the default page the owner flips a before and after picture, goes through a set of 25, plays a sound and answers, by keyboard on a wide screen and by touch on a phone; a `sensitive` ask takes no answer without the passkey | |
+| 3c | Wake | Several answers and one "Done" wake the role's session once, and it settles them all; shown for a session that is busy, idle and closed | |
+| 4 | Parallel week | cruiso moves one role first, and each ask is on one board only; for a week, every ask of the moved roles is answered and settled on keelboard | |
+| 5 | Pictures with marks and project pages | The owner answers two marks on one zoomable picture separately; a project's own page, built from the same parts, shows a real ask, and the answer goes through keelboard's confirm step | |
 | 6 | Integration agent | `tune-the-harness` and `adopt-keelson` generalised in keelson; cruiso adopts it, then one other repo | |
+
+The order from step 3 on is [ADR-0010](decisions/0010-tools-first.md) (owner, 2026-12-21). Older texts use other numbers: project pages were 3b, wake was 5.
 
 Step 3 adds the owner's call that keelboard becomes its own first client before cruiso moves (2026-12-08).
 
-Step 3b comes from [ADR-0007](decisions/0007-universal-board.md) (owner, 2026-12-21). It sits before step 4 because cruiso's page has to draw its own maps for the parallel week.
+Step 3c starts with a throwaway test against a live session that is busy, idle and closed. Nothing is built on waking before its result is on the issue; if one of the three can't be woken, this step's exit changes first.
+
+Hosting has no step yet: everything runs locally first, and where a client's board lives is decided after that (#20).
