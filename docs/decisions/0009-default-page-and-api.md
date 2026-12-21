@@ -110,6 +110,7 @@ Three files in `src/page/`, built into the binary and served at `/`, `/board.js`
 - **After each write the page reads the whole board again,** because a poll already on its way may carry the state from before the write.
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - "Later" sends the note with it, if there is one.
+- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
 
 ## Rejected

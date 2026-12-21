@@ -314,8 +314,8 @@ class Card {
   render() {
     const { part, closed, gone, stranded } = this;
     const frozen = closed || gone;
-    const [text, tone] = this.tagText();
-    part.tag.textContent = text;
+    const [tone, ...words] = this.tag();
+    part.tag.replaceChildren(...words);
     part.tag.className = `tag ${tone}`;
     part.frozen.hidden = !closed || gone;
     this.renderAge();
@@ -339,13 +339,17 @@ class Card {
     this.part.meta.textContent = `From ${this.ask.role}, ${ago(this.ask.createdAt)}`;
   }
 
-  tagText() {
-    if (this.gone) return ["Off the board", ""];
-    if (this.closed) return ["Closed", ""];
-    if (!this.answer) return ["Waiting", ""];
+  /** Its colour, then what it says. */
+  tag() {
+    if (this.gone) return ["", "Off the board"];
+    if (this.closed) return ["", "Closed"];
+    if (!this.answer) return ["", "Waiting"];
     const { choice } = this.answer;
-    if (choice === "later") return ["Later", "warning"];
-    return [choice ? `Answered: ${choice}` : "Answered in your own words", "success"];
+    if (choice === "later") return ["warning", "Later"];
+    if (!choice) return ["success", "Answered in your own words"];
+    // The agent may have taken the option out of the ask since.
+    const chosen = this.ask.options?.find(({ key }) => key === choice);
+    return ["success", "Answered: ", quoted(chosen?.label ?? choice)];
   }
 
   /** "Later" is stored as an answer, but to the owner it isn't one. */

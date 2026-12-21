@@ -76,10 +76,12 @@ button.armed { color: var(--danger); }
 .head:hover { background: transparent; }
 .head .icon { color: var(--muted); transition: transform 0.12s; }
 .head[aria-expanded="true"] .icon { transform: rotate(90deg); }
-.summary { flex: 1; min-width: 0; }
-.summary > span { display: block; }
+/* A tag too wide for the space beside the title goes below it: it can hold an option's whole text. */
+.summary { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.lines { flex: 1 0 60%; min-width: 0; }
+.lines > span { display: block; }
 .title { font-size: 16px; font-weight: 600; line-height: 1.4; }
-.tag { flex: none; max-width: 45%; padding: 2px 8px; border-radius: 8px; color: var(--muted); font-size: 12px; }
+.tag { min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 8px; color: var(--muted); font-size: 12px; }
 .tag.success { background: var(--success-soft); color: var(--success); }
 .tag.warning { background: var(--warning-soft); color: var(--warning); }
 
@@ -102,7 +104,7 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 .option > span { min-width: 0; }
 .option .label, .option .muted { display: block; }
 .option .label { font-weight: 500; }
-.option .tag { display: inline-block; max-width: none; font-weight: 400; }
+.option .tag { display: inline-block; font-weight: 400; }
 
 label[data-part="noteLabel"] { display: block; margin: 12px 0 6px; }
 textarea { display: block; width: 100%; min-height: 68px; padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; field-sizing: content; }

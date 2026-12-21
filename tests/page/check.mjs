@@ -67,6 +67,14 @@ async function answer(page, id, choice, words) {
   await click(page, id, "Send answer");
 }
 
+/** An answer that doesn't come from this page, but from another device. */
+async function sendAnswer(id, fields) {
+  const headers = { "Content-Type": "application/json" };
+  const body = JSON.stringify({ ...fields, for: T1 });
+  const reply = await fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers, body });
+  assert.equal(reply.status, 200);
+}
+
 // ---- hostile text ----
 
 const HOSTILE = ["name", "title", "question", "context", "label", "detail", "picture", "download", "missing"];
@@ -90,6 +98,8 @@ async function hostileBoard() {
     ],
     project: { hidden: true },
   });
+  // The card then names the option in its heading too.
+  await sendAnswer("hostile", { choice: "a" });
 }
 
 /** Loads the hostile board and gives back the fields whose text ran as code. */
@@ -109,6 +119,8 @@ const checks = {
     const page = await browser.open(base, { phone: true });
     assert.deepEqual(await whatRan(page), []);
     const shown = await page.get("document.body.textContent");
+    assert.equal(await page.get(`document.querySelector("h2 .tag").textContent`), `Answered: ${payload("label")}`);
+    await page.get(`document.querySelector("h2 button").click()`);
     for (const field of HOSTILE) assert(shown.includes(payload(field)), `${field} isn't shown as it was written`);
     assert(shown.includes("This ask has project data that this page doesn't show."));
     assert.equal(await page.get(`document.querySelectorAll("b, #list script, .card iframe").length`), 0);
@@ -131,7 +143,9 @@ const checks = {
     };
     const page = await browser.open(base);
     await page.intercept(`${base}/*`, replace(["/board.js", "/"]));
-    const ran = new Set(await whatRan(page));
+    const all = await whatRan(page);
+    const ran = new Set(all);
+    assert.equal(all.filter((field) => field === "label").length, 2, "in the option and in the card's heading");
     assert.deepEqual(HOSTILE.filter((field) => !ran.has(field)), [], "fields this test can't see");
 
     const guarded = await browser.open(base);
@@ -263,7 +277,7 @@ const checks = {
     await page.press("Tab");
     await page.type("after spring");
     await page.press("Tab", "Enter");
-    await page.until("it is answered", tagged("one", "Answered: b"));
+    await page.until("it is answered", tagged("one", "Answered: Remove"));
     const { choice, note: words } = await answerTo("one");
     assert.deepEqual([choice, words], ["b", "after spring"]);
     assert.equal(await page.get(expanded("one")), false);
@@ -351,7 +365,7 @@ const checks = {
     }
     assert.equal(await page.get(note("corrected")), "text for corrected");
     await answer(page, "corrected", "a");
-    await page.until("the second try is saved", tagged("corrected", "Answered: a"));
+    await page.until("the second try is saved", tagged("corrected", "Answered: Keep"));
     return page;
   },
 
@@ -391,22 +405,23 @@ const checks = {
 
   async "an answer whose reply was lost shows as answered, and one from another device doesn't take the text"() {
     const page = await show(["one", "two"]);
-    const send = (id, body) =>
-      fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
     await page.intercept(`${base}/api/asks/*`, async ({ postData }) => {
-      assert.equal((await send("one", postData)).status, 200);
+      await sendAnswer("one", JSON.parse(postData));
       return "lost";
     });
     await answer(page, "one", "b", "saved after all");
-    await page.until("the board's word counts", tagged("one", "Answered: b"));
+    await page.until("the board's word counts", tagged("one", "Answered: Remove"));
     assert.equal(await page.get(says("one", "Not sent")), false);
 
     await open(page, "two");
     await page.get(`${card("two")}.querySelector("textarea").focus()`);
     await page.type("still writing");
-    assert.equal((await send("two", JSON.stringify({ choice: "a", note: "", for: T1 }))).status, 200);
-    await page.until("the other answer shows", tagged("two", "Answered: a"));
+    await sendAnswer("two", { choice: "a" });
+    await page.until("the other answer shows", tagged("two", "Answered: Keep"));
     assert.equal(await page.get(note("two")), "still writing");
+    // A correction may take the chosen option away; its letter is all that is left.
+    await push("two", { options: OPTIONS.slice(1), recommended: null });
+    await page.until("the letter shows", tagged("two", "Answered: a"));
     // The agent acts on it at once: what was being written can no longer be sent, and says so.
     await board("close", { id: "two" });
     await page.until("the close is explained", says("two", "The agent has closed this ask. Your text was not sent."));
@@ -423,6 +438,17 @@ const checks = {
     assert.deepEqual(await page.get(small), []);
     assert.equal(await page.get(`getComputedStyle(document.querySelector("textarea")).fontSize`), "16px", "iOS zooms in");
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+
+    const width = (id, part) => page.get(`Math.round(${card(id)}.querySelector("${part}").getBoundingClientRect().width)`);
+    for (const long of ["many words ".repeat(40).trim(), "w".repeat(400)]) {
+      await push("two", { options: [{ key: "a", label: long }] });
+      if (!(await answerTo("two"))) await sendAnswer("two", { choice: "a" });
+      await page.until("the whole option shows", tagged("two", `Answered: ${long}`));
+      assert(await width("two", ".lines") >= await width("one", ".lines"), "the answer squeezes the title");
+      const cut = `[...${card("two")}.querySelectorAll("h2 span, h2 bdi")].some((n) => n.scrollWidth > n.clientWidth && n.clientWidth)`;
+      assert.equal(await page.get(cut), false, "text is cut");
+      assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    }
     return page;
   },
 };
