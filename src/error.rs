@@ -1,3 +1,5 @@
+use std::io;
+
 use thiserror::Error;
 
 /// Every refusal the store can return. Each maps to one retry rule for the caller,
@@ -44,10 +46,66 @@ pub enum Error {
     },
     #[error("a re-push of {0} must keep its createdAt")]
     CreatedAtChanged(String),
+    /// The blobs of open asks leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for this one;
+    /// rotation never removes what an open ask shows.
+    #[error("a {size}-byte blob does not fit: blobs of open asks leave {room} bytes of the quota")]
+    BlobQuota { size: u64, room: u64 },
+    /// The volume ran out of space (or its disk quota) during a write; nothing of the write was kept.
+    #[error("the volume is full: {0}")]
+    DiskFull(String),
     #[error(transparent)]
-    Db(#[from] rusqlite::Error),
+    Db(rusqlite::Error),
+    #[error(transparent)]
+    Io(io::Error),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
 }
 
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        match e.sqlite_error_code() {
+            Some(rusqlite::ErrorCode::DiskFull) => Error::DiskFull(e.to_string()),
+            _ => Error::Db(e),
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        match e.kind() {
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => {
+                Error::DiskFull(e.to_string())
+            }
+            _ => Error::Io(e),
+        }
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::ffi;
+
+    #[test]
+    fn disk_full_is_told_apart_from_other_failures() {
+        let sqlite = |code| rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+        assert!(matches!(
+            Error::from(sqlite(ffi::SQLITE_FULL)),
+            Error::DiskFull(_)
+        ));
+        assert!(matches!(
+            Error::from(sqlite(ffi::SQLITE_BUSY)),
+            Error::Db(_)
+        ));
+        for kind in [io::ErrorKind::StorageFull, io::ErrorKind::QuotaExceeded] {
+            assert!(matches!(
+                Error::from(io::Error::from(kind)),
+                Error::DiskFull(_)
+            ));
+        }
+        let denied = io::Error::from(io::ErrorKind::PermissionDenied);
+        assert!(matches!(Error::from(denied), Error::Io(_)));
+    }
+}

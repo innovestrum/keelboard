@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -19,6 +19,7 @@ use thiserror::Error;
 use tokio::sync::Mutex;
 use tokio::task::JoinError;
 
+use crate::blobs::{self, Blob, BlobId};
 use crate::store::Store;
 
 /// The store shared by every request. Callers queue on an async lock, so waiting holds no thread;
@@ -178,10 +179,43 @@ async fn health(State(board): State<Board>) -> Response {
     }
 }
 
+/// A blob as the page loads it. Nothing in it may run: the type is one the store allows inline or
+/// a download, the browser may not sniff another, and opened on its own it gets no origin.
+async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
+    let Some(id) = BlobId::parse(&id) else {
+        return (StatusCode::NOT_FOUND, "no such blob\n").into_response();
+    };
+    match board.call(move |s| s.blob(id)).await {
+        Ok(Ok(Some(blob))) => blob_response(blob),
+        Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no such blob\n").into_response(),
+        Ok(Err(_)) => (StatusCode::INTERNAL_SERVER_ERROR, "blob unreadable\n").into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
+    }
+}
+
+fn blob_response(blob: Blob) -> Response {
+    let disposition = if blobs::is_inline(&blob.meta.content_type) {
+        "inline"
+    } else {
+        "attachment"
+    };
+    let headers = [
+        (header::CONTENT_TYPE, blob.meta.content_type),
+        (header::CONTENT_DISPOSITION, disposition.to_owned()),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox".to_owned(),
+        ),
+    ];
+    (headers, blob.bytes).into_response()
+}
+
 /// Every route, the fallback included, sits behind the guard.
 pub fn router(board: Board, policy: HostPolicy) -> Router {
     Router::new()
         .route("/healthz", get(health))
+        .route("/_blob/{id}", get(blob))
         .with_state(board)
         .layer(middleware::from_fn_with_state(policy, guard))
 }

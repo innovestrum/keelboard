@@ -1,0 +1,292 @@
+//! Attachments: ids, the content types the board serves inline, and the volume their bytes live on.
+//! The store keeps one row per blob and decides what rotation removes (ADR-0005).
+
+use std::collections::hash_map::RandomState;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::fs;
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+const URL_PREFIX: &str = "/_blob/";
+
+/// 128 bits, written as the 32 lowercase hex digits of a `/_blob/<id>` URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BlobId(u128);
+
+impl BlobId {
+    /// A fresh random id. std's `RandomState` keys SipHash from OS entropy once per thread and
+    /// steps the key on every `new`, so each half is a keyed PRF over a counter and the time.
+    pub(crate) fn random() -> Self {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let t = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let half = || {
+            let mut h = RandomState::new().build_hasher();
+            h.write_u64(n);
+            h.write_u128(t);
+            u128::from(h.finish())
+        };
+        BlobId(half() << 64 | half())
+    }
+
+    /// Exactly 32 lowercase hex digits, the schema's form.
+    pub fn parse(hex: &str) -> Option<Self> {
+        // Checked by hand: `from_str_radix` also takes a leading `+` and upper case.
+        let ok = hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !ok {
+            return None;
+        }
+        u128::from_str_radix(hex, 16).ok().map(BlobId)
+    }
+
+    /// The id in a `/_blob/<32 hex>` URL.
+    pub fn from_url(url: &str) -> Option<Self> {
+        url.strip_prefix(URL_PREFIX).and_then(Self::parse)
+    }
+
+    /// What an ask names the blob by and the page loads it from.
+    pub fn url(self) -> String {
+        format!("{URL_PREFIX}{self}")
+    }
+}
+
+impl fmt::Display for BlobId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:032x}", self.0)
+    }
+}
+
+/// Every blob a doc names: any string in it that is a `/_blob/` URL, wherever the schema puts it.
+pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
+    match doc {
+        Value::String(s) => out.extend(BlobId::from_url(s)),
+        Value::Array(items) => items.iter().for_each(|v| refs_in(v, out)),
+        Value::Object(fields) => fields.values().for_each(|v| refs_in(v, out)),
+        _ => {}
+    }
+}
+
+/// Served as themselves; a browser shows them in `<img>`, `<audio>` or `<video>` and runs nothing.
+/// SVG, HTML, PDF and the rest can carry script, so they are stored as [`OPAQUE`].
+const INLINE: [&str; 9] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "audio/webm",
+    "audio/ogg",
+    "audio/mpeg",
+    "audio/wav",
+    "video/webm",
+];
+
+/// What every type outside [`INLINE`] is stored and served as: a download, never rendered.
+pub const OPAQUE: &str = "application/octet-stream";
+
+/// The type a blob is stored with: the declared one if it is in the inline list, else [`OPAQUE`].
+/// Parameters (`; codecs=opus`) are dropped.
+pub fn stored_type(declared: &str) -> &'static str {
+    let essence = declared.split(';').next().unwrap_or_default().trim();
+    INLINE
+        .into_iter()
+        .find(|t| t.eq_ignore_ascii_case(essence))
+        .unwrap_or(OPAQUE)
+}
+
+/// Whether the page may show a blob of this stored type in place, or only offer it as a download.
+pub fn is_inline(stored: &str) -> bool {
+    INLINE.contains(&stored)
+}
+
+/// One stored blob, as listed for export and checked by rotation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlobMeta {
+    pub id: BlobId,
+    pub content_type: String,
+    pub size: u64,
+    pub stored_at: String,
+}
+
+/// A blob with its bytes, as served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blob {
+    pub meta: BlobMeta,
+    pub bytes: Vec<u8>,
+}
+
+/// Where blob bytes live. The store calls `write` before it commits the row, `remove` after it
+/// commits a delete, and `recover` at open to reconcile the two after a crash.
+pub trait Volume: Send {
+    /// All or nothing: a failed write leaves no blob and no partial file behind.
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()>;
+    /// `None` when the blob isn't there.
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>>;
+    /// A blob already gone is not an error.
+    fn remove(&mut self, id: BlobId) -> io::Result<()>;
+    /// Drops what an interrupted write left and lists the blobs present.
+    fn recover(&mut self) -> io::Result<Vec<BlobId>>;
+}
+
+/// A directory of files named by id; a write goes to a dot-named temp file renamed into place.
+pub struct DirVolume {
+    dir: PathBuf,
+}
+
+impl DirVolume {
+    /// Creates `dir` if missing.
+    pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
+        let dir = dir.into();
+        fs::create_dir_all(&dir)?;
+        Ok(DirVolume { dir })
+    }
+
+    fn path(&self, id: BlobId) -> PathBuf {
+        self.dir.join(id.to_string())
+    }
+
+    fn temp(&self, id: BlobId) -> PathBuf {
+        self.dir.join(format!(".{id}.tmp"))
+    }
+}
+
+impl Volume for DirVolume {
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
+        let temp = self.temp(id);
+        let written = fs::File::create(&temp)
+            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
+            .and_then(|()| fs::rename(&temp, self.path(id)));
+        if written.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        written
+    }
+
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {
+        match fs::read(self.path(id)) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn remove(&mut self, id: BlobId) -> io::Result<()> {
+        match fs::remove_file(self.path(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Files that are neither an id nor our temp files are left alone.
+    fn recover(&mut self) -> io::Result<Vec<BlobId>> {
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&self.dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if let Some(id) = BlobId::parse(name) {
+                ids.push(id);
+            } else if name.starts_with('.') && name.ends_with(".tmp") {
+                // Best effort, as for the store's own leftovers.
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+        Ok(ids)
+    }
+}
+
+/// Blobs of an in-memory store: they go with it.
+#[derive(Default)]
+pub struct MemVolume {
+    blobs: HashMap<BlobId, Vec<u8>>,
+}
+
+impl Volume for MemVolume {
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
+        self.blobs.insert(id, bytes.to_vec());
+        Ok(())
+    }
+
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {
+        Ok(self.blobs.get(&id).cloned())
+    }
+
+    fn remove(&mut self, id: BlobId) -> io::Result<()> {
+        self.blobs.remove(&id);
+        Ok(())
+    }
+
+    fn recover(&mut self) -> io::Result<Vec<BlobId>> {
+        Ok(self.blobs.keys().copied().collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn ids_parse_only_the_schema_form() {
+        let id = BlobId::random();
+        assert_eq!(BlobId::parse(&id.to_string()), Some(id));
+        assert_eq!(BlobId::from_url(&id.url()), Some(id));
+        assert_eq!(id.url().len(), "/_blob/".len() + 32);
+        for bad in [
+            "",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789ABCDEF0123456789abcdef",
+            "+123456789abcdef0123456789abcdef",
+            "../456789abcdef0123456789abcdef0",
+        ] {
+            assert_eq!(BlobId::parse(bad), None, "{bad}");
+        }
+        assert_eq!(BlobId::from_url(&id.to_string()), None);
+    }
+
+    #[test]
+    fn random_ids_differ() {
+        let ids: HashSet<BlobId> = (0..10_000).map(|_| BlobId::random()).collect();
+        assert_eq!(ids.len(), 10_000);
+    }
+
+    #[test]
+    fn refs_are_found_anywhere_in_a_doc() {
+        let (a, b, c) = (BlobId::random(), BlobId::random(), BlobId::random());
+        let doc = json!({
+            "images": [{ "name": "x", "before": a.url(), "after": b.url() }],
+            "maps": [{ "basemap": c.url() }],
+            "context": ["/_blob/not-hex", a.to_string()],
+        });
+        let mut found = HashSet::new();
+        refs_in(&doc, &mut found);
+        assert_eq!(found, HashSet::from([a, b, c]));
+    }
+
+    #[test]
+    fn only_listed_types_are_served_inline() {
+        assert_eq!(stored_type("image/png"), "image/png");
+        assert_eq!(stored_type(" Audio/WebM; codecs=opus"), "audio/webm");
+        for risky in [
+            "image/svg+xml",
+            "text/html",
+            "application/pdf",
+            "text/javascript",
+            "",
+            "image/png\r\nX-Evil: 1",
+        ] {
+            assert_eq!(stored_type(risky), OPAQUE, "{risky:?}");
+        }
+        assert!(is_inline("image/jpeg"));
+        assert!(!is_inline(OPAQUE));
+    }
+}

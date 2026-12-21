@@ -1,17 +1,23 @@
 //! The board's state: an append-only event log plus the `asks` and `answers` tables it projects to.
 //! Every write appends its event and updates the projection in one transaction, so a reader never
 //! sees one without the other. Refusals follow ADR-0117 in cruiso, whose page and skill this store replaces.
+//! Blobs are the exception: attachments, not board state, so they stay out of the log; the ask that
+//! names one is the event (ADR-0005).
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Map, Value};
 
+use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
+use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
 use crate::model::{Actor, AnswerIn, Answered, Event, Role, Versioned};
 
-const SCHEMA_VERSION: i64 = 1;
+/// The blob directory, next to the database file.
+pub const BLOBS_DIR: &str = "blobs";
 const QUESTION_SCHEMA: &str = include_str!("../schema/question.schema.json");
 
 const MIGRATION_1: &str = "
@@ -42,11 +48,26 @@ create table answers(
 );
 ";
 
+const MIGRATION_2: &str = "
+create table blobs(
+  id text primary key,
+  content_type text not null,
+  size integer not null,
+  stored_at text not null
+);
+";
+
+/// Applied in order, each in its own transaction with the `user_version` it brings the database to.
+const MIGRATIONS: [&str; 2] = [MIGRATION_1, MIGRATION_2];
+const SCHEMA_VERSION: i64 = 2;
+
 type Clock = Box<dyn Fn() -> String + Send>;
 
 pub struct Store {
     conn: Connection,
     clock: Clock,
+    volume: Box<dyn Volume>,
+    blob_quota: u64,
 }
 
 fn now_utc() -> String {
@@ -104,32 +125,43 @@ fn str_field<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 impl Store {
+    /// The database at `path`, its blobs in [`BLOBS_DIR`] beside it.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
         let conn = Connection::open(path)?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
-        Self::init(conn)
+        let dir = path.parent().unwrap_or(Path::new("")).join(BLOBS_DIR);
+        Self::init(conn, Box::new(DirVolume::open(dir)?))
     }
 
     pub fn open_in_memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, Box::<MemVolume>::default())
     }
 
-    fn init(conn: Connection) -> Result<Self> {
+    fn init(mut conn: Connection, volume: Box<dyn Volume>) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
-        let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if v > SCHEMA_VERSION {
-            return Err(Error::Invalid(format!(
-                "database schema {v} is newer than this build ({SCHEMA_VERSION})"
-            )));
-        }
-        if v < 1 {
-            conn.execute_batch(MIGRATION_1)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        Ok(Store {
+        migrate(&mut conn)?;
+        let mut store = Store {
             conn,
             clock: Box::new(now_utc),
-        })
+            volume,
+            blob_quota: DEFAULT_BLOB_QUOTA,
+        };
+        store.recover_blobs()?;
+        Ok(store)
+    }
+
+    /// Swaps the blob volume, reconciling it with the blob rows as `open` does.
+    pub fn with_volume(mut self, volume: impl Volume + 'static) -> Result<Self> {
+        self.volume = Box::new(volume);
+        self.recover_blobs()?;
+        Ok(self)
+    }
+
+    /// The bytes all blobs may take together; rotation keeps them under it.
+    pub fn with_blob_quota(mut self, bytes: u64) -> Self {
+        self.blob_quota = bytes;
+        self
     }
 
     /// Tests pin the clock; production reads the system time in UTC.
@@ -151,7 +183,7 @@ impl Store {
     /// Closes the connection and reports what a plain drop would swallow: on the last close SQLite
     /// checkpoints the WAL into the database and removes it.
     pub fn shutdown(self) -> Result<()> {
-        self.conn.close().map_err(|(_, e)| Error::Db(e))
+        self.conn.close().map_err(|(_, e)| Error::from(e))
     }
 
     // ---- reads ----
@@ -572,6 +604,174 @@ impl Store {
             payload: Value::Object(per_role),
         })
     }
+}
+
+/// Blobs: stored on put, removed only by rotation (ADR-0005).
+impl Store {
+    /// Stores `bytes` as a new blob, first evicting, oldest first, blobs no open ask names until it
+    /// fits the quota. Refused with [`Error::BlobQuota`] when the open asks' blobs leave too little,
+    /// and [`Error::DiskFull`] when the volume does; a refused put keeps nothing and evicts nothing.
+    pub fn put_blob(&mut self, bytes: &[u8], declared_type: &str) -> Result<BlobMeta> {
+        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+        let stored_at = self.now();
+        let tx = self.conn.transaction()?;
+        let victims = make_room(&tx, size, self.blob_quota)?;
+        for victim in &victims {
+            tx.execute("delete from blobs where id = ?1", [victim.to_string()])?;
+        }
+        let meta = BlobMeta {
+            id: fresh_id(&tx)?,
+            content_type: blobs::stored_type(declared_type).into(),
+            size,
+            stored_at,
+        };
+        tx.execute(
+            "insert into blobs(id, content_type, size, stored_at) values(?1, ?2, ?3, ?4)",
+            params![
+                meta.id.to_string(),
+                meta.content_type,
+                i64::try_from(size).unwrap_or(i64::MAX),
+                meta.stored_at
+            ],
+        )?;
+        self.volume.write(meta.id, bytes)?;
+        if let Err(e) = tx.commit() {
+            let _ = self.volume.remove(meta.id);
+            return Err(e.into());
+        }
+        for victim in victims {
+            // A file left behind has no row; the next open removes it.
+            let _ = self.volume.remove(victim);
+        }
+        Ok(meta)
+    }
+
+    /// The blob with its bytes; `None` for an id never stored or already rotated out.
+    pub fn blob(&self, id: BlobId) -> Result<Option<Blob>> {
+        let meta = self
+            .conn
+            .query_row(
+                "select id, content_type, size, stored_at from blobs where id = ?1",
+                [id.to_string()],
+                blob_row,
+            )
+            .optional()?;
+        let Some(meta) = meta else { return Ok(None) };
+        let meta = blob_meta(meta)?;
+        Ok(self.volume.read(id)?.map(|bytes| Blob { meta, bytes }))
+    }
+
+    /// Every blob, oldest first: what an export carries.
+    pub fn blobs(&self) -> Result<Vec<BlobMeta>> {
+        list_blobs(&self.conn)
+    }
+
+    /// After a crash between a file and its row: drops files without a row and rows without a file.
+    fn recover_blobs(&mut self) -> Result<()> {
+        let present: HashSet<BlobId> = self.volume.recover()?.into_iter().collect();
+        let rows: HashSet<BlobId> = list_blobs(&self.conn)?.into_iter().map(|b| b.id).collect();
+        for id in present.difference(&rows) {
+            // Best effort: a leftover that won't go is wasted space, not a reason to refuse to start.
+            let _ = self.volume.remove(*id);
+        }
+        let tx = self.conn.transaction()?;
+        for id in rows.difference(&present) {
+            tx.execute("delete from blobs where id = ?1", [id.to_string()])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn migrate(conn: &mut Connection) -> Result<()> {
+    let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let applied = usize::try_from(v)
+        .ok()
+        .filter(|&n| n <= MIGRATIONS.len())
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "database schema {v} is not one this build knows (up to {SCHEMA_VERSION})"
+            ))
+        })?;
+    for (version, sql) in (1_i64..).zip(MIGRATIONS).skip(applied) {
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version)?;
+        tx.commit()?;
+    }
+    Ok(())
+}
+
+type BlobRow = (String, String, i64, String);
+
+fn blob_row(r: &rusqlite::Row) -> rusqlite::Result<BlobRow> {
+    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+}
+
+fn blob_meta((id, content_type, size, stored_at): BlobRow) -> Result<BlobMeta> {
+    let id = BlobId::parse(&id)
+        .ok_or_else(|| Error::Invalid(format!("blob row {id:?} is not an id")))?;
+    Ok(BlobMeta {
+        id,
+        content_type,
+        size: u64::try_from(size).unwrap_or_default(),
+        stored_at,
+    })
+}
+
+fn list_blobs(conn: &Connection) -> Result<Vec<BlobMeta>> {
+    let mut stmt = conn
+        .prepare("select id, content_type, size, stored_at from blobs order by stored_at, rowid")?;
+    let rows = stmt.query_map([], blob_row)?;
+    rows.map(|r| blob_meta(r?)).collect()
+}
+
+/// The blobs to evict so `size` more bytes fit `quota`: oldest first, skipping any an open ask names.
+fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
+    let pinned = open_refs(conn)?;
+    let all = list_blobs(conn)?;
+    let mut used: u64 = all.iter().map(|b| b.size).sum();
+    let fits = |used: u64| used.checked_add(size).is_some_and(|total| total <= quota);
+    let mut victims = Vec::new();
+    for blob in all.iter().filter(|b| !pinned.contains(&b.id)) {
+        if fits(used) {
+            break;
+        }
+        victims.push(blob.id);
+        used -= blob.size;
+    }
+    if !fits(used) {
+        return Err(Error::BlobQuota {
+            size,
+            room: quota.saturating_sub(used),
+        });
+    }
+    Ok(victims)
+}
+
+/// A random id no row holds yet.
+fn fresh_id(conn: &Connection) -> Result<BlobId> {
+    loop {
+        let id = BlobId::random();
+        let taken: bool = conn.query_row(
+            "select exists(select 1 from blobs where id = ?1)",
+            [id.to_string()],
+            |r| r.get(0),
+        )?;
+        if !taken {
+            return Ok(id);
+        }
+    }
+}
+
+/// Every blob an open ask names. Closed and removed asks' blobs, and dropped asks', can go.
+fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
+    let mut stmt = conn.prepare("select doc from asks where status = 'open'")?;
+    let mut refs = HashSet::new();
+    for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
+    }
+    Ok(refs)
 }
 
 fn read_ask(conn: &Connection, id: &str) -> Result<Option<Versioned>> {

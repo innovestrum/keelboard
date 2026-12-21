@@ -1,7 +1,7 @@
 //! TODO(#35): axum 0.9 released → delete this module and its two hyper deps, and serve through
 //! `axum::serve` with its header-read timeout and `ListenerExt::limit_connections`
-//! (tokio-rs/axum#3478, #3489). axum 0.8.9 exposes neither limit, so until then the accept loop
-//! is ours. The silent and half-sent connection tests in `tests/server.rs` gate that move.
+//! (tokio-rs/axum#3478, #3489), its listener wrapped so each stream keeps its `WriteStall`.
+//! axum 0.8.9 exposes neither limit, so until then the accept loop is ours. The silent and half-sent connection tests in `tests/server.rs` gate that move.
 //!
 //! hyper's plain HTTP/1 builder on purpose: hyper-util's protocol-detecting one doesn't time out a
 //! connection that sends nothing (hyperium/hyper#3756).
@@ -19,6 +19,7 @@ use hyper_util::service::TowerToHyperService;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 
+use super::stall::WriteStall;
 use super::Limits;
 
 /// What `axum::serve(listener, app).with_graceful_shutdown(stop)` does, with the request limits:
@@ -50,7 +51,8 @@ where
         };
         let slot = slot.expect("the connection semaphore is never closed");
         let service = TowerToHyperService::new(app.clone());
-        let conn = graceful.watch(http.serve_connection(TokioIo::new(stream), service));
+        let io = TokioIo::new(WriteStall::new(stream, limits.write_timeout));
+        let conn = graceful.watch(http.serve_connection(io, service));
         tokio::spawn(async move {
             // A connection error (a timeout, a reset) ends only that connection.
             let _ = conn.await;

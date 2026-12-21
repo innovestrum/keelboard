@@ -17,6 +17,8 @@ pub const ALLOWED_HOSTS: &str = "KEELBOARD_ALLOWED_HOSTS";
 pub const DRAIN_SECS: &str = "KEELBOARD_DRAIN_SECS";
 pub const HEADER_TIMEOUT_SECS: &str = "KEELBOARD_HEADER_TIMEOUT_SECS";
 pub const MAX_CONNECTIONS: &str = "KEELBOARD_MAX_CONNECTIONS";
+pub const WRITE_TIMEOUT_SECS: &str = "KEELBOARD_WRITE_TIMEOUT_SECS";
+pub const BLOB_QUOTA_MIB: &str = "KEELBOARD_BLOB_QUOTA_MIB";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -25,6 +27,11 @@ const DEFAULT_DATA_DIR: &str = "./data";
 const DEFAULT_DRAIN_SECS: u64 = 8;
 const DEFAULT_HEADER_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_MAX_CONNECTIONS: usize = 256;
+const DEFAULT_WRITE_TIMEOUT_SECS: u32 = 30;
+const MIB: u64 = 1 << 20;
+const DEFAULT_BLOB_QUOTA_MIB: u64 = 1024;
+/// Also the store's own default, for a store opened without a config.
+pub const DEFAULT_BLOB_QUOTA: u64 = DEFAULT_BLOB_QUOTA_MIB * MIB;
 
 /// The database file inside the data dir.
 pub const DB_FILE: &str = "board.db";
@@ -43,6 +50,11 @@ pub struct Config {
     pub header_timeout: Duration,
     /// Connections served at once; past it the board stops accepting until one closes.
     pub max_connections: usize,
+    /// How long a response write may make no progress, a client that stopped reading, before the
+    /// connection is closed.
+    pub write_timeout: Duration,
+    /// Bytes all blobs may take together.
+    pub blob_quota: u64,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -62,6 +74,10 @@ pub enum ConfigError {
     HeaderTimeoutSecs(String),
     #[error("{MAX_CONNECTIONS}={0:?} is not a connection count from 1")]
     MaxConnections(String),
+    #[error("{WRITE_TIMEOUT_SECS}={0:?} is not a whole number of seconds from 1")]
+    WriteTimeoutSecs(String),
+    #[error("{BLOB_QUOTA_MIB}={0:?} is not a whole number of MiB from 1")]
+    BlobQuotaMib(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -76,6 +92,8 @@ impl Default for Config {
             drain: Duration::from_secs(DEFAULT_DRAIN_SECS),
             header_timeout: Duration::from_secs(DEFAULT_HEADER_TIMEOUT_SECS.into()),
             max_connections: DEFAULT_MAX_CONNECTIONS,
+            write_timeout: Duration::from_secs(DEFAULT_WRITE_TIMEOUT_SECS.into()),
+            blob_quota: DEFAULT_BLOB_QUOTA,
         }
     }
 }
@@ -126,10 +144,17 @@ impl Config {
             config.drain = Duration::from_secs(secs);
         }
         if let Some(v) = vars.get(HEADER_TIMEOUT_SECS) {
-            // u32: hyper adds the timeout to an `Instant`, which panics on overflow.
-            let secs = v.parse::<u32>().ok().filter(|&s| s > 0);
-            let secs = secs.ok_or_else(|| ConfigError::HeaderTimeoutSecs(v.clone()))?;
-            config.header_timeout = Duration::from_secs(secs.into());
+            config.header_timeout =
+                timeout_secs(v).ok_or_else(|| ConfigError::HeaderTimeoutSecs(v.clone()))?;
+        }
+        if let Some(v) = vars.get(WRITE_TIMEOUT_SECS) {
+            config.write_timeout =
+                timeout_secs(v).ok_or_else(|| ConfigError::WriteTimeoutSecs(v.clone()))?;
+        }
+        if let Some(v) = vars.get(BLOB_QUOTA_MIB) {
+            let mib = v.parse::<u64>().ok().filter(|&n| n > 0);
+            let bytes = mib.and_then(|n| n.checked_mul(MIB));
+            config.blob_quota = bytes.ok_or_else(|| ConfigError::BlobQuotaMib(v.clone()))?;
         }
         if let Some(v) = vars.get(MAX_CONNECTIONS) {
             let n = v.parse::<usize>().ok();
@@ -142,6 +167,12 @@ impl Config {
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join(DB_FILE)
     }
+}
+
+/// Whole seconds from 1. u32: the timers add it to an `Instant`, which panics on overflow.
+fn timeout_secs(v: &str) -> Option<Duration> {
+    let secs = v.parse::<u32>().ok().filter(|&s| s > 0)?;
+    Some(Duration::from_secs(secs.into()))
 }
 
 /// Comma-separated names or IP literals, no ports and no wildcards: each one is an exact match.
@@ -186,6 +217,8 @@ mod tests {
         assert_eq!(c.drain, Duration::from_secs(8));
         assert_eq!(c.header_timeout, Duration::from_secs(30));
         assert_eq!(c.max_connections, 256);
+        assert_eq!(c.write_timeout, Duration::from_secs(30));
+        assert_eq!(c.blob_quota, 1 << 30);
     }
 
     #[test]
@@ -198,6 +231,8 @@ mod tests {
             (DRAIN_SECS, "0"),
             (HEADER_TIMEOUT_SECS, "2"),
             (MAX_CONNECTIONS, "1"),
+            (WRITE_TIMEOUT_SECS, "3"),
+            (BLOB_QUOTA_MIB, "5"),
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
@@ -208,6 +243,8 @@ mod tests {
         assert_eq!(c.drain, Duration::ZERO);
         assert_eq!(c.header_timeout, Duration::from_secs(2));
         assert_eq!(c.max_connections, 1);
+        assert_eq!(c.write_timeout, Duration::from_secs(3));
+        assert_eq!(c.blob_quota, 5 << 20);
     }
 
     #[test]
@@ -226,6 +263,13 @@ mod tests {
                 bad(HEADER_TIMEOUT_SECS, v),
                 ConfigError::HeaderTimeoutSecs(v.into())
             );
+            assert_eq!(
+                bad(WRITE_TIMEOUT_SECS, v),
+                ConfigError::WriteTimeoutSecs(v.into())
+            );
+        }
+        for v in ["0", "-1", "", "17592186044416"] {
+            assert_eq!(bad(BLOB_QUOTA_MIB, v), ConfigError::BlobQuotaMib(v.into()));
         }
         let over = (Semaphore::MAX_PERMITS + 1).to_string();
         for v in ["0", "-1", "", over.as_str()] {

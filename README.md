@@ -32,11 +32,13 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 |---|---|---|
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address to listen on. In a container, `0.0.0.0`, with the port published on the host's loopback. |
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`. In a container, `/data`. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db` and `blobs/`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
 | `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1. |
+| `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
+| `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts, oldest first, blobs no open ask names; blobs of open asks are never evicted, so when they leave no room the blob is refused. From 1. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 
@@ -45,6 +47,7 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
+| `GET /_blob/{id}` | The blob an ask names, `404` if unknown or rotated out. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
 
 ## Layout
 
