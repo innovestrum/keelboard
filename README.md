@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container, and a whole board can be exported and imported; the board page comes next, then the MCP server, `keelboard upload` and wake listeners.
+Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the routes the board page calls are there; the page itself comes next, then the MCP server, `keelboard upload` and wake listeners.
 
 ## Develop
 
@@ -52,9 +52,11 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
-| `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1. |
+| `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1, but give it at least 2: an open board page holds one while it waits for changes, and its answer needs another. |
 | `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
+| `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. |
 | `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts, oldest first, blobs no open ask names; blobs of open asks are never evicted, so when they leave no room the blob is refused. From 1. |
+| `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 
@@ -98,6 +100,11 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
 | `GET /_blob/{id}` | The blob an ask names, `404` if unknown or rotated out. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /api/board` | The open and closed asks with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
+| `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
+| `POST /api/asks/{id}/remove` | Takes the ask off the board, `{"for"}`. `204`. |
+
+The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. **They ask for no token yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)): any program that reaches the port can read the asks and answer as the owner, so put no real asks on the board before that.
 
 ## Layout
 
@@ -106,8 +113,9 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
+- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.

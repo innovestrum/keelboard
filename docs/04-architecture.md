@@ -15,6 +15,7 @@ flowchart LR
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(planned)"]
+      AP["Page routes: read,<br/>wait, answer, remove<br/>(built)"]
       M["Agent tools, MCP<br/>(planned)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
@@ -24,7 +25,8 @@ flowchart LR
     B --> G
     A --> G
     W --> G
-    G --> PG --> S
+    G --> PG
+    G --> AP --> S
     G --> M --> S
     G --> H --> S
     S --> V
@@ -37,7 +39,7 @@ flowchart LR
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class B owner
-  class G,H,S,V,E,F built
+  class G,H,AP,S,V,E,F built
   class PG,M,W planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style machine fill:#f5f7fa,stroke:#33415c,color:#0b1324
@@ -51,9 +53,10 @@ flowchart LR
 | **Store** | Keeps asks and answers in a SQLite database and guards the rules. | Built |
 | **Event log** | A list of everything that happened, only ever added to. A reader remembers its place and continues from there. | Built |
 | **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask uses go first. | Built. Sending a file in is planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
-| **HTTP server** | Answers a health check (`/healthz`) and serves stored files. Limits slow and too many connections. | Built |
+| **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page routes. Limits slow and too many connections, and the size of what they send. | Built |
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
+| **Page routes** | What the board page calls: read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Board page** | Shows asks to the owner and takes answers. | Planned: [#9](https://github.com/innovestrum/keelboard/issues/9), as the default template |
 | **MCP server** | The tools for agents. MCP is a common standard for giving tools to AI models. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
@@ -65,7 +68,7 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**There are no passwords or tokens yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)). Today this risks little: over the network, the server can only report its health and hand out stored files. It becomes important when the page and the agent tools arrive.
+**There are no passwords or tokens yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)). **Any program that can reach the port can read every ask, answer as the owner and remove asks.** So no real asks go on the board before the tokens exist. The owner accepted this for the time in between ([#9](https://github.com/innovestrum/keelboard/issues/9)).
 
 The HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 
@@ -78,13 +81,14 @@ The HTTP server checks two things in every request: which address the caller use
 | Any program on the same computer, agents included | **Not stopped.** Such programs send no `Origin`. |
 | Any device that can reach the port, once it is opened to a network | **Not stopped.** The check doesn't know who is calling. |
 
-So the check protects the owner's browser from other websites. It doesn't tell the owner from an agent. That is the job of the tokens.
+The page routes check two more things. They refuse a request that the browser marks as coming from another page, even one on the same computer. And they take changes only as JSON, which a foreign website can't send without the server's permission.
 
-Four more limits to know:
+So the checks protect the owner's browser from other websites. They don't tell the owner from an agent. That is the job of the tokens.
 
-- **The board page will come before the tokens.** Until then, any program on the computer could answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens exist ([#9](https://github.com/innovestrum/keelboard/issues/9)). Project pages come after the tokens, in step 3b.
+Three more limits to know:
+
 - **The text of an ask is not trusted.** The page must show it as plain text and never run it. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
-- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
+- **A project page will not be trusted either.** Project pages come after the tokens, in step 3b. Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 
 Back to the [index](README.md).

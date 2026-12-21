@@ -98,7 +98,6 @@ fn fill(s: &mut Store) {
     s.answer_ask("q1-1", answer("a")).unwrap();
     s.answer_ask("q1-1", answer("b")).unwrap();
     s.answer_ask("q2-1", answer("a")).unwrap();
-    s.submit().unwrap();
     s.close(&ENG, "q2-1", 1).unwrap();
     s.remove("q2-2").unwrap();
     s.drop_ask(&ENG, "q3-1", 1, None).unwrap();
@@ -160,7 +159,7 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
 
     let mut to = dir.board("fresh");
     let (want, got) = (contents(&from), contents(&to));
-    assert_eq!(want.2.len(), 12);
+    assert_eq!(want.2.len(), 11);
     assert_eq!(imported.cursor, want.2.last().unwrap().seq);
     assert_eq!(got, want);
     for s in [&mut from, &mut to] {
@@ -244,13 +243,12 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
 #[test]
 fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
     type Write = fn(&mut Store) -> keelboard::Result<()>;
-    let writes: [(&str, Write); 7] = [
+    let writes: [(&str, Write); 6] = [
         ("put", |s| s.put_blob(b"x", "image/png").map(drop)),
         ("push", |s| {
             s.push(&ENG, "q1-1", ask(&ENG, None), None).map(drop)
         }),
         ("answer", |s| s.answer_ask("q1-1", answer("a")).map(drop)),
-        ("submit", |s| s.submit().map(drop)),
         ("close", |s| s.close(&ENG, "q1-1", 1).map(drop)),
         ("remove", |s| s.remove("q1-1").map(drop)),
         ("drop", |s| s.drop_ask(&ENG, "q1-1", 3, None)),
@@ -474,7 +472,7 @@ fn a_hostile_or_damaged_archive_is_refused_and_leaves_the_data_dir_empty() {
         "update asks set doc = '{' where id = 'q1-1';",
         "update asks set doc = x'7b7d' where id = 'q1-1';",
         "update answers set doc = 'null and void';",
-        "update events set payload = '' where seq = 12;",
+        "update events set payload = '' where seq = 11;",
     ];
     let dir = Dir::new();
     let good = archive(&dir);
@@ -604,7 +602,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("events: 12 (cursor 12)"), "{said}");
+    assert!(said.contains("events: 11 (cursor 11)"), "{said}");
 
     let live = keelboard(&dir.at("live"), &["import", file])
         .output()
@@ -625,7 +623,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(contents(&dir.board("fresh")).2.len(), 12);
+    assert_eq!(contents(&dir.board("fresh")).2.len(), 11);
 }
 
 #[cfg(unix)]

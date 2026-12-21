@@ -61,7 +61,7 @@ pub(crate) fn is_name_byte(b: u8) -> bool {
 
 const OWNER: &str = "owner";
 
-/// Who writes. Agents act as a role; the owner answers, removes and submits.
+/// Who writes. Agents act as a role; the owner answers and removes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor<'a> {
     Role(&'a Role),
@@ -86,16 +86,13 @@ pub struct Versioned {
 }
 
 /// What the owner sends from the page.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default)]
 pub struct AnswerIn {
     pub choice: Option<String>,
-    #[serde(default)]
     pub note: String,
     /// The `createdAt` of the ask the owner saw.
-    #[serde(rename = "for")]
     pub for_created_at: String,
     /// The project's own data, as on an ask: stored and returned, never interpreted.
-    #[serde(default)]
     pub project: Option<Map<String, Value>>,
 }
 
