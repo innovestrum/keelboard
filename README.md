@@ -1,6 +1,6 @@
 # keelboard
 
-A self-contained escalation board for AI agents. One small container with a web page for the human, an MCP server for agents and an append-only event log, all state on one volume.
+A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents will reach it through a command line and a local MCP server in the same binary (planned).
 
 New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
 
