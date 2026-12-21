@@ -8,7 +8,7 @@
 
 The first client was interviewed as an outside user: what does it need before it can move to keelboard ([#57](https://github.com/innovestrum/keelboard/issues/57))? The default page lacks things a client's own page already does, such as before and after pictures and keyboard control. Under 0007 each project would have to build them again on a page of its own.
 
-This record sets the direction. Exact fields, limits, routes and migrations are settled by the PR that builds each part, in the record named under [What changes where](#what-changes-where).
+This record sets the direction, and nothing in it is built yet. Exact fields, limits, routes and migrations are settled by the PR that builds each part, in the record named under [What changes where](#what-changes-where).
 
 ## Decision
 
@@ -31,7 +31,7 @@ This record sets the direction. Exact fields, limits, routes and migrations are 
 
 ### Open risk: a local board trusts the owner's user
 
-An agent that runs under the owner's user can write to the local database file. Tokens, sign-in and the passkey guard the network, and such a write goes around all three. **Until hosting is decided, "only the owner answers" holds against the network, not against that user's own programs.** A board on another machine or under another user would close this.
+An agent that runs under the owner's user can write to the local database file. The planned tokens, sign-in and passkey will guard the network, and such a write goes around all three. **Until hosting is decided, "only the owner answers" will hold against the network once sign-in is built, but not against that user's own programs.** Before sign-in it holds against neither (0009). A board on another machine or under another user would close this.
 
 ### What changes where
 

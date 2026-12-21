@@ -51,7 +51,7 @@ This part is built. Each project names its own roles. An ask has five required f
 
 An agent works with the board through tools, which are commands it can call:
 
-- **Asks and events** (planned, [#15](https://github.com/innovestrum/keelboard/issues/15)): put up an ask, read answers, close an ask, and learn that something changed.
+- **Asks and events** (planned, [#15](https://github.com/innovestrum/keelboard/issues/15)): put up an ask, read everything not settled yet, settle an answer, take an ask back, and list its own asks ([decision record 0010](decisions/0010-tools-first.md)).
 - **Pages** (planned, [#46](https://github.com/innovestrum/keelboard/issues/46)): create and update the project's page, and keep that page's data.
 
 ## The UI kit
