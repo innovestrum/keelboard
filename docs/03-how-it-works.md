@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The server side of the board page is built too: it hands out the asks, says when something changed, and takes answers and removals. Every rule below is in the code. **What is not built:** the page itself ([#9](https://github.com/innovestrum/keelboard/issues/9)) and the agent tools ([#15](https://github.com/innovestrum/keelboard/issues/15)). So no agent can put up an ask over the network yet.
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Every rule below is in the code. **What is not built:** the agent tools ([#15](https://github.com/innovestrum/keelboard/issues/15)). So no agent can put up an ask over the network yet.
 
 ## The path of an ask
 
@@ -11,7 +11,7 @@ This document follows one ask from an agent to the owner and back.
 sequenceDiagram
   autonumber
   participant A as Agent
-  participant K as keelboard<br/>(store and answers built,<br/>rest planned)
+  participant K as keelboard<br/>(store and page built,<br/>agent tools planned)
   participant O as Owner
   rect rgb(255,255,255)
     A->>K: puts up an ask
@@ -79,8 +79,10 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | An agent drops an ask, but the answer changed after the agent read it. | The new answer would be lost. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
 | A file is too big for the space that open asks leave free. | Files the owner still needs are never deleted to make room. |
-| Another program holds the database for more than five seconds. | Nothing was saved. The page can say so, and the owner can try again. |
+| Another program holds the database for more than five seconds. | Nothing was saved. The page says so, and the owner can try again. |
 | The disk is full. | A half-saved change would be worse than none. |
+
+The page explains each refusal in plain words and keeps the text the owner has typed. If the ask is gone, the text stays on the page until the owner dismisses it.
 
 To change the question itself, the agent puts up a new ask. A correction in place is only for small fixes such as a typo.
 

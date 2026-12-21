@@ -11,7 +11,7 @@ flowchart TB
     A["Agents"]
     subgraph look["What the owner sees"]
       direction LR
-      D["Default template<br/>(planned)"]
+      D["Default template<br/>(built)"]
       P["Project page<br/>any HTML or JS<br/>(planned)"]
       K["UI kit<br/>windows, forms, ask card<br/>(planned)"]
       P -. "can use" .-> K
@@ -34,8 +34,8 @@ flowchart TB
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class O owner
-  class C built
-  class D,T1,P,K,T2 planned
+  class C,D built
+  class T1,P,K,T2 planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style look fill:#f5f7fa,stroke:#33415c,color:#0b1324
   style tools fill:#f5f7fa,stroke:#33415c,color:#0b1324
@@ -62,7 +62,7 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
 
-keelboard also brings one plain **default template** (planned, [#9](https://github.com/innovestrum/keelboard/issues/9), which will be re-planned for this design). A project that designs nothing still gets a working board.
+keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. When an ask carries project data, this template says so, because it can't show it.
 
 A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run in a sandboxed frame, a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
 

@@ -178,6 +178,10 @@ const checks = {
     assert.equal(await page.get(note("one")), "half a sentence");
     assert.match(await page.get(`document.getElementById("announcer").textContent`), /New ask: Title two/);
     assert.match(await page.get(`document.getElementById("count").textContent`), /^2 asks wait for you$/);
+    // An id every JavaScript object already has a value for.
+    await push("constructor");
+    await page.until("that ask shows", card("constructor"));
+    assert(await page.get(tagged("constructor", "Waiting")));
     // Fixing a typo in the ask keeps what the owner has typed under it.
     await push("one", { title: "Title one, corrected" });
     await page.until("the correction shows", says("one", "corrected"));

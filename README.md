@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the routes the board page calls are there; the page itself comes next, then the MCP server, `keelboard upload` and wake listeners.
+Step 2 of the plan: the container. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) now runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Next come the MCP server, `keelboard upload` and wake listeners. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
 
 ## Develop
 
@@ -18,11 +18,20 @@ Rust 1.89 or newer (`rust-version` in `Cargo.toml`).
 cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo deny check          # cargo install cargo-deny
-KEELBOARD_DATA_DIR=/tmp/kb cargo run      # serves http://127.0.0.1:8080
+cargo run --example demo                  # the page with sample asks: http://127.0.0.1:8080
+KEELBOARD_DATA_DIR=/tmp/kb cargo run      # an empty board on the same address
 curl http://127.0.0.1:8080/healthz        # ok
 ```
 
-Ctrl-C or SIGTERM stops it: in-flight requests, and the store calls they started, get the drain time; then SQLite closes cleanly.
+The page's browser test needs Node 22 or newer and Chrome, so `cargo test` leaves it out; `CHROME` names another browser binary:
+
+```sh
+cargo test --test page -- --include-ignored
+```
+
+The demo keeps its board in a temporary directory and deletes it at the end; `KEELBOARD_PORT` moves it off a taken port.
+
+Ctrl-C or SIGTERM stops the board: in-flight requests, and the store calls they started, get the drain time; then SQLite closes cleanly.
 
 Working on keelboard, human or agent: [`AGENTS.md`](AGENTS.md) holds the rules, gates and the issue-driven loop; [`docs/roadmap.md`](docs/roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
 
@@ -100,6 +109,7 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
 | `GET /_blob/{id}` | The blob an ask names, `404` if unknown or rotated out. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
 | `GET /api/board` | The open and closed asks with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes the ask off the board, `{"for"}`. `204`. |
@@ -113,9 +123,11 @@ The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-p
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
+- `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
+- `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
 - `docs/roadmap.md`: the steps and their exit criteria.

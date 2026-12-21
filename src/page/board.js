@@ -293,6 +293,7 @@ class Card {
     context.replaceChildren(...(this.ask.context ?? []).map((text) => el("p", { textContent: text })));
     files.replaceChildren(...(this.ask.files ?? []).map(fileView));
     project.hidden = !this.ask.hasProject;
+    options.hidden = !this.ask.options?.length;
     options.replaceChildren(...(this.ask.options ?? []).map((option) => this.optionView(option)));
   }
 
@@ -320,6 +321,7 @@ class Card {
     part.clear.hidden = frozen || this.form().choice === null;
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
+    part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
     part.send.hidden = part.later.hidden = frozen;
@@ -373,7 +375,7 @@ class Card {
     if (this.armed === armed) return;
     this.armed = armed;
     this.render();
-    if (armed) announce("Press again to remove the ask. Escape cancels.");
+    announce(armed ? "Press again to remove the ask. Escape cancels." : "");
   }
 
   async send(choice) {
@@ -529,7 +531,9 @@ function showBoard({ name, now, asks, answers }) {
     // Its own reply says more than this board, which may be older than the answer.
     if (known?.sending) continue;
     if (!known) arrived.push(ask.title);
-    (known ?? add(ask)).show(ask, answers[ask.id] ?? null);
+    // `constructor` is a valid id, and every object inherits something under that name.
+    const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
+    (known ?? add(ask)).show(ask, answer);
   }
   dropGone(asks);
   if (!started) openFirst(asks);

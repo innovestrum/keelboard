@@ -14,7 +14,7 @@ flowchart LR
     end
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
-      PG["Board page<br/>(planned)"]
+      PG["Board page<br/>(built)"]
       AP["Page routes: read,<br/>wait, answer, remove<br/>(built)"]
       M["Agent tools, MCP<br/>(planned)"]
       H["Health check,<br/>file download<br/>(built)"]
@@ -39,8 +39,8 @@ flowchart LR
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class B owner
-  class G,H,AP,S,V,E,F built
-  class PG,M,W planned
+  class G,H,PG,AP,S,V,E,F built
+  class M,W planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style machine fill:#f5f7fa,stroke:#33415c,color:#0b1324
   style box fill:#f5f7fa,stroke:#2f6b53,color:#0b1324,stroke-width:2px
@@ -57,7 +57,7 @@ flowchart LR
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Page routes** | What the board page calls: read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
-| **Board page** | Shows asks to the owner and takes answers. | Planned: [#9](https://github.com/innovestrum/keelboard/issues/9), as the default template |
+| **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | The tools for agents. MCP is a common standard for giving tools to AI models. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
 | **Command-line tool** | Attaches a file to an ask from the agent's machine. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
@@ -87,7 +87,7 @@ So the checks protect the owner's browser from other websites. They don't tell t
 
 Three more limits to know:
 
-- **The text of an ask is not trusted.** The page must show it as plain text and never run it. Stored files are served so that a browser doesn't run them.
+- **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
 - **A project page will not be trusted either.** Project pages come after the tokens, in step 3b. Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 
