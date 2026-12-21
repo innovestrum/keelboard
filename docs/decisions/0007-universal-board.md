@@ -10,7 +10,7 @@ The owner's direction: keelboard serves any project and knows nothing about crui
 
 ## Decision
 
-1. **Only the owner answers.** A project page runs in a sandboxed frame with no owner key. It can prepare an answer; keelboard shows the ask and the chosen option in its own area, and the owner confirms there. The cost is one extra click.
+1. **Only the owner answers.** A project page runs in a sandboxed frame with no owner key. It can prepare an answer; keelboard shows the ask and the chosen option in its own area, and the owner confirms there. The cost is one extra click. *(Open risk on a local board: [0010](0010-tools-first.md).)*
 2. **The ask format is keelboard's own:** a small core plus one free project field, which the board stores and doesn't interpret. Role names are the project's own. A client adapts to this format.
 3. **Ask and answer text stays plain data.** Only project pages may contain HTML and JS, inside the frame from point 1.
 4. **Step 2 ships the default template only.** Project pages, the UI kit and the page tools are roadmap step 3b. *(Moved by [0010](0010-tools-first.md): the default page gets the rich parts first, project pages come later.)*

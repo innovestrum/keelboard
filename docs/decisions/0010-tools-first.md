@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21, [#57 decision](https://github.com/innovestrum/keelboard/issues/57#issuecomment-7923895391))
 - Issue: #57
-- Moves: [0007](0007-universal-board.md), points 4 and 5. The rest of 0007 stands.
+- Moves: [0007](0007-universal-board.md), points 4 and 5, and names a risk for point 1. The rest of 0007 stands.
 
 ## Context
 
@@ -65,6 +65,6 @@ An agent that runs under the owner's user can write to the local database file. 
 ## Compliance
 
 - Each building PR changes its record from the table and ships a contract test for every new refusal.
-- A `sensitive` ask must never be answerable without the passkey: until the passkey is built, the board refuses such an ask.
+- A `sensitive` ask must never be answerable without the passkey: the PR that adds the field to 0008 ships it with that refusal, or refuses the whole ask while there is no passkey yet, and tests it in `tests/contract.rs`.
 - Browsers offer passkeys only over HTTPS or on `localhost`, and never for an IP address. The PR that builds them has to cover `http://127.0.0.1:8080` and a phone on a private network.
-- A document that says only the owner can answer names the open risk, until hosting is decided.
+- Until hosting is decided, 0007 (point 1) and `docs/04-architecture.md` name the open risk where they say that only the owner answers.
