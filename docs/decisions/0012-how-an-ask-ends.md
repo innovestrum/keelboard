@@ -33,6 +33,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 - **`settle` names the version of the answer it read.** If the owner has changed the answer since, it is refused with the new one (`AnswerMoved`). It returns the ask and the answer.
 - **Only the first `settle` succeeds.** The next one gets `AlreadySettled` with the time and the record link of the first. A caller that lost the reply recognises its own link. A second session sees that it must not act.
 - **The record link** says where the decision was written down: a path, a commit, an address. It is optional and kept with the answer.
+- **An answered ask can't be withdrawn** (`Answered`), and neither can a reopened one before its new answer: the owner has just asked for it back.
 - **"Later" is no decision.** It can't be settled, and the ask can still be withdrawn. `withdraw` returns the note the owner wrote with it.
 - **A reopened ask waits for a new answer.** The old one stays visible, marked `reopened`, and can't be settled again (`NotAnswered`). Otherwise an agent that polls could lock the ask before the owner has changed anything. Sending the same choice again counts as a new answer. Reopening doesn't undo what the agent has already done.
 - **Only a settled answer can be reopened.** The agent no longer needs a withdrawn ask, and a removal was the owner's own decision.
@@ -46,7 +47,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 - **The server clears overdue asks when it starts and then every hour.** So an ask can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
 - **Nothing else ever expires:** no open ask, no answer waiting to be settled, no removal its role hasn't seen.
 - **A wrong clock can only cost this short memory.** One that is far ahead clears settled asks early. One that was set back keeps them longer.
-- **Files go with the last ask on the board that names them.**
+- **A file goes as soon as no ask on the board names it any more:** when its ask is cleared or deleted, and when a correction takes it out of the ask. A file no ask has named yet waits for its push, or for rotation (0005).
 
 ### What stays
 
@@ -56,7 +57,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 ### The same content again
 
-A push whose reply was lost can be repeated. It succeeds without its version if the content is the same: equal as JSON, `createdAt` included. Two files are the same if their bytes and type are, because a repeated push uploads them under new ids. The ask keeps the files it had.
+A push whose reply was lost can be repeated. It succeeds without its version if the content is the same: equal as JSON, `createdAt` included. Two files are the same if their bytes and type are, because a repeated push uploads them under new ids. The ask keeps the files it had, and the second copies are deleted.
 
 ### Existing boards
 
@@ -85,7 +86,7 @@ Migration 4 changes data only.
 - A crash or kill mid-operation: each move, and each round of clearing, is one transaction. Files are deleted after it. A file left behind can't be loaded any more and goes at the next start.
 - A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing.
 - A hostile or malformed input: the record link and the reason are 1 to 500 characters and only data, like all text on the board. A role reaches only its own asks. "Delete now" and "Reopen" are for the owner; the routes for them come with #70, behind the sign-in of #16.
-- A resource exhausted: ended asks take space for a week. When the file quota is full, their files make room for new ones, after files no ask names (0005); their texts stay. The log grows by a few short lines per ask, as before.
+- A resource exhausted: ended asks take space for a week. When the file quota is full, their files make room for new ones (0005); their texts stay. The log grows by a few short lines per ask, as before.
 
 ## Compliance
 

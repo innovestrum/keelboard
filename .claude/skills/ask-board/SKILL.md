@@ -23,11 +23,11 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 | Op | Artifact today | keelboard |
 |---|---|---|
 | push | `set` on `questions/<id>`, with version on a re-push | `push` |
-| answers | query `questions` open + `answers` | `list` + `answered` |
-| close | `update` `{status: closed, closedAt}` with version | `close` |
-| drop | `delete` with versions | `drop_ask` |
-| removed | `removedAt` on the ask | `remove` (owner), seen in `list` |
-| prune | delete `q<issue>-*` | `list`, then `drop_ask` on each with that `project.issue` |
+| answers | query `questions` open + `answers` | `unsettled` |
+| close | `update` `{status: closed, closedAt}` with version | none: record the decision first, then `settle` ([ADR-0012](../../../docs/decisions/0012-how-an-ask-ends.md)) |
+| drop | `delete` with versions | `settle` with the answer read, or `withdraw` with a reason; the ask goes after 7 days |
+| removed | `removedAt` on the ask | `remove` (owner), seen in `unsettled`; `settle` without an answer acknowledges it |
+| prune | delete `q<issue>-*` | none: settled and withdrawn asks go by themselves |
 
 ## push
 

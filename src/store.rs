@@ -388,9 +388,10 @@ impl Store {
 
     // ---- role writes ----
 
-    /// Puts an ask on the board, under an id no ask has had before. The same content again changes
-    /// nothing and succeeds, so a push whose reply was lost can be repeated. Other content under a live
-    /// id is a correction: it names the version it read and keeps `createdAt`.
+    /// Puts an ask on the board, under an id no ask has had before. The same content again succeeds and
+    /// leaves the ask as it is, so a push whose reply was lost can be repeated. Other content under a
+    /// live id is a correction: it names the version it read and keeps `createdAt`. Files the push
+    /// leaves without an ask go: the ones a correction took out, or a repeated push uploaded twice.
     pub fn push(
         &mut self,
         role: &Role,
@@ -401,21 +402,24 @@ impl Store {
         let json = check_pushed(role, id, &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let version = match read_ask(&tx, id)? {
+        let live = read_ask(&tx, id)?;
+        let version = match &live {
             None if is_used(&tx, id)? => return Err(Error::IdUsed(id.into())),
             None => 1,
             Some(live) => {
                 if str_field(&live.doc, "status") != Some("open") {
                     check_owner(id, &live.doc, role)?;
-                    check_open(&live)?;
+                    check_open(live)?;
                 }
                 // As it reads back: a float may differ in its last bit from the one pushed.
                 let pushed = serde_json::from_str(&json)?;
-                let same_file = |a, b| same_blob(&tx, &*self.volume, a, b);
-                if blobs::same_content(&pushed, &live.doc, &same_file)? {
-                    return Ok(live);
+                if same_content(&tx, &*self.volume, &pushed, &live.doc)? {
+                    let twins = drop_unnamed(&tx, [&pushed])?;
+                    tx.commit()?;
+                    self.remove_files(twins);
+                    return Ok(live.clone());
                 }
-                check_correction(role, &live, &doc, if_version)?;
+                check_correction(role, live, &doc, if_version)?;
                 live.version + 1
             }
         };
@@ -433,7 +437,9 @@ impl Store {
             Some(role.as_str()),
             json!({ "version": version }),
         )?;
+        let replaced = drop_unnamed(&tx, live.iter().map(|live| &live.doc))?;
         tx.commit()?;
+        self.remove_files(replaced);
         Ok(Versioned {
             id: id.into(),
             version,
@@ -532,10 +538,10 @@ impl Store {
     }
 }
 
-/// Blobs: stored on put, removed by rotation (ADR-0005) or with the last ask that names them.
+/// Blobs: stored on put, removed by rotation (ADR-0005) or once the last ask that named them doesn't.
 impl Store {
-    /// Stores `bytes` as a new blob, first evicting blobs no open ask names until it fits the quota:
-    /// those no ask names, oldest first, then those of the ask that ended first. Refused with
+    /// Stores `bytes` as a new blob, first evicting blobs no open ask names until it fits the quota,
+    /// the one that has been without an open ask for longest going first. Refused with
     /// [`Error::BlobQuota`] when the open asks' blobs leave too little, and [`Error::DiskFull`] when
     /// the volume does; a refused put keeps nothing and evicts nothing.
     pub fn put_blob(&mut self, bytes: &[u8], declared_type: &str) -> Result<BlobMeta> {
@@ -566,11 +572,16 @@ impl Store {
             let _ = self.volume.remove(meta.id);
             return Err(e.into());
         }
-        for victim in victims {
-            // A file left behind has no row; the next open removes it.
-            let _ = self.volume.remove(victim);
-        }
+        self.remove_files(victims);
         Ok(meta)
+    }
+
+    /// The bytes of blobs whose rows are gone. A file left behind can't be loaded any more, and the
+    /// next open removes it.
+    fn remove_files(&mut self, ids: impl IntoIterator<Item = BlobId>) {
+        for id in ids {
+            let _ = self.volume.remove(id);
+        }
     }
 
     /// The blob with its bytes; `None` for an id never stored or already rotated out.
@@ -699,20 +710,30 @@ fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
     Ok(victims)
 }
 
-/// What rotation may take, in its order: blobs no ask names, oldest first, then those only ended asks
-/// name. A blob several of them name waits for the one that ended last.
+/// What rotation may take, the blob that has been without an open ask for longest first: since its
+/// last ask ended or, if no ask names it, since it was stored. So a file just uploaded for the next
+/// push outlasts what is only kept to look back at.
 fn evictable(conn: &Connection) -> Result<Vec<BlobMeta>> {
-    let mut place = HashMap::new();
-    let ended = format!("select doc from asks where status <> 'open' order by {ENDED_AT}, rowid");
-    for (n, doc) in docs(conn, &ended)?.iter().enumerate() {
+    let mut since = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "select {ENDED_AT}, doc from asks where status <> 'open' order by 1"
+    ))?;
+    let ended = stmt.query_map([], |r| {
+        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for ask in ended {
+        let (at, doc) = ask?;
         let mut named = HashSet::new();
-        blobs::refs_in(doc, &mut named);
-        place.extend(named.into_iter().map(|id| (id, n + 1)));
+        blobs::refs_in(&serde_json::from_str(&doc)?, &mut named);
+        since.extend(named.into_iter().map(|id| (id, at.clone())));
     }
     let pinned = open_refs(conn)?;
     let mut found = list_blobs(conn)?;
     found.retain(|b| !pinned.contains(&b.id));
-    found.sort_by_key(|b| place.get(&b.id).copied().unwrap_or(0));
+    found.sort_by_cached_key(|b| match since.get(&b.id) {
+        Some(ended) => ended.clone().unwrap_or_default(),
+        None => b.stored_at.clone(),
+    });
     Ok(found)
 }
 
@@ -742,16 +763,46 @@ pub(crate) fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
 
 fn refs_of(conn: &Connection, sql: &str) -> Result<HashSet<BlobId>> {
     let mut refs = HashSet::new();
-    for doc in docs(conn, sql)? {
-        blobs::refs_in(&doc, &mut refs);
+    let mut stmt = conn.prepare(sql)?;
+    for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
+        blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)
 }
 
-fn docs(conn: &Connection, sql: &str) -> Result<Vec<Value>> {
-    let mut stmt = conn.prepare(sql)?;
-    let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-    rows.map(|doc| Ok(serde_json::from_str(&doc?)?)).collect()
+/// Deletes the rows of the blobs `docs` name and no ask on the board does, and returns them: their
+/// files go once this is committed.
+fn drop_unnamed<'a>(
+    tx: &Transaction,
+    docs: impl IntoIterator<Item = &'a Value>,
+) -> Result<HashSet<BlobId>> {
+    let mut files = HashSet::new();
+    for doc in docs {
+        blobs::refs_in(doc, &mut files);
+    }
+    if !files.is_empty() {
+        let named = refs_of(tx, "select doc from asks")?;
+        files.retain(|file| !named.contains(file));
+    }
+    for file in &files {
+        tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
+    }
+    Ok(files)
+}
+
+/// Equal as JSON, where two files are equal if their bytes and type are. Each pair is read once,
+/// however often the docs name it.
+fn same_content(conn: &Connection, volume: &dyn Volume, a: &Value, b: &Value) -> Result<bool> {
+    let mut files = HashSet::new();
+    if !blobs::same_but_files(a, b, &mut files) {
+        return Ok(false);
+    }
+    for (a, b) in files {
+        if !same_blob(conn, volume, a, b)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Two blobs a browser couldn't tell apart; one that isn't stored is like no other.

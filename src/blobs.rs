@@ -13,8 +13,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
-use crate::error::Result;
-
 const URL_PREFIX: &str = "/_blob/";
 
 /// 128 bits, written as the 32 lowercase hex digits of a `/_blob/<id>` URL.
@@ -78,44 +76,27 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
     }
 }
 
-/// Whether two docs say the same: equal as JSON, where two blob URLs are equal if `same_file` says so.
-/// A push that is repeated has uploaded its files again, under new ids.
-pub(crate) fn same_content(
-    a: &Value,
-    b: &Value,
-    same_file: &dyn Fn(BlobId, BlobId) -> Result<bool>,
-) -> Result<bool> {
+/// Whether two docs are equal as JSON apart from the blob URLs in `files`, each pair of which must then
+/// prove to be the same file: a push that is repeated has uploaded its files again, under new ids.
+pub(crate) fn same_but_files(a: &Value, b: &Value, files: &mut HashSet<(BlobId, BlobId)>) -> bool {
     match (a, b) {
         (Value::String(x), Value::String(y)) if x != y => {
-            match (BlobId::from_url(x), BlobId::from_url(y)) {
-                (Some(x), Some(y)) => same_file(x, y),
-                _ => Ok(false),
-            }
+            let pair = BlobId::from_url(x).zip(BlobId::from_url(y));
+            files.extend(pair);
+            pair.is_some()
         }
-        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
-            all(x.iter().zip(y), |(x, y)| same_content(x, y, same_file))
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_but_files(x, y, files))
         }
-        (Value::Object(x), Value::Object(y)) if x.len() == y.len() => {
-            all(x, |(key, x)| match y.get(key) {
-                Some(y) => same_content(x, y, same_file),
-                None => Ok(false),
-            })
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter().all(|(key, x)| {
+                    let y = y.get(key);
+                    y.is_some_and(|y| same_but_files(x, y, files))
+                })
         }
-        _ => Ok(a == b),
+        _ => a == b,
     }
-}
-
-/// `Iterator::all` for a check that can fail.
-fn all<T>(
-    items: impl IntoIterator<Item = T>,
-    mut check: impl FnMut(T) -> Result<bool>,
-) -> Result<bool> {
-    for item in items {
-        if !check(item)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
 }
 
 /// Served as themselves; a browser shows them in `<img>`, `<audio>` or `<video>` and runs nothing.

@@ -32,7 +32,7 @@ pub enum ArchiveError {
     NoBoard(PathBuf),
     #[error("{0} exists: an export never overwrites a file")]
     Exists(PathBuf),
-    #[error("asks kept ending and their blobs rotating out during the export: try again")]
+    #[error("open asks kept losing the blobs they showed during the export: try again")]
     Unsettled,
     #[error("{0} is in use by a running server or another import")]
     InUse(PathBuf),

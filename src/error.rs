@@ -32,7 +32,7 @@ pub enum Error {
         given: i64,
     },
     /// The answer moved since it was read: record the new one, then settle that.
-    #[error("answer {id} is at version {}, not {given:?}", current.version)]
+    #[error("answer {id} is at version {}: read it before settling", current.version)]
     AnswerMoved {
         id: String,
         current: Box<Versioned>,
@@ -48,7 +48,8 @@ pub enum Error {
         at: String,
         record: Option<String>,
     },
-    /// The owner has decided, so the ask can't be withdrawn: settle the answer.
+    /// The owner has decided, so the ask can't be withdrawn: settle the answer or, if it is marked
+    /// `reopened`, wait for the new one.
     #[error("ask {id} was answered")]
     Answered { id: String, answer: Box<Versioned> },
     #[error("ask {id} belongs to {owner}, not {caller}")]

@@ -571,7 +571,7 @@ fn ids(s: &Store) -> Vec<BlobId> {
 }
 
 #[test]
-fn rotation_takes_loose_blobs_then_ended_asks_and_never_an_open_asks_blob() {
+fn rotation_takes_what_was_longest_without_an_open_ask_and_never_an_open_asks_blob() {
     let mut s = store().with_blob_quota(150);
     let put = |s: &mut Store, id: &str| {
         let blob = s.put_blob(&[1; 30], "image/png").unwrap();
@@ -582,20 +582,20 @@ fn rotation_takes_loose_blobs_then_ended_asks_and_never_an_open_asks_blob() {
     };
     let shown = put(&mut s, "open");
     let settled = put(&mut s, "settled");
-    let withdrawn = put(&mut s, "withdrawn");
     let removed = put(&mut s, "removed");
-    let loose = put(&mut s, "");
+    let withdrawn = put(&mut s, "withdrawn");
     // They end in another order than they came.
-    s.remove("removed").unwrap();
     s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
+    let loose = put(&mut s, "");
+    s.remove("removed").unwrap();
     s.answer_ask("settled", answer(Some("a"), "", T1)).unwrap();
     s.settle(&ENG, "settled", Some(1), None).unwrap();
     // The first one's blob, shown by the last one too: it goes with that.
-    let both = s.blobs().unwrap().remove(3);
+    let both = s.blob(withdrawn).unwrap().unwrap().meta;
     s.push(&ENG, "both", ask_showing(&both), None).unwrap();
     s.withdraw(&ENG, "both", 1, "moot").unwrap();
 
-    for (n, gone) in [loose, withdrawn, settled, removed].into_iter().enumerate() {
+    for (n, gone) in [loose, removed, settled, withdrawn].into_iter().enumerate() {
         assert!(s.blob(gone).unwrap().is_some(), "{n}: gone too early");
         // Stays, so that the next round takes the next one.
         put(&mut s, &format!("new-{n}"));
@@ -608,6 +608,20 @@ fn rotation_takes_loose_blobs_then_ended_asks_and_never_an_open_asks_blob() {
     assert!(s.blob(shown).unwrap().is_some());
     // The text of an ask outlives its files.
     assert_eq!(s.ask("settled").unwrap().unwrap().doc["status"], "settled");
+}
+
+/// Two files for one ask, uploaded before its push while old asks fill the quota: the second must not
+/// push out the first, or the owner sees the question without its picture.
+#[test]
+fn a_file_waiting_for_its_push_outlasts_those_of_ended_asks() {
+    let mut s = store().with_blob_quota(90);
+    for id in ["one", "two", "three"] {
+        let old = s.put_blob(&[1; 30], "image/png").unwrap();
+        s.push(&ENG, id, ask_showing(&old), None).unwrap();
+        s.withdraw(&ENG, id, 1, "moot").unwrap();
+    }
+    let new = [2, 3].map(|b| s.put_blob(&[b; 30], "image/png").unwrap().id);
+    assert_eq!(ids(&s)[1..], new);
 }
 
 #[test]
@@ -1273,6 +1287,7 @@ fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
         assert_eq!(s.push(&ENG, "q", doc.clone(), version).unwrap(), pushed);
     }
     assert_eq!(again(&mut s, b"picture", "image/png").unwrap(), pushed);
+    assert_eq!(ids(&s), [one.id], "the second copy stayed");
     for (bytes, ty) in [
         (&b"PICTURE"[..], "image/png"),
         (b"picture", "image/gif"),
@@ -1468,6 +1483,39 @@ fn files_left_by_a_kill_after_the_deletion_go_at_the_next_start() {
     assert!(s.ask("q").unwrap().is_none());
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_open_ask_is_not_deleted_answered_or_not() {
+    let mut s = store();
+    s.push(&ENG, "waiting", ask(&ENG, T1), None).unwrap();
+    decided(&mut s, "answered", ask(&ENG, T1));
+    for id in ["waiting", "answered"] {
+        assert!(matches!(
+            s.delete_now(id),
+            Err(Error::NotEnded { status, .. }) if status == "open"
+        ));
+        assert!(s.ask(id).unwrap().is_some());
+    }
+    assert!(s.answer("answered").unwrap().is_some());
+}
+
+/// A picture that showed too much is replaced: the old one must not outlive the ask, or even stay.
+#[test]
+fn a_file_a_correction_takes_out_goes_unless_another_ask_shows_it() {
+    let mut s = store();
+    let [private, shared, clean] =
+        [b"one", b"two", b"new"].map(|b| s.put_blob(b, "image/png").unwrap());
+    let mut doc = ask_showing(&private);
+    doc["project"] = json!({ "map": shared.id.url() });
+    s.push(&ENG, "q", doc, None).unwrap();
+    s.push(&ENG, "other", ask_showing(&shared), None).unwrap();
+    s.push(&ENG, "q", ask_showing(&clean), Some(1)).unwrap();
+    assert_eq!(ids(&s), [shared.id, clean.id]);
+    assert_eq!(s.blob(private.id).unwrap(), None);
+    // A refused correction takes nothing out.
+    assert!(s.push(&ENG, "q", ask(&ENG, T1), Some(1)).is_err());
+    assert_eq!(ids(&s), [shared.id, clean.id]);
 }
 
 /// "Delete now" is for private asks: nothing the agent or the owner wrote may stay anywhere, not in

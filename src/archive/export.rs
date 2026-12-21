@@ -14,7 +14,7 @@ use crate::config::DB_FILE;
 use crate::data_dir;
 use crate::store::{list_blobs, open_refs, BLOBS_DIR, SCHEMA_VERSION};
 
-/// Snapshots taken before giving up. A retake needs an ask ended and its blob rotated out while
+/// Snapshots taken before giving up. A retake needs an open ask to lose the blob it showed while
 /// the copy ran, so a second one is already rare.
 const MAX_SNAPSHOTS: usize = 5;
 
@@ -85,7 +85,7 @@ fn snapshot(
 
 /// Copies the bytes of every blob the snapshot lists. Rotation may have removed one since: then its
 /// row goes too, as if the snapshot were taken after it. That holds only while no ask open in the
-/// snapshot names the blob; when one does (it ended during the copy), returns `None`. An ask that had
+/// snapshot names the blob; when one does (it ended or was corrected during the copy), returns `None`. An ask that had
 /// already ended may go without its file, as after any rotation.
 fn copy_blobs(
     live: &Connection,

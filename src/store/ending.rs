@@ -1,16 +1,13 @@
 //! How an ask ends (ADR-0012): its role settles the answer or withdraws the ask, the owner may reopen
 //! a settled one, and after [`MEMORY_DAYS`], or at once if the owner says so, it leaves the board.
 
-use std::collections::HashSet;
-
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
 use super::{
-    append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
-    refs_of, str_field, write_ask, Store, ENDED_AT,
+    append, check_open, check_owner, check_version, drop_unnamed, is_decision, live_ask, merge,
+    read_answer, str_field, write_ask, Store, ENDED_AT,
 };
-use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
 
@@ -51,8 +48,9 @@ impl Store {
         Ok(Exchange { ask, answer: given })
     }
 
-    /// Takes back an ask that nobody needs answered any more. Refused with the answer if there is one;
-    /// "later" is none, but what the owner wrote with it comes back here.
+    /// Takes back an ask that nobody needs answered any more. Refused with the answer if there is one,
+    /// a reopened one included: the owner has just asked for it back. "Later" is none, but what the
+    /// owner wrote with it comes back here.
     pub fn withdraw(
         &mut self,
         role: &Role,
@@ -143,15 +141,9 @@ impl Store {
             tx.execute("delete from asks where id = ?1", [&ask.id])?;
             log(&tx, &now, actor, kind, ask, json!({}))?;
         }
-        let files = unnamed_files(&tx, &gone)?;
-        for file in &files {
-            tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
-        }
+        let files = drop_unnamed(&tx, gone.iter().map(|ask| &ask.doc))?;
         tx.commit()?;
-        for file in files {
-            // A file left behind has no row, so nobody can load it; the next open removes it.
-            let _ = self.volume.remove(file);
-        }
+        self.remove_files(files);
         // Deleted texts are still in the WAL until it is emptied. An export may be reading it: then the
         // next call does it, which is why this runs even when nothing was deleted.
         let empty_wal = "pragma wal_checkpoint(truncate)";
@@ -169,19 +161,6 @@ fn overdue(conn: &Connection, now: &str) -> Result<Vec<Versioned>> {
     ))?;
     let ids = stmt.query_map([now], |r| r.get::<_, String>(0))?;
     ids.map(|id| live_ask(conn, &id?)).collect()
-}
-
-/// The files of the deleted asks `gone` that no ask still on the board names.
-fn unnamed_files(conn: &Connection, gone: &[Versioned]) -> Result<HashSet<BlobId>> {
-    let mut files = HashSet::new();
-    for ask in gone {
-        blobs::refs_in(&ask.doc, &mut files);
-    }
-    if !files.is_empty() {
-        let named = refs_of(conn, "select doc from asks")?;
-        files.retain(|file| !named.contains(file));
-    }
-    Ok(files)
 }
 
 fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64>) -> Result<()> {
