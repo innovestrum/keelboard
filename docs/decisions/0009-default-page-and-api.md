@@ -113,7 +113,7 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 - A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
 - A concurrent or repeated call: the last answer wins, also between two devices. An answer to a replaced, closed, removed or dropped ask is refused. A second removal changes nothing.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
-- A resource exhausted: a body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
+- A resource exhausted: a read costs as much as the board is big. Agents drop their finished asks, so that stays dozens; a board where they pile up needs a limit on the closed asks sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 

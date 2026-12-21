@@ -142,7 +142,7 @@ fn gated_write(board: &Board) -> (Router, mpsc::Receiver<()>, mpsc::Sender<()>) 
         let (board, entered_tx, gate) = (board.clone(), entered_tx.clone(), gate.clone());
         async move {
             board
-                .call(move |store| {
+                .call_once(move |store| {
                     entered_tx.send(()).unwrap();
                     gate.lock().unwrap().recv().unwrap();
                     let role = Role::new("engineering").unwrap();

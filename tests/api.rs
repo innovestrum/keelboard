@@ -62,7 +62,7 @@ fn board_with(fill: impl FnOnce(&mut Store)) -> (Running, Board) {
 /// Runs `f` on the board as another client of the same server would.
 fn write<T: Send + 'static>(board: &Board, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
     let rt = tokio::runtime::Builder::new_current_thread().build();
-    rt.unwrap().block_on(board.call(f)).unwrap()
+    rt.unwrap().block_on(board.call_once(f)).unwrap()
 }
 
 /// Status, lowercased head and JSON body (null when there is none).
@@ -484,7 +484,18 @@ fn a_body_that_trickles_in_is_cut_after_the_body_timeout() {
     stop(server);
 }
 
-// ---- a database another process holds ----
+// ---- a store that isn't free ----
+
+#[test]
+fn a_call_that_comes_after_the_store_was_closed_says_so() {
+    let (server, board) = board_with(|s| push(s, "q"));
+    board.take().unwrap().shutdown().unwrap();
+    let late = post_with(server.addr, "/api/asks/q/answer", &[JSON], VALID);
+    assert_refused(&late, 503, "stopping", "answer");
+    let read = get(server.addr, "/api/board");
+    assert_refused(&read, 503, "stopping", "read");
+    stop(server);
+}
 
 #[test]
 fn a_write_waits_for_a_held_database_without_holding_up_the_rest() {
@@ -514,8 +525,11 @@ fn a_write_waits_for_a_held_database_without_holding_up_the_rest() {
 
     let before = write(&board, |s| s.cursor().unwrap());
     let held = other.transaction_with_behavior(immediate).unwrap();
-    let refused = answer().join().unwrap();
-    assert_refused(&refused, 503, "busy", "held past the wait");
+    let seen = json!({ "for": T1 });
+    let removal = std::thread::spawn(move || post(addr, "/api/asks/q/remove", &seen));
+    for refused in [answer(), removal] {
+        assert_refused(&refused.join().unwrap(), 503, "busy", "held past the wait");
+    }
     held.rollback().unwrap();
     assert_eq!(write(&board, |s| s.cursor().unwrap()), before);
     drop(other);

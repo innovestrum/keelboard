@@ -40,7 +40,7 @@ struct Signals {
     stopping: bool,
 }
 
-/// How long [`Board::call_waiting`] tries a call that meets another process's write lock, SQLite's
+/// How long [`Board::call`] tries a call that meets another process's write lock, SQLite's
 /// own default wait, and the pause between two tries.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 const BUSY_PAUSE: Duration = Duration::from_millis(50);
@@ -73,9 +73,9 @@ impl Board {
 
     /// Runs `f` with the store locked, then wakes the polls if it moved the cursor. The lock moves
     /// into the blocking task, so a call whose request was dropped still holds the store until it
-    /// finishes, and `idle` waits for it. SQLite's write lock isn't waited for here: a write that
-    /// can meet another process goes through [`Board::call_waiting`].
-    pub async fn call<T, F>(&self, f: F) -> Result<T, CallError>
+    /// finishes, and `idle` waits for it. It doesn't wait for SQLite's write lock: a write that
+    /// meets another process fails as busy, so writes go through [`Board::call`].
+    pub async fn call_once<T, F>(&self, f: F) -> Result<T, CallError>
     where
         F: FnOnce(&mut Store) -> T + Send + 'static,
         T: Send + 'static,
@@ -93,9 +93,10 @@ impl Board {
         .ok_or(CallError::Closed)
     }
 
-    /// `call`, tried again while another process, such as an export, holds SQLite's write lock. The
-    /// store is free between tries, so health checks and polls go on while a write waits.
-    pub async fn call_waiting<T, F>(&self, f: F) -> Result<crate::Result<T>, CallError>
+    /// What a route uses: `call_once`, tried again while another process, such as an export, holds
+    /// SQLite's write lock. The store is free between tries, so health checks and polls go on while
+    /// a write waits.
+    pub async fn call<T, F>(&self, f: F) -> Result<crate::Result<T>, CallError>
     where
         F: Fn(&mut Store) -> crate::Result<T> + Send + Sync + 'static,
         T: Send + 'static,
@@ -104,7 +105,7 @@ impl Board {
         let deadline = Instant::now() + BUSY_WAIT;
         loop {
             let f = Arc::clone(&f);
-            match self.call(move |store| f(store)).await? {
+            match self.call_once(move |store| f(store)).await? {
                 Err(e) if e.is_busy() && Instant::now() < deadline => sleep(BUSY_PAUSE).await,
                 out => return Ok(out),
             }
@@ -247,7 +248,7 @@ async fn guard(State(policy): State<HostPolicy>, request: Request, next: Next) -
 
 /// `200 ok` once SQLite answers, `503` otherwise: what the container's `HEALTHCHECK` polls.
 async fn health(State(board): State<Board>) -> Response {
-    match board.call(|s| s.ping()).await {
+    match board.call_once(|s| s.ping()).await {
         Ok(Ok(())) => (StatusCode::OK, "ok\n").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
     }
@@ -259,7 +260,7 @@ async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
     let Some(id) = BlobId::parse(&id) else {
         return (StatusCode::NOT_FOUND, "no such blob\n").into_response();
     };
-    match board.call_waiting(move |s| s.blob(id)).await {
+    match board.call(move |s| s.blob(id)).await {
         Ok(Ok(Some(blob))) => blob_response(blob),
         Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no such blob\n").into_response(),
         Ok(Err(e)) => {

@@ -220,7 +220,7 @@ async fn read_board(
         board.moved_from(cursor, api.poll_wait).await;
     }
     let view = board
-        .call_waiting(move |store| view(store, api.project_name.as_deref()))
+        .call(move |store| view(store, api.project_name.as_deref()))
         .await??;
     Ok(json_response(&view))
 }
@@ -338,7 +338,7 @@ async fn answer(
         project: None,
     };
     let saved = board
-        .call_waiting(move |store| store.answer_ask(&id, input.clone()))
+        .call(move |store| store.answer_ask(&id, input.clone()))
         .await??;
     Ok(json_response(&without_project(saved.doc).into()))
 }
@@ -360,7 +360,7 @@ async fn remove(
 ) -> Result<StatusCode, Refused> {
     let body: RemoveBody = from_json(&headers, &body)?;
     board
-        .call_waiting(move |store| remove_seen(store, &id, &body.for_created_at))
+        .call(move |store| remove_seen(store, &id, &body.for_created_at))
         .await??;
     Ok(StatusCode::NO_CONTENT)
 }
