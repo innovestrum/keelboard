@@ -236,6 +236,44 @@ fn an_export_under_concurrent_writes_is_one_consistent_moment() {
     });
 }
 
+/// An export's read holds SQLite's write lock for a moment when it catches a commit halfway. Here
+/// another connection holds it on purpose, and longer, as each kind of write begins.
+#[test]
+fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
+    type Write = fn(&mut Store) -> keelboard::Result<()>;
+    let writes: [(&str, Write); 7] = [
+        ("put", |s| s.put_blob(b"x", "image/png").map(drop)),
+        ("push", |s| {
+            s.push(ENG, "q1-1", ask(1, ENG, None), None).map(drop)
+        }),
+        ("answer", |s| s.answer_ask("q1-1", answer("a")).map(drop)),
+        ("submit", |s| s.submit().map(drop)),
+        ("close", |s| s.close(ENG, "q1-1", 1).map(drop)),
+        ("remove", |s| s.remove("q1-1").map(drop)),
+        ("drop", |s| s.drop_ask(ENG, "q1-1", 3, None)),
+    ];
+    let dir = Dir::new();
+    let mut s = dir.board("live");
+    let mut other = rusqlite::Connection::open(dir.at("live/board.db")).unwrap();
+    let begin = std::sync::Barrier::new(2);
+    for (name, write) in writes {
+        let lock = other
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let writer = scope.spawn(|| {
+                begin.wait();
+                write(&mut s)
+            });
+            begin.wait();
+            std::thread::sleep(Duration::from_millis(100));
+            lock.rollback().unwrap();
+            let written = writer.join().unwrap();
+            assert!(written.is_ok(), "{name}: {written:?}");
+        });
+    }
+}
+
 #[test]
 fn an_export_leaves_the_live_data_dir_alone() {
     let dir = Dir::new();
