@@ -1,6 +1,6 @@
 # 0006: An export is one SQLite file
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-21)
 - Issue: #11
 
 ## Context
@@ -35,7 +35,7 @@ Neither std nor `Cargo.lock` has tar or a compressor. Measured on this code (rel
 - A concurrent or repeated call: an import is refused while a server or another import holds the data dir, and on a data dir that has a board. The lock doesn't reach across machines or between a Mac host and a container's VM, as SQLite's own locks don't. If locking itself fails, as on a filesystem that can't lock a directory, the server starts with a warning and an import is refused. A one-off lock error at a server's start leaves that server unguarded: until it creates `board.db`, an import could take the same empty directory.
 - A hostile or malformed input: the header is checked before SQLite opens the file, the table definitions against our migrations before any table is read, then `quick_check`. Rows are copied into our own database. Blob ids parse only as `BlobId`, sizes must match the bytes, and types go through the inline list again. There are no paths in the format. Ask docs are not checked against the question schema or their own columns: an import trusts its archive for what the asks say, and clients treat that text as data (`AGENTS.md` §7).
 - A resource exhausted: disk-full is `Error::DiskFull` and leaves the target empty. Blob bytes are bounded by the quota; the rest by the archive's own size, since nothing in it expands. One blob is in memory at a time. SQLite holds at most 10^9 bytes in one value, so a larger blob would fail the export; the upload's body limit (#17) has to stay under that.
-- Bit rot: SQLite pages carry no checksum. A changed byte inside a blob, or one that leaves a doc valid JSON, isn't noticed.
+- Bit rot: SQLite pages carry no checksum. A changed byte inside a blob, or one that leaves a doc valid JSON, isn't noticed. A checksum can be added later as a new archive layout.
 
 ## Compliance
 
