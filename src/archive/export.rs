@@ -44,7 +44,7 @@ fn export_from(data_dir: &Path, volume: &dyn Volume, dest: &Path) -> Result<Expo
             continue;
         };
         fs::File::open(&temp.0)?.sync_all()?;
-        publish(&temp.0, dest)?;
+        publish(&temp.0, dest, |temp, dest| fs::hard_link(temp, dest))?;
         data_dir::sync(parent(dest)).map_err(ArchiveError::not_synced(dest))?;
         return Ok(exported);
     }
@@ -142,8 +142,12 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
 
 /// A hard link fails on a name taken since the export began, where a rename would replace it. Some
 /// filesystems have no links (exFAT); there only the moment between check and rename is open.
-fn publish(temp: &Path, dest: &Path) -> Result<()> {
-    match fs::hard_link(temp, dest) {
+fn publish(
+    temp: &Path,
+    dest: &Path,
+    link: impl FnOnce(&Path, &Path) -> io::Result<()>,
+) -> Result<()> {
+    match link(temp, dest) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
             Err(ArchiveError::Exists(dest.to_owned()))
@@ -296,6 +300,29 @@ mod tests {
         let refused = export_racing(&dir, || fs::write(dir.join("out"), b"theirs").unwrap());
         assert!(matches!(refused, Err(ArchiveError::Exists(_))));
         assert_eq!(fs::read(dir.join("out")).unwrap(), b"theirs");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn publishing_never_replaces_a_file_with_or_without_hard_links() {
+        let dir = data_dir("publish");
+        let (temp, dest) = (dir.join("temp"), dir.join("dest"));
+        type Link = fn(&Path, &Path) -> io::Result<()>;
+        let links: [Link; 2] = [
+            |temp, dest| fs::hard_link(temp, dest),
+            |_, _| Err(io::ErrorKind::Unsupported.into()),
+        ];
+        for link in links {
+            fs::write(&temp, b"ours").unwrap();
+            fs::write(&dest, b"theirs").unwrap();
+            let refused = publish(&temp, &dest, link);
+            assert!(matches!(refused, Err(ArchiveError::Exists(_))));
+            assert_eq!(fs::read(&dest).unwrap(), b"theirs");
+            fs::remove_file(&dest).unwrap();
+            publish(&temp, &dest, link).unwrap();
+            assert_eq!(fs::read(&dest).unwrap(), b"ours");
+            fs::remove_file(&dest).unwrap();
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 

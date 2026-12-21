@@ -26,8 +26,8 @@ pub(crate) struct DirLock {
 }
 
 impl DirLock {
-    /// A server's claim; `None` while an import runs. On a filesystem that can't lock, the server
-    /// runs without one: the import's claim fails there too, so the two still never meet.
+    /// A server's claim; `None` while an import runs. Any other failure to lock leaves the
+    /// server running without one: on a filesystem that can't lock, an import's claim fails too.
     pub(crate) fn shared(dir: &Path) -> io::Result<Option<Self>> {
         Self::shared_by(dir, fs::File::try_lock_shared)
     }

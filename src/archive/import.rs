@@ -22,15 +22,17 @@ const LOST_FOUND: &str = "lost+found";
 
 /// Restores `archive` into the empty `data_dir`, whole or not at all.
 pub fn import(data_dir: &Path, blob_quota: u64, archive: &Path) -> Result<Summary> {
-    import_through(data_dir, blob_quota, archive, |dir| dir)
+    import_through(data_dir, blob_quota, archive, |dir| dir, data_dir::sync)
 }
 
-/// `import`, with the volume the blobs are written through wrapped by `wrap` (tests inject a failing one).
+/// `import`, with the volume the blobs are written through wrapped by `wrap`, and the directory sync
+/// (tests inject failing ones).
 fn import_through<V: Volume>(
     data_dir: &Path,
     blob_quota: u64,
     archive: &Path,
     wrap: impl FnOnce(DirVolume) -> V,
+    sync: impl Fn(&Path) -> io::Result<()>,
 ) -> Result<Summary> {
     fs::create_dir_all(data_dir).map_err(|source| ArchiveError::File {
         path: data_dir.to_owned(),
@@ -47,7 +49,7 @@ fn import_through<V: Volume>(
         .map_err(ArchiveError::from)
         .and_then(|volume| source.restore(&staging, &mut wrap(volume)))
         .and_then(|summary| {
-            place(&staging, data_dir)?;
+            place(&staging, data_dir, sync)?;
             Ok(summary)
         });
     if restored.is_err() {
@@ -84,15 +86,14 @@ fn require_empty(data_dir: &Path) -> Result<()> {
 }
 
 /// The database goes last: until it is there the board doesn't exist, and once it is the blobs are too.
-fn place(staging: &Path, data_dir: &Path) -> Result<()> {
-    data_dir::sync(&staging.join(BLOBS_DIR))?;
+fn place(staging: &Path, data_dir: &Path, sync: impl Fn(&Path) -> io::Result<()>) -> Result<()> {
+    sync(&staging.join(BLOBS_DIR))?;
     fs::rename(staging.join(BLOBS_DIR), data_dir.join(BLOBS_DIR))?;
-    data_dir::sync(data_dir)?;
+    sync(data_dir)?;
     fs::rename(staging.join(DB_FILE), data_dir.join(DB_FILE))?;
-    data_dir::sync(data_dir).map_err(ArchiveError::not_synced(data_dir))?;
     // Empty by now; left behind beside a database it means nothing.
     let _ = fs::remove_dir_all(staging);
-    Ok(())
+    sync(data_dir).map_err(ArchiveError::not_synced(data_dir))
 }
 
 /// An archive that passed every check that needs no copy.
@@ -307,6 +308,8 @@ fn rejected(e: crate::Error) -> ArchiveError {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::blobs::BlobId;
 
@@ -331,10 +334,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_disk_that_fills_mid_import_is_its_own_error_and_leaves_the_data_dir_empty() {
+    /// A root to remove, a data dir to import into and an archive with two blobs.
+    fn two_blobs(name: &str) -> (PathBuf, PathBuf, PathBuf) {
         let root =
-            std::env::temp_dir().join(format!("keelboard-import-full-{}", std::process::id()));
+            std::env::temp_dir().join(format!("keelboard-import-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (from, to, file) = (root.join("from"), root.join("to"), root.join("archive"));
         fs::create_dir_all(&from).unwrap();
@@ -342,8 +345,41 @@ mod tests {
         s.put_blob(b"one", "image/png").unwrap();
         s.put_blob(b"two", "image/png").unwrap();
         super::super::export(&from, &file).unwrap();
+        (root, to, file)
+    }
 
-        let full = import_through(&to, 100, &file, |dir| Full(dir, false));
+    #[test]
+    fn a_failed_sync_undoes_the_import_before_the_database_is_in_place_and_never_after() {
+        let (root, to, file) = two_blobs("sync");
+        // Fails on the data dir itself, once the blobs are in it: before or after the database is.
+        let failing_when = |placed: bool| {
+            let to = to.clone();
+            move |dir: &Path| {
+                if dir == to && to.join(DB_FILE).exists() == placed {
+                    return Err(io::Error::other("no sync"));
+                }
+                Ok(())
+            }
+        };
+        let early = import_through(&to, 100, &file, |dir| dir, failing_when(false));
+        assert!(matches!(early, Err(ArchiveError::Store(_))), "{early:?}");
+        assert_eq!(fs::read_dir(&to).unwrap().count(), 0);
+
+        let late = import_through(&to, 100, &file, |dir| dir, failing_when(true));
+        assert!(
+            matches!(late, Err(ArchiveError::NotSynced { .. })),
+            "{late:?}"
+        );
+        assert!(!to.join(STAGING_DIR).exists());
+        let store = Store::open(to.join(DB_FILE)).unwrap();
+        assert_eq!(store.blobs().unwrap().len(), 2);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_disk_that_fills_mid_import_is_its_own_error_and_leaves_the_data_dir_empty() {
+        let (root, to, file) = two_blobs("full");
+        let full = import_through(&to, 100, &file, |dir| Full(dir, false), data_dir::sync);
         assert!(
             matches!(full, Err(ArchiveError::Store(crate::Error::DiskFull(_)))),
             "{full:?}"
