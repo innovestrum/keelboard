@@ -1385,6 +1385,24 @@ fn a_reopen_stops_the_seven_days_and_the_next_settle_starts_new_ones() {
     assert_eq!(s.expire().unwrap(), ["q"]);
 }
 
+/// Uploaded long before the ask was settled: the week counts from the settle, for the file too.
+#[test]
+fn an_old_file_stays_as_long_as_its_settled_ask() {
+    let (mut s, set) = store_at(DAY_0);
+    let shown = s.put_blob(b"shown", "image/png").unwrap().id;
+    let mut doc = ask(&ENG, T1);
+    doc["files"] = json!([{ "name": "shot", "url": shown.url() }]);
+    decided(&mut s, "q", doc);
+    set("2026-12-06T10:00:00.000Z");
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    set("2026-12-13T09:59:59.999Z");
+    s.expire().unwrap();
+    assert_eq!(s.blob(shown).unwrap().unwrap().bytes, b"shown");
+    set("2026-12-13T10:00:00.000Z");
+    assert_eq!(s.expire().unwrap(), ["q"]);
+    assert_eq!(s.blob(shown).unwrap(), None);
+}
+
 /// A clock set back, or one that says nothing SQLite can read, keeps what is there.
 #[test]
 fn a_clock_set_back_clears_nothing() {

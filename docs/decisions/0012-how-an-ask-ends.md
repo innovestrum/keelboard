@@ -44,7 +44,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 ### Seven days
 
 - **The time is fixed,** not a setting. It counts from `settledAt` or `withdrawnAt`, and a reopened ask starts again at its next `settle`.
-- **The server clears overdue asks when it starts and then every hour.** So an ask can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
+- **The server clears overdue asks and files when it starts and then every hour.** So one can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
 - **No other ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
 - **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early. One that was set back keeps them longer.
 - **Files go with the last ask on the board that names them.** A file no ask names goes 7 days after its upload: a correction took it out, a repeated push uploaded it twice, or its push never came. A push deletes no file, because the next one may name it.
@@ -53,6 +53,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 - **An id is never used again.** The event log names every id that was ever pushed, and nothing is deleted from it. A push is refused with `IdUsed` when the log knows the id and no ask holds it. This needs no list of its own, travels in an export, and covers ids dropped before this record. **Anyone who ever shortens the log has to keep the ids.**
 - **The log holds no text:** only ids, roles, times, versions and what happened. The record link and the reason for a withdrawal stay with the ask. The id stays in the log, so it shouldn't say anything private.
+- **"Delete now" takes the files the ask names at that moment.** A picture that a correction replaced earlier, or the second copy from a repeated push, is in no ask any more. It goes 7 days after its upload.
 - **Deleted text is overwritten in the database file** (SQLite's `secure_delete`), and the write-ahead log is emptied. If an export is reading at that moment, the next hourly round empties it. An export made earlier still has the text.
 
 ### The same content again
@@ -76,6 +77,7 @@ Migration 4 changes data only.
 - **A second `settle` that succeeds.** Two sessions of one role would both act on one answer.
 - **Letting a reopened answer be settled again.** See above.
 - **Removing a settled ask.** The role has already acted, so a removal would tell it nothing it can use. Reopening or deleting says what the owner means.
+- **Remembering every file an ask ever had,** so that "Delete now" takes those too. It needs a table that every push keeps in step, for files that no ask shows and that go within a week anyway.
 - **A table of used ids.** It would repeat what the log already says, and could disagree with it.
 - **Deleting a file as soon as no ask names it.** An agent that uploads one picture for two asks could lose it before the second push, and nobody would be told.
 - **Clearing on every write.** A quiet board would never clear anything.

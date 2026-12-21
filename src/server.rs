@@ -203,11 +203,11 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
     Ok(stopped)
 }
 
-/// How far past its seven days a settled ask can stay; the board does nothing else by the clock.
+/// How far past its seven days an ended ask, or a file in no ask, can stay.
 const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
-/// Clears overdue asks (ADR-0012), first at the start and then `every` so often. A failed round costs
-/// nothing but time: the next one finds the same asks.
+/// Clears overdue asks and files (ADR-0012), first at the start and then `every` so often. A failed
+/// round costs nothing but time: the next one finds the same ones.
 async fn sweep(board: Board, every: Duration) {
     loop {
         match board.call(Store::expire).await {

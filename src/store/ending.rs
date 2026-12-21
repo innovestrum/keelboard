@@ -107,13 +107,14 @@ impl Store {
         Ok(ask)
     }
 
-    /// The owner doesn't want to wait for [`MEMORY_DAYS`]: the ask, its answer and its files go now.
-    /// The event log keeps the id, never a text.
+    /// The owner doesn't want to wait for [`MEMORY_DAYS`]: the ask, its answer and the files it names go
+    /// now. The event log keeps the id, never a text. A file a correction took out before, or a second
+    /// copy a repeated push uploaded, is in no ask any more: [`Store::expire`] clears it.
     pub fn delete_now(&mut self, id: &str) -> Result<()> {
         self.take_off(Actor::Owner, "ask.deleted", |tx, _| {
             let live = live_ask(tx, id)?;
             match str_field(&live.doc, "status").unwrap_or_default() {
-                "settled" | "withdrawn" => Ok(vec![live]),
+                "settled" | "withdrawn" => Ok((vec![live], HashSet::new())),
                 status => Err(Error::NotEnded {
                     id: id.into(),
                     status: status.into(),
@@ -127,32 +128,26 @@ impl Store {
     /// as old that no ask names go too: a correction took them out, or their push never came. No other
     /// ask ever expires: a wrong clock can cost this short memory and an upload that waits for its push.
     pub fn expire(&mut self) -> Result<Vec<String>> {
-        let gone = self.take_off(Actor::Board, "ask.expired", overdue)?;
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        let old = drop_unnamed(&tx, files_before(&tx, &now)?)?;
-        tx.commit()?;
-        self.remove_files(old);
-        Ok(gone)
+        self.take_off(Actor::Board, "ask.expired", |tx, now| {
+            Ok((overdue(tx, now)?, files_before(tx, now)?))
+        })
     }
 
-    /// Deletes the asks `pick` names, with their answers and the files no other ask names.
+    /// Deletes the asks `pick` names, with their answers, and of their files and the ones `pick` adds
+    /// those that no ask left on the board names.
     fn take_off(
         &mut self,
         actor: Actor,
         kind: &str,
-        pick: impl FnOnce(&Connection, &str) -> Result<Vec<Versioned>>,
+        pick: impl FnOnce(&Connection, &str) -> Result<(Vec<Versioned>, HashSet<BlobId>)>,
     ) -> Result<Vec<String>> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let gone = pick(&tx, &now)?;
+        let (gone, mut files) = pick(&tx, &now)?;
         for ask in &gone {
             tx.execute("delete from answers where id = ?1", [&ask.id])?;
             tx.execute("delete from asks where id = ?1", [&ask.id])?;
             log(&tx, &now, actor, kind, ask, json!({}))?;
-        }
-        let mut files = HashSet::new();
-        for ask in &gone {
             blobs::refs_in(&ask.doc, &mut files);
         }
         let files = drop_unnamed(&tx, files)?;

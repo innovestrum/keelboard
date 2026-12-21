@@ -27,7 +27,7 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 | close | `update` `{status: closed, closedAt}` with version | none: record the decision first, then `settle` ([ADR-0012](../../../docs/decisions/0012-how-an-ask-ends.md)) |
 | drop | `delete` with versions | `settle` with the answer read, or `withdraw` with a reason; the ask goes after 7 days |
 | removed | `removedAt` on the ask | `remove` (owner), seen in `unsettled`; `settle` without an answer acknowledges it |
-| prune | delete `q<issue>-*` | `withdraw` each open ask with that `project.issue`, `settle` the answered and removed ones; ended ones go by themselves |
+| prune | delete `q<issue>-*` | for each ask with that `project.issue`: `withdraw` it if unanswered, else record the decision, then `settle`; acknowledge a removed one. A reopened one stays until the owner answers again; ended ones go by themselves |
 
 ## push
 
