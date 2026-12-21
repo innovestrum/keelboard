@@ -72,6 +72,16 @@ impl DirLock {
     }
 }
 
+/// Closing the descriptor isn't enough: a child forked meanwhile has a copy until its `exec`, and
+/// the lock lasts as long as any copy.
+#[cfg(unix)]
+impl Drop for DirLock {
+    fn drop(&mut self) {
+        // Nothing to do about a failure: the close that follows is the fallback.
+        let _ = self.dir.unlock();
+    }
+}
+
 /// Makes the renames in `dir` survive a power loss, where the filesystem can sync a directory.
 #[cfg(unix)]
 pub(crate) fn sync(dir: &Path) -> io::Result<()> {
@@ -105,5 +115,21 @@ mod tests {
         assert!(DirLock::take(&dir, fails).is_err());
         let held: TryLock = |_| Err(fs::TryLockError::WouldBlock);
         assert!(DirLock::shared_by(&dir, held).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_dropped_lock_is_free_even_while_a_copy_is_open_and_frees_no_other() {
+        let dir = std::env::temp_dir().join(format!("keelboard-lock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (one, other) = (
+            DirLock::shared(&dir).unwrap().unwrap(),
+            DirLock::shared(&dir).unwrap().unwrap(),
+        );
+        let _copy = one.dir.try_clone().unwrap();
+        drop(one);
+        assert!(DirLock::exclusive(&dir).unwrap().is_none());
+        drop(other);
+        assert!(DirLock::exclusive(&dir).unwrap().is_some());
+        fs::remove_dir(&dir).unwrap();
     }
 }
