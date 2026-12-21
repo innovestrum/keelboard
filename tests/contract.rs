@@ -1463,6 +1463,35 @@ fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The last thing a round of clearing deletes is an old file no ask names. When that fails, the asks
+/// before it stay too, and the next round finds everything again.
+#[test]
+fn a_round_of_clearing_that_fails_halfway_clears_nothing() {
+    let dir = blob_dir("round");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db)
+        .unwrap()
+        .with_clock(|| "2020-01-01T00:00:00.000Z".into());
+    let loose = s.put_blob(b"loose", "image/png").unwrap();
+    decided(&mut s, "q", ask(&ENG, T1));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    s = s.with_clock(|| "2020-01-08T00:00:00.000Z".into());
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "create trigger t before delete on blobs begin select raise(abort, 'dies here'); end",
+    )
+    .unwrap();
+    let before = raw(&db);
+    assert!(s.expire().is_err());
+    assert_eq!(raw(&db), before);
+    assert_eq!(s.blob(loose.id).unwrap().unwrap().bytes, b"loose");
+    conn.execute_batch("drop trigger t").unwrap();
+    assert_eq!(s.expire().unwrap(), ["q"]);
+    assert!(s.blobs().unwrap().is_empty());
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The board's own directory, except that no file ever goes: what a kill before the deletion leaves.
 struct Undeleting(DirVolume);
 
