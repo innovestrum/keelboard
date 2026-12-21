@@ -8,6 +8,7 @@
 //! local callers apart is the role tokens' job (step 3), not this guard's.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
@@ -16,9 +17,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use thiserror::Error;
-use tokio::sync::Mutex;
+use tokio::sync::{watch, Mutex};
 use tokio::task::JoinError;
+use tokio::time::{sleep, timeout, Instant};
 
+use crate::api::{self, Api};
 use crate::blobs::{self, Blob, BlobId};
 use crate::store::Store;
 
@@ -27,7 +30,20 @@ use crate::store::Store;
 #[derive(Clone)]
 pub struct Board {
     store: Arc<Mutex<Option<Store>>>,
+    signals: Arc<watch::Sender<Signals>>,
 }
+
+/// What a waiting poll wakes on.
+struct Signals {
+    /// The cursor after the last store call.
+    seq: i64,
+    stopping: bool,
+}
+
+/// How long [`Board::call`] tries a call that meets another process's write lock, SQLite's
+/// own default wait, and the pause between two tries.
+const BUSY_WAIT: Duration = Duration::from_secs(5);
+const BUSY_PAUSE: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Error)]
 pub enum CallError {
@@ -40,22 +56,74 @@ pub enum CallError {
 
 impl Board {
     pub fn new(store: Store) -> Self {
+        store
+            .fail_when_busy()
+            .expect("SQLite sets a busy timeout on any open connection");
+        // A cursor that can't be read now only makes the first poll answer at once.
+        let seq = store.cursor().unwrap_or_default();
+        let signals = Signals {
+            seq,
+            stopping: false,
+        };
         Board {
             store: Arc::new(Mutex::new(Some(store))),
+            signals: Arc::new(watch::Sender::new(signals)),
         }
     }
 
-    /// Runs `f` with the store locked. The lock moves into the blocking task, so a call whose
-    /// request was dropped still holds the store until it finishes, and `idle` waits for it.
-    pub async fn call<T, F>(&self, f: F) -> Result<T, CallError>
+    /// Runs `f` with the store locked, then wakes the polls if it moved the cursor. The lock moves
+    /// into the blocking task, so a call whose request was dropped still holds the store until it
+    /// finishes, and `idle` waits for it. It doesn't wait for SQLite's write lock: a write that
+    /// meets another process fails as busy, so writes go through [`Board::call`].
+    pub async fn call_once<T, F>(&self, f: F) -> Result<T, CallError>
     where
         F: FnOnce(&mut Store) -> T + Send + 'static,
         T: Send + 'static,
     {
         let mut guard = Arc::clone(&self.store).lock_owned().await;
-        tokio::task::spawn_blocking(move || guard.as_mut().map(f))
-            .await?
-            .ok_or(CallError::Closed)
+        let signals = Arc::clone(&self.signals);
+        tokio::task::spawn_blocking(move || {
+            guard.as_mut().map(|store| {
+                let out = f(store);
+                announce(store, &signals);
+                out
+            })
+        })
+        .await?
+        .ok_or(CallError::Closed)
+    }
+
+    /// What a route uses: `call_once`, tried again while another process, such as an export, holds
+    /// SQLite's write lock. The store is free between tries, so health checks and polls go on while
+    /// a write waits.
+    pub async fn call<T, F>(&self, f: F) -> Result<crate::Result<T>, CallError>
+    where
+        F: Fn(&mut Store) -> crate::Result<T> + Send + Sync + 'static,
+        T: Send + 'static,
+    {
+        let f = Arc::new(f);
+        let deadline = Instant::now() + BUSY_WAIT;
+        loop {
+            let f = Arc::clone(&f);
+            match self.call_once(move |store| f(store)).await? {
+                Err(e) if e.is_busy() && Instant::now() < deadline => sleep(BUSY_PAUSE).await,
+                out => return Ok(out),
+            }
+        }
+    }
+
+    /// Resolves once the cursor is another one than `since`, at once if it already is, or when `limit`
+    /// is over or the board stops. It compares with the last cursor announced rather than wait for the
+    /// next announcement, so a change that came before this call isn't missed.
+    pub async fn moved_from(&self, since: i64, limit: Duration) {
+        let mut signals = self.signals.subscribe();
+        let moved = signals.wait_for(|s| s.stopping || s.seq != since);
+        let _ = timeout(limit, moved).await;
+    }
+
+    /// Ends every `moved_from`, now and later: an open poll would hold the stop for the whole drain.
+    pub fn end_waits(&self) {
+        self.signals.send_modify(|s| s.stopping = true);
     }
 
     /// Resolves once no call holds the store.
@@ -67,6 +135,13 @@ impl Board {
     pub fn take(&self) -> Option<Store> {
         self.store.try_lock().ok()?.take()
     }
+}
+
+/// Runs before the store is released, so no reader sees a cursor that isn't announced yet.
+fn announce(store: &Store, signals: &watch::Sender<Signals>) {
+    // Unreadable now, it is announced by the next call; a poll re-reads the board after its wait anyway.
+    let Ok(seq) = store.cursor() else { return };
+    signals.send_if_modified(|s| std::mem::replace(&mut s.seq, seq) != seq);
 }
 
 /// The names a request may address the board by: the loopback ones and `KEELBOARD_ALLOWED_HOSTS`.
@@ -173,7 +248,7 @@ async fn guard(State(policy): State<HostPolicy>, request: Request, next: Next) -
 
 /// `200 ok` once SQLite answers, `503` otherwise: what the container's `HEALTHCHECK` polls.
 async fn health(State(board): State<Board>) -> Response {
-    match board.call(|s| s.ping()).await {
+    match board.call_once(|s| s.ping()).await {
         Ok(Ok(())) => (StatusCode::OK, "ok\n").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
     }
@@ -215,11 +290,12 @@ fn blob_response(blob: Blob) -> Response {
 }
 
 /// Every route, the fallback included, sits behind the guard.
-pub fn router(board: Board, policy: HostPolicy) -> Router {
+pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .route("/_blob/{id}", get(blob))
-        .with_state(board)
+        .with_state(board.clone())
+        .nest("/api", api::routes(board, api))
         .layer(middleware::from_fn_with_state(policy, guard))
 }
 

@@ -17,7 +17,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - **Serving.** `GET /_blob/{id}` sits behind the Host/Origin guard. Blobs are stored with their declared type only when it is on an inline list: png, jpeg, gif and webp images, webm, ogg, mpeg and wav audio, and webm video. Everything else, SVG, HTML and PDF included, is stored and served as `application/octet-stream` with `Content-Disposition: attachment`. Every blob response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 - **A write timeout.** `KEELBOARD_WRITE_TIMEOUT_SECS` (default 30) closes a connection whose response writes make no progress for that long (`src/server/stall.rs`). Without it, a client that stops reading a blob would hold its connection slot forever.
 - **Outside the event log.** Attachments aren't board state: the ask that names a blob is the event, and agents' cursors don't wake on uploads.
-- **Not here:** no route takes a body. The upload route, its body limit and its body-read timeout come with `keelboard upload` (#17).
+- **Not here:** the upload route, with its own body limit, comes with `keelboard upload` (#17).
 
 ## Rejected
 

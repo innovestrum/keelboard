@@ -68,6 +68,14 @@ pub enum Error {
     Json(#[from] serde_json::Error),
 }
 
+impl Error {
+    /// Another connection held SQLite's write lock for longer than this one waits. Nothing was
+    /// written, and the same call may pass a moment later.
+    pub fn is_busy(&self) -> bool {
+        matches!(self, Error::Db(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
+    }
+}
+
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Self {
         match e.sqlite_error_code() {

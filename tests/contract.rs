@@ -537,26 +537,6 @@ fn a_removal_of_a_closed_ask_says_so() {
 }
 
 #[test]
-fn submit_lists_answered_ids_per_role() {
-    let mut s = store();
-    let shop = Role::new("shop").unwrap();
-    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
-    s.push(&PROD, "q2-1", ask(&PROD, T1), None).unwrap();
-    s.push(&PROD, "q3-1", ask(&PROD, T1), None).unwrap();
-    s.push(&shop, "guest-orders", ask(&shop, T1), None).unwrap();
-    s.push(&shop, "again", ask(&shop, T1), None).unwrap();
-    for id in ["q1-1", "q3-1", "again", "guest-orders"] {
-        s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
-    }
-    let e = s.submit().unwrap();
-    assert_eq!(e.kind, "answers.submitted");
-    assert_eq!(
-        e.payload,
-        json!({ "engineering": ["q1-1"], "product": ["q3-1"], "shop": ["guest-orders", "again"] })
-    );
-}
-
-#[test]
 fn the_event_log_is_a_resumable_cursor() {
     let mut s = store();
     s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();

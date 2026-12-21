@@ -7,7 +7,6 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
@@ -17,23 +16,12 @@ use std::time::{Duration, Instant};
 use axum::routing::post;
 use axum::Router;
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::server::serve;
-use keelboard::{Config, Limits, Role, Stopped, Store};
+use keelboard::{Api, Config, Limits, Role, Stopped, Store};
 use serde_json::json;
-use tokio::sync::oneshot;
 
-/// A fresh directory per test under the system temp dir; removed by the test that made it.
-fn temp_dir() -> PathBuf {
-    static N: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "keelboard-test-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::SeqCst)
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+#[path = "common/serving.rs"]
+mod serving;
+use serving::{fire, start, stop, temp_dir, Running, WAIT};
 
 fn wal(db: &Path) -> PathBuf {
     let mut p = db.as_os_str().to_owned();
@@ -41,51 +29,11 @@ fn wal(db: &Path) -> PathBuf {
     PathBuf::from(p)
 }
 
-struct Running {
-    addr: SocketAddr,
-    stop: oneshot::Sender<()>,
-    /// Signals once `serve` has seen the stop.
-    fired: mpsc::Receiver<()>,
-    done: mpsc::Receiver<Stopped>,
-}
-
 /// The defaults, with the drain given.
 fn drain(drain: Duration) -> Limits {
     Limits {
         drain,
         ..Limits::from(&Config::default())
-    }
-}
-
-/// Serves `app` on a free loopback port in its own runtime, shut down the way `server::run` does it.
-fn start(app: Router, board: Board, limits: Limits) -> Running {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.set_nonblocking(true).unwrap();
-    let addr = listener.local_addr().unwrap();
-    let (stop, stopped) = oneshot::channel::<()>();
-    let (fired_tx, fired) = mpsc::channel();
-    let (done_tx, done) = mpsc::channel();
-    std::thread::spawn(move || {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let result = rt.block_on(async move {
-            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            let shutdown = async move {
-                let _ = stopped.await;
-                fired_tx.send(()).unwrap();
-            };
-            serve(listener, app, &board, limits, shutdown).await
-        });
-        rt.shutdown_background();
-        done_tx.send(result.unwrap()).unwrap();
-    });
-    Running {
-        addr,
-        stop,
-        fired,
-        done,
     }
 }
 
@@ -116,21 +64,9 @@ fn board_app() -> Running {
     let app = router(
         board.clone(),
         HostPolicy::new(&["mac.tailnet.ts.net".into()]),
+        Api::from(&Config::default()),
     );
     start(app, board, drain(Duration::from_secs(5)))
-}
-
-const WAIT: Duration = Duration::from_secs(10);
-
-/// Sends the stop and waits until `serve` has seen it.
-fn fire(server: Running) -> (mpsc::Receiver<Stopped>, SocketAddr) {
-    server.stop.send(()).unwrap();
-    server.fired.recv_timeout(WAIT).unwrap();
-    (server.done, server.addr)
-}
-
-fn stop(server: Running) -> Stopped {
-    fire(server).0.recv_timeout(WAIT).unwrap()
 }
 
 #[test]
@@ -206,7 +142,7 @@ fn gated_write(board: &Board) -> (Router, mpsc::Receiver<()>, mpsc::Sender<()>) 
         let (board, entered_tx, gate) = (board.clone(), entered_tx.clone(), gate.clone());
         async move {
             board
-                .call(move |store| {
+                .call_once(move |store| {
                     entered_tx.send(()).unwrap();
                     gate.lock().unwrap().recv().unwrap();
                     let role = Role::new("engineering").unwrap();
@@ -358,7 +294,11 @@ const HALF_SENT: &str = "GET /healthz HTTP/1.1\r\nHost: 127.0.0.1";
 
 fn limited(header_timeout: Duration, max_connections: usize, drain: Duration) -> Running {
     let board = Board::new(Store::open_in_memory().unwrap());
-    let app = router(board.clone(), HostPolicy::new(&[]));
+    let app = router(
+        board.clone(),
+        HostPolicy::new(&[]),
+        Api::from(&Config::default()),
+    );
     let limits = Limits {
         header_timeout,
         write_timeout: LONG,
@@ -513,7 +453,11 @@ fn blob_app(blobs: &[(&[u8], &str)], limits: Limits) -> (Running, Vec<String>) {
         .map(|(bytes, ty)| store.put_blob(bytes, ty).unwrap().id.url())
         .collect();
     let board = Board::new(store);
-    let app = router(board.clone(), HostPolicy::new(&[]));
+    let app = router(
+        board.clone(),
+        HostPolicy::new(&[]),
+        Api::from(&Config::default()),
+    );
     (start(app, board, limits), urls)
 }
 

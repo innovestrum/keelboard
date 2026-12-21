@@ -18,7 +18,9 @@ pub const DRAIN_SECS: &str = "KEELBOARD_DRAIN_SECS";
 pub const HEADER_TIMEOUT_SECS: &str = "KEELBOARD_HEADER_TIMEOUT_SECS";
 pub const MAX_CONNECTIONS: &str = "KEELBOARD_MAX_CONNECTIONS";
 pub const WRITE_TIMEOUT_SECS: &str = "KEELBOARD_WRITE_TIMEOUT_SECS";
+pub const BODY_TIMEOUT_SECS: &str = "KEELBOARD_BODY_TIMEOUT_SECS";
 pub const BLOB_QUOTA_MIB: &str = "KEELBOARD_BLOB_QUOTA_MIB";
+pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -28,6 +30,7 @@ const DEFAULT_DRAIN_SECS: u64 = 8;
 const DEFAULT_HEADER_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_MAX_CONNECTIONS: usize = 256;
 const DEFAULT_WRITE_TIMEOUT_SECS: u32 = 30;
+const DEFAULT_BODY_TIMEOUT_SECS: u32 = 30;
 const MIB: u64 = 1 << 20;
 const DEFAULT_BLOB_QUOTA_MIB: u64 = 1024;
 /// Also the store's own default, for a store opened without a config.
@@ -53,8 +56,12 @@ pub struct Config {
     /// How long a response write may make no progress, a client that stopped reading, before the
     /// connection is closed.
     pub write_timeout: Duration,
+    /// How long a client may take to send a whole request body.
+    pub body_timeout: Duration,
     /// Bytes all blobs may take together.
     pub blob_quota: u64,
+    /// What the page calls this board; unset or blank is no name.
+    pub project_name: Option<String>,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -76,6 +83,8 @@ pub enum ConfigError {
     MaxConnections(String),
     #[error("{WRITE_TIMEOUT_SECS}={0:?} is not a whole number of seconds from 1")]
     WriteTimeoutSecs(String),
+    #[error("{BODY_TIMEOUT_SECS}={0:?} is not a whole number of seconds from 1")]
+    BodyTimeoutSecs(String),
     #[error("{BLOB_QUOTA_MIB}={0:?} is not a whole number of MiB from 1")]
     BlobQuotaMib(String),
     #[error("{0} is not valid UTF-8")]
@@ -93,7 +102,9 @@ impl Default for Config {
             header_timeout: Duration::from_secs(DEFAULT_HEADER_TIMEOUT_SECS.into()),
             max_connections: DEFAULT_MAX_CONNECTIONS,
             write_timeout: Duration::from_secs(DEFAULT_WRITE_TIMEOUT_SECS.into()),
+            body_timeout: Duration::from_secs(DEFAULT_BODY_TIMEOUT_SECS.into()),
             blob_quota: DEFAULT_BLOB_QUOTA,
+            project_name: None,
         }
     }
 }
@@ -151,6 +162,14 @@ impl Config {
             config.write_timeout =
                 timeout_secs(v).ok_or_else(|| ConfigError::WriteTimeoutSecs(v.clone()))?;
         }
+        if let Some(v) = vars.get(BODY_TIMEOUT_SECS) {
+            config.body_timeout =
+                timeout_secs(v).ok_or_else(|| ConfigError::BodyTimeoutSecs(v.clone()))?;
+        }
+        config.project_name = vars
+            .get(PROJECT_NAME)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
         if let Some(v) = vars.get(BLOB_QUOTA_MIB) {
             let mib = v.parse::<u64>().ok().filter(|&n| n > 0);
             let bytes = mib.and_then(|n| n.checked_mul(MIB));
@@ -218,7 +237,9 @@ mod tests {
         assert_eq!(c.header_timeout, Duration::from_secs(30));
         assert_eq!(c.max_connections, 256);
         assert_eq!(c.write_timeout, Duration::from_secs(30));
+        assert_eq!(c.body_timeout, Duration::from_secs(30));
         assert_eq!(c.blob_quota, 1 << 30);
+        assert_eq!(c.project_name, None);
     }
 
     #[test]
@@ -232,7 +253,9 @@ mod tests {
             (HEADER_TIMEOUT_SECS, "2"),
             (MAX_CONNECTIONS, "1"),
             (WRITE_TIMEOUT_SECS, "3"),
+            (BODY_TIMEOUT_SECS, "4"),
             (BLOB_QUOTA_MIB, "5"),
+            (PROJECT_NAME, " Guest shop "),
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
@@ -244,7 +267,11 @@ mod tests {
         assert_eq!(c.header_timeout, Duration::from_secs(2));
         assert_eq!(c.max_connections, 1);
         assert_eq!(c.write_timeout, Duration::from_secs(3));
+        assert_eq!(c.body_timeout, Duration::from_secs(4));
         assert_eq!(c.blob_quota, 5 << 20);
+        assert_eq!(c.project_name.as_deref(), Some("Guest shop"));
+        let blank = Config::from_vars([(PROJECT_NAME, " ")]).unwrap();
+        assert_eq!(blank.project_name, None);
     }
 
     #[test]
@@ -266,6 +293,10 @@ mod tests {
             assert_eq!(
                 bad(WRITE_TIMEOUT_SECS, v),
                 ConfigError::WriteTimeoutSecs(v.into())
+            );
+            assert_eq!(
+                bad(BODY_TIMEOUT_SECS, v),
+                ConfigError::BodyTimeoutSecs(v.into())
             );
         }
         for v in ["0", "-1", "", "17592186044416"] {

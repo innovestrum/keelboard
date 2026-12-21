@@ -11,6 +11,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
+use crate::api::Api;
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, DirLock};
 use crate::http::{self, Board, HostPolicy};
@@ -71,8 +72,8 @@ pub enum Stopped {
 }
 
 /// Serves `app` within `limits` until `shutdown` resolves, then stops accepting and gives in-flight
-/// requests, and the `board` calls they started, `limits.drain` to finish. A timed-out drain leaves
-/// the rest to the runtime's shutdown.
+/// requests, and the `board` calls they started, `limits.drain` to finish; waiting polls are answered
+/// at once. A timed-out drain leaves the rest to the runtime's shutdown.
 pub async fn serve<F>(
     listener: TcpListener,
     app: Router,
@@ -84,8 +85,10 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     let (fired_tx, fired_rx) = oneshot::channel();
+    let polled = board.clone();
     let graceful = async move {
         shutdown.await;
+        polled.end_waits();
         let _ = fired_tx.send(());
     };
     let mut server = tokio::spawn(accept::serve(listener, app, limits, graceful));
@@ -180,7 +183,11 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
         listener.local_addr()?,
         config.db_path().display()
     );
-    let app = http::router(board.clone(), HostPolicy::new(&config.allowed_hosts));
+    let app = http::router(
+        board.clone(),
+        HostPolicy::new(&config.allowed_hosts),
+        Api::from(config),
+    );
     let drain = config.drain;
     let stop = async move {
         stop.await;

@@ -4,9 +4,10 @@
 //! Blobs are the exception: attachments, not board state, so they stay out of the log; the ask that
 //! names one is the event (ADR-0005).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
@@ -257,7 +258,13 @@ impl Store {
         self
     }
 
-    fn now(&self) -> String {
+    /// Makes a call that meets another connection's write lock fail at once, where SQLite would
+    /// otherwise block its thread: for a caller that waits and tries again by itself.
+    pub(crate) fn fail_when_busy(&self) -> Result<()> {
+        Ok(self.conn.busy_timeout(Duration::ZERO)?)
+    }
+
+    pub(crate) fn now(&self) -> String {
         (self.clock)()
     }
 
@@ -283,7 +290,7 @@ impl Store {
         read_answer(&self.conn, id)
     }
 
-    /// Asks of one role (or all), optionally of one status, in the order they arrived. Removed asks are listed only when asked for by status.
+    /// Asks of one role (or all), optionally of one status, in the order they arrived.
     pub fn list(&self, role: Option<&Role>, status: Option<&str>) -> Result<Vec<Versioned>> {
         let mut stmt = self.conn.prepare(
             "select id, version, doc from asks
@@ -310,13 +317,8 @@ impl Store {
 
     /// Open asks of `role` carrying an answer given to them, oldest first.
     pub fn answered(&self, role: &Role) -> Result<Vec<Answered>> {
-        self.answered_by(Some(role))
-    }
-
-    /// `answered`, over every role when `None`.
-    fn answered_by(&self, role: Option<&Role>) -> Result<Vec<Answered>> {
         let mut out = Vec::new();
-        for ask in self.list(role, Some("open"))? {
+        for ask in self.list(Some(role), Some("open"))? {
             if let Some(answer) = self.answer(&ask.id)? {
                 if str_field(&answer.doc, "for") == str_field(&ask.doc, "createdAt") {
                     out.push(Answered { ask, answer });
@@ -324,6 +326,12 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// The `seq` of the last event, 0 before the first: where the board stands.
+    pub fn cursor(&self) -> Result<i64> {
+        let sql = "select coalesce(max(seq), 0) from events";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
@@ -604,38 +612,6 @@ impl Store {
             doc,
         })
     }
-
-    /// The owner's "send answers" button: one event listing the answered ids per role, so each role's
-    /// listener takes its own.
-    pub fn submit(&mut self) -> Result<Event> {
-        let mut per_role = BTreeMap::<String, Vec<String>>::new();
-        for Answered { ask, .. } in self.answered_by(None)? {
-            let role = str_field(&ask.doc, "role").unwrap_or_default();
-            per_role.entry(role.into()).or_default().push(ask.id);
-        }
-        let payload = json!(per_role);
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        let seq = append(
-            &tx,
-            &now,
-            Actor::Owner,
-            "answers.submitted",
-            None,
-            None,
-            payload.clone(),
-        )?;
-        tx.commit()?;
-        Ok(Event {
-            seq,
-            at: now,
-            actor: Actor::Owner.as_str().into(),
-            kind: "answers.submitted".into(),
-            subject: None,
-            role: None,
-            payload,
-        })
-    }
 }
 
 /// Blobs: stored on put, removed only by rotation (ADR-0005).
@@ -691,6 +667,13 @@ impl Store {
         let Some(meta) = meta else { return Ok(None) };
         let meta = blob_meta(meta)?;
         Ok(self.volume.read(id)?.map(|bytes| Blob { meta, bytes }))
+    }
+
+    /// The type a blob is stored with; `None` as in [`Store::blob`].
+    pub fn blob_type(&self, id: BlobId) -> Result<Option<String>> {
+        let sql = "select content_type from blobs where id = ?1";
+        let row = self.conn.query_row(sql, [id.to_string()], |r| r.get(0));
+        Ok(row.optional()?)
     }
 
     /// Every blob, oldest first: what an export carries.

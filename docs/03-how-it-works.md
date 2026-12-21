@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. Every rule below is in its code. **What is not built:** the ways in. No agent and no owner can reach an ask over the network yet. The agent tools ([#15](https://github.com/innovestrum/keelboard/issues/15)) and the board page ([#9](https://github.com/innovestrum/keelboard/issues/9)) are planned.
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The server side of the board page is built too: it hands out the asks, says when something changed, and takes answers and removals. Every rule below is in the code. **What is not built:** the page itself ([#9](https://github.com/innovestrum/keelboard/issues/9)) and the agent tools ([#15](https://github.com/innovestrum/keelboard/issues/15)). So no agent can put up an ask over the network yet.
 
 ## The path of an ask
 
@@ -11,7 +11,7 @@ This document follows one ask from an agent to the owner and back.
 sequenceDiagram
   autonumber
   participant A as Agent
-  participant K as keelboard<br/>(store built,<br/>rest planned)
+  participant K as keelboard<br/>(store and answers built,<br/>rest planned)
   participant O as Owner
   rect rgb(255,255,255)
     A->>K: puts up an ask
@@ -26,8 +26,9 @@ sequenceDiagram
   end
 ```
 
-Two details matter:
+Three details matter:
 
+- **Every answer goes to its agent by itself.** There is no "submit all". Each saved answer is one line in the history, and that line is what will wake the agent.
 - **Close comes before the decision is written down.** Closing freezes the ask, so the owner's answer can't change while the agent is recording it. The owner can still remove the ask completely.
 - **Drop deletes the texts.** The history keeps a line saying that an ask was put up, answered, closed and dropped. It doesn't keep the question or the answer. The project's own records must hold the decision ([decision record 0007](decisions/0007-universal-board.md)).
 
@@ -62,7 +63,7 @@ The answer **later** means "not now". The ask stays open.
 
 ## What the board refuses
 
-The store checks every change. When it refuses one, nothing is changed, and the caller learns the exact reason. These are the main cases:
+The board checks every change. When it refuses one, nothing is changed, and the caller learns the exact reason. These are the main cases:
 
 | Situation | Why it is refused |
 |---|---|
@@ -72,11 +73,13 @@ The store checks every change. When it refuses one, nothing is changed, and the 
 | An agent changes an ask from an old copy, or doesn't say which version it read. | It would overwrite a newer version without seeing it. |
 | An agent touches an ask of another role. | Each role manages only its own asks. |
 | An answer was given to an earlier ask with the same id. | The owner answered a different question. |
+| The owner removes an ask, but the id now holds a different one. | The owner hasn't seen the new question. |
 | An answer chooses an option that doesn't exist, or is empty. | The agent couldn't act on it. |
 | Someone changes or answers a closed or removed ask. | It is frozen, or the owner has taken it away. |
 | An agent drops an ask, but the answer changed after the agent read it. | The new answer would be lost. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
 | A file is too big for the space that open asks leave free. | Files the owner still needs are never deleted to make room. |
+| Another program holds the database for more than five seconds. | Nothing was saved. The page can say so, and the owner can try again. |
 | The disk is full. | A half-saved change would be worse than none. |
 
 To change the question itself, the agent puts up a new ask. A correction in place is only for small fixes such as a typo.

@@ -1,0 +1,120 @@
+# 0009: What the default page calls
+
+- Status: Accepted (owner, 2026-12-21, [#9 decision](https://github.com/innovestrum/keelboard/issues/9#issuecomment-7921535172))
+- Issue: #9
+- Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
+
+## Context
+
+The default page needs to read the board, learn about changes without a reload, and send the owner's answers. These are the first routes that take a request body and the first that let anyone change the board over the network. This record covers the server side; the page itself adds its part when it lands.
+
+## Decision
+
+### Routes
+
+| Route | Answer |
+|---|---|
+| `GET /api/board` | The open and closed asks, and the answers given to them |
+| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case |
+| `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
+| `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
+
+`GET /api/board` answers:
+
+```json
+{
+  "name": "Guest shop",
+  "now": "2026-12-21T09:41:00.000Z",
+  "cursor": 42,
+  "asks": [
+    {
+      "id": "guest-orders",
+      "title": "Guest orders at checkout",
+      "question": "Do we keep orders without an account?",
+      "status": "open",
+      "createdAt": "2026-12-21T09:00:00Z",
+      "role": "engineering",
+      "options": [{ "key": "a", "label": "Keep and repair them" }],
+      "files": [{ "name": "The error a guest sees", "url": "/_blob/0123456789abcdef0123456789abcdef", "kind": "picture" }],
+      "hasProject": true
+    }
+  ],
+  "answers": {
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "hasProject": false }
+  }
+}
+```
+
+- An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
+- **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. An id can be used again after a drop, so without it a click on an old card could remove a question the owner never saw.
+- **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
+- **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
+
+### Long-poll
+
+- A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
+- The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
+- A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
+- Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
+
+### One answer is one event
+
+Each saved answer is an `ask.answered` event with the ask's id and role, in the same transaction as the answer. "Later" is one too. That event is what agents wake on (#15, #23, #24).
+
+**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself.
+
+### Who may call
+
+- **The gate is open until #16.** Every `/api` route goes through one `OwnerGate`, which today lets everyone in. #16 puts the owner's token there. Until then any program that reaches the port can read the asks and answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens (#9). `/_blob/{id}` doesn't go through the gate; #16 decides about it.
+- **Requests from other pages are refused.** The Origin check of 0004 ignores ports, so a page on another local port would pass it. `/api` therefore refuses a request whose `Sec-Fetch-Site` is anything but `same-origin` or `none`. A write must also be `application/json`: a page of another origin can't send that without a preflight, and the server approves none. This second check still holds where the browser sends no `Sec-Fetch-Site`, for example over plain HTTP to a Tailscale name.
+
+### Limits
+
+- 64 KiB per body, the same as for a stored answer. A larger body is read on and thrown away up to 1 MiB, because closing on a client that is still sending resets the connection, and the client never hears why. For the same reason the body is read before any refusal is sent.
+- `KEELBOARD_BODY_TIMEOUT_SECS` (default 30) for the whole body.
+- A write that meets another process's lock on the database is tried again for 5 s, SQLite's own default wait. Between tries the store is free, so health checks and polls go on.
+
+### Refusals
+
+`{"code": "...", "message": "..."}`. The page chooses its words by `code`; `message` is for a developer.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_cursor` | `since` isn't a cursor, or there is another parameter |
+| 400 | `malformed` | Not JSON, a field missing, unknown or of the wrong type |
+| 401 | `not_owner` | The gate refused. Can't happen before #16 |
+| 403 | `foreign` | Another page sent it |
+| 404 | `not_found` | No such ask; its agent dropped it |
+| 408 | `too_slow` | The body took longer than the timeout |
+| 409 | `closed` | The agent has closed the ask |
+| 409 | `stale` | The id now holds another ask than the one in `for` |
+| 410 | `removed` | The owner has removed the ask |
+| 413 | `too_big` | The body, or the answer as stored, is over 64 KiB |
+| 415 | `not_json` | The body isn't `application/json` |
+| 422 | `empty` | Neither a choice nor a note |
+| 422 | `invalid` | The ask has no such option |
+| 500 | `internal` | Anything else; the log has the cause |
+| 503 | `busy` | Another process held the database for over 5 s. Not saved, try again |
+| 503 | `stopping` | The board is stopping. Not saved, try again |
+| 507 | `disk_full` | The disk is full. Not saved |
+
+The Host and Origin refusals of 0004 come first and stay plain text.
+
+## Rejected
+
+- **Server-sent events.** An open stream holds a connection even for a hidden tab, needs keep-alive messages to notice a lost client, and needs its own end at a stop. A poll gets all of this from an ordinary request.
+- **Only the changes since the cursor.** Less data per change, but the page would have to apply events correctly. A board has dozens of asks, so the whole of it is small.
+- **Keeping `answers.submitted`.** See above.
+- **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
+- **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
+
+## Failure and abuse cases
+
+- A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
+- A concurrent or repeated call: the last answer wins, also between two devices. An answer to a replaced, closed, removed or dropped ask is refused. A second removal changes nothing.
+- A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
+- A resource exhausted: a read costs as much as the board is big. Agents drop their finished asks, so that stays dozens; a board where they pile up needs a limit on the closed asks sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
+
+## Compliance
+
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. A gate that refuses everyone shows that no `/api` route goes around it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
