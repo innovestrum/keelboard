@@ -3,14 +3,18 @@
 //! The store holds asks, the owner's answers and the event log they project from; the server puts
 //! it behind HTTP, with the attachments asks name. The page, the MCP server and the wake listeners build on both in later steps.
 
+pub mod archive;
 pub mod blobs;
+pub mod cli;
 pub mod config;
+mod data_dir;
 pub mod error;
 pub mod http;
 pub mod model;
 pub mod server;
 pub mod store;
 
+pub use archive::ArchiveError;
 pub use blobs::{Blob, BlobId, BlobMeta, Volume};
 pub use config::{Config, ConfigError};
 pub use error::{Error, Result};

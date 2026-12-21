@@ -1,0 +1,595 @@
+//! Export and import (ADR-0006): a board survives the trip whole, a running board can be exported,
+//! and an import either finishes or leaves nothing that looks like a board.
+
+#![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+
+use keelboard::archive::{export, import};
+use keelboard::blobs::OPAQUE;
+use keelboard::{AnswerIn, ArchiveError, BlobId, Event, Role, Store, Versioned};
+use serde_json::{json, Value};
+
+const ENG: Role = Role::Engineering;
+const PROD: Role = Role::Product;
+const T1: &str = "2026-12-21T09:00:00Z";
+const QUOTA: u64 = 1 << 20;
+
+/// A fresh directory per test, removed when it passes.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("keelboard-archive-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Dir(dir)
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.join(name)
+    }
+
+    /// A store in the data dir `name`.
+    fn board(&self, name: &str) -> Store {
+        std::fs::create_dir_all(self.at(name)).unwrap();
+        Store::open(self.at(name).join("board.db")).unwrap()
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+/// Runs on the way out of a failed test too, so it fails instead of leaving a thread or process.
+struct OnDrop<F: FnMut()>(F);
+
+impl<F: FnMut()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+fn ask(issue: i64, role: Role, image: Option<BlobId>) -> Value {
+    let mut ask = json!({
+        "issue": issue, "title": "Pick one", "ask": "Which ships?", "status": "open",
+        "createdAt": T1, "coordinator": role.as_str(), "context": ["Two are ready."],
+        "options": [{ "key": "a", "label": "A" }, { "key": "b", "label": "B" }],
+        "recommended": "a"
+    });
+    if let Some(blob) = image {
+        ask["images"] = json!([{ "name": "x", "before": blob.url(), "after": blob.url() }]);
+    }
+    ask
+}
+
+fn answer(choice: &str) -> AnswerIn {
+    AnswerIn {
+        choice: Some(choice.into()),
+        note: "so said the owner".into(),
+        for_created_at: T1.into(),
+        marks: None,
+    }
+}
+
+/// Every kind of row: asks open, answered, closed, removed and dropped, in both roles, and blobs.
+fn fill(s: &mut Store) {
+    let shown = s.put_blob(b"shown", "image/png").unwrap();
+    s.put_blob(b"<svg/>", "image/svg+xml").unwrap();
+    s.push(ENG, "q1-1", ask(1, ENG, Some(shown.id)), None)
+        .unwrap();
+    s.push(PROD, "q1-2", ask(1, PROD, None), None).unwrap();
+    s.push(ENG, "q2-1", ask(2, ENG, None), None).unwrap();
+    s.push(ENG, "q2-2", ask(2, ENG, None), None).unwrap();
+    s.push(ENG, "q3-1", ask(3, ENG, None), None).unwrap();
+    s.answer_ask("q1-1", answer("a")).unwrap();
+    s.answer_ask("q1-1", answer("b")).unwrap();
+    s.answer_ask("q2-1", answer("a")).unwrap();
+    s.submit().unwrap();
+    s.close(ENG, "q2-1", 1).unwrap();
+    s.remove("q2-2").unwrap();
+    s.drop_ask(ENG, "q3-1", 1, None).unwrap();
+}
+
+type Contents = (
+    Vec<Versioned>,
+    Vec<Option<Versioned>>,
+    Vec<Event>,
+    Vec<(keelboard::BlobMeta, Vec<u8>)>,
+);
+
+/// Everything a client can read.
+fn contents(s: &Store) -> Contents {
+    let asks = s.list(None, None).unwrap();
+    let answers = asks.iter().map(|a| s.answer(&a.id).unwrap()).collect();
+    let blobs = s.blobs().unwrap().into_iter();
+    let blobs = blobs.map(|m| (m.clone(), s.blob(m.id).unwrap().unwrap().bytes));
+    (
+        asks,
+        answers,
+        s.events_since(0, 10_000).unwrap(),
+        blobs.collect(),
+    )
+}
+
+fn entries(dir: &Path) -> Vec<String> {
+    let Ok(dir) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    dir.map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+fn sql(file: &Path, sql: &str) {
+    let conn = rusqlite::Connection::open(file).unwrap();
+    conn.execute_batch(sql).unwrap();
+}
+
+/// An archive of a filled board.
+fn archive(dir: &Dir) -> PathBuf {
+    let mut s = dir.board("source");
+    fill(&mut s);
+    let file = dir.at("archive");
+    export(&dir.at("source"), &file).unwrap();
+    file
+}
+
+#[test]
+fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_same_cursor() {
+    let dir = Dir::new();
+    // Still open while it is exported, as a running server's store is.
+    let mut from = dir.board("source");
+    fill(&mut from);
+    let exported = export(&dir.at("source"), &dir.at("archive")).unwrap();
+    assert_eq!(exported.damaged, []);
+    let imported = import(&dir.at("fresh"), QUOTA, &dir.at("archive")).unwrap();
+    assert_eq!(imported, exported.summary);
+
+    let mut to = dir.board("fresh");
+    let (want, got) = (contents(&from), contents(&to));
+    assert_eq!(want.2.len(), 12);
+    assert_eq!(imported.cursor, want.2.last().unwrap().seq);
+    assert_eq!(got, want);
+    for s in [&mut from, &mut to] {
+        s.push(ENG, "q9-1", ask(9, ENG, None), None).unwrap();
+        let next = s.events_since(imported.cursor, 10).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].seq, imported.cursor + 1);
+    }
+}
+
+#[test]
+fn an_export_under_concurrent_writes_is_one_consistent_moment() {
+    let dir = Dir::new();
+    // Room for a few blobs, so puts keep rotating while exports run.
+    let mut s = dir.board("live").with_blob_quota(4096 * 4);
+    s.put_blob(&[0; 4096], "image/png").unwrap();
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        let _stop = OnDrop(|| stop.store(true, Ordering::SeqCst));
+        scope.spawn(|| {
+            for n in 1.. {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let blob = s.put_blob(&[1; 4096], "image/png").unwrap();
+                s.push(ENG, &format!("q{n}-1"), ask(n, ENG, Some(blob.id)), None)
+                    .unwrap();
+                if n > 2 {
+                    s.close(ENG, &format!("q{}-1", n - 2), 1).unwrap();
+                }
+            }
+        });
+        for i in 0..10 {
+            let (file, to) = (dir.at(&format!("a{i}")), format!("to{i}"));
+            let exported = export(&dir.at("live"), &file).unwrap();
+            assert_eq!(exported.damaged, [], "a rotated blob reported as damage");
+            import(&dir.at(&to), QUOTA, &file).unwrap();
+            let (asks, _, events, _) = contents(&dir.board(&to));
+            let pushed = events.iter().filter(|e| e.kind == "ask.pushed").count();
+            assert_eq!(asks.len(), pushed, "asks and their events disagree");
+            let restored = dir.board(&to);
+            for ask in asks.iter().filter(|a| a.doc["status"] == "open") {
+                let url = ask.doc["images"][0]["before"].as_str().unwrap();
+                let id = BlobId::from_url(url).unwrap();
+                assert!(
+                    restored.blob(id).unwrap().is_some(),
+                    "{} lost {url}",
+                    ask.id
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn an_export_leaves_the_live_data_dir_alone() {
+    let dir = Dir::new();
+    let mut s = dir.board("live");
+    fill(&mut s);
+    // What a put has on disk before its row commits; reconciling now would lose the blob.
+    let blobs = dir.at("live/blobs");
+    let in_flight = "0123456789abcdef0123456789abcdef";
+    std::fs::write(blobs.join(in_flight), b"renamed").unwrap();
+    std::fs::write(blobs.join(format!(".{in_flight}.tmp")), b"half").unwrap();
+    let before = entries(&blobs);
+    let exported = export(&dir.at("live"), &dir.at("archive")).unwrap();
+    assert_eq!(exported.summary.blobs, 2);
+    assert_eq!(entries(&blobs), before);
+}
+
+#[test]
+fn a_blob_missing_or_damaged_on_the_volume_is_named_and_the_rest_exported() {
+    let dir = Dir::new();
+    let mut s = dir.board("live");
+    let put = |s: &mut Store, b: &[u8]| s.put_blob(b, "image/png").unwrap().id;
+    let (gone, cut, whole) = (
+        put(&mut s, b"one"),
+        put(&mut s, b"two"),
+        put(&mut s, b"three"),
+    );
+    s.push(ENG, "q1-1", ask(1, ENG, Some(gone)), None).unwrap();
+    std::fs::remove_file(dir.at("live/blobs").join(gone.to_string())).unwrap();
+    std::fs::write(dir.at("live/blobs").join(cut.to_string()), b"t").unwrap();
+    let exported = export(&dir.at("live"), &dir.at("archive")).unwrap();
+    assert_eq!(exported.damaged, [gone, cut]);
+    import(&dir.at("to"), QUOTA, &dir.at("archive")).unwrap();
+    let blobs = dir.board("to").blobs().unwrap();
+    assert_eq!(blobs.iter().map(|b| b.id).collect::<Vec<_>>(), [whole]);
+}
+
+#[test]
+fn an_export_never_overwrites_and_never_creates_a_board() {
+    let dir = Dir::new();
+    dir.board("live");
+    std::fs::write(dir.at("taken"), b"last week's").unwrap();
+    assert!(matches!(
+        export(&dir.at("live"), &dir.at("taken")),
+        Err(ArchiveError::Exists(_))
+    ));
+    assert_eq!(std::fs::read(dir.at("taken")).unwrap(), b"last week's");
+    std::fs::create_dir(dir.at("empty")).unwrap();
+    assert!(matches!(
+        export(&dir.at("empty"), &dir.at("out")),
+        Err(ArchiveError::NoBoard(_))
+    ));
+    assert_eq!(entries(&dir.at("empty")), Vec::<String>::new());
+    assert!(!dir.at("out").exists());
+}
+
+#[test]
+fn a_schema_1_board_is_exported_as_it_is_and_migrated_by_the_import() {
+    let dir = Dir::new();
+    let mut s = dir.board("old");
+    s.push(ENG, "q1-1", ask(1, ENG, None), None).unwrap();
+    drop(s);
+    let db = dir.at("old/board.db");
+    sql(&db, "drop table blobs; pragma user_version = 1;");
+    export(&dir.at("old"), &dir.at("archive")).unwrap();
+    let schema: i64 = rusqlite::Connection::open(&db)
+        .unwrap()
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(schema, 1, "the export migrated a live board");
+    import(&dir.at("to"), QUOTA, &dir.at("archive")).unwrap();
+    let mut to = dir.board("to");
+    assert!(to.ask("q1-1").unwrap().is_some());
+    to.put_blob(b"x", "image/png").unwrap();
+}
+
+#[test]
+fn a_newer_schema_is_refused_on_both_sides() {
+    let dir = Dir::new();
+    let file = archive(&dir);
+    sql(&file, "pragma user_version = 99;");
+    assert!(matches!(
+        import(&dir.at("to"), QUOTA, &file),
+        Err(ArchiveError::NewerSchema { found: 99, .. })
+    ));
+    sql(&dir.at("source/board.db"), "pragma user_version = 99;");
+    assert!(matches!(
+        export(&dir.at("source"), &dir.at("out")),
+        Err(ArchiveError::NewerSchema { found: 99, .. })
+    ));
+    assert!(!dir.at("out").exists());
+}
+
+#[test]
+fn an_import_into_anything_but_an_empty_dir_is_refused_and_changes_nothing() {
+    let dir = Dir::new();
+    let file = archive(&dir);
+    let mut live = dir.board("live");
+    live.push(ENG, "q5-1", ask(5, ENG, None), None).unwrap();
+    let before = contents(&live);
+    drop(live);
+    std::fs::create_dir_all(dir.at("other")).unwrap();
+    std::fs::write(dir.at("other/notes.txt"), b"mine").unwrap();
+    // A kill between the last rename and the cleanup: the board is complete.
+    std::fs::create_dir_all(dir.at("live/.import")).unwrap();
+    for name in ["live", "other"] {
+        assert!(matches!(
+            import(&dir.at(name), QUOTA, &file),
+            Err(ArchiveError::NotEmpty { .. })
+        ));
+    }
+    assert_eq!(contents(&dir.board("live")), before);
+    assert_eq!(entries(&dir.at("other")), ["notes.txt"]);
+    // A fresh ext volume.
+    std::fs::create_dir_all(dir.at("ext/lost+found")).unwrap();
+    import(&dir.at("ext"), QUOTA, &file).unwrap();
+}
+
+#[test]
+fn a_file_that_is_not_an_archive_is_told_apart() {
+    let dir = Dir::new();
+    archive(&dir);
+    std::fs::write(dir.at("text"), "x".repeat(4096)).unwrap();
+    std::fs::write(dir.at("short"), "SQLite format 3\0").unwrap();
+    for file in ["text", "short", "source", "source/board.db"] {
+        assert!(
+            matches!(
+                import(&dir.at("to"), QUOTA, &dir.at(file)),
+                Err(ArchiveError::NotAnArchive(_))
+            ),
+            "{file}"
+        );
+    }
+    assert!(matches!(
+        import(&dir.at("to"), QUOTA, &dir.at("absent")),
+        Err(ArchiveError::File { .. })
+    ));
+}
+
+/// Each edit is one an attacker or a bad disk could make; the last ones are only found once the
+/// staging directory is full, so they also drive the cleanup.
+#[test]
+fn a_hostile_or_damaged_archive_is_refused_and_leaves_the_data_dir_empty() {
+    let edits = [
+        "update blobs set id = '../../evil' where rowid = 1;
+         update blob_bytes set id = '../../evil' where rowid = 1;",
+        "update blobs set id = upper(id) || '/' where rowid = 1;",
+        "create trigger t after insert on asks begin delete from answers; end;",
+        "drop table answers; create view answers as select 1 as id, 2 as version, 3 as doc;",
+        "create table extra(x);",
+        "alter table asks add column x;",
+        "delete from blob_bytes where rowid = 1;",
+        "insert into blob_bytes values('0123456789abcdef0123456789abcdef', x'00');",
+        "update blob_bytes set bytes = x'00';",
+        "update blob_bytes set bytes = 'text';",
+        "update blobs set size = -1;",
+        "update asks set doc = '{' where id = 'q1-1';",
+        "update asks set doc = x'7b7d' where id = 'q1-1';",
+        "update answers set doc = 'null and void';",
+        "update events set payload = '' where seq = 12;",
+    ];
+    let dir = Dir::new();
+    let good = archive(&dir);
+    for edit in edits {
+        let bad = dir.at("bad");
+        std::fs::copy(&good, &bad).unwrap();
+        sql(&bad, edit);
+        let refused = import(&dir.at("to"), QUOTA, &bad);
+        assert!(
+            matches!(refused, Err(ArchiveError::Damaged(_))),
+            "{edit}: {refused:?}"
+        );
+        assert_eq!(entries(&dir.at("to")), Vec::<String>::new(), "{edit}");
+    }
+    let whole = std::fs::read(&good).unwrap();
+    std::fs::write(dir.at("cut"), &whole[..whole.len() / 2]).unwrap();
+    assert!(matches!(
+        import(&dir.at("to"), QUOTA, &dir.at("cut")),
+        Err(ArchiveError::Damaged(_))
+    ));
+    assert_eq!(entries(&dir.at("to")), Vec::<String>::new());
+    import(&dir.at("to"), QUOTA, &good).unwrap();
+}
+
+/// A blob whose pages loop reads back at its full size, so only the integrity check can tell; in a
+/// crafted file the same loop lets a few pages claim a value of any size.
+#[test]
+fn an_archive_whose_pages_loop_is_refused() {
+    let dir = Dir::new();
+    let blob = [0xAB; 100_000];
+    dir.board("source").put_blob(&blob, "image/png").unwrap();
+    export(&dir.at("source"), &dir.at("archive")).unwrap();
+    let mut bytes = std::fs::read(dir.at("archive")).unwrap();
+    // An overflow page is the next page's number, then content.
+    let looped = bytes
+        .as_chunks::<4096>()
+        .0
+        .iter()
+        .position(|page| page[4..].iter().all(|b| *b == 0xAB))
+        .unwrap();
+    let number = u32::try_from(looped + 1).unwrap().to_be_bytes();
+    bytes[looped * 4096..][..4].copy_from_slice(&number);
+    std::fs::write(dir.at("bad"), bytes).unwrap();
+    let refused = import(&dir.at("to"), QUOTA, &dir.at("bad"));
+    assert!(
+        matches!(refused, Err(ArchiveError::Damaged(_))),
+        "{refused:?}"
+    );
+}
+
+#[test]
+fn blobs_over_the_quota_are_refused_not_rotated() {
+    let dir = Dir::new();
+    let file = archive(&dir);
+    assert!(matches!(
+        import(&dir.at("to"), 10, &file),
+        Err(ArchiveError::BlobQuota {
+            size: 11,
+            quota: 10
+        })
+    ));
+    import(&dir.at("to"), 11, &file).unwrap();
+}
+
+#[test]
+fn an_archive_cannot_make_a_blob_render() {
+    let dir = Dir::new();
+    let file = archive(&dir);
+    sql(&file, "update blobs set content_type = 'text/html';");
+    import(&dir.at("to"), QUOTA, &file).unwrap();
+    for blob in dir.board("to").blobs().unwrap() {
+        assert_eq!(blob.content_type, OPAQUE);
+    }
+}
+
+// ---- the binary ----
+
+fn keelboard(data_dir: &Path, args: &[&str]) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_keelboard"));
+    cmd.args(args)
+        .env_clear()
+        .env("KEELBOARD_DATA_DIR", data_dir)
+        .env("KEELBOARD_PORT", "0")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    cmd
+}
+
+fn failure(out: &Output) -> String {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    String::from_utf8(out.stderr.clone()).unwrap()
+}
+
+/// A server that must not start; killed if it does.
+fn refused_start(data_dir: &Path) -> String {
+    let mut child = keelboard(data_dir, &[]).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            child.kill().unwrap();
+            panic!("the server started on {}", data_dir.display());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    failure(&child.wait_with_output().unwrap())
+}
+
+#[test]
+fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
+    use std::io::{BufRead, BufReader};
+    let dir = Dir::new();
+    fill(&mut dir.board("live"));
+    let mut server = keelboard(&dir.at("live"), &[]).spawn().unwrap();
+    let mut line = String::new();
+    let stdout = server.stdout.take().unwrap();
+    let server = OnDrop(|| {
+        server.kill().unwrap();
+        server.wait().unwrap();
+    });
+    BufReader::new(stdout).read_line(&mut line).unwrap();
+    assert!(line.contains("listening"), "{line}");
+
+    let file = dir.at("archive");
+    let file = file.to_str().unwrap();
+    let out = keelboard(&dir.at("live"), &["export", file])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(said.contains("events: 12 (cursor 12)"), "{said}");
+
+    let live = keelboard(&dir.at("live"), &["import", file])
+        .output()
+        .unwrap();
+    assert!(cfg!(not(unix)) || failure(&live).contains("in use by a running server"));
+    // Emptied under the server, the directory is still the server's.
+    for entry in entries(&dir.at("live")) {
+        let path = dir.at("live").join(entry);
+        let _ = std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir_all(&path));
+    }
+    let emptied = keelboard(&dir.at("live"), &["import", file])
+        .output()
+        .unwrap();
+    assert!(cfg!(not(unix)) || failure(&emptied).contains("in use by a running server"));
+    drop(server);
+
+    let out = keelboard(&dir.at("fresh"), &["import", file])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(contents(&dir.board("fresh")).2.len(), 12);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_server_does_not_start_while_an_import_runs() {
+    let dir = Dir::new();
+    let held = std::fs::File::open(&dir.0).unwrap();
+    held.try_lock().unwrap();
+    assert!(refused_start(&dir.0).contains("is running"));
+}
+
+/// A real SIGKILL while blobs are being written: enough of them that the import can't finish first.
+#[test]
+fn a_killed_import_is_no_board_to_the_server_and_the_next_import_clears_it() {
+    let dir = Dir::new();
+    let good = archive(&dir);
+    let big = dir.at("big");
+    std::fs::copy(&good, &big).unwrap();
+    sql(
+        &big,
+        "with recursive n(i) as (select 1 union all select i + 1 from n where i < 50000)
+         insert into blobs select printf('%032x', i), 'image/png', 1, 'x' from n;
+         insert into blob_bytes select id, x'00' from blobs where stored_at = 'x';",
+    );
+    let to = dir.at("to");
+    let mut child = keelboard(&to, &["import", big.to_str().unwrap()])
+        .spawn()
+        .unwrap();
+    while entries(&to.join(".import/blobs")).is_empty() {
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "the import ended early"
+        );
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert_eq!(entries(&to), [".import"]);
+    assert!(refused_start(&to).contains("did not finish"));
+
+    import(&to, QUOTA, &good).unwrap();
+    assert_eq!(contents(&dir.board("to")), contents(&dir.board("source")));
+}
+
+/// The other place a kill can land: the blobs are renamed, the database isn't yet.
+#[test]
+fn an_import_killed_between_its_renames_is_cleared_too() {
+    let dir = Dir::new();
+    let good = archive(&dir);
+    let to = dir.at("to");
+    import(&to, QUOTA, &good).unwrap();
+    std::fs::create_dir(to.join(".import")).unwrap();
+    std::fs::rename(to.join("board.db"), to.join(".import/board.db")).unwrap();
+    std::fs::write(to.join("blobs/0123456789abcdef0123456789abcdef"), b"x").unwrap();
+    assert!(refused_start(&to).contains("did not finish"));
+    import(&to, QUOTA, &good).unwrap();
+    assert_eq!(contents(&dir.board("to")), contents(&dir.board("source")));
+    let mut files = entries(&to);
+    files.retain(|f| !f.starts_with("board.db"));
+    assert_eq!(files, ["blobs"]);
+}
+
+#[test]
+fn a_bad_command_line_prints_the_usage_and_exits_2() {
+    let dir = Dir::new();
+    for args in [&["exprot", "x"][..], &["export"], &["import", "a", "b"]] {
+        let out = keelboard(&dir.0, args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(String::from_utf8(out.stderr).unwrap().contains("usage:"));
+    }
+    assert_eq!(entries(&dir.0), Vec::<String>::new());
+}

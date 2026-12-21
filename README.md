@@ -42,6 +42,19 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 
+## Back up and restore
+
+```sh
+KEELBOARD_DATA_DIR=/tmp/kb cargo run -- export board.keelboard        # the server may be running
+KEELBOARD_DATA_DIR=/tmp/kb-new cargo run -- import board.keelboard    # an empty data dir
+```
+
+An export is one file with every ask, answer, event and blob, a consistent moment of a live board ([ADR-0006](docs/decisions/0006-export-archive-format.md)). It isn't encrypted: keep it as private as the board. An existing file is never overwritten, and a blob missing or damaged on the volume is named on stderr and left out, with exit code 0.
+
+An import restores them with their ids, and agents' cursors go on from the same `seq`. It is refused on a data dir that isn't empty or that a server uses, for an archive from a newer schema, and when the blobs exceed `KEELBOARD_BLOB_QUOTA_MIB`. A failed import leaves the data dir empty. After a killed one the server refuses to start there: run the import again, or empty the directory.
+
+Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments the binary serves the board.
+
 ## HTTP
 
 | Route | Answer |
