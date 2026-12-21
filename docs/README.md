@@ -23,4 +23,4 @@ Much of keelboard doesn't exist yet. Every document uses the same two words, and
 | **Built** | The code is on `main` and has tests. | Green, solid border |
 | **Planned** | It is decided, but the code is not on `main`. | Blue, dashed border |
 
-The status was checked on 2026-12-21 against commit `30bb05b`.
+The status was checked on 2026-12-21 against commit `02187b0`.

@@ -62,4 +62,7 @@ jobs:
             echo "keelboard image: $image bytes ($((image / 1024)) KiB), linux x86_64"
             echo "keelboard binary in the image: $binary bytes ($((binary / 1024)) KiB), static musl"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+      # The smoke test seeds and compares its board with two of the crate's ignored tests.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: .github/scripts/container_smoke.sh keelboard:ci

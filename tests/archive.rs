@@ -168,6 +168,30 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
     }
 }
 
+/// A data dir under `SMOKE_DIR`, the directory `.github/scripts/container_smoke.sh` works in.
+fn smoke_board(name: &str) -> Store {
+    let work = std::env::var_os("SMOKE_DIR").expect("container_smoke.sh sets SMOKE_DIR");
+    let dir = PathBuf::from(work).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    Store::open(dir.join("board.db")).unwrap()
+}
+
+/// The two ends of the container round trip; the script exports and imports in between.
+#[test]
+#[ignore = "a step of .github/scripts/container_smoke.sh"]
+fn container_smoke_seeds_a_board() {
+    let mut s = smoke_board("seeded");
+    fill(&mut s);
+    s.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "a step of .github/scripts/container_smoke.sh"]
+fn container_smoke_restored_the_seeded_board() {
+    let (want, got) = (smoke_board("seeded"), smoke_board("restored"));
+    assert_eq!(contents(&got), contents(&want));
+}
+
 #[test]
 fn an_export_under_concurrent_writes_is_one_consistent_moment() {
     let dir = Dir::new();
