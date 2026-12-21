@@ -1,6 +1,6 @@
 # 0005: Blobs on the volume, rotated under a quota
 
-- Status: Proposed. Merging its PR with the owner's ack makes it Accepted.
+- Status: Accepted (owner, 2026-12-21)
 - Issue: #10
 
 ## Context
