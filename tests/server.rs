@@ -441,6 +441,49 @@ fn drain_is_bounded_with_stuck_connections_open() {
     );
 }
 
+/// Reads one keep-alive answer to `GET /healthz`, leaving the connection open and idle.
+fn health_kept_alive(addr: SocketAddr) -> TcpStream {
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.set_read_timeout(Some(WAIT)).unwrap();
+    s.write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let mut out = Vec::new();
+    let mut buf = [0; 512];
+    while !out.ends_with(b"\r\n\r\nok\n") {
+        let n = s.read(&mut buf).unwrap();
+        assert!(n > 0, "closed before the answer: {out:?}");
+        out.extend_from_slice(&buf[..n]);
+    }
+    s
+}
+
+#[test]
+fn a_stop_while_a_client_waits_for_a_slot_drains_at_once() {
+    let server = limited(LONG, 1, WAIT);
+    let _idle = health_kept_alive(server.addr);
+    let mut waiting = TcpStream::connect(server.addr).unwrap();
+    // Before the stop: macOS refuses socket options on a connection already reset.
+    waiting.set_read_timeout(Some(WAIT)).unwrap();
+    waiting
+        .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let t0 = Instant::now();
+    assert_eq!(stop(server), Stopped::Drained);
+    assert!(
+        t0.elapsed() < Duration::from_secs(3),
+        "stop took {:?}",
+        t0.elapsed()
+    );
+    let mut out = Vec::new();
+    match waiting.read_to_end(&mut out) {
+        Ok(_) => assert!(
+            out.is_empty(),
+            "a client still waiting at the stop was served"
+        ),
+        Err(e) => assert_eq!(e.kind(), ErrorKind::ConnectionReset, "{e}"),
+    }
+}
+
 // ---- the binary ----
 
 fn binary(dir: &Path) -> std::process::Command {
