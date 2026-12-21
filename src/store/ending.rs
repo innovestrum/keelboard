@@ -1,13 +1,16 @@
 //! How an ask ends (ADR-0012): its role settles the answer or withdraws the ask, the owner may reopen
 //! a settled one, and after [`MEMORY_DAYS`], or at once if the owner says so, it leaves the board.
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
 use super::{
-    append, check_open, check_owner, check_version, drop_unnamed, is_decision, live_ask, merge,
-    read_answer, str_field, write_ask, Store, ENDED_AT,
+    append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
+    refs_of, str_field, write_ask, Store, ENDED_AT,
 };
+use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
 
@@ -120,10 +123,17 @@ impl Store {
         .map(drop)
     }
 
-    /// Clears the asks that were settled or withdrawn over [`MEMORY_DAYS`] ago, and returns their ids.
-    /// Nothing else ever expires, so a wrong clock can cost only this short memory.
+    /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago, and returns their ids. Files
+    /// as old that no ask names go too: a correction took them out, or their push never came. No other
+    /// ask ever expires: a wrong clock can cost this short memory and an upload that waits for its push.
     pub fn expire(&mut self) -> Result<Vec<String>> {
-        self.take_off(Actor::Board, "ask.expired", overdue)
+        let gone = self.take_off(Actor::Board, "ask.expired", overdue)?;
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let old = drop_unnamed(&tx, files_before(&tx, &now)?)?;
+        tx.commit()?;
+        self.remove_files(old);
+        Ok(gone)
     }
 
     /// Deletes the asks `pick` names, with their answers and the files no other ask names.
@@ -141,7 +151,11 @@ impl Store {
             tx.execute("delete from asks where id = ?1", [&ask.id])?;
             log(&tx, &now, actor, kind, ask, json!({}))?;
         }
-        let files = drop_unnamed(&tx, gone.iter().map(|ask| &ask.doc))?;
+        let mut files = HashSet::new();
+        for ask in &gone {
+            blobs::refs_in(&ask.doc, &mut files);
+        }
+        let files = drop_unnamed(&tx, files)?;
         tx.commit()?;
         self.remove_files(files);
         // Deleted texts are still in the WAL until it is emptied. An export may be reading it: then the
@@ -152,15 +166,44 @@ impl Store {
     }
 }
 
-/// The asks whose time is over. SQLite does the date arithmetic; a `now` it can't read is no date, and
-/// then nothing is overdue.
+/// [`MEMORY_DAYS`] before the time `?1`, in SQL. A time SQLite can't read gives null, and nothing is
+/// older than that.
+fn cutoff() -> String {
+    format!("strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days')")
+}
+
+/// The asks whose time is over.
 fn overdue(conn: &Connection, now: &str) -> Result<Vec<Versioned>> {
     let mut stmt = conn.prepare(&format!(
-        "select id from asks where status in ('settled', 'withdrawn')
-         and {ENDED_AT} <= strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days') order by rowid"
+        "select id from asks where status in ('settled', 'withdrawn') and {ENDED_AT} <= {}
+         order by rowid",
+        cutoff()
     ))?;
     let ids = stmt.query_map([now], |r| r.get::<_, String>(0))?;
     ids.map(|id| live_ask(conn, &id?)).collect()
+}
+
+fn files_before(conn: &Connection, now: &str) -> Result<HashSet<BlobId>> {
+    let sql = format!("select id from blobs where stored_at <= {}", cutoff());
+    let mut stmt = conn.prepare(&sql)?;
+    let mut files = HashSet::new();
+    for id in stmt.query_map([now], |r| r.get::<_, String>(0))? {
+        files.extend(BlobId::parse(&id?));
+    }
+    Ok(files)
+}
+
+/// Deletes the rows of those `files` that no ask on the board names, and returns them: the bytes go
+/// once this is committed.
+fn drop_unnamed(tx: &Transaction, mut files: HashSet<BlobId>) -> Result<HashSet<BlobId>> {
+    if !files.is_empty() {
+        let named = refs_of(tx, "select doc from asks")?;
+        files.retain(|file| !named.contains(file));
+    }
+    for file in &files {
+        tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
+    }
+    Ok(files)
 }
 
 fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64>) -> Result<()> {

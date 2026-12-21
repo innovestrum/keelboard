@@ -19,4 +19,4 @@ How an ask ends ([ADR-0012](0012-how-an-ask-ends.md), in place of close and drop
 
 Ask rules, keelboard's own ([ADR-0008](0008-ask-format.md)): a role is a lower-case name and never `owner`; an id is up to 64 lower-case letters, digits and `-`, not starting with `-`; an ask or an answer over 64 KiB, or nested too deep to read back, is refused; so is a push that carries a field only the board writes, two options with one key, or a recommendation that names no option.
 
-Blob rules: rotation never removes a blob an open ask names, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).
+Blob rules: rotation never removes a blob an open ask names, a blob goes with the last ask that names it or, if none does, 7 days after its upload, a put the quota can't fit is refused, and disk-full is its own refusal ([ADR-0005](0005-blob-storage-and-rotation.md)).

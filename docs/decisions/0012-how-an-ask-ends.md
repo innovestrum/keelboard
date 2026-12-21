@@ -45,9 +45,9 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 - **The time is fixed,** not a setting. It counts from `settledAt` or `withdrawnAt`, and a reopened ask starts again at its next `settle`.
 - **The server clears overdue asks when it starts and then every hour.** So an ask can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
-- **Nothing else ever expires:** no open ask, no answer waiting to be settled, no removal its role hasn't seen.
-- **A wrong clock can only cost this short memory.** One that is far ahead clears settled asks early. One that was set back keeps them longer.
-- **A file goes as soon as no ask on the board names it any more:** when its ask is cleared or deleted, and when a correction takes it out of the ask. A file no ask has named yet waits for its push, or for rotation (0005).
+- **No other ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
+- **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early. One that was set back keeps them longer.
+- **Files go with the last ask on the board that names them.** A file no ask names goes 7 days after its upload: a correction took it out, a repeated push uploaded it twice, or its push never came. A push deletes no file, because the next one may name it.
 
 ### What stays
 
@@ -57,7 +57,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 ### The same content again
 
-A push whose reply was lost can be repeated. It succeeds without its version if the content is the same: equal as JSON, `createdAt` included. Two files are the same if their bytes and type are, because a repeated push uploads them under new ids. The ask keeps the files it had, and the second copies are deleted.
+A push whose reply was lost can be repeated. It succeeds without its version if the content is the same: equal as JSON, `createdAt` included. Two files are the same if their bytes and type are, because a repeated push uploads them under new ids. The ask keeps the files it had.
 
 ### Existing boards
 
@@ -77,6 +77,7 @@ Migration 4 changes data only.
 - **Letting a reopened answer be settled again.** See above.
 - **Removing a settled ask.** The role has already acted, so a removal would tell it nothing it can use. Reopening or deleting says what the owner means.
 - **A table of used ids.** It would repeat what the log already says, and could disagree with it.
+- **Deleting a file as soon as no ask names it.** An agent that uploads one picture for two asks could lose it before the second push, and nobody would be told.
 - **Clearing on every write.** A quiet board would never clear anything.
 - **Clearing asks closed by the old build.** Little code saved, and a decision could be lost.
 - **Counting only the days the board was running.** It would survive a wrong clock, but nobody could say when an ask goes.

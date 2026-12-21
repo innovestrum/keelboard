@@ -1287,7 +1287,6 @@ fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
         assert_eq!(s.push(&ENG, "q", doc.clone(), version).unwrap(), pushed);
     }
     assert_eq!(again(&mut s, b"picture", "image/png").unwrap(), pushed);
-    assert_eq!(ids(&s), [one.id], "the second copy stayed");
     for (bytes, ty) in [
         (&b"PICTURE"[..], "image/png"),
         (b"picture", "image/gif"),
@@ -1500,22 +1499,47 @@ fn an_open_ask_is_not_deleted_answered_or_not() {
     assert!(s.answer("answered").unwrap().is_some());
 }
 
-/// A picture that showed too much is replaced: the old one must not outlive the ask, or even stay.
+/// One upload for two asks: neither the repeated push of the first nor a correction may take it away
+/// before the second is pushed.
 #[test]
-fn a_file_a_correction_takes_out_goes_unless_another_ask_shows_it() {
+fn a_push_never_deletes_a_file_the_next_one_may_name() {
     let mut s = store();
-    let [private, shared, clean] =
-        [b"one", b"two", b"new"].map(|b| s.put_blob(b, "image/png").unwrap());
-    let mut doc = ask_showing(&private);
-    doc["project"] = json!({ "map": shared.id.url() });
-    s.push(&ENG, "q", doc, None).unwrap();
-    s.push(&ENG, "other", ask_showing(&shared), None).unwrap();
-    s.push(&ENG, "q", ask_showing(&clean), Some(1)).unwrap();
-    assert_eq!(ids(&s), [shared.id, clean.id]);
-    assert_eq!(s.blob(private.id).unwrap(), None);
-    // A refused correction takes nothing out.
-    assert!(s.push(&ENG, "q", ask(&ENG, T1), Some(1)).is_err());
-    assert_eq!(ids(&s), [shared.id, clean.id]);
+    let [before, again, moved] =
+        [b"one", b"one", b"two"].map(|b| s.put_blob(b, "image/png").unwrap());
+    let mut doc = ask_showing(&before);
+    doc["project"] = json!({ "map": moved.id.url() });
+    s.push(&ENG, "q", doc.clone(), None).unwrap();
+    doc["files"][0]["url"] = json!(again.id.url());
+    assert_eq!(s.push(&ENG, "q", doc, None).unwrap().version, 1);
+    s.push(&ENG, "q", ask_showing(&before), Some(1)).unwrap();
+    for (id, file) in [("copy", &again), ("moved", &moved)] {
+        s.push(&ENG, id, ask_showing(file), None).unwrap();
+        assert!(s.blob(file.id).unwrap().is_some(), "{id}");
+    }
+}
+
+/// A picture that showed too much and was replaced, or an upload whose push never came: rotation alone
+/// would keep it for as long as there is room.
+#[test]
+fn a_file_no_ask_names_goes_after_seven_days() {
+    let (mut s, set) = store_at(DAY_0);
+    let [replaced, clean, never] =
+        [b"one", b"two", b"few"].map(|b| s.put_blob(b, "image/png").unwrap().id);
+    let showing = |id: BlobId| {
+        let mut doc = ask(&ENG, T1);
+        doc["files"] = json!([{ "name": "shot", "url": id.url() }]);
+        doc
+    };
+    s.push(&ENG, "q", showing(replaced), None).unwrap();
+    s.push(&ENG, "q", showing(clean), Some(1)).unwrap();
+    set("2026-12-08T09:59:59.999Z");
+    let recent = s.put_blob(b"new", "image/png").unwrap().id;
+    s.expire().unwrap();
+    assert_eq!(ids(&s), [replaced, clean, never, recent]);
+    set("2026-12-08T10:00:00.000Z");
+    s.expire().unwrap();
+    assert_eq!(ids(&s), [clean, recent]);
+    assert_eq!(s.blob(replaced).unwrap(), None);
 }
 
 /// "Delete now" is for private asks: nothing the agent or the owner wrote may stay anywhere, not in

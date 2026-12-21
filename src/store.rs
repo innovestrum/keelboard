@@ -388,10 +388,10 @@ impl Store {
 
     // ---- role writes ----
 
-    /// Puts an ask on the board, under an id no ask has had before. The same content again succeeds and
-    /// leaves the ask as it is, so a push whose reply was lost can be repeated. Other content under a
-    /// live id is a correction: it names the version it read and keeps `createdAt`. Files the push
-    /// leaves without an ask go: the ones a correction took out, or a repeated push uploaded twice.
+    /// Puts an ask on the board, under an id no ask has had before. The same content again changes
+    /// nothing and succeeds, so a push whose reply was lost can be repeated. Other content under a live
+    /// id is a correction: it names the version it read and keeps `createdAt`. No push deletes a file:
+    /// the next one may name it.
     pub fn push(
         &mut self,
         role: &Role,
@@ -402,24 +402,20 @@ impl Store {
         let json = check_pushed(role, id, &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = read_ask(&tx, id)?;
-        let version = match &live {
+        let version = match read_ask(&tx, id)? {
             None if is_used(&tx, id)? => return Err(Error::IdUsed(id.into())),
             None => 1,
             Some(live) => {
                 if str_field(&live.doc, "status") != Some("open") {
                     check_owner(id, &live.doc, role)?;
-                    check_open(live)?;
+                    check_open(&live)?;
                 }
                 // As it reads back: a float may differ in its last bit from the one pushed.
                 let pushed = serde_json::from_str(&json)?;
                 if same_content(&tx, &*self.volume, &pushed, &live.doc)? {
-                    let twins = drop_unnamed(&tx, [&pushed])?;
-                    tx.commit()?;
-                    self.remove_files(twins);
-                    return Ok(live.clone());
+                    return Ok(live);
                 }
-                check_correction(role, live, &doc, if_version)?;
+                check_correction(role, &live, &doc, if_version)?;
                 live.version + 1
             }
         };
@@ -437,9 +433,7 @@ impl Store {
             Some(role.as_str()),
             json!({ "version": version }),
         )?;
-        let replaced = drop_unnamed(&tx, live.iter().map(|live| &live.doc))?;
         tx.commit()?;
-        self.remove_files(replaced);
         Ok(Versioned {
             id: id.into(),
             version,
@@ -538,7 +532,8 @@ impl Store {
     }
 }
 
-/// Blobs: stored on put, removed by rotation (ADR-0005) or once the last ask that named them doesn't.
+/// Blobs: stored on put, removed by rotation (ADR-0005), with the last ask that names
+/// them, or after seven days if none does (ADR-0012).
 impl Store {
     /// Stores `bytes` as a new blob, first evicting blobs no open ask names until it fits the quota,
     /// the one that has been without an open ask for longest going first. Refused with
@@ -711,8 +706,8 @@ fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
 }
 
 /// What rotation may take, the blob that has been without an open ask for longest first: since its
-/// last ask ended or, if no ask names it, since it was stored. So a file just uploaded for the next
-/// push outlasts what is only kept to look back at.
+/// last ask ended or, if no ask names it, since it was stored. So a file uploaded for the next push
+/// outlasts those of asks that had ended before.
 fn evictable(conn: &Connection) -> Result<Vec<BlobMeta>> {
     let mut since = HashMap::new();
     let mut stmt = conn.prepare(&format!(
@@ -768,26 +763,6 @@ fn refs_of(conn: &Connection, sql: &str) -> Result<HashSet<BlobId>> {
         blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)
-}
-
-/// Deletes the rows of the blobs `docs` name and no ask on the board does, and returns them: their
-/// files go once this is committed.
-fn drop_unnamed<'a>(
-    tx: &Transaction,
-    docs: impl IntoIterator<Item = &'a Value>,
-) -> Result<HashSet<BlobId>> {
-    let mut files = HashSet::new();
-    for doc in docs {
-        blobs::refs_in(doc, &mut files);
-    }
-    if !files.is_empty() {
-        let named = refs_of(tx, "select doc from asks")?;
-        files.retain(|file| !named.contains(file));
-    }
-    for file in &files {
-        tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
-    }
-    Ok(files)
 }
 
 /// Equal as JSON, where two files are equal if their bytes and type are. Each pair is read once,

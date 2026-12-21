@@ -127,7 +127,7 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
-| `GET /_blob/{id}` | The blob an ask names, `404` if unknown, rotated out or gone with its ask. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /_blob/{id}` | The blob an ask names, `404` if unknown, rotated out, gone with its ask, or in no ask and over 7 days old. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
 | `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
 | `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
