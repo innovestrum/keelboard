@@ -16,7 +16,7 @@ Per ask, read the JSON, its issue (labels, comments) and the decision records it
 - **Options:** they cover the real choices ("later" or "do nothing" when that is one), none is a straw man, each consequence is true and says what it costs.
 - **Claims:** every size, cost, time or risk claim names its source (a measurement, a CI run, a doc, a URL). An unsourced or overstated one is an item.
 - **Scope:** an ask that adds, cuts or moves scope says which roadmap step it lands in and what it pushes out.
-- **Conflicts:** an earlier owner decision line or Accepted decision record the ask would reverse is named in the context, with what changes. cruiso's ADR-0117 counts as one for anything clients see.
+- **Conflicts:** an earlier owner decision line or Accepted decision record the ask would reverse is named in the context, with what changes. The refusals in `tests/contract.rs` and ADR-0007 count as one for anything clients see.
 - **Shown, not described:** a behaviour choice carries a sample output or worked example (`AGENTS.md` §13.4).
 - **Words:** plain words in the owner's chat language, no internal ids or jargon the owner hasn't used, one decision per `ask`, distinct options.
 - **Recommendation:** follows from the context; one the context argues against is an item.

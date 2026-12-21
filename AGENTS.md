@@ -7,10 +7,10 @@ The engineering standards (§7) are written into this file and apply as written 
 ## 1 · Source of truth
 
 - [`README.md`](README.md): what keelboard is, the quickstart, the layout. An executable quickstart: clone → working dev loop in under 10 minutes.
-- [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture, open decisions.
+- [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture.
 - [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
 - [`docs/decisions/`](docs/decisions/): why things are the way they are.
-- [`schema/question.schema.json`](schema/question.schema.json): the ask shape, mirrored from cruiso.
+- [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0007](docs/decisions/0007-universal-board.md)); the file still holds cruiso's fields until the issue that builds the new format lands.
 - [`tests/contract.rs`](tests/contract.rs): the behaviour clients rely on.
 
 The concept doc is private; this repo is public. Anything the code relies on from it lands here as a decision record first.
@@ -30,7 +30,7 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 | Change | Doc |
 |---|---|
 | A refusal or store rule | its test in `tests/contract.rs`, the rules list in ADR-0001 |
-| The ask shape | `schema/question.schema.json` here **and** in cruiso (`.claude/skills/ask-board/`), or an extension, never a silent fork |
+| The ask shape | `schema/question.schema.json` and [ADR-0007](docs/decisions/0007-universal-board.md); the format is keelboard's own, a client adapts to it, nothing is mirrored to cruiso |
 | An interface: HTTP route, MCP tool, CLI command, env var | `README.md` |
 | Build, run or container | `README.md` quickstart |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
@@ -110,7 +110,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 - **Errors:** `thiserror` types in the library, every refusal a distinct variant clients can match. `expect()` only for an invariant, with the invariant as its message.
 - **A new dependency states its cost** in the PR body: release binary size before and after (the `size` job prints it), and why the standard library or an existing crate won't do (`check-prior-art`). It must pass `deny`.
 - **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.
-- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Bind to `127.0.0.1` by default, a token per role, Host and Origin checks (concept, Access).
+- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Bind to `127.0.0.1` by default, a token per role, Host and Origin checks (concept, Access).
 - **Failure-path tests:** a change to a write, a lifecycle (start, stop, recovery) or an auth path ships a test that drives the failure and fails on the defect.
 - Comments: the why, in as few lines as it needs. Cite an issue or record only when the why lives only there.
 

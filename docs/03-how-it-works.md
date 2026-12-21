@@ -29,7 +29,7 @@ sequenceDiagram
 Two details matter:
 
 - **Close comes before the decision is written down.** Closing freezes the ask, so the owner's answer can't change while the agent is recording it. The owner can still remove the ask completely.
-- **Drop deletes the texts.** The history keeps a line saying that an ask was put up, answered, closed and dropped. It doesn't keep the question or the answer. The project's own records must hold the decision ([decision 5](05-open-decisions.md#5-whether-the-board-keeps-decisions)).
+- **Drop deletes the texts.** The history keeps a line saying that an ask was put up, answered, closed and dropped. It doesn't keep the question or the answer. The project's own records must hold the decision ([decision record 0007](decisions/0007-universal-board.md)).
 
 ## The states of an ask
 

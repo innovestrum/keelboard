@@ -8,21 +8,19 @@ Read in this order:
 2. [Concepts](02-concepts.md): the parts of the platform, an example ask and a glossary.
 3. [How it works](03-how-it-works.md): the path of an ask from an agent to the owner and back.
 4. [Architecture](04-architecture.md): what runs where, what is built, and who can reach what.
-5. [Open decisions](05-open-decisions.md): what the owner still has to decide.
 
 For more detail:
 
 - [Roadmap](roadmap.md): the steps and how we know each one is done.
-- [Decision records](decisions/): why the technical choices were made.
+- [Decision records](decisions/): why the choices were made. [0007](decisions/0007-universal-board.md) holds the choices behind this design and what is still to design.
 
-## Built, planned, proposed
+## Built and planned
 
-Much of keelboard doesn't exist yet. Every document uses the same three words, and the diagrams use the same three colours:
+Much of keelboard doesn't exist yet. Every document uses the same two words, and the diagrams use the same two colours:
 
 | Word | Meaning | In diagrams |
 |---|---|---|
 | **Built** | The code is on `main` and has tests. | Green, solid border |
-| **Planned** | A GitHub issue describes it. The code is not on `main`. | Blue, dashed border |
-| **Proposed** | A design idea. The owner has not confirmed it, and it has no issue. | Purple, dotted border |
+| **Planned** | It is decided, but the code is not on `main`. | Blue, dashed border |
 
 The status was checked on 2026-12-21 against commit `30bb05b`.

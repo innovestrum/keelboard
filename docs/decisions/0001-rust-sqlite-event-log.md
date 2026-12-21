@@ -8,7 +8,7 @@
 - **Rust.** A minimal prototype with the page, MCP over Streamable HTTP and SQLite measured 3.1 MB binary and 5 MB RSS at start, 6.7 MB after 200 MCP calls. The same in Go measured 12.8 MB, 11 MB and 16.7 MB. Both are fine; Rust is three times lighter and its official MCP SDK (rmcp) worked first time.
 - **SQLite in WAL mode**, not an experimental in-memory database. The data is small (about 2 KB per ask), so the page cache holds it all; SQLite adds durability and `VACUUM INTO` for live snapshots.
 - **An append-only `events` table** with `asks` and `answers` as projections, written in one transaction. The `seq` cursor serves the page's live updates, agents' long-poll and the audit trail.
-- **The cruiso ask schema unchanged.** Existing asks validate as they are; new fields come as extensions.
+- **The cruiso ask schema unchanged.** Existing asks validate as they are; new fields come as extensions. *(This line: superseded by [0007](0007-universal-board.md).)*
 - **Local first.** The first board runs on the owner's Mac; a remote deployment is tested before any public launch.
 
 ## Rules carried over from ADR-0117

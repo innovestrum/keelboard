@@ -51,12 +51,12 @@ flowchart LR
 | **HTTP server** | Answers a health check (`/healthz`) and serves stored files. Limits slow and too many connections. | Built |
 | **Container image** | Runs the program with one command. | Planned: [#12](https://github.com/innovestrum/keelboard/issues/12), in review as [PR #36](https://github.com/innovestrum/keelboard/pull/36) |
 | **Export and import** | Backs up a board or moves it to another machine. | Planned: [#11](https://github.com/innovestrum/keelboard/issues/11), being written |
-| **Board page** | Shows asks to the owner and takes answers. | Planned: [#9](https://github.com/innovestrum/keelboard/issues/9), on hold until these documents are accepted |
+| **Board page** | Shows asks to the owner and takes answers. | Planned: [#9](https://github.com/innovestrum/keelboard/issues/9), as the default template |
 | **MCP server** | The tools for agents. MCP is a common standard for giving tools to AI models. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
 | **Command-line tool** | Attaches a file to an ask from the agent's machine. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
-| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Proposed, no issue yet |
+| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [roadmap](roadmap.md) step 3b, no issue yet |
 
 ## Who can reach what
 
@@ -77,12 +77,11 @@ The HTTP server checks two things in every request: which address the caller use
 
 So the check protects the owner's browser from other websites. It doesn't tell the owner from an agent. That is the job of the tokens.
 
-Three more limits to know:
+Four more limits to know:
 
-- **The board page will come before the tokens.** Until then, any program on the computer could answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens exist ([#9](https://github.com/innovestrum/keelboard/issues/9)). That answer was about a fixed page and will be checked again for project pages.
+- **The board page will come before the tokens.** Until then, any program on the computer could answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens exist ([#9](https://github.com/innovestrum/keelboard/issues/9)). Project pages come after the tokens, in step 3b.
 - **The text of an ask is not trusted.** The page must show it as plain text and never run it. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
+- **A project page will not be trusted either.** It will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)).
 
-How a project page would be kept away from the owner's answer is [decision 1](05-open-decisions.md#1-project-javascript-and-the-owners-answer).
-
-Next: [Open decisions](05-open-decisions.md).
+Back to the [index](README.md).
