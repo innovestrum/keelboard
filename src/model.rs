@@ -21,8 +21,9 @@ impl Role {
             && name.starts_with(|c: char| c.is_ascii_lowercase())
             && name.bytes().all(is_name_byte);
         if !well_formed || name == OWNER {
+            // Not quoted: it can be of any length.
             return Err(Error::Invalid(format!(
-                "role {name:?} is not a lower-case name of up to 32 letters, digits and -, or is `{OWNER}`"
+                "a role is up to 32 lower-case letters, digits and -, starting with a letter, and not `{OWNER}`"
             )));
         }
         Ok(Role(name))

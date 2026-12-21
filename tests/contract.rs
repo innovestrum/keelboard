@@ -339,6 +339,23 @@ fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     s.drop_ask(&ENG, "q1-1", removed.version, None).unwrap();
 }
 
+/// Errors reach logs and other clients; a caller must not choose how long they get.
+#[test]
+fn a_refusal_never_quotes_input_of_unbounded_length() {
+    let mut s = store();
+    let long = "x".repeat(MAX_DOC_BYTES * 2);
+    let mut big_title = ask(&ENG, T1);
+    big_title["title"] = json!(long);
+    for refused in [
+        Role::new(long.clone()).err(),
+        s.push(&ENG, &long, ask(&ENG, T1), None).err(),
+        s.push(&ENG, "q1-1", big_title, None).err(),
+    ] {
+        let said = refused.unwrap().to_string();
+        assert!(said.len() < 200, "{} bytes", said.len());
+    }
+}
+
 /// JSON nested past what a reader parses would make every later list fail, for every role.
 #[test]
 fn an_ask_or_answer_too_deep_to_read_back_is_refused() {

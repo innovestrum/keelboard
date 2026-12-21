@@ -151,13 +151,13 @@ fn stored_json(id: &str, doc: &Value) -> Result<String> {
     Ok(json)
 }
 
-/// What `role` may push: an open ask of its own, in the format. The size comes first, so an error
-/// never quotes a doc of any length.
+/// What `role` may push: an open ask of its own, in the format. The id and the size come first, so
+/// no error quotes input of unbounded length.
 fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     if !is_id(id) {
-        return Err(Error::Invalid(format!(
-            "id {id:?} is not up to 64 lower-case letters, digits and -"
-        )));
+        return Err(Error::Invalid(
+            "an ask id is up to 64 lower-case letters, digits and -, not starting with -".into(),
+        ));
     }
     let json = stored_json(id, doc)?;
     let errors: Vec<String> = validator()

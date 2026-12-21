@@ -16,7 +16,7 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 - **`url` is null** → bootstrap once: publish `<scratch>/board.html` as a new artifact titled `keelboard · asks` with the `db`, `assets` and `comments` capabilities, write its URL into `board.json` and commit it in a `chore(harness)` PR. Until merged, keep the URL on the issue that triggered the push.
 - No artifact tools in this session → fall back to chat: the ask's `question`, options and recommendation as a numbered list, mirrored on the issue. Still write the JSON (push step 1), so it can be pushed later.
 
-**Field names.** That page reads cruiso's: on every write `question` → `ask`, `role` → `coordinator`, `project.issue` → `issue`; the rest of `project` and `files` stay off it. TODO(#4): goes with the Artifact.
+**Field names.** The ask files and every step below use keelboard's; the Artifact holds cruiso's. Translate on every write, after validating, and back on every read: `question` ↔ `ask`, `role` ↔ `coordinator`, `project.issue` ↔ `issue`. The rest of `project` and `files` stay off that page. TODO(#4): goes with the Artifact.
 
 **Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to one store call, with the same refusals, which is what `tests/contract.rs` pins.
 

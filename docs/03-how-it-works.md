@@ -67,6 +67,7 @@ The store checks every change. When it refuses one, nothing is changed, and the 
 | Situation | Why it is refused |
 |---|---|
 | The ask doesn't match the required format. | A broken ask could break the page. |
+| An agent uses the role name `owner`, or a name with capital letters, spaces or other symbols. | It could pass for the owner or for another role. |
 | An ask or an answer is bigger than 64 KiB. | One caller could fill the board. Bigger data goes in as a file. |
 | An agent changes an ask from an old copy, or doesn't say which version it read. | It would overwrite a newer version without seeing it. |
 | An agent touches an ask of another role. | Each role manages only its own asks. |

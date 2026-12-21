@@ -88,7 +88,7 @@ An answer as stored. The owner's side sends all of it except `at`:
 
 Migration 3 is SQL. It renames the fields and moves the ones that left the core into `project` as they are, pictures and sounds included; an answer's `marks` become `project.marks`. Ids, versions, times, events and the cursor stay. An import runs an older archive through the same migration ([0006](0006-export-archive-format.md)).
 
-An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `project`. No command or route could store an ask before this, so such asks exist only in development.
+An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `project`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
 
 ## Rejected
 
@@ -103,7 +103,7 @@ An older build refuses a migrated database, so going back needs an export made b
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: the migration and its version number are one transaction. The next start finds the old board and repeats it.
-- A concurrent or repeated call: the second push of one id is refused. An id used again after a drop is safe, because an answer names the `createdAt` it was given to.
+- A concurrent or repeated call: the second push of one id is refused. An id used again after a drop is safe as long as the new ask has a new `createdAt`, because an answer names the one it was given to. The board keeps nothing of a dropped ask to check that against, so it is the client's part.
 - A hostile or malformed input: ids and role names are safe in URLs and logs. `project` is data, never run and never shown as HTML. On an answer it may come from a project page's script, so the confirm step (#44) has to show it. In an older archive a broken ask or answer is `Damaged`: docs are parsed before the migration, because SQLite also accepts JSON5 and its own binary JSON.
 - A resource exhausted: 64 KiB per ask and per answer. The number of asks has no limit, as before.
 
