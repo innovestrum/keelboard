@@ -1,5 +1,6 @@
 //! Export: a snapshot of a board that may be running, taken without blocking its writes.
 
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
 use std::io;
@@ -8,7 +9,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::types::{ToSqlOutput, ValueRef};
 use rusqlite::{params, Connection, OpenFlags, ToSql};
 
-use super::{ArchiveError, Result, Summary, APPLICATION_ID, BYTES_TABLE};
+use super::{import, ArchiveError, Result, Summary, APPLICATION_ID, BYTES_TABLE};
 use crate::blobs::{BlobId, BlobMeta, DirVolume, Volume};
 use crate::config::DB_FILE;
 use crate::data_dir;
@@ -25,25 +26,57 @@ pub struct Exported {
     pub damaged: Vec<BlobId>,
 }
 
+impl Exported {
+    pub(crate) fn warn_of_damaged(&self, data_dir: &Path) {
+        for id in &self.damaged {
+            eprintln!(
+                "keelboard: blob {id} is missing or damaged in {}, exported without it",
+                data_dir.display()
+            );
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// The umask decides who may read it: another user may be the one to import it.
+    ByHand,
+    /// Nobody looks at it until it is needed: private, and read back before it gets its name.
+    Backup,
+}
+
 /// Writes the board in `data_dir` to a new file `dest`, whole or not at all.
 pub fn export(data_dir: &Path, dest: &Path) -> Result<Exported> {
+    export_as(Kind::ByHand, data_dir, dest)
+}
+
+/// The same for a backup the board makes by itself (ADR-0013): only its user can read the file, and it
+/// has passed [`check`](super::check).
+pub(crate) fn export_backup(data_dir: &Path, dest: &Path) -> Result<Exported> {
+    export_as(Kind::Backup, data_dir, dest)
+}
+
+fn export_as(kind: Kind, data_dir: &Path, dest: &Path) -> Result<Exported> {
     if !data_dir.join(DB_FILE).is_file() {
         return Err(ArchiveError::NoBoard(data_dir.to_owned()));
     }
     let volume = DirVolume::at(data_dir.join(BLOBS_DIR));
-    export_from(data_dir, &volume, dest)
+    export_from(kind, data_dir, &volume, dest)
 }
 
-fn export_from(data_dir: &Path, volume: &dyn Volume, dest: &Path) -> Result<Exported> {
+fn export_from(kind: Kind, data_dir: &Path, volume: &dyn Volume, dest: &Path) -> Result<Exported> {
     refuse_existing(dest)?;
     // Not `Store::open`: its reconciliation would delete the files of puts the server has in flight.
     let live = open(&data_dir.join(DB_FILE))?;
     for _ in 0..MAX_SNAPSHOTS {
-        let temp = Temp::beside(dest)?;
+        let temp = Temp::beside(dest, kind)?;
         let Some(exported) = snapshot(&live, volume, data_dir, &temp.0)? else {
             continue;
         };
         fs::File::open(&temp.0)?.sync_all()?;
+        if kind == Kind::Backup {
+            import::check(&temp.0)?;
+        }
         publish(&temp.0, dest, |temp, dest| fs::hard_link(temp, dest))?;
         data_dir::sync(parent(dest)).map_err(ArchiveError::not_synced(dest))?;
         return Ok(exported);
@@ -118,8 +151,31 @@ fn copy_blobs(
     Ok(Some((kept, damaged)))
 }
 
+/// The blobs the board in `data_dir` lists: those on the volume in their full size, which an export would
+/// carry, and the damaged ones.
+pub(crate) fn listed_blobs(
+    live: &Connection,
+    data_dir: &Path,
+) -> Result<(HashSet<BlobId>, HashSet<BlobId>)> {
+    if !has_blobs(live)? {
+        return Ok(Default::default());
+    }
+    let dir = data_dir.join(BLOBS_DIR);
+    let (mut whole, mut damaged) = (HashSet::new(), HashSet::new());
+    for blob in list_blobs(live)? {
+        let id = blob.id.to_string();
+        if fs::metadata(dir.join(&id)).is_ok_and(|m| m.len() == blob.size) {
+            whole.insert(blob.id);
+        } else if is_stored(live, &id)? {
+            // Still listed, so rotation didn't take it since the list was read.
+            damaged.insert(blob.id);
+        }
+    }
+    Ok((whole, damaged))
+}
+
 /// Schema 1 had none; an export leaves the live schema to the server.
-fn has_blobs(conn: &Connection) -> rusqlite::Result<bool> {
+pub(super) fn has_blobs(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
         "select exists(select 1 from sqlite_schema where name = 'blobs')",
         [],
@@ -136,7 +192,7 @@ fn is_stored(live: &Connection, id: &str) -> rusqlite::Result<bool> {
 }
 
 /// An existing database file; the path is never read as a `file:` URI.
-fn open(path: &Path) -> rusqlite::Result<Connection> {
+pub(crate) fn open(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     Connection::open_with_flags(path, flags)
 }
@@ -177,13 +233,19 @@ fn parent(path: &Path) -> &Path {
 struct Temp(PathBuf);
 
 impl Temp {
-    fn beside(dest: &Path) -> Result<Self> {
+    fn beside(dest: &Path, kind: Kind) -> Result<Self> {
         let mut name = OsString::from(".");
         name.push(dest.file_name().unwrap_or_default());
         name.push(format!(".{}.tmp", std::process::id()));
         let path = parent(dest).join(name);
         // `vacuum into` takes an empty file; creating it here never follows a planted symlink.
-        fs::File::create_new(&path).map_err(|source| ArchiveError::File {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        if kind == Kind::Backup {
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        }
+        options.open(&path).map_err(|source| ArchiveError::File {
             path: path.clone(),
             source,
         })?;
@@ -251,7 +313,7 @@ mod tests {
             dir: DirVolume::open(dir.join(BLOBS_DIR)).unwrap(),
             race: Mutex::new(race),
         };
-        export_from(dir, &volume, &dir.join("out"))
+        export_from(Kind::ByHand, dir, &volume, &dir.join("out"))
     }
 
     fn eng() -> Role {

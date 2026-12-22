@@ -30,7 +30,7 @@ Three details matter:
 
 - **Every answer goes to its agent by itself.** There is no "submit all". Each saved answer is one line in the history, and that line is what will wake the agent.
 - **The decision is written down before the answer is settled.** If the agent stops in between, the ask is still unsettled, and the agent finds it again. If the owner changes the answer in between, `settle` is refused and brings the new one.
-- **The board only has a short memory.** A settled ask stays readable for 7 days, files included. Then it goes, and the history keeps only lines saying that it was put up, answered and settled, never the question or the answer. The project's own records must hold the decision ([decision record 0012](decisions/0012-how-an-ask-ends.md)).
+- **The board only has a short memory.** A settled ask stays readable for 7 days, files included. Then it goes, and the history keeps only lines saying that it was put up, answered and settled, never the question or the answer. The project's own records must hold the decision ([decision record 0012](decisions/0012-how-an-ask-ends.md)). The board's own backups, while they work, keep a deleted text for up to 8 more days ([decision record 0013](decisions/0013-backups.md)).
 
 ## The states of an ask
 

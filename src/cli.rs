@@ -1,5 +1,5 @@
-//! The command line: no arguments serve the board, `export` and `import` move one, the rest make and
-//! end the keys to it.
+//! The command line: no arguments serve the board, `export` and `import` move one, `backups` lists the
+//! ones the board made by itself, the rest make and end the keys to it.
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
@@ -9,6 +9,7 @@ use thiserror::Error;
 
 use crate::access::{self, AccessError, Secret};
 use crate::archive::{self, ArchiveError};
+use crate::backup::{BackupError, Backups};
 use crate::config::{Config, ConfigError};
 use crate::model::Role;
 use crate::server::{self, ServerError};
@@ -17,6 +18,7 @@ pub const USAGE: &str = "\
 usage: keelboard                      serve the board
        keelboard export <file>        write the whole board to a new file
        keelboard import <file>        restore an export into an empty data dir
+       keelboard backups              list the board's own backups; exit code 1 if something is wrong
        keelboard owner-key            make the owner's key and show it once, on a terminal only
        keelboard role-token <role>    make the role's token and print it once
        keelboard revoke <role>        end the role's token
@@ -29,6 +31,7 @@ pub enum Command {
     Serve,
     Export(PathBuf),
     Import(PathBuf),
+    Backups,
     OwnerKey,
     RoleToken(Role),
     Revoke(Role),
@@ -59,6 +62,12 @@ pub enum CommandError {
     Export(ArchiveError),
     #[error("import: {0}")]
     Import(ArchiveError),
+    #[error("backups: {0}")]
+    Backups(#[from] BackupError),
+    #[error("backups: the board should have made one by now and hasn't. The server tries every hour and writes to its log why it fails")]
+    BackupsLate,
+    #[error("backups: files are missing or damaged on the board, and no new backup has them")]
+    DamagedFiles,
     #[error(transparent)]
     Access(#[from] AccessError),
     /// Stops an agent, or a log, from getting the owner's key by accident.
@@ -79,6 +88,7 @@ impl Command {
         match name.to_str() {
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
+            Some("backups") => no_arguments("backups", args).map(|()| Command::Backups),
             Some("owner-key") => no_arguments("owner-key", args).map(|()| Command::OwnerKey),
             Some("role-token") => one_role("role-token", args).map(Command::RoleToken),
             Some("revoke") => one_role("revoke", args).map(Command::Revoke),
@@ -97,12 +107,7 @@ impl Command {
             Command::Export(file) => {
                 let dir = Config::from_env()?.data_dir;
                 let exported = archive::export(&dir, &file).map_err(CommandError::Export)?;
-                for id in exported.damaged {
-                    eprintln!(
-                        "keelboard: blob {id} is missing or damaged in {}, exported without it",
-                        dir.display()
-                    );
-                }
+                exported.warn_of_damaged(&dir);
                 println!("exported {} to {}", dir.display(), file.display());
                 println!("{}", exported.summary);
             }
@@ -113,6 +118,16 @@ impl Command {
                     .map_err(CommandError::Import)?;
                 println!("imported {} into {}", file.display(), dir.display());
                 println!("{summary}");
+            }
+            Command::Backups => {
+                let listing = Backups::new(&Config::from_env()?).list()?;
+                println!("{listing}");
+                if listing.is_late() {
+                    return Err(CommandError::BackupsLate);
+                }
+                if listing.has_damaged_files() {
+                    return Err(CommandError::DamagedFiles);
+                }
             }
             Command::OwnerKey => owner_key()?,
             Command::RoleToken(role) => {
@@ -223,12 +238,13 @@ mod tests {
         let role = Role::new("engineering").unwrap();
         assert_eq!(parse(&["owner-key"]), Ok(Command::OwnerKey));
         assert_eq!(parse(&["roles"]), Ok(Command::Roles));
+        assert_eq!(parse(&["backups"]), Ok(Command::Backups));
         assert_eq!(
             parse(&["role-token", "engineering"]),
             Ok(Command::RoleToken(role.clone()))
         );
         assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
-        for name in ["owner-key", "roles"] {
+        for name in ["owner-key", "roles", "backups"] {
             assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
         }
         for name in ["role-token", "revoke"] {

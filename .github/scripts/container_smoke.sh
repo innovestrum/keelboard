@@ -4,7 +4,8 @@
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
 # on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
 # running container and imported on a fresh volume comes back whole, without the keys made there: it
-# starts closed, and opens to the key made next.
+# starts closed, and opens to the key made next. So does the backup the container made by itself, on its
+# volume and in a mounted folder; a target that is full or not mounted costs the backup, not the board.
 # Needs cargo besides Docker.
 set -euo pipefail
 
@@ -17,7 +18,7 @@ work="$(mktemp -d)"
 
 cleanup() {
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker volume rm -f "$name" "$name-seeded" "$name-restored" >/dev/null 2>&1 || true
+  docker volume rm -f "$name" "$name-seeded" "$name-restored" "$name-backup" "$name-folder" >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -28,8 +29,9 @@ fail() {
   exit 1
 }
 
+# Arguments go to docker run.
 start() {
-  docker run -d --name "$name" --read-only -v "$volume:/data" -p "127.0.0.1:$port:8080" "$image" >/dev/null
+  docker run -d --name "$name" --read-only -v "$volume:/data" -p "127.0.0.1:$port:8080" "$@" "$image" >/dev/null
 }
 
 wait_healthy() {
@@ -86,6 +88,60 @@ sign_in() {
   sed -E 's/.*"(kbs_[0-9a-f]{64})".*/Authorization: Bearer \1/' "$work/reply" >"$work/signed-in"
 }
 
+# The board just imported on $volume.
+has_no_keys() {
+  local files
+  files="$(docker run --rm -v "$volume:/data" --entrypoint ls "$image" -A /data)"
+  if grep -q access <<<"$files"; then fail "the restored board has keys: $files"; fi
+}
+
+# The restored board on $volume takes no earlier sign-in, opens to a key made now and shows the seeded
+# files. It is left running; arguments go to docker run.
+opens_to_a_new_key() {
+  start "$@"
+  wait_healthy
+  [ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 401 ] || fail "the restored board isn't closed"
+  sign_in
+  local blob
+  for blob in "$work"/seeded/blobs/*; do
+    curl -fsS -H "@$work/signed-in" "http://127.0.0.1:$port/_blob/$(basename "$blob")" | cmp - "$blob" || fail "blob $(basename "$blob") differs"
+  done
+}
+
+same_as_seeded() {
+  rm -rf "$work/restored"
+  mkdir "$work/restored"
+  volume_tar -c board.db blobs | tar -C "$work/restored" -x
+  board_test container_smoke_restored_the_seeded_board
+}
+
+# The name of the backup the running container has made by itself, once `keelboard backups` lists it.
+own_backup() {
+  local listed
+  for _ in $(seq 30); do
+    listed="$(docker exec "$name" keelboard backups)" || fail "keelboard backups: $listed"
+    if grep -o '^board-[0-9TZ]*\.keelboard' <<<"$listed"; then return 0; fi
+    sleep 1
+  done
+  fail "no backup after 30 s: $listed"
+}
+
+# The board started with these arguments runs, and its log says that the backup failed and why.
+runs_without_backup() {
+  local why="$1"
+  shift
+  start "$@"
+  wait_healthy
+  for _ in $(seq 30); do
+    if grep 'backing up to' <<<"$(docker logs "$name" 2>&1)" | grep -q "$why"; then
+      stop_clean
+      return 0
+    fi
+    sleep 1
+  done
+  fail "no word in the log that the backup failed: $why"
+}
+
 store_inode() {
   docker run --rm -v "$volume:/data" --entrypoint stat "$image" -c %i /data/board.db
 }
@@ -112,7 +168,10 @@ volume="$name-seeded"
 tar -C "$work/seeded" -c board.db blobs | volume_tar -x -o
 start
 wait_healthy
-# From here to the import, the commands of README's "Back up and restore".
+backup="$(own_backup)"
+modes="$(docker exec "$name" stat -c '%a %u' /data/backups "/data/backups/$backup" | tr '\n' ' ')"
+[ "$modes" = "700 $uid 600 $uid " ] || fail "others can read the backups: $modes"
+# From here to the import, the commands of README's "By hand".
 docker exec "$name" keelboard export /data/board.keelboard
 docker cp -q "$name:/data/board.keelboard" "$work/board.keelboard"
 docker exec "$name" rm /data/board.keelboard
@@ -133,17 +192,30 @@ stop_clean
 volume="$name-restored"
 docker run --rm --read-only -v "$volume:/data" -v "$work/board.keelboard:/board.keelboard:ro" \
   "$image" import /board.keelboard
-files="$(docker run --rm -v "$volume:/data" --entrypoint ls "$image" -A /data)"
-if grep -q access <<<"$files"; then fail "the restored board has keys: $files"; fi
-start
-wait_healthy
-[ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 401 ] || fail "the restored board isn't closed"
-sign_in
-for blob in "$work"/seeded/blobs/*; do
-  curl -fsS -H "@$work/signed-in" "http://127.0.0.1:$port/_blob/$(basename "$blob")" | cmp - "$blob" || fail "blob $(basename "$blob") differs"
-done
+has_no_keys
+opens_to_a_new_key
 stop_clean
-mkdir "$work/restored"
-volume_tar -c board.db blobs | tar -C "$work/restored" -x
-board_test container_smoke_restored_the_seeded_board
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, keys, sign-in)"
+same_as_seeded
+
+# README's "Back up and restore": what the board made by itself, from its volume and from a folder of the
+# host, which the container's user can write on Linux only if everybody can.
+volume="$name-backup"
+docker run --rm -v "$name-seeded:/old:ro" --entrypoint ls "$image" /old/backups | grep -qx "$backup" || fail "no $backup"
+docker run --rm --read-only -v "$volume:/data" -v "$name-seeded:/old:ro" "$image" import "/old/backups/$backup"
+has_no_keys
+mkdir -m 777 "$work/backups"
+opens_to_a_new_key -v "$work/backups:/backups" -e KEELBOARD_BACKUP_DIR=/backups
+backup="$(own_backup)"
+stop_clean
+same_as_seeded
+[ -f "$work/backups/$backup" ] || fail "$backup is not in the mounted folder"
+volume="$name-folder"
+docker run --rm --read-only -v "$volume:/data" -v "$work/backups:/old:ro" "$image" import "/old/$backup"
+has_no_keys
+opens_to_a_new_key
+stop_clean
+same_as_seeded
+
+runs_without_backup 'is it mounted' -e KEELBOARD_BACKUP_DIR=/backups
+runs_without_backup 'full' -e KEELBOARD_BACKUP_DIR=/small --tmpfs "/small:size=16k,uid=$uid,mode=700"
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in)"

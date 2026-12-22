@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner signs in with a key and answers asks on the default page. Step 3 goes on with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, and the owner signs in with a key and answers asks on the default page. Step 3 goes on with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
 
 ## Develop
 
@@ -78,7 +78,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 |---|---|---|
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address to listen on. In a container, `0.0.0.0`, with the port published on the host's loopback. |
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and `access.db`. In a container, `/data`. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/`, `access.db` and `backups/`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -86,35 +86,65 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
 | `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. |
 | `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts blobs no open ask or draft names, starting with the one that has been without an open ask for longest; blobs of open asks and drafts are never evicted, so when they leave no room the blob is refused. From 1. |
+| `KEELBOARD_BACKUP_DIR` | `backups/` in the data directory | An existing directory for the board's own backups. The board doesn't create it: a missing one is a missing mount ([Back up and restore](#back-up-and-restore)). |
 | `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
 
 ## Back up and restore
 
-Export before every upgrade: a newer build migrates the database when it starts, and an older build then refuses it.
+**The board backs itself up:** once a day while something changes, and before an upgrade changes the database. Each backup stays for 7 days after the next one, and the newest always ([ADR-0013](docs/decisions/0013-backups.md)).
 
-To upgrade a container, take the backup below, then replace the container on the same volume:
+```sh
+docker exec keelboard keelboard backups      # lists them; exit code 1 if something is wrong
+```
+
+By default they are in `backups/` on the board's own volume. That helps after a wrong deletion or a bad upgrade, but **they are lost together with the volume.** To keep them in a folder of your computer, make it once and start the board with it. If a container is there already, first `docker stop keelboard && docker rm keelboard`; its volume stays:
+
+```sh
+mkdir -p -m 700 ~/keelboard-backups          # on Linux also: sudo chown 10001 ~/keelboard-backups
+docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 \
+  -v ~/keelboard-backups:/backups -e KEELBOARD_BACKUP_DIR=/backups keelboard
+```
+
+- Time Machine then copies them too, and only that survives a broken disk. On Linux the files belong to UID 10001, so you read them with `sudo`.
+- On the board's own volume the backups take up to eleven times the space of the board. If they fill the disk, the board can't save either. A folder on another disk avoids that.
+- If the folder isn't mounted, isn't writable or is full, the board works without new backups and says why in `docker logs keelboard` every hour. `keelboard backups` exits with 1 at once if the folder is missing, otherwise when a backup is two hours overdue. It also does when a file is missing or damaged on the board, and names a backup that still has it: you have a week. For an ask that has ended, a missing file is named only until the next start. Look now and then: the page doesn't tell you yet ([#78](https://github.com/innovestrum/keelboard/issues/78)).
+- **A backup holds every text and picture, and isn't encrypted.** What has left the board, "Delete now" included, can stay in the backups for up to 8 more days. If no new backup can be made, or the board is stopped, the last one stays with all it has. Copies you made keep it as long as they exist.
+- The board never removes a backup of another board, one from after the point it was restored to, or a file it can't read. `keelboard backups` names them; delete them yourself.
+
+**To upgrade a container,** replace it on the same volume. An export by hand isn't needed: if the new build changes the database, it makes a backup first, and doesn't start if it can't.
 
 ```sh
 docker build -t keelboard .
 docker stop keelboard && docker rm keelboard                     # the volume stays
-docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
 ```
 
-**A board from before sign-in starts closed.** Its asks are kept. Make a key ([Keys](#keys)) and sign in. Don't go back to a build from before sign-in: it ignores the keys, and where it still opens the database, anybody who reaches the port can read and answer.
+Then run the `docker run` from above again, with every `-v` and `-e` you use: a new container knows none of the old one's settings.
 
-In a container, back up while it runs:
+**A board from before sign-in starts closed.** Its asks are kept. Make a key ([Keys](#keys)) and sign in.
+
+**To go back to an older build,** import a backup from before the upgrade into a fresh volume, with that build's image: it refuses a newer one. Don't go back to a build from before sign-in: it ignores the keys, and anybody who reaches the port can read and answer.
+
+**To restore,** pick the newest file and import it into a fresh volume. The old volume stays as it is:
 
 ```sh
-docker exec keelboard keelboard export /data/board.keelboard     # /data: the only path it can write
+docker run --rm -v keelboard-data:/old:ro --entrypoint ls keelboard /old/backups      # works without a running board
+docker stop keelboard && docker rm keelboard
+docker run --rm --read-only -v keelboard-restored:/data -v keelboard-data:/old:ro \
+  keelboard import /old/backups/board-20261222T101500Z.keelboard
+```
+
+With a folder of your own: `ls ~/keelboard-backups`, and `-v ~/keelboard-backups:/old:ro keelboard import /old/board-….keelboard`. Then start the board as before, with `-v keelboard-restored:/data`. What happened after the backup is missing. The board has no keys and starts closed: [make new ones](#keys), the owner's and one per role.
+
+### By hand
+
+An export is the same file, made when you say so and never removed by the board. In a container, while it runs:
+
+```sh
+docker exec keelboard keelboard export /data/board.keelboard     # on the volume, or in /backups if that is mounted
 docker cp keelboard:/data/board.keelboard .
 docker exec keelboard rm /data/board.keelboard                   # frees the volume and the name for the next export
-```
-
-Restore into a fresh volume, then start the server on it as in [Container](#container), with `-v keelboard-restored:/data`. The old container holds the name and the port, so first `docker stop keelboard && docker rm keelboard`; its volume stays:
-
-```sh
 docker run --rm --read-only -v keelboard-restored:/data \
   -v "$PWD/board.keelboard:/board.keelboard:ro" keelboard import /board.keelboard
 ```
@@ -179,12 +209,13 @@ The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-p
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be.
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
-- `src/cli.rs`: the command line: `export`, `import`, the commands for keys or, with no arguments, the server.
+- `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late ([ADR-0013](docs/decisions/0013-backups.md)).
+- `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server.
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/door.rs`: the check that lets only the signed-in owner through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports; `tests/access.rs`: the commands for keys, beside a running server.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

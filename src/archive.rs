@@ -17,7 +17,9 @@ mod export;
 mod import;
 
 pub use export::{export, Exported};
+pub(crate) use export::{export_backup, listed_blobs, open};
 pub use import::import;
+pub(crate) use import::{check, peek, LastEvent};
 
 /// SQLite's `application_id`, "KBA1": a keelboard archive, layout 1. A new layout takes a new id;
 /// the board's own schema version is `user_version`, as in the live database.

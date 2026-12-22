@@ -20,6 +20,8 @@ Neither std nor `Cargo.lock` has tar or a compressor. Measured on this code (rel
 - **Blobs over `KEELBOARD_BLOB_QUOTA_MIB` refuse the import.** Rotating them would drop attachments from a backup.
 - **A lock on the data dir** (`flock` on the directory, std's `File::try_lock`): shared by a server for its life and by a command for keys while it runs ([0011](0011-keys-and-sign-in.md)), exclusive for an import. `.import/` without a `board.db` marks an unfinished import: the server refuses to start on it, the next import clears it.
 
+- **The board's own backups** are the same file ([0013](0013-backups.md)): readable by its user only, and read back in full before they get their name.
+
 ## Rejected
 
 - **`tar.zst`.** The cost above, for a format whose entries are paths and links an import must then defend against. It would add a compressed size and `tar` as a reader; `sqlite3` reads this one.

@@ -21,6 +21,7 @@ pub const WRITE_TIMEOUT_SECS: &str = "KEELBOARD_WRITE_TIMEOUT_SECS";
 pub const BODY_TIMEOUT_SECS: &str = "KEELBOARD_BODY_TIMEOUT_SECS";
 pub const BLOB_QUOTA_MIB: &str = "KEELBOARD_BLOB_QUOTA_MIB";
 pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
+pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -62,6 +63,8 @@ pub struct Config {
     pub blob_quota: u64,
     /// What the page calls this board; unset or blank is no name.
     pub project_name: Option<String>,
+    /// An existing directory for the backups; unset is one inside the data dir.
+    pub backup_dir: Option<PathBuf>,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -87,6 +90,8 @@ pub enum ConfigError {
     BodyTimeoutSecs(String),
     #[error("{BLOB_QUOTA_MIB}={0:?} is not a whole number of MiB from 1")]
     BlobQuotaMib(String),
+    #[error("{BACKUP_DIR} is empty")]
+    BackupDir,
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -105,6 +110,7 @@ impl Default for Config {
             body_timeout: Duration::from_secs(DEFAULT_BODY_TIMEOUT_SECS.into()),
             blob_quota: DEFAULT_BLOB_QUOTA,
             project_name: None,
+            backup_dir: None,
         }
     }
 }
@@ -146,6 +152,12 @@ impl Config {
                 return Err(ConfigError::DataDir);
             }
             config.data_dir = PathBuf::from(v);
+        }
+        if let Some(v) = vars.get(BACKUP_DIR) {
+            if v.is_empty() {
+                return Err(ConfigError::BackupDir);
+            }
+            config.backup_dir = Some(PathBuf::from(v));
         }
         if let Some(v) = vars.get(ALLOWED_HOSTS) {
             config.allowed_hosts = parse_hosts(v)?;
@@ -240,6 +252,7 @@ mod tests {
         assert_eq!(c.body_timeout, Duration::from_secs(30));
         assert_eq!(c.blob_quota, 1 << 30);
         assert_eq!(c.project_name, None);
+        assert_eq!(c.backup_dir, None);
     }
 
     #[test]
@@ -256,6 +269,7 @@ mod tests {
             (BODY_TIMEOUT_SECS, "4"),
             (BLOB_QUOTA_MIB, "5"),
             (PROJECT_NAME, " Guest shop "),
+            (BACKUP_DIR, "/backups"),
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
@@ -270,6 +284,7 @@ mod tests {
         assert_eq!(c.body_timeout, Duration::from_secs(4));
         assert_eq!(c.blob_quota, 5 << 20);
         assert_eq!(c.project_name.as_deref(), Some("Guest shop"));
+        assert_eq!(c.backup_dir, Some(PathBuf::from("/backups")));
         let blank = Config::from_vars([(PROJECT_NAME, " ")]).unwrap();
         assert_eq!(blank.project_name, None);
     }
@@ -310,6 +325,13 @@ mod tests {
             );
         }
         assert!(bad(PORT, "x").to_string().starts_with("KEELBOARD_PORT="));
+    }
+
+    /// Unset is the default place; an empty value is a mistake, such as an unset variable in a script.
+    #[test]
+    fn an_empty_backup_dir_is_refused() {
+        let refused = Config::from_vars([(BACKUP_DIR, "")]).unwrap_err();
+        assert_eq!(refused, ConfigError::BackupDir);
     }
 
     #[test]

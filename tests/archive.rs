@@ -1,5 +1,6 @@
 //! Export and import (ADR-0006): a board survives the trip whole, a running board can be exported,
-//! and an import either finishes or leaves nothing that looks like a board.
+//! and an import either finishes or leaves nothing that looks like a board. At the end the backups the
+//! binary makes by itself (ADR-0013); when they are made and removed is tested in `src/backup.rs`.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -620,12 +621,16 @@ fn failure(out: &Output) -> String {
 
 /// A server that must not start; killed if it does.
 fn refused_start(data_dir: &Path) -> String {
-    let mut child = keelboard(data_dir, &[]).spawn().unwrap();
+    refuses_to_start(keelboard(data_dir, &[]))
+}
+
+fn refuses_to_start(mut server: Command) -> String {
+    let mut child = server.spawn().unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while child.try_wait().unwrap().is_none() {
         if Instant::now() > deadline {
             child.kill().unwrap();
-            panic!("the server started on {}", data_dir.display());
+            panic!("the server started: {server:?}");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -746,4 +751,185 @@ fn a_bad_command_line_prints_the_usage_and_exits_2() {
         assert!(String::from_utf8(out.stderr).unwrap().contains("usage:"));
     }
     assert_eq!(entries(&dir.0), Vec::<String>::new());
+}
+
+// ---- the backups a running board makes by itself ----
+
+/// The whole backups in `dir`, oldest first; what is still being written has another name.
+fn backups(dir: &Path) -> Vec<PathBuf> {
+    let mut names = entries(dir);
+    names.retain(|n| n.starts_with("board-"));
+    names.sort_unstable();
+    names.iter().map(|n| dir.join(n)).collect()
+}
+
+/// Runs the server until `done`, then ends it with `signal` and returns what it printed.
+fn serve_until(mut server: Command, signal: &str, mut done: impl FnMut() -> bool) -> Output {
+    let mut child = server.spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done() {
+        let ended = child.try_wait().unwrap();
+        if ended.is_some() || Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("ended: {ended:?}, {:?}", child.wait_with_output());
+        }
+    }
+    let kill = Command::new("kill")
+        .args([signal, &child.id().to_string()])
+        .status();
+    assert!(kill.unwrap().success());
+    child.wait_with_output().unwrap()
+}
+
+/// A board that takes a while to copy: 48 MiB of pictures.
+fn big_board(dir: &Dir) -> Contents {
+    let mut s = dir.board("live");
+    fill(&mut s);
+    for n in 0..48 {
+        s.put_blob(&vec![n; 1 << 20], "image/png").unwrap();
+    }
+    contents(&s)
+}
+
+/// Step 3's exit: nobody asked for this backup, and it is the whole board.
+#[cfg(unix)]
+#[test]
+fn a_backup_the_board_made_by_itself_restores_it() {
+    let dir = Dir::new();
+    fill(&mut dir.board("live"));
+    let made = dir.at("live/backups");
+    let server = keelboard(&dir.at("live"), &[]);
+    let out = serve_until(server, "-TERM", || !backups(&made).is_empty());
+    assert!(out.status.success(), "{out:?}");
+    let newest = backups(&made).pop().unwrap();
+
+    let listed = keelboard(&dir.at("live"), &["backups"]).output().unwrap();
+    assert!(listed.status.success(), "{listed:?}");
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let name = newest.file_name().unwrap().to_str().unwrap();
+    assert!(listed.contains(&format!("{name}\tcursor 25")), "{listed}");
+
+    let newest = newest.to_str().unwrap();
+    let restored = keelboard(&dir.at("fresh"), &["import", newest]).output();
+    assert!(restored.unwrap().status.success());
+    let mut fresh = dir.board("fresh");
+    assert_eq!(contents(&fresh), contents(&dir.board("live")));
+    fresh.push(&ENG, "q9-1", ask(&ENG, None), None).unwrap();
+    assert_eq!(fresh.cursor().unwrap(), 26);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_backup_killed_halfway_is_none_and_the_next_start_makes_a_whole_one() {
+    let dir = Dir::new();
+    let want = big_board(&dir);
+    let made = dir.at("live/backups");
+    let server = keelboard(&dir.at("live"), &[]);
+    serve_until(server, "-KILL", || !entries(&made).is_empty());
+    let left = entries(&made);
+    assert!(left.iter().all(|n| n.starts_with('.')), "{left:?}");
+
+    let server = keelboard(&dir.at("live"), &[]);
+    serve_until(server, "-TERM", || !backups(&made).is_empty());
+    import(&dir.at("to"), 1 << 30, &backups(&made)[0]).unwrap();
+    assert_eq!(contents(&dir.board("to")), want);
+}
+
+/// `docker stop` in the middle of a backup.
+#[cfg(unix)]
+#[test]
+fn a_stop_lets_a_running_backup_finish_and_closes_the_store() {
+    let dir = Dir::new();
+    big_board(&dir);
+    let made = dir.at("live/backups");
+    let server = keelboard(&dir.at("live"), &[]);
+    let out = serve_until(server, "-TERM", || !entries(&made).is_empty());
+    assert!(out.status.success(), "{out:?}");
+    assert!(!dir.at("live/board.db-wal").exists(), "{out:?}");
+    assert_eq!(entries(&made).len(), 1);
+    import(&dir.at("to"), 1 << 30, &backups(&made)[0]).unwrap();
+}
+
+/// A target that takes no more than half a megabyte or so of the backup: the shell's limit on the size
+/// of a file.
+#[cfg(unix)]
+#[test]
+fn a_target_that_fills_up_costs_the_backup_not_the_board_and_the_command_says_so() {
+    let dir = Dir::new();
+    let mut s = dir
+        .board("live")
+        .with_clock(|| "2026-01-01T00:00:00.000Z".into());
+    s.push(&ENG, "q1-1", ask(&ENG, None), None).unwrap();
+    s.shutdown().unwrap();
+    let (live, target) = (dir.at("live"), dir.at("target"));
+    std::fs::create_dir(&target).unwrap();
+    let with_target = |mut cmd: Command| {
+        cmd.env("KEELBOARD_BACKUP_DIR", &target);
+        cmd
+    };
+    serve_until(with_target(keelboard(&live, &[])), "-TERM", || {
+        !backups(&target).is_empty()
+    });
+    let whole = backups(&target);
+
+    // The one that is there counts as made long ago, and the board has moved on.
+    let old = "board-20260101T000000Z.keelboard";
+    std::fs::rename(&whole[0], target.join(old)).unwrap();
+    let mut s = dir
+        .board("live")
+        .with_clock(|| "2026-01-02T00:00:00.000Z".into());
+    let picture = s.put_blob(&[1; 4 << 20], "image/png").unwrap().id;
+    s.push(&ENG, "q1-2", ask(&ENG, Some(picture)), None)
+        .unwrap();
+    s.shutdown().unwrap();
+    let log = dir.at("log");
+    let mut limited = with_target(Command::new("sh"));
+    let run = "trap '' XFSZ; ulimit -f 1000; exec \"$0\"";
+    limited
+        .args(["-c", run, env!("CARGO_BIN_EXE_keelboard")])
+        .env("KEELBOARD_DATA_DIR", &live)
+        .env("KEELBOARD_PORT", "0")
+        .stdout(Stdio::piped())
+        .stderr(std::fs::File::create(&log).unwrap());
+    let said = || std::fs::read_to_string(&log).unwrap();
+    let out = serve_until(limited, "-TERM", || said().contains("backing up to"));
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(entries(&target), [old], "a half one stayed: {}", said());
+
+    let late = with_target(keelboard(&live, &["backups"]))
+        .output()
+        .unwrap();
+    assert!(failure(&late).contains("should have made one"), "{late:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_start_that_would_migrate_the_board_backs_it_up_first_or_does_not_start() {
+    let dir = Dir::new();
+    let live = dir.at("live");
+    common::schema_3_board(&live);
+    let schema = |file: &Path| -> i64 {
+        let conn = rusqlite::Connection::open(file).unwrap();
+        conn.pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap()
+    };
+    // Damaged keys stop the start before either.
+    std::fs::write(live.join("access.db"), "no keys").unwrap();
+    let refused = refuses_to_start(keelboard(&live, &[]));
+    assert!(refused.contains("keys file"), "{refused}");
+    assert!(!live.join("backups").exists());
+    std::fs::remove_file(live.join("access.db")).unwrap();
+    let mut nowhere = keelboard(&live, &[]);
+    nowhere.env("KEELBOARD_BACKUP_DIR", dir.at("not-mounted"));
+    let refused = refuses_to_start(nowhere);
+    assert!(refused.contains("The database is as it was"), "{refused}");
+    assert_eq!(schema(&live.join("board.db")), 3);
+
+    let made = live.join("backups");
+    let server = keelboard(&live, &[]);
+    serve_until(server, "-TERM", || schema(&live.join("board.db")) > 3);
+    let first = backups(&made).remove(0);
+    assert_eq!(schema(&first), 3, "an older build can't open it");
+    import(&dir.at("to"), QUOTA, &first).unwrap();
+    assert_eq!(contents(&dir.board("to")).2, contents(&dir.board("live")).2);
 }
