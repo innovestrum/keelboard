@@ -1,6 +1,6 @@
 # 0014: The agents' five calls
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-22, [#63 decision](https://github.com/innovestrum/keelboard/issues/63#issuecomment-7935627983))
 - Issue: #63
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files-second-pr) with a push
