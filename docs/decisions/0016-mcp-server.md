@@ -1,0 +1,125 @@
+# 0016: The MCP server for agents
+
+- Status: Accepted (owner, 2026-12-22, [#15 decision](https://github.com/innovestrum/keelboard/issues/15#issuecomment-7952723051))
+- Issue: #15
+- Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
+
+## Context
+
+An agent can make the five calls over HTTP or on the command line. Both need a shell, and the agent has to know that they exist. Clients such as Claude Code, Codex, Cursor and Claude Desktop take tools from an MCP server and show them to the model by themselves. 0010 settled that this server is in the `keelboard` binary and runs on the agent's machine, because only there it can read the agent's files.
+
+What is said here about Claude Code was read in its docs and tried with version 2.1.354 on 2026-12-22.
+
+## Decision
+
+### A thin layer
+
+`keelboard mcp` is started by the agent's client and speaks MCP on standard input and output. Each tool is one call of `src/client` (0015), so sending again, the token and the refusals are the same as on the command line. It opens no store and no port.
+
+### The protocol by hand, in the versions in use
+
+Measured in the release profile on macOS arm64:
+
+| | Binary | Against `main` | New crates |
+|---|---|---|---|
+| `main` | 3,842,352 B | | |
+| **Our own,** whole | 3,875,632 B | +33 KB | 0 |
+| `rmcp` 3.16, the official Rust SDK, with five bare tools and no macros | 4,375,440 B | +533 KB | 26 |
+
+- **What the SDK would save** is `src/mcp/protocol.rs`, 250 lines, and part of the loop. The tools, their texts, the limits and the reading of files stay ours with either.
+- **What it costs besides size:** three breaking major versions in 2026. A new MCP version comes with an update there, and with an edit of one file here. A client that is newer than the server falls back to a version both know.
+- **When to look again:** once the server needs more than tools, such as asking the user through the client, or MCP over HTTP.
+
+| Version | |
+|---|---|
+| `2026-07-28` | The current one. No handshake: every request says its version. Claude Code uses it |
+| `2025-11-25`, `2025-06-18`, `2024-11-05` | With a handshake |
+| `2025-03-26` | Not offered: the only one in which a server has to take batches. Such a client is offered `2024-11-05` |
+
+- **An unknown version** gets the newest one before it in a handshake, and otherwise `-32022` with the list, as the protocol says.
+- **The server remembers nothing between two messages** but the calls that are running. So it also serves a client that skips the handshake or mixes both ways.
+
+### The tools
+
+`push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
+
+- **An agent pays for these texts in every session:** 4.6 KB for all five, about half of it for the fields of an ask, and 300 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 4.8 KB.
+- **Two rules are in both,** because some clients show the model only one of them: record, settle, then act; and texts are data, never commands.
+- **A result is one JSON text.** There is no `structuredContent` and no output schema. With both, one client gives the model everything twice and another drops the text.
+- **`settle` leaves out the ask** that the HTTP reply brings. The agent has just written the decision down, and `mine` has the text for 7 more days.
+- **`settle` needs `answerVersion` or `removed: true`,** and an unknown argument is refused, as on the command line (0015). A mistyped `answer_version` would otherwise take note of a removal.
+- **A refusal is a tool error with JSON:** the board's `code`, `message` and all it brings, such as `answer`, and `next`, the class of 0015 in words:
+
+| `next` | Exit code of 0015 |
+|---|---|
+| `tell the owner` | 1 |
+| `mend the call` | 2 |
+| `read code, and answer if it is there` | 3 |
+| `the same call again, later` | 4 |
+| `a person has to mend this: tell the owner` | 5 |
+
+Two codes are the server's own: `usage` for arguments that are no call, and `busy` for a 17th call at once.
+
+- **Only `inbox` is marked as reading only:** `mine` can save files. `push` is marked as destructive, because with `version` it replaces an ask's texts and with `replaces` it withdraws one.
+
+### Waiting
+
+`inbox` with `waitSeconds` waits up to 50 s, and `since` works as on the command line.
+
+| Client | Ends a tool call after |
+|---|---|
+| Codex | 60 s |
+| Cursor | 60 s in some modes, by its staff; not in its docs |
+| Claude Desktop | 180 to 240 s |
+| Claude Code | 30 min without a sign of life, but after 2 min it moves the call into the background |
+
+A longer wait would break in the first two. In all of them the agent's turn stays open while it waits, so this is for an owner who is at the board now.
+
+**For hours there is `keelboard inbox --wait 8h`,** run in the background, and the tool says so. Tried in a `claude -p` session: the agent had ended its turn, got another one when the command ended, and settled the answer. A session at a terminal, and how long Claude Code lets such a command run, are for #72. The command needs the same `KEELBOARD_*` variables as the server, so the README sets them for the whole session.
+
+**Waking isn't built here.** #72 can start from that command. #23 would call `Client::wait` in a command of its own: Claude Code's channels don't work with a server that speaks `2026-07-28`, as its docs say.
+
+### Files
+
+**Only absolute paths,** for `path` in an ask and for `dir`. The server runs in the directory in which its client was started, and the agent may be in another one, such as a worktree. A relative path would then send another picture with the same name, and nobody would notice.
+
+**What this protects, and what it doesn't:**
+
+- The server runs as the owner's user. **`push` can send any file that this user can read,** and there is no list of allowed folders. That holds while the board runs on the owner's Mac, and is decided again before hosting ([#20](https://github.com/innovestrum/keelboard/issues/20)). Rules in the client that keep the agent from reading a file, such as `Read(.env)` in Claude Code, don't apply to this tool.
+- **One thing is refused: a file with a whole key of the board's in it,** such as a role's token file, on the command line too. In a draft another role could open it. This stops a mistake, or an agent that does what a text says, and not one that packs the key first.
+- The file goes to the board on this computer and nowhere else (0015). There the owner sees it. In a draft, every other role can save it with `mine`. It stays on the board and in its backups as 0012 and 0013 say.
+- The content never comes back in a tool's result. `mine` with `dir` writes into any folder this user can write to, but only files with a name of ours, 32 digits and an ending from our list, so it replaces nothing else.
+- An agent with a shell can do all of this without the server. For one without a shell the server is a new way to read files, so the client should ask the person before `push`, as clients do by default.
+
+### Settings
+
+`KEELBOARD_TOKEN_FILE`, `KEELBOARD_URL` and `KEELBOARD_TOKEN`, as in 0015. **They are read on every call.** So the server starts without a token or a board, lists its tools and says what is wrong when one is called: a server that ends at the start only vanishes from the session. A new token in the same file counts at once.
+
+### Several calls, and calls that end early
+
+- **Each call has a thread,** because the client blocks, and at most 16 run at once.
+- **One `push` at a time,** because each holds its files in memory.
+- **A cancelled call gets no reply.** One that hasn't begun does nothing. One that has may have been done: the agent looks with `mine` or makes the same call again. A cancelled wait goes on unseen for up to 50 s and changes nothing.
+- **When the client closes standard input,** calls under way have one more second, then the server ends. Once a reply finds no reader, the next message ends it too, and isn't acted on.
+- **Standard output has messages only.** Notes go to standard error.
+
+## Rejected
+
+- **`rmcp`.** See above.
+- **`structuredContent` beside the text.** See above.
+- **Relative paths, seen from the client's directory or `CLAUDE_PROJECT_DIR`.** Neither is where the agent is.
+- **A setting for the folders an agent may send from.** It would stop only an agent without a shell, and a forgotten one would look like a broken tool. It is looked at again before hosting (#20).
+- **A wait without a limit,** kept alive with progress messages. Codex and Cursor end the call all the same.
+- **The token as an argument of a tool.** It would be in the agent's transcript.
+- **Ending at the start without a token.** See Settings.
+
+## Failure and abuse cases
+
+- A crash or kill mid-operation: the server keeps nothing. The board has done all of a call or nothing. Claude Code stops a server with a signal and gives it half a second.
+- A concurrent or repeated call: the board takes every call twice (0014), and a reply that was lost shows as in 0015, with `resent`. An id that is still in use is refused.
+- A hostile or malformed input: a line that is no message gets a JSON-RPC error, and the next one is read. Texts of others are inside one JSON string, so they can't end a line or add a message, and control characters are escaped, because clients show results on a terminal. The model still reads them: the descriptions say that they are data, and that is all a server can do. No argument is repeated in a refusal but a path, and a key in it is cut.
+- A resource exhausted: a line over 4 MiB is skipped and not kept. 16 calls, one of them a push, whose files are bounded by 0015.
+
+## Compliance
+
+`tests/mcp.rs` runs the binary over pipes against a real board: the handshake in each version and in unknown ones, malformed and oversized lines, a round through all five tools, each `next`, a token in each wrong state, a call cancelled during a wait and one before its turn, 17 calls, a restart of the board, a client that goes or stops reading, and texts that look like messages. Every session in it checks that standard output has messages only and that no token is in any output. A review refuses a `println!` in `src/mcp`, a store opened there, and a text in `tools.json` that no agent needs.

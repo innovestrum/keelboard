@@ -167,7 +167,7 @@ stop_clean
 # The same file, opened again, not a new store created in its place.
 [ "$(store_inode)" = "$inode" ] || fail "board.db was recreated on restart"
 
-# TODO(#15): once agents push asks over MCP, seed through the running container and drop the seed test.
+# By a test: answers, removals and reopened asks are the owner's, so agents' calls can't make them.
 board_test container_smoke_seeds_a_board
 volume="$name-seeded"
 tar -C "$work/seeded" -c board.db blobs | volume_tar -x -o

@@ -23,7 +23,7 @@ flowchart LR
     A["Agents<br/>do everyday work themselves"]
     subgraph kb["keelboard"]
       direction LR
-      T["Tools for agents<br/>(planned)"]
+      T["Tools for agents<br/>(built)"]
       S["Asks and answers<br/>(built)"]
       P["Board page<br/>(built)"]
       T <--> S
@@ -38,11 +38,9 @@ flowchart LR
   classDef agent fill:#eef1f6,stroke:#33415c,color:#0b1324
   classDef owner fill:#f7e9d0,stroke:#8a5a16,color:#241a0b
   classDef built fill:#d6ece6,stroke:#2f6b53,color:#0b1f16,stroke-width:2px
-  classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class O owner
-  class S,P built
-  class T planned
+  class T,S,P built
   style canvas fill:#ffffff,stroke:#c5ccd8
   style kb fill:#f5f7fa,stroke:#33415c,color:#0b1324
 ```

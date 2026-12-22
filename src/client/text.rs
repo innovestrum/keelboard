@@ -44,6 +44,15 @@ pub(super) fn key_in(text: &str) -> Option<usize> {
     starts.position(|start| matches!(start, [b'k', b'b', b'a'..=b'z', b'_']))
 }
 
+/// Whether a whole key of the board's is in `bytes`: its first letters and 64 hex digits (ADR-0011). It
+/// stops a key file that is sent by mistake or because a text said so, and not one that was packed or
+/// split for the purpose.
+pub(super) fn holds_a_key(bytes: &[u8]) -> bool {
+    bytes.windows(4 + 64).any(|part| {
+        matches!(part, [b'k', b'b', b'a'..=b'z', b'_', digits @ ..] if digits.iter().all(u8::is_ascii_hexdigit))
+    })
+}
+
 /// Controls, U+0080 to U+009F among them, and what changes the direction of the text or ends a line.
 fn is_unsafe(c: char) -> bool {
     c.is_control()
@@ -67,6 +76,25 @@ mod tests {
         ] {
             assert_eq!(shown(Path::new(path)), message);
         }
+    }
+
+    #[test]
+    fn a_whole_key_is_found_anywhere_and_a_part_of_one_is_none() {
+        for kind in ["kbr_", "kbo_", "kbs_"] {
+            let key = format!("{kind}{}", "0f".repeat(32));
+            for text in [
+                key.clone(),
+                format!("\u{89}PNG {key}\n"),
+                format!("a: {key}00"),
+            ] {
+                assert!(holds_a_key(text.as_bytes()), "{text}");
+            }
+            assert!(!holds_a_key(&key.as_bytes()[..67]));
+        }
+        assert!(!holds_a_key(b""));
+        assert!(!holds_a_key(
+            b"make a kbr_ token with role-token, then kbo_"
+        ));
     }
 
     #[test]

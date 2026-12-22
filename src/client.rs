@@ -1,5 +1,5 @@
 //! The agents' five calls from the agent's side (ADR-0015), over the board's HTTP routes (ADR-0014). The
-//! command line prints what it returns, and the MCP server (#15) will hand it on.
+//! command line prints what it returns, and the MCP server (ADR-0016) hands it on.
 //!
 //! It holds the role's token and passes on what others wrote: the token is in no error and no `Debug`, and
 //! the texts stay data. Whoever prints them uses [`text`].

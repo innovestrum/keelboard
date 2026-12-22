@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use super::UsageError;
 use crate::client::text::{json_line, plain, shown};
 use crate::client::{Class, Client, ClientError, Settles, Waited};
-use crate::config::{ClientConfig, ClientConfigError};
+use crate::config::ClientConfig;
 
 pub const HELP: &str = r#"usage: keelboard <command>
 
@@ -33,6 +33,8 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   mine                       your asks, and where each one stands
   mine <id>                  one ask with its texts: yours, or a draft of another role
        --files <dir>         save its files there
+
+  mcp                        the same five as MCP tools, for a client that starts this
 
 An ask, with an id of your own (lower-case letters, digits, -) that was never used:
   {"title": "Checkout button", "question": "Does the new one go live?",
@@ -306,7 +308,7 @@ impl AgentCommand {
     pub fn run(self) -> ExitCode {
         let client = match ClientConfig::from_env() {
             Ok(config) => Client::new(config).on_notice(note),
-            Err(e) => return refuse(&setup(&e), &e.to_string(), Class::Setup),
+            Err(e) => return refuse(&e.to_json(), &e.to_string(), Class::Setup),
         };
         let (reply, code) = match self.call(&client) {
             Ok(done) => done,
@@ -400,14 +402,6 @@ impl Source {
         }
         Ok(ask)
     }
-}
-
-fn setup(e: &ClientConfigError) -> Value {
-    let code = match e {
-        ClientConfigError::Token(_) => "bad_token",
-        _ => "bad_setting",
-    };
-    json!({ "code": code, "message": e.to_string() })
 }
 
 /// A command line that is no call.
