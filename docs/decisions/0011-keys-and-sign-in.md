@@ -83,4 +83,4 @@ The last three need an agent under the owner's user or with access to Docker. Th
 
 ## Compliance
 
-`tests/access.rs` drives the commands against a board that is open: a token replaced and revoked, a keys file removed, a running import, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal, an export and its restore. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that keeps the file open or remembers who held one.
+`tests/access.rs` drives the commands: a token replaced and revoked beside a running server, a keys file removed, a running import, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal, an export and its restore. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that keeps the file open or remembers who held one.

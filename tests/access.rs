@@ -1,11 +1,12 @@
-//! The keys to a board (ADR-0011): the commands that make and end them, beside a board in use, and
+//! The keys to a board (ADR-0011): the commands that make and end them, beside a running server, and
 //! what a copy or a kill leaves behind.
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
 use keelboard::{archive, Access, AccessError, Holder, Role, Store};
@@ -59,6 +60,48 @@ fn keelboard(data_dir: &Path, args: &[&str]) -> Output {
     cmd.args(args).output().unwrap()
 }
 
+/// The binary serving a board, killed at the end.
+struct Server {
+    child: Child,
+    addr: String,
+}
+
+impl Server {
+    fn start(data_dir: &Path) -> Self {
+        let mut child = configured(env!("CARGO_BIN_EXE_keelboard"), data_dir)
+            .env("KEELBOARD_PORT", "0")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        out.read_line(&mut line).unwrap();
+        let after = line.split("listening on ").nth(1);
+        let addr = after.and_then(|a| a.split(' ').next()).unwrap_or_default();
+        let addr = addr.to_owned();
+        Server { child, addr }
+    }
+
+    fn get(&self, path: &str) -> String {
+        let mut stream = TcpStream::connect(&self.addr).unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        reply
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 fn text(bytes: &[u8]) -> &str {
     std::str::from_utf8(bytes).unwrap()
 }
@@ -85,8 +128,9 @@ fn refusal(out: &Output) -> &str {
 }
 
 #[test]
-fn a_token_works_until_it_is_replaced_or_revoked() {
+fn beside_a_running_server_a_token_works_until_it_is_replaced_or_revoked() {
     let dir = Dir::new();
+    let server = Server::start(&dir.board());
     let holder = |key: &str| holder(&dir.board(), key);
 
     let first = token(&dir.board(), "engineering");
@@ -111,6 +155,9 @@ fn a_token_works_until_it_is_replaced_or_revoked() {
 
     let again = keelboard(&dir.board(), &["revoke", "engineering"]);
     assert!(refusal(&again).contains("role engineering has no token"));
+
+    // TODO(#16): the routes check keys → this is refused.
+    assert!(server.get("/api/board").starts_with("HTTP/1.1 200"));
 }
 
 #[test]
