@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#61 decision](https://github.com/innovestrum/keelboard/issues/61#issuecomment-7931054818))
 - Issue: #61
-- Extended by #62 (Proposed until the owner's ack on its PR): [replacing](#replacing) and [drafts](#drafts)
+- Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): [replacing](#replacing) and [drafts](#drafts)
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
