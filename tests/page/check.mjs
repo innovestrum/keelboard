@@ -816,6 +816,8 @@ const checks = {
     await new Promise((done) => setTimeout(done, 300));
     const other = await enter();
     await press(page, "news-seen");
+    // The notice reads the same before and after, so only the board can tell when the press has arrived.
+    await until("the press has arrived", async () => (await signInsOf(base)).unseen < 2);
     release(null);
     await page.until("the later one is still told", `${NEWS} && ${shows("New sign-in on another browser, just now")}`);
     const { made, unseen } = await signInsOf(base);
@@ -1522,9 +1524,15 @@ const checks = {
   async "what a lost reply did is told by the board, not guessed"() {
     base = await board("fresh");
     for (const id of ["one", "two", "three", "four"]) await settled(id);
+    for (const id of ["five", "six"]) {
+      await push(id);
+      await sendAnswer(id, { choice: "a" });
+    }
     const page = await openTab();
     await page.load();
     await page.until("they are folded", folded("four"));
+    for (const id of ["five", "six"]) await board("settle", { id });
+    await page.until("these two have ended where they are", says("six", "Taken on by the agent"));
     const signedIn = await board("signed-in");
     let arrives = true;
     let release = () => {};
@@ -1537,11 +1545,12 @@ const checks = {
       return "lost";
     });
     const unknown = "No reply from the board. Once it is back, this page shows whether it was done.";
-    const lose = async (id, name, yes) => {
+    const lose = async (id, name, yes, meanwhile = () => {}) => {
       await open(page, id);
       await click(page, id, name);
       await reply(page, yes);
       await page.until("it doesn't say more than it knows", says(id, unknown));
+      await meanwhile();
       release();
     };
     await lose("one", "Reopen", "Reopen");
@@ -1549,20 +1558,74 @@ const checks = {
     assert.equal(await page.get(says("one", unknown)), false);
     await lose("two", "Delete now", "Delete");
     await page.until("it was deleted", `!${card("two")}`);
+    // It was reopened, but the page never sees it open: another device was faster.
+    await lose("six", "Reopen", "Reopen", async () => {
+      await sendAnswer("six", { choice: "b" });
+      await board("settle", { id: "six" });
+    });
+    await page.until("it has the new answer", tagged("six", "Answered: Remove"));
+    assert.equal(await page.get(says("six", "It was not done.")), false, "a reopening that was done");
     arrives = false;
+    await lose("five", "Reopen", "Reopen");
+    await page.until("it wasn't", says("five", "It was not done. Try again."));
+    assert.equal(await page.get(folded("five")), false, "the reason is out of sight");
     for (const [name, yes] of [["Reopen", "Reopen"], ["Delete now", "Delete"]]) {
       await lose("three", name, yes);
       await page.until("it wasn't", says("three", "It was not done. Try again."));
     }
-    for (const [reached, then] of [[false, shows("Not deleted: 2. Try again.")], [true, `!${FOLD}`]]) {
+    await comeBack(page);
+    await page.until("all are folded", `${folded("five")} && ${folded("six")}`);
+    for (const [reached, then] of [[false, shows("Not deleted: 4. Try again.")], [true, `!${FOLD}`]]) {
       arrives = reached;
       await press(page, "fold-delete");
-      await reply(page, "Delete all 2");
+      await reply(page, "Delete all 4");
       await page.until("it doesn't say more than it knows", shows(unknown));
       release();
       await page.until("the board tells", `${then} && !${shows(unknown)}`);
     }
     assert.equal(await page.get(`document.getElementById("fold-problem").textContent`), "");
+    return page;
+  },
+
+  async "the line beside the fold goes when the owner goes on, and with the sign-in"() {
+    base = await board("fresh");
+    for (const id of ["one", "two"]) await settled(id);
+    const page = await openTab();
+    await page.load();
+    await page.until("they are folded", folded("two"));
+    const line = `document.getElementById("fold-problem").textContent`;
+    const deleteAll = async () => {
+      await press(page, "fold-delete");
+      await reply(page, "Delete all 2");
+    };
+    await press(page, "fold-head");
+    await board("stop");
+    await deleteAll();
+    await page.until("the connection is lost", shows("No connection."));
+    await board("start");
+    await page.until("the board tells", `${line} === "Not deleted: 2. Try again."`);
+    await board("expire");
+    await deleteAll();
+    await page.until("the form shows", DOOR);
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await page.get(line), "", "it stands beside the form");
+    await signIn(page, await board("key"));
+    await page.until("they are folded", `${card("two")} && ${folded("two")}`);
+    assert.equal(await page.get(line), "");
+
+    await press(page, "fold-head");
+    await board("stop");
+    await deleteAll();
+    await page.until("the connection is lost", shows("No connection."));
+    await board("start");
+    await page.until("the board tells", `${line} === "Not deleted: 2. Try again."`);
+    for (const id of ["one", "two"]) {
+      await open(page, id);
+      await click(page, id, "Delete now");
+      await reply(page, "Delete");
+      await page.until("it is gone", `!${card(id)}`);
+    }
+    assert.equal(await page.get(line), "", "it is still asked for");
     return page;
   },
 

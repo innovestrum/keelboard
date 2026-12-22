@@ -71,11 +71,11 @@ function showAsks({ asks, answers, listening = {} }) {
     (known ?? add(ask)).show(ask, answer, heard);
   }
   dropGone(asks);
-  settleDoubt();
   if (!started) openFirst(asks);
   else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
   if (arrived) tidy();
   else showEnded();
+  settleDoubt();
   arrived = false;
   started = true;
 }

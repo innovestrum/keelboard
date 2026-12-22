@@ -20,6 +20,7 @@ function tidy() {
   const held = ready.find((card) => card.root.contains(document.activeElement));
   const next = held && nearest(held.root, ready.map(({ root }) => root));
   for (const card of ready) fold(card);
+  if (!unsure.length) tellFold("");
   showEnded();
   if (held) focusOn(next);
 }
@@ -50,8 +51,7 @@ function toggleEnded(open) {
 function clearEnded() {
   toggleEnded(false);
   byId("fold-list").replaceChildren();
-  byId("fold-problem").textContent = "";
-  unsure = [];
+  tellFold("");
   showEnded();
 }
 
@@ -59,8 +59,7 @@ function clearEnded() {
 function settleDoubt() {
   if (!unsure.length) return;
   const left = unsure.filter(({ id, endedAt }) => foldedCards().some((card) => card.ask.id === id && card.endedAt === endedAt)).length;
-  byId("fold-problem").textContent = left ? `Not deleted: ${left}. Try again.` : "";
-  unsure = [];
+  tellFold(left ? `Not deleted: ${left}. Try again.` : "");
 }
 
 /** The card that is closest to this one and isn't about to `leave` too, the next ones first. */
@@ -123,6 +122,12 @@ let allQuestion = null;
 /** The asks of a deletion that got no reply. */
 let unsure = [];
 
+/** The line beside the fold. What it says holds until the owner goes on. */
+function tellFold(text) {
+  byId("fold-problem").textContent = text;
+  unsure = [];
+}
+
 function closeAllQuestion() {
   allQuestion?.close();
 }
@@ -130,7 +135,7 @@ function closeAllQuestion() {
 /** "All" are the ones that are listed now: another one that ends while the question is open stays. */
 function askToDeleteAll() {
   const shown = foldedCards().map(({ ask, endedAt }) => ({ id: ask.id, endedAt }));
-  byId("fold-problem").textContent = "";
+  tellFold("");
   const words = {
     title: `Delete these ${shown.length} asks for good?`,
     text: `Their texts, your answers and their files leave the board now. ${STAYS_IN_BACKUPS}`,
@@ -138,9 +143,12 @@ function askToDeleteAll() {
     danger: true,
   };
   const run = async () => {
+    const by = signIn;
     const { text, lost } = await deleteEnded(shown);
-    byId("fold-problem").textContent = text;
-    unsure = lost ? shown : [];
+    // The sign-in has ended meanwhile, and the form says so.
+    if (by !== signIn) return;
+    tellFold(text);
+    if (lost) unsure = shown;
   };
   allQuestion = openQuestion(byId("fold-question"), words, run, () => {
     allQuestion = null;
@@ -156,6 +164,7 @@ function askToDeleteAll() {
 async function deleteEnded(asks) {
   const kept = [];
   let gone = 0;
+  tellFold("");
   for (let from = 0; from < asks.length; from += MOST_AT_ONCE) {
     const part = asks.slice(from, from + MOST_AT_ONCE);
     const body = { asks: Object.fromEntries(part.map(({ id, endedAt }) => [id, endedAt])) };

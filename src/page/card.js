@@ -66,7 +66,10 @@ class Card {
     this.refusal = "";
     /** The write that is on its way: "answer", "remove", "reopen" or none. */
     this.sending = "";
-    /** What the line under the form is about: a write, "late" for a text that wasn't sent, "lost" or nothing. */
+    /**
+     * What the line under the form is about: a write, "late" for a text that wasn't sent, "lost" for a write
+     * without a reply, "undone" once the board has shown that it did nothing, or something else.
+     */
     this.told = "";
     /** Whether an agent of its role listens: "yes", "no", "unknown", or "" before the board has said it. */
     this.heard = "";
@@ -204,11 +207,11 @@ class Card {
     // It was about another end, or none.
     if (this.endedAt !== endedAt) this.question?.close();
     // It was about the lock, and that is off.
-    if (wasClosed && !this.closed && ["late", "answer"].includes(this.told)) {
+    if (wasClosed && !this.closed && ["late", "answer", "reopen", "undone"].includes(this.told)) {
       this.refusal = "";
       this.tell("");
     }
-    if (this.told === "lost") this.tell(this.closed ? "It was not done. Try again." : "");
+    if (this.told === "lost") this.tell(this.endedAt === endedAt ? "It was not done. Try again." : "", "undone");
     if (!this.closed && this.isFolded) list.append(this.root);
     if (text !== this.shown) {
       this.shown = text;
@@ -463,7 +466,9 @@ class Card {
 
   async reopen() {
     const { saved, lost } = await this.write("reopen", { endedAt: this.endedAt }, isDone, "It was not reopened.");
-    if (saved || lost) this.returning = arrived = true;
+    this.returning = Boolean(saved || lost);
+    // Without a reply it may have to say why it is still here.
+    if (saved) arrived = true;
     readAgain();
   }
 
