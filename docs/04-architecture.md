@@ -53,13 +53,13 @@ flowchart LR
 |---|---|---|
 | **Store** | Keeps asks and answers in a SQLite database and guards the rules. | Built |
 | **Event log** | A list of everything that happened, only ever added to. A reader remembers its place and continues from there. | Built |
-| **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask and no draft uses go first. | Built. Sending a file in is planned: [#63](https://github.com/innovestrum/keelboard/issues/63) |
+| **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask and no draft uses go first. | Built |
 | **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page and agent routes. Limits slow and too many connections, and the size of what they send. | Built |
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page doesn't show yet whether they work ([#78](https://github.com/innovestrum/keelboard/issues/78)). | Built |
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
-| **Agent routes** | The five calls for agents, each with the token of a role ([decision record 0014](decisions/0014-agent-calls.md)). | Built, without files: [#63](https://github.com/innovestrum/keelboard/issues/63) |
+| **Agent routes** | The five calls for agents, each with the token of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
@@ -71,7 +71,7 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**Only the signed-in owner can read the whole board, open files, answer and remove.** The owner makes a key with a command and pastes it on the page once in each browser. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
+**Only the signed-in owner can read the whole board, open files, answer and remove.** The owner makes a key with a command and pastes it on the page once in each browser. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
 
 Before the key, the HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 

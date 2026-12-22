@@ -180,7 +180,7 @@ fn clear(
         tx.execute("delete from asks where id = ?1", [&ask.id])?;
         let what = if ask.is_draft() { "draft" } else { "ask" };
         log(tx, now, actor, &format!("{what}.{how}"), ask, json!({}))?;
-        blobs::refs_in(&ask.doc, &mut files);
+        blobs::refs_in_ask(&ask.doc, &mut files);
     }
     drop_unnamed(tx, files)
 }

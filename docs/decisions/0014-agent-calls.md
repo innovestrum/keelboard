@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#63 decision](https://github.com/innovestrum/keelboard/issues/63#issuecomment-7935627983))
 - Issue: #63
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
-- Built in two PRs: the calls, then [files](#files-second-pr) with a push
+- Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
 ## Context
 
@@ -17,11 +17,11 @@ The store has every move an ask can make, and until now only a program that uses
 
 | Call | Route | Body or query |
 |---|---|---|
-| `push` | `POST /api/agent/push` | `{id, ask}`, and `version` for a correction. `{id, version, publish: true}` puts a draft up |
+| `push` | `POST /api/agent/push` | `{id, ask}`, and `version` for a correction. `{id, version, publish: true}` puts a draft up. With `uploads`, [files](#files) follow |
 | `inbox` | `GET /api/agent/inbox` | `?since=<cursor>` waits up to 25 s |
 | `settle` | `POST /api/agent/settle` | `{id, answerVersion, record}`. `record` is optional. Without `answerVersion` it acknowledges a removal |
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
-| `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole |
+| `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
 
 A role token can't answer, reopen or delete, and the owner's sign-in can't make these calls.
 
@@ -52,7 +52,7 @@ POST /api/agent/settle    {"id":"guest-orders","answerVersion":1,"record":"docs/
 
 ### Drafts
 
-The five calls stay five. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it as any role (its files with the second PR), and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
+The five calls stay five. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it and [its files](#files) as any role, and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
 
 ### What the owner said
 
@@ -95,7 +95,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 403 | `not_a_role` | used a key of the owner's |
 | 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
 | 403 | `needs_passkey` | can't ask this yet (#71) |
-| 404 | `not_found` | has a wrong id, or the ask has left the board |
+| 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone |
 | 404 | `unknown_call` | needs a newer board; `message` has this one's version |
 | 409 | `version_required`, `version_moved` | reads `mine?id=`, then names `version` |
 | 409 | `id_used` | takes a new id |
@@ -108,7 +108,10 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file |
-| 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field` |
+| 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
+| 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
+| 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |
+| 507 | `quota_full` | settles or withdraws asks that show files, or sends smaller ones |
 
 Of the ask's texts a refusal repeats only the label of the option the owner chose. It names at most five mistakes, and `message` has at most 1,000 characters.
 
@@ -116,9 +119,52 @@ Of the ask's texts a refusal repeats only the label of the option the owner chos
 
 **The board refuses what it doesn't know, and a client ignores what it doesn't know.** So replies and calls may gain fields, and a newer client that uses one an older board lacks gets `malformed` with its name, or `unknown_call`. Nothing is dropped silently, a query on a call that takes none and a field sent twice included. Inside an ask the last of two equal keys counts, as usual in JSON. A call never changes its meaning; a new meaning gets a new name.
 
-### Files (second PR)
+### Files
 
-**One request carries the ask and its files.** Its first line is the JSON, then come the bytes. `uploads: [{type, size}]` in that line says where each file ends, and the ask names them `upload:0`, `upload:1`. The board gives them their ids and stores files and ask in one transaction.
+**One request carries the ask and its files.** Its first line is the JSON, then come the bytes, one file after the other with nothing between them.
+
+```
+POST /api/agent/push
+Content-Type: application/vnd.keelboard.push
+
+{"id":"checkout-look","ask":{"title":"…","question":"…","files":[{"name":"Before","url":"upload:0"},{"name":"After","url":"upload:1"}]},"uploads":[{"type":"image/png","size":48211},{"type":"image/png","size":51077}]}
+<48211 bytes><51077 bytes>
+```
+
+- **`uploads` says where each file ends,** and the ask names them by their place: `upload:0`, `upload:1`, as the `url` of an entry in `files` or as a whole value in `project`. The board gives them their ids, and the stored ask has the URLs. In a push without files, an `upload:0` in `project` is the project's own text.
+- **Files and ask are one transaction.** A refused push leaves no file and evicts none. Room is made after the ask is written, so an older file that it names isn't what goes (0005).
+- **The same push again is compared with the stored bytes** and stores nothing.
+- **The content type** is one that no foreign page can send without a preflight, as with JSON. Without files, plain JSON does.
+- **A type off the inline list is a download,** not a refusal (0005). The reply names such files in `downloads`, `["upload:1"]`, so an agent that wrote `image/pgn` finds out.
+- **A reviewer opens a draft's files** with `mine?id=<ask>&file=<the 32 digits of the url>`: for any ask it may read whole, and only files that ask names. A URL in the reason for a withdrawal names no file: nobody has checked it, and it would open another role's file to anybody who has seen its id in a draft. `/_blob/` stays the owner's.
+
+| Limit | | Why |
+|---|---|---|
+| All files of one push, and so the largest file | 64 MiB, `KEELBOARD_MAX_PUSH_MIB` | 25 phone screenshots of 2.5 MB fit, and a picture of 4096 × 4096 px that hardly compresses (48 MiB). A limit of its own for one file would protect nothing more. At most 953 MiB, because an export holds a file in one SQLite value (0006) |
+| Files in one push | 100 | 25 pairs of before and after are 50. Each file is a sync to disk |
+| Such pushes in memory at once | 2 | A third waits with its bytes unread, for as long as a body may take, then gets `busy` |
+
+**How it reads a push:**
+
+1. The token is checked on the headers, before any of the body. A stranger costs no memory.
+2. Everything the first line says about the files is checked before their bytes are read. The line, the wait for a turn and the bytes each have the time a whole body has elsewhere.
+3. The files are written and synced to disk **before** the store is locked. Inside the lock they are only renamed. Synced inside it, 100 files held the lock for 5.5 s, and the container's health check gives up after 2 s.
+4. The token is checked again, then the store is asked.
+
+A refusal goes out at once, while the client may still be sending. The board then reads on and throws away as much as the largest push, for as long as a body may take. Closing earlier would reset the connection, and a client that sends everything before it reads would never learn why.
+
+Measured in the container on a Mac, 64 MiB of random bytes per push:
+
+| | Time | Slowest health check meanwhile |
+|---|---|---|
+| 1 file | 0.3 s | 60 ms |
+| 25 files | 0.7 s | 26 ms |
+| 100 files | 1.9 s | 89 ms |
+| The same 100 again | 2.2 s | 70 ms |
+
+The process takes 70 MB for one such push. With two repeated ones at once it took 200 MB: each is in memory, and so is the stored file one of them is compared with.
+
+Why one request:
 
 | | Upload first, then name the ids | One request |
 |---|---|---|
@@ -128,8 +174,6 @@ Of the ask's texts a refusal repeats only the label of the option the owner chos
 | Whose file is it | a column and a migration | the ask says so |
 | The reply is lost | sent again, a second copy stays for 7 days | sent again, compared, not stored |
 | Price | | the whole push in memory, and a format of our own |
-
-The second PR settles the largest file, the accepted types and the limits.
 
 ### What "is anybody listening?" can use (#70)
 
@@ -145,14 +189,17 @@ Nothing is recorded now. A call of `inbox` is the sign that somebody listens, an
 - **One cursor for page and agents.** Every push of one role would wake all the others.
 - **multipart/form-data** for files. It needs a new crate, and the size of a file is known only at its end.
 - **Files as base64 in the JSON.** A third more to send, and the whole body has to be parsed before a file can be refused.
+- **Refusing types off the inline list.** A `.csv` or a PDF is a real use, and the page already offers it as a download.
+- **Writing the bytes straight to disk as they come.** Memory would stay flat, but a half-sent push would fill the disk past the quota, and a repeated one would have to be read back to compare it.
+- **Refusing after the whole body, as the other calls do.** A stranger could make the board take in 64 MiB each time.
 
 ## Failure and abuse cases
 
-- A crash or kill mid-operation: each call is one transaction. An agent that dies before `settle` finds the answer in `inbox` again.
-- A concurrent or repeated call: the first `settle` wins, and the second learns its record. A repeated `push` or publish changes nothing. An answer that arrives during a `withdraw` or `settle` comes back in the refusal.
-- A hostile or malformed input: the token is checked after the body and before any store call, and unknown fields are refused. A token that ends after the check, in the moment before the store is free, still counts for that call. Another role's ask can't be read or changed, but its id shows as taken. Tokens keep honest agents apart, not programs of one user (0010).
-- A resource exhausted: a waiting `inbox` holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A read costs as much as the role has asks. The role's cursor is looked up from the end of the log back to the last thing the owner did for it. With no such thing in 100,000 events that takes 5 ms, so there is no index and no migration for it.
+- A crash or kill mid-operation: each call is one transaction. An agent that dies before `settle` finds the answer in `inbox` again. Files written for a push that never committed have no row, and the next start removes them.
+- A concurrent or repeated call: the first `settle` wins, and the second learns its record. A repeated `push` or publish changes nothing; of two identical ones with files at once, the second finds the first one's ask. An answer that arrives during a `withdraw` or `settle` comes back in the refusal.
+- A hostile or malformed input: the token is checked after the body and before any store call, and for a push with files before the body too. Unknown fields are refused. A file's type only picks an entry of our own list, and its id is ours, so neither becomes a path or a header. A token that ends after the check, in the moment before the store is free, still counts for that call. Another role's ask can't be read or changed, but its id shows as taken. Tokens keep honest agents apart, not programs of one user (0010).
+- A resource exhausted: files are bounded by size, number and pushes at once, and a slow body by its timeout. Files on their way are on the disk beside the quota, up to two pushes of them. A full quota or disk refuses the whole push. A waiting `inbox` holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A read costs as much as the role has asks. The role's cursor is looked up from the end of the log back to the last thing the owner did for it. With no such thing in 100,000 events that takes 5 ms, so there is no index and no migration for it.
 
 ## Compliance
 
-`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake. `tests/door.rs` drives each call with every kind of key, also with the store closed, and ends tokens during a body. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.
+`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake. For files: every refusal with an empty directory after it, a push cut off in the middle, too slow, sent twice and twice at once, a third one that waits. `tests/door.rs` drives each call with every kind of key, also with the store closed, ends tokens during a body and during a file, and has strangers send a gigabyte. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves; and a push with files that fails at each step, on a disk that fills up, and by a kill before the commit. `container_smoke.sh` pushes a file and reads it back. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.

@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks and settle the answers with [five calls](#calls-for-agents). Step 3 goes on with files, a command line and an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents). Step 3 goes on with a command line and an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
@@ -84,7 +84,8 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
 | `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1, but give it at least 2: an open board page holds one while it waits for changes, and its answer needs another. A waiting agent holds one too. |
 | `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
-| `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. |
+| `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. A push with files has this long for its first line, for its turn and for the files, each. 64 MiB in 30 s are 18 Mbit/s. |
+| `KEELBOARD_MAX_PUSH_MIB` | `64` | MiB the files of one push may take together, and so the largest file. The board takes in two such pushes at once, so give it about three times this in memory, and more if many clients open big files at once: each one is read whole. From 1 to 953. |
 | `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts blobs no open ask or draft names, starting with the one that has been without an open ask for longest; blobs of open asks and drafts are never evicted, so when they leave no room the blob is refused. From 1. |
 | `KEELBOARD_BACKUP_DIR` | `backups/` in the data directory | An existing directory for the board's own backups. The board doesn't create it: a missing one is a missing mount ([Back up and restore](#back-up-and-restore)). |
 | `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. |
@@ -209,11 +210,11 @@ With a role token, `Authorization: Bearer kbr_…`. The token says which role it
 
 | Route | Answer |
 |---|---|
-| `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. |
+| `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. Files come [in the same request](#an-ask-with-pictures). |
 | `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
 | `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
 | `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
-| `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. |
+| `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. With `&file=<the 32 digits of its url>` after that, a file which that ask names. |
 
 ```sh
 auth="Authorization: Bearer $(cat ~/engineering.token)"       # from Keys, above
@@ -224,19 +225,34 @@ curl -H "$auth" --json '{"id":"guest-orders","answerVersion":1,"record":"docs/de
   http://127.0.0.1:8080/api/agent/settle
 ```
 
-Write the decision down first, then settle, then act on it. A push can't carry files yet. [ADR-0014](docs/decisions/0014-agent-calls.md) has the replies, and for every refusal its `code` and what to do about it.
+Write the decision down first, then settle, then act on it. [ADR-0014](docs/decisions/0014-agent-calls.md) has the replies, and for every refusal its `code` and what to do about it.
+
+#### An ask with pictures
+
+The first line is the JSON, with the type and size of each file in `uploads`. The bytes follow, in the same order. The ask names the files `upload:0`, `upload:1`:
+
+```sh
+{
+  echo '{"id":"checkout-look","ask":{"title":"The checkout button","question":"Does the new one go live?","files":[{"name":"Before","url":"upload:0"},{"name":"After","url":"upload:1"}]},"uploads":[{"type":"image/png","size":'"$(wc -c <before.png)"'},{"type":"image/png","size":'"$(wc -c <after.png)"'}]}'
+  cat before.png after.png
+} | curl -H "$auth" -H 'Content-Type: application/vnd.keelboard.push' --data-binary @- \
+  http://127.0.0.1:8080/api/agent/push
+```
+
+- A push takes up to 100 files and 64 MiB together (`KEELBOARD_MAX_PUSH_MIB`). Files and ask are stored together or not at all, and the same push sent again stores no second copy.
+- The page shows png, jpeg, gif and webp pictures, webm, ogg, mpeg and wav sound, and webm video. **Any other type is kept as a download,** and the reply lists those files in `downloads`. The board goes by the type you send and doesn't look into the file.
 
 ## Layout
 
 - `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
-- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name.
+- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name; `src/store/files.rs`: files that come with a push, stored with it or not at all.
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late ([ADR-0013](docs/decisions/0013-backups.md)).
 - `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server.
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
-- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
+- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
 - `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.
 - `examples/demo.rs`: a board with sample asks, to try the page.

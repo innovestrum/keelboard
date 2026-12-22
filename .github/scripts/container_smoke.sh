@@ -185,6 +185,17 @@ sign_in
 sed 's/^/Authorization: Bearer /' "$work/token" >"$work/role"
 [ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 200 ] || fail "the owner can't read the board"
 [ "$(status -H "@$work/role" "http://127.0.0.1:$port/api/board")" = 403 ] || fail "a role token reads the owner's board"
+# README's "An ask with pictures", as a draft, and its file read back.
+printf '\211PNG\r\n\032\n\0' >"$work/shot.png"
+{
+  echo '{"id":"smoke-files","ask":{"title":"t","question":"q","status":"draft","files":[{"name":"n","url":"upload:0"}]},"uploads":[{"type":"image/png","size":'"$(wc -c <"$work/shot.png")"'}]}'
+  cat "$work/shot.png"
+} | curl -fsS -H "@$work/role" -H 'Content-Type: application/vnd.keelboard.push' --data-binary @- \
+  "http://127.0.0.1:$port/api/agent/push" >/dev/null || fail "a push with a file is refused"
+curl -fsS -H "@$work/role" "http://127.0.0.1:$port/api/agent/mine?id=smoke-files" >"$work/reply"
+file="$(sed -E 's|.*/_blob/([0-9a-f]{32}).*|\1|' "$work/reply")"
+curl -fsS -H "@$work/role" "http://127.0.0.1:$port/api/agent/mine?id=smoke-files&file=$file" | cmp - "$work/shot.png" \
+  || fail "the pushed file differs"
 docker exec "$name" keelboard revoke engineering
 [ -z "$(docker exec "$name" keelboard roles)" ] || fail "a revoked role is still listed"
 stop_clean
@@ -218,4 +229,4 @@ same_as_seeded
 
 runs_without_backup 'is it mounted' -e KEELBOARD_BACKUP_DIR=/backups
 runs_without_backup 'full' -e KEELBOARD_BACKUP_DIR=/small --tmpfs "/small:size=16k,uid=$uid,mode=700"
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in)"
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in, a push with a file)"

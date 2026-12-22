@@ -6,8 +6,9 @@ use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use super::ending::own_ask;
+use super::files::NewFile;
 use super::{live_ask, read_answer, read_ask, refs_of, Store};
-use crate::blobs::{self, BlobId};
+use crate::blobs::{self, Blob, BlobId};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
 
@@ -21,6 +22,17 @@ impl Store {
         let ask = own_ask(&self.conn, role, id)?;
         let answer = read_answer(&self.conn, id)?;
         Ok(Exchange { ask, answer })
+    }
+
+    /// A file of the ask `id`, which `role` has to be allowed to read whole. `None` if that ask doesn't name
+    /// it, whoever else does, or if it is gone.
+    pub fn readable_file(&self, role: &Role, id: &str, file: BlobId) -> Result<Option<Blob>> {
+        let mut named = HashSet::new();
+        blobs::refs_in_ask(&self.readable(role, id)?.ask.doc, &mut named);
+        if !named.contains(&file) {
+            return Ok(None);
+        }
+        self.blob(file)
     }
 
     /// The ask under `id`, if there is one; refused if it is another role's.
@@ -50,10 +62,17 @@ impl Store {
     }
 }
 
-/// Every file `doc` names is on the board, and not only in asks of other roles: a role would show another
-/// one's file as its own, and keep it from rotation.
-pub(super) fn check_files(conn: &Connection, role: &Role, id: &str, doc: &Value) -> Result<()> {
-    let named = files_by_field(doc);
+/// Every file `doc` names is among the `new` ones or on the board, and not only in asks of other roles: a
+/// role would show another one's file as its own, and keep it from rotation.
+pub(super) fn check_files(
+    conn: &Connection,
+    role: &Role,
+    id: &str,
+    doc: &Value,
+    new: &[NewFile],
+) -> Result<()> {
+    let mut named = files_by_field(doc);
+    named.retain(|(_, file)| !new.iter().any(|new| new.is(*file)));
     if named.is_empty() {
         return Ok(());
     }

@@ -20,6 +20,7 @@ pub const MAX_CONNECTIONS: &str = "KEELBOARD_MAX_CONNECTIONS";
 pub const WRITE_TIMEOUT_SECS: &str = "KEELBOARD_WRITE_TIMEOUT_SECS";
 pub const BODY_TIMEOUT_SECS: &str = "KEELBOARD_BODY_TIMEOUT_SECS";
 pub const BLOB_QUOTA_MIB: &str = "KEELBOARD_BLOB_QUOTA_MIB";
+pub const MAX_PUSH_MIB: &str = "KEELBOARD_MAX_PUSH_MIB";
 pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
 pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
 
@@ -34,6 +35,9 @@ const DEFAULT_WRITE_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_BODY_TIMEOUT_SECS: u32 = 30;
 const MIB: u64 = 1 << 20;
 const DEFAULT_BLOB_QUOTA_MIB: u64 = 1024;
+const DEFAULT_MAX_PUSH_MIB: u64 = 64;
+/// An export carries each file as one SQLite value, and that holds at most 10^9 bytes (ADR-0006).
+const MOST_MAX_PUSH_MIB: u64 = 1_000_000_000 / MIB;
 /// Also the store's own default, for a store opened without a config.
 pub const DEFAULT_BLOB_QUOTA: u64 = DEFAULT_BLOB_QUOTA_MIB * MIB;
 
@@ -61,6 +65,8 @@ pub struct Config {
     pub body_timeout: Duration,
     /// Bytes all blobs may take together.
     pub blob_quota: u64,
+    /// Bytes the files of one push may take together, and so the largest file.
+    pub max_push: u64,
     /// What the page calls this board; unset or blank is no name.
     pub project_name: Option<String>,
     /// An existing directory for the backups; unset is one inside the data dir.
@@ -90,6 +96,8 @@ pub enum ConfigError {
     BodyTimeoutSecs(String),
     #[error("{BLOB_QUOTA_MIB}={0:?} is not a whole number of MiB from 1")]
     BlobQuotaMib(String),
+    #[error("{MAX_PUSH_MIB}={0:?} is not a whole number of MiB from 1 to {MOST_MAX_PUSH_MIB}")]
+    MaxPushMib(String),
     #[error("{BACKUP_DIR} is empty")]
     BackupDir,
     #[error("{0} is not valid UTF-8")]
@@ -109,6 +117,7 @@ impl Default for Config {
             write_timeout: Duration::from_secs(DEFAULT_WRITE_TIMEOUT_SECS.into()),
             body_timeout: Duration::from_secs(DEFAULT_BODY_TIMEOUT_SECS.into()),
             blob_quota: DEFAULT_BLOB_QUOTA,
+            max_push: DEFAULT_MAX_PUSH_MIB * MIB,
             project_name: None,
             backup_dir: None,
         }
@@ -186,6 +195,11 @@ impl Config {
             let mib = v.parse::<u64>().ok().filter(|&n| n > 0);
             let bytes = mib.and_then(|n| n.checked_mul(MIB));
             config.blob_quota = bytes.ok_or_else(|| ConfigError::BlobQuotaMib(v.clone()))?;
+        }
+        if let Some(v) = vars.get(MAX_PUSH_MIB) {
+            let mib = v.parse::<u64>().ok();
+            let mib = mib.filter(|n| (1..=MOST_MAX_PUSH_MIB).contains(n));
+            config.max_push = mib.ok_or_else(|| ConfigError::MaxPushMib(v.clone()))? * MIB;
         }
         if let Some(v) = vars.get(MAX_CONNECTIONS) {
             let n = v.parse::<usize>().ok();
@@ -325,6 +339,18 @@ mod tests {
             );
         }
         assert!(bad(PORT, "x").to_string().starts_with("KEELBOARD_PORT="));
+    }
+
+    #[test]
+    fn a_push_never_takes_a_file_too_big_for_an_export() {
+        let push = |v: &str| Config::from_vars([(MAX_PUSH_MIB, v)]).map(|c| c.max_push);
+        assert_eq!(Config::default().max_push, 64 << 20);
+        assert_eq!(push("1"), Ok(1 << 20));
+        assert_eq!(push("953"), Ok(953 << 20));
+        assert!(push("953").unwrap() < 1_000_000_000);
+        for v in ["0", "-1", "", "954"] {
+            assert_eq!(push(v), Err(ConfigError::MaxPushMib(v.into())));
+        }
     }
 
     /// Unset is the default place; an empty value is a mistake, such as an unset variable in a script.
