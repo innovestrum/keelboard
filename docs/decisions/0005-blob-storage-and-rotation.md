@@ -17,7 +17,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - **Serving.** `GET /_blob/{id}` sits behind the Host/Origin guard and the owner's sign-in (0011). Blobs are stored with their declared type only when it is on an inline list: png, jpeg, gif and webp images, webm, ogg, mpeg and wav audio, and webm video. Everything else, SVG, HTML and PDF included, is stored and served as `application/octet-stream` with `Content-Disposition: attachment`. Every blob response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 - **A write timeout.** `KEELBOARD_WRITE_TIMEOUT_SECS` (default 30) closes a connection whose response writes make no progress for that long (`src/server/stall.rs`). Without it, a client that stops reading a blob would hold its connection slot forever.
 - **Outside the event log.** Attachments aren't board state: the ask that names a blob is the event, and agents' cursors don't wake on uploads.
-- **Not here:** the upload route, with its own body limit, comes with `keelboard upload` (#17).
+- **Not here:** how files come in over the network. A push will bring them, with limits of its own ([0014](0014-agent-calls.md), #63).
 
 ## Rejected
 
@@ -33,7 +33,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - A crash or kill mid-operation: the file is renamed into place before the row commits, and rows are deleted before their files. Whatever a crash leaves (a temp file, a file without a row, a row without a file) is reconciled at the next open.
 - A concurrent or repeated call: the store lock serialises puts, and the eviction and the insert are one transaction. An id drawn twice is refused, not overwritten.
 - A hostile or malformed input: an id parses only as 32 lowercase hex, never as a path. A declared type off the list is served as a download. nosniff and the CSP sandbox apply to every blob.
-- A put that evicts a blob no ask names yet: files of asks that ended before the upload go first, but when there are none left, an agent that uploads two images under a full quota and then pushes the ask can lose the first one, and the page shows it as missing. Nothing can upload yet, so the fix comes with the upload route (#17), which names its ask (`--ask <id>`) and can pin the blob from the start. Import (#11) restores asks before their blobs for the same reason.
+- A put that evicts a blob no ask names yet: files of asks that ended before the upload go first, but when there are none left, an agent that uploads two images under a full quota and then pushes the ask can lose the first one. That push is then refused (`UnknownFile`). It can't happen over the network: nothing can upload yet, and a push will bring its files in the same request ([0014](0014-agent-calls.md)). Import (#11) restores asks before their blobs for the same reason.
 - A resource exhausted: the quota bounds the disk, and disk-full is a clean refusal. A client that stops reading is cut by the write timeout. One that trickles reads, a byte inside each timeout, still holds its slot, and `KEELBOARD_MAX_CONNECTIONS` bounds how many can. A blob is read whole into memory to serve it, so the upload's body limit (#17) bounds that too.
 
 ## Compliance

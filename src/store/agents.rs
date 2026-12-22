@@ -50,8 +50,8 @@ impl Store {
     }
 }
 
-/// Every file `doc` names is on the board, and not only in asks of other roles: naming one keeps it
-/// from rotation and lets the role read it.
+/// Every file `doc` names is on the board, and not only in asks of other roles: a role would show another
+/// one's file as its own, and keep it from rotation.
 pub(super) fn check_files(conn: &Connection, role: &Role, id: &str, doc: &Value) -> Result<()> {
     let named = files_by_field(doc);
     if named.is_empty() {

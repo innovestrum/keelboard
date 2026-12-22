@@ -45,13 +45,14 @@ POST /api/agent/settle    {"id":"guest-orders","answerVersion":1,"record":"docs/
 ### `push`
 
 - **The board fills in `role`, `status` and `createdAt`** when the ask leaves them out. A role other than the token's is refused, not replaced. Without `createdAt`, a new ask gets the current time and a known one keeps its own. So a client that lost the reply sends the same body again, and it succeeds. The stored ask has every field of 0008.
+- **`version` means a correction.** With an id the board doesn't have it is `not_found`. Otherwise a mistyped id would put a second ask before the owner.
 - **One request is one ask.** Several asks in one call of the command line are several requests, so each is all or nothing by itself, and no reply says "two of three".
-- **An ask may name only files that this board has and that aren't only in asks of other roles** (`unknown_file`). Naming a file lets the role read it and keeps it from rotation. The store itself has this rule, for every caller. A file that no ask names yet is nobody's and passes: its id can't be guessed (0011).
+- **An ask may name only files that this board has and that aren't only in asks of other roles** (`unknown_file`). Otherwise a role could put another role's file on its own card and keep it from rotation. The store itself has this rule, for every caller. A file that no ask names yet is nobody's and passes: its id can't be guessed (0011).
 - **The reply** has the ask's `version` and `state`, `long` for texts that read badly on a phone, and `replaced` for the older ask, with what the owner said to that one.
 
 ### Drafts
 
-The five calls stay five. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it as any role, and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
+The five calls stay five. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it as any role (its files with the second PR), and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
 
 ### What the owner said
 
@@ -84,7 +85,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 
 ### Refusals
 
-`{"code", "message", …}`. Those of 0009 for a body, a busy database, a full disk and a stop apply here too. A body may be 128 KiB, so that the store judges the 64 KiB of the ask.
+`{"code", "message", …}`. Those of 0009 for a body, a busy database, a full disk and a stop apply here too. A body may be 256 KiB, so that the store judges the 64 KiB of the ask: a client that writes Cyrillic as `\u0444` sends three times what is stored.
 
 | Status | `code` | The agent |
 |---|---|---|
@@ -102,18 +103,18 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 409 | `draft`, `not_draft` | publishes the draft, or corrects the open ask |
 | 409 | `closed` | does nothing: settled or withdrawn before |
 | 409 | `not_answered` | waits |
-| 409 | `answer_moved` | records `answer`, the new one, and settles that |
+| 409 | `answer_moved` | records `answer`, the new one, and settles that. If it has no `answerVersion` (`later`, `reopened`), there is nothing to record: it waits |
 | 409 | `answered` | settles `answer`, or waits if it is `reopened` |
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field` |
 
-A refusal never repeats a text of the ask.
+A refusal never repeats a text of the ask. It names at most five mistakes, and `message` has at most 1,000 characters.
 
 ### Older and newer
 
-**The board refuses what it doesn't know, and a client ignores what it doesn't know.** So replies and calls may gain fields, and a newer client that uses one an older board lacks gets `malformed` with its name, or `unknown_call`. Nothing is dropped silently. A call never changes its meaning; a new meaning gets a new name.
+**The board refuses what it doesn't know, and a client ignores what it doesn't know.** So replies and calls may gain fields, and a newer client that uses one an older board lacks gets `malformed` with its name, or `unknown_call`. Nothing is dropped silently, a query on a call that takes none included. A call never changes its meaning; a new meaning gets a new name.
 
 ### Files (second PR)
 
@@ -150,7 +151,7 @@ Nothing is recorded now. A call of `inbox` is the sign that somebody listens, an
 - A crash or kill mid-operation: each call is one transaction. An agent that dies before `settle` finds the answer in `inbox` again.
 - A concurrent or repeated call: the first `settle` wins, and the second learns its record. A repeated `push` or publish changes nothing. An answer that arrives during a `withdraw` or `settle` comes back in the refusal.
 - A hostile or malformed input: the token is checked after the body and before any store call, and unknown fields are refused. A token that ends after the check, in the moment before the store is free, still counts for that call. Another role's ask can't be read or changed, but its id shows as taken. Tokens keep honest agents apart, not programs of one user (0010).
-- A resource exhausted: a waiting `inbox` holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A read costs as much as the role has asks.
+- A resource exhausted: a waiting `inbox` holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A read costs as much as the role has asks. The role's cursor is looked up from the end of the log back to the last thing the owner did for it. With no such thing in 100,000 events that takes 5 ms, so there is no index and no migration for it.
 
 ## Compliance
 

@@ -2,19 +2,20 @@
 //! one the token was made for, never something a caller says. An agent reads the owner's answer in one
 //! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
 
-use axum::body::Bytes;
-use axum::extract::{Extension, RawQuery, State};
+use axum::body::{Body, Bytes};
+use axum::extract::{Extension, FromRequest, FromRequestParts, RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
 use axum::Router;
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
-use super::{from_json, json_response, since, Refused, Shared};
+use super::{from_json, json_response, since, whole_body, Refused, Shared};
 use crate::error::Error;
-use crate::model::{Exchange, Role, Versioned};
+use crate::model::{is_name_byte, Exchange, Role, Versioned};
 use crate::store::Store;
 
 /// Behind the check for a role's token.
@@ -27,12 +28,14 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/mine", get(mine).fallback(unknown_call))
 }
 
-/// Open to anybody: a newer client has to hear that the board is older, whatever it sent.
+/// Open to anybody and behind no check: a newer client has to hear that the board is older.
 pub(super) fn unknown_routes() -> Router<Shared> {
     Router::new().route("/agent/{*call}", any(unknown_call))
 }
 
-async fn unknown_call() -> Refused {
+async fn unknown_call(State(shared): State<Shared>, body: Body) -> Refused {
+    // Read and thrown away, so that the client gets to the reply; what is wrong with it doesn't matter.
+    let _ = whole_body(body, 0, shared.api.body_timeout).await;
     let version = env!("CARGO_PKG_VERSION");
     Refused::new(
         StatusCode::NOT_FOUND,
@@ -41,6 +44,31 @@ async fn unknown_call() -> Refused {
             "this board, keelboard {version}, has no such call: a newer client needs a newer board"
         ),
     )
+}
+
+/// A call that sends something: whose it is, and what it says. A query would be dropped unseen, so it is
+/// refused.
+struct Call<T>(Role, T);
+
+impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
+    type Rejection = Refused;
+
+    async fn from_request(request: Request, shared: &Shared) -> Result<Self, Refused> {
+        let (mut parts, body) = request.into_parts();
+        let role = parts.extensions.get::<Role>().cloned();
+        let RawQuery(query) = RawQuery::from_request_parts(&mut parts, shared)
+            .await
+            .unwrap_or_else(|never| match never {});
+        if query.is_some_and(|q| !q.is_empty()) {
+            return Err(bad_query("this call takes no parameters, only a body"));
+        }
+        let body = Bytes::from_request(Request::new(body), shared).await;
+        let body = body.map_err(|e| Refused::internal(&e))?;
+        // The check that stands before every route here has put it there.
+        let role =
+            role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))?;
+        Ok(Call(role, from_json(&parts.headers, &body)?))
+    }
 }
 
 // ---- push ----
@@ -58,11 +86,8 @@ struct PushBody {
 
 async fn push(
     State(Shared { board, .. }): State<Shared>,
-    Extension(role): Extension<Role>,
-    headers: HeaderMap,
-    body: Bytes,
+    Call(role, body): Call<PushBody>,
 ) -> Result<Response, Refused> {
-    let body: PushBody = from_json(&headers, &body)?;
     let PushBody { id, version, .. } = body;
     let done = match (body.ask, body.publish, version) {
         (Some(ask), false, _) => {
@@ -100,6 +125,10 @@ fn put_up(
 ) -> crate::Result<Value> {
     // Before anything else is said about the ask that has this id.
     let live = store.own(role, id)?;
+    // A correction under a mistyped id would put a second ask before the owner.
+    if live.is_none() && version.is_some() {
+        return Err(Error::NotFound(id.into()));
+    }
     let created = live.and_then(|live| live.doc.get("createdAt").cloned());
     ask.entry("role").or_insert_with(|| role.as_str().into());
     ask.entry("status").or_insert_with(|| "open".into());
@@ -139,16 +168,19 @@ async fn inbox(
     let mut waited_out = false;
     loop {
         let role = role.clone();
-        let (board_at, cursor, asks) = board
-            .call(move |s| {
-                let asks = s.unsettled(&role)?;
-                Ok((s.page_cursor()?, s.owner_cursor(&role)?, asks))
-            })
-            .await??;
-        if since != Some(cursor) || waited_out {
+        let read = move |s: &mut Store| {
+            let cursor = s.owner_cursor(&role)?;
+            if since == Some(cursor) && !waited_out {
+                return Ok(Err(s.page_cursor()?));
+            }
+            let asks = s.unsettled(&role)?;
             let asks: Vec<_> = asks.iter().map(inbox_entry).collect();
-            return Ok(json_response(&json!({ "cursor": cursor, "asks": asks })));
-        }
+            Ok(Ok(json!({ "cursor": cursor, "asks": asks })))
+        };
+        let board_at = match board.call(read).await?? {
+            Ok(reply) => return Ok(json_response(&reply)),
+            Err(board_at) => board_at,
+        };
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
@@ -182,11 +214,8 @@ struct SettleBody {
 
 async fn settle(
     State(Shared { board, .. }): State<Shared>,
-    Extension(role): Extension<Role>,
-    headers: HeaderMap,
-    body: Bytes,
+    Call(role, body): Call<SettleBody>,
 ) -> Result<Response, Refused> {
-    let body: SettleBody = from_json(&headers, &body)?;
     let settle = move |s: &mut Store| {
         let out = s.settle(&role, &body.id, body.answer_version, body.record.as_deref());
         or_answer(s, out.map(|locked| whole(&locked)))
@@ -207,11 +236,8 @@ struct WithdrawBody {
 
 async fn withdraw(
     State(Shared { board, .. }): State<Shared>,
-    Extension(role): Extension<Role>,
-    headers: HeaderMap,
-    body: Bytes,
+    Call(role, body): Call<WithdrawBody>,
 ) -> Result<Response, Refused> {
-    let body: WithdrawBody = from_json(&headers, &body)?;
     let withdraw = move |s: &mut Store| {
         let out = s.withdraw(&role, &body.id, body.version, &body.reason);
         or_answer(s, out.map(|taken| withdrawn_reply(&taken)))
@@ -240,13 +266,12 @@ async fn mine(
 ) -> Result<Response, Refused> {
     let id = match query.as_deref().filter(|q| !q.is_empty()) {
         None => None,
-        Some(q) => Some(q.strip_prefix("id=").map(str::to_owned).ok_or_else(|| {
-            Refused::new(
-                StatusCode::BAD_REQUEST,
-                "bad_query",
-                "the only parameter is id=<the id of an ask>",
-            )
-        })?),
+        Some(q) => {
+            let id = q.strip_prefix("id=");
+            let id = id.filter(|id| !id.is_empty() && id.bytes().all(is_name_byte));
+            let id = id.ok_or_else(|| bad_query("the only parameter is id=<the id of an ask>"))?;
+            Some(id.to_owned())
+        }
     };
     let read = move |s: &mut Store| match &id {
         Some(id) => Ok(whole(&s.readable(&role, id)?)),
@@ -395,6 +420,10 @@ fn or_answer<T>(store: &Store, out: crate::Result<T>) -> crate::Result<Result<T,
     let ask = store.ask(&answer.id)?;
     let answer = ask.map(|ask| said(&ask, &answer));
     Ok(out.map_err(|e| Refused::from(e).with("answer", answer)))
+}
+
+fn bad_query(message: &str) -> Refused {
+    Refused::new(StatusCode::BAD_REQUEST, "bad_query", message)
 }
 
 fn malformed(message: &str) -> Refused {

@@ -45,8 +45,9 @@ use refusal::Refused;
 const POLL_WAIT: Duration = Duration::from_secs(25);
 /// An oversized body is read on and thrown away up to here, so that its client hears the refusal.
 const MAX_DISCARDED_BYTES: usize = 16 * MAX_DOC_BYTES;
-/// Room for an ask of [`MAX_DOC_BYTES`] and what goes around it, so that the store judges its size.
-const MAX_AGENT_BYTES: usize = 2 * MAX_DOC_BYTES;
+/// Room for an ask of [`MAX_DOC_BYTES`], so that the store judges its size: a client that writes every
+/// letter outside ASCII as `\uXXXX` sends three times what is stored.
+const MAX_AGENT_BYTES: usize = 4 * MAX_DOC_BYTES;
 
 #[derive(Clone)]
 pub struct Api {
@@ -76,9 +77,7 @@ struct Shared {
 
 pub(crate) fn routes(board: Board, api: Api) -> Router {
     let shared = Shared { board, api };
-    let open = Router::new()
-        .route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in))
-        .merge(agent::unknown_routes());
+    let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
     let owners = Router::new()
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
@@ -86,9 +85,11 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
+    let unknown = agent::unknown_routes().with_state(shared.clone());
     guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
         .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
         .merge(guarded(agents, Needs::RoleToken, &api))
+        .merge(unknown)
 }
 
 fn json_response(body: &Value) -> Response {

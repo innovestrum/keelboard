@@ -9,6 +9,9 @@ use super::json_response;
 use crate::error::Error;
 use crate::http::CallError;
 
+/// A message can quote what was sent, and an agent pays for every word it reads.
+const MAX_MESSAGE_CHARS: usize = 1000;
+
 #[derive(Debug)]
 pub(super) struct Refused {
     pub status: StatusCode,
@@ -20,10 +23,15 @@ pub(super) struct Refused {
 
 impl Refused {
     pub fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
+        let mut message = message.into();
+        if let Some((end, _)) = message.char_indices().nth(MAX_MESSAGE_CHARS) {
+            message.truncate(end);
+            message.push('…');
+        }
         Refused {
             status,
             code,
-            message: message.into(),
+            message,
             more: Map::new(),
         }
     }

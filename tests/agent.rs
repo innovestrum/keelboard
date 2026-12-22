@@ -523,6 +523,9 @@ fn a_correction_names_the_version_it_read_and_changes_no_more_than_it_may() {
     let unread = board.eng.push("live", other.clone());
     assert_refused(&unread, 409, "version_required", "no version");
     assert_eq!(unread.2["version"], 1);
+    let mistyped = json!({ "id": "life", "version": 1, "ask": other });
+    let mistyped = board.eng.post("push", &mistyped);
+    assert_refused(&mistyped, 404, "not_found", "a correction of nothing");
     let correct = |version: i64, doc: &Value| {
         board.eng.post(
             "push",
@@ -610,6 +613,50 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
     assert_eq!(board.cursor(), 0);
 }
 
+#[test]
+fn a_query_that_would_be_dropped_unseen_is_refused() {
+    let board = Served::new();
+    let good = json!({ "id": "q", "ask": ask() });
+    let refused = board.eng.post("push?dryRun=true", &good);
+    assert_refused(&refused, 400, "bad_query", "push");
+    for call in ["settle?x=1", "withdraw?force"] {
+        assert_refused(&board.eng.post(call, &json!({})), 400, "bad_query", call);
+    }
+    assert_eq!(board.cursor(), 0);
+    assert_eq!(board.eng.post("push?", &good).0, 200);
+    for path in ["mine?id=q&full=1", "mine?id=", "mine?id=%71"] {
+        assert_refused(&board.eng.get(path), 400, "bad_query", path);
+    }
+}
+
+#[test]
+fn a_refusal_stays_short_whatever_was_sent() {
+    let board = Served::new();
+    let long = "x".repeat(60_000);
+    let mut named = ask();
+    named[&long] = json!(1);
+    let many = with("files", json!(vec![0; 20_000]));
+    for doc in [named, many] {
+        let refused = board.eng.push("q", doc);
+        assert_refused(&refused, 422, "invalid", "a mistake as long as the ask");
+        assert!(refused.2.to_string().len() < 1_500, "{refused:?}");
+    }
+    let mut body = json!({ "id": "q" });
+    body[&long] = json!(1);
+    let bodies = [
+        (board.eng.post("push", &body), 400, "malformed"),
+        (
+            board.eng.post("settle", &json!({ "id": long })),
+            404,
+            "not_found",
+        ),
+    ];
+    for (refused, status, code) in bodies {
+        assert_refused(&refused, status, code, "a long name");
+        assert!(refused.2.to_string().len() < 1_500, "{refused:?}");
+    }
+}
+
 /// A newer client has to hear why a call of its own doesn't work here, not a bare 404.
 #[test]
 fn a_call_this_board_does_not_have_says_which_board_it_is() {
@@ -621,6 +668,10 @@ fn a_call_this_board_does_not_have_says_which_board_it_is() {
         board.eng.get("mine/q"),
         board.eng.post("poke", &json!({})),
         board.eng.post("inbox", &json!({})),
+        // More than any call here takes.
+        board
+            .eng
+            .post("upload", &json!("x".repeat(10 * MAX_DOC_BYTES))),
     ];
     for refused in replies {
         assert_refused(&refused, 404, "unknown_call", "a call from the future");
@@ -1035,4 +1086,10 @@ fn a_body_too_big_or_too_slow_is_refused_and_the_client_hears_why() {
     let spare = MAX_DOC_BYTES - 400;
     let full = with("project", json!({ "x": "y".repeat(spare) }));
     assert_eq!(board.eng.push("q", full).0, 200);
+    // And so does one whose client escapes all but ASCII.
+    let cyrillic = with("project", json!({ "x": "ф".repeat(30_000) }));
+    let body = json!({ "id": "escaped", "ask": cyrillic }).to_string();
+    let body = body.replace('ф', "\\u0444");
+    assert!(body.len() > 2 * MAX_DOC_BYTES);
+    assert_eq!(board.eng.send("push", JSON, &body).0, 200);
 }

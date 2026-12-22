@@ -30,6 +30,9 @@ pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 pub const BLOBS_DIR: &str = "blobs";
 /// The most JSON one ask, or one answer, may take as stored.
 pub const MAX_DOC_BYTES: usize = 64 * 1024;
+/// How many mistakes in an ask one refusal names, and the most it says about each.
+const MAX_TOLD: usize = 5;
+const MAX_TOLD_CHARS: usize = 200;
 const QUESTION_SCHEMA: &str = include_str!("../schema/question.schema.json");
 
 const MIGRATION_1: &str = "
@@ -191,7 +194,11 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     }
     let json = stored_json(id, doc)?;
     lengths::check_lengths(id, doc)?;
-    let errors: Vec<String> = validator().iter_errors(doc).map(|e| told(&e)).collect();
+    let errors: Vec<String> = validator()
+        .iter_errors(doc)
+        .take(MAX_TOLD)
+        .map(|e| told(&e))
+        .collect();
     if !errors.is_empty() {
         return Err(Error::Invalid(errors.join("; ")));
     }
@@ -220,12 +227,14 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     Ok(json)
 }
 
-/// What is wrong and where, without the text itself: that can be as long as the whole ask.
+/// What is wrong and where, without the text itself. A field the format doesn't have is named, and that
+/// name can be as long as the whole ask.
 fn told(e: &jsonschema::ValidationError) -> String {
-    match e.instance_path().as_str() {
+    let told = match e.instance_path().as_str() {
         "" => e.masked().to_string(),
         field => format!("{field}: {}", e.masked()),
-    }
+    };
+    told.chars().take(MAX_TOLD_CHARS).collect()
 }
 
 /// Each option answers under its own key, and the recommendation is one of them.
