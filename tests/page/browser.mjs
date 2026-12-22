@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { HTTPS_NAME } from "./https.mjs";
 
 const CHROME =
   process.env.CHROME ??
@@ -41,7 +42,9 @@ export class Browser {
     // The last flag: Chrome itself keeps a page that `intercept` answered away from this computer's other
     // ports, and would hide whether the page's own policy does.
     const flags = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-background-networking",
-      "--disable-backgrounding-occluded-windows", "--disable-features=LocalNetworkAccessChecks"];
+      "--disable-backgrounding-occluded-windows", "--disable-features=LocalNetworkAccessChecks",
+      // For the board behind an HTTPS address, `https.mjs`.
+      `--host-resolver-rules=MAP ${HTTPS_NAME} 127.0.0.1`, "--ignore-certificate-errors"];
     const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {
       stdio: ["ignore", "ignore", "pipe"],
     });

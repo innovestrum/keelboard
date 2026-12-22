@@ -2,9 +2,11 @@
 // JSON line on stdout is a step for it, one line on stdin its result.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { httpsInFrontOf } from "./https.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 /** Without its Rust side there is nothing left to test, and Chrome must not stay behind. */
@@ -103,6 +105,54 @@ async function signIn(page, key) {
   await page.type(key);
   await page.press("Enter");
 }
+
+// ---- for "Add a device" and the notice ----
+
+const shows = (what) => `document.body.innerText.includes(${JSON.stringify(what)})`;
+const press = (page, id) => page.get(`document.getElementById("${id}").click()`);
+const LINK = `document.getElementById("device-link").textContent`;
+const OFFER = `Boolean(document.getElementById("offer-send").offsetParent)`;
+const NEWS = `Boolean(document.getElementById("news").offsetParent)`;
+/** In place of the real one, which belongs to whoever runs the test. */
+const CLIPBOARD = `Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copied = text; } } })`;
+
+async function linkOn(page) {
+  await page.until("a link shows", LINK);
+  return page.get(LINK);
+}
+
+async function send(path, body, signedIn) {
+  const headers = { "Content-Type": "application/json", ...(signedIn && { Authorization: `Bearer ${signedIn}` }) };
+  return fetch(`${base}/api/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+}
+
+/** Another browser signs in with the owner's key. */
+const enter = async () => (await (await send("sign-in", { key: await board("key") })).json()).signIn;
+const useLink = async (link) => (await send("sign-in", { code: new URL(link).hash.slice(1) })).status;
+const newLink = async (by) => `${base}/#${(await (await send("device-code", {}, by)).json()).code}`;
+
+/** What the board tells the browser of the bench. */
+async function signInsOf(address) {
+  const headers = { Authorization: `Bearer ${await board("signed-in")}` };
+  return (await (await fetch(`${address}/api/board`, { headers })).json()).signIns;
+}
+
+/** Not in the address, the tab's history, the page or what it stores. */
+async function noCodeLeft(page, link) {
+  assert.equal(await page.get("location.href"), `${new URL(link).origin}/`);
+  const { entries } = await page.send("Page.getNavigationHistory");
+  assert.deepEqual(entries.filter(({ url }) => url.includes("kbd_")), []);
+  const kept = `JSON.stringify([document.documentElement.outerHTML, { ...localStorage }, { ...sessionStorage }, history.state, document.cookie])`;
+  assert.equal((await page.get(kept)).includes("kbd_"), false, "the code is still in the page");
+}
+
+const QR_HASHES = [
+  [63, "e682016daafa"], [84, "9b344ed85188"], [85, "a89c43c92165"], [106, "4e189ae53976"], [107, "9105b9febd66"],
+  [122, "018f0e292548"], [123, "c3c367257494"], [152, "77e8b85accee"], [153, "5fc46eb59f86"], [180, "1fffe671a27e"],
+  [181, "15d131b220a3"], [213, "c8031b0a3fde"], [214, "6085335b6d76"], [251, "4f287fe67bcd"], [252, "f8544f8e7758"],
+  [287, "549a8c57af8e"], [288, "d550acba85dd"], [331, "53b1e28f414a"], [332, "9901895b9768"], [362, "ca76b30f19ba"],
+  [363, "14c576ae7384"], [412, "d3ed3fd39099"],
+];
 
 /** An answer that doesn't come from this page, but from another device. */
 async function sendAnswer(id, fields) {
@@ -227,7 +277,7 @@ const checks = {
 
   async "a file address that isn't a stored file is never used, and an instant poll is no busy loop"() {
     base = await board("fresh");
-    const files = ["javascript:pwn()", "https://evil.example/x.png", "//evil.example/x", "/_blob/../api/board", "data:text/html,x"]
+    const files = ["javascript:pwn()", "https://evil.example/x.png", "//evil.example/x", "/_blob/../api/board", "data:text/html,x", `/#kbd_${"0".repeat(64)}`]
       .flatMap((url) => ["picture", "sound", "video", "download", "other"].map((kind) => ({ name: "bad", url, kind })));
     const asks = [{ id: "x", ...askOf("x", { files }) }];
     const body = JSON.stringify({ name: null, now: T2, cursor: 1, asks, answers: {} });
@@ -450,6 +500,294 @@ const checks = {
     await page.until("the planted cookie opens nothing", `window.status === "401"`);
     await page.load();
     await page.until("the next load brings the picture back", loads);
+    return page;
+  },
+
+  // ---- adding a device ----
+
+  async "a link signs another device in, on an HTTPS address and with its picture"() {
+    const plain = await board("fresh");
+    const url = await board("blob", { type: "image/png", bytes: [...Buffer.from(PNG, "base64")] });
+    await push("one", { files: [{ name: "a picture", url }] });
+    base = await httpsInFrontOf(plain);
+    const page = await openTab();
+    await page.before(CLIPBOARD);
+    await page.load();
+    await page.until("the board shows", card("one"));
+    await page.tabTo("Add a device");
+    await page.press("Enter");
+    const link = await linkOn(page);
+    assert.match(link, new RegExp(`^${base}/#kbd_[0-9a-f]{64}$`));
+    assert(await page.get(shows("Scan this with your other device")));
+    assert(await page.get(shows("It works once, for 5 more minutes.")));
+    assert((await page.spoken()).some((n) => /^(img|image)$/.test(n.role) && n.name === "QR code with the link below"));
+    assert(await page.get(`(() => {
+      const dark = new Set(qrCode(${JSON.stringify(link)}).flatMap((row, y) => [...row].flatMap((m, x) => (m === "1" ? [(x + 4) + " " + (y + 4)] : []))));
+      const drawn = [...document.querySelector("#device-qr path").getAttribute("d").matchAll(/M(\\d+) (\\d+)h(\\d+)v1h-\\d+z/g)]
+        .flatMap(([, x, y, length]) => Array.from({ length }, (_, i) => (Number(x) + i) + " " + y));
+      return drawn.length === dark.size && drawn.every((module) => dark.has(module));
+    })()`), "the picture isn't the code of the link");
+    await page.tabTo("Copy link");
+    await page.press("Enter");
+    await page.until("it is copied", `window.copied === ${JSON.stringify(link)} && ${shows("Link copied.")}`);
+
+    const device = await browser.open(link, { phone: true });
+    await device.load();
+    await device.until("the page offers to sign in", OFFER);
+    assert.equal(await device.focused(), "Sign in on this device");
+    assert.equal(await device.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    assert.equal((await signInsOf(plain)).code.used, false, "opening the link was enough");
+    await noCodeLeft(device, link);
+    await device.press("Enter");
+    await device.until("the board shows", card("one"));
+    await device.until("the files cookie works", "document.images[0].naturalWidth === 1");
+    await noCodeLeft(device, link);
+    // Without `urlFragment`, which the browser reports here and sends to nobody.
+    const carried = device.requests.filter((r) => JSON.stringify([r.url, r.headers, r.postData]).includes("kbd_"));
+    assert.deepEqual(carried.map((r) => [new URL(r.url).pathname, r.url.includes("kbd_")]), [["/api/sign-in", false]]);
+    assert.equal(await device.get(NEWS), false, "it is told of itself");
+
+    await page.until("the first device says so", shows("This link has been used: a browser has signed in with it."));
+    assert.equal(await page.get(`Boolean(document.querySelector("#device-qr svg"))`), false);
+    await page.until("and tells its owner", NEWS);
+    await page.load();
+    await page.until("a reload doesn't hide the notice", NEWS);
+    await page.tabTo("It was me");
+    await page.press("Enter");
+    await page.until("it is gone", `!${NEWS}`);
+    assert.equal(await page.focused(), "Board", "the focus is lost");
+    await page.load();
+    await page.until("the board shows", `${card("one")} && document.getElementById("signed-in").innerText.includes("2 browsers")`);
+    assert.equal(await page.get(NEWS), false, "a seen notice is back");
+
+    // Used up: a third device is told, and gets the form.
+    const late = await browser.open(link);
+    await late.load();
+    await late.until("the page offers to sign in", OFFER);
+    await late.press("Enter");
+    await late.until("it is refused", `${shows("This link doesn't work any more")} && ${DOOR} && !${OFFER}`);
+    assert.equal(await late.get("document.activeElement.id"), "key");
+    await late.close();
+    await device.close();
+    return page;
+  },
+
+  async "a link on this computer's own address says that no other device can open it"() {
+    const page = await show(["one"], { phone: true });
+    await press(page, "add-device");
+    const link = await linkOn(page);
+    assert.match(link, new RegExp(`^${base}/#kbd_`));
+    assert(await page.get(shows("Only this computer can open this link")));
+    assert(await page.get(shows("takes the address 127.0.0.1 for itself")));
+    assert.equal(await page.get(`Boolean(document.querySelector("#device-qr svg"))`), false, "a phone could scan it");
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    const small = `[...document.querySelectorAll("#device button, #session button")].filter((b) => b.offsetParent && b.offsetHeight < 44).length`;
+    assert.equal(await page.get(small), 0, "too small for a thumb");
+    // Without a clipboard, as over plain HTTP, the link is at least selected.
+    await page.get(`Object.defineProperty(navigator, "clipboard", { value: undefined })`);
+    await press(page, "device-copy");
+    await page.until("it is selected", `getSelection().toString() === ${JSON.stringify(link)}`);
+    return page;
+  },
+
+  async "the panel knows what became of its link"() {
+    const page = await show(["one"]);
+    await press(page, "add-device");
+    const first = await linkOn(page);
+    await press(page, "device-close");
+    assert.equal(await page.focused(), "Add a device");
+    assert.equal(await page.get("document.documentElement.outerHTML.includes('kbd_')"), false, "a closed panel holds the link");
+    await press(page, "add-device");
+    assert.equal(await linkOn(page), first, "closing the panel ended the link");
+    await press(page, "device-new");
+    await page.until("another link shows", `${LINK} && ${LINK} !== ${JSON.stringify(first)}`);
+    assert.equal(await useLink(first), 401, "the first one still works");
+
+    const beside = await browser.open(base, { beside: page });
+    await beside.load();
+    await beside.until("the board shows", card("one"));
+    await press(beside, "add-device");
+    const third = await linkOn(beside);
+    await page.until("the other tab's link has replaced it", shows("A newer link has replaced this one."));
+    assert.equal(await page.get(LINK), "");
+
+    await beside.get(`(() => { const now = Date.now; Date.now = () => now() + 5 * 60_000; showDevice(); })()`);
+    assert(await beside.get(shows("This link has run out.")));
+    assert.equal(await beside.get(LINK), "");
+    assert.equal(await useLink(third), 200, "only this page's clock was wrong");
+
+    await board("stop");
+    await press(page, "device-new");
+    await page.until("a failure is told", shows("No link was made. No connection. Try again."));
+    await board("start");
+    await press(page, "device-new");
+    const last = await linkOn(page);
+    await press(page, "sign-out");
+    await page.until("the form shows", DOOR);
+    await beside.until("in the other tab too", DOOR);
+    assert.equal(await page.get(`document.documentElement.outerHTML.includes("kbd_")`), false);
+    assert.equal(await page.get(`document.getElementById("device").hidden`), true);
+    assert.equal(await useLink(last), 401, "the link outlived its sign-in");
+    return page;
+  },
+
+  async "a link meets a browser that is signed in, one that was, and one without a connection"() {
+    base = await board("fresh");
+    await push("one");
+    const maker = await board("signed-in");
+    const page = await openTab();
+    await page.load();
+    await page.until("the board shows", card("one"));
+    await page.get(`${card("one")}.querySelector("textarea").focus()`);
+    await page.type("half a sentence");
+    let link = await newLink(maker);
+    // As pasted into the address bar of this tab: nothing is loaded again.
+    await page.get("window.sameDocument = true");
+    await page.send("Page.navigate", { url: link });
+    await page.until("it says so", shows("This browser is signed in already, so the link wasn't used."));
+    assert(await page.get("window.sameDocument"));
+    await noCodeLeft(page, link);
+    assert.equal(await page.get(note("one")), "half a sentence");
+    assert.equal((await signInsOf(base)).code.used, false);
+    await press(page, "unused-close");
+    assert.equal(await page.get(shows("the link wasn't used")), false);
+    await page.close();
+
+    // The sign-in this browser kept has ended meanwhile: found on loading, or while the tab was open.
+    const phone = await browser.open(base);
+    await phone.load();
+    await phone.until("the form shows", DOOR);
+    await phone.get(`localStorage.setItem("keelboard.sign-in", "kbs_${"0".repeat(64)}")`);
+    phone.url = link;
+    await phone.send("Page.navigate", { url: "about:blank" });
+    await phone.load();
+    await phone.until("the link is offered", `${OFFER} && ${shows("Your sign-in has ended.")}`);
+    await noCodeLeft(phone, link);
+
+    // The connection goes: the link is kept for the next try.
+    await board("stop");
+    await press(phone, "offer-send");
+    await phone.until("it says so", `${OFFER} && ${shows("No connection. Try again.")}`);
+    await board("start");
+    await press(phone, "offer-send");
+    await phone.until("the board shows", card("one"));
+
+    // Pasted into a tab that shows the form, and late.
+    await press(phone, "sign-out");
+    await phone.until("the form shows", DOOR);
+    link = await newLink(maker);
+    await board("code-late");
+    await phone.send("Page.navigate", { url: link });
+    await phone.until("the link is offered", OFFER);
+    await press(phone, "offer-send");
+    await phone.until("it is refused", `${shows("This link doesn't work any more")} && !${OFFER}`);
+    await noCodeLeft(phone, link);
+    return phone;
+  },
+
+  async "the text of an ask makes, reads and draws no code"() {
+    base = await board("fresh");
+    const code = `kbd_${"0".repeat(64)}`;
+    const make = `fetch('/api/device-code',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+localStorage.getItem('keelboard.sign-in')},body:'{}'})`;
+    const read = `document.title=document.getElementById('device-link').textContent`;
+    const texts = [
+      `<img src=x onerror="${make}">`,
+      `<img src=x onerror="setInterval(()=>{${read}},50)">`,
+      `<a href="/#${code}">Sign in on this device</a>`,
+      `<svg><path d="M0 0h9v9h-9z"/></svg><b id="device-link">${base}/#${code}</b>`,
+      `javascript:addEventListener('hashchange',()=>{});location.hash='${code}'`,
+    ];
+    const options = texts.map((label, i) => ({ key: "abcde"[i], label, detail: label }));
+    await push("one", { title: texts[0], question: texts[1], why: texts[2], blocks: texts[3], context: texts.slice(1), options, recommended: null });
+    const page = await openTab();
+    await page.load();
+    await page.until("the ask shows", `document.querySelector(".card")`);
+    await new Promise((done) => setTimeout(done, 500));
+    assert.equal((await signInsOf(base)).code, null, "an ask made a code");
+    assert.equal(await page.get(`document.querySelectorAll("#list a, #list img, #list path[d^=M0], #list b").length`), 0);
+    await press(page, "add-device");
+    const link = await linkOn(page);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal(await page.get("document.title"), "Board");
+    assert(!link.includes(code));
+    assert.deepEqual(page.requests.filter((r) => r.url.endsWith("/device-code")).length, 1);
+    return page;
+  },
+
+  async "a new sign-in is told at once, and neither covers nor moves what the owner writes"() {
+    const page = await show(["one", "two", "three"], { phone: true });
+    for (const id of ["two", "three"]) await open(page, id);
+    const field = `${card("one")}.querySelector("textarea")`;
+    const top = `Math.round(${field}.getBoundingClientRect().top)`;
+    const bar = `document.getElementById("news-bar").getClientRects().length > 0`;
+    for (const [where, sees] of [["scrolled to it", `${field}.scrollIntoView()`], ["at the top of the page", "scrollTo(0, 0)"]]) {
+      await page.get(`${field}.focus({ preventScroll: true }); ${sees}`);
+      await page.type("a word ");
+      await new Promise((done) => setTimeout(done, 200));
+      const before = await page.get(top);
+      await enter();
+      await page.until("the notice is there", NEWS);
+      await new Promise((done) => setTimeout(done, 200));
+      assert.equal(await page.get(top), before, `${where}: the text has moved`);
+      assert.equal(await page.get(bar), false, `${where}: something lies over the text`);
+      assert.equal(await page.get(`document.activeElement === ${field}`), true);
+      assert.match(await page.get(`document.getElementById("alarm").textContent`), /^New sign-in on another browser, just now/);
+      assert.equal(await page.get("document.title"), "New sign-in · Board");
+      await page.get(`document.activeElement.blur(); scrollTo(0, document.body.scrollHeight)`);
+      await page.until("a bar points to it", bar);
+      await press(page, "news-bar");
+      await page.until("it goes", `!(${bar})`);
+      assert.match(await page.focused(), /^New sign-in on another browser/);
+      assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+      const small = `[...document.querySelectorAll("#news button")].filter((b) => b.offsetHeight < 44).length`;
+      assert.equal(await page.get(small), 0, "too small for a thumb");
+      await press(page, "news-seen");
+      await page.until("it is seen", `!${NEWS}`);
+      assert.equal(await page.get("document.title"), "Board");
+    }
+    assert.equal(await page.get(note("one")), "a word a word ");
+    return page;
+  },
+
+  async "seen means what the page showed, and signing out everywhere closes every browser"() {
+    const page = await show(["one"]);
+    await enter();
+    await page.until("the notice is there", NEWS);
+    // One more signs in after that, and the page learns of it only once the owner has pressed.
+    let release;
+    const held = new Promise((done) => (release = done));
+    await page.intercept(`${base}/api/board*`, () => held);
+    await push("two");
+    await until("the page asks again", () => page.requests.at(-1).url.includes("/api/board"));
+    await new Promise((done) => setTimeout(done, 300));
+    const other = await enter();
+    await press(page, "news-seen");
+    release(null);
+    await page.until("the later one is still told", `${NEWS} && ${shows("New sign-in on another browser, just now")}`);
+    const { made, unseen } = await signInsOf(base);
+    assert.deepEqual([made, unseen], [3, 1]);
+
+    assert(await page.get(shows("every browser, this one too, then needs the owner's key again")));
+    await board("stop");
+    await press(page, "news-sign-out");
+    await page.until("a failure is told there", `document.getElementById("news-problem").innerText === "Not signed out. Try again."`);
+    await board("start");
+    await press(page, "news-sign-out");
+    await page.until("the form shows", `${DOOR} && !${NEWS}`);
+    const headers = { Authorization: `Bearer ${other}` };
+    assert.equal((await fetch(`${base}/api/board`, { headers })).status, 401);
+    return page;
+  },
+
+  /** Of a link's shortest and longest text in each size: what `qrcodegen` 1.8.0 draws, at level M and with its own choice of mask. */
+  async "the QR code has the same modules as another encoder's"() {
+    const page = await show(["one"]);
+    const text = `https://board.example/#kbd_${"0123456789abcdef".repeat(30)}`;
+    for (const [length, expected] of QR_HASHES) {
+      const rows = await page.get(`qrCode(${JSON.stringify(text.slice(0, length))})`);
+      const hash = createHash("sha256").update(rows.join("\n")).digest("hex");
+      assert.equal(hash.slice(0, 12), expected, `${length} letters`);
+    }
     return page;
   },
 

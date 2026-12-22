@@ -94,7 +94,9 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/remove", post(remove))
-        .route("/sign-out", post(sign_in::sign_out));
+        .route("/sign-out", post(sign_in::sign_out))
+        .route("/device-code", post(sign_in::device_code))
+        .route("/sign-ins/seen", post(sign_in::seen));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
     let push = agent::push_route().with_state(shared.clone());
@@ -219,21 +221,42 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
     sites.all(|site| site == "same-origin" || site == "none")
 }
 
-/// `GET /board`, at once; with `?since=<cursor>`, once the board has moved from it or the wait is over.
+/// `GET /board`, at once; with `?since=<cursor>`, once the board has moved from it, somebody has signed
+/// in or the wait is over. `&signIns=<made>` after it says which sign-ins the page knows of.
 async fn read_board(
     State(Shared { board, api, .. }): State<Shared>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
-    if let Some(cursor) = since(query.as_deref())? {
-        board.moved_from(cursor, api.poll_wait).await;
+    if let Some((cursor, known)) = page_since(query.as_deref())? {
+        // Read before the count, so that a sign-in made right after that still ends the wait.
+        let door = board.door();
+        let made = api.door.ask(|access| access.sign_ins_made()).await?;
+        if known.is_none_or(|known| known == made) {
+            let moved = board.moved_or_door_changed(cursor, door, api.poll_wait);
+            moved.await;
+        }
     }
     // Asks for the key again: it may have ended during the wait.
-    let Session { sign_ins, cookie } = api.door.session(&headers).await?;
+    let Session {
+        sign_ins,
+        news,
+        cookie,
+    } = api.door.session(&headers).await?;
     let mut view = board
         .call(move |store| view(store, api.project_name.as_deref()))
         .await??;
-    view["signIns"] = json!({ "count": sign_ins.count, "latest": sign_ins.latest });
+    let code = news
+        .code
+        .map(|code| json!({ "expiresAt": code.expires_at, "used": code.used }));
+    view["signIns"] = json!({
+        "count": sign_ins.count,
+        "latest": sign_ins.latest,
+        "made": news.made,
+        "unseen": news.unseen,
+        "lastMade": news.last_made,
+        "code": code,
+    });
     Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 
@@ -242,17 +265,31 @@ fn since(query: Option<&str>) -> Result<Option<i64>, Refused> {
     let Some(query) = query.filter(|q| !q.is_empty()) else {
         return Ok(None);
     };
-    let digits = query
-        .strip_prefix("since=")
-        .filter(|v| v.bytes().all(|b| b.is_ascii_digit()));
-    match digits.and_then(|v| v.parse().ok()) {
-        Some(cursor) => Ok(Some(cursor)),
-        None => Err(Refused::new(
+    let cursor = query.strip_prefix("since=").and_then(number);
+    cursor.map(Some).ok_or_else(|| {
+        Refused::new(
             StatusCode::BAD_REQUEST,
             "bad_cursor",
             "the only parameter is since=<cursor>, a cursor this board gave",
-        )),
-    }
+        )
+    })
+}
+
+fn number(digits: &str) -> Option<i64> {
+    let plain = digits.bytes().all(|b| b.is_ascii_digit());
+    plain.then(|| digits.parse().ok()).flatten()
+}
+
+/// The page's `since=<cursor>&signIns=<made>`; without the second it knows of no sign-ins, as the page of
+/// an older build.
+fn page_since(query: Option<&str>) -> Result<Option<(i64, Option<i64>)>, Refused> {
+    let both = query.and_then(|q| q.rsplit_once("&signIns="));
+    let (query, known) = match both.map(|(rest, made)| (rest, number(made))) {
+        // Left as it is, a number that is none is refused with the cursor.
+        Some((rest, Some(made))) if !rest.is_empty() => (Some(rest), Some(made)),
+        _ => (query, None),
+    };
+    Ok(since(query)?.map(|cursor| (cursor, known)))
 }
 
 /// The board as the page shows it: open and closed asks in the order they arrived, and the answers

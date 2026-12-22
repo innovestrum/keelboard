@@ -179,7 +179,8 @@ docker exec keelboard keelboard revoke engineering
 ```
 
 - A new key or token ends the one before it at once, and a new owner's key signs every browser out. The board keeps only their hashes, so it can't show one again. Lost the key? Make a new one.
-- The page shows how many browsers are signed in. If one isn't yours, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
+- **Another device:** press "Add a device" at the end of the page, and scan the QR code or open the link on that device. It works once, for 5 minutes. The other device has to reach the board at the address you opened it at: on `127.0.0.1` only this computer does, so there the page shows only a link, for another browser. For a board behind a proxy or a tunnel, put its name into `KEELBOARD_ALLOWED_HOSTS`.
+- Every signed-in browser tells you of a new sign-in until you press "It was me" there. If it wasn't you, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
 - A role token opens the [calls for agents](#calls-for-agents) and nothing of the owner's. The owner's key and sign-in don't open those calls.
 - `http://127.0.0.1:8080` and `http://localhost:8080` are two addresses to a browser, so each needs its own sign-in.
 - `pbcopy` is for macOS. On Linux it is `wl-copy` (Wayland, package `wl-clipboard`) or `xclip -sel clip` (X11), on Windows `clip`, in PowerShell and in the Command Prompt. The page shows the command for your system. The Windows one hasn't been tried yet.
@@ -199,11 +200,13 @@ What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-si
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
 | `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
-| `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
+| `GET /`, `/board.js`, `/qr.js`, `/board.css` | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
 | `GET /api/sign-in` | Whether the board has an owner's key. Open to anybody. |
-| `POST /api/sign-in` | `{"key"}`, the owner's key. Gives the browser its sign-in, and a cookie that opens files only. |
+| `POST /api/sign-in` | `{"key"}`, the owner's key, or `{"code"}`, a device code. Gives the browser its sign-in, and a cookie that opens files only. |
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
-| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
+| `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
+| `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
+| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>` after it ends the wait at a new sign-in too. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 
@@ -255,8 +258,8 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late ([ADR-0013](docs/decisions/0013-backups.md)).
 - `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server.
-- `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
-- `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
+- `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file; `src/access/devices.rs`: the code for another device, and what the notice counts ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
+- `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/qr.js`: the QR code.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
 - `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.

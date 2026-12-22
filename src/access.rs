@@ -19,8 +19,10 @@ use crate::config::DB_FILE;
 use crate::data_dir::DirLock;
 use crate::model::Role;
 
+mod devices;
 mod secret;
 
+pub use devices::{DeviceCode, LastCode, News};
 pub(crate) use secret::files_key;
 pub use secret::Secret;
 use secret::{Hash, Kind};
@@ -57,9 +59,24 @@ create table board(
 ) strict;
 insert into board(one, id) values(1, lower(hex(randomblob(8))));
 ";
+/// `sign_ins_made` counts every sign-in ever made, `seen` how many of them the owner has been told of
+/// in that browser: a program that signs in and out again is in the first, but no longer in the table.
+/// `made_by` is the sign-in that made the code, which works only as long as that one does.
+const SCHEMA_3: &str = "
+alter table board add column sign_ins_made integer not null default 0;
+alter table board add column last_sign_in_at text;
+alter table sign_ins add column seen integer not null default 0;
+create table device_code(
+  one integer primary key check(one = 1),
+  hash blob not null,
+  made_by blob not null,
+  expires_at text not null,
+  used integer not null default 0
+) strict;
+";
 /// Applied in order, in one transaction with the `user_version` they bring the file to.
-const SCHEMAS: [&str; 2] = [SCHEMA_1, SCHEMA_2];
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMAS: [&str; 3] = [SCHEMA_1, SCHEMA_2, SCHEMA_3];
+const SCHEMA_VERSION: i64 = 3;
 /// The shape of every other time on the board.
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 /// A sign-in ends after this long without use.
@@ -222,24 +239,42 @@ impl Access {
         if self.holder(owner_key)?.is_none() {
             return Ok(None);
         }
+        // Asks for the key again: a new one made meanwhile has ended every sign-in, this one too.
+        self.new_sign_in(|tx| {
+            let sql = "select exists(select 1 from owner_key where hash = ?1)";
+            tx.query_row(sql, [key.as_bytes()], |r| r.get(0))
+        })
+    }
+
+    /// Makes a sign-in if `allowed` says so, in the same transaction. Its browser has nothing to be told
+    /// of yet, itself included.
+    fn new_sign_in(
+        &mut self,
+        allowed: impl FnOnce(&Transaction) -> rusqlite::Result<bool>,
+    ) -> Result<Option<Secret>> {
         let sign_in = Secret::random(Kind::SignIn)?;
         let files = secret::files_key(sign_in.reveal());
         let made = self.write(|tx| {
+            if !allowed(tx)? {
+                return Ok(false);
+            }
             tx.execute(&format!("delete from sign_ins where not ({})", live()), [])?;
-            // Asks for the key again: a new one made meanwhile has ended every sign-in, this one too.
             tx.execute(
                 &format!(
-                    "insert into sign_ins(hash, files_hash, made_at, used_at)
-                     select ?2, ?3, {NOW}, {NOW} from owner_key where hash = ?1"
+                    "update board set sign_ins_made = sign_ins_made + 1, last_sign_in_at = {NOW}"
                 ),
-                [
-                    key.as_bytes(),
-                    sign_in.hash().as_bytes(),
-                    files.hash().as_bytes(),
-                ],
-            )
+                [],
+            )?;
+            tx.execute(
+                &format!(
+                    "insert into sign_ins(hash, files_hash, made_at, used_at, seen)
+                     select ?1, ?2, {NOW}, {NOW}, sign_ins_made from board"
+                ),
+                [sign_in.hash().as_bytes(), files.hash().as_bytes()],
+            )?;
+            Ok(true)
         })?;
-        Ok((made == 1).then_some(sign_in))
+        Ok(made.then_some(sign_in))
     }
 
     /// Ends one sign-in; one that has ended before stays so.
@@ -348,7 +383,7 @@ impl Access {
             Kind::Owner => "select '' from owner_key where hash = ?1",
             Kind::Role => "select role from role_tokens where hash = ?1",
             Kind::SignIn => &format!("select '' from sign_ins where hash = ?1 and {}", live()),
-            Kind::Files => return Ok(None),
+            Kind::Files | Kind::Device => return Ok(None),
         };
         let found = self
             .conn
@@ -364,7 +399,7 @@ impl Access {
                 Ok(Some(Holder::Browser))
             }
             Kind::Owner => Ok(Some(Holder::Owner)),
-            Kind::Files => Ok(None),
+            Kind::Files | Kind::Device => Ok(None),
         }
     }
 
@@ -378,14 +413,11 @@ impl Access {
     }
 
     /// Runs `change` as one transaction.
-    fn write(
-        &mut self,
-        change: impl FnOnce(&Transaction) -> rusqlite::Result<usize>,
-    ) -> Result<usize> {
+    fn write<T>(&mut self, change: impl FnOnce(&Transaction) -> rusqlite::Result<T>) -> Result<T> {
         let written = self.conn.transaction().and_then(|tx| {
-            let rows = change(&tx)?;
+            let out = change(&tx)?;
             tx.commit()?;
-            Ok(rows)
+            Ok(out)
         });
         self.tell_apart(written)
     }

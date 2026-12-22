@@ -1,4 +1,4 @@
-//! The default page (ADR-0009): one document, one script and one stylesheet, built into the binary.
+//! The default page (ADR-0009): one document, two scripts and one stylesheet, built into the binary.
 //!
 //! Whatever an ask says is text to the page's script. The policy here is the second barrier, for
 //! the day that script gets it wrong: no inline script, no HTML from a string, nothing from another
@@ -19,6 +19,10 @@ pub(crate) fn routes() -> Router {
         .route(
             "/board.js",
             file("text/javascript", include_str!("page/board.js")),
+        )
+        .route(
+            "/qr.js",
+            file("text/javascript", include_str!("page/qr.js")),
         )
         .route(
             "/board.css",

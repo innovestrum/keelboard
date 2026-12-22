@@ -33,6 +33,8 @@ const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z"}"#;
 /// Long enough for a request to have got to its wait.
 const SETTLED: Duration = Duration::from_millis(300);
+/// Far below a poll's wait, far above what a reply that doesn't wait takes.
+const SOON: Duration = Duration::from_secs(5);
 
 fn role() -> Role {
     Role::new("engineering").unwrap()
@@ -100,6 +102,8 @@ impl Served {
         let posts = [
             ("/api/asks/q/answer", ANSWER),
             ("/api/asks/q/remove", r#"{"for":"2026-12-21T09:00:00Z"}"#),
+            ("/api/device-code", "{}"),
+            ("/api/sign-ins/seen", r#"{"made":2}"#),
             ("/api/sign-out", r#"{"everywhere":true}"#),
         ];
         let gets = gets.map(|path| (path.to_owned(), self.get(path, headers)));
@@ -132,9 +136,13 @@ fn cookie(reply: &Reply) -> String {
     line.split(';').next().unwrap().to_owned()
 }
 
+fn raw(data_dir: &Path) -> rusqlite::Connection {
+    rusqlite::Connection::open(data_dir.join("access.db")).unwrap()
+}
+
 /// Puts the last use of every sign-in `days` further back.
 fn unused_for(data_dir: &Path, days: u32) {
-    let raw = rusqlite::Connection::open(data_dir.join("access.db")).unwrap();
+    let raw = raw(data_dir);
     let sql = "update sign_ins set used_at = strftime('%Y-%m-%dT%H:%M:%fZ', used_at, ?1)";
     raw.execute(sql, [format!("-{days} days")]).unwrap();
 }
@@ -207,11 +215,10 @@ fn every_route_refuses_every_key_but_the_owners_sign_in_before_any_store_call() 
         }
     };
     check("board open");
-    assert_eq!(
-        board.store(|s| s.cursor().unwrap()),
-        1,
-        "something was written"
-    );
+    let cursor = board.store(|s| s.cursor().unwrap());
+    let news = board.access().news(&board.owner.sign_in).unwrap().unwrap();
+    let left = (cursor, news.unseen, news.code);
+    assert_eq!(left, (1, 1, None), "something was written");
     assert_eq!(board.access().sign_ins().unwrap().count, 1);
     for path in ["/favicon.ico", "/api/none", "/api"] {
         assert_eq!(board.get(path, &[]).0, 404, "{path}");
@@ -666,6 +673,277 @@ fn no_sign_in_with_the_old_key_survives_a_new_one() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+// ---- adding a device ----
+
+/// A code made by the browser with this header.
+fn device_code(addr: SocketAddr, header: &str) -> String {
+    let made = post(addr, "/api/device-code", &[header], "{}");
+    assert_eq!(made.0, 200, "{made:?}");
+    made.2["code"].as_str().unwrap().to_owned()
+}
+
+fn use_code(addr: SocketAddr, code: &str) -> Reply {
+    let body = json!({ "code": code }).to_string();
+    post(addr, "/api/sign-in", &[], &body)
+}
+
+#[test]
+fn a_code_signs_one_device_in_and_every_one_that_does_not_work_gets_the_same_reply() {
+    let board = Served::new();
+    let owner = board.owner.header();
+    let replaced = device_code(board.addr, &owner);
+    let code = device_code(board.addr, &owner);
+    let opens = board.get("/api/board", &[&bearer(&code)]);
+    assert_refused(&opens, 401, "signed_out", "the code itself opens nothing");
+    let as_key = sign_in(board.addr, &code);
+    assert_refused(&as_key, 401, "wrong_key", "a code sent as a key");
+
+    let made = use_code(board.addr, &code);
+    assert_eq!(made.0, 200, "{made:?}");
+    let device = made.2["signIn"].as_str().unwrap();
+    assert_ne!(device, board.owner.sign_in, "a sign-in of its own");
+    let read = board.get("/api/board", &[&bearer(device)]);
+    assert_eq!((read.0, cookie(&read)), (200, cookie(&made)));
+
+    let late = device_code(board.addr, &owner);
+    let minutes = |n: u32| {
+        let sql =
+            "update device_code set expires_at = strftime('%Y-%m-%dT%H:%M:%fZ', expires_at, ?1)";
+        let set = raw(&board.owner.data_dir).execute(sql, [format!("-{n} minutes")]);
+        assert_eq!(set.unwrap(), 1);
+    };
+    minutes(5);
+    let unknown = format!("kbd_{}", "0".repeat(64));
+    let key = board.owner.key.reveal();
+    let wrong = [
+        &code,
+        &replaced,
+        &late,
+        &unknown,
+        key,
+        &board.owner.sign_in,
+        "",
+        "x",
+    ];
+    let refusals = wrong.map(|code| use_code(board.addr, code));
+    for refused in &refusals {
+        assert_refused(refused, 401, "wrong_code", "a code that doesn't work");
+        assert_eq!(refused.2, refusals[0].2, "the reply tells why");
+        assert!(!refused.1.contains("set-cookie"), "{refused:?}");
+    }
+    assert_eq!(board.access().sign_ins().unwrap().count, 2);
+
+    // Four of its five minutes gone, and it still works.
+    let last = device_code(board.addr, &owner);
+    minutes(4);
+    assert_eq!(use_code(board.addr, &last).0, 200);
+}
+
+#[test]
+fn a_code_ends_with_the_sign_in_that_made_it() {
+    type End = fn(&Served);
+    fn sign_out(b: &Served, everywhere: bool) {
+        let body = json!({ "everywhere": everywhere }).to_string();
+        let out = b.post("/api/sign-out", &[&b.owner.header()], &body);
+        assert_eq!(out.0, 204, "{out:?}");
+    }
+    let ends: [(&str, End); 4] = [
+        ("signed out", |b| sign_out(b, false)),
+        ("signed out everywhere", |b| sign_out(b, true)),
+        ("a new owner's key", |b| {
+            b.access().new_owner_key().unwrap();
+        }),
+        ("30 days without use", |b| unused_for(&b.owner.data_dir, 31)),
+    ];
+    for (how, end) in ends {
+        let board = Served::new();
+        let code = device_code(board.addr, &board.owner.header());
+        end(&board);
+        // Another browser of the owner's doesn't keep it alive.
+        let _ = sign_in(board.addr, board.owner.key.reveal());
+        let before = board.access().sign_ins().unwrap().count;
+        let refused = use_code(board.addr, &code);
+        assert_refused(&refused, 401, "wrong_code", how);
+        assert_eq!(board.access().sign_ins().unwrap().count, before, "{how}");
+    }
+}
+
+#[test]
+fn of_devices_that_use_one_code_at_the_same_moment_one_gets_in() {
+    let board = Served::new();
+    for round in 1..=20 {
+        let code = device_code(board.addr, &board.owner.header());
+        let start = std::sync::Barrier::new(6);
+        let got: Vec<u16> = std::thread::scope(|s| {
+            let device = || {
+                start.wait();
+                use_code(board.addr, &code).0
+            };
+            let devices: Vec<_> = (0..6).map(|_| s.spawn(device)).collect();
+            devices.into_iter().map(|d| d.join().unwrap()).collect()
+        });
+        let inside = got.iter().filter(|status| **status == 200).count();
+        assert_eq!(inside, 1, "round {round}: {got:?}");
+        assert_eq!(board.access().sign_ins().unwrap().count, 1 + round);
+    }
+}
+
+/// The code is looked at, then everybody is signed out, then the device's sign-in would be written.
+#[test]
+fn no_device_gets_in_past_a_sign_out_everywhere() {
+    let dir = temp_dir();
+    let owner = Owner::of(&dir);
+    for round in 0..200 {
+        let mut access = Access::open(&dir).unwrap();
+        let maker = access.sign_in(owner.key.reveal()).unwrap().unwrap();
+        let made = access.new_device_code(maker.reveal()).unwrap().unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| {
+                    let mut device = Access::open(&dir).unwrap();
+                    device.sign_in_with_code(made.code.reveal()).unwrap();
+                });
+            }
+            // Somewhere between their look at the code and their write.
+            std::thread::sleep(Duration::from_micros(10 * (round % 100)));
+            access.sign_out_everywhere().unwrap();
+        });
+        assert_eq!(access.sign_ins().unwrap().count, 0);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Spending the code and making the sign-in are one: if the second fails, the code still works.
+#[test]
+fn a_sign_in_that_cannot_be_written_leaves_the_code_unused() {
+    let board = Served::new();
+    let code = device_code(board.addr, &board.owner.header());
+    let raw = raw(&board.owner.data_dir);
+    raw.execute_batch(
+        "create trigger broken before insert on sign_ins begin select raise(abort, 'broken'); end;",
+    )
+    .unwrap();
+    let failed = use_code(board.addr, &code);
+    assert_refused(&failed, 500, "internal", "no sign-in was written");
+    let news = board.access().news(&board.owner.sign_in).unwrap().unwrap();
+    assert_eq!((news.made, news.code.unwrap().used), (1, false));
+    raw.execute_batch("drop trigger broken").unwrap();
+    assert_eq!(use_code(board.addr, &code).0, 200);
+}
+
+#[test]
+fn a_foreign_page_gets_no_code_and_a_malformed_request_repeats_none() {
+    let board = Served::new();
+    let owner = board.owner.header();
+    for site in ["Sec-Fetch-Site: same-site", "Sec-Fetch-Site: cross-site"] {
+        let refused = board.post("/api/device-code", &[&owner, site], "{}");
+        assert_refused(&refused, 403, "foreign", site);
+    }
+    // Without a body: this check comes before anything reads one.
+    for origin in ["Origin: http://evil.example", "Origin: null"] {
+        let headers = [&*owner, JSON, origin];
+        let refused = reply(open(board.addr, "POST /api/device-code", &headers));
+        assert_eq!(refused.0, 403, "{origin}: {refused:?}");
+    }
+    let headers = [&*owner, "Content-Type: text/plain", "Content-Length: 2"];
+    let mut form = open(board.addr, "POST /api/device-code", &headers);
+    form.write_all(b"{}").unwrap();
+    assert_refused(
+        &reply(form),
+        415,
+        "not_json",
+        "what a foreign form can send",
+    );
+    assert_eq!(board.get("/api/device-code", &[&owner]).0, 405);
+    let news = || board.access().news(&board.owner.sign_in).unwrap().unwrap();
+    assert_eq!(news().code, None, "a code was made");
+
+    let code = device_code(board.addr, &owner);
+    let key = board.owner.key.reveal();
+    for body in [
+        json!({ "code": code, "key": key }),
+        json!({ &*code: 1 }),
+        json!({ "code": [code] }),
+        json!(code),
+        json!({}),
+    ] {
+        let refused = board.post("/api/sign-in", &[], &body.to_string());
+        assert_refused(&refused, 400, "malformed", "a body of another shape");
+        let said = refused.2.to_string();
+        assert!(!said.contains("kbd_") && !said.contains("kbo_"), "{said}");
+    }
+    let foreign = "Sec-Fetch-Site: same-site";
+    let body = json!({ "code": code }).to_string();
+    let refused = board.post("/api/sign-in", &[foreign], &body);
+    assert_refused(&refused, 403, "foreign", "a page on another port");
+    assert!(!news().code.unwrap().used);
+}
+
+// ---- the notice about a new sign-in ----
+
+#[test]
+fn a_new_sign_in_is_news_to_every_other_browser_until_its_owner_has_seen_it() {
+    let board = Served::new();
+    let first = board.owner.header();
+    let news = |header: &str| board.get("/api/board", &[header]).2["signIns"].clone();
+    let unseen = |header: &str| news(header)["unseen"].clone();
+    let seen = |header: &str, made: &Value| {
+        let body = json!({ "made": made }).to_string();
+        assert_eq!(board.post("/api/sign-ins/seen", &[header], &body).0, 204);
+    };
+    let enter = || {
+        let made = sign_in(board.addr, board.owner.key.reveal());
+        bearer(made.2["signIn"].as_str().unwrap())
+    };
+    assert_eq!(unseen(&first), 0, "nothing about itself");
+    let second = enter();
+    assert_eq!((unseen(&first), unseen(&second)), (json!(1), json!(0)));
+
+    // In and out again: the count of live ones says nothing, the notice does.
+    let third = enter();
+    board.post("/api/sign-out", &[&third], r#"{"everywhere":false}"#);
+    let shown = news(&first);
+    assert_eq!((&shown["count"], &shown["unseen"]), (&json!(2), &json!(2)));
+    assert!(shown["lastMade"].as_str() > shown["latest"].as_str());
+
+    // One more comes in between the notice and the owner's press.
+    enter();
+    seen(&first, &shown["made"]);
+    assert_eq!((unseen(&first), unseen(&second)), (json!(1), json!(2)));
+    // An older count takes nothing back, and one the board never had hides nothing.
+    for made in [json!(0), json!(-1), json!(99), json!(i64::MAX)] {
+        seen(&first, &made);
+        assert_eq!(unseen(&first), 1, "{made}");
+    }
+    seen(&first, &news(&first)["made"]);
+    assert_eq!((unseen(&first), unseen(&second)), (json!(0), json!(2)));
+    let malformed = board.post("/api/sign-ins/seen", &[&first], r#"{"made":"all"}"#);
+    assert_refused(&malformed, 400, "malformed", "not a count");
+}
+
+#[test]
+fn a_new_sign_in_wakes_the_open_pages() {
+    let board = Served::new();
+    let owner = board.owner.header();
+    let shown = board.get("/api/board", &[&owner]).2;
+    let (cursor, made) = (&shown["cursor"], &shown["signIns"]["made"]);
+    let page = format!("/api/board?since={cursor}&signIns={made}");
+    let (addr, line, header) = (board.addr, format!("GET {page}"), owner.clone());
+    let waiting = std::thread::spawn(move || reply(open(addr, &line, &[&header])));
+    std::thread::sleep(SETTLED);
+    assert!(!waiting.is_finished(), "nothing has happened yet");
+    let entered = Instant::now();
+    assert_eq!(sign_in(board.addr, board.owner.key.reveal()).0, 200);
+    let woken = waiting.join().unwrap();
+    assert_eq!(woken.2["signIns"]["unseen"], 1);
+    assert!(entered.elapsed() < SOON, "it slept on");
+
+    // The page wasn't asking just then: its next poll says which sign-ins it knows, and doesn't wait.
+    let asked = Instant::now();
+    assert_eq!(board.get(&page, &[&owner]).2["signIns"]["unseen"], 1);
+    assert!(asked.elapsed() < SOON, "it slept on");
+}
+
 // ---- the binary, on a data dir ----
 
 struct Process {
@@ -742,6 +1020,20 @@ fn an_old_board_starts_closed_with_its_asks_and_a_restart_keeps_the_sign_in() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// Once where it belongs, and in the wrong places: as a key, in an address, as a field.
+fn use_a_code_everywhere(addr: SocketAddr, header: &str) {
+    let code = device_code(addr, header);
+    sign_in(addr, &code);
+    reply(open(addr, &format!("GET /{code}"), &[]));
+    let line = format!("GET /api/board?since={code}");
+    reply(open(addr, &line, &[header]));
+    let field = json!({ &*code: 1 }).to_string();
+    post(addr, "/api/sign-in", &[], &field);
+    post(addr, "/api/device-code", &[header], &field);
+    assert_eq!(use_code(addr, &code).0, 200);
+    use_code(addr, &code);
+}
+
 #[test]
 fn the_log_says_what_happened_and_holds_no_key() {
     let dir = old_board();
@@ -770,6 +1062,7 @@ fn the_log_says_what_happened_and_holds_no_key() {
         &[],
         &json!({ owner.key.reveal(): 1 }).to_string(),
     );
+    use_a_code_everywhere(server.addr, &header);
     let mut all = String::new();
     for everywhere in [false, true] {
         let who = if everywhere {
@@ -784,7 +1077,9 @@ fn the_log_says_what_happened_and_holds_no_key() {
     }
     let log = server.kill();
     let count = |what: &str| log.matches(what).count();
-    assert_eq!(count("the owner signed in"), 1, "{log}");
+    assert_eq!(count("the owner signed in"), 2, "{log}");
+    assert_eq!(count("signed in with a device code"), 1, "{log}");
+    assert_eq!(count("made a device code"), 1, "{log}");
     assert_eq!(count("the owner signed out"), 2, "{log}");
     assert_eq!(count("signed out everywhere"), 1, "{log}");
     assert_eq!(
@@ -792,7 +1087,7 @@ fn the_log_says_what_happened_and_holds_no_key() {
         1,
         "at most once a minute: {log}"
     );
-    for prefix in ["kbo_", "kbr_", "kbs_", "kbf_"] {
+    for prefix in ["kbo_", "kbr_", "kbs_", "kbf_", "kbd_"] {
         assert!(!log.contains(prefix), "{prefix} in the log: {log}");
         let stored = fs::read(dir.join("access.db")).unwrap();
         assert!(
@@ -836,49 +1131,74 @@ fn a_damaged_keys_file_stops_the_start_and_never_opens_the_board() {
     fs::remove_file(board.owner.data_dir.join("access.db")).unwrap();
 }
 
-/// The keys file as #76 made it.
-#[test]
-fn a_keys_file_from_before_sign_in_is_upgraded_in_place_and_its_keys_stay() {
-    let dir = temp_dir();
-    let mut access = Access::open(&dir).unwrap();
-    let key = access.new_owner_key().unwrap();
-    let token = access.new_role_token(&role()).unwrap();
-    drop(access);
-    let raw = rusqlite::Connection::open(dir.join("access.db")).unwrap();
-    raw.execute_batch("drop table sign_ins; drop table board; pragma user_version = 1;")
-        .unwrap();
-    let table = |sql: &mut String| sql.retain(|c| !c.is_whitespace());
-    let mut made: String = raw
-        .query_row(
-            "select group_concat(sql, ';') from sqlite_schema where sql not null",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let mut shipped =
-        "create table owner_key(one integer primary key check(one = 1), hash blob not null, \
-        made_at text not null) strict; create table role_tokens(role text primary key, \
-        hash blob not null unique, made_at text not null) strict"
-            .to_owned();
-    table(&mut made);
-    table(&mut shipped);
-    assert_eq!(made.to_lowercase(), shipped, "not the tables #76 made");
-    drop(raw);
+/// The tables of schema 1 and 2, as #76 and #80 shipped them.
+const SCHEMA_1: &str = "
+create table owner_key(one integer primary key check(one = 1), hash blob not null, made_at text not null) strict;
+create table role_tokens(role text primary key, hash blob not null unique, made_at text not null) strict;";
+const SCHEMA_2: &str = "
+create table sign_ins(hash blob primary key, files_hash blob not null unique, made_at text not null, used_at text not null) strict;
+create table board(one integer primary key check(one = 1), id text not null) strict;";
 
-    // Commands and requests open it at the same time.
-    std::thread::scope(|s| {
-        for _ in 0..8 {
-            s.spawn(|| Access::open(&dir).unwrap());
-        }
-    });
-    let mut access = Access::open(&dir).unwrap();
-    assert_eq!(access.holder(key.reveal()).unwrap(), Some(Holder::Owner));
-    assert_eq!(
-        access.holder(token.reveal()).unwrap(),
-        Some(Holder::Role(role()))
-    );
-    assert!(access.sign_in(key.reveal()).unwrap().is_some());
-    fs::remove_dir_all(dir).unwrap();
+/// The keys of the board in `dir`, in a file as an older build made it.
+fn put_back_to(dir: &Path, version: i64) {
+    let (path, newer) = (dir.join("access.db"), dir.join("newer.db"));
+    fs::rename(&path, &newer).unwrap();
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute("attach ?1 as newer", [newer.to_str().unwrap()])
+        .unwrap();
+    let copy = "insert into owner_key select * from newer.owner_key;
+        insert into role_tokens select * from newer.role_tokens;";
+    old.execute_batch(&[SCHEMA_1, copy].concat()).unwrap();
+    if version == 2 {
+        let copy = "insert into board select one, id from newer.board;
+            insert into sign_ins select hash, files_hash, made_at, used_at from newer.sign_ins;";
+        old.execute_batch(&[SCHEMA_2, copy].concat()).unwrap();
+    }
+    old.pragma_update(None, "application_id", i32::from_be_bytes(*b"KBK1"))
+        .unwrap();
+    old.pragma_update(None, "user_version", version).unwrap();
+    drop(old);
+    fs::remove_file(newer).unwrap();
+}
+
+#[test]
+fn a_keys_file_of_an_older_build_is_upgraded_in_place_and_keeps_what_it_has() {
+    for version in [1, 2] {
+        let dir = temp_dir();
+        let owner = Owner::of(&dir);
+        let mut access = Access::open(&dir).unwrap();
+        let token = access.new_role_token(&role()).unwrap();
+        let id = access.board_id().unwrap();
+        drop(access);
+        put_back_to(&dir, version);
+
+        // Commands and requests open it at the same time.
+        std::thread::scope(|s| {
+            for _ in 0..8 {
+                s.spawn(|| Access::open(&dir).unwrap());
+            }
+        });
+        let mut access = Access::open(&dir).unwrap();
+        let holder = |access: &Access, key: &str| access.holder(key).unwrap();
+        assert_eq!(holder(&access, owner.key.reveal()), Some(Holder::Owner));
+        let by_token = holder(&access, token.reveal());
+        assert_eq!(by_token, Some(Holder::Role(role())));
+        let signed_in = version == 2;
+        let by_sign_in = holder(&access, &owner.sign_in);
+        assert_eq!(by_sign_in, signed_in.then_some(Holder::Browser));
+        assert_eq!(access.board_id().unwrap() == id, signed_in);
+        let unseen = |access: &Access| Some(access.news(&owner.sign_in).unwrap()?.unseen);
+        assert_eq!(
+            unseen(&access),
+            signed_in.then_some(0),
+            "an old sign-in is no news"
+        );
+        assert!(access.sign_in(owner.key.reveal()).unwrap().is_some());
+        assert_eq!(unseen(&access), signed_in.then_some(1));
+        let code = access.new_device_code(&owner.sign_in).unwrap();
+        assert_eq!(code.is_some(), signed_in);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[test]

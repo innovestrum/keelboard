@@ -23,6 +23,9 @@ use serving::{start, start_at, stop, Running, WAIT};
 mod temp;
 use temp::temp_dir;
 
+/// `HTTPS_NAME` in `tests/page/https.mjs`: the board behind an address of its own.
+const HTTPS_NAME: &str = "board.test";
+
 fn role() -> Role {
     Role::new("engineering").unwrap()
 }
@@ -62,7 +65,8 @@ impl Bench {
             door: Door::new(&self.owner.data_dir),
             ..Api::from(&Config::default())
         };
-        let app = router(self.board.clone(), HostPolicy::new(&[]), api);
+        let policy = HostPolicy::new(&[HTTPS_NAME.into()]);
+        let app = router(self.board.clone(), policy, api);
         let limits = Limits::from(&Config::default());
         let server = start_at(self.addr, app, self.board.clone(), limits);
         self.addr = server.addr;
@@ -82,6 +86,14 @@ impl Bench {
         let store = self.board.take().unwrap();
         self.board = Board::new(without_file(store, url));
         self.start();
+    }
+
+    /// The last code made, as after its five minutes.
+    fn make_code_late(&self) {
+        let file = self.owner.data_dir.join("access.db");
+        let raw = rusqlite::Connection::open(file).unwrap();
+        raw.execute("update device_code set expires_at = '2026-12-01'", [])
+            .unwrap();
     }
 
     fn store<T: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
@@ -119,6 +131,7 @@ impl Bench {
                 access.unwrap().sign_out_everywhere().unwrap();
                 Value::Null
             }
+            "code-late" => json!(self.make_code_late()),
             "stop" => json!(self.stop()),
             "start" => json!(self.start()),
             "blob" => {
@@ -213,7 +226,7 @@ fn get(addr: SocketAddr, path: &str, host: &str) -> (String, String) {
 }
 
 #[test]
-fn the_page_and_its_two_files_come_with_the_policy_and_behind_the_address_check() {
+fn the_page_and_its_files_come_with_the_policy_and_behind_the_address_check() {
     let board = Board::new(Store::open_in_memory().unwrap());
     // The page itself needs no key, so nothing here opens a data dir.
     let api = Api::from(&Config::default());
@@ -222,6 +235,7 @@ fn the_page_and_its_two_files_come_with_the_policy_and_behind_the_address_check(
     for (path, essence, says) in [
         ("/", "text/html", "<!doctype html>"),
         ("/board.js", "text/javascript", "\"use strict\""),
+        ("/qr.js", "text/javascript", "\"use strict\""),
         ("/board.css", "text/css", ":root"),
     ] {
         let (head, body) = get(server.addr, path, "localhost");
