@@ -1,6 +1,6 @@
 # 0015: The command line for agents
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-22, [#17 decision](https://github.com/innovestrum/keelboard/issues/17#issuecomment-7947868701))
 - Issue: #17
 - Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
 
@@ -89,7 +89,7 @@ It knows just what the board does: a reply with a `Content-Length`. Anything els
 
 Built from source: `cargo install --git https://github.com/innovestrum/keelboard --locked`. It needs Rust and Apple's command line tools, and takes a minute or two. The static binary in the image is for Linux.
 
-Published binaries would save an adopter that. They need a CI job on a macOS runner, a signature or a note on Gatekeeper, and a decision about releases, so they are left for the owner to decide when somebody besides us installs it.
+Published binaries would save an adopter that. They need a CI job on a macOS runner, a signature or a note on Gatekeeper, and a decision about releases. The owner decides about them once somebody besides us installs keelboard.
 
 ## Rejected
 
