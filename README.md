@@ -190,7 +190,7 @@ docker exec keelboard keelboard revoke engineering
 - Any program that runs as your user can read the clipboard. Copy something else once the key is in your password manager.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
 - The keys are in `access.db` in the data directory, not in an export. A restored board has none and starts closed.
-- On a Mac, use `docker exec` and not a binary on the host, as with an import.
+- On a Mac, run these commands with `docker exec` and not with a program on the host, as with an import. The [agents' commands](#command-line-for-agents) are the ones for the host.
 
 What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-sign-in.md).
 

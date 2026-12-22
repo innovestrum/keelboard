@@ -8,7 +8,7 @@ use std::path::Path;
 
 use thiserror::Error;
 
-use super::text::shown;
+use super::text::{key_in, shown};
 
 const PREFIX: &str = "kbr_";
 const DIGITS: usize = 64;
@@ -45,10 +45,8 @@ impl Token {
     pub fn parse(text: &str, found_in: &str) -> Result<Self, TokenError> {
         // `docker exec -t` leaves a carriage return.
         let text = text.trim();
-        if ["kbo_", "kbs_"]
-            .iter()
-            .any(|owners| text.starts_with(owners))
-        {
+        // Every other kind is the owner's, or opens something for the owner (ADR-0011).
+        if key_in(text) == Some(0) && !text.starts_with(PREFIX) {
             return Err(TokenError::Owners(found_in.into()));
         }
         let digits = text.strip_prefix(PREFIX).unwrap_or_default();
@@ -110,9 +108,11 @@ mod tests {
             assert!(matches!(refused, TokenError::NotOne(_)));
             assert!(!format!("{refused} {refused:?}").contains("0f0f"));
         }
-        let owners = text.replace("kbr_", "kbo_");
-        let refused = Token::parse(&owners, "KEELBOARD_TOKEN").unwrap_err();
-        assert!(matches!(refused, TokenError::Owners(_)));
-        assert!(!format!("{refused} {refused:?}").contains("0f0f"));
+        for kind in ["kbo_", "kbs_", "kbf_", "kbd_"] {
+            let owners = text.replace("kbr_", kind);
+            let refused = Token::parse(&owners, "KEELBOARD_TOKEN").unwrap_err();
+            assert!(matches!(refused, TokenError::Owners(_)), "{kind}");
+            assert!(!format!("{refused} {refused:?}").contains("0f0f"));
+        }
     }
 }

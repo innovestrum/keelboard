@@ -30,16 +30,18 @@ pub fn shown(path: &Path) -> String {
     let text = path.to_string_lossy();
     let mut out = String::new();
     let mut rest = &*text;
-    while let Some(at) = ["kbo_", "kbr_", "kbs_", "kbf_"]
-        .iter()
-        .filter_map(|k| rest.find(k))
-        .min()
-    {
+    while let Some(at) = key_in(rest) {
         let (before, key) = rest.split_at(at + 4);
         out = out + before + "…";
         rest = key.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
     }
     out + rest
+}
+
+/// Where a key of the board's begins, whatever kind it is: a kind that comes later has the same form.
+pub(super) fn key_in(text: &str) -> Option<usize> {
+    let mut starts = text.as_bytes().windows(4);
+    starts.position(|start| matches!(start, [b'k', b'b', b'a'..=b'z', b'_']))
 }
 
 /// Controls, U+0080 to U+009F among them, and what changes the direction of the text or ends a line.
@@ -60,6 +62,8 @@ mod tests {
             ("kbr_0f0f", "kbr_…"),
             ("/tmp/kbo_0f0f/kbs_0F0F.png", "/tmp/kbo_…/kbs_….png"),
             ("kbr_", "kbr_…"),
+            ("http://é/#kbd_0f0f", "http://é/#kbd_…"),
+            ("kbf_0f kb_notes", "kbf_… kb_notes"),
         ] {
             assert_eq!(shown(Path::new(path)), message);
         }
