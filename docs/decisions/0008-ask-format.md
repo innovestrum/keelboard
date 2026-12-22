@@ -105,7 +105,7 @@ An answer as stored. The owner's side sends all of it except `at`, `askVersion` 
 
 ### Lengths
 
-Counted in characters, so a Cyrillic text may be as long as an English one. Up to the comfortable length a push says nothing. Over it the push succeeds and lists the long texts (`Pushed::long`). Over ten times the comfortable length it is refused (`TooLong`), and the error names each field, its length and the limit.
+Counted in characters, so a Cyrillic text may be as long as an English one. Up to the comfortable length a push says nothing. Over it the push succeeds and lists the long texts (`Pushed::long`). Over ten times the comfortable length it is refused (`TooLong`), and the error names the first five of them with field, length and limit.
 
 | Text | Comfortable | Lines on a phone | Refused over |
 |---|---|---|---|

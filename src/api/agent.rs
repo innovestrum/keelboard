@@ -65,8 +65,28 @@ impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
         // The check that stands before every route here has put it there.
         let role =
             role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))?;
-        Ok(Call(role, from_json(&parts.headers, &body)?))
+        match from_json(&parts.headers, &body) {
+            Ok(said) => Ok(Call(role, said)),
+            Err(refused) if refused.code == "malformed" => {
+                Err(wrong_type::<T>(&body).map_or(refused, |told| malformed(&told)))
+            }
+            Err(refused) => Err(refused),
+        }
     }
+}
+
+/// Which field of a body has the wrong type. The parser alone would quote the value, which can be a whole
+/// ask sent as a string, and not say where it was.
+fn wrong_type<T: DeserializeOwned>(body: &[u8]) -> Option<String> {
+    let Value::Object(fields) = serde_json::from_slice(body).ok()? else {
+        return Some("send a JSON object".into());
+    };
+    fields.into_iter().find_map(|(name, value)| {
+        let alone = Map::from_iter([(name.clone(), value)]);
+        let told = serde_json::from_value::<T>(alone.into()).err()?.to_string();
+        let (_, expected) = told.strip_prefix("invalid ")?.rsplit_once(", expected ")?;
+        Some(format!("{name}: expected {expected}"))
+    })
 }
 
 // ---- push ----

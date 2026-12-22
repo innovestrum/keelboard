@@ -1834,6 +1834,22 @@ fn a_long_text_is_accepted_with_a_warning_and_only_ten_times_that_is_refused() {
     }
 }
 
+#[test]
+fn a_refusal_names_the_first_five_of_the_texts_that_are_too_long() {
+    let mut doc = ask(&ENG, T1);
+    let label = "x".repeat(801);
+    let options = ["a", "b", "c", "d", "e", "f"].map(|key| json!({ "key": key, "label": label }));
+    doc["options"] = json!(options);
+    match store().push(&ENG, "q", doc, None) {
+        Err(Error::TooLong { texts, .. }) => {
+            let fields: Vec<_> = texts.into_iter().map(|t| t.field).collect();
+            let first = [0, 1, 2, 3, 4].map(|n| format!("/options/{n}/label"));
+            assert_eq!(fields, first);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 /// Until the passkey, no such ask may stand on the board looking as if it could be answered.
 #[test]
 fn a_sensitive_ask_is_refused_whole_while_there_is_no_passkey() {

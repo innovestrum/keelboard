@@ -89,7 +89,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 
 | Status | `code` | The agent |
 |---|---|---|
-| 400 | `malformed` | mends the body; `message` names the field |
+| 400 | `malformed` | mends the body; `message` names the field, or the place where the JSON breaks |
 | 400 | `bad_cursor`, `bad_query` | mends the query |
 | 401 | `no_token` | needs a new token: none came, or it was replaced or revoked |
 | 403 | `not_a_role` | used a key of the owner's |

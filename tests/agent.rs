@@ -579,9 +579,21 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
         (
             "push",
             json!({ "id": "q", "ask": "text" }),
-            "expected a map",
+            "ask: expected a map",
         ),
         ("settle", json!({ "id": "q", "answer": 1 }), "answerVersion"),
+        (
+            "push",
+            json!({ "id": "q", "version": "2", "ask": {} }),
+            "version: expected i64",
+        ),
+        ("settle", json!({ "id": 1 }), "id: expected a string"),
+        ("settle", json!("SECRET"), "send a JSON object"),
+        (
+            "push",
+            json!({ "id": "q", "ask": "SECRET" }),
+            "ask: expected a map",
+        ),
         (
             "settle",
             json!({ "id": "q", "answerVersion": 1, "role": "product" }),
@@ -598,6 +610,7 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
         assert_refused(&refused, 400, "malformed", &body.to_string());
         let message = refused.2["message"].as_str().unwrap();
         assert!(message.contains(hint), "{hint}: {message}");
+        assert!(!message.contains("SECRET"), "{message}");
     }
     for ty in ["Content-Type: text/plain", "Accept: */*"] {
         let refused = board.eng.send("push", ty, &good.to_string());
@@ -661,7 +674,8 @@ fn a_refusal_stays_short_whatever_was_sent() {
     ];
     for (refused, status, code) in bodies {
         assert_refused(&refused, status, code, "a long name");
-        assert!(refused.2.to_string().len() < 1_500, "{refused:?}");
+        let message = refused.2["message"].as_str().unwrap();
+        assert_eq!(message.chars().count(), 1_000);
     }
 }
 
@@ -684,6 +698,9 @@ fn a_call_this_board_does_not_have_says_which_board_it_is() {
     for refused in replies {
         assert_refused(&refused, 404, "unknown_call", "a call from the future");
         assert!(refused.2["message"].as_str().unwrap().contains(version));
+        for header in ["cache-control: no-store", "x-content-type-options: nosniff"] {
+            assert!(refused.1.contains(header), "{}", refused.1);
+        }
     }
 }
 
