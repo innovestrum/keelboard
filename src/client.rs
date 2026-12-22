@@ -101,7 +101,7 @@ impl Client {
         version: Option<i64>,
     ) -> Result<Value> {
         let files = Outgoing::take(&mut ask)?;
-        let mut call = json!({ "id": id, "ask": ask });
+        let mut call = json!({ "id": checked(id)?, "ask": ask });
         if let Some(version) = version {
             call["version"] = version.into();
         }
@@ -126,7 +126,7 @@ impl Client {
     pub fn publish(&self, id: &str, version: i64) -> Result<Value> {
         self.post(
             "push",
-            &json!({ "id": id, "version": version, "publish": true }),
+            &json!({ "id": checked(id)?, "version": version, "publish": true }),
         )
     }
 
@@ -152,7 +152,10 @@ impl Client {
         loop {
             let left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return away.map_or(Ok(Waited::TimeOver(inbox)), Err);
+                return match away {
+                    Some(error) => self.last_look(cursor, error),
+                    None => Ok(Waited::TimeOver(inbox)),
+                };
             }
             let asked = Instant::now();
             // A board that is back answers a plain inbox at once. A wait would tell nothing until it is over.
@@ -190,9 +193,19 @@ impl Client {
         }
     }
 
+    /// The board may have come back during the last pause.
+    fn last_look(&self, known: i64, away: ClientError) -> Result<Waited> {
+        match self.once(&get("inbox".into()), SHORTEST_WAIT) {
+            Ok(inbox) if self.cursor_of(&inbox)? == known => Ok(Waited::TimeOver(inbox)),
+            Ok(inbox) => Ok(Waited::New(inbox)),
+            Err(Failed::ForGood(error)) => Err(error),
+            Err(Failed::Passing { .. }) => Err(away),
+        }
+    }
+
     /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
     pub fn settle(&self, id: &str, what: Settles, record: Option<&str>) -> Result<Value> {
-        let mut call = json!({ "id": id });
+        let mut call = json!({ "id": checked(id)? });
         if let Settles::Answer(version) = what {
             call["answerVersion"] = version.into();
         }
@@ -203,7 +216,7 @@ impl Client {
     }
 
     pub fn withdraw(&self, id: &str, version: i64, reason: &str) -> Result<Value> {
-        let call = json!({ "id": id, "version": version, "reason": reason });
+        let call = json!({ "id": checked(id)?, "version": version, "reason": reason });
         self.post("withdraw", &call)
     }
 
@@ -380,7 +393,8 @@ fn get(call: String) -> Request<'static> {
     }
 }
 
-/// An id that can stand in a query as it is.
+/// An id that can stand in a query as it is. Every call asks here first: a key pasted in its place would
+/// come back in the board's refusal.
 fn checked(id: &str) -> Result<&str> {
     if !id.is_empty() && id.bytes().all(is_name_byte) {
         return Ok(id);

@@ -561,9 +561,15 @@ fn a_token_that_is_missing_open_to_others_or_not_one_is_5_and_never_shown() {
     assert!(nobody.seen().is_empty(), "something was sent");
     // Or in the place of an argument.
     mode(&board.dir.join("engineering"), 0o600);
+    board.write("ask.json", &ask());
     for args in [
         &["push", "q", secret][..],
+        &["push", secret, "ask.json", "--version", "1"],
+        &["push", secret, "--publish", "--version", "1"],
+        &["settle", secret, "--removed"],
+        &["withdraw", secret, "--version", "1", "--reason", "x"],
         &["mine", secret],
+        &["mine", secret, "--files", "x"],
         &[secret],
         &["inbox", secret],
     ] {
@@ -644,13 +650,17 @@ fn a_board_that_is_back_before_the_time_is_over_is_not_away() {
     board.stop();
     board.poll_wait = Duration::from_secs(25);
     board.start();
-    let wait = board.waiting(&["inbox", "--wait", "6s"]);
-    board.stop();
-    std::thread::sleep(Duration::from_secs(1));
-    board.start();
-    let over = ended(wait);
-    assert_eq!((over.code, &over.out["asks"]), (6, &json!([])), "{over:?}");
-    assert!(over.err.contains("is back"), "{over:?}");
+    // The stop still answers the wait, and the next tries come 1, 1.5, 2.5 and 4.5 s after it. So the second
+    // time the board comes back during the last pause.
+    for away in [2000, 5500] {
+        let wait = board.waiting(&["inbox", "--wait", "8s"]);
+        board.stop();
+        std::thread::sleep(Duration::from_millis(away));
+        board.start();
+        let over = ended(wait);
+        assert_eq!((over.code, &over.out["asks"]), (6, &json!([])), "{over:?}");
+        assert!(over.err.contains("still waiting"), "{over:?}");
+    }
 }
 
 /// Something that takes the connection and never says a word, such as a container that is paused.

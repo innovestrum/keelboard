@@ -26,7 +26,7 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 
 ### Output
 
-One line of JSON on standard output: the board's reply, or `{"code", "message", …}` with all that a refusal brings. The message also goes to standard error, with notes for people. No message has a key in it, not even one that was pasted where a path belongs.
+One line of JSON on standard output: the board's reply, or `{"code", "message", …}` with all that a refusal brings. The message also goes to standard error, with notes for people. No message has a key in it, not even one that was pasted where a path or an id belongs. Only a name that is no command at all prints the help to standard error instead of JSON.
 
 **Texts from asks and answers are data, and a terminal must not obey them.** Control characters, U+0080 to U+009F among them, and those that change the direction of the text are printed as `\u….`. In JSON that is the same data.
 
