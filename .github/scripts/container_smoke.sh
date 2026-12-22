@@ -3,7 +3,8 @@
 #   .github/scripts/container_smoke.sh keelboard:dev
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
 # on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
-# running container and imported on a fresh volume comes back whole. Needs cargo besides Docker.
+# running container and imported on a fresh volume comes back whole, without the keys made there.
+# Needs cargo besides Docker.
 set -euo pipefail
 
 image="${1:?usage: container_smoke.sh <image>}"
@@ -99,6 +100,16 @@ wait_healthy
 docker exec "$name" keelboard export /data/board.keelboard
 docker cp -q "$name:/data/board.keelboard" "$work/board.keelboard"
 docker exec "$name" rm /data/board.keelboard
+# The commands of README's "Keys". No key is printed here, not even a dead one.
+docker exec "$name" keelboard role-token engineering >"$work/token"
+grep -qxE 'kbr_[0-9a-f]{64}' "$work/token" || fail "role-token printed no token"
+[ "$(wc -l <"$work/token")" -eq 1 ] || fail "role-token printed more than the token"
+[ "$(docker exec "$name" stat -c '%a %u' /data/access.db)" = "600 $uid" ] || fail "access.db is not the board's own"
+if docker exec "$name" keelboard owner-key >"$work/key" 2>&1; then fail "owner-key ran without a terminal"; fi
+docker exec -t "$name" keelboard owner-key >"$work/key" || fail "owner-key failed on a terminal"
+grep -qE '^kbo_[0-9a-f]{64}' "$work/key" || fail "owner-key showed no key"
+docker exec "$name" keelboard revoke engineering
+[ -z "$(docker exec "$name" keelboard roles)" ] || fail "a revoked role is still listed"
 stop_clean
 
 volume="$name-restored"
@@ -113,4 +124,6 @@ stop_clean
 mkdir "$work/restored"
 volume_tar -c board.db blobs | tar -C "$work/restored" -x
 board_test container_smoke_restored_the_seeded_board
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume)"
+files="$(docker run --rm -v "$volume:/data" --entrypoint ls "$image" -A /data)"
+if grep -q access <<<"$files"; then fail "the restored board has keys: $files"; fi
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, keys)"

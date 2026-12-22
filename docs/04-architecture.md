@@ -60,7 +60,7 @@ flowchart LR
 | **Page routes** | What the board page calls: read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
-| **Role tokens** | Secret keys that prove who is calling. | Planned: [#16](https://github.com/innovestrum/keelboard/issues/16) |
+| **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Commands to make them: built. Nothing asks for them yet: [#16](https://github.com/innovestrum/keelboard/issues/16) |
 | **Command-line tool** | Will offer the same five calls in a terminal on the agent's machine. `push` will also send the files of an ask. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
@@ -69,7 +69,7 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**There are no passwords or tokens yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)). **Any program that can reach the port can read every ask, answer as the owner and remove asks.** So no real asks go on the board before the tokens exist. The owner accepted this for the time in between ([#9](https://github.com/innovestrum/keelboard/issues/9)).
+**The board asks for no key yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)). **Any program that can reach the port can read every ask, answer as the owner and remove asks.** So no real asks go on the board before it does. The owner accepted this for the time in between ([#9](https://github.com/innovestrum/keelboard/issues/9)).
 
 The HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 

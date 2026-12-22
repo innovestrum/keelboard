@@ -4,6 +4,7 @@
 //! it behind HTTP, with the attachments asks name. `page` is the owner's default page and `api` what
 //! it calls. The MCP server and the wake listeners build on both in later steps.
 
+pub mod access;
 pub mod api;
 pub mod archive;
 pub mod blobs;
@@ -17,6 +18,7 @@ mod page;
 pub mod server;
 pub mod store;
 
+pub use access::{Access, AccessError, Holder, Secret};
 pub use api::Api;
 pub use archive::ArchiveError;
 pub use blobs::{Blob, BlobId, BlobMeta, Volume};
