@@ -87,7 +87,7 @@ The review itself isn't recorded: the board can't know whether an agent has read
 - **An id is never used again.** The event log names every id that was ever pushed, and nothing is deleted from it. A push is refused with `IdUsed` when the log knows the id and no ask holds it. This needs no list of its own, travels in an export, and covers ids dropped before this record. **Anyone who ever shortens the log has to keep the ids.**
 - **The log holds no text:** only ids, roles, times, versions and what happened. The record link and the reason for a withdrawal stay with the ask. The id stays in the log, so it shouldn't say anything private.
 - **"Delete now" takes the files the ask names at that moment.** A picture that a correction replaced earlier, or the second copy from a repeated push, is in no ask any more. It goes 7 days after its upload.
-- **Deleted text is overwritten in the database file** (SQLite's `secure_delete`), and the write-ahead log is emptied. If an export is reading at that moment, the next hourly round empties it. An export made earlier still has the text.
+- **Deleted text is overwritten in the database file** (SQLite's `secure_delete`), and the write-ahead log is emptied. If an export is reading at that moment, the next hourly round empties it. An export made earlier still has the text, and so do the board's own backups, as a rule for up to 8 more days ([0013](0013-backups.md)).
 
 ### The same content again
 

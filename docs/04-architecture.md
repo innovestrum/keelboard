@@ -57,6 +57,7 @@ flowchart LR
 | **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page routes. Limits slow and too many connections, and the size of what they send. | Built |
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
+| **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page doesn't show yet whether they work ([#78](https://github.com/innovestrum/keelboard/issues/78)). | Built |
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
@@ -89,7 +90,7 @@ So these checks protect the owner's browser from other websites. The key tells t
 Four more limits to know:
 
 - **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
-- **The data directory is not encrypted.** Anyone who can read it can read the whole board.
+- **The data directory and the backups are not encrypted.** Anyone who can read them can read the whole board.
 - **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The sign-in doesn't stop that, and the planned passkey won't either. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
 - **A project page will not be trusted either.** Project pages come after the tokens, in step 5 of the [roadmap](roadmap.md). Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 

@@ -7,6 +7,7 @@
 pub mod access;
 pub mod api;
 pub mod archive;
+pub mod backup;
 pub mod blobs;
 pub mod cli;
 pub mod config;
@@ -21,6 +22,7 @@ pub mod store;
 pub use access::{Access, AccessError, Holder, Secret, SignIns};
 pub use api::{Api, Door};
 pub use archive::ArchiveError;
+pub use backup::{BackupError, Backups};
 pub use blobs::{Blob, BlobId, BlobMeta, Volume};
 pub use config::{Config, ConfigError};
 pub use error::{Error, Result};

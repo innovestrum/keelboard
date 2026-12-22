@@ -3,6 +3,7 @@
 //! The archive is untrusted. Its file is only read, never adopted as the live database: rows of the
 //! tables this build knows are copied into a database built by our own migrations.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
@@ -11,8 +12,9 @@ use rusqlite::config::DbConfig;
 use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, ErrorCode, OpenFlags, OptionalExtension};
 
+use super::export::has_blobs;
 use super::{ArchiveError, Result, Summary, APPLICATION_ID, BYTES_TABLE};
-use crate::blobs::{stored_type, BlobMeta, DirVolume, Volume};
+use crate::blobs::{stored_type, BlobId, BlobMeta, DirVolume, Volume};
 use crate::config::DB_FILE;
 use crate::data_dir::{self, DirLock, STAGING_DIR};
 use crate::store::{list_blobs, migrate_between, Store, BLOBS_DIR, SCHEMA_VERSION};
@@ -23,6 +25,64 @@ const LOST_FOUND: &str = "lost+found";
 /// Restores `archive` into the empty `data_dir`, whole or not at all.
 pub fn import(data_dir: &Path, blob_quota: u64, archive: &Path) -> Result<Summary> {
     import_through(data_dir, blob_quota, archive, |dir| dir, data_dir::sync)
+}
+
+/// Reads the whole archive as an import would, and writes nothing.
+pub(crate) fn check(archive: &Path) -> Result<()> {
+    let source = Source::open(archive, u64::MAX)?;
+    check_docs(&source.conn)?;
+    source
+        .blobs
+        .iter()
+        .try_for_each(|blob| source.bytes(blob).map(drop))
+}
+
+/// The end of an archive's event log. The board it was made from has the same event at that place.
+pub(crate) struct LastEvent {
+    pub seq: i64,
+    pub at: String,
+    pub kind: String,
+    pub subject: Option<String>,
+}
+
+/// Where an archive's log ends, `None` for an empty one, and its blobs. Cheap: only that is read, so a
+/// file that passes can still fail [`check`].
+pub(crate) fn peek(archive: &Path) -> Result<(Option<LastEvent>, HashSet<BlobId>)> {
+    let (conn, _) = open_board(archive)?;
+    let has_blobs = has_blobs(&conn).map_err(unreadable)?;
+    // In a damaged file a value can claim any size, and only the full check would find that. SQLite
+    // tells the size without reading the value.
+    let last = "from (select * from events order by seq desc limit 1)";
+    let fits = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, bool>(0));
+    let short = "octet_length(at) < 100 and octet_length(kind) < 100 and octet_length(ifnull(subject, '')) < 100";
+    let ids = "select not exists(select 1 from blobs where octet_length(id) <> 32)";
+    if !fits(&format!("select ifnull(max({short}), true) {last}")).map_err(unreadable)?
+        || (has_blobs && !fits(ids).map_err(unreadable)?)
+    {
+        return Err(ArchiveError::Damaged("an id or a time is too long".into()));
+    }
+    let last = conn
+        .query_row(&format!("select seq, at, kind, subject {last}"), [], |r| {
+            Ok(LastEvent {
+                seq: r.get(0)?,
+                at: r.get(1)?,
+                kind: r.get(2)?,
+                subject: r.get(3)?,
+            })
+        })
+        .optional()
+        .map_err(unreadable)?;
+    let mut blobs = HashSet::new();
+    if has_blobs {
+        let mut ids = conn.prepare("select id from blobs").map_err(unreadable)?;
+        for id in ids
+            .query_map([], |r| r.get::<_, String>(0))
+            .map_err(unreadable)?
+        {
+            blobs.extend(BlobId::parse(&id.map_err(unreadable)?));
+        }
+    }
+    Ok((last, blobs))
 }
 
 /// `import`, with the volume the blobs are written through wrapped by `wrap`, and the directory sync
@@ -96,6 +156,31 @@ fn place(staging: &Path, data_dir: &Path, sync: impl Fn(&Path) -> io::Result<()>
     sync(data_dir).map_err(ArchiveError::not_synced(data_dir))
 }
 
+/// Opens an archive this build can read, with the tables a board of its schema has, and returns that
+/// schema.
+fn open_board(path: &Path) -> Result<(Connection, i64)> {
+    let schema = read_header(path)?;
+    if schema > SCHEMA_VERSION {
+        return Err(ArchiveError::NewerSchema {
+            what: "archive",
+            found: schema,
+        });
+    }
+    if schema < 1 {
+        return Err(ArchiveError::Damaged(format!("schema version {schema}")));
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let conn = Connection::open_with_flags(path, flags)?;
+    // SQLite's own advice for a file from elsewhere (sqlite.org/security.html).
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    // Before any query that could run what a foreign schema defines: a view, a check, a trigger.
+    if definitions(&conn).map_err(unreadable)? != expected_definitions(schema)? {
+        return Err(ArchiveError::Damaged("its tables are not a board's".into()));
+    }
+    Ok((conn, schema))
+}
+
 /// An archive that passed every check that needs no copy.
 struct Source {
     conn: Connection,
@@ -105,25 +190,7 @@ struct Source {
 
 impl Source {
     fn open(path: &Path, blob_quota: u64) -> Result<Self> {
-        let schema = read_header(path)?;
-        if schema > SCHEMA_VERSION {
-            return Err(ArchiveError::NewerSchema {
-                what: "archive",
-                found: schema,
-            });
-        }
-        if schema < 1 {
-            return Err(ArchiveError::Damaged(format!("schema version {schema}")));
-        }
-        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-        let conn = Connection::open_with_flags(path, flags)?;
-        // SQLite's own advice for a file from elsewhere (sqlite.org/security.html).
-        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
-        conn.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
-        // Before any query that could run what a foreign schema defines: a view, a check, a trigger.
-        if definitions(&conn).map_err(unreadable)? != expected_definitions(schema)? {
-            return Err(ArchiveError::Damaged("its tables are not a board's".into()));
-        }
+        let (conn, schema) = open_board(path)?;
         // Finds page loops too: without it a small file could claim a value of any size.
         let check: String = conn
             .query_row("pragma quick_check(1)", [], |r| r.get(0))
@@ -272,7 +339,9 @@ fn read_header(path: &Path) -> Result<i64> {
 /// Before a migration rewrites the docs in SQL. There a broken one is a database error, or worse, none:
 /// SQLite also reads JSON5 and its own binary JSON, and would turn them into something that parses.
 fn check_docs(db: &Connection) -> Result<()> {
-    let mut stmt = db.prepare("select doc from asks union all select doc from answers")?;
+    let mut stmt = db.prepare(
+        "select doc from asks union all select doc from answers union all select payload from events",
+    )?;
     for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
         let doc = doc.map_err(|e| rejected(e.into()))?;
         serde_json::from_str::<serde_json::Value>(&doc).map_err(|e| rejected(e.into()))?;
@@ -323,7 +392,6 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::blobs::BlobId;
 
     /// A volume with room for one blob.
     struct Full(DirVolume, bool);

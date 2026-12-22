@@ -4,15 +4,17 @@ use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use thiserror::Error;
 use tokio::net::TcpListener;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, Mutex};
 
 use crate::access::{Access, AccessError};
 use crate::api::Api;
+use crate::backup::{BackupError, Backups};
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, DirLock};
 use crate::http::{self, Board, HostPolicy};
@@ -38,6 +40,9 @@ pub enum ServerError {
     Access(#[from] AccessError),
     #[error("store {path}: {source}")]
     Store { path: PathBuf, source: crate::Error },
+    /// Migrating anyway would leave no way back to the build that was running until now.
+    #[error("this build would change the database for good, and the backup before that failed: {0}. The database is as it was")]
+    NoBackup(BackupError),
     #[error("bind {addr}: {source}")]
     Bind { addr: SocketAddr, source: io::Error },
     #[error(transparent)]
@@ -142,8 +147,11 @@ fn stop_signal() -> io::Result<impl Future<Output = ()> + Send + 'static> {
 pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     // Held until the store is closed: an import refuses a data dir a server uses.
     let _lock = claim(&config.data_dir)?;
-    // Opened again for each request; a damaged one stops the start, before the store is migrated.
+    // Opened again for each request; a damaged one stops the start, before a backup is made or the store
+    // migrated.
     drop(Access::open(&config.data_dir)?);
+    let mut backups = Backups::new(config);
+    backups.before_migration().map_err(ServerError::NoBackup)?;
     let path = config.db_path();
     let store = Store::open(&path).map_err(|source| ServerError::Store {
         path: path.clone(),
@@ -154,7 +162,7 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let stopped = runtime.block_on(listen(config, &board));
+    let stopped = runtime.block_on(listen(config, &board, backups));
     // Drop the tasks a timed-out drain left behind; don't wait on a store call still running.
     runtime.shutdown_background();
     let stopped = stopped?;
@@ -176,7 +184,7 @@ fn claim(dir: &Path) -> Result<DirLock, ServerError> {
     Ok(lock)
 }
 
-async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> {
+async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stopped, ServerError> {
     let stop = stop_signal()?;
     let addr = SocketAddr::new(config.bind, config.port);
     let listener = TcpListener::bind(addr)
@@ -194,31 +202,53 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
         Api::from(config),
     );
     let drain = config.drain;
-    let sweeper = tokio::spawn(sweep(board.clone(), SWEEP_EVERY));
+    let backups = Arc::new(Mutex::new(backups));
+    let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), ROUND_EVERY));
+    let stopping = Arc::new(OnceLock::new());
+    let stopped_at = Arc::clone(&stopping);
     let stop = async move {
         stop.await;
-        // A call it has started still finishes: the drain waits for the store.
-        sweeper.abort();
+        // What it has started still finishes: the drain waits for the store, and then for a backup.
+        rounds.abort();
+        let _ = stopped_at.set(Instant::now());
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };
     let stopped = serve(listener, app, board, Limits::from(config), stop).await?;
     if stopped == Stopped::DrainTimedOut {
         println!("keelboard: drain timed out, open requests were cut");
+        return Ok(stopped);
+    }
+    let spent = stopping.get().map_or(Duration::ZERO, Instant::elapsed);
+    let left = drain.saturating_sub(spent);
+    if tokio::time::timeout(left, backups.lock()).await.is_err() {
+        println!("keelboard: a backup was cut, the next start makes another");
     }
     Ok(stopped)
 }
 
-/// How far past its seven days an ended ask, or a file in no ask, can stay.
-const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+/// How far past its seven days an ended ask, or a file in no ask, can stay, and how late a backup can be.
+const ROUND_EVERY: Duration = Duration::from_secs(60 * 60);
 
-/// Clears overdue asks and files (ADR-0012), first at the start and then `every` so often. A failed
-/// round costs nothing but time: the next one finds the same ones.
-async fn sweep(board: Board, every: Duration) {
+/// Clears overdue asks and files (ADR-0012), then looks after the backups (ADR-0013), so that a new one
+/// has nothing overdue in it. First at the start and then `every` so often. A failed round costs nothing
+/// but time: the next one finds the same work.
+async fn rounds(board: Board, backups: Arc<Mutex<Backups>>, every: Duration) {
     loop {
         match board.call(Store::expire).await {
             Ok(Ok(_)) => {}
             Ok(Err(e)) => eprintln!("keelboard: clearing old asks: {e}"),
             Err(e) => eprintln!("keelboard: clearing old asks: {e}"),
+        }
+        let mut held = Arc::clone(&backups).lock_owned().await;
+        // The lock goes along: a stop that takes it has waited for the backup.
+        let round = tokio::task::spawn_blocking(move || {
+            held.round()
+                .map_err(|e| format!("backing up to {}: {e}", held.dir().display()))
+        });
+        match round.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("keelboard: {e}"),
+            Err(e) => eprintln!("keelboard: backing up: {e}"),
         }
         tokio::time::sleep(every).await;
     }
@@ -266,7 +296,12 @@ mod tests {
         store.withdraw(&role, "q", 1, "moot").unwrap();
         let cursor = store.cursor().unwrap();
         let board = Board::new(store);
-        let sweeper = tokio::spawn(sweep(board.clone(), Duration::from_millis(10)));
+        let nowhere = Config {
+            data_dir: PathBuf::from("no-such-board"),
+            ..Config::default()
+        };
+        let backups = Arc::new(tokio::sync::Mutex::new(Backups::new(&nowhere)));
+        let sweeper = tokio::spawn(rounds(board.clone(), backups, Duration::from_millis(10)));
         board.moved_from(cursor, Duration::from_millis(100)).await;
         let there = |s: &mut Store| s.ask("q").unwrap().is_some();
         assert!(board.call_once(there).await.unwrap(), "cleared too early");
