@@ -34,7 +34,7 @@ pub enum ArchiveError {
     Exists(PathBuf),
     #[error("open asks kept losing the blobs they showed during the export: try again")]
     Unsettled,
-    #[error("{0} is in use by a running server or another import")]
+    #[error("{0} is in use by a running server, a command for keys or another import")]
     InUse(PathBuf),
     #[error("{path} is not empty (it holds {found}): import into an empty data dir")]
     NotEmpty { path: PathBuf, found: String },

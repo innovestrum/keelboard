@@ -25,7 +25,8 @@ It is built in two PRs. **The first makes the keys and changes no route:** a boa
 - **A key** is `kbo_` (owner) or `kbr_` (role) and 32 bytes from the operating system, as hex. The prefix lets a secret scanner find a leaked one.
 - **The board stores its SHA-256.** A slow password hash isn't needed: 256 random bits can't be guessed.
 - **They live in `access.db`, a file of its own in the data directory,** readable by the board's user only. So an export never carries them, and the board's own schema and migrations don't change. It uses SQLite's rollback journal, not WAL: writes are rare, and at rest there is one file.
-- **The commands run beside a live server,** through `docker exec`. The server is to ask the file on every request and keep nothing in memory, so a revoked token stops at once.
+- **The commands run beside a live server,** through `docker exec`. The server is to open the file for every request and keep nothing of it, so a revoked token stops at once. A file that was removed, to end all keys, or replaced counts at once too; a handle kept open would go on accepting the old keys.
+- **They take the shared lock of the data directory,** like a server ([0006](0006-export-archive-format.md)), so none runs during an import.
 - **They refuse a directory without a board.** Otherwise a mistyped path would get a keys file, and an import needs an empty directory.
 - **No command takes a key as an argument,** because the process list would show it.
 
@@ -62,7 +63,7 @@ The last three need an agent under the owner's user or with access to Docker. Th
 
 ### Dependencies
 
-`getrandom` 0.4 was already in the binary through `jsonschema`. `sha2` 0.11 brings six small crates of the same project family. The PR states the size before and after.
+`getrandom` 0.4 was already in the binary through `jsonschema`. `sha2` 0.11 brings six small crates. The PR states the size before and after.
 
 ## Rejected
 
@@ -82,4 +83,4 @@ The last three need an agent under the owner's user or with access to Docker. Th
 
 ## Compliance
 
-`tests/access.rs` drives the commands against a board that is open: a token replaced and revoked, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal, an export and its restore. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that remembers who held one.
+`tests/access.rs` drives the commands against a board that is open: a token replaced and revoked, a keys file removed, a running import, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal, an export and its restore. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that keeps the file open or remembers who held one.

@@ -1,8 +1,8 @@
 //! Who holds a key to the board (ADR-0011): the owner's key and one token per role, as hashes.
 //!
 //! They live in their own file beside the database, so an export never carries them and a restored
-//! board starts without any. A command changes the file while the server runs: every question is
-//! asked of the file, nothing is kept in memory, so a revoked token stops at once.
+//! board starts without any. A command changes the file while the server runs, so nothing of it is
+//! kept in memory: whoever checks a key opens the file for that one question.
 
 use std::fs;
 use std::io;
@@ -115,7 +115,8 @@ pub(crate) fn beside_server(data_dir: &Path) -> Result<(DirLock, Access)> {
 }
 
 impl Access {
-    /// The keys file in `data_dir`, made if there is none, readable by its owner only.
+    /// The keys file in `data_dir`, made if there is none, readable by its owner only. Not to be kept
+    /// open: once the file is removed or replaced, an open one still accepts the keys it had.
     pub fn open(data_dir: &Path) -> Result<Self> {
         let path = data_dir.join(ACCESS_FILE);
         create_private(&path).map_err(|source| AccessError::File {
@@ -244,7 +245,7 @@ fn told_apart(path: &Path, source: rusqlite::Error) -> AccessError {
     }
 }
 
-/// An empty file is an empty database. `create_new` never follows a planted symlink.
+/// An empty file is an empty database.
 fn create_private(path: &Path) -> io::Result<()> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);

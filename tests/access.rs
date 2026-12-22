@@ -73,6 +73,11 @@ fn token(data_dir: &Path, role: &str) -> String {
     line.to_owned()
 }
 
+/// Asked the way a server has to: of the file as it is now.
+fn holder(data_dir: &Path, key: &str) -> Option<Holder> {
+    Access::open(data_dir).unwrap().holder(key).unwrap()
+}
+
 fn refusal(out: &Output) -> &str {
     assert_eq!(out.status.code(), Some(1));
     assert_eq!(text(&out.stdout), "");
@@ -80,10 +85,9 @@ fn refusal(out: &Output) -> &str {
 }
 
 #[test]
-fn a_token_works_until_it_is_replaced_or_revoked_also_for_a_board_that_is_open() {
+fn a_token_works_until_it_is_replaced_or_revoked() {
     let dir = Dir::new();
-    let open = Access::open(&dir.board()).unwrap();
-    let holder = |key: &str| open.holder(key).unwrap();
+    let holder = |key: &str| holder(&dir.board(), key);
 
     let first = token(&dir.board(), "engineering");
     let product = token(&dir.board(), "product");
@@ -107,6 +111,31 @@ fn a_token_works_until_it_is_replaced_or_revoked_also_for_a_board_that_is_open()
 
     let again = keelboard(&dir.board(), &["revoke", "engineering"]);
     assert!(refusal(&again).contains("role engineering has no token"));
+}
+
+#[test]
+fn removing_the_file_ends_every_key() {
+    let dir = Dir::new();
+    let old = token(&dir.board(), "engineering");
+    fs::remove_file(dir.board().join(FILE)).unwrap();
+    assert_eq!(holder(&dir.board(), &old), None);
+    let new = token(&dir.board(), "engineering");
+    assert_eq!(holder(&dir.board(), &old), None);
+    assert!(holder(&dir.board(), &new).is_some());
+}
+
+/// The lock is the import's own; that an import refuses while others share it is in `tests/archive.rs`.
+#[cfg(unix)]
+#[test]
+fn no_key_is_made_while_an_import_runs() {
+    let dir = Dir::new();
+    let import = fs::File::open(dir.board()).unwrap();
+    import.try_lock().unwrap();
+    let out = keelboard(&dir.board(), &["role-token", "engineering"]);
+    assert!(refusal(&out).contains("an import into"));
+    assert!(!dir.board().join(FILE).exists());
+    import.unlock().unwrap();
+    token(&dir.board(), "engineering");
 }
 
 /// `/dev/full` is Linux's always-full disk.
@@ -152,17 +181,17 @@ fn owner_key_on_a_terminal(data_dir: &Path) -> String {
 #[test]
 fn the_owner_key_is_made_on_a_terminal_and_nowhere_else() {
     let dir = Dir::new();
-    let open = Access::open(&dir.board()).unwrap();
+    let holder = |key: &str| holder(&dir.board(), key);
     let first = owner_key_on_a_terminal(&dir.board());
-    assert_eq!(open.holder(&first).unwrap(), Some(Holder::Owner));
+    assert_eq!(holder(&first), Some(Holder::Owner));
 
     let piped = keelboard(&dir.board(), &["owner-key"]);
     assert!(refusal(&piped).contains("on a terminal only"));
-    assert_eq!(open.holder(&first).unwrap(), Some(Holder::Owner));
+    assert_eq!(holder(&first), Some(Holder::Owner));
 
     let second = owner_key_on_a_terminal(&dir.board());
-    assert_eq!(open.holder(&first).unwrap(), None);
-    assert_eq!(open.holder(&second).unwrap(), Some(Holder::Owner));
+    assert_eq!(holder(&first), None);
+    assert_eq!(holder(&second), Some(Holder::Owner));
 }
 
 #[test]

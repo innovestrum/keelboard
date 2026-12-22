@@ -18,7 +18,7 @@ Neither std nor `Cargo.lock` has tar or a compressor. Measured on this code (rel
 - **A blob already missing or cut short on the volume** is left out and named on stderr. One bad file must not block a backup.
 - **Import** (`keelboard import <file>`) takes an empty data dir (`lost+found` aside), builds the board in `.import/` inside it, reads every row back, then renames `blobs/` and last `board.db` into place. An older schema is migrated on the way in; a newer one is refused. Ids stay as they are.
 - **Blobs over `KEELBOARD_BLOB_QUOTA_MIB` refuse the import.** Rotating them would drop attachments from a backup.
-- **A lock on the data dir** (`flock` on the directory, std's `File::try_lock`): shared by a server for its life, exclusive for an import. `.import/` without a `board.db` marks an unfinished import: the server refuses to start on it, the next import clears it.
+- **A lock on the data dir** (`flock` on the directory, std's `File::try_lock`): shared by a server for its life and by a command for keys while it runs ([0011](0011-keys-and-sign-in.md)), exclusive for an import. `.import/` without a `board.db` marks an unfinished import: the server refuses to start on it, the next import clears it.
 
 ## Rejected
 

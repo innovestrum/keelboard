@@ -76,7 +76,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 |---|---|---|
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address to listen on. In a container, `0.0.0.0`, with the port published on the host's loopback. |
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and, once a key is made, `access.db`. In a container, `/data`. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and, once a command for keys has run, `access.db`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -129,7 +129,8 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 
 ```sh
 docker exec -it keelboard keelboard owner-key        # shows the owner's key once; only on a terminal
-(umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.token)
+(umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.new) &&
+  mv ~/engineering.new ~/engineering.token           # a refused command leaves the old file
 docker exec keelboard keelboard roles                # the roles that have a token
 docker exec keelboard keelboard revoke engineering
 ```
