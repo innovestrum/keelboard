@@ -50,7 +50,7 @@ A full one:
 }
 ```
 
-An answer as stored. The owner's side sends all of it except `at`:
+An answer as stored. The owner's side sends all of it except `at` and `askVersion`:
 
 ```json
 {
@@ -58,9 +58,12 @@ An answer as stored. The owner's side sends all of it except `at`:
   "note": "Only for orders under 500.",
   "at": "2026-12-21T09:42:10.123Z",
   "for": "2026-12-21T09:00:00Z",
+  "askVersion": 1,
   "project": { "retryOrders": [5012] }
 }
 ```
+
+`askVersion` is the version of the ask that was live when the answer arrived. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
 | cruiso's field | Now | Rule |
 |---|---|---|
@@ -73,16 +76,16 @@ An answer as stored. The owner's side sends all of it except `at`:
 | `images`, `audio` | `files` | optional list of `{name, url}`, each `url` a `/_blob/` URL |
 | `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `project` |
 | none | `project` | optional JSON object |
-| `closedAt`, `removedAt`, `removedFrom` | the same | only the board writes them |
+| `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
 | answer `marks` | answer `project` | optional JSON object; alone it is an answer, unless it is empty |
 
 - **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from open asks' blobs ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
 - **Files are core, in one list.** The default page has to show pictures and can't look into `project`. The stored content type already says whether a file is a picture, a sound or a download.
-- **The project picks ids:** `^[a-z0-9][a-z0-9-]{0,63}$`, so `guest-orders` and `q42-1` both work. A push to an id in use without its version is `VersionRequired`, so a retry after a lost reply can't create a second ask. `next_id` is gone. `list` returns asks in the order they arrived.
+- **The project picks ids:** `^[a-z0-9][a-z0-9-]{0,63}$`, so `guest-orders` and `q42-1` both work. A push of other content to an id in use without its version is `VersionRequired`; the same content succeeds and changes nothing, so a retry after a lost reply can't create a second ask. An id whose ask was settled, withdrawn or removed is never used again (0012). It stays in the event log for good, so it shouldn't say anything private. `next_id` is gone. `list` returns asks in the order they arrived.
 - **Roles:** `^[a-z][a-z0-9-]{0,31}$`. One spelling per name: no upper case, spaces or Unicode lookalikes. No `_`, so #16 can turn a name into a variable name without clashes. `owner` is refused because the event log writes the owner under that name. Until #16, a mistyped name creates a role nobody reads. Events carry `role`, no longer `coordinator`.
-- **`prune` is gone:** the core knows no issues. A client lists its asks, picks the finished ones by its own `project` data and drops each, naming the answer it read.
-- **64 KiB for a whole ask and 64 KiB for a whole answer,** measured on the stored JSON. Over it is `Error::TooBig { id, size, limit }`. The check runs on push and answer only, so an ask at the limit can still be closed, removed and dropped. Bigger data goes in as a file. Raising the limit later breaks nobody.
-- **`Invalid` now covers:** a push that carries `closedAt`, `removedAt` or `removedFrom` (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
+- **`prune` is gone:** the core knows no issues. A settled or withdrawn ask leaves the board by itself (0012).
+- **64 KiB for a whole ask and 64 KiB for a whole answer,** measured on the stored JSON. Over it is `Error::TooBig { id, size, limit }`. The check runs on push and answer only, so an ask at the limit can still be settled, withdrawn and removed. Bigger data goes in as a file. Raising the limit later breaks nobody.
+- **`Invalid` now covers:** a push that carries a field only the board writes (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
 
 ### Existing boards and archives
 
@@ -103,7 +106,7 @@ An older build refuses a migrated database, so going back needs an export made b
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: the migration and its version number are one transaction. The next start finds the old board and repeats it.
-- A concurrent or repeated call: the second push of one id is refused. An id used again after a drop is safe as long as the new ask has a new `createdAt`, because an answer names the one it was given to. The board keeps nothing of a dropped ask to check that against, so it is the client's part.
+- A concurrent or repeated call: the second push of one id is refused. On a board restored from an older export an id can hold another ask than the page last saw. An answer names the `createdAt` it was given to, so it can't land on the wrong one.
 - A hostile or malformed input: ids and role names are safe in URLs and logs. `project` is data, never run and never shown as HTML. On an answer it may come from a project page's script, so the confirm step (#44) has to show it. In an older archive a broken ask or answer is `Damaged`: docs are parsed before the migration, because SQLite also accepts JSON5 and its own binary JSON.
 - A resource exhausted: 64 KiB per ask and per answer. The number of asks has no limit, as before.
 

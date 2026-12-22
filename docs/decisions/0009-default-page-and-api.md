@@ -14,7 +14,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 | Route | Answer |
 |---|---|
-| `GET /api/board` | The open and closed asks, and the answers given to them |
+| `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
@@ -46,7 +46,7 @@ The default page needs to read the board, learn about changes without a reload, 
 ```
 
 - An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
-- **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. An id can be used again after a drop, so without it a click on an old card could remove a question the owner never saw.
+- **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
@@ -84,9 +84,9 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 400 | `malformed` | Not JSON, a field missing, unknown or of the wrong type |
 | 401 | `not_owner` | The gate refused. Can't happen before #16 |
 | 403 | `foreign` | Another page sent it |
-| 404 | `not_found` | No such ask; its agent dropped it |
+| 404 | `not_found` | No such ask; it has left the board |
 | 408 | `too_slow` | The body took longer than the timeout |
-| 409 | `closed` | The agent has closed the ask |
+| 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
 | 409 | `stale` | The id now holds another ask than the one in `for` |
 | 410 | `removed` | The owner has removed the ask |
 | 413 | `too_big` | The body, or the answer as stored, is over 64 KiB |
@@ -105,11 +105,12 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 Three files in `src/page/`, built into the binary and served at `/`, `/board.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
 
 - **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
-- **A card is one question:** an id and its `createdAt`. A new question under an old id is a new, empty card.
-- **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab. When its ask is closed, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
+- **A card is one question:** an id and its `createdAt`. Another question under the same id, as on a restored board, is a new, empty card.
+- **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab. When its ask is settled, withdrawn, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
 - **After each write the page reads the whole board again,** because a poll already on its way may carry the state from before the write.
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - "Later" sends the note with it, if there is one.
+- **A settled or withdrawn ask is shown as closed,** without a "Remove ask" button. "In work", "Reopen" and "Delete now" come with #70.
 - **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
 
@@ -127,9 +128,9 @@ Three files in `src/page/`, built into the binary and served at `/`, `/board.js`
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
-- A concurrent or repeated call: the last answer wins, also between two devices. An answer to a replaced, closed, removed or dropped ask is refused. A second removal changes nothing.
+- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal changes nothing.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
-- A resource exhausted: a read costs as much as the board is big. Agents drop their finished asks, so that stays dozens; a board where they pile up needs a limit on the closed asks sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
+- A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 

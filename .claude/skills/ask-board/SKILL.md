@@ -3,7 +3,7 @@ name: ask-board
 description: Main only. Activate whenever an owner question is about to go to chat (a new `needs-user` item, an unresumed `ESCALATE`, a merge ack) and when the owner hands over board answers.
 ---
 
-Callers name the operation (**push**, **answers**, **close**, **removed**, **prune**), never the store. Only the **Store** section knows where asks live, so moving keelboard's own asks onto keelboard changes that section and nothing else.
+Callers name the operation (**push**, **answers**, **close**, **removed**, **prune**), never the store. Only the **Store** section knows where asks live, so moving keelboard's own asks onto keelboard changes that section, and the order in **close**: there the decision is recorded before the ask is locked.
 
 Ask shape: [`schema/question.schema.json`](../../../schema/question.schema.json). Role: always `engineering` (one coordinator here). Ids: `q<issue>-<n>`, keelboard issue numbers; the number goes in `project.issue` too.
 
@@ -18,16 +18,16 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 
 **Field names.** The ask files and every step below use keelboard's; the Artifact holds cruiso's. Translate on every write, after validating, and back on every read: `question` ↔ `ask`, `role` ↔ `coordinator`, `project.issue` ↔ `issue`. The rest of `project` and `files` stay off that page. TODO(#4): goes with the Artifact.
 
-**Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to one store call, with the same refusals, which is what `tests/contract.rs` pins.
+**Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to the store calls below; `tests/contract.rs` pins their refusals.
 
 | Op | Artifact today | keelboard |
 |---|---|---|
 | push | `set` on `questions/<id>`, with version on a re-push | `push` |
-| answers | query `questions` open + `answers` | `list` + `answered` |
-| close | `update` `{status: closed, closedAt}` with version | `close` |
-| drop | `delete` with versions | `drop_ask` |
-| removed | `removedAt` on the ask | `remove` (owner), seen in `list` |
-| prune | delete `q<issue>-*` | `list`, then `drop_ask` on each with that `project.issue` |
+| answers | query `questions` open + `answers` | `unsettled` |
+| close | `update` `{status: closed, closedAt}` with version | none: record the decision first, then `settle` ([ADR-0012](../../../docs/decisions/0012-how-an-ask-ends.md)) |
+| drop | `delete` with versions | `settle` with the answer read, or `withdraw` with a reason; the ask goes after 7 days |
+| removed | `removedAt` on the ask | `remove` (owner), seen in `unsettled`; `settle` without an answer acknowledges it |
+| prune | delete `q<issue>-*` | for each ask with that `project.issue`: `withdraw` it if unanswered, else record the decision, then `settle`; acknowledge a removed one. A reopened one stays until the owner answers again; ended ones go by themselves |
 
 ## push
 

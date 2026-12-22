@@ -76,6 +76,29 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
     }
 }
 
+/// Whether two docs are equal as JSON apart from the blob URLs in `files`, each pair of which must then
+/// prove to be the same file: a push that is repeated has uploaded its files again, under new ids.
+pub(crate) fn same_but_files(a: &Value, b: &Value, files: &mut HashSet<(BlobId, BlobId)>) -> bool {
+    match (a, b) {
+        (Value::String(x), Value::String(y)) if x != y => {
+            let pair = BlobId::from_url(x).zip(BlobId::from_url(y));
+            files.extend(pair);
+            pair.is_some()
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_but_files(x, y, files))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter().all(|(key, x)| {
+                    let y = y.get(key);
+                    y.is_some_and(|y| same_but_files(x, y, files))
+                })
+        }
+        _ => a == b,
+    }
+}
+
 /// Served as themselves; a browser shows them in `<img>`, `<audio>` or `<video>` and runs nothing.
 /// SVG, HTML, PDF and the rest can carry script, so they are stored as [`OPAQUE`].
 const INLINE: [&str; 9] = [

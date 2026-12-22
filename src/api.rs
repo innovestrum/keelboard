@@ -343,8 +343,8 @@ async fn answer(
     Ok(json_response(&without_project(saved.doc).into()))
 }
 
-/// The ask the owner saw, as in an answer: an id can be used again after a drop, and the new ask
-/// must not go unseen.
+/// The ask the owner saw, as in an answer: a restored board can hold another one under the same id,
+/// and that must not go unseen.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RemoveBody {

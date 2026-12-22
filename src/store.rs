@@ -4,7 +4,7 @@
 //! Blobs are the exception: attachments, not board state, so they stay out of the log; the ask that
 //! names one is the event (ADR-0005).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -15,7 +15,11 @@ use serde_json::{json, Map, Value};
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{is_name_byte, Actor, AnswerIn, Answered, Event, Role, Versioned};
+use crate::model::{is_name_byte, Actor, AnswerIn, Event, Exchange, Role, Versioned};
+
+mod ending;
+
+pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 
 /// The blob directory, next to the database file.
 pub const BLOBS_DIR: &str = "blobs";
@@ -80,9 +84,19 @@ alter table asks rename column coordinator to role;
 alter table events rename column coordinator to role;
 ";
 
+/// The states of ADR-0012. A closed ask is open again: its role was still recording the decision, so
+/// it has to find the ask. As settled, one closed over a week ago would go at the first start.
+const MIGRATION_4: &str = "
+update asks set
+  status = iif(doc -> '$.removedAt' is null, 'open', 'removed'),
+  doc = json_set(json_remove(doc, '$.closedAt', '$.removedFrom'),
+    '$.status', iif(doc -> '$.removedAt' is null, 'open', 'removed'))
+  where status <> 'open' or doc -> '$.removedAt' is not null;
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 3] = [MIGRATION_1, MIGRATION_2, MIGRATION_3];
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+const MIGRATIONS: [&str; 4] = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -172,7 +186,7 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     if str_field(doc, "status") != Some("open") {
         return Err(Error::Invalid("a pushed ask is open".into()));
     }
-    for field in ["closedAt", "removedAt", "removedFrom"] {
+    for field in ["settledAt", "withdrawnAt", "withdrawReason", "removedAt"] {
         if doc.get(field).is_some() {
             return Err(Error::Invalid(format!("only the board writes {field}")));
         }
@@ -223,6 +237,8 @@ impl Store {
 
     fn init(mut conn: Connection, volume: Box<dyn Volume>) -> Result<Self> {
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // A deleted text is overwritten, not left in a free page of the file.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         // SQLite waits for the write lock only at the start of a transaction: one that has read is
         // refused at once. Even a reader can hold that lock for a moment (ADR-0006).
         conn.set_transaction_behavior(TransactionBehavior::Immediate);
@@ -315,15 +331,21 @@ impl Store {
         .collect()
     }
 
-    /// Open asks of `role` carrying an answer given to them, oldest first.
-    pub fn answered(&self, role: &Role) -> Result<Vec<Answered>> {
+    /// What `role` still has to settle, in the order the asks arrived: its open asks with a decision,
+    /// and the ones the owner removed, which carry no answer. "Later" is no decision. One the owner
+    /// reopened is here with the old answer marked `reopened`, which can't be settled again.
+    pub fn unsettled(&self, role: &Role) -> Result<Vec<Exchange>> {
         let mut out = Vec::new();
-        for ask in self.list(Some(role), Some("open"))? {
-            if let Some(answer) = self.answer(&ask.id)? {
-                if str_field(&answer.doc, "for") == str_field(&ask.doc, "createdAt") {
-                    out.push(Answered { ask, answer });
-                }
-            }
+        for ask in self.list(Some(role), None)? {
+            let answer = match str_field(&ask.doc, "status") {
+                Some("removed") => None,
+                Some("open") => match self.answer(&ask.id)?.filter(is_decision) {
+                    Some(answer) => Some(answer),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            out.push(Exchange { ask, answer });
         }
         Ok(out)
     }
@@ -366,8 +388,10 @@ impl Store {
 
     // ---- role writes ----
 
-    /// Puts an ask on the board. A new id needs no version; an existing one must name the version it read,
-    /// and a re-push keeps `createdAt` (it fixes a typo in place; a changed ask is a new id).
+    /// Puts an ask on the board, under an id no ask has had before. The same content again changes
+    /// nothing and succeeds, so a push whose reply was lost can be repeated. Other content under a live
+    /// id is a correction: it names the version it read and keeps `createdAt`. No push deletes a file:
+    /// the next one may name it.
     pub fn push(
         &mut self,
         role: &Role,
@@ -379,33 +403,19 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let version = match read_ask(&tx, id)? {
+            None if is_used(&tx, id)? => return Err(Error::IdUsed(id.into())),
             None => 1,
             Some(live) => {
-                let given = if_version.ok_or(Error::VersionRequired {
-                    id: id.into(),
-                    current: live.version,
-                })?;
-                check_owner(id, &live.doc, role)?;
-                if given != live.version {
-                    return Err(Error::Conflict {
-                        id: id.into(),
-                        current: live.version,
-                        given,
-                    });
+                if str_field(&live.doc, "status") != Some("open") {
+                    check_owner(id, &live.doc, role)?;
+                    check_open(&live)?;
                 }
-                if live.doc.get("removedAt").is_some() {
-                    return Err(Error::Removed(id.into()));
+                // As it reads back: a float may differ in its last bit from the one pushed.
+                let pushed = serde_json::from_str(&json)?;
+                if same_content(&tx, &*self.volume, &pushed, &live.doc)? {
+                    return Ok(live);
                 }
-                let status = str_field(&live.doc, "status").unwrap_or_default();
-                if status != "open" {
-                    return Err(Error::NotOpen {
-                        id: id.into(),
-                        status: status.into(),
-                    });
-                }
-                if str_field(&live.doc, "createdAt") != str_field(&doc, "createdAt") {
-                    return Err(Error::CreatedAtChanged(id.into()));
-                }
+                check_correction(role, &live, &doc, if_version)?;
                 live.version + 1
             }
         };
@@ -431,85 +441,6 @@ impl Store {
         })
     }
 
-    /// Freezes the ask while its role records the decision: the page takes no new answer.
-    pub fn close(&mut self, role: &Role, id: &str, if_version: i64) -> Result<Versioned> {
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
-        check_owner(id, &live.doc, role)?;
-        if live.doc.get("removedAt").is_some() {
-            return Err(Error::Removed(id.into()));
-        }
-        if if_version != live.version {
-            return Err(Error::Conflict {
-                id: id.into(),
-                current: live.version,
-                given: if_version,
-            });
-        }
-        let mut doc = live.doc;
-        merge(&mut doc, json!({ "status": "closed", "closedAt": now }));
-        let version = write_ask(&tx, id, &doc, live.version)?;
-        append(
-            &tx,
-            &now,
-            Actor::Role(role),
-            "ask.closed",
-            Some(id),
-            Some(role.as_str()),
-            json!({ "version": version }),
-        )?;
-        tx.commit()?;
-        Ok(Versioned {
-            id: id.into(),
-            version,
-            doc,
-        })
-    }
-
-    /// Deletes an ask and its answer once the project has recorded the decision. Both versions must be the ones read:
-    /// an answer that moved after the read is a decision to record first.
-    pub fn drop_ask(
-        &mut self,
-        role: &Role,
-        id: &str,
-        ask_version: i64,
-        answer_version: Option<i64>,
-    ) -> Result<()> {
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
-        check_owner(id, &live.doc, role)?;
-        if ask_version != live.version {
-            return Err(Error::Conflict {
-                id: id.into(),
-                current: live.version,
-                given: ask_version,
-            });
-        }
-        let answer = read_answer(&tx, id)?.map(|a| a.version);
-        if answer != answer_version {
-            return Err(Error::AnswerMoved {
-                id: id.into(),
-                current: answer,
-                given: answer_version,
-            });
-        }
-        tx.execute("delete from answers where id = ?1", [id])?;
-        tx.execute("delete from asks where id = ?1", [id])?;
-        append(
-            &tx,
-            &now,
-            Actor::Role(role),
-            "ask.dropped",
-            Some(id),
-            Some(role.as_str()),
-            json!({}),
-        )?;
-        tx.commit()?;
-        Ok(())
-    }
-
     // ---- owner writes ----
 
     /// The owner's answer from the page. It names the `createdAt` of the ask it was given to,
@@ -517,17 +448,8 @@ impl Store {
     pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
-        if live.doc.get("removedAt").is_some() {
-            return Err(Error::Removed(id.into()));
-        }
-        let status = str_field(&live.doc, "status").unwrap_or_default();
-        if status != "open" {
-            return Err(Error::NotOpen {
-                id: id.into(),
-                status: status.into(),
-            });
-        }
+        let live = live_ask(&tx, id)?;
+        check_open(&live)?;
         let created = str_field(&live.doc, "createdAt").unwrap_or_default();
         if input.for_created_at != created {
             return Err(Error::StaleAnswer {
@@ -548,7 +470,9 @@ impl Store {
             }
             _ => {}
         }
-        let mut doc = json!({ "choice": input.choice, "note": note, "at": now, "for": created });
+        let mut doc = json!({
+            "choice": input.choice, "note": note, "at": now, "for": created, "askVersion": live.version
+        });
         if let Some(project) = input.project {
             doc["project"] = Value::Object(project);
         }
@@ -576,24 +500,18 @@ impl Store {
         })
     }
 
-    /// The owner deletes an ask. `removedAt` is the record: a close merged over it later leaves it in place.
-    /// The answer goes with it; a removal is never handed to an agent as an answer.
+    /// The owner takes an open ask off the board. `removedAt` is the record, and stays when its role
+    /// acknowledges it. The answer goes; a removal is never handed to an agent as an answer.
     pub fn remove(&mut self, id: &str) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = read_ask(&tx, id)?.ok_or_else(|| Error::NotFound(id.into()))?;
+        let live = live_ask(&tx, id)?;
         if live.doc.get("removedAt").is_some() {
             return Ok(live);
         }
-        let from = match str_field(&live.doc, "status") {
-            Some("closed") => "closed",
-            _ => "open",
-        };
+        check_open(&live)?;
         let mut doc = live.doc;
-        merge(
-            &mut doc,
-            json!({ "status": "removed", "removedAt": now, "removedFrom": from }),
-        );
+        merge(&mut doc, json!({ "status": "removed", "removedAt": now }));
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
         append(
@@ -603,7 +521,7 @@ impl Store {
             "ask.removed",
             Some(id),
             str_field(&doc, "role"),
-            json!({ "version": version, "from": from }),
+            json!({ "version": version }),
         )?;
         tx.commit()?;
         Ok(Versioned {
@@ -614,11 +532,13 @@ impl Store {
     }
 }
 
-/// Blobs: stored on put, removed only by rotation (ADR-0005).
+/// Blobs: stored on put, removed by rotation (ADR-0005), with the last ask that names
+/// them, or after seven days if none does (ADR-0012).
 impl Store {
-    /// Stores `bytes` as a new blob, first evicting, oldest first, blobs no open ask names until it
-    /// fits the quota. Refused with [`Error::BlobQuota`] when the open asks' blobs leave too little,
-    /// and [`Error::DiskFull`] when the volume does; a refused put keeps nothing and evicts nothing.
+    /// Stores `bytes` as a new blob, first evicting blobs no open ask names until it fits the quota,
+    /// the one that has been without an open ask for longest going first. Refused with
+    /// [`Error::BlobQuota`] when the open asks' blobs leave too little, and [`Error::DiskFull`] when
+    /// the volume does; a refused put keeps nothing and evicts nothing.
     pub fn put_blob(&mut self, bytes: &[u8], declared_type: &str) -> Result<BlobMeta> {
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let stored_at = self.now();
@@ -647,11 +567,16 @@ impl Store {
             let _ = self.volume.remove(meta.id);
             return Err(e.into());
         }
-        for victim in victims {
-            // A file left behind has no row; the next open removes it.
-            let _ = self.volume.remove(victim);
-        }
+        self.remove_files(victims);
         Ok(meta)
+    }
+
+    /// The bytes of blobs whose rows are gone. A file left behind can't be loaded any more, and the
+    /// next open removes it.
+    fn remove_files(&mut self, ids: impl IntoIterator<Item = BlobId>) {
+        for id in ids {
+            let _ = self.volume.remove(id);
+        }
     }
 
     /// The blob with its bytes; `None` for an id never stored or already rotated out.
@@ -759,14 +684,12 @@ pub(crate) fn list_blobs(conn: &Connection) -> Result<Vec<BlobMeta>> {
     rows.map(|r| blob_meta(r?)).collect()
 }
 
-/// The blobs to evict so `size` more bytes fit `quota`: oldest first, skipping any an open ask names.
+/// The blobs to evict so `size` more bytes fit `quota`, never one an open ask names.
 fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
-    let pinned = open_refs(conn)?;
-    let all = list_blobs(conn)?;
-    let mut used: u64 = all.iter().map(|b| b.size).sum();
+    let mut used: u64 = list_blobs(conn)?.iter().map(|b| b.size).sum();
     let fits = |used: u64| used.checked_add(size).is_some_and(|total| total <= quota);
     let mut victims = Vec::new();
-    for blob in all.iter().filter(|b| !pinned.contains(&b.id)) {
+    for blob in evictable(conn)? {
         if fits(used) {
             break;
         }
@@ -781,6 +704,37 @@ fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
     }
     Ok(victims)
 }
+
+/// What rotation may take, the blob that has been without an open ask for longest first: since its
+/// last ask ended or, if no ask names it, since it was stored. So a file uploaded for the next push
+/// outlasts those of asks that had ended before.
+fn evictable(conn: &Connection) -> Result<Vec<BlobMeta>> {
+    let mut since = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "select {ENDED_AT}, doc from asks where status <> 'open' order by 1"
+    ))?;
+    let ended = stmt.query_map([], |r| {
+        Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
+    })?;
+    for ask in ended {
+        let (at, doc) = ask?;
+        let mut named = HashSet::new();
+        blobs::refs_in(&serde_json::from_str(&doc)?, &mut named);
+        since.extend(named.into_iter().map(|id| (id, at.clone())));
+    }
+    let pinned = open_refs(conn)?;
+    let mut found = list_blobs(conn)?;
+    found.retain(|b| !pinned.contains(&b.id));
+    found.sort_by_cached_key(|b| match since.get(&b.id) {
+        Some(ended) => ended.clone().unwrap_or_default(),
+        None => b.stored_at.clone(),
+    });
+    Ok(found)
+}
+
+/// When an ask stopped being open; an acknowledged removal counts from its acknowledgement.
+const ENDED_AT: &str =
+    "coalesce(doc ->> '$.settledAt', doc ->> '$.withdrawnAt', doc ->> '$.removedAt')";
 
 /// A random id no row holds yet.
 fn fresh_id(conn: &Connection) -> Result<BlobId> {
@@ -797,14 +751,58 @@ fn fresh_id(conn: &Connection) -> Result<BlobId> {
     }
 }
 
-/// Every blob an open ask names. Closed and removed asks' blobs, and dropped asks', can go.
+/// Every blob an open ask names: the ones that never leave the volume.
 pub(crate) fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
-    let mut stmt = conn.prepare("select doc from asks where status = 'open'")?;
+    refs_of(conn, "select doc from asks where status = 'open'")
+}
+
+fn refs_of(conn: &Connection, sql: &str) -> Result<HashSet<BlobId>> {
     let mut refs = HashSet::new();
+    let mut stmt = conn.prepare(sql)?;
     for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
         blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)
+}
+
+/// Equal as JSON, where two files are equal if their bytes and type are. Each pair is read once,
+/// however often the docs name it.
+fn same_content(conn: &Connection, volume: &dyn Volume, a: &Value, b: &Value) -> Result<bool> {
+    let mut files = HashSet::new();
+    if !blobs::same_but_files(a, b, &mut files) {
+        return Ok(false);
+    }
+    for (a, b) in files {
+        if !same_blob(conn, volume, a, b)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Two blobs a browser couldn't tell apart; one that isn't stored is like no other.
+fn same_blob(conn: &Connection, volume: &dyn Volume, a: BlobId, b: BlobId) -> Result<bool> {
+    let twins: bool = conn.query_row(
+        "select exists(select 1 from blobs a, blobs b
+         where a.id = ?1 and b.id = ?2 and a.size = b.size and a.content_type = b.content_type)",
+        [a.to_string(), b.to_string()],
+        |r| r.get(0),
+    )?;
+    if !twins {
+        return Ok(false);
+    }
+    let bytes = volume.read(a)?;
+    Ok(bytes.is_some() && bytes == volume.read(b)?)
+}
+
+/// Whether any ask ever had this id: the event log names every one, and is never cut.
+fn is_used(conn: &Connection, id: &str) -> Result<bool> {
+    let sql = "select exists(select 1 from events where subject = ?1)";
+    Ok(conn.query_row(sql, [id], |r| r.get(0))?)
+}
+
+fn live_ask(conn: &Connection, id: &str) -> Result<Versioned> {
+    read_ask(conn, id)?.ok_or_else(|| Error::NotFound(id.into()))
 }
 
 fn read_ask(conn: &Connection, id: &str) -> Result<Option<Versioned>> {
@@ -863,6 +861,50 @@ fn check_owner(id: &str, doc: &Value, role: &Role) -> Result<()> {
             caller: role.to_string(),
         })
     }
+}
+
+/// Not settled, withdrawn or removed.
+fn check_open(ask: &Versioned) -> Result<()> {
+    if ask.doc.get("removedAt").is_some() {
+        return Err(Error::Removed(ask.id.clone()));
+    }
+    match str_field(&ask.doc, "status").unwrap_or_default() {
+        "open" => Ok(()),
+        status => Err(Error::NotOpen {
+            id: ask.id.clone(),
+            status: status.into(),
+        }),
+    }
+}
+
+/// `doc` may replace the open ask `live`.
+fn check_correction(role: &Role, live: &Versioned, doc: &Value, given: Option<i64>) -> Result<()> {
+    let given = given.ok_or(Error::VersionRequired {
+        id: live.id.clone(),
+        current: live.version,
+    })?;
+    check_owner(&live.id, &live.doc, role)?;
+    check_version(live, given)?;
+    if str_field(&live.doc, "createdAt") != str_field(doc, "createdAt") {
+        return Err(Error::CreatedAtChanged(live.id.clone()));
+    }
+    Ok(())
+}
+
+fn check_version(live: &Versioned, given: i64) -> Result<()> {
+    if given == live.version {
+        return Ok(());
+    }
+    Err(Error::Conflict {
+        id: live.id.clone(),
+        current: live.version,
+        given,
+    })
+}
+
+/// "Later" is stored as an answer, but the ask still waits for one.
+fn is_decision(answer: &Versioned) -> bool {
+    str_field(&answer.doc, "choice") != Some("later")
 }
 
 fn merge(doc: &mut Value, patch: Value) {

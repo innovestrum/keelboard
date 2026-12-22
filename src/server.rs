@@ -189,8 +189,11 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
         Api::from(config),
     );
     let drain = config.drain;
+    let sweeper = tokio::spawn(sweep(board.clone(), SWEEP_EVERY));
     let stop = async move {
         stop.await;
+        // A call it has started still finishes: the drain waits for the store.
+        sweeper.abort();
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };
     let stopped = serve(listener, app, board, Limits::from(config), stop).await?;
@@ -198,6 +201,22 @@ async fn listen(config: &Config, board: &Board) -> Result<Stopped, ServerError> 
         println!("keelboard: drain timed out, open requests were cut");
     }
     Ok(stopped)
+}
+
+/// How far past its seven days an ended ask, or a file in no ask, can stay.
+const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// Clears overdue asks and files (ADR-0012), first at the start and then `every` so often. A failed
+/// round costs nothing but time: the next one finds the same ones.
+async fn sweep(board: Board, every: Duration) {
+    loop {
+        match board.call(Store::expire).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => eprintln!("keelboard: clearing old asks: {e}"),
+            Err(e) => eprintln!("keelboard: clearing old asks: {e}"),
+        }
+        tokio::time::sleep(every).await;
+    }
 }
 
 fn close(board: &Board, path: &Path) -> Result<(), ServerError> {
@@ -215,4 +234,43 @@ fn close(board: &Board, path: &Path) -> Result<(), ServerError> {
         ),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::Role;
+
+    /// The ask's time runs out while the board is up and nobody calls it: the next round clears it, and
+    /// an open page hears of it.
+    #[tokio::test]
+    async fn a_running_board_clears_an_ask_once_its_time_is_over() {
+        let clock = Arc::new(Mutex::new("2026-12-01T10:00:00.000Z"));
+        let read = Arc::clone(&clock);
+        let store = Store::open_in_memory().unwrap();
+        let mut store = store.with_clock(move || read.lock().unwrap().to_string());
+        let role = Role::new("ops").unwrap();
+        let ask = json!({
+            "title": "t", "question": "q", "status": "open", "createdAt": "2026-12-01T09:00:00Z", "role": "ops"
+        });
+        store.push(&role, "q", ask, None).unwrap();
+        store.withdraw(&role, "q", 1, "moot").unwrap();
+        let cursor = store.cursor().unwrap();
+        let board = Board::new(store);
+        let sweeper = tokio::spawn(sweep(board.clone(), Duration::from_millis(10)));
+        board.moved_from(cursor, Duration::from_millis(100)).await;
+        let there = |s: &mut Store| s.ask("q").unwrap().is_some();
+        assert!(board.call_once(there).await.unwrap(), "cleared too early");
+
+        *clock.lock().unwrap() = "2026-12-08T10:00:00.000Z";
+        let waited = std::time::Instant::now();
+        board.moved_from(cursor, Duration::from_secs(10)).await;
+        assert!(waited.elapsed() < Duration::from_secs(5), "no poll woke");
+        assert!(!board.call_once(there).await.unwrap());
+        sweeper.abort();
+    }
 }

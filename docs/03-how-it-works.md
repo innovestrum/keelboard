@@ -19,18 +19,18 @@ sequenceDiagram
     Note over O: decides
     O->>K: answers
     K->>A: says that an answer arrived
-    A->>K: closes the ask, which freezes it
     Note over A: writes the decision<br/>in the project's<br/>own records
-    A->>K: drops the ask, which deletes it and its answer
+    A->>K: settles the answer, which locks it
     Note over A: acts on it
+    Note over K: clears the ask<br/>after 7 days
   end
 ```
 
 Three details matter:
 
 - **Every answer goes to its agent by itself.** There is no "submit all". Each saved answer is one line in the history, and that line is what will wake the agent.
-- **Close comes before the decision is written down.** Closing freezes the ask, so the owner's answer can't change while the agent is recording it. The owner can still remove the ask completely.
-- **Drop deletes the texts.** The history keeps a line saying that an ask was put up, answered, closed and dropped. It doesn't keep the question or the answer. The project's own records must hold the decision ([decision record 0007](decisions/0007-universal-board.md)).
+- **The decision is written down before the answer is settled.** If the agent stops in between, the ask is still unsettled, and the agent finds it again. If the owner changes the answer in between, `settle` is refused and brings the new one.
+- **The board only has a short memory.** A settled ask stays readable for 7 days, files included. Then it goes, and the history keeps only lines saying that it was put up, answered and settled, never the question or the answer. The project's own records must hold the decision ([decision record 0012](decisions/0012-how-an-ask-ends.md)).
 
 ## The states of an ask
 
@@ -39,27 +39,33 @@ Three details matter:
 stateDiagram-v2
   state "States in the store (built)" as life {
     direction LR
-    state "Dropped: gone from the board" as Dropped
+    state "Gone from the board" as Gone
     [*] --> Open: agent asks
-    Open --> Closed: agent closes
+    Open --> Settled: agent settles
+    Settled --> Open: owner reopens
+    Open --> Withdrawn: agent withdraws
     Open --> Removed: owner removes
-    Open --> Dropped: agent drops
-    Closed --> Removed: owner removes
-    Closed --> Dropped: agent drops
-    Removed --> Dropped: agent drops
+    Removed --> Settled: agent acknowledges
+    Settled --> Gone: 7 days
+    Withdrawn --> Gone: 7 days
   }
   classDef built fill:#d6ece6,stroke:#2f6b53,color:#0b1f16,stroke-width:2px
-  class Open,Closed,Removed,Dropped built
+  class Open,Settled,Withdrawn,Removed,Gone built
 ```
 
 | State | What it means |
 |---|---|
-| **Open** | The ask waits for the owner. An answered ask is still open, and the owner can change the answer until the agent closes it. |
-| **Closed** | Frozen: no new answer and no correction. The agent is recording the decision. |
-| **Removed** | The owner took the ask off the board. Its answer is deleted. This is never treated as an answer. |
-| **Dropped** | The ask and its answer are deleted. Only their lines in the history remain. |
+| **Open** | The ask waits for the owner. An answered ask is still open, and the owner can change the answer until the agent settles it. |
+| **Settled** | Locked: no new answer and no correction. The agent has recorded the decision and acts on it. |
+| **Withdrawn** | The agent took the ask back and gave a reason, because nobody needs the answer any more. |
+| **Removed** | The owner took the ask off the board. Its answer is deleted. This is never treated as an answer. The ask waits until the agent has seen it. |
+| **Gone** | The ask, its answer and its files are deleted. Only their lines in the history remain, and the id is never used again. The owner can also delete a settled or withdrawn ask at once. |
 
-The answer **later** means "not now". The ask stays open.
+The answer **later** means "not now". The ask stays open, and the agent can still withdraw it.
+
+When the owner **reopens** a settled ask, it waits for a new answer. The old one stays visible, but the agent can't settle it again. Reopening doesn't undo what the agent has already done.
+
+The owner's page doesn't offer reopening and deleting yet ([#70](https://github.com/innovestrum/keelboard/issues/70)).
 
 ## What the board refuses
 
@@ -73,10 +79,13 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | An agent changes an ask from an old copy, or doesn't say which version it read. | It would overwrite a newer version without seeing it. |
 | An agent touches an ask of another role. | Each role manages only its own asks. |
 | An answer was given to an earlier ask with the same id. | The owner answered a different question. |
-| The owner removes an ask, but the id now holds a different one. | The owner hasn't seen the new question. |
+| The owner removes an ask, but on a restored board the id holds a different one. | The owner hasn't seen that question. |
 | An answer chooses an option that doesn't exist, or is empty. | The agent couldn't act on it. |
-| Someone changes or answers a closed or removed ask. | It is frozen, or the owner has taken it away. |
-| An agent drops an ask, but the answer changed after the agent read it. | The new answer would be lost. |
+| Someone changes or answers a settled, withdrawn or removed ask. | It is locked, or one side has taken it away. |
+| An agent puts up an ask under an id that was used before. | An old answer or link could be taken for the new one. |
+| An agent settles an answer that changed after the agent read it. | The new answer would be lost. The refusal contains it. |
+| A second session settles an answer that is already settled. | Both would act on it. |
+| An agent withdraws an ask the owner has answered. | The answer would be lost. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
 | A file is too big for the space that open asks leave free. | Files the owner still needs are never deleted to make room. |
 | Another program holds the database for more than five seconds. | Nothing was saved. The page says so, and the owner can try again. |

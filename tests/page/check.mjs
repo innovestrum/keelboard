@@ -67,6 +67,13 @@ async function answer(page, id, choice, words) {
   await click(page, id, "Send answer");
 }
 
+/** Sends an answer the board refuses: the page says why and keeps the text. */
+async function sendRefused(page, id, why) {
+  await answer(page, id, "b", `text for ${id}`);
+  await page.until(`${id} is explained`, says(id, why));
+  assert.equal(await page.get(note(id)), `text for ${id}`);
+}
+
 /** An answer that doesn't come from this page, but from another device. */
 async function sendAnswer(id, fields) {
   const headers = { "Content-Type": "application/json" };
@@ -233,7 +240,8 @@ const checks = {
     await page.load();
     await page.until("the text is back after a reload", `${card("one")} && ${note("one")} === "my own words"`);
     // Its ask leaves while the tab is away: the text still isn't lost.
-    await board("drop", { id: "one" });
+    await board("withdraw", { id: "one" });
+    await board("delete", { id: "one" });
     await page.until("the page says so", says("one", "no longer on the board. Your text was not sent."));
     await page.load();
     await page.until("it says so after a reload too", says("one", "no longer on the board. Your text was not sent."));
@@ -312,7 +320,7 @@ const checks = {
   },
 
   async "each refusal is explained and the text is kept"() {
-    const ids = ["closed", "removed", "dropped", "replaced", "corrected", "unwanted"];
+    const ids = ["closed", "removed", "gone", "corrected"];
     base = await board("fresh");
     for (const id of ids) await push(id);
     const page = await browser.open(base);
@@ -322,50 +330,67 @@ const checks = {
     let polls = 0;
     await page.intercept(`${base}/api/board*`, () => (polls++ ? held : null));
     await page.load();
-    await page.until("the asks show", card("unwanted"));
+    await page.until("the asks show", card("corrected"));
 
-    await board("close", { id: "closed" });
+    await board("withdraw", { id: "closed" });
     await board("remove", { id: "removed" });
-    await board("drop", { id: "dropped" });
-    for (const id of ["replaced", "unwanted"]) {
-      await board("drop", { id });
-      await push(id, { createdAt: T2, question: "Another question?" });
-    }
+    await board("withdraw", { id: "gone" });
+    await board("delete", { id: "gone" });
     await push("corrected", { options: OPTIONS.slice(0, 1) });
 
-    const refused = async (id, why) => {
-      await answer(page, id, "b", `text for ${id}`);
-      await page.until(`${id} is explained`, says(id, why));
-      assert.equal(await page.get(note(id)), `text for ${id}`);
-    };
+    const refused = (id, why) => sendRefused(page, id, why);
     await refused("closed", "The agent has closed this ask. Your answer was not saved.");
     await refused("removed", "This ask was removed. Your answer was not saved.");
-    await refused("dropped", "This ask is no longer on the board. Your answer was not saved.");
-    await refused("replaced", "The agent has replaced this ask with a new question. Your answer was not saved.");
+    await refused("gone", "This ask is no longer on the board. Your answer was not saved.");
     await refused("corrected", "This option is no longer there. Your answer was not saved. Choose another one.");
-    await open(page, "unwanted");
-    await click(page, "unwanted", "Remove ask");
-    await click(page, "unwanted", "Remove without answering?");
-    await page.until("the removal is explained", says("unwanted", "with a new question. Nothing was removed."));
 
     release(null);
-    await page.until("the new questions show", `document.querySelectorAll(".card").length === 8`);
-    for (const id of ["closed", "removed", "dropped", "replaced"]) {
+    await page.until("the correction shows", `${card("corrected")}.querySelectorAll(".option").length === 1`);
+    for (const id of ["closed", "removed", "gone"]) {
       assert(await page.get(says(id, `text for ${id}`)), `the text for ${id} is lost`);
       assert(await page.get(says(id, "Your answer was not saved.")), `${id} no longer says why`);
       assert(!(await page.get(`Boolean(${button(id, "Send answer")})`)), `${id} can still be sent`);
       await click(page, id, "Dismiss");
     }
     assert(await page.get(says("closed", "Closed by the agent. The answer can't be changed.")));
-    await click(page, "unwanted", "Dismiss");
-    for (const id of ["replaced", "unwanted"]) {
-      await open(page, id);
-      assert(await page.get(says(id, "Another question?")));
-      assert.equal(await page.get(note(id)), "", "the old text went to the new question");
-    }
+    await open(page, "closed");
+    assert(!(await page.get(`Boolean(${button("closed", "Remove ask")})`)), "an ended ask can't be removed");
     assert.equal(await page.get(note("corrected")), "text for corrected");
     await answer(page, "corrected", "a");
     await page.until("the second try is saved", tagged("corrected", "Answered: Keep"));
+    return page;
+  },
+
+  async "a question that another board holds under the same id gets no answer meant for the old one"() {
+    const ids = ["replaced", "unwanted"];
+    base = await board("fresh");
+    for (const id of ids) await push(id);
+    const page = await browser.open(base);
+    let release;
+    const held = new Promise((done) => (release = done));
+    let polls = 0;
+    await page.intercept(`${base}/api/board*`, () => (polls++ ? held : null));
+    await page.load();
+    await page.until("the asks show", card("unwanted"));
+    await board("replace");
+    for (const id of ids) await push(id, { createdAt: T2, question: "Another question?" });
+
+    await sendRefused(page, "replaced", "The agent has replaced this ask with a new question. Your answer was not saved.");
+    await open(page, "unwanted");
+    await click(page, "unwanted", "Remove ask");
+    await click(page, "unwanted", "Remove without answering?");
+    await page.until("the removal is explained", says("unwanted", "with a new question. Nothing was removed."));
+
+    release(null);
+    await page.until("the new questions show", `document.querySelectorAll(".card").length === 4`);
+    assert(await page.get(says("replaced", "text for replaced")), "the text is lost");
+    for (const id of ids) {
+      await click(page, id, "Dismiss");
+      await open(page, id);
+      assert(await page.get(says(id, "Another question?")));
+      assert.equal(await page.get(note(id)), "", "the old text went to the new question");
+      assert.equal(await answerTo(id), null);
+    }
     return page;
   },
 
@@ -423,7 +448,7 @@ const checks = {
     await push("two", { options: OPTIONS.slice(1), recommended: null });
     await page.until("the letter shows", tagged("two", "Answered: a"));
     // The agent acts on it at once: what was being written can no longer be sent, and says so.
-    await board("close", { id: "two" });
+    await board("settle", { id: "two" });
     await page.until("the close is explained", says("two", "The agent has closed this ask. Your text was not sent."));
     assert(await page.get(says("two", "still writing")));
     return page;

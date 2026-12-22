@@ -5,11 +5,11 @@
 
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
-use keelboard::blobs::{MemVolume, OPAQUE};
+use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{AnswerIn, BlobId, BlobMeta, Error, Role, Store, Volume};
+use keelboard::{AnswerIn, BlobId, BlobMeta, Error, Role, Store, Versioned, Volume};
 use serde_json::{json, Value};
 
 mod common;
@@ -70,7 +70,7 @@ fn the_smallest_ask_is_the_five_core_fields() {
 }
 
 #[test]
-fn the_project_picks_ids_and_a_dropped_one_is_free_again() {
+fn the_project_picks_ids_and_an_id_in_use_is_not_replaced() {
     let mut s = store();
     let longest = "x".repeat(64);
     for id in ["guest-orders", "q42-1", "7", "a--b-", &longest] {
@@ -89,28 +89,26 @@ fn the_project_picks_ids_and_a_dropped_one_is_free_again() {
         s.push(&PROD, "guest-orders", ask(&PROD, T2), None),
         Err(Error::VersionRequired { current: 1, .. })
     ));
-    s.drop_ask(&ENG, "guest-orders", 1, None).unwrap();
-    s.push(&PROD, "guest-orders", ask(&PROD, T2), None).unwrap();
 }
 
 #[test]
 fn a_write_to_an_existing_ask_names_its_version() {
     let mut s = store();
     s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
+    let mut fixed = ask(&ENG, T1);
+    fixed["title"] = json!("Pick the map style (typo fixed)");
     assert!(matches!(
-        s.push(&ENG, "q1-1", ask(&ENG, T1), None),
+        s.push(&ENG, "q1-1", fixed.clone(), None),
         Err(Error::VersionRequired { current: 1, .. })
     ));
     assert!(matches!(
-        s.push(&ENG, "q1-1", ask(&ENG, T1), Some(5)),
+        s.push(&ENG, "q1-1", fixed.clone(), Some(5)),
         Err(Error::Conflict {
             current: 1,
             given: 5,
             ..
         })
     ));
-    let mut fixed = ask(&ENG, T1);
-    fixed["title"] = json!("Pick the map style (typo fixed)");
     let v = s.push(&ENG, "q1-1", fixed, Some(1)).unwrap();
     assert_eq!(v.version, 2);
     assert!(matches!(
@@ -141,17 +139,17 @@ fn a_role_touches_only_its_own_asks() {
             Err(Error::WrongRole { .. })
         ));
         assert!(matches!(
-            s.close(&other, "q1-1", 1),
+            s.settle(&other, "q1-1", Some(1), None),
             Err(Error::WrongRole { .. })
         ));
         assert!(matches!(
-            s.drop_ask(&other, "q1-1", 1, Some(1)),
+            s.withdraw(&other, "q1-1", 1, "moot"),
             Err(Error::WrongRole { .. })
         ));
         assert_eq!(s.list(Some(&other), None).unwrap().len(), 0);
-        assert_eq!(s.answered(&other).unwrap().len(), 0);
+        assert_eq!(s.unsettled(&other).unwrap().len(), 0);
         assert_eq!(s.list(Some(&mine), None).unwrap().len(), 1);
-        assert_eq!(s.answered(&mine).unwrap().len(), 1);
+        assert_eq!(s.unsettled(&mine).unwrap().len(), 1);
     }
 }
 
@@ -237,9 +235,11 @@ fn an_ask_must_match_the_schema_and_its_id() {
         // Broken in ways a schema can't say.
         with("options", json!([option("a"), option("a")])),
         with("recommended", json!("c")),
-        with("status", json!("closed")),
+        with("status", json!("settled")),
+        with("settledAt", json!(T1)),
+        with("withdrawnAt", json!(T1)),
+        with("withdrawReason", json!("moot")),
         with("closedAt", json!(T1)),
-        with("removedFrom", json!("open")),
         // Stored as open, it would refuse every answer.
         with("removedAt", json!(T1)),
     ] {
@@ -281,11 +281,14 @@ fn project_data_comes_back_equal_and_means_nothing_to_the_board() {
         ..answer(None, "", T1)
     };
     s.answer_ask("q1-1", given).unwrap();
-    let taken = s.answered(&ENG).unwrap().remove(0);
-    assert_eq!(taken.answer.doc["project"], project_data());
-    assert_eq!(taken.answer.doc["choice"], Value::Null);
-    let closed = s.close(&ENG, "q1-1", 1).unwrap();
-    assert_eq!(closed.doc["project"], project_data());
+    // Sent again it is still the same content, last bits of its floats included.
+    assert_eq!(s.push(&ENG, "q1-1", doc, None).unwrap().version, 1);
+    let taken = s.settle(&ENG, "q1-1", Some(1), None).unwrap();
+    let given = taken.answer.unwrap().doc;
+    assert_eq!(given["project"], project_data());
+    assert_eq!(given["choice"], Value::Null);
+    assert_eq!(taken.ask.doc["project"], project_data());
+    s.reopen("q1-1").unwrap();
     let removed = s.remove("q1-1").unwrap();
     assert_eq!(s.ask("q1-1").unwrap().unwrap().doc, removed.doc);
     assert_eq!(removed.doc["project"], project_data());
@@ -333,10 +336,14 @@ fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     assert_eq!(s.events_since(0, 10).unwrap().len(), 3);
 
     // The board's own fields push it over the limit; it can still leave the board.
-    let closed = s.close(&ENG, "q1-1", 1).unwrap();
-    assert!(closed.doc.to_string().len() > MAX_DOC_BYTES);
-    let removed = s.remove("q1-1").unwrap();
-    s.drop_ask(&ENG, "q1-1", removed.version, None).unwrap();
+    let record = "r".repeat(500);
+    let settled = s.settle(&ENG, "q1-1", Some(2), Some(&record)).unwrap();
+    assert!(settled.ask.doc.to_string().len() > MAX_DOC_BYTES);
+    assert!(settled.answer.unwrap().doc.to_string().len() > MAX_DOC_BYTES);
+    s.reopen("q1-1").unwrap();
+    s.remove("q1-1").unwrap();
+    s.settle(&ENG, "q1-1", None, None).unwrap();
+    s.delete_now("q1-1").unwrap();
 }
 
 /// The names and the ask of a push. Other calls still quote the id, choice or time they were given.
@@ -377,7 +384,7 @@ fn an_ask_or_answer_too_deep_to_read_back_is_refused() {
         Err(Error::Invalid(_))
     ));
     assert_eq!(s.list(None, None).unwrap().len(), 1);
-    assert!(s.answered(&ENG).unwrap().is_empty());
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
 }
 
 #[test]
@@ -408,18 +415,13 @@ fn an_answer_belongs_to_the_ask_it_was_given_to() {
         .answer_ask("q1-1", answer(None, "neither: keep both", T1))
         .unwrap();
     assert_eq!(a.doc["for"], T1);
+    assert_eq!(a.doc["askVersion"], 1);
     assert_eq!(
         s.answer_ask("q1-1", answer(Some("later"), "", T1))
             .unwrap()
             .version,
         2
     );
-
-    // Dropped and re-pushed under the same id: the old answer went with it and answers nothing.
-    s.drop_ask(&ENG, "q1-1", 1, Some(2)).unwrap();
-    s.push(&ENG, "q1-1", ask(&ENG, T2), None).unwrap();
-    assert!(s.answer("q1-1").unwrap().is_none());
-    assert!(s.answered(&ENG).unwrap().is_empty());
 }
 
 #[test]
@@ -432,108 +434,73 @@ fn answers_are_taken_per_role() {
     s.answer_ask("q2-1", answer(Some("b"), "cheaper", T1))
         .unwrap();
     let eng: Vec<_> = s
-        .answered(&ENG)
+        .unsettled(&ENG)
         .unwrap()
         .into_iter()
         .map(|a| a.ask.id)
         .collect();
     let prod: Vec<_> = s
-        .answered(&PROD)
+        .unsettled(&PROD)
         .unwrap()
         .into_iter()
-        .map(|a| (a.ask.id, a.answer.doc["note"].clone()))
+        .map(|a| (a.ask.id, a.answer.unwrap().doc["note"].clone()))
         .collect();
     assert_eq!(eng, vec!["q1-1"]);
     assert_eq!(prod, vec![("q2-1".to_string(), json!("cheaper"))]);
 }
 
 #[test]
-fn a_close_freezes_the_ask() {
-    let mut s = store();
-    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
-    s.answer_ask("q1-1", answer(Some("a"), "", T1)).unwrap();
-    assert!(matches!(
-        s.close(&ENG, "q1-1", 9),
-        Err(Error::Conflict { .. })
-    ));
-    let closed = s.close(&ENG, "q1-1", 1).unwrap();
-    assert_eq!(closed.doc["status"], "closed");
-    assert!(closed.doc["closedAt"].is_string());
-    assert!(matches!(
-        s.answer_ask("q1-1", answer(Some("b"), "", T1)),
-        Err(Error::NotOpen { .. })
-    ));
-    assert!(matches!(
-        s.push(&ENG, "q1-1", ask(&ENG, T1), Some(2)),
-        Err(Error::NotOpen { .. })
-    ));
-}
-
-#[test]
-fn a_drop_refuses_when_the_answer_moved_after_the_read() {
-    let mut s = store();
-    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
-    s.answer_ask("q1-1", answer(Some("a"), "", T1)).unwrap();
-    s.close(&ENG, "q1-1", 1).unwrap();
-    // The caller read no answer, but one landed before the close froze the ask: it gets its decision line first.
-    assert!(matches!(
-        s.drop_ask(&ENG, "q1-1", 2, None),
-        Err(Error::AnswerMoved {
-            current: Some(1),
-            given: None,
-            ..
-        })
-    ));
-    s.drop_ask(&ENG, "q1-1", 2, Some(1)).unwrap();
-    assert!(s.ask("q1-1").unwrap().is_none());
-    assert!(s.answer("q1-1").unwrap().is_none());
-}
-
-#[test]
 fn an_owner_removal_is_the_record() {
     let mut s = store();
-    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
-    s.answer_ask("q1-1", answer(Some("a"), "", T1)).unwrap();
+    decided(&mut s, "q1-1", ask(&ENG, T1));
     let removed = s.remove("q1-1").unwrap();
     assert_eq!(removed.doc["status"], "removed");
-    assert_eq!(removed.doc["removedFrom"], "open");
     assert!(
         s.answer("q1-1").unwrap().is_none(),
         "the answer goes with the removal"
     );
-    assert!(
-        s.answered(&ENG).unwrap().is_empty(),
-        "a removal is never an answer"
-    );
-    assert!(matches!(
-        s.close(&ENG, "q1-1", removed.version),
-        Err(Error::Removed(_))
-    ));
-    assert!(matches!(
-        s.push(&ENG, "q1-1", ask(&ENG, T1), Some(removed.version)),
-        Err(Error::Removed(_))
-    ));
-    assert!(matches!(
-        s.answer_ask("q1-1", answer(Some("a"), "", T1)),
-        Err(Error::Removed(_))
-    ));
+    for refused in [
+        s.push(&ENG, "q1-1", ask(&ENG, T1), Some(removed.version))
+            .map(drop),
+        s.answer_ask("q1-1", answer(Some("a"), "", T1)).map(drop),
+        s.withdraw(&ENG, "q1-1", removed.version, "moot").map(drop),
+        s.reopen("q1-1").map(drop),
+        // It answers the ask it had read: it must notice that there is nothing to act on.
+        s.settle(&ENG, "q1-1", Some(1), None).map(drop),
+    ] {
+        assert!(matches!(refused, Err(Error::Removed(_))), "{refused:?}");
+    }
     // A second delete from the page changes nothing.
     assert_eq!(s.remove("q1-1").unwrap().version, removed.version);
     assert_eq!(s.list(Some(&ENG), Some("removed")).unwrap().len(), 1);
-    s.drop_ask(&ENG, "q1-1", removed.version, None).unwrap();
 }
 
 #[test]
-fn a_removal_of_a_closed_ask_says_so() {
+fn a_removal_reaches_its_role_until_that_acknowledges_it() {
     let mut s = store();
-    s.push(&PROD, "q4-1", ask(&PROD, T1), None).unwrap();
-    s.close(&PROD, "q4-1", 1).unwrap();
-    let removed = s.remove("q4-1").unwrap();
-    assert_eq!(removed.doc["removedFrom"], "closed");
-    assert!(
-        removed.doc["closedAt"].is_string(),
-        "the close's fields stay"
-    );
+    decided(&mut s, "q", ask(&ENG, T1));
+    let removed = s.remove("q").unwrap();
+    let told = s.unsettled(&ENG).unwrap();
+    assert_eq!(told[0].ask, removed);
+    assert_eq!(told[0].answer, None, "a removal is never an answer");
+    // Deleted now, it would never reach its role.
+    assert!(matches!(
+        s.delete_now("q"),
+        Err(Error::NotEnded { status, .. }) if status == "removed"
+    ));
+    assert!(matches!(
+        s.settle(&ENG, "q", None, Some("docs/log.md")),
+        Err(Error::Invalid(_))
+    ));
+    let known = s.settle(&ENG, "q", None, None).unwrap();
+    assert_eq!(known.ask.doc["status"], "settled");
+    assert_eq!(known.ask.doc["removedAt"], removed.doc["removedAt"]);
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
+    assert!(matches!(s.reopen("q"), Err(Error::Removed(_))));
+    assert!(matches!(
+        s.settle(&ENG, "q", None, None),
+        Err(Error::AlreadySettled { .. })
+    ));
 }
 
 #[test]
@@ -547,12 +514,13 @@ fn the_event_log_is_a_resumable_cursor() {
     assert_eq!(first[1].actor, "owner");
     assert_eq!(first[1].role.as_deref(), Some("engineering"));
     let cursor = first.last().unwrap().seq;
-    s.close(&ENG, "q1-1", 1).unwrap();
+    s.settle(&ENG, "q1-1", Some(1), None).unwrap();
     let next = s.events_since(cursor, 100).unwrap();
     assert_eq!(next.len(), 1);
-    assert_eq!(next[0].kind, "ask.closed");
-    // A refused write leaves no event.
-    let _ = s.close(&ENG, "q1-1", 1);
+    assert_eq!(next[0].kind, "ask.settled");
+    // A refused write leaves no event, and neither does one that changes nothing.
+    let _ = s.settle(&ENG, "q1-1", Some(1), None);
+    s.expire().unwrap();
     assert!(s.events_since(next[0].seq, 100).unwrap().is_empty());
 }
 
@@ -568,7 +536,7 @@ fn state_survives_a_restart() {
         s.answer_ask("q1-1", answer(Some("a"), "", T1)).unwrap();
     }
     let s = Store::open(path).unwrap();
-    assert_eq!(s.answered(&ENG).unwrap().len(), 1);
+    assert_eq!(s.unsettled(&ENG).unwrap().len(), 1);
     assert_eq!(s.events_since(0, 10).unwrap().len(), 2);
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -603,28 +571,57 @@ fn ids(s: &Store) -> Vec<BlobId> {
 }
 
 #[test]
-fn rotation_evicts_oldest_first_and_never_an_open_asks_blob() {
-    let mut s = store().with_blob_quota(100);
-    let shown = s.put_blob(&[1; 30], "image/png").unwrap();
-    s.push(&ENG, "q1-1", ask_showing(&shown), None).unwrap();
-    let closed = s.put_blob(&[2; 30], "image/png").unwrap();
-    s.push(&ENG, "q2-1", ask_showing(&closed), None).unwrap();
-    s.close(&ENG, "q2-1", 1).unwrap();
-    let dropped = s.put_blob(&[3; 30], "image/png").unwrap();
-    s.push(&ENG, "q3-1", ask_showing(&dropped), None).unwrap();
-    s.drop_ask(&ENG, "q3-1", 1, None).unwrap();
+fn rotation_takes_what_was_longest_without_an_open_ask_and_never_an_open_asks_blob() {
+    let mut s = store().with_blob_quota(150);
+    let put = |s: &mut Store, id: &str| {
+        let blob = s.put_blob(&[1; 30], "image/png").unwrap();
+        if !id.is_empty() {
+            s.push(&ENG, id, ask_showing(&blob), None).unwrap();
+        }
+        blob.id
+    };
+    let shown = put(&mut s, "open");
+    let settled = put(&mut s, "settled");
+    let removed = put(&mut s, "removed");
+    let withdrawn = put(&mut s, "withdrawn");
+    // They end in another order than they came.
+    s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
+    let loose = put(&mut s, "");
+    s.remove("removed").unwrap();
+    s.answer_ask("settled", answer(Some("a"), "", T1)).unwrap();
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    // The first one's blob, shown by the last one too: it goes with that.
+    let both = s.blob(withdrawn).unwrap().unwrap().meta;
+    s.push(&ENG, "both", ask_showing(&both), None).unwrap();
+    s.withdraw(&ENG, "both", 1, "moot").unwrap();
 
-    // 90 + 30 > 100: the oldest blob no open ask names goes, the open ask's older one stays.
-    let fourth = s.put_blob(&[4; 30], "image/png").unwrap();
-    assert_eq!(ids(&s), [shown.id, dropped.id, fourth.id]);
-    assert_eq!(s.blob(closed.id).unwrap(), None);
-    let fifth = s.put_blob(&[5; 30], "image/png").unwrap();
-    assert_eq!(ids(&s), [shown.id, fourth.id, fifth.id]);
-    let sixth = s.put_blob(&[6; 30], "image/png").unwrap();
-    assert_eq!(ids(&s), [shown.id, fifth.id, sixth.id]);
-    assert_eq!(s.blob(shown.id).unwrap().unwrap().bytes, [1; 30]);
-    let total: u64 = s.blobs().unwrap().iter().map(|b| b.size).sum();
-    assert!(total <= 100, "{total}");
+    for (n, gone) in [loose, removed, settled, withdrawn].into_iter().enumerate() {
+        assert!(s.blob(gone).unwrap().is_some(), "{n}: gone too early");
+        // Stays, so that the next round takes the next one.
+        put(&mut s, &format!("new-{n}"));
+        assert_eq!(s.blob(gone).unwrap(), None, "{n}: another one went");
+    }
+    assert!(matches!(
+        s.put_blob(&[1; 30], "image/png"),
+        Err(Error::BlobQuota { size: 30, room: 0 })
+    ));
+    assert!(s.blob(shown).unwrap().is_some());
+    // The text of an ask outlives its files.
+    assert_eq!(s.ask("settled").unwrap().unwrap().doc["status"], "settled");
+}
+
+/// Two files for one ask, uploaded before its push while old asks fill the quota: the second must not
+/// push out the first, or the owner sees the question without its picture.
+#[test]
+fn a_file_waiting_for_its_push_outlasts_those_of_ended_asks() {
+    let mut s = store().with_blob_quota(90);
+    for id in ["one", "two", "three"] {
+        let old = s.put_blob(&[1; 30], "image/png").unwrap();
+        s.push(&ENG, id, ask_showing(&old), None).unwrap();
+        s.withdraw(&ENG, id, 1, "moot").unwrap();
+    }
+    let new = [2, 3].map(|b| s.put_blob(&[b; 30], "image/png").unwrap().id);
+    assert_eq!(ids(&s)[1..], new);
 }
 
 #[test]
@@ -642,8 +639,8 @@ fn a_blob_named_only_in_project_data_stays_while_the_ask_is_open() {
         [base, new],
         "only the exact URL as a value keeps a blob"
     );
-    s.close(&ENG, "q1-1", 1).unwrap();
-    s.put_blob(&[5; 30], "image/png").unwrap();
+    s.withdraw(&ENG, "q1-1", 1, "moot").unwrap();
+    s.put_blob(&[5; 71], "image/png").unwrap();
     assert_eq!(s.blob(base).unwrap(), None);
 }
 
@@ -731,8 +728,8 @@ fn blobs_keep_only_inline_safe_types() {
     assert_eq!(s.blob(html.id).unwrap().unwrap().meta.content_type, OPAQUE);
 }
 
-fn blob_dir() -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("keelboard-blobs-{}", std::process::id()));
+fn blob_dir(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("keelboard-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -740,7 +737,7 @@ fn blob_dir() -> std::path::PathBuf {
 
 #[test]
 fn blobs_survive_a_restart_and_crash_leftovers_are_cleared() {
-    let dir = blob_dir();
+    let dir = blob_dir("blobs");
     let db = dir.join("board.db");
     let files = dir.join("blobs");
     let (kept, lost) = {
@@ -855,8 +852,8 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             "q8-1",
             2,
             json!({
-                "title": "Close me", "question": "Which?", "status": "closed", "createdAt": T1, "role": "engineering",
-                "options": options, "closedAt": "2026-12-08T10:00:15.000Z", "project": { "issue": 8 }
+                "title": "Close me", "question": "Which?", "status": "open", "createdAt": T1, "role": "engineering",
+                "options": options, "project": { "issue": 8 }
             }),
         ),
         (
@@ -864,7 +861,7 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             2,
             json!({
                 "title": "Remove me", "question": "Which?", "status": "removed", "createdAt": T1, "role": "engineering",
-                "options": options, "removedAt": "2026-12-08T10:00:16.000Z", "removedFrom": "open",
+                "options": options, "removedAt": "2026-12-08T10:00:16.000Z",
                 "project": { "issue": 8 }
             }),
         ),
@@ -908,10 +905,10 @@ fn a_migrated_board_goes_on_where_it_was() {
     assert_eq!(events.len(), 13);
     assert_eq!(events[7].role.as_deref(), Some("product"));
     assert_eq!(events[9].role, None);
-    assert_eq!(s.answered(&ENG).unwrap().len(), 1);
-    assert_eq!(s.answered(&PROD).unwrap().len(), 1);
+    assert_eq!(s.unsettled(&ENG).unwrap().len(), 3);
+    assert_eq!(s.unsettled(&PROD).unwrap().len(), 1);
     assert!(matches!(
-        s.close(&PROD, "q7-2", 1),
+        s.settle(&PROD, "q7-2", Some(2), None),
         Err(Error::WrongRole { .. })
     ));
     let mut fixed = migrated_ask();
@@ -993,7 +990,746 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 3);
+    assert_eq!(v, 4);
     drop(conn);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- how an ask ends (ADR-0012) ----
+
+/// A store whose clock the test sets.
+fn store_at(at: &str) -> (Store, impl Fn(&str)) {
+    let clock = Arc::new(Mutex::new(at.to_owned()));
+    let read = Arc::clone(&clock);
+    let store = Store::open_in_memory().unwrap();
+    let store = store.with_clock(move || read.lock().unwrap().clone());
+    (store, move |at: &str| {
+        *clock.lock().unwrap() = at.to_owned()
+    })
+}
+
+/// An ask with a decision, ready to be settled as answer 1.
+fn decided(s: &mut Store, id: &str, doc: Value) {
+    s.push(&ENG, id, doc, None).unwrap();
+    s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
+}
+
+#[test]
+fn a_settle_locks_the_answer_and_returns_what_was_shown() {
+    let mut s = store();
+    decided(&mut s, "q", ask(&ENG, T1));
+    let settled = s.settle(&ENG, "q", Some(1), Some(" docs/log.md ")).unwrap();
+    let mut shown = ask(&ENG, T1);
+    shown["status"] = json!("settled");
+    shown["settledAt"] = settled.ask.doc["settledAt"].clone();
+    assert!(shown["settledAt"].is_string());
+    assert_eq!(settled.ask.doc, shown);
+    let locked = settled.answer.unwrap();
+    assert_eq!((&locked.doc["choice"], locked.version), (&json!("a"), 1));
+    assert_eq!(locked.doc["record"], "docs/log.md");
+    assert_eq!(s.answer("q").unwrap().unwrap(), locked);
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
+
+    let frozen = |r: Result<Versioned, Error>| matches!(r, Err(Error::NotOpen { status, .. }) if status == "settled");
+    assert!(frozen(s.answer_ask("q", answer(Some("b"), "", T1))));
+    assert!(frozen(s.remove("q")));
+    let mut fixed = ask(&ENG, T1);
+    fixed["title"] = json!("Another title");
+    assert!(frozen(s.push(&ENG, "q", fixed, Some(2))));
+    assert!(frozen(s.push(&ENG, "q", ask(&ENG, T1), None)));
+    assert!(matches!(
+        s.withdraw(&ENG, "q", 2, "moot"),
+        Err(Error::NotOpen { .. })
+    ));
+    assert_eq!(s.answer("q").unwrap().unwrap(), locked);
+}
+
+/// The agent reads an answer and writes it down; meanwhile the owner changes it.
+#[test]
+fn an_answer_that_lands_before_the_settle_refuses_it_and_comes_with_the_refusal() {
+    let mut s = store();
+    decided(&mut s, "q", ask(&ENG, T1));
+    let read = s.unsettled(&ENG).unwrap().remove(0).answer.unwrap();
+    let newer = s
+        .answer_ask("q", answer(Some("b"), "no, dark", T1))
+        .unwrap();
+    match s.settle(&ENG, "q", Some(read.version), None) {
+        Err(Error::AnswerMoved { current, given, .. }) => {
+            assert_eq!((*current, given), (newer, Some(1)));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        s.settle(&ENG, "q", None, None),
+        Err(Error::AnswerMoved { given: None, .. })
+    ));
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+}
+
+#[test]
+fn only_a_decision_can_be_settled() {
+    let mut s = store();
+    assert!(matches!(
+        s.settle(&ENG, "q", None, None),
+        Err(Error::NotFound(_))
+    ));
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    for given in [None, Some(1)] {
+        assert!(matches!(
+            s.settle(&ENG, "q", given, None),
+            Err(Error::NotAnswered(_))
+        ));
+    }
+    s.answer_ask("q", answer(Some("later"), "", T1)).unwrap();
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
+    assert!(matches!(
+        s.settle(&ENG, "q", Some(1), None),
+        Err(Error::NotAnswered(_))
+    ));
+    s.answer_ask("q", answer(None, "my own words", T1)).unwrap();
+    let too_long = "r".repeat(501);
+    for record in ["", "  ", &too_long] {
+        assert!(matches!(
+            s.settle(&ENG, "q", Some(2), Some(record)),
+            Err(Error::Invalid(_))
+        ));
+    }
+    // Characters count, not bytes.
+    let longest = "\u{1F5FA}".repeat(500);
+    s.settle(&ENG, "q", Some(2), Some(&longest)).unwrap();
+}
+
+/// Two sessions of one role, each on its own connection as two processes have: one acts, one doesn't.
+#[test]
+fn of_two_sessions_that_settle_one_answer_only_the_first_succeeds() {
+    let dir = blob_dir("race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        decided(&mut s, &id, ask(&ENG, T1));
+        let start = Barrier::new(2);
+        let results: Vec<_> = std::thread::scope(|scope| {
+            let session = |record: &'static str| {
+                let (id, start, db) = (&id, &start, &db);
+                move || {
+                    let mut own = Store::open(db).unwrap();
+                    start.wait();
+                    own.settle(&ENG, id, Some(1), Some(record))
+                }
+            };
+            let sessions = [scope.spawn(session("one")), scope.spawn(session("two"))];
+            sessions.map(|s| s.join().unwrap()).into()
+        });
+        let winner = results.iter().flatten().next().unwrap();
+        let winner = &winner.answer.as_ref().unwrap().doc["record"];
+        let lost: Vec<_> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+        assert_eq!(lost.len(), 1, "both may act");
+        // The loser learns whose it was, and after a lost reply that it was its own.
+        assert!(
+            matches!(lost[0], Error::AlreadySettled { record: Some(r), .. } if json!(r) == *winner),
+            "{:?}",
+            lost[0]
+        );
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_withdrawal_gives_its_reason_and_never_loses_an_answer() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    assert!(matches!(
+        s.withdraw(&ENG, "q", 1, " "),
+        Err(Error::Invalid(_))
+    ));
+    assert!(matches!(
+        s.withdraw(&ENG, "q", 2, "moot"),
+        Err(Error::Conflict { current: 1, .. })
+    ));
+    let given = s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    match s.withdraw(&ENG, "q", 1, "moot") {
+        Err(Error::Answered { answer, .. }) => assert_eq!(*answer, given),
+        other => panic!("{other:?}"),
+    }
+    // The owner puts it off instead. That is no decision, but the words must reach the agent.
+    let put_off = s
+        .answer_ask("q", answer(Some("later"), "ask Ann first", T1))
+        .unwrap();
+    let back = s.withdraw(&ENG, "q", 1, "the bug is gone").unwrap();
+    assert_eq!(back.ask.doc["status"], "withdrawn");
+    assert_eq!(back.ask.doc["withdrawReason"], "the bug is gone");
+    assert_eq!(back.answer, Some(put_off));
+    for refused in [
+        s.withdraw(&ENG, "q", 2, "moot").map(drop),
+        s.settle(&ENG, "q", Some(2), None).map(drop),
+        s.reopen("q").map(drop),
+        s.answer_ask("q", answer(Some("a"), "", T1)).map(drop),
+        s.push(&ENG, "q", ask(&ENG, T1), None).map(drop),
+    ] {
+        assert!(
+            matches!(&refused, Err(Error::NotOpen { status, .. }) if status == "withdrawn"),
+            "{refused:?}"
+        );
+    }
+}
+
+/// The owner wants to change a settled answer. An agent that polls must not lock the ask again first.
+#[test]
+fn a_reopened_ask_is_unsettled_and_waits_for_a_new_answer() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    assert_eq!(
+        s.reopen("q").unwrap().version,
+        1,
+        "an open ask stays as it is"
+    );
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    s.settle(&ENG, "q", Some(1), Some("docs/log.md")).unwrap();
+    let open = s.reopen("q").unwrap();
+    assert_eq!(open.doc, ask(&ENG, T1));
+    let told = s.unsettled(&ENG).unwrap().remove(0);
+    let old = told.answer.unwrap();
+    assert_eq!(told.ask, open);
+    assert_eq!(
+        (&old.doc["choice"], &old.doc["record"]),
+        (&json!("a"), &json!("docs/log.md"))
+    );
+    assert_eq!(old.doc["reopened"], true);
+    assert!(matches!(
+        s.settle(&ENG, "q", Some(1), None),
+        Err(Error::NotAnswered(_))
+    ));
+    // Nor may the agent take away what the owner has just reopened, or free the lock with a correction.
+    assert!(matches!(
+        s.withdraw(&ENG, "q", open.version, "moot"),
+        Err(Error::Answered { .. })
+    ));
+    let mut fixed = ask(&ENG, T1);
+    fixed["title"] = json!("Another title");
+    s.push(&ENG, "q", fixed, Some(open.version)).unwrap();
+    assert!(matches!(
+        s.settle(&ENG, "q", Some(1), None),
+        Err(Error::NotAnswered(_))
+    ));
+    // The same choice again is a new answer.
+    let new = s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    assert_eq!((new.version, new.doc.get("reopened")), (2, None));
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+}
+
+/// One ask for each way to end, under the id that names it.
+fn ended() -> Store {
+    let mut s = store();
+    decided(&mut s, "settled", ask(&ENG, T1));
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    s.push(&ENG, "withdrawn", ask(&ENG, T1), None).unwrap();
+    s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
+    s.push(&ENG, "removed", ask(&ENG, T1), None).unwrap();
+    s.remove("removed").unwrap();
+    s
+}
+
+const ENDED: [&str; 3] = ["settled", "withdrawn", "removed"];
+
+#[test]
+fn the_id_of_an_ended_ask_takes_no_push_not_even_the_same() {
+    let mut s = ended();
+    for (id, version) in ENDED.iter().flat_map(|id| [(id, None), (id, Some(2))]) {
+        let again = s.push(&ENG, id, ask(&ENG, T1), version);
+        assert!(
+            matches!(again, Err(Error::NotOpen { .. } | Error::Removed(_))),
+            "{id}: {again:?}"
+        );
+        assert!(matches!(
+            s.push(&PROD, id, ask(&PROD, T1), version),
+            Err(Error::WrongRole { .. })
+        ));
+    }
+}
+
+#[test]
+fn an_id_is_refused_for_good_after_its_ask_has_left_the_board() {
+    let mut s = ended();
+    s.settle(&ENG, "removed", None, None).unwrap();
+    for id in ENDED {
+        s.delete_now(id).unwrap();
+        assert!(matches!(s.delete_now(id), Err(Error::NotFound(_))));
+    }
+    assert!(s.list(None, None).unwrap().is_empty());
+    for (id, role) in ENDED.iter().flat_map(|id| [(id, &*ENG), (id, &*PROD)]) {
+        for version in [None, Some(3)] {
+            let again = s.push(role, id, ask(role, T2), version);
+            assert!(matches!(again, Err(Error::IdUsed(_))), "{id}: {again:?}");
+        }
+    }
+}
+
+/// A push whose reply was lost comes again, its files uploaded anew.
+#[test]
+fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
+    let mut s = store();
+    let one = s.put_blob(b"picture", "image/png").unwrap();
+    let mut doc = ask_showing(&one);
+    doc["project"] = json!({ "map": one.id.url(), "ratio": 0.1 });
+    let pushed = s.push(&ENG, "q", doc.clone(), None).unwrap();
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    let events = s.cursor().unwrap();
+    let again = |s: &mut Store, bytes: &[u8], ty: &str| {
+        let url = s.put_blob(bytes, ty).unwrap().id.url();
+        let mut again = doc.clone();
+        again["files"][0]["url"] = json!(url);
+        again["project"]["map"] = json!(url);
+        s.push(&ENG, "q", again, None)
+    };
+    for version in [None, Some(1), Some(7)] {
+        assert_eq!(s.push(&ENG, "q", doc.clone(), version).unwrap(), pushed);
+    }
+    assert_eq!(again(&mut s, b"picture", "image/png").unwrap(), pushed);
+    for (bytes, ty) in [
+        (&b"PICTURE"[..], "image/png"),
+        (b"picture", "image/gif"),
+        (b"picture!", "image/png"),
+    ] {
+        assert!(matches!(
+            again(&mut s, bytes, ty),
+            Err(Error::VersionRequired { .. })
+        ));
+    }
+    let mut missing = doc.clone();
+    missing["files"][0]["url"] = json!(format!("/_blob/{}", "0".repeat(32)));
+    assert!(matches!(
+        s.push(&ENG, "q", missing, None),
+        Err(Error::VersionRequired { .. })
+    ));
+    let mut renamed = doc.clone();
+    renamed["files"][0]["name"] = json!("another name");
+    assert!(matches!(
+        s.push(&ENG, "q", renamed, None),
+        Err(Error::VersionRequired { .. })
+    ));
+    assert_eq!(s.cursor().unwrap(), events);
+    assert_eq!(s.ask("q").unwrap().unwrap(), pushed);
+}
+
+const DAY_0: &str = "2026-12-01T10:00:00.000Z";
+
+#[test]
+fn an_ended_ask_stays_seven_days_and_everything_else_as_long_as_it_takes() {
+    let (mut s, set) = store_at(DAY_0);
+    let shown = s.put_blob(b"shown", "image/png").unwrap();
+    for id in [
+        "settled",
+        "withdrawn",
+        "acknowledged",
+        "removed",
+        "answered",
+        "waiting",
+    ] {
+        s.push(&ENG, id, ask_showing(&shown), None).unwrap();
+    }
+    let own = s.put_blob(b"own", "image/png").unwrap();
+    decided(&mut s, "with-file", ask_showing(&own));
+    for id in ["settled", "answered"] {
+        s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
+    }
+    s.remove("removed").unwrap();
+    s.remove("acknowledged").unwrap();
+    s.settle(&ENG, "acknowledged", None, None).unwrap();
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    s.settle(&ENG, "with-file", Some(1), None).unwrap();
+    s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
+
+    set("2026-12-08T09:59:59.999Z");
+    assert!(s.expire().unwrap().is_empty());
+    assert_eq!(s.blob(own.id).unwrap().unwrap().bytes, b"own");
+    assert_eq!(s.answer("settled").unwrap().unwrap().doc["choice"], "a");
+    set("2026-12-08T10:00:00.000Z");
+    let gone = s.expire().unwrap();
+    assert_eq!(gone, ["settled", "withdrawn", "acknowledged", "with-file"]);
+    for id in &gone {
+        assert!(s.ask(id).unwrap().is_none());
+        assert!(s.answer(id).unwrap().is_none());
+    }
+    // The file goes with the last ask that shows it, and this one is still shown.
+    assert_eq!(ids(&s), [shown.id]);
+    let last = s.events_since(0, 100).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("ask.expired", "@board"));
+
+    set("2036-12-08T10:00:00.000Z");
+    assert!(s.expire().unwrap().is_empty());
+    let left: Vec<_> = s
+        .list(None, None)
+        .unwrap()
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    assert_eq!(left, ["removed", "answered", "waiting"]);
+}
+
+#[test]
+fn a_reopen_stops_the_seven_days_and_the_next_settle_starts_new_ones() {
+    let (mut s, set) = store_at(DAY_0);
+    decided(&mut s, "q", ask(&ENG, T1));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    set("2026-12-07T10:00:00.000Z");
+    s.reopen("q").unwrap();
+    set("2026-12-20T10:00:00.000Z");
+    assert!(s.expire().unwrap().is_empty());
+    s.answer_ask("q", answer(Some("b"), "", T1)).unwrap();
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+    set("2026-12-26T10:00:00.000Z");
+    assert!(s.expire().unwrap().is_empty());
+    set("2026-12-27T10:00:00.000Z");
+    assert_eq!(s.expire().unwrap(), ["q"]);
+}
+
+/// Uploaded long before the ask was settled: the week counts from the settle, for the file too.
+#[test]
+fn an_old_file_stays_as_long_as_its_settled_ask() {
+    let (mut s, set) = store_at(DAY_0);
+    let shown = s.put_blob(b"shown", "image/png").unwrap().id;
+    let mut doc = ask(&ENG, T1);
+    doc["files"] = json!([{ "name": "shot", "url": shown.url() }]);
+    decided(&mut s, "q", doc);
+    set("2026-12-06T10:00:00.000Z");
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    set("2026-12-13T09:59:59.999Z");
+    s.expire().unwrap();
+    assert_eq!(s.blob(shown).unwrap().unwrap().bytes, b"shown");
+    set("2026-12-13T10:00:00.000Z");
+    assert_eq!(s.expire().unwrap(), ["q"]);
+    assert_eq!(s.blob(shown).unwrap(), None);
+}
+
+/// A clock set back, or one that says nothing SQLite can read, keeps what is there.
+#[test]
+fn a_clock_set_back_clears_nothing() {
+    let (mut s, set) = store_at(DAY_0);
+    decided(&mut s, "q", ask(&ENG, T1));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    for wrong in [
+        "1970-01-01T00:00:00.000Z",
+        "2026-11-30T00:00:00.000Z",
+        "soon",
+    ] {
+        set(wrong);
+        assert!(s.expire().unwrap().is_empty(), "{wrong}");
+    }
+}
+
+/// The last step of each write fails, as when the process dies there: nothing of it may stay.
+#[test]
+fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
+    let dir = blob_dir("halfway");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    let shown = s.put_blob(b"shown", "image/png").unwrap();
+    s.push(&ENG, "waiting", ask(&ENG, T1), None).unwrap();
+    decided(&mut s, "answered", ask(&ENG, T1));
+    decided(&mut s, "settled", ask_showing(&shown));
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    // Only the files' rows come after the event.
+    for (table, when) in [("events", "insert"), ("blobs", "delete")] {
+        let trigger = format!(
+            "create trigger t before {when} on {table} begin select raise(abort, 'dies here'); end"
+        );
+        conn.execute_batch(&trigger).unwrap();
+        let before = raw(&db);
+        if table == "events" {
+            assert!(s.settle(&ENG, "answered", Some(1), Some("x")).is_err());
+            assert!(s.withdraw(&ENG, "waiting", 1, "moot").is_err());
+            assert!(s.reopen("settled").is_err());
+        }
+        assert!(s.delete_now("settled").is_err());
+        assert_eq!(raw(&db), before, "{table}");
+        assert_eq!(s.blob(shown.id).unwrap().unwrap().bytes, b"shown");
+        conn.execute_batch("drop trigger t").unwrap();
+    }
+    // Everything is written, and the commit itself fails: the file must still be there.
+    conn.execute_batch(
+        "create table child(id references asks(id) deferrable initially deferred);
+         insert into child values('settled');",
+    )
+    .unwrap();
+    assert!(s.delete_now("settled").is_err());
+    assert_eq!(s.blob(shown.id).unwrap().unwrap().bytes, b"shown");
+    conn.execute_batch("drop table child").unwrap();
+    s.delete_now("settled").unwrap();
+    assert!(s.blobs().unwrap().is_empty());
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The last thing a round of clearing deletes is an old file no ask names. When that fails, the asks
+/// before it stay too, and the next round finds everything again.
+#[test]
+fn a_round_of_clearing_that_fails_halfway_clears_nothing() {
+    let dir = blob_dir("round");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db)
+        .unwrap()
+        .with_clock(|| "2020-01-01T00:00:00.000Z".into());
+    let loose = s.put_blob(b"loose", "image/png").unwrap();
+    decided(&mut s, "q", ask(&ENG, T1));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    s = s.with_clock(|| "2020-01-08T00:00:00.000Z".into());
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "create trigger t before delete on blobs begin select raise(abort, 'dies here'); end",
+    )
+    .unwrap();
+    let before = raw(&db);
+    assert!(s.expire().is_err());
+    assert_eq!(raw(&db), before);
+    assert_eq!(s.blob(loose.id).unwrap().unwrap().bytes, b"loose");
+    conn.execute_batch("drop trigger t").unwrap();
+    assert_eq!(s.expire().unwrap(), ["q"]);
+    assert!(s.blobs().unwrap().is_empty());
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The board's own directory, except that no file ever goes: what a kill before the deletion leaves.
+struct Undeleting(DirVolume);
+
+impl Volume for Undeleting {
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
+        self.0.write(id, bytes)
+    }
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {
+        self.0.read(id)
+    }
+    fn remove(&mut self, _: BlobId) -> io::Result<()> {
+        Err(io::Error::other("killed"))
+    }
+    fn recover(&mut self) -> io::Result<Vec<BlobId>> {
+        self.0.recover()
+    }
+}
+
+#[test]
+fn files_left_by_a_kill_after_the_deletion_go_at_the_next_start() {
+    let dir = blob_dir("killed");
+    let files = dir.join("blobs");
+    let volume = Undeleting(DirVolume::open(&files).unwrap());
+    let mut s = Store::open(dir.join("board.db")).unwrap();
+    s = s.with_volume(volume).unwrap();
+    let shown = s.put_blob(b"private", "image/png").unwrap();
+    decided(&mut s, "q", ask_showing(&shown));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    s.delete_now("q").unwrap();
+    assert_eq!(s.blob(shown.id).unwrap(), None, "still served");
+    assert!(files.join(shown.id.to_string()).exists());
+    drop(s);
+    let s = Store::open(dir.join("board.db")).unwrap();
+    assert!(!files.join(shown.id.to_string()).exists());
+    assert!(s.ask("q").unwrap().is_none());
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_open_ask_is_not_deleted_answered_or_not() {
+    let mut s = store();
+    s.push(&ENG, "waiting", ask(&ENG, T1), None).unwrap();
+    decided(&mut s, "answered", ask(&ENG, T1));
+    for id in ["waiting", "answered"] {
+        assert!(matches!(
+            s.delete_now(id),
+            Err(Error::NotEnded { status, .. }) if status == "open"
+        ));
+        assert!(s.ask(id).unwrap().is_some());
+    }
+    assert!(s.answer("answered").unwrap().is_some());
+}
+
+/// One upload for two asks: neither the repeated push of the first nor a correction may take it away
+/// before the second is pushed.
+#[test]
+fn a_push_never_deletes_a_file_the_next_one_may_name() {
+    let mut s = store();
+    let [before, again, moved] =
+        [b"one", b"one", b"two"].map(|b| s.put_blob(b, "image/png").unwrap());
+    let mut doc = ask_showing(&before);
+    doc["project"] = json!({ "map": moved.id.url() });
+    s.push(&ENG, "q", doc.clone(), None).unwrap();
+    doc["files"][0]["url"] = json!(again.id.url());
+    assert_eq!(s.push(&ENG, "q", doc, None).unwrap().version, 1);
+    s.push(&ENG, "q", ask_showing(&before), Some(1)).unwrap();
+    for (id, file) in [("copy", &again), ("moved", &moved)] {
+        s.push(&ENG, id, ask_showing(file), None).unwrap();
+        assert!(s.blob(file.id).unwrap().is_some(), "{id}");
+    }
+}
+
+/// A picture that showed too much and was replaced, or an upload whose push never came: rotation alone
+/// would keep it for as long as there is room.
+#[test]
+fn a_file_no_ask_names_goes_after_seven_days() {
+    let (mut s, set) = store_at(DAY_0);
+    let [replaced, clean, never] =
+        [b"one", b"two", b"few"].map(|b| s.put_blob(b, "image/png").unwrap().id);
+    let showing = |id: BlobId| {
+        let mut doc = ask(&ENG, T1);
+        doc["files"] = json!([{ "name": "shot", "url": id.url() }]);
+        doc
+    };
+    s.push(&ENG, "q", showing(replaced), None).unwrap();
+    s.push(&ENG, "q", showing(clean), Some(1)).unwrap();
+    set("2026-12-08T09:59:59.999Z");
+    let recent = s.put_blob(b"new", "image/png").unwrap().id;
+    s.expire().unwrap();
+    assert_eq!(ids(&s), [replaced, clean, never, recent]);
+    set("2026-12-08T10:00:00.000Z");
+    s.expire().unwrap();
+    assert_eq!(ids(&s), [clean, recent]);
+    assert_eq!(s.blob(replaced).unwrap(), None);
+}
+
+/// "Delete now" is for private asks: nothing the agent or the owner wrote may stay anywhere, not in
+/// the log and not in a freed page or the WAL.
+#[test]
+fn a_deleted_ask_leaves_no_text_in_any_file() {
+    const SECRET: &str = "walrus-4711";
+    let dir = blob_dir("secret");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    let mut doc = ask_showing(&s.put_blob(SECRET.as_bytes(), "image/png").unwrap());
+    // Long enough to fill pages of its own.
+    let long = format!("{SECRET} ").repeat(1_000);
+    doc["title"] = json!(SECRET);
+    doc["context"] = json!([long]);
+    doc["project"] = json!({ "secret": SECRET });
+    for id in ["settled", "withdrawn"] {
+        s.push(&ENG, id, doc.clone(), None).unwrap();
+        s.answer_ask(id, answer(Some("later"), &long, T1)).unwrap();
+    }
+    s.answer_ask("settled", answer(Some("a"), SECRET, T1))
+        .unwrap();
+    s.settle(&ENG, "settled", Some(2), Some(SECRET)).unwrap();
+    s.withdraw(&ENG, "withdrawn", 1, SECRET).unwrap();
+    let holding = || {
+        let mut found = Vec::new();
+        for place in [&dir, &dir.join("blobs")] {
+            for entry in std::fs::read_dir(place).unwrap().map(Result::unwrap) {
+                let bytes = std::fs::read(entry.path()).unwrap_or_default();
+                if bytes.windows(SECRET.len()).any(|w| w == SECRET.as_bytes()) {
+                    found.push(entry.file_name().into_string().unwrap());
+                }
+            }
+        }
+        found
+    };
+    assert!(holding().len() >= 2, "the search finds nothing");
+    let log = serde_json::to_string(&s.events_since(0, 100).unwrap()).unwrap();
+    assert!(!log.contains(SECRET), "{log}");
+    s.delete_now("settled").unwrap();
+    s.delete_now("withdrawn").unwrap();
+    assert_eq!(holding(), Vec::<String>::new());
+    let kinds: Vec<_> = s
+        .events_since(0, 100)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(kinds.iter().filter(|k| *k == "ask.deleted").count(), 2);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- databases from before ADR-0012 ----
+
+fn schema_3_board(name: &str) -> std::path::PathBuf {
+    let dir = blob_dir(name);
+    common::schema_3_board(&dir);
+    dir
+}
+
+/// Closed meant that the decision was still being written down, so the agent has to find it again; and
+/// no ask may go at the first start, however long ago it was closed.
+#[test]
+fn a_schema_3_database_keeps_every_ask_and_opens_the_closed_ones() {
+    let dir = schema_3_board("v3");
+    let db = dir.join("board.db");
+    let before = raw(&db);
+    let mut s = Store::open(&db).unwrap();
+    assert!(s.expire().unwrap().is_empty());
+    let found: Vec<_> = s
+        .list(None, None)
+        .unwrap()
+        .into_iter()
+        .map(|a| {
+            (
+                a.id,
+                a.version,
+                a.doc["status"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let want = [
+        ("open", 1, "open"),
+        ("closed", 2, "open"),
+        ("moot", 2, "open"),
+        ("removed", 2, "removed"),
+        ("frozen", 3, "removed"),
+        ("again", 1, "open"),
+    ];
+    assert_eq!(found, want.map(|(id, v, st)| (id.into(), v, st.into())));
+    for ask in s.list(None, None).unwrap() {
+        assert!(ask.doc.get("closedAt").is_none() && ask.doc.get("removedFrom").is_none());
+        assert_eq!(
+            ask.doc["question"],
+            "Which \"style\" ships? \u{0} \\ \u{1F5FA} так"
+        );
+        assert_eq!(ask.doc["project"], json!({ "issue": 7, "ratio": 0.1 }));
+    }
+    let left: Vec<_> = s
+        .unsettled(&ENG)
+        .unwrap()
+        .into_iter()
+        .map(|u| u.ask.id)
+        .collect();
+    assert_eq!(left, ["open", "closed", "removed", "frozen"]);
+    let events = |rows: &[Vec<rusqlite::types::Value>]| {
+        let events = rows.iter().filter(|r| r.len() == 7);
+        events.cloned().collect::<Vec<_>>()
+    };
+    assert_eq!(events(&raw(&db)), events(&before), "the log was rewritten");
+
+    // Dropped by the old build: only the log still knows the id.
+    assert!(matches!(
+        s.push(&ENG, "dropped", ask(&ENG, T2), None),
+        Err(Error::IdUsed(_))
+    ));
+    let closed = s.settle(&ENG, "closed", Some(1), None).unwrap();
+    assert_eq!(closed.answer.unwrap().doc["choice"], "b");
+    s.withdraw(&ENG, "moot", 2, "moot").unwrap();
+    s.settle(&ENG, "frozen", None, None).unwrap();
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The closed asks are rewritten before the migration meets the broken one.
+#[test]
+fn a_schema_3_migration_that_fails_midway_changes_nothing() {
+    let dir = schema_3_board("v3-fails");
+    let db = dir.join("board.db");
+    let sql = |sql: &str| {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        conn.execute_batch(sql).unwrap();
+    };
+    sql("update asks set doc = '{' || doc where id = 'frozen'");
+    let before = raw(&db);
+    for _ in 0..2 {
+        assert!(matches!(Store::open(&db), Err(Error::Db(_))));
+        assert_eq!(raw(&db), before);
+    }
+    sql("update asks set doc = substr(doc, 2) where id = 'frozen'");
+    let s = Store::open(&db).unwrap();
+    assert_eq!(s.list(None, Some("open")).unwrap().len(), 4);
+    drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }

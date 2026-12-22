@@ -83,7 +83,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1, but give it at least 2: an open board page holds one while it waits for changes, and its answer needs another. |
 | `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
 | `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. |
-| `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts, oldest first, blobs no open ask names; blobs of open asks are never evicted, so when they leave no room the blob is refused. From 1. |
+| `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts blobs no open ask names, starting with the one that has been without an open ask for longest; blobs of open asks are never evicted, so when they leave no room the blob is refused. From 1. |
 | `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. |
 
 Every request passes a Host and Origin check first: a `Host` not in the list above gets `421`, a browser `Origin` whose host isn't in it gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.
@@ -116,7 +116,7 @@ KEELBOARD_DATA_DIR=/tmp/kb cargo run -- export board.keelboard        # the serv
 KEELBOARD_DATA_DIR=/tmp/kb-new cargo run -- import board.keelboard    # an empty data dir
 ```
 
-An export is one file with every ask, answer, event and blob, a consistent moment of a live board ([ADR-0006](docs/decisions/0006-export-archive-format.md)). It isn't encrypted: keep it as private as the board. An existing file is never overwritten, and a blob missing or damaged on the volume is named on stderr and left out, with exit code 0.
+An export is one file with every ask, answer, event and blob, a consistent moment of a live board ([ADR-0006](docs/decisions/0006-export-archive-format.md)). It isn't encrypted: keep it as private as the board. It keeps the texts of asks that are deleted from the board later. An existing file is never overwritten, and a blob missing or damaged on the volume is named on stderr and left out, with exit code 0.
 
 An import restores them with their ids, and agents' cursors go on from the same `seq`. It is refused on a data dir that isn't empty or that a server uses, for an archive from a newer schema, and when the blobs exceed `KEELBOARD_BLOB_QUOTA_MIB`. A failed import leaves the data dir empty. After a killed one the server refuses to start there: run the import again, or empty the directory.
 
@@ -127,18 +127,18 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
-| `GET /_blob/{id}` | The blob an ask names, `404` if unknown or rotated out. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /_blob/{id}` | The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
 | `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
-| `GET /api/board` | The open and closed asks with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
+| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
-| `POST /api/asks/{id}/remove` | Takes the ask off the board, `{"for"}`. `204`. |
+| `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 
 The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. **They ask for no token yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)): any program that reaches the port can read the asks and answer as the owner, so put no real asks on the board before that.
 
 ## Layout
 
 - `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
-- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write.
+- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)).
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
