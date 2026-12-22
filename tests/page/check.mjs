@@ -1569,6 +1569,16 @@ const checks = {
     await lose("five", "Reopen", "Reopen");
     await page.until("it wasn't", says("five", "It was not done. Try again."));
     assert.equal(await page.get(folded("five")), false, "the reason is out of sight");
+    // Later all of it happens elsewhere, between two readings of the board.
+    line = new Promise((done) => (release = () => ((line = null), done(null))));
+    await page.get("round.abort()");
+    const { settledAt } = (await (await fetch(`${base}/api/board`, { headers: { Authorization: `Bearer ${signedIn}` } })).json()).asks.find(({ id }) => id === "five");
+    assert.equal((await send("asks/five/reopen", { endedAt: settledAt }, signedIn)).status, 204);
+    await sendAnswer("five", { choice: "b" });
+    await board("settle", { id: "five" });
+    release();
+    await page.until("it has the new answer", tagged("five", "Answered: Remove"));
+    assert.equal(await page.get(says("five", "It was not done.")), false, "it was about the end before");
     for (const [name, yes] of [["Reopen", "Reopen"], ["Delete now", "Delete"]]) {
       await lose("three", name, yes);
       await page.until("it wasn't", says("three", "It was not done. Try again."));
@@ -1584,6 +1594,30 @@ const checks = {
       await page.until("the board tells", `${then} && !${shows(unknown)}`);
     }
     assert.equal(await page.get(`document.getElementById("fold-problem").textContent`), "");
+    return page;
+  },
+
+  async "a lost deletion of an ask that was reopened meanwhile says nothing on the open ask"() {
+    base = await board("fresh");
+    await settled("one");
+    const page = await openTab();
+    await page.load();
+    await page.until("it is folded", folded("one"));
+    const signedIn = await board("signed-in");
+    await page.intercept(`${base}/api/asks/delete`, async ({ postData }) => {
+      const { one } = JSON.parse(postData).asks;
+      assert.equal((await send("asks/one/reopen", { endedAt: one }, signedIn)).status, 204);
+      await page.until("the page knows", tagged("one", "Reopened"));
+      return "lost";
+    });
+    await open(page, "one");
+    await click(page, "one", "Delete now");
+    await reply(page, "Delete");
+    await page.until("the page knows", tagged("one", "Reopened"));
+    await push("two");
+    await page.until("the board was read since", card("two"));
+    await new Promise((done) => setTimeout(done, 300));
+    assert.equal(await page.get(`${card("one")}.querySelector("[role=alert]").textContent`), "");
     return page;
   },
 
@@ -1626,6 +1660,32 @@ const checks = {
       await page.until("it is gone", `!${card(id)}`);
     }
     assert.equal(await page.get(line), "", "it is still asked for");
+    return page;
+  },
+
+  async "a deletion that a newer sign-in overtook says so, and coming back to the tab doesn't take that away"() {
+    base = await board("fresh");
+    for (const id of ["three", "four"]) await settled(id);
+    const page = await openTab();
+    await page.load();
+    await page.until("they are folded", folded("four"));
+    const line = `document.getElementById("fold-problem").textContent`;
+    // Another tab has signed in again, so this one shows no form.
+    const own = await page.get(`localStorage.getItem("keelboard.sign-in")`);
+    const other = await enter();
+    await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(other)})`);
+    assert.equal((await send("sign-out", { everywhere: false }, own)).status, 204);
+    await press(page, "fold-head");
+    await press(page, "fold-delete");
+    await reply(page, "Delete all 2");
+    await page.until("it says so", `${line} === "Not deleted. Try again." && ${card("four")}`);
+    // Switching to another app and back is no answer to it.
+    await comeBack(page);
+    await push("five");
+    await page.until("the board was read since", card("five"));
+    assert.equal(await page.get(line), "Not deleted. Try again.");
+    await answer(page, "five", "a");
+    await page.until("the owner has gone on", `${line} === ""`);
     return page;
   },
 

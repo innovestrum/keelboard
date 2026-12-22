@@ -20,9 +20,14 @@ function tidy() {
   const held = ready.find((card) => card.root.contains(document.activeElement));
   const next = held && nearest(held.root, ready.map(({ root }) => root));
   for (const card of ready) fold(card);
-  if (!unsure.length) tellFold("");
   showEnded();
   if (held) focusOn(next);
+}
+
+/** The owner has gone on to something else. */
+function goOn() {
+  if (!unsure.length) tellFold("");
+  tidy();
 }
 
 function fold(card) {
@@ -145,10 +150,14 @@ function askToDeleteAll() {
   const run = async () => {
     const by = signIn;
     const { text, lost } = await deleteEnded(shown);
-    // The sign-in has ended meanwhile, and the form says so.
-    if (by !== signIn) return;
-    tellFold(text);
-    if (lost) unsure = shown;
+    if (by === signIn) {
+      tellFold(text);
+      if (lost) unsure = shown;
+    } else if (signIn) {
+      // Another tab has signed in again, so no form comes up to say it.
+      tellFold(lost ? NO_REPLY : "Not deleted. Try again.");
+      if (lost) unsure = shown;
+    }
   };
   allQuestion = openQuestion(byId("fold-question"), words, run, () => {
     allQuestion = null;

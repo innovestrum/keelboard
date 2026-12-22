@@ -204,14 +204,18 @@ class Card {
     this.ask = ask;
     this.answer = answer;
     this.heard = heard;
-    // It was about another end, or none.
-    if (this.endedAt !== endedAt) this.question?.close();
+    const moved = this.endedAt !== endedAt;
+    if (moved) {
+      // Both were about another end, or none.
+      this.question?.close();
+      if (this.told === "undone") this.tell("");
+    }
     // It was about the lock, and that is off.
-    if (wasClosed && !this.closed && ["late", "answer", "reopen", "undone"].includes(this.told)) {
+    if (wasClosed && !this.closed && ["late", "answer", "reopen"].includes(this.told)) {
       this.refusal = "";
       this.tell("");
     }
-    if (this.told === "lost") this.tell(this.endedAt === endedAt ? "It was not done. Try again." : "", "undone");
+    if (this.told === "lost") this.tell(this.closed && !moved ? "It was not done. Try again." : "", "undone");
     if (!this.closed && this.isFolded) list.append(this.root);
     if (text !== this.shown) {
       this.shown = text;
@@ -433,7 +437,7 @@ class Card {
     const moved = !this.root.contains(document.activeElement) && document.activeElement !== document.body;
     this.fill(this.saved);
     this.toggle(false);
-    tidy();
+    goOn();
     if (moved) return;
     if (answer.choice === "later") this.part.head.focus();
     else openNext(this);
@@ -529,7 +533,7 @@ class Card {
     this.toggle(false);
     this.render();
     this.part.head.focus();
-    tidy();
+    goOn();
   }
 
   /** Takes the card off the page; a focus it held goes to the nearest one left. */
