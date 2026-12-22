@@ -2321,13 +2321,15 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     s.settle(&ENG, "q", Some(1), None).unwrap();
     let open = s.reopen("q").unwrap();
     assert_eq!(open.doc["context"][0], long);
-    // A correction is a push, so it has to shorten the text.
-    let mut doc = open.doc;
-    doc["title"] = json!("Another title");
-    assert!(matches!(
-        s.push(&ENG, "q", doc, Some(open.version)),
-        Err(Error::TooLong { .. })
-    ));
+    // A correction is a push, so it has to shorten the text; the old build's push repeated is one too.
+    let mut fixed = open.doc.clone();
+    fixed["title"] = json!("Another title");
+    for doc in [fixed, open.doc] {
+        assert!(matches!(
+            s.push(&ENG, "q", doc, Some(open.version)),
+            Err(Error::TooLong { .. })
+        ));
+    }
     s.answer_ask("q", answer(Some("b"), "", T1)).unwrap();
     s.settle(&ENG, "q", Some(2), None).unwrap();
     drop(s);
