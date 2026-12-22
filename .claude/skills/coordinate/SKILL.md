@@ -12,7 +12,7 @@ Once per session, in one message of parallel calls:
 - `git status -sb` of the primary checkout. Dirty → ask; off `main` → switch and fast-forward.
 - `gh api "repos/innovestrum/keelboard/milestones?state=open&sort=due_on&direction=asc"`: the **open step** is the lowest-numbered open milestone (`docs/roadmap.md` order).
 - `gh api "repos/innovestrum/keelboard/issues?labels=needs-user&state=open"`: the asks already waiting.
-- `ask-board` **answers**: anything the owner answered since the last session is read before the first pick.
+- `ask-board` **answers** with its leftovers, before the first pick; then `ask-board` **wait**, in the background for the whole session.
 
 Name the session `keelboard · coordinator` where the app lets you. A report-only request ("что в очереди", "what is on the board") answers from GitHub and stops there.
 
@@ -53,7 +53,7 @@ Applies to `needs-triage` issues and to a hand-back's `follow-ups` and `blockers
 
 Every freed slot is refilled in the same turn: a turn that ends without it idles the slot until the next wake.
 
-1. `DONE` → `update-issue-status` (merge or ask for an ack), keep its recap for step 4. `ESCALATE` → comment `resume: <agent id>` on its issue, then `ask-board` **push**; its slot is free.
+1. `DONE` → `update-issue-status` (merge or ask for an ack), keep its recap for step 4. `ESCALATE` → `ask-board` **push** with the agent's id in `refs.resume`; its slot is free.
 2. Triage its `follow-ups` and `blockers found`, rebuild the Queue (never from a `/compact` summary), refill.
 3. The milestone's last issue closed → **Close a step**.
 4. One report in the owner's chat language: the recap, what was dispatched or skipped and why, the Queue's next three, and the question ledger if it changed.
@@ -81,13 +81,13 @@ When every sub-issue of the open step is closed:
 
 Rebuilt from scratch, never from memory: open `needs-user` issues plus `ESCALATE`s not yet resumed. Also on "вопросы", "питання", "questions". Each item lives on the board (`ask-board` **push**, once); chat gets one line per ask:
 
-`#issue — the decision in one line → <board url>#q<issue>`
+`#issue — the decision in one line → <board url>`
 
-Answers are read when the owner hands them over or at Start, never on a hand-back.
+Answers are read when the background wait ends, at Start, or when the owner says they have answered, never on a hand-back. An ended wait is worked through and started again in the same turn.
 
 ## Modes
 
-- **Drain** ("не бери новых", "на сегодня всё", "stop for today"): no refill; finish what is in flight, then Stop.
+- **Drain** ("не бери новых", "на сегодня всё", "stop for today"): no refill; finish what is in flight, then Stop. The wait goes on until the session ends.
 - **Resume after a limit** (a usage limit or a sleep stopped agents): message each stopped one: "Resumed after a usage limit. Check your worktree, branch, PR and CI state, then continue from your current step and hand back as usual."
 - **Day boundary** (drained, nothing in flight): post a short handover (the ledger, the Queue's next three) and suggest a fresh session over another `/compact`. Background agents don't survive the session: drain first.
 

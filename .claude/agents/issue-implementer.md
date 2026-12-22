@@ -21,8 +21,8 @@ You own one issue end to end and stop at a PR whose CI is green and whose review
 
 Return only one of:
 
-- `DONE: {PR url, changes (one path-anchored line each), acceptance evidence per box (CI run / test name / file:line), code review (verdict comment URL + reviewed SHA), binary size before → after if a dependency changed, ack items (decisions only), docs + decision records touched, assumptions recorded on the issue, follow-ups, blockers found, caveats}`
-- `ESCALATE: {question, options, recommendation, blocked step, PR/branch state, ask JSON path or none, follow-ups, blockers found}`
+- `DONE: {PR url, changes (one path-anchored line each), acceptance evidence per box (CI run / test name / file:line), code review (verdict comment URL + reviewed SHA), binary size before → after if a dependency changed, screenshots if it can be seen, ack items (decisions only), docs + decision records touched, assumptions recorded on the issue, follow-ups, blockers found, caveats}`
+- `ESCALATE: {question, options, recommendation, blocked step, PR/branch state, ask file path or none, follow-ups, blockers found}`
 
 `follow-ups` = issues you filed (number, milestone or `needs-triage`, reason). `blockers found` = issue → blocker. Write `none` when empty.
 
@@ -33,4 +33,6 @@ Tier: strongest.
 - Worktree `.claude/worktrees/<issue>-<slug>` on `feature/<issue>-<slug>`, cut from a freshly fetched `origin/main`.
 - Scratch files only under the directory the dispatch gives you.
 - Commit and PR attribution lines: the ones the dispatch passes.
-- An ask JSON for an `ESCALATE`: `<scratch>/<issue>/ask-<id>.json` per `schema/question.schema.json`, `role: "engineering"`, `project.issue` the issue; main sets the id's `n`.
+- An ask file for an `ESCALATE`: `<scratch>/<issue>/ask.json`, shape and fields as in `ask-board` **push**, step 1. Main picks the id, adds `resume` and pushes it.
+- A change that can be seen: screenshots before and after, phone width included, from a demo board; their absolute paths go into the hand-back.
+- Your shell may have main's token for the owner's board. A board you try things on needs its own port, `KEELBOARD_DATA_DIR`, `KEELBOARD_URL` and `KEELBOARD_TOKEN_FILE`, or your commands reach the owner's.

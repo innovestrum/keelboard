@@ -128,7 +128,9 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 
 ## 10 · Asking the owner
 
-Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.md), in the owner's chat language, plain words: the question, options with consequences, a recommendation. Callers name the operation, never the store: today the store is a claude.ai Artifact running cruiso's board page, and once keelboard's own board serves asks, only the skill's **Store** section changes ([ADR-0003](docs/decisions/0003-harness-ported-from-cruiso.md)).
+Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.md), in the owner's chat language, plain words: the question, options with consequences, a recommendation. The asks are on keelboard's own board, on the owner's computer; only main calls it, through its command line. If the board can't be used, the ask goes to chat, and main says so.
+
+An answer there with `auth: owner-key` is the owner's word, as in chat. A permanent deletion, spending, a release or a public statement is asked and confirmed in chat only: a program under the owner's user can answer on the board ([ADR-0010](docs/decisions/0010-tools-first.md), open risk). TODO(#71): the exception goes when such asks need a passkey.
 
 ## 11 · Delegation
 
@@ -147,7 +149,7 @@ keelboard has **one coordinator**, main itself: the engineering role with the pr
 | **`scout`** | read-heavy legs: doc constraints, prior art | compact cited records; never decides |
 
 - **Delegate code work by default:** one `issue-implementer` per issue, at most 2 in parallel on disjoint files, each dispatch naming its sibling. Never two at once on these hot spots: `Cargo.toml` + `Cargo.lock`, `schema/`, the store's migrations, the next decision-record number. Main works inline only on GitHub admin with no PR and a one-line fix the owner approved.
-- **Escalation contract.** A subagent can't ask the owner. It stops and returns `ESCALATE: {question, options, recommendation, blocked step}`, plus the path of an ask JSON per the schema when it wrote one. Main pushes it through `ask-board`, then resumes the same agent with the answer. Resume only for that answer or a pre-merge fix; the next PR or a follow-up is a fresh dispatch. Never park a strategic call as a PR-body footnote.
+- **Escalation contract.** A subagent can't ask the owner. It stops and returns `ESCALATE: {question, options, recommendation, blocked step}`, plus the path of an ask file when it wrote one. Main pushes it through `ask-board`, then resumes the same agent with the answer. Resume only for that answer or a pre-merge fix; the next PR or a follow-up is a fresh dispatch. Never park a strategic call as a PR-body footnote.
 - **Nested dispatch is foreground only** (`run_in_background: false`): a background child reports to the top-level session, not to its dispatcher.
 - **Kill by PID, never by pattern** (`pkill`/`killall` on macOS once took every Claude session down).
 

@@ -17,7 +17,13 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 
 **Runners:** GitHub-hosted only. cruiso's self-hosted runners stay cruiso's. Third-party actions are pinned to tags, not SHAs: every workflow has read-only `contents` and no secrets, so a moved tag can't push or leak anything. Pin by SHA the day a workflow gets a write permission or a secret (step 2's image publish).
 
-**Asking the owner:** until keelboard serves its own asks (#4), `ask-board` uses cruiso's board page on a separate claude.ai Artifact. The skill names operations, keeps every store call in one **Store** section and maps each operation to the `Store` method with the same refusal, so #4 swaps that section alone. Asks are written in keelboard's own format ([0008](0008-ask-format.md)); until #4 the **Store** section translates the field names for cruiso's page, both ways.
+**Asking the owner** (#4): `ask-board` uses keelboard's own board. The first port was made for cruiso's page on a claude.ai Artifact, which was never set up. More than its **Store** section changed, because an ask ends differently here ([0012](0012-how-an-ask-ends.md)):
+
+- **The command line, not the MCP tools.** `inbox --wait` runs in the background for hours and wakes the session; the tool waits 50 s at most.
+- **Record, settle, act.** The record is a comment on the issue, and `settle` links to it. It names the next step, because after `settle` the board reminds nobody.
+- **`ask-critic` reads the file, not a draft.** Main and the critic share a computer and a role, so a draft would only add a push, corrections and a publish.
+- **An answer on the board counts as the owner's word,** except for a permanent deletion, spending, a release or a public statement: those stay in chat until #71 (0010's open risk).
+- **Without a board the ask goes to chat.**
 
 **One coordinator** (owner, chat, 2026-12-15: "one coordinator for this project from the start, no variants: mostly the engineering role with some product mixed in"; #28): cruiso's `run-the-stage` and `close-a-stage` are ported as one skill, `coordinate`, cut to milestones and labels, with the product calls this size needs (Value, owner decisions, roadmap scope) folded in. The first port left the loop out because main could cover it; with no skill to run, nothing made a session *be* that main.
 
@@ -33,7 +39,7 @@ The owner asked for keelboard to be worked like cruiso: the same approach and st
 - **Copying cruiso's files and renaming.** Most would describe gates and roles with nothing to act on, and every session would pay for them in context.
 - **Sharing cruiso's board.** Its two roles and wake button belong to cruiso's coordinators; a keelboard session publishing it would take their wakes.
 - **Two coordinators, as in cruiso** (#28). An engineering and a product session split a ~20-issue roadmap's work into handoffs; the owner asked for one.
-- **Copying cruiso's `board.html` here.** It is ~76 KB for a bridge that #4 retires; the skill reads it from cruiso instead.
+- **Both the command line and the MCP tools in `ask-board`** (#4). Two ways to do one thing, and only one of them can wait.
 
 ## Compliance
 
