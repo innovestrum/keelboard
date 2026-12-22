@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#64 decision](https://github.com/innovestrum/keelboard/issues/64#issuecomment-7934074910))
 - Issue: #64
-- Changed by #78, Proposed: a damaged newest backup is made up for [at once](#when), and [the owner's page](#on-the-owners-page-78-proposed) says when backups have stopped
+- Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): a damaged newest backup is made up for [at once](#when), and [the owner's page](#on-the-owners-page-78) says when backups have stopped
 - Builds on: [0006](0006-export-archive-format.md) (the file and its import), [0012](0012-how-an-ask-ends.md) (the hourly round, the seven days). Extends what 0012 says about deleted texts.
 
 ## Context
@@ -15,7 +15,7 @@ Export and import work, but only when somebody runs them. The board runs in a co
 
 - **The server does it, in its hourly round:** at the start, then every hour, always after the clearing of overdue asks. Nothing is installed on the host.
 - **One backup a day, and none while nothing has changed.** Changed means a new event, or another set of undamaged files. Nothing is remembered between rounds: the files and the event log say what is due, so a Mac that slept or a board that was off catches up in its first round.
-- **At once if the newest one turns out damaged** (#78, Proposed), also within a day of the one before it, unless that has everything. So after a round that worked, the newest backup can be restored or an older one lacks nothing.
+- **At once if the newest one turns out damaged** (#78), also within a day of the one before it, unless that has everything. So after a round that worked, the newest backup can be restored or an older one lacks nothing.
 - **Before a migration:** a start that would migrate the database makes a backup first, unless the newest one has everything. If it can't, the server doesn't start and leaves the database as it is. Damaged keys ([0011](0011-keys-and-sign-in.md)) stop the start even before that. An older build can't open the database afterwards, so this is the only way back.
 
 ### Where
@@ -46,7 +46,7 @@ Export and import work, but only when somebody runs them. The board runs in a co
 - **`/healthz` doesn't change.** Docker restarts nothing because of it, and the board does work. A red container would send people looking in the wrong place.
 - **The owner's page says it,** as follows.
 
-### On the owner's page (#78, Proposed)
+### On the owner's page (#78)
 
 - **The hourly round works it out** from what it has just found, and keeps it in memory. A page that asks starts no reading of a backup and waits for none. The state is *unknown* after a start until a round has settled it, then *working* or *stopped*. As a rule the first round does. A running round changes nothing, nor does a failure that isn't told yet.
 - **The page is silent while backups work,** and it says nothing about *unknown* either: a page that shows the notice keeps it over a restart, until a round has worked.
