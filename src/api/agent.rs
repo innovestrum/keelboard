@@ -65,27 +65,26 @@ impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
         // The check that stands before every route here has put it there.
         let role =
             role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))?;
-        match from_json(&parts.headers, &body) {
-            Ok(said) => Ok(Call(role, said)),
-            Err(refused) if refused.code == "malformed" => {
-                Err(wrong_type::<T>(&body).map_or(refused, |told| malformed(&told)))
-            }
-            Err(refused) => Err(refused),
-        }
+        let Value::Object(fields) = from_json(&parts.headers, &body)? else {
+            return Err(malformed("send a JSON object"));
+        };
+        Ok(Call(role, typed(fields)?))
     }
 }
 
-/// Which field of a body has the wrong type. The parser alone would quote the value, which can be a whole
-/// ask sent as a string, and not say where it was.
-fn wrong_type<T: DeserializeOwned>(body: &[u8]) -> Option<String> {
-    let Value::Object(fields) = serde_json::from_slice(body).ok()? else {
-        return Some("send a JSON object".into());
-    };
-    fields.into_iter().find_map(|(name, value)| {
+/// The fields of a body as the call takes them. They are JSON by now, so that no refusal quotes a value:
+/// one can be a whole ask sent as a string.
+fn typed<T: DeserializeOwned>(fields: Map<String, Value>) -> Result<T, Refused> {
+    let wrong = |(name, value): (String, Value)| {
         let alone = Map::from_iter([(name.clone(), value)]);
         let told = serde_json::from_value::<T>(alone.into()).err()?.to_string();
         let (_, expected) = told.strip_prefix("invalid ")?.rsplit_once(", expected ")?;
         Some(format!("{name}: expected {expected}"))
+    };
+    T::deserialize(&fields).map_err(|e| {
+        // What is left names a field that is missing or unknown, and has no value in it.
+        let told = fields.into_iter().find_map(wrong);
+        malformed(&told.unwrap_or_else(|| e.to_string()))
     })
 }
 

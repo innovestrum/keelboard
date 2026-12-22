@@ -612,6 +612,28 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
         assert!(message.contains(hint), "{hint}: {message}");
         assert!(!message.contains("SECRET"), "{message}");
     }
+    // Broken after the text, and fields without their names.
+    let text = json!({ "id": "q", "ask": "SECRET" }).to_string();
+    let broken = [
+        ("push", text.replace('}', ",}"), "line 1"),
+        ("push", text.replace('}', ""), "line 1"),
+        (
+            "push",
+            text.replace('}', r#","ask":{},"ask":1}"#),
+            "ask: expected",
+        ),
+        ("withdraw", r#"["q",1,"moot"]"#.into(), "send a JSON object"),
+        ("push", String::new(), "line 1"),
+    ];
+    for (call, body, hint) in broken {
+        let refused = board.eng.send(call, JSON, &body);
+        assert_refused(&refused, 400, "malformed", &body);
+        let message = refused.2["message"].as_str().unwrap();
+        assert!(
+            message.contains(hint) && !message.contains("SECRET"),
+            "{message}"
+        );
+    }
     for ty in ["Content-Type: text/plain", "Accept: */*"] {
         let refused = board.eng.send("push", ty, &good.to_string());
         assert_refused(&refused, 415, "not_json", ty);
