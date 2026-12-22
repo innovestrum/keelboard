@@ -70,6 +70,10 @@ pub(super) fn take_in<'a>(
     doc: &mut Value,
     uploads: &'a [Upload],
 ) -> Result<Vec<NewFile<'a>>> {
+    // Then nothing in `project` means a file that comes along: it is the project's own.
+    if uploads.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut new = Vec::new();
     for file in uploads {
         let blob = fresh_id(conn)?;

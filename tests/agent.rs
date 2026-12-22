@@ -1610,6 +1610,29 @@ fn a_reviewer_opens_the_files_of_the_draft_it_reads_and_no_others() {
     assert_refused(&published, 403, "wrong_role", "no longer a draft");
 }
 
+/// The bytes are written ahead of the push, into a directory that isn't there for once.
+#[test]
+fn files_that_cannot_be_written_refuse_the_push_and_give_its_place_back() {
+    let board = Served::on_disk(|api| api.body_timeout = Duration::from_millis(600));
+    let files = board.owner.data_dir.join("blobs");
+    std::fs::remove_dir(&files).unwrap();
+    // More of them than may be in memory at once.
+    for _ in 0..3 {
+        let refused = board.eng.push_files("q", showing(1), &[("image/png", PNG)]);
+        assert_refused(&refused, 500, "internal", "no directory");
+        assert!(!refused.2.to_string().contains("os error"), "{refused:?}");
+    }
+    std::fs::create_dir(&files).unwrap();
+    assert_nothing_stored(&board, "no directory");
+    assert_eq!(
+        board
+            .eng
+            .push_files("q", showing(1), &[("image/png", PNG)])
+            .0,
+        200
+    );
+}
+
 #[test]
 fn files_the_quota_has_no_room_for_are_refused_together() {
     let small = |dir: &Path| Store::open(dir.join("board.db")).unwrap();

@@ -28,7 +28,7 @@ impl Store {
     /// it, whoever else does, or if it is gone.
     pub fn readable_file(&self, role: &Role, id: &str, file: BlobId) -> Result<Option<Blob>> {
         let mut named = HashSet::new();
-        blobs::refs_in(&self.readable(role, id)?.ask.doc, &mut named);
+        blobs::refs_in_ask(&self.readable(role, id)?.ask.doc, &mut named);
         if !named.contains(&file) {
             return Ok(None);
         }

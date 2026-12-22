@@ -48,7 +48,7 @@
     },
     "replaces": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "The id of an older ask of the same role, withdrawn when this one goes up; refused if the owner has answered it" },
     "sensitive": { "type": "boolean", "description": "Spending, a release, a deletion or a public statement: only the owner's passkey may answer. Refused while the board has none" },
-    "project": { "type": "object", "description": "The project's own data: stored and returned, never interpreted. A string that is exactly a /_blob/ URL keeps that blob while the ask is open or a draft" },
+    "project": { "type": "object", "description": "The project's own data: stored and returned, never interpreted. A string that is exactly a /_blob/ URL keeps that blob while the ask is open or a draft. When a push brings files, one that is exactly upload:<n> becomes the URL of that file, here and in files" },
     "settledAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
     "withdrawnAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
     "withdrawReason": { "type": "string", "maxLength": 500, "readOnly": true, "description": "Why its role took it back, for the owner" },

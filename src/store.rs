@@ -803,7 +803,7 @@ fn evictable(conn: &Connection) -> Result<Vec<BlobMeta>> {
     for ask in ended {
         let (at, doc) = ask?;
         let mut named = HashSet::new();
-        blobs::refs_in(&serde_json::from_str(&doc)?, &mut named);
+        blobs::refs_in_ask(&serde_json::from_str(&doc)?, &mut named);
         since.extend(named.into_iter().map(|id| (id, at.clone())));
     }
     let pinned = open_refs(conn)?;
@@ -848,7 +848,7 @@ fn refs_of(conn: &Connection, sql: &str, given: impl Params) -> Result<HashSet<B
     let mut refs = HashSet::new();
     let mut stmt = conn.prepare(sql)?;
     for doc in stmt.query_map(given, |r| r.get::<_, String>(0))? {
-        blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
+        blobs::refs_in_ask(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)
 }

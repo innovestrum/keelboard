@@ -2451,6 +2451,69 @@ fn bringing(n: usize) -> Value {
     doc
 }
 
+#[test]
+fn a_push_names_every_file_it_brings_and_none_that_did_not_come() {
+    let mut s = store();
+    let one = [upload(1, 9)];
+    let in_project = |value: &str| {
+        let mut doc = bringing(1);
+        doc["project"] = json!({ "map": value });
+        doc
+    };
+    for (doc, field) in [
+        (bringing(2), "/files/1/url"),
+        (in_project("upload:1"), "/project"),
+        (in_project("upload:99999999999999999999999"), "/project"),
+    ] {
+        match s.push_with_files(&ENG, "q", doc, None, &one) {
+            Err(Error::UnknownFile { field: named, .. }) => assert_eq!(named, field),
+            other => panic!("{other:?}"),
+        }
+    }
+    let two = [upload(1, 9), upload(2, 9)];
+    match s.push_with_files(&ENG, "q", in_project("see upload:1"), None, &two) {
+        Err(Error::Invalid(told)) => assert!(told.contains("upload:1"), "{told}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!((s.cursor().unwrap(), ids(&s).len()), (0, 0));
+    // A push that brings none has nothing to put there: in `project` it is the project's own text.
+    let mut own = ask(&ENG, T1);
+    own["project"] = json!({ "slot": "upload:3" });
+    let pushed = s.push(&ENG, "own", own.clone(), None).unwrap();
+    assert_eq!(pushed.ask.doc, own);
+    assert!(matches!(
+        s.push(&ENG, "q", bringing(1), None),
+        Err(Error::Invalid(_))
+    ));
+}
+
+/// A reviewer has seen the id of the file in a draft. The reason for a withdrawal is the one text of an ask
+/// that comes after the check of its files.
+#[test]
+fn a_reason_for_a_withdrawal_opens_no_file_of_another_role() {
+    let mut s = store();
+    let mut theirs = bringing(1);
+    theirs["status"] = json!("draft");
+    s.push_with_files(&ENG, "theirs", theirs, None, &[upload(1, 9)])
+        .unwrap();
+    let file = ids(&s)[0];
+    assert!(s.readable_file(&PROD, "theirs", file).unwrap().is_some());
+    s.publish(&ENG, "theirs", 1).unwrap();
+    s.push(&PROD, "own", ask(&PROD, T1), None).unwrap();
+    s.withdraw(&PROD, "own", 1, &file.url()).unwrap();
+    assert_eq!(s.readable_file(&PROD, "own", file).unwrap(), None);
+    let mut showing = ask(&PROD, T1);
+    showing["files"] = json!([{ "name": "shot", "url": file.url() }]);
+    assert!(matches!(
+        s.push(&PROD, "next", showing, None),
+        Err(Error::UnknownFile { .. })
+    ));
+    // Nor does it keep the file from going with the ask that shows it.
+    s.withdraw(&ENG, "theirs", 1, "moot").unwrap();
+    s.delete_now("theirs").unwrap();
+    assert!(ids(&s).is_empty());
+}
+
 /// The names in the blob directory of `dir`.
 fn on_disk(dir: &std::path::Path) -> Vec<String> {
     let files = std::fs::read_dir(dir.join("blobs")).unwrap();

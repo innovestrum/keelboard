@@ -131,12 +131,12 @@ Content-Type: application/vnd.keelboard.push
 <48211 bytes><51077 bytes>
 ```
 
-- **`uploads` says where each file ends,** and the ask names them by their place: `upload:0`, `upload:1`, as the `url` of an entry in `files` or as a whole value in `project`. The board gives them their ids, and the stored ask has the URLs.
+- **`uploads` says where each file ends,** and the ask names them by their place: `upload:0`, `upload:1`, as the `url` of an entry in `files` or as a whole value in `project`. The board gives them their ids, and the stored ask has the URLs. In a push without files, an `upload:0` in `project` is the project's own text.
 - **Files and ask are one transaction.** A refused push leaves no file and evicts none. Room is made after the ask is written, so an older file that it names isn't what goes (0005).
 - **The same push again is compared with the stored bytes** and stores nothing.
 - **The content type** is one that no foreign page can send without a preflight, as with JSON. Without files, plain JSON does.
 - **A type off the inline list is a download,** not a refusal (0005). The reply names such files in `downloads`, `["upload:1"]`, so an agent that wrote `image/pgn` finds out.
-- **A reviewer opens a draft's files** with `mine?id=<ask>&file=<the 32 digits of the url>`: for any ask it may read whole, and only files that ask names. `/_blob/` stays the owner's.
+- **A reviewer opens a draft's files** with `mine?id=<ask>&file=<the 32 digits of the url>`: for any ask it may read whole, and only files that ask names. A URL in the reason for a withdrawal names no file: nobody has checked it, and it would open another role's file to anybody who has seen its id in a draft. `/_blob/` stays the owner's.
 
 | Limit | | Why |
 |---|---|---|
@@ -147,9 +147,9 @@ Content-Type: application/vnd.keelboard.push
 **How it reads a push:**
 
 1. The token is checked on the headers, before any of the body. A stranger costs no memory.
-2. Everything the first line says about the files is checked before their bytes are read.
-3. After the bytes, the token is checked again.
-4. The files are written and synced to disk **before** the store is locked. Inside the lock they are only renamed. Synced inside it, 100 files held the lock for 5.5 s, and the container's health check gives up after 2 s.
+2. Everything the first line says about the files is checked before their bytes are read. The line, the wait for a turn and the bytes each have the time a whole body has elsewhere.
+3. The files are written and synced to disk **before** the store is locked. Inside the lock they are only renamed. Synced inside it, 100 files held the lock for 5.5 s, and the container's health check gives up after 2 s.
+4. The token is checked again, then the store is asked.
 
 A refusal goes out at once, while the client may still be sending. The board then reads on and throws away as much as the largest push, for as long as a body may take. Closing earlier would reset the connection, and a client that sends everything before it reads would never learn why.
 

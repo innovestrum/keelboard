@@ -98,11 +98,14 @@ pub(super) async fn receive(
             return Err(refused);
         }
     };
+    let files = files.stage(shared).await?;
+    // Last, because staging takes a while too.
     let role = shared.api.door.role(&parts.headers).await?;
-    Ok((Call(role, call), files.stage(shared).await?))
+    Ok((Call(role, call), files))
 }
 
 async fn read(incoming: &mut Incoming, shared: &Shared) -> Result<(PushBody, Files), Refused> {
+    // For each step, so a client that has to wait for a place still has all of it for the bytes.
     let within = shared.api.body_timeout;
     let call: PushBody = call_of(&in_time(within, incoming.line()).await?)?;
     check(&call.uploads, shared.api.max_push)?;

@@ -51,7 +51,7 @@ impl fmt::Display for BlobId {
     }
 }
 
-/// Every blob a doc names: any string value in it that is exactly a `/_blob/` URL, in `project` too.
+/// Every blob a value names: any string in it that is exactly a `/_blob/` URL, in `project` too.
 /// That is the only thing the board reads there (ADR-0008).
 pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
     match doc {
@@ -59,6 +59,16 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
         Value::Array(items) => items.iter().for_each(|v| refs_in(v, out)),
         Value::Object(fields) => fields.values().for_each(|v| refs_in(v, out)),
         _ => {}
+    }
+}
+
+/// Every blob an ask names. Not the reason for its withdrawal: that comes after the push, so nobody has
+/// checked whether the role may name the file (ADR-0014).
+pub(crate) fn refs_in_ask(ask: &Value, out: &mut HashSet<BlobId>) {
+    for (field, value) in ask.as_object().into_iter().flatten() {
+        if field != "withdrawReason" {
+            refs_in(value, out);
+        }
     }
 }
 
