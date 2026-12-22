@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#16 decision](https://github.com/innovestrum/keelboard/issues/16#issuecomment-7931941704))
 - Issue: #16
 - The second PR adds the details under "How it is built"; the owner accepts them with its merge
+- Extended by [#83](https://github.com/innovestrum/keelboard/issues/83), Proposed until the owner accepts it: `owner-key --copy`, in [Copying the key](#copying-the-key-83) and in what a key stops
 - Builds on: [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md). Moves [0005](0005-blob-storage-and-rotation.md) and, with the second PR, 0009; see [What this moves](#what-this-moves).
 
 ## Context
@@ -18,6 +19,7 @@ It is built in two PRs. **The first makes the keys and changes no route:** a boa
 | Command | What it does |
 |---|---|
 | `owner-key` | Makes the owner's key, shows it once and signs every browser out. Refused unless it writes to a terminal |
+| `owner-key --copy` | The same, but hands the key to the program after a pipe (#83) |
 | `role-token <role>` | Makes the role's token and prints it once, and nothing else, so it can go straight into a file |
 | `revoke <role>` | Ends the role's token. Its asks stay |
 | `roles` | Lists the roles that have a token, with the time it was made |
@@ -30,6 +32,16 @@ It is built in two PRs. **The first makes the keys and changes no route:** a boa
 - **They take the shared lock of the data directory,** like a server ([0006](0006-export-archive-format.md)), so none runs during an import.
 - **They refuse a directory without a board.** Otherwise a mistyped path would get a keys file, and an import needs an empty directory.
 - **No command takes a key as an argument,** because the process list would show it.
+
+### Copying the key (#83)
+
+The owner wanted one short command, without `grep`: `docker exec keelboard keelboard owner-key --copy | pbcopy`. The page shows it for the owner's system.
+
+- **Standard output gets the key alone,** without a line end, so the clipboard holds exactly the key. Standard error says what to do with it and what has ended, never the key.
+- **On a terminal it is refused,** before a key is made. Plain `owner-key` is still refused everywhere else, and its refusal doesn't name `--copy`: an agent that ran it by mistake would follow the hint and print the key.
+- **A forgotten pipe can't be noticed in a container.** `docker exec` without `-t` gives the program a pipe whether or not another program follows, so `--copy` alone prints the key: on the owner's screen, or into an agent's output. The message beside it says to run the whole command again, which ends that key.
+- **If the program after the pipe is missing,** the new key is lost and the old one has ended, and docker doesn't pass on what the board said about it. The next run makes another. So the page names the package that a Linux system may lack, and says to run the command again.
+- **Tried:** `wl-copy` and `xclip` in Linux containers. On macOS, the command with `cat` in place of `pbcopy`; `pbcopy` itself took a key on 2026-12-22, before there was `--copy` (#83). `clip` on Windows hasn't been tried, and the page and the README say so.
 
 ### The check (second PR)
 
@@ -60,8 +72,10 @@ How it is built:
 |---|---|
 | Another device or program that has no key | Stopped |
 | An agent that uses its role token to answer | Stopped |
+| A slip: `owner-key` in a script or by an agent, without `--copy` | Stopped: no key is made |
+| A slip: `owner-key --copy` through `docker exec` without the pipe | **Not stopped:** the key is printed. Running it again ends that key |
 | An agent that makes itself a new owner key with the command | **Not stopped, but it shows:** the owner's key stops working, and the owner is signed out |
-| An agent that copies the owner's key from a terminal | **Not stopped, and it hardly shows:** the page counts one browser more, but only until the agent signs out again. After that only the log has a trace |
+| An agent that copies the owner's key from a terminal or the clipboard | **Not stopped, and it hardly shows:** the page counts one browser more, but only until the agent signs out again. After that only the log has a trace |
 | An agent that copies a sign-in from a browser profile | **Not stopped, and it doesn't show** |
 | An agent that writes to `access.db` or `board.db` | **Not stopped, and it doesn't show** |
 
@@ -94,6 +108,7 @@ The last four need an agent under the owner's user or with access to Docker. Tha
 - **Making the owner's key at the first start.** It would end up in the log.
 - **The keys inside `board.db`.** Every export would carry their hashes.
 - **Our own SHA-256.** Little code, but a mistake in it would be silent.
+- **`--copy` that also takes a terminal** (#83). It would show the key to whoever forgot the pipe, where the board can still tell.
 
 ## Failure and abuse cases
 
@@ -104,4 +119,4 @@ The last four need an agent under the owner's user or with access to Docker. Tha
 
 ## Compliance
 
-`tests/access.rs` drives the commands: a token replaced and revoked beside a running server, a keys file removed, a running import, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal, an export and its restore. `tests/door.rs` drives the check: every route with every kind of key, a key that ends during a poll or a slow answer, 30 days without use, sign-ins racing a new key, a board and a keys file from before, a damaged file, and a log without keys. `tests/page/check.mjs` signs in and out in Chrome, and lets a service on another port try. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that keeps the file open or remembers who held one.
+`tests/access.rs` drives the commands: a token replaced and revoked beside a running server, a keys file removed, a running import, a killed `owner-key`, eight commands that race to create the file, `owner-key` with and without a terminal and with `--copy`, a copy that nobody takes, an export and its restore. `tests/door.rs` drives the check: every route with every kind of key, a key that ends during a poll or a slow answer, 30 days without use, sign-ins racing a new key, a board and a keys file from before, a damaged file, and a log without keys. `tests/page/check.mjs` signs in and out in Chrome, and lets a service on another port try. `container_smoke.sh` does it in the read-only container. `Secret` has no `Display` and a mute `Debug`; a review refuses a key in a log line, an error or an argument, and a server that keeps the file open or remembers who held one.

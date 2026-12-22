@@ -24,10 +24,20 @@
     <p id="ended" role="status"></p>
     <details id="make-key">
       <summary id="make-key-title">Lost the key?</summary>
-      <p>Run this in your own terminal, not through an agent:</p>
-      <pre><code>docker exec -it keelboard keelboard owner-key</code></pre>
-      <p class="muted">The first <code>keelboard</code> is the container's name. If yours has another name, put that there. <code>docker ps</code> lists them. Without Docker, run <code>keelboard owner-key</code> with the board's own <code>KEELBOARD_DATA_DIR</code>.</p>
-      <p>It shows a new key once. Save it in your password manager, then paste it into "Owner's key" here.</p>
+      <p>Run this in your own terminal, not through an agent. It makes a new key and copies it:</p>
+      <pre><code id="copy-command">docker exec keelboard keelboard owner-key --copy | pbcopy</code></pre>
+      <div id="system-choice">
+        <label for="system">Your computer</label>
+        <select id="system">
+          <option value="mac">macOS</option>
+          <option value="wayland">Linux (Wayland)</option>
+          <option value="x11">Linux (X11)</option>
+          <option value="windows">Windows</option>
+        </select>
+      </div>
+      <p id="copy-note" class="muted"></p>
+      <p>Then paste the key into "Owner's key" here, and save it in your password manager.</p>
+      <p class="muted">The first <code>keelboard</code> is the container's name. If yours has another name, put that there. <code>docker ps</code> lists them. Without Docker, leave out <code>docker exec keelboard</code> and set the board's own <code>KEELBOARD_DATA_DIR</code>.</p>
       <p id="make-key-effect" class="muted"></p>
     </details>
     <!-- `post`, and no `name` on the key: if the script ever fails, the key still gets into no address. -->

@@ -44,7 +44,7 @@ Docker 25 or newer (or OrbStack) on the host; the image is Alpine with a static 
 docker build -t keelboard .
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
 curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy); the page is on http://127.0.0.1:8080
-docker exec -it keelboard keelboard owner-key   # shows the key to sign in with, once: save it in a password manager
+docker exec keelboard keelboard owner-key --copy | pbcopy   # the key to sign in with, on a Mac's clipboard; other systems: Keys
 docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
 .github/scripts/container_smoke.sh keelboard   # what CI checks; needs cargo too
 ```
@@ -68,7 +68,7 @@ docker run --rm --read-only -v keelboard-samples:/data \
 docker run -d --name keelboard-samples --read-only -v keelboard-samples:/data -p 127.0.0.1:8081:8080 keelboard
 ```
 
-The board is on http://127.0.0.1:8081, and `docker exec -it keelboard-samples keelboard owner-key` shows the key for it: an export carries none. To remove it: `docker rm -f keelboard-samples && docker volume rm keelboard-samples && rm /tmp/samples.keelboard`.
+The board is on http://127.0.0.1:8081, and `docker exec keelboard-samples keelboard owner-key --copy | pbcopy` copies the key for it: an export carries none. To remove it: `docker rm -f keelboard-samples && docker volume rm keelboard-samples && rm /tmp/samples.keelboard`.
 
 ## Configure
 
@@ -167,10 +167,11 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 
 ## Keys
 
-**A new board is closed until you make the owner's key.** Run the first command, save the key in a password manager, and paste it on the page. The browser then stays signed in until 30 days pass without use.
+**A new board is closed until you make the owner's key.** Run the first command, paste the key on the page, and save it in a password manager. The browser then stays signed in until 30 days pass without use.
 
 ```sh
-docker exec -it keelboard keelboard owner-key        # shows the owner's key once; only on a terminal
+docker exec keelboard keelboard owner-key --copy | pbcopy    # makes the owner's key and copies it
+docker exec -it keelboard keelboard owner-key        # or shows it once, only on a terminal: for one without a clipboard
 (umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.new) &&
   mv ~/engineering.new ~/engineering.token           # a refused command leaves the old file
 docker exec keelboard keelboard roles                # the roles that have a token
@@ -181,7 +182,10 @@ docker exec keelboard keelboard revoke engineering
 - The page shows how many browsers are signed in. If one isn't yours, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
 - A role token opens the [calls for agents](#calls-for-agents) and nothing of the owner's. The owner's key and sign-in don't open those calls.
 - `http://127.0.0.1:8080` and `http://localhost:8080` are two addresses to a browser, so each needs its own sign-in.
+- `pbcopy` is for macOS. On Linux it is `wl-copy` (Wayland, package `wl-clipboard`) or `xclip -sel clip` (X11), on Windows `clip`, in PowerShell and in the Command Prompt. The page shows the command for your system. The Windows one hasn't been tried yet.
 - Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
+- **Don't forget the `| pbcopy`.** Without it `docker exec` prints the key, and the board can't tell. If that happens, run the whole command again: the printed key then stops working.
+- Any program that runs as your user can read the clipboard. Copy something else once the key is in your password manager.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
 - The keys are in `access.db` in the data directory, not in an export. A restored board has none and starts closed.
 - On a Mac, use `docker exec` and not a binary on the host, as with an import.
