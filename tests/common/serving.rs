@@ -1,5 +1,7 @@
 //! An app served in-process on a loopback port, for the tests that need a real socket.
 
+#![allow(dead_code)] // compiled into each test file that names it, and `tests/cli.rs` always says where
+
 use std::net::SocketAddr;
 use std::sync::mpsc;
 use std::time::Duration;

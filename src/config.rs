@@ -10,6 +10,10 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::Semaphore;
 
+mod client;
+
+pub use client::{Address, ClientConfig, ClientConfigError};
+
 pub const BIND: &str = "KEELBOARD_BIND";
 pub const PORT: &str = "KEELBOARD_PORT";
 pub const DATA_DIR: &str = "KEELBOARD_DATA_DIR";
@@ -33,11 +37,11 @@ const DEFAULT_HEADER_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_MAX_CONNECTIONS: usize = 256;
 const DEFAULT_WRITE_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_BODY_TIMEOUT_SECS: u32 = 30;
-const MIB: u64 = 1 << 20;
+pub(crate) const MIB: u64 = 1 << 20;
 const DEFAULT_BLOB_QUOTA_MIB: u64 = 1024;
 const DEFAULT_MAX_PUSH_MIB: u64 = 64;
 /// An export carries each file as one SQLite value, and that holds at most 10^9 bytes (ADR-0006).
-const MOST_MAX_PUSH_MIB: u64 = 1_000_000_000 / MIB;
+pub(crate) const MOST_MAX_PUSH_MIB: u64 = 1_000_000_000 / MIB;
 /// Also the store's own default, for a store opened without a config.
 pub const DEFAULT_BLOB_QUOTA: u64 = DEFAULT_BLOB_QUOTA_MIB * MIB;
 
@@ -126,17 +130,7 @@ impl Default for Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, ConfigError> {
-        let mut vars = HashMap::new();
-        for (name, value) in std::env::vars_os() {
-            let Some(name) = name.to_str().filter(|n| n.starts_with("KEELBOARD_")) else {
-                continue;
-            };
-            let value = value
-                .into_string()
-                .map_err(|_: OsString| ConfigError::NotUnicode(name.into()))?;
-            vars.insert(name.to_owned(), value);
-        }
-        Self::from_vars(vars)
+        Self::from_vars(variables()?)
     }
 
     /// Parses an explicit variable set; `from_env` passes the process environment.
@@ -212,6 +206,21 @@ impl Config {
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join(DB_FILE)
     }
+}
+
+/// The `KEELBOARD_*` variables of this process.
+fn variables() -> Result<HashMap<String, String>, ConfigError> {
+    let mut vars = HashMap::new();
+    for (name, value) in std::env::vars_os() {
+        let Some(name) = name.to_str().filter(|n| n.starts_with("KEELBOARD_")) else {
+            continue;
+        };
+        let value = value
+            .into_string()
+            .map_err(|_: OsString| ConfigError::NotUnicode(name.into()))?;
+        vars.insert(name.to_owned(), value);
+    }
+    Ok(vars)
 }
 
 /// Whole seconds from 1. u32: the timers add it to an `Instant`, which panics on overflow.

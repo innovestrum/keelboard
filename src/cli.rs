@@ -1,21 +1,32 @@
-//! The command line: no arguments serve the board, `export` and `import` move one, `backups` lists the
-//! ones the board made by itself, the rest make and end the keys to it.
+//! The command line. For agents, the five calls to a running board ([`agent`]). For the board itself, where
+//! it runs: no arguments serve it, `export` and `import` move one, `backups` lists the ones the board made
+//! by itself, the rest make and end the keys to it.
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use thiserror::Error;
 
 use crate::access::{self, AccessError, Secret};
 use crate::archive::{self, ArchiveError};
 use crate::backup::{BackupError, Backups};
+use crate::client::text::shown;
 use crate::config::{Config, ConfigError};
 use crate::model::Role;
 use crate::server::{self, ServerError};
 
-pub const USAGE: &str = "\
-usage: keelboard                      serve the board
+mod agent;
+
+use agent::{AgentCommand, Arguments};
+
+/// The second half of the help, after the agents' commands.
+const BOARD_HELP: &str = "\
+For the owner, not for agents. These run where the board runs, in a container with
+docker exec keelboard keelboard <command>:
+
+       keelboard                      serve the board
        keelboard export <file>        write the whole board to a new file
        keelboard import <file>        restore an export into an empty data dir
        keelboard backups              list the board's own backups; exit code 1 if something is wrong
@@ -29,6 +40,7 @@ KEELBOARD_* environment variables configure all of them (README, Configure).";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
+    Agent(AgentCommand),
     Serve,
     Export(PathBuf),
     Import(PathBuf),
@@ -38,6 +50,8 @@ pub enum Command {
     Revoke(Role),
     Roles,
     Help,
+    /// Only their half, so that an agent reads nothing it has no use for.
+    AgentHelp,
 }
 
 /// How the owner gets the new key.
@@ -50,8 +64,12 @@ pub enum HandOver {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UsageError {
-    #[error("unknown command {0:?}")]
+    /// A key may stand here too.
+    #[error("unknown command {:?}", shown(Path::new(.0)))]
     Unknown(OsString),
+    /// Of an agent's command. The text names no argument.
+    #[error("{0}")]
+    Agent(String),
     #[error("{0} takes one file")]
     OneFile(&'static str),
     #[error("{0} takes one role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
@@ -62,7 +80,23 @@ pub enum UsageError {
     OwnerKey,
 }
 
-/// Why a command failed; `main` prints it and exits 1.
+impl UsageError {
+    /// Says what is wrong. An agent gets its line of JSON for this too, and not the whole help: it pays for
+    /// every word it reads, and the message says how the command goes.
+    pub fn report(&self) -> ExitCode {
+        if let UsageError::Agent(message) = self {
+            return agent::misused(message);
+        }
+        let _ = write!(io::stderr(), "keelboard: {self}\n{}", help());
+        ExitCode::from(2)
+    }
+}
+
+fn help() -> String {
+    format!("{}\n{BOARD_HELP}\n", agent::HELP)
+}
+
+/// Why a command for the board failed; `main` prints it and exits 1.
 #[derive(Debug, Error)]
 pub enum CommandError {
     #[error(transparent)]
@@ -99,6 +133,13 @@ impl Command {
         let Some(name) = args.next() else {
             return Ok(Command::Serve);
         };
+        if let Some(parse) = name.to_str().and_then(agent::parser) {
+            let args = Arguments::read(args)?;
+            return match args.wants_help() {
+                true => Ok(Command::AgentHelp),
+                false => parse(args).map(Command::Agent),
+            };
+        }
         match name.to_str() {
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
@@ -112,9 +153,12 @@ impl Command {
         }
     }
 
-    pub fn run(self) -> Result<(), CommandError> {
+    pub fn run(self) -> Result<ExitCode, CommandError> {
         match self {
-            Command::Help => println!("{USAGE}"),
+            Command::Agent(command) => return Ok(command.run()),
+            // Not `print!`, which panics on `| head`.
+            Command::Help => drop(io::stdout().write_all(help().as_bytes())),
+            Command::AgentHelp => drop(io::stdout().write_all(agent::HELP.as_bytes())),
             Command::Serve => {
                 server::run(&Config::from_env()?)?;
             }
@@ -161,7 +205,7 @@ impl Command {
                 }
             }
         }
-        Ok(())
+        Ok(ExitCode::SUCCESS)
     }
 }
 

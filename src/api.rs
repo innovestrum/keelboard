@@ -43,6 +43,7 @@ mod upload;
 pub use door::Door;
 use door::Session;
 use refusal::Refused;
+pub(crate) use upload::CONTENT_TYPE as PUSH_TYPE;
 
 /// How long a poll waits for a change; well under the 60 s after which nginx, for one, cuts a silent request.
 const POLL_WAIT: Duration = Duration::from_secs(25);

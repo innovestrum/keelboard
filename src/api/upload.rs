@@ -23,7 +23,7 @@ use super::{in_time, is_of_type, next_bytes, Api, Refused, Shared, MAX_AGENT_BYT
 use crate::blobs::{is_inline, stored_type, Upload};
 use crate::error::Error;
 
-pub(super) const CONTENT_TYPE: &str = "application/vnd.keelboard.push";
+pub(crate) const CONTENT_TYPE: &str = "application/vnd.keelboard.push";
 /// Pushes whose files are in memory at the same time.
 pub(super) const MAX_AT_ONCE: usize = 2;
 /// Each file is a sync to disk of its own: 100 of them took 5 s in a container on a Mac.
