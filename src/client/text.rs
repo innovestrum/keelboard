@@ -1,6 +1,8 @@
 //! Text from asks and answers on its way to a terminal. Others wrote it, and a terminal obeys what it is
 //! sent: colours, a moved cursor, a new window title, a line that reads backwards.
 
+use std::path::Path;
+
 use serde_json::Value;
 
 /// One line of JSON with the same data. Outside its strings JSON has nothing that needs an escape, and
@@ -22,6 +24,24 @@ pub fn plain(text: &str) -> String {
     out
 }
 
+/// A path, or whatever stands where one belongs, for a message. If that is a key, pasted by mistake, only
+/// its first letters are left: messages end up in logs and in an agent's transcript.
+pub fn shown(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let mut out = String::new();
+    let mut rest = &*text;
+    while let Some(at) = ["kbo_", "kbr_", "kbs_", "kbf_"]
+        .iter()
+        .filter_map(|k| rest.find(k))
+        .min()
+    {
+        let (before, key) = rest.split_at(at + 4);
+        out = out + before + "…";
+        rest = key.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+    }
+    out + rest
+}
+
 /// Controls, U+0080 to U+009F among them, and what changes the direction of the text or ends a line.
 fn is_unsafe(c: char) -> bool {
     c.is_control()
@@ -32,6 +52,18 @@ fn is_unsafe(c: char) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_key_in_the_place_of_a_path_is_not_repeated() {
+        for (path, message) in [
+            ("shots/before.png", "shots/before.png"),
+            ("kbr_0f0f", "kbr_…"),
+            ("/tmp/kbo_0f0f/kbs_0F0F.png", "/tmp/kbo_…/kbs_….png"),
+            ("kbr_", "kbr_…"),
+        ] {
+            assert_eq!(shown(Path::new(path)), message);
+        }
+    }
 
     #[test]
     fn nothing_a_terminal_obeys_is_left_and_the_data_is_the_same() {

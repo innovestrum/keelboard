@@ -5,10 +5,7 @@ use keelboard::cli::Command;
 fn main() -> ExitCode {
     let command = match Command::parse(std::env::args_os().skip(1)) {
         Ok(command) => command,
-        Err(e) => {
-            eprint!("keelboard: {e}\n{}", e.help());
-            return ExitCode::from(2);
-        }
+        Err(e) => return e.report(),
     };
     match command.run() {
         Ok(code) => code,

@@ -11,13 +11,13 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use super::UsageError;
-use crate::client::text::{json_line, plain};
+use crate::client::text::{json_line, plain, shown};
 use crate::client::{Class, Client, ClientError, Settles, Waited};
 use crate::config::{ClientConfig, ClientConfigError};
 
 pub const HELP: &str = r#"usage: keelboard <command>
 
-For agents: ask the owner, and read the answer. Each prints one line of JSON.
+For agents: ask the owner, and read the answer. Each prints one line of JSON, errors too.
 
   push <id> <ask.json>       put up an ask; - in place of the file reads standard input
        --version <n>         correct the ask, which is at this version
@@ -380,8 +380,8 @@ impl Source {
             }
         };
         let named = match self {
-            Source::Stdin => "standard input".into(),
-            Source::File(path) => path.to_string_lossy(),
+            Source::Stdin => "standard input".to_owned(),
+            Source::File(path) => shown(path),
         };
         let bad = |why: String| ClientError::Ask(format!("{named}: {why}"));
         read.map_err(|e| bad(e.to_string()))?;
@@ -408,6 +408,13 @@ fn setup(e: &ClientConfigError) -> Value {
         _ => "bad_setting",
     };
     json!({ "code": code, "message": e.to_string() })
+}
+
+/// A command line that is no call.
+pub(super) fn misused(message: &str) -> ExitCode {
+    let message = format!("{message}. keelboard --help says more");
+    let json = json!({ "code": "usage", "message": message });
+    refuse(&json, &message, Class::Mend)
 }
 
 /// The JSON for a program, and the message for whoever only sees standard error.

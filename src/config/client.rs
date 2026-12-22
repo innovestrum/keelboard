@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use super::{variables, ConfigError};
 use crate::client::{Token, TokenError};
+use crate::http::LOOPBACK;
 
 pub const URL: &str = "KEELBOARD_URL";
 pub const TOKEN: &str = "KEELBOARD_TOKEN";
@@ -41,7 +42,7 @@ pub enum ClientConfigError {
     Url,
     #[error("{URL} is https, and this version can't speak that yet")]
     Https,
-    #[error("{URL} is another computer, and over plain http anybody on the way could read the token. Only localhost, 127.0.0.1 and [::1] work")]
+    #[error("{URL}: only localhost, 127.0.0.1 and [::1] work. Over plain http to another computer anybody on the way could read the token")]
     NotThisComputer,
 }
 
@@ -69,8 +70,9 @@ impl Address {
         let host = authority.host();
         let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
         let host = bare.unwrap_or(host).to_ascii_lowercase();
-        let ip = host.parse::<IpAddr>();
-        if host != "localhost" && !ip.is_ok_and(|ip| ip.is_loopback()) {
+        // One address has many spellings, and the board knows one.
+        let host = host.parse::<IpAddr>().map_or(host, |ip| ip.to_string());
+        if !LOOPBACK.contains(&&*host) {
             return Err(ClientConfigError::NotThisComputer);
         }
         // Not `Authority::port`, which has none for one that is too high.
@@ -121,8 +123,9 @@ mod tests {
             ("", "127.0.0.1:8080"),
             ("http://localhost:8099/", "localhost:8099"),
             ("HTTP://LocalHost", "localhost:80"),
-            ("http://127.0.0.2:1", "127.0.0.2:1"),
+            ("http://127.0.0.1:1", "127.0.0.1:1"),
             ("http://[::1]:8080", "[::1]:8080"),
+            ("http://[0:0:0:0:0:0:0:1]:8080", "[::1]:8080"),
         ] {
             assert_eq!(at(url).unwrap().authority(), authority, "{url}");
         }
@@ -132,6 +135,8 @@ mod tests {
             "http://localhost.evil.example",
             "http://127.0.0.1.evil.example",
             "http://0.0.0.0:8080",
+            // This computer, but the board answers to no such name.
+            "http://127.0.0.2:8080",
             "http://[::ffff:10.0.0.1]:1",
         ] {
             let refused = at(url).unwrap_err();

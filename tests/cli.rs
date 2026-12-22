@@ -26,8 +26,6 @@ mod temp;
 use temp::temp_dir;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really\0\xff";
-/// Long enough for a command to have got to its wait.
-const SETTLED: Duration = Duration::from_millis(500);
 
 /// A board that can be stopped and started again at its address, and the agents `engineering` and `product`
 /// with their token files. The commands run in `dir`.
@@ -36,6 +34,7 @@ struct Served {
     addr: SocketAddr,
     running: Option<(Running, Board)>,
     max_push: u64,
+    poll_wait: Duration,
 }
 
 /// What a command left behind.
@@ -65,6 +64,7 @@ impl Served {
             addr: "127.0.0.1:0".parse().unwrap(),
             running: None,
             max_push,
+            poll_wait: Duration::from_millis(1200),
         };
         served.start();
         served
@@ -76,7 +76,7 @@ impl Served {
         let config = Config::default();
         let api = Api {
             door: Door::new(&data),
-            poll_wait: Duration::from_millis(1200),
+            poll_wait: self.poll_wait,
             max_push: self.max_push,
             ..Api::from(&config)
         };
@@ -111,9 +111,17 @@ impl Served {
         done(command.output().unwrap())
     }
 
+    /// A wait that has got to the board: it has read the inbox once, and has asked to be told.
     fn waiting(&self, args: &[&str]) -> Child {
-        let child = self.command("engineering", args).spawn().unwrap();
-        std::thread::sleep(SETTLED);
+        let proxy = Proxy::new(self.addr, |_, _| Act::Pass);
+        let mut command = self.command("engineering", args);
+        command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        let child = command.spawn().unwrap();
+        let started = Instant::now();
+        while proxy.seen().len() < 2 {
+            assert!(started.elapsed() < Duration::from_secs(20), "no wait came");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         child
     }
 
@@ -393,12 +401,9 @@ fn what_is_wrong_with_the_ask_is_2_and_nothing_goes_up() {
     );
     assert_eq!(board.eng(&["mine"]).out["asks"], json!([]));
 
-    let usage = board
-        .command("engineering", &["push", "q"])
-        .output()
-        .unwrap();
-    assert_eq!(usage.status.code(), Some(2));
-    assert!(usage.stdout.is_empty());
+    let usage = board.eng(&["push", "q"]);
+    refused(&usage, 2, "usage");
+    assert!(usage.err.contains("push <id> <ask.json>"), "{usage:?}");
 }
 
 /// The board refuses before it has all of it, and the client is still sending.
@@ -550,7 +555,23 @@ fn a_token_that_is_missing_open_to_others_or_not_one_is_5_and_never_shown() {
         let refusal = with(&[("KEELBOARD_TOKEN_FILE", "engineering")]);
         assert!(refusal.err.contains("chmod 600"), "{refusal:?}");
     }
+    // The two variables mixed up: the token stands where its file's path belongs.
+    with(&[("KEELBOARD_TOKEN_FILE", secret)]);
+    with(&[("KEELBOARD_TOKEN_FILE", &owners)]);
     assert!(nobody.seen().is_empty(), "something was sent");
+    // Or in the place of an argument.
+    mode(&board.dir.join("engineering"), 0o600);
+    for args in [
+        &["push", "q", secret][..],
+        &["mine", secret],
+        &[secret],
+        &["inbox", secret],
+    ] {
+        let out = board.command("engineering", args).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let shown = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
+        assert!(!shown.contains(&secret[4..]), "{shown}");
+    }
     let far = keelboard(&board.dir, &["mine"])
         .env("KEELBOARD_URL", "http://192.0.2.1:8080")
         .env("KEELBOARD_TOKEN", secret)
@@ -616,12 +637,45 @@ fn a_wait_survives_a_restart_of_the_board() {
     assert!(news.err.contains("still waiting"), "{news:?}");
 }
 
+/// This board holds a wait for 25 s, so when the time is over it hasn't said a word since it is back.
+#[test]
+fn a_board_that_is_back_before_the_time_is_over_is_not_away() {
+    let mut board = Served::new();
+    board.stop();
+    board.poll_wait = Duration::from_secs(25);
+    board.start();
+    let wait = board.waiting(&["inbox", "--wait", "6s"]);
+    board.stop();
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    let over = ended(wait);
+    assert_eq!((over.code, &over.out["asks"]), (6, &json!([])), "{over:?}");
+    assert!(over.err.contains("is back"), "{over:?}");
+}
+
+/// Something that takes the connection and never says a word, such as a container that is paused.
+#[test]
+fn a_wait_is_no_longer_than_its_time_even_if_nobody_ever_answers() {
+    let board = Served::new();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", silent.local_addr().unwrap());
+    let started = Instant::now();
+    let mut wait = board.command("engineering", &["inbox", "--wait", "3s"]);
+    refused(
+        &done(wait.env("KEELBOARD_URL", url).output().unwrap()),
+        4,
+        "no_reply",
+    );
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(6), "{took:?}");
+}
+
 #[test]
 fn a_board_that_stays_away_is_4() {
     let mut board = Served::new();
     let wait = board.waiting(&["inbox", "--wait", "4s"]);
     board.stop();
-    refused(&ended(wait), 4, "unreachable");
+    refused(&ended(wait), 4, "no_reply");
     let started = Instant::now();
     refused(&board.eng(&["inbox", "--wait", "8h"]), 4, "unreachable");
     let took = started.elapsed();

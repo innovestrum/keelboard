@@ -5,10 +5,12 @@ use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{json, Map, Value};
 
 use super::error::ClientError;
+use super::text::shown;
 use crate::blobs::{refs_in_ask, BlobId};
 use crate::config::{MIB, MOST_MAX_PUSH_MIB};
 
@@ -179,7 +181,7 @@ impl<'a> Opened<'a> {
 
 fn unusable(path: &Path, why: &dyn std::fmt::Display) -> ClientError {
     ClientError::File {
-        path: path.into(),
+        path: shown(path),
         why: why.to_string(),
     }
 }
@@ -198,7 +200,7 @@ pub(super) fn named_in(ask: &Value) -> Vec<BlobId> {
 }
 
 /// Saves a file under its id, with an ending from our own list: no text of the board gets into the name.
-/// Written beside it first, so a file that is there is a whole one.
+/// Written beside it first, under a name no other writer has, so a file that is there is a whole one.
 pub(super) fn save(
     dir: &Path,
     id: BlobId,
@@ -208,13 +210,19 @@ pub(super) fn save(
     let known = TYPES.iter().find(|(_, t)| *t == content_type);
     let end = known.map_or("", |(end, _)| end);
     let path = dir.join(format!("{id}.{}", if end.is_empty() { "bin" } else { end }));
-    let part = dir.join(format!("{id}.part"));
+    static WRITERS: AtomicU32 = AtomicU32::new(0);
+    let writer = WRITERS.fetch_add(1, Ordering::Relaxed);
+    let part = dir.join(format!("{id}.{}-{writer}.part", std::process::id()));
     let written = fs::create_dir_all(dir)
         .and_then(|()| fs::write(&part, bytes))
         .and_then(|()| fs::rename(&part, &path));
     match written {
         Ok(()) => Ok(path),
-        Err(source) => Err(ClientError::Save { path, source }),
+        Err(source) => {
+            let _ = fs::remove_file(&part);
+            let path = shown(&path);
+            Err(ClientError::Save { path, source })
+        }
     }
 }
 
@@ -236,6 +244,26 @@ mod tests {
         for name in ["prices.csv", "page.svg", "page.html", "png", ".png", "a."] {
             assert_eq!(type_of(name), OTHER, "{name}");
         }
+    }
+
+    /// Two reviewers with one directory: each file is whole from the moment its writer says it is there.
+    #[test]
+    fn writers_of_one_file_do_not_meet() {
+        let dir = std::env::temp_dir().join(format!("keelboard-writers-{}", std::process::id()));
+        let id = BlobId::parse(&"0a".repeat(16)).unwrap();
+        let bytes = vec![7; 4 << 20];
+        std::thread::scope(|threads| {
+            for _ in 0..8 {
+                threads.spawn(|| {
+                    for _ in 0..10 {
+                        let path = save(&dir, id, "image/png", &bytes).unwrap();
+                        assert_eq!(fs::metadata(path).unwrap().len(), 4 << 20);
+                    }
+                });
+            }
+        });
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "a part is left");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

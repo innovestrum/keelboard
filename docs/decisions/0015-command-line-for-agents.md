@@ -26,7 +26,7 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 
 ### Output
 
-One line of JSON on standard output: the board's reply, or `{"code", "message", …}` with all that a refusal brings. The message also goes to standard error, with notes for people. A mistyped command prints to standard error only.
+One line of JSON on standard output: the board's reply, or `{"code", "message", …}` with all that a refusal brings. The message also goes to standard error, with notes for people. No message has a key in it, not even one that was pasted where a path belongs.
 
 **Texts from asks and answers are data, and a terminal must not obey them.** Control characters, U+0080 to U+009F among them, and those that change the direction of the text are printed as `\u….`. In JSON that is the same data.
 
@@ -36,7 +36,7 @@ One line of JSON on standard output: the board's reply, or `{"code", "message", 
 |---|---|---|---|
 | 0 | done, or something new | goes on | |
 | 1 | the board or this computer failed | tells the owner | `internal`, `disk_full`, `not_saved`, or the reply couldn't be written out |
-| 2 | the command, the ask or a file is wrong | mends it | HTTP 400, 413, 415, 422; `bad_ask`, `bad_file` |
+| 2 | the command, the ask or a file is wrong | mends it | HTTP 400, 413, 415, 422; `usage`, `bad_ask`, `bad_file` |
 | 3 | refused as things stand | reads `code` | 404, 409, 410, 507; `wrong_role` |
 | 4 | no reply, or the board is busy | the same command later | `unreachable`, `no_reply`, 408, 503 |
 | 5 | needs a person | asks for one | 401, 403; `bad_token`, `bad_setting`, `not_a_board`, `unknown_call` |
@@ -52,7 +52,7 @@ This is what a harness runs in the background to be told of an answer (#23, #72)
 - **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again.
 - **With `--since <cursor>`** only the cursor counts: it ends when the board's is another one. That is for an agent that leaves something in its inbox on purpose.
 - **It ends with 6** when the time is over, and prints the inbox as well.
-- **The first reading has to reach the board,** so a wrong address shows in 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.
+- **The first reading has to reach the board,** so a wrong address shows within 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.
 - **There is no default time.** A wait without an end would outlive the session that started it.
 
 ### What is sent again
@@ -65,7 +65,7 @@ If one of the tries may have reached the board, the failure is `no_reply` and sa
 
 ### Address and token
 
-- `KEELBOARD_URL`, by default `http://127.0.0.1:8080`. **Plain `http` only to `localhost`, `127.…` or `[::1]`,** and `localhost` has to resolve to one of them. Anybody on the way to another computer could read the token.
+- `KEELBOARD_URL`, by default `http://127.0.0.1:8080`. **Plain `http` only to `localhost`, `127.0.0.1` or `[::1]`,** the names the board itself always answers to, and `localhost` has to resolve to this computer. Anybody on the way to another computer could read the token.
 - `KEELBOARD_TOKEN_FILE`. A file that its group or others may read or write is refused, as `ssh` does. `KEELBOARD_TOKEN` is for places without files; both together are refused. There is no option for the token: the process list would show it.
 - What isn't a role token isn't sent. The owner's key gets a message of its own.
 - **No redirect is followed.** The token goes to the configured address only. `http_proxy` and the like aren't read.

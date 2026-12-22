@@ -179,7 +179,7 @@ pub struct HostPolicy {
     names: Arc<[String]>,
 }
 
-const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
+pub(crate) const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
 impl HostPolicy {
     pub fn new(extra: &[String]) -> Self {

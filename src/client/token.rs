@@ -4,9 +4,11 @@
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use thiserror::Error;
+
+use super::text::shown;
 
 const PREFIX: &str = "kbr_";
 const DIGITS: usize = 64;
@@ -29,9 +31,9 @@ pub enum TokenError {
     #[error("KEELBOARD_TOKEN and KEELBOARD_TOKEN_FILE are both set: keep one, better the file")]
     Two,
     #[error("the token file {path}: {source}")]
-    Unreadable { path: PathBuf, source: io::Error },
+    Unreadable { path: String, source: io::Error },
     #[error("other users of this computer can open the token file {0}: chmod 600 it")]
-    OpenToOthers(PathBuf),
+    OpenToOthers(String),
     #[error("{0} holds no role token: that is kbr_ and {DIGITS} hex digits, from `keelboard role-token <role>`")]
     NotOne(String),
     #[error("{0} holds a key of the owner's, and an agent must not have that. It wasn't sent. An agent needs a role token")]
@@ -59,18 +61,18 @@ impl Token {
 
     pub fn from_file(path: &Path) -> Result<Self, TokenError> {
         let unreadable = |source| TokenError::Unreadable {
-            path: path.into(),
+            path: shown(path),
             source,
         };
         let file = File::open(path).map_err(unreadable)?;
         if open_to_others(&file).map_err(unreadable)? {
-            return Err(TokenError::OpenToOthers(path.into()));
+            return Err(TokenError::OpenToOthers(shown(path)));
         }
         let mut text = Vec::new();
         file.take(MAX_FILE)
             .read_to_end(&mut text)
             .map_err(unreadable)?;
-        Self::parse(&String::from_utf8_lossy(&text), &path.to_string_lossy())
+        Self::parse(&String::from_utf8_lossy(&text), &shown(path))
     }
 
     /// For the one header that carries it.

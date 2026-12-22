@@ -4,7 +4,7 @@
 
 use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use thiserror::Error;
@@ -12,6 +12,7 @@ use thiserror::Error;
 use crate::access::{self, AccessError, Secret};
 use crate::archive::{self, ArchiveError};
 use crate::backup::{BackupError, Backups};
+use crate::client::text::shown;
 use crate::config::{Config, ConfigError};
 use crate::model::Role;
 use crate::server::{self, ServerError};
@@ -63,7 +64,8 @@ pub enum HandOver {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum UsageError {
-    #[error("unknown command {0:?}")]
+    /// A key may stand here too.
+    #[error("unknown command {:?}", shown(Path::new(.0)))]
     Unknown(OsString),
     /// Of an agent's command. The text names no argument.
     #[error("{0}")]
@@ -79,13 +81,14 @@ pub enum UsageError {
 }
 
 impl UsageError {
-    /// What `main` prints below the message. An agent pays for every word it reads, and its message says how
-    /// the command goes.
-    pub fn help(&self) -> String {
-        match self {
-            UsageError::Agent(_) => "keelboard --help says more\n".into(),
-            _ => help(),
+    /// Says what is wrong. An agent gets its line of JSON for this too, and not the whole help: it pays for
+    /// every word it reads, and the message says how the command goes.
+    pub fn report(&self) -> ExitCode {
+        if let UsageError::Agent(message) = self {
+            return agent::misused(message);
         }
+        let _ = write!(io::stderr(), "keelboard: {self}\n{}", help());
+        ExitCode::from(2)
     }
 }
 

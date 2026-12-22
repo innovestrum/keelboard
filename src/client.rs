@@ -47,7 +47,6 @@ pub struct Client {
     /// Goes into the `Host` header and into messages.
     host: String,
     token: Token,
-    patience: Duration,
     notice: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -83,7 +82,6 @@ impl Client {
             host: config.address.authority(),
             dial: Box::new(Loopback(config.address)),
             token: config.token,
-            patience: PATIENCE,
             notice: Box::new(|_| {}),
         }
     }
@@ -138,11 +136,13 @@ impl Client {
     }
 
     /// The inbox, once there is something new in it or `limit` is over. New is what came after the cursor
-    /// `since`; without one, anything the agent can settle. The first reading has to reach the board, so
-    /// that a wrong address shows at once. After that a board that is away, or restarts, is waited for.
+    /// `since`; without one, anything the agent can settle. The first reading has to reach the board within
+    /// 10 s, so that a wrong address shows. After that a board that is away, or restarts, is waited for.
     pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
         let until = Instant::now() + limit;
-        let mut inbox = self.inbox()?;
+        let first = until.min(Instant::now() + PATIENCE);
+        let first = self.patiently(&get("inbox".into()), Some(first))?;
+        let mut inbox = self.json_of(&first)?;
         let mut cursor = self.cursor_of(&inbox)?;
         if since.map_or_else(|| has_work(&inbox), |since| since != cursor) {
             return Ok(Waited::New(inbox));
@@ -155,10 +155,12 @@ impl Client {
                 return away.map_or(Ok(Waited::TimeOver(inbox)), Err);
             }
             let asked = Instant::now();
-            match self.once(
-                &get(format!("inbox?since={cursor}")),
-                left.min(REPLY_WITHIN),
-            ) {
+            // A board that is back answers a plain inbox at once. A wait would tell nothing until it is over.
+            let read = match away {
+                Some(_) => "inbox".into(),
+                None => format!("inbox?since={cursor}"),
+            };
+            match self.once(&get(read), left.min(REPLY_WITHIN)) {
                 Ok(next) => {
                     if away.take().is_some() {
                         (self.notice)("the board is back");
@@ -237,7 +239,7 @@ impl Client {
 
     fn file(&self, ask: &str, file: BlobId) -> Result<Option<Reply>> {
         let request = get(format!("mine?id={}&file={file}", checked(ask)?));
-        match self.patiently(&request) {
+        match self.patiently(&request, None) {
             Ok(reply) => Ok(Some(reply)),
             Err(ClientError::Refused(refusal)) if refusal.code == "not_found" => Ok(None),
             Err(e) => Err(e),
@@ -254,27 +256,31 @@ impl Client {
     }
 
     fn call(&self, request: &Request) -> Result<Value> {
-        let reply = self.patiently(request)?;
+        let reply = self.patiently(request, None)?;
         self.json_of(&reply)
     }
 
     /// Sends `request`, and the same bytes again while the board is away or busy. The board takes every call
-    /// twice (ADR-0014): it changes nothing, or is refused with what the first one did.
-    fn patiently(&self, request: &Request) -> Result<Reply> {
+    /// twice (ADR-0014): it changes nothing, or is refused with what the first one did. No try goes on
+    /// after `until`.
+    fn patiently(&self, request: &Request, until: Option<Instant>) -> Result<Reply> {
+        let left = || until.map(|until| until.saturating_duration_since(Instant::now()));
         let mut first_failure = None;
         let mut pause = FIRST_PAUSE;
         let mut lost = None;
         loop {
-            let (error, may_have_arrived) = match self.attempt(request, REPLY_WITHIN) {
-                Ok(reply) => return Ok(reply),
-                Err(Failed::ForGood(e)) => return Err(resent(e, lost.is_some())),
-                Err(Failed::Passing {
-                    error,
-                    may_have_arrived,
-                }) => (error, may_have_arrived),
-            };
+            let (error, may_have_arrived) =
+                match self.attempt(request, left().unwrap_or(REPLY_WITHIN)) {
+                    Ok(reply) => return Ok(reply),
+                    Err(Failed::ForGood(e)) => return Err(resent(e, lost.is_some())),
+                    Err(Failed::Passing {
+                        error,
+                        may_have_arrived,
+                    }) => (error, may_have_arrived),
+                };
             let since = *first_failure.get_or_insert_with(Instant::now);
-            if since.elapsed() + pause > self.patience {
+            let over = left().is_some_and(|left| left <= pause);
+            if over || since.elapsed() + pause > PATIENCE {
                 // That one of the tries may have worked matters more than why the last one didn't.
                 return Err(lost.unwrap_or(error));
             }

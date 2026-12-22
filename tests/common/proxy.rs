@@ -65,10 +65,12 @@ fn reply(board: SocketAddr, mut request: Vec<u8>, act: Act) -> Vec<u8> {
         }
         Act::Pass => {}
     }
-    let mut stream = TcpStream::connect(board).unwrap();
-    stream.write_all(&request).unwrap();
     let mut reply = Vec::new();
-    stream.read_to_end(&mut reply).unwrap();
+    // While the board is down the client gets a connection that closes, as from Docker's own proxy.
+    if let Ok(mut stream) = TcpStream::connect(board) {
+        let _ = stream.write_all(&request);
+        let _ = stream.read_to_end(&mut reply);
+    }
     reply.truncate(whole);
     reply
 }

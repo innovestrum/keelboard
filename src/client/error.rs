@@ -2,7 +2,6 @@
 //! or one of ours.
 
 use std::io;
-use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 use thiserror::Error;
@@ -49,9 +48,9 @@ pub enum ClientError {
     #[error("{0}")]
     Ask(String),
     #[error("{path}: {why}")]
-    File { path: PathBuf, why: String },
+    File { path: String, why: String },
     #[error("{path} could not be saved: {source}")]
-    Save { path: PathBuf, source: io::Error },
+    Save { path: String, source: io::Error },
 }
 
 impl Refusal {
