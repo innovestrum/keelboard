@@ -33,12 +33,7 @@ const LAST_REPLIES: Duration = Duration::from_secs(1);
 
 /// Serves until the client closes `input`, or sends something and no longer reads `output`.
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
-    let server = Arc::new(Server {
-        output: Mutex::new(Box::new(output)),
-        running: Mutex::default(),
-        ended: Condvar::new(),
-        pushing: Mutex::new(()),
-    });
+    let server = Arc::new(Server::new(output));
     let tools = tools::list();
     let about = About {
         instructions: INSTRUCTIONS,
@@ -73,6 +68,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Server {
+    fn new(output: impl Write + Send + 'static) -> Self {
+        Server {
+            output: Mutex::new(Box::new(output)),
+            running: Mutex::default(),
+            ended: Condvar::new(),
+            pushing: Mutex::new(()),
+        }
+    }
+
     fn listen(self: &Arc<Self>, mut input: impl BufRead, about: &About) -> io::Result<()> {
         loop {
             let line = next_line(&mut input)?;
@@ -191,5 +195,44 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Line> {
         if line.is_empty() || line.ends_with(b"\n") {
             return Ok(Line::TooLong);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The reply to the first call is lost while the server waits for the next line. From outside this
+    /// can't be told apart: the process ends before the second call gets far.
+    #[test]
+    fn a_call_is_not_started_once_nobody_reads_the_replies() {
+        let (unread, output) = io::pipe().unwrap();
+        drop(unread);
+        let server = Arc::new(Server::new(output));
+        let (input, mut client) = io::pipe().unwrap();
+        let listening = {
+            let server = Arc::clone(&server);
+            thread::spawn(move || {
+                let tools = tools::list();
+                let about = About {
+                    instructions: INSTRUCTIONS,
+                    tools: &tools,
+                };
+                server.listen(io::BufReader::new(input), &about)
+            })
+        };
+        // Refused for its arguments, so neither call needs a board.
+        let mut call = |id: u8| {
+            let params = r#"{"name":"settle","arguments":{}}"#;
+            let head = r#"{"jsonrpc":"2.0","method":"tools/call""#;
+            writeln!(client, r#"{head},"id":{id},"params":{params}}}"#).unwrap();
+        };
+        call(1);
+        while !lock(&server.running).unread {
+            thread::sleep(Duration::from_millis(5));
+        }
+        call(2);
+        listening.join().unwrap().unwrap();
+        assert_eq!(lock(&server.running).started, 1);
     }
 }
