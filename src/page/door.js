@@ -1,0 +1,356 @@
+"use strict";
+
+// Who is at the page (ADR-0011): signing in and out, and handing the sign-in on to another device.
+
+/** Where this browser keeps its sign-in. A cookie would go to every other port of this address too. */
+const SIGN_IN = "keelboard.sign-in";
+const ENDED = "Your sign-in has ended. Text you haven't sent is kept.";
+
+/** A link from "Add a device" has its code behind the `#`: a browser sends that part to nobody. */
+const CODE = "kbd_";
+const SPENT = "This link doesn't work any more: each one works once, for 5 minutes. Make a new one on a device that is signed in, or use the owner's key.";
+/** Names every device has for itself. */
+const THIS_COMPUTER = /^(localhost\.?|127(\.\d+){3}|\[::1\])$/;
+/** The program that puts the key on the clipboard, and what to know about it. */
+const CLIPBOARDS = {
+  mac: ["pbcopy", ""],
+  wayland: ["wl-copy", "wl-copy comes with the package wl-clipboard. If it is missing, the new key is lost: install it and run the command again."],
+  x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
+  windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
+};
+
+/** The code this tab was opened with, until it is used or not needed. In memory only. */
+let offered = takeCode();
+let signIn = storedSignIn();
+/** Goes on once this page has a sign-in. */
+let entered = () => {};
+
+// ---- signing in and out ----
+
+function storedSignIn() {
+  try {
+    return localStorage.getItem(SIGN_IN);
+  } catch {
+    return null;
+  }
+}
+
+/** Takes a new sign-in, or with null ends this one, and `why` is for the owner. */
+function keepSignIn(value, why = "") {
+  try {
+    if (value) localStorage.setItem(SIGN_IN, value);
+    else localStorage.removeItem(SIGN_IN);
+  } catch {
+    // Storage is off: this one lasts until the page is reloaded.
+  }
+  useSignIn(value, why);
+}
+
+/** The board has refused `sent`. Another tab may have signed in again already: that one must stay. */
+function signInEnded(sent) {
+  if (sent !== signIn) return;
+  const stored = storedSignIn();
+  if (stored && stored !== sent) useSignIn(stored, "");
+  else keepSignIn(null, ENDED);
+}
+
+/** What the board showed belongs to the sign-in before. */
+function useSignIn(value, why) {
+  if (value === signIn) return;
+  signIn = value;
+  clearBoard();
+  round.abort();
+  if (signIn) enter();
+  else askForKey(why);
+}
+
+/** Unsent text stays in `drafts`, and `openFirst` brings it back after the next sign-in. */
+function clearBoard() {
+  cards.clear();
+  list.replaceChildren();
+  cursor = null;
+  started = false;
+  document.title = byId("name").textContent = "Board";
+  byId("count").textContent = "Loading…";
+  byId("signed-in").textContent = byId("sign-out-problem").textContent = "";
+  signInsMade = null;
+  byId("news").hidden = byId("news-bar").hidden = byId("unused").hidden = true;
+  byId("news-problem").textContent = byId("alarm").textContent = "";
+  showBackups({ state: "working" });
+  handout = null;
+  closeDevice();
+  announce("");
+}
+
+function showDoor(shut) {
+  byId("door").hidden = !shut;
+  for (const id of ["count", "link", "list", "session"]) byId(id).hidden = shut;
+}
+
+function enter() {
+  showDoor(false);
+  byId("name").focus();
+  entered();
+}
+
+async function askForKey(why = "") {
+  showDoor(true);
+  byId("ended").textContent = why;
+  byId("sign-in-problem").textContent = byId("offer-problem").textContent = "";
+  byId("door").classList.toggle("offered", Boolean(offered));
+  byId(offered ? "offer-send" : "key").focus();
+  for (let failures = 0; !signIn; failures++) {
+    const reply = await request("sign-in", SEND_LIMIT, {}).catch(() => null);
+    if (typeof reply?.data?.hasOwnerKey === "boolean") {
+      showHowTo(reply.data.hasOwnerKey);
+      return;
+    }
+    await new Promise((done) => setTimeout(done, PAUSES[Math.min(failures, PAUSES.length - 1)]));
+  }
+}
+
+/** Without a key there is nothing to sign in with, so the way to make one comes first. */
+function showHowTo(hasKey) {
+  const howTo = byId("make-key");
+  byId("door").classList.toggle("no-key", !hasKey);
+  if (hasKey) byId("sign-in").after(howTo);
+  else byId("sign-in").before(howTo);
+  howTo.open = !hasKey;
+  byId("make-key-title").textContent = hasKey ? "Lost the key?" : "This board has no owner's key yet. Make one first.";
+  byId("make-key-effect").textContent = hasKey
+    ? "The old key then stops working, and every browser is signed out."
+    : "The asks already on this board are kept.";
+}
+
+/** A phone has no terminal for this, and Linux doesn't say which of its two it is: the owner can choose. */
+function ownSystem() {
+  const name = navigator.userAgentData?.platform || navigator.platform;
+  if (/^win/i.test(name)) return "windows";
+  return /^linux/i.test(name) && !/android/i.test(navigator.userAgent) ? "wayland" : "mac";
+}
+
+function showCopyCommand() {
+  const [program, note] = CLIPBOARDS[byId("system").value];
+  byId("copy-command").textContent = `docker exec keelboard keelboard owner-key --copy | ${program}`;
+  byId("copy-note").textContent = note;
+}
+
+async function sendKey() {
+  const field = byId("key");
+  const problem = byId("sign-in-problem");
+  const button = byId("sign-in-send");
+  const key = field.value.trim();
+  if (button.disabled) return;
+  problem.textContent = key ? "" : "Paste the owner's key.";
+  if (!key) return;
+  button.disabled = true;
+  const { status, data } = await request("sign-in", SEND_LIMIT, post({ key })).catch(() => ({}));
+  button.disabled = false;
+  if (status === 200 && typeof data?.signIn === "string") {
+    keepSignIn(data.signIn);
+    // Not before the form is hidden: that is how a password manager sees that the key was right.
+    byId("sign-in").reset();
+    return;
+  }
+  problem.textContent = whyNotSignedIn(status, data?.code);
+  field.select();
+}
+
+function whyNotSignedIn(status, code) {
+  if (code === "wrong_key") return "This key doesn't work.";
+  if (!status) return "No connection. Try again.";
+  return (Object.hasOwn(REFUSALS, code ?? "") ? REFUSALS[code] : UNKNOWN).join(" ");
+}
+
+async function signOut(everywhere, problem) {
+  problem.textContent = "";
+  const { status } = await request("sign-out", SEND_LIMIT, post({ everywhere })).catch(() => ({}));
+  if (status === 204) keepSignIn(null);
+  // Still signed in: the board hasn't forgotten the sign-in, so the page mustn't look as if it had.
+  else if (signIn) problem.textContent = "Not signed out. Try again.";
+}
+
+function showSignIns({ count, latest }) {
+  const text = count > 1 ? `Signed in on ${count} browsers, the last one ${ago(latest)}` : "Signed in on this browser only";
+  if (byId("signed-in").textContent !== text) byId("signed-in").textContent = text;
+}
+
+// ---- this device, opened with a link from another one ----
+
+/** Out of the address before anything else, and out of this tab's history with it. */
+function takeCode() {
+  if (!location.hash.includes(CODE)) return null;
+  const code = location.hash.slice(1);
+  history.replaceState(null, "", location.pathname + location.search);
+  return code;
+}
+
+/** Only on the owner's press, so that a preview of the link doesn't use it up. */
+async function useCode() {
+  const button = byId("offer-send");
+  const code = offered;
+  if (button.disabled) return;
+  byId("offer-problem").textContent = "";
+  button.disabled = true;
+  const { status, data } = await request("sign-in", SEND_LIMIT, post({ code })).catch(() => ({}));
+  button.disabled = false;
+  if (status === 200 && typeof data?.signIn === "string") {
+    offered = null;
+    keepSignIn(data.signIn);
+  } else if (data?.code !== "wrong_code") {
+    byId("offer-problem").textContent = whyNotSignedIn(status, data?.code);
+    button.focus();
+  } else if (offered === code) {
+    offered = null;
+    askForKey(SPENT);
+  }
+}
+
+/** The board has just taken this browser's sign-in, so the link is for another device. */
+function leaveCode() {
+  offered = null;
+  byId("unused").hidden = false;
+  byId("unused-text").focus();
+}
+
+// ---- adding another device ----
+
+/** The link this page has made: `{ url, expiresAt }`, and once it no longer works `ended` says why. */
+let handout = null;
+let handoutTimer;
+
+async function openDevice() {
+  byId("device").hidden = false;
+  byId("add-device").setAttribute("aria-expanded", "true");
+  byId("device-title").focus();
+  byId("device").scrollIntoView({ block: "nearest" });
+  showDevice();
+  if (!handout || handout.ended) await makeLink();
+}
+
+/** The link stays good: the owner may have just sent it to their phone. */
+function closeDevice() {
+  byId("device").hidden = true;
+  byId("add-device").setAttribute("aria-expanded", "false");
+  showDevice();
+}
+
+async function makeLink() {
+  const button = byId("device-new");
+  const by = signIn;
+  if (button.disabled) return;
+  byId("device-problem").textContent = "";
+  button.disabled = true;
+  const { status, data } = await request("device-code", SEND_LIMIT, post({})).catch(() => ({}));
+  button.disabled = false;
+  if (by !== signIn) return;
+  if (status === 200 && typeof data?.code === "string") {
+    handout = { url: `${location.origin}/#${data.code}`, expiresAt: data.expiresAt, ended: "" };
+    byId("device-state").textContent = "";
+    // A poll on its way knows only the code before.
+    readAgain();
+  } else {
+    byId("device-problem").textContent = `No link was made. ${whyNotSignedIn(status, data?.code)}`;
+  }
+  showDevice();
+  byId("device").scrollIntoView({ block: "nearest" });
+}
+
+/** What the board says of the last code it made. */
+function checkHandout(code) {
+  if (!handout || handout.ended) return;
+  if (code?.expiresAt !== handout.expiresAt) handout.ended = "A newer link has replaced this one.";
+  else if (code.used) handout.ended = "This link has been used: a browser has signed in with it.";
+  showDevice();
+}
+
+function showDevice() {
+  clearTimeout(handoutTimer);
+  const left = handout ? Date.parse(handout.expiresAt) - Date.now() - clockAhead : 0;
+  if (handout && left <= 0) handout.ended ||= "This link has run out.";
+  const live = Boolean(handout && !handout.ended);
+  const url = live && !byId("device").hidden ? handout.url : "";
+  if (live) handoutTimer = setTimeout(showDevice, Math.min(left, 10_000));
+  // A second less: the two clocks never agree to the last bit.
+  const minutes = Math.max(1, Math.ceil(left / 60_000 - 1 / 60));
+  byId("device-left").textContent = `It works once, for ${minutes} more minute${minutes === 1 ? "" : "s"}.`;
+  if (handout?.ended) byId("device-state").textContent = handout.ended;
+  else if (byId("device").hidden) byId("device-state").textContent = "";
+  if (byId("device-link").textContent !== url) showLink(url);
+  // A button that goes must not take the focus with it.
+  if (!live && document.activeElement === byId("device-copy")) byId("device-new").focus();
+  byId("device-live").hidden = byId("device-copy").hidden = !live;
+}
+
+function showLink(url) {
+  const { hostname } = location;
+  const here = THIS_COMPUTER.test(hostname);
+  byId("device-link").textContent = url;
+  byId("device-qr").replaceChildren(...(url && !here ? [qrPicture(url)] : []));
+  byId("device-how").textContent = here
+    ? `Only this computer can open this link, for example in another browser: every device takes the address ${hostname} for itself. To add a phone, open this board at an address that the phone can reach, and add it from there.`
+    : "Scan this with your other device, or open the link there.";
+}
+
+async function copyLink() {
+  const state = byId("device-state");
+  state.textContent = "";
+  try {
+    await navigator.clipboard.writeText(handout.url);
+    state.textContent = "Link copied.";
+  } catch {
+    // Over plain HTTP a browser gives no clipboard.
+    getSelection().selectAllChildren(byId("device-link"));
+    state.textContent = "The link is selected. Copy it from there.";
+  }
+}
+
+/** Four light modules around it belong to a QR code. */
+function qrPicture(text) {
+  const rows = qrCode(text);
+  const side = rows.length + 8;
+  const runs = rows.flatMap((row, y) =>
+    [...row.matchAll(/1+/g)].map(({ 0: { length }, index }) => `M${index + 4} ${y + 4}h${length}v1h-${length}z`));
+  const part = (tag, attributes, ...children) => {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+    node.append(...children);
+    return node;
+  };
+  return part("svg", { viewBox: `0 0 ${side} ${side}`, role: "img", "aria-label": "QR code with the link below", "shape-rendering": "crispEdges" },
+    part("rect", { width: side, height: side, fill: "#fff" }), part("path", { d: runs.join(""), fill: "#000" }));
+}
+
+// Another tab of this browser signed in or out. A null key is a cleared storage.
+window.addEventListener("storage", ({ key }) => {
+  if (key === SIGN_IN || key === null) useSignIn(storedSignIn(), "");
+});
+byId("sign-in").addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendKey();
+});
+byId("system").value = ownSystem();
+byId("system").addEventListener("change", showCopyCommand);
+showCopyCommand();
+byId("sign-out").addEventListener("click", () => signOut(false, byId("sign-out-problem")));
+byId("sign-out-everywhere").addEventListener("click", () => signOut(true, byId("sign-out-problem")));
+byId("offer-send").addEventListener("click", useCode);
+// A link pasted into a tab that already shows the board loads nothing again.
+window.addEventListener("hashchange", () => {
+  const code = takeCode();
+  if (!code) return;
+  offered = code;
+  if (signIn) readAgain();
+  else askForKey();
+});
+byId("unused-close").addEventListener("click", () => {
+  byId("unused").hidden = true;
+  byId("name").focus();
+});
+byId("add-device").addEventListener("click", () => (byId("device").hidden ? openDevice() : closeDevice()));
+byId("device-new").addEventListener("click", makeLink);
+byId("device-copy").addEventListener("click", copyLink);
+byId("device-close").addEventListener("click", () => {
+  closeDevice();
+  byId("add-device").focus();
+});

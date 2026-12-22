@@ -1,4 +1,4 @@
-//! The default page (ADR-0009): one document, two scripts and one stylesheet, built into the binary.
+//! The default page (ADR-0009): one document, its scripts and one stylesheet, built into the binary.
 //!
 //! Whatever an ask says is text to the page's script. The policy here is the second barrier, for
 //! the day that script gets it wrong: no inline script, no HTML from a string, nothing from another
@@ -13,21 +13,26 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; i
     media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
     frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
+/// In the order in which `index.html` loads them.
+const SCRIPTS: [(&str, &str); 6] = [
+    ("/base.js", include_str!("page/base.js")),
+    ("/qr.js", include_str!("page/qr.js")),
+    ("/door.js", include_str!("page/door.js")),
+    ("/notices.js", include_str!("page/notices.js")),
+    ("/card.js", include_str!("page/card.js")),
+    ("/board.js", include_str!("page/board.js")),
+];
+
 pub(crate) fn routes() -> Router {
-    Router::new()
+    let page = Router::new()
         .route("/", file("text/html", include_str!("page/index.html")))
-        .route(
-            "/board.js",
-            file("text/javascript", include_str!("page/board.js")),
-        )
-        .route(
-            "/qr.js",
-            file("text/javascript", include_str!("page/qr.js")),
-        )
         .route(
             "/board.css",
             file("text/css", include_str!("page/board.css")),
-        )
+        );
+    SCRIPTS.into_iter().fold(page, |page, (path, script)| {
+        page.route(path, file("text/javascript", script))
+    })
 }
 
 fn file(essence: &'static str, body: &'static str) -> MethodRouter {

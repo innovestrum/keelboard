@@ -277,6 +277,13 @@ fn get(addr: SocketAddr, path: &str, host: &str) -> (String, String) {
     (head.to_ascii_lowercase(), body.to_owned())
 }
 
+/// The addresses of the scripts the page loads.
+fn scripts() -> impl Iterator<Item = &'static str> {
+    let page = include_str!("../src/page/index.html");
+    let tags = page.split("<script src=\"").skip(1);
+    tags.map(|tag| tag.split('"').next().unwrap())
+}
+
 #[test]
 fn the_page_and_its_files_come_with_the_policy_and_behind_the_address_check() {
     let board = Board::new(Store::open_in_memory().unwrap());
@@ -286,10 +293,11 @@ fn the_page_and_its_files_come_with_the_policy_and_behind_the_address_check() {
     let server = start(app, board, Limits::from(&Config::default()));
     for (path, essence, says) in [
         ("/", "text/html", "<!doctype html>"),
-        ("/board.js", "text/javascript", "\"use strict\""),
-        ("/qr.js", "text/javascript", "\"use strict\""),
         ("/board.css", "text/css", ":root"),
-    ] {
+    ]
+    .into_iter()
+    .chain(scripts().map(|path| (path, "text/javascript", "\"use strict\"")))
+    {
         let (head, body) = get(server.addr, path, "localhost");
         assert!(head.starts_with("http/1.1 200"), "{path}: {head}");
         assert!(body.starts_with(says), "{path}: {body}");

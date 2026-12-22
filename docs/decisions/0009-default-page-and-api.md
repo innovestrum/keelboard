@@ -135,7 +135,7 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 
 ### The page
 
-Four files in `src/page/`, built into the binary and served at `/`, `/board.js`, `/qr.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
+Its files are in `src/page/`, built into the binary: `index.html` at `/`, one stylesheet, and the scripts that page loads, one per part. Plain HTML, CSS and JavaScript, no framework and no build step.
 
 - **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
 - **The page holds the sign-in, so this policy is what protects it.** A script that did run could read it, but not send it out by a request, a picture, a style, a frame or a form. It could still open another address with it, which no such policy prevents.

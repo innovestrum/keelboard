@@ -229,16 +229,20 @@ const checks = {
 
   async "the same text runs where the page uses innerHTML, and the policy alone stops that too"() {
     const stolen = await hostileBoard();
-    const script = await (await fetch(`${base}/board.js`)).text();
-    const careless = script.replaceAll("textContent:", "innerHTML:").replaceAll(".textContent =", ".innerHTML =");
     const html = await (await fetch(base)).text();
-    const files = { "/board.js": { type: "text/javascript", body: careless }, "/": { type: "text/html", body: html } };
+    const files = { "/": { type: "text/html", body: html } };
+    const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map(([, path]) => path);
+    for (const path of scripts) {
+      const script = await (await fetch(`${base}${path}`)).text();
+      const careless = script.replaceAll("textContent:", "innerHTML:").replaceAll(".textContent =", ".innerHTML =");
+      files[path] = { type: "text/javascript", body: careless };
+    }
     const replace = (paths) => ({ url }) => {
       const { pathname } = new URL(url);
       return paths.includes(pathname) ? files[pathname] : null;
     };
     const page = await openTab();
-    await page.intercept(`${base}/*`, replace(["/board.js", "/"]));
+    await page.intercept(`${base}/*`, replace([...scripts, "/"]));
     const all = await whatRan(page);
     const ran = new Set(all);
     assert.equal(all.filter((field) => field === "label").length, 2, "in the option and in the card's heading");
@@ -249,7 +253,7 @@ const checks = {
 
     const guarded = await openTab();
     await guarded.before("window.ran = []; window.pwn = (f) => window.ran.push(f);");
-    await guarded.intercept(`${base}/*`, replace(["/board.js"]));
+    await guarded.intercept(`${base}/*`, replace(scripts));
     await guarded.load();
     await until("the policy refuses", () => guarded.problems.some((problem) => /TrustedHTML/.test(problem)));
     assert.deepEqual(await guarded.get("window.ran"), []);

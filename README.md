@@ -294,7 +294,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
 | `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
-| `GET /`, `/board.js`, `/qr.js`, `/board.css` | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
+| `GET /`, `/board.css` and the scripts `index.html` names | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
 | `GET /api/sign-in` | Whether the board has an owner's key. Open to anybody. |
 | `POST /api/sign-in` | `{"key"}`, the owner's key, or `{"code"}`, a device code. Gives the browser its sign-in, and a cookie that opens files only. |
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
