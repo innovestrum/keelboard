@@ -18,7 +18,7 @@ flowchart TB
     end
     subgraph tools["Tools for agents"]
       direction LR
-      T1["Asks and events<br/>(planned)"]
+      T1["Asks and events<br/>(built)"]
       T2["Pages and their data<br/>(planned)"]
     end
     C["Core: asks, answers, roles, events, files<br/>(built)"]
@@ -34,8 +34,8 @@ flowchart TB
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class O owner
-  class C,D built
-  class T1,P,K,T2 planned
+  class C,D,T1 built
+  class P,K,T2 planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style look fill:#f5f7fa,stroke:#33415c,color:#0b1324
   style tools fill:#f5f7fa,stroke:#33415c,color:#0b1324

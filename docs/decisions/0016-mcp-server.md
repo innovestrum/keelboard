@@ -1,6 +1,6 @@
 # 0016: The MCP server for agents
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-22, [#15 decision](https://github.com/innovestrum/keelboard/issues/15#issuecomment-7952723051))
 - Issue: #15
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -85,7 +85,7 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 
 **What this protects, and what it doesn't:**
 
-- The server runs as the owner's user. **`push` can send any file that this user can read,** and there is no list of allowed folders. Rules in the client that keep the agent from reading a file, such as `Read(.env)` in Claude Code, don't apply to this tool.
+- The server runs as the owner's user. **`push` can send any file that this user can read,** and there is no list of allowed folders. That holds while the board runs on the owner's Mac, and is decided again before hosting ([#20](https://github.com/innovestrum/keelboard/issues/20)). Rules in the client that keep the agent from reading a file, such as `Read(.env)` in Claude Code, don't apply to this tool.
 - **One thing is refused: a file with a whole key of the board's in it,** such as a role's token file, on the command line too. In a draft another role could open it. This stops a mistake, or an agent that does what a text says, and not one that packs the key first.
 - The file goes to the board on this computer and nowhere else (0015). There the owner sees it. In a draft, every other role can save it with `mine`. It stays on the board and in its backups as 0012 and 0013 say.
 - The content never comes back in a tool's result. `mine` with `dir` writes into any folder this user can write to, but only files with a name of ours, 32 digits and an ending from our list, so it replaces nothing else.
@@ -108,7 +108,7 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 - **`rmcp`.** See above.
 - **`structuredContent` beside the text.** See above.
 - **Relative paths, seen from the client's directory or `CLAUDE_PROJECT_DIR`.** Neither is where the agent is.
-- **A setting for the folders an agent may send from.** It would stop only an agent without a shell, and a forgotten one would look like a broken tool. It can still come if such a client is used.
+- **A setting for the folders an agent may send from.** It would stop only an agent without a shell, and a forgotten one would look like a broken tool. It is looked at again before hosting (#20).
 - **A wait without a limit,** kept alive with progress messages. Codex and Cursor end the call all the same.
 - **The token as an argument of a tool.** It would be in the agent's transcript.
 - **Ending at the start without a token.** See Settings.
