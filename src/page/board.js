@@ -6,7 +6,11 @@
 const list = byId("list");
 const cards = new Map();
 let cursor = null;
+/** Where everything on the board but its asks stood when this page last read it. */
+let beside = null;
 let started = false;
+/** The owner has just come to this list or changed it: what has ended can move out of the way. */
+let arrived = true;
 /** Ends the poll or the pause that is running. */
 let round = new AbortController();
 
@@ -15,7 +19,8 @@ let round = new AbortController();
 function add(ask) {
   const card = new Card(ask);
   cards.set(card.key, card);
-  list.append(card.root);
+  if (card.canFold) fold(card);
+  else list.append(card.root);
   return card;
 }
 
@@ -36,34 +41,42 @@ function count() {
   byId("count").textContent = later ? `${text} · ${later} for later` : text;
 }
 
-function showBoard({ name, now, asks, answers, signIns, backups }) {
+function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.root.contains(focused));
-  document.title = byId("name").textContent = name ?? "Board";
-  clockAhead = Date.parse(now) - Date.now();
-  const arrived = [];
+  document.title = byId("name").textContent = board.name ?? "Board";
+  clockAhead = Date.parse(board.now) - Date.now();
+  inPlace(() => showAsks(board), owner && focused);
+  count();
+  if (board.signIns) {
+    showSignIns(board.signIns);
+    showNews(board.signIns);
+    checkHandout(board.signIns.code);
+  }
+  showBackups(board.backups);
+  if (offered) leaveCode();
+  keepFocus(focused, owner);
+}
+
+function showAsks({ asks, answers, listening = {} }) {
+  const fresh = [];
   for (const ask of asks) {
     const known = cards.get(keyOf(ask));
     // Its own reply says more than this board, which may be older than the answer.
     if (known?.sending) continue;
-    if (!known) arrived.push(ask.title);
+    if (!known && ask.status === "open") fresh.push(ask.title);
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
-    (known ?? add(ask)).show(ask, answer);
+    const heard = Object.hasOwn(listening, ask.role) ? listening[ask.role] : "unknown";
+    (known ?? add(ask)).show(ask, answer, heard);
   }
   dropGone(asks);
   if (!started) openFirst(asks);
-  else if (arrived.length) announce(`New ask: ${arrived.join(", ")}`);
+  else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
+  if (arrived) tidy();
+  else showEnded();
+  arrived = false;
   started = true;
-  count();
-  if (signIns) {
-    showSignIns(signIns);
-    showNews(signIns);
-    checkHandout(signIns.code);
-  }
-  showBackups(backups);
-  if (offered) leaveCode();
-  keepFocus(focused, owner);
 }
 
 function dropGone(asks) {
@@ -92,7 +105,9 @@ function openFirst(asks) {
 /** An update must not throw the keyboard back to the top of the page. */
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
-  if (focused.isConnected && !focused.closest("[hidden]") && !focused.disabled) return;
+  if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
+  // Folded meanwhile, and the focus has gone on from there.
+  if (owner.root.closest("[hidden]")) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
   (option || owner.part.head).focus();
@@ -143,12 +158,15 @@ async function watch() {
       if (signal.aborted) continue;
       showBoard(board);
       cursor = board.cursor;
+      beside = board.beside;
       failures = 0;
       link("");
       // The board waits before it says "nothing new". A proxy that doesn't must not make this a busy loop.
       if (cursor === since && performance.now() - asked < 1_000) await pause(PAUSES[0], signal);
     } catch (cause) {
       if (signal.aborted) continue;
+      // Once it is back, it says so at once and not after a wait.
+      cursor = null;
       if (!(cause instanceof Unreadable)) console.error(cause);
       link(cause instanceof Unreadable ? cause.message : "This page has failed. Reload it.");
       await pause(PAUSES[Math.min(failures++, PAUSES.length - 1)], signal);
@@ -156,7 +174,14 @@ async function watch() {
   }
 }
 
-document.addEventListener("visibilitychange", () => round.abort());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    round.abort();
+    return;
+  }
+  arrived = true;
+  readAgain();
+});
 window.addEventListener("online", () => round.abort());
 if (signIn) showDoor(false);
 else askForKey();

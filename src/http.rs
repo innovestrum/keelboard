@@ -8,7 +8,7 @@
 //! local callers apart is the job of the keys (`api::Door`), not this guard's.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant as Moment, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Request, State};
 use axum::http::{header, HeaderMap, StatusCode, Uri};
@@ -24,6 +24,8 @@ use tokio::time::{sleep, timeout, Instant};
 use crate::api::{self, Api, Needs};
 use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
+use crate::listening::{End, Fetched, Heard, Listening, Patience};
+use crate::model::Role;
 use crate::page;
 use crate::store::Store;
 
@@ -39,10 +41,12 @@ pub struct Board {
 struct Signals {
     /// The page's cursor after the last store call.
     seq: i64,
-    /// Goes up with every sign-in, code for a device, notice seen and change of `backups`, none of which
-    /// moves the cursor.
-    beside: u64,
+    /// Goes up with every sign-in, code for a device, notice seen and change of `backups` or `listening`,
+    /// none of which moves the cursor. It starts at the time, so a page never takes the count of the
+    /// process before for this one's.
+    beside: i64,
     backups: Health,
+    listening: Listening,
     stopping: bool,
 }
 
@@ -50,6 +54,8 @@ struct Signals {
 /// own default wait, and the pause between two tries.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 const BUSY_PAUSE: Duration = Duration::from_millis(50);
+/// How often a waiting page looks whether a listener has stayed away: nothing wakes it for that.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Error)]
 pub enum CallError {
@@ -67,16 +73,25 @@ impl Board {
             .expect("SQLite sets a busy timeout on any open connection");
         // A cursor that can't be read now only makes the first poll answer at once.
         let seq = store.page_cursor().unwrap_or_default();
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH);
         let signals = Signals {
             seq,
-            beside: 0,
+            beside: since_epoch.map_or(0, |t| i64::try_from(t.as_millis()).unwrap_or_default()),
             backups: Health::default(),
+            listening: Listening::new(Moment::now(), Patience::default()),
             stopping: false,
         };
         Board {
             store: Arc::new(Mutex::new(Some(store))),
             signals: Arc::new(watch::Sender::new(signals)),
         }
+    }
+
+    /// The same board, just started, with another patience for its listeners.
+    pub fn with_patience(self, patience: Patience) -> Self {
+        self.signals
+            .send_modify(|s| s.listening = Listening::new(Moment::now(), patience));
+        self
     }
 
     /// Runs `f` with the store locked, then wakes the polls if it moved the cursor. The lock moves
@@ -128,20 +143,70 @@ impl Board {
         self.wait(limit, |s| s.seq != since).await
     }
 
-    /// The same for the owner's page, which also shows who has signed in and whether the backups work:
-    /// wakes too once one of these has changed after `beside` was read.
+    /// The same for the owner's page, which also shows who has signed in, whether the backups work and
+    /// whether an agent listens: wakes too once one of these is another one than at `beside`.
     pub(crate) async fn moved_or_changed_beside(
         &self,
         since: i64,
-        beside: u64,
+        beside: i64,
         limit: Duration,
     ) -> bool {
-        self.wait(limit, |s| s.seq != since || s.beside != beside)
-            .await
+        let until = Instant::now() + limit;
+        loop {
+            self.beside();
+            let left = until.saturating_duration_since(Instant::now());
+            let moved = self.wait(left.min(LOOK_AGAIN), |s| {
+                s.seq != since || s.beside != beside
+            });
+            if moved.await {
+                return true;
+            }
+            if left.is_zero() || self.signals.borrow().stopping {
+                return false;
+            }
+        }
     }
 
-    pub(crate) fn beside(&self) -> u64 {
+    /// Where everything beside the cursor stands.
+    pub(crate) fn beside(&self) -> i64 {
+        self.listeners(|listening| listening.changed(Moment::now()));
         self.signals.borrow().beside
+    }
+
+    /// Wakes the pages if `change` says that they have something new to show.
+    fn listeners(&self, change: impl FnOnce(&mut Listening) -> bool) {
+        self.signals.send_if_modified(|s| {
+            let changed = change(&mut s.listening);
+            s.beside += i64::from(changed);
+            changed
+        });
+    }
+
+    /// Counts the caller among the listeners of `role` until what it gets is dropped.
+    pub(crate) fn listen(&self, role: &Role) -> Listener {
+        self.listeners(|listening| {
+            listening.begin(role);
+            listening.changed(Moment::now())
+        });
+        Listener {
+            board: self.clone(),
+            role: role.clone(),
+            how: End::Gone,
+        }
+    }
+
+    pub(crate) fn fetched(&self, role: &Role, answers: Vec<Fetched>) {
+        self.listeners(|listening| listening.fetched(role, answers));
+    }
+
+    pub(crate) fn heard(&self, role: &Role) -> Heard {
+        self.signals.borrow().listening.heard(role, Moment::now())
+    }
+
+    pub(crate) fn fetched_at(&self, role: &Role, ask: &str, version: i64) -> Option<String> {
+        let signals = self.signals.borrow();
+        let at = signals.listening.fetched_at(role, ask, version);
+        at.map(Into::into)
     }
 
     pub(crate) fn door_changed(&self) {
@@ -156,7 +221,7 @@ impl Board {
     pub fn set_backups(&self, health: Health) {
         self.signals.send_if_modified(|s| {
             let changed = s.backups != health;
-            s.beside += u64::from(changed);
+            s.beside += i64::from(changed);
             s.backups = health;
             changed
         });
@@ -182,6 +247,30 @@ impl Board {
     /// Takes the store out to close it; later calls get `Closed`. `None` while a call still holds it.
     pub fn take(&self) -> Option<Store> {
         self.store.try_lock().ok()?.take()
+    }
+}
+
+/// A waiting `inbox`. A client that hangs up drops its request, and this with it.
+pub(crate) struct Listener {
+    board: Board,
+    role: Role,
+    how: End,
+}
+
+impl Listener {
+    /// The wait is over with nothing new.
+    pub fn end_quietly(mut self) {
+        self.how = End::Quiet;
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.board.listeners(|listening| {
+            let now = Moment::now();
+            listening.end(&self.role, self.how, now);
+            listening.changed(now)
+        });
     }
 }
 

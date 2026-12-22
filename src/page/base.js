@@ -15,6 +15,7 @@ const REFUSALS = {
   removed: ["This ask was removed."],
   not_found: ["This ask is no longer on the board."],
   stale: ["The agent has replaced this ask with a new question."],
+  end_moved: ["This ask was reopened and answered again since."],
   invalid: ["This option is no longer there.", "Choose another one."],
   too_big: ["Your text is too long.", "Shorten it and send again."],
   disk_full: ["The board's disk is full.", "Free some space, then try again."],
@@ -74,7 +75,7 @@ const post = (body) => ({
 class Unreadable extends Error {}
 
 async function readBoard(signal) {
-  const known = signInsMade === null ? "" : `&signIns=${signInsMade}`;
+  const known = signInsMade === null ? "" : `&signIns=${signInsMade}&beside=${beside}`;
   const query = cursor === null ? "" : `?since=${cursor}${known}`;
   const { status, data } = await request(`board${query}`, POLL_LIMIT, { signal }).catch(() => {
     throw new Unreadable("No connection. Trying again…");
@@ -86,20 +87,19 @@ async function readBoard(signal) {
 }
 
 /**
- * Sends an answer or a removal of the ask the owner sees. `{ saved }` once the board has taken it,
- * else `{ text, code }`, with no code when nothing came back.
+ * Sends a change. `{ saved }` once the board has taken it: what `taken` makes of its reply. Else
+ * `{ text, code }` for the owner, with no code when nothing came back.
  */
-async function write(ask, action, fields, notSaved) {
-  const options = post({ ...fields, for: ask.createdAt });
+async function change(path, body, taken, notSaved, lost = `${notSaved} No connection. Try again.`) {
   let reply;
   try {
-    reply = await request(`asks/${encodeURIComponent(ask.id)}/${action}`, SEND_LIMIT, options);
+    reply = await request(path, SEND_LIMIT, post(body));
   } catch {
-    return { text: action === "answer" ? "Not sent. Your text is kept. Try again." : "Not removed. Try again." };
+    return { text: lost };
   }
   // Not any 2xx: a proxy or a guest network can answer 200 with a page of its own.
-  if (action === "answer" && reply.status === 200 && reply.data?.for === ask.createdAt) return { saved: reply.data };
-  if (action === "remove" && reply.status === 204) return { saved: true };
+  const saved = taken(reply);
+  if (saved) return { saved };
   const code = reply.data?.code ?? "unknown";
   const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
   return { code, text: `${happened} ${notSaved} ${next}`.trim() };
@@ -107,14 +107,15 @@ async function write(ask, action, fields, notSaved) {
 
 // ---- on the screen ----
 
-/** The text the owner is writing stays where it is on the screen, whatever comes in above it. */
-function inPlace(change) {
-  const field = document.activeElement?.closest("textarea");
-  const before = field?.getBoundingClientRect().top;
+/**
+ * What the owner is at stays where it is on the screen, whatever comes in above it: the text they are
+ * writing, or another `anchor`.
+ */
+function inPlace(change, anchor = document.activeElement?.closest("textarea")) {
+  const before = anchor?.getBoundingClientRect().top;
   change();
-  if (field) scrollBy(0, field.getBoundingClientRect().top - before);
+  if (anchor?.offsetParent) scrollBy(0, anchor.getBoundingClientRect().top - before);
 }
-
 
 /** The board's clock minus this device's. */
 let clockAhead = 0;

@@ -5,6 +5,7 @@
 - Changed by #16: the sign-in ([0011](0011-keys-and-sign-in.md))
 - Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
 - Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
+- Changed by #70, **Proposed**: `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, and [what the page says of an answer](#what-becomes-of-an-answer-70)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -24,9 +25,11 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/device-code` | Body `{}`. `{"code": "kbd_…", "expiresAt": "…"}`, for one other device |
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
-| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>` after it: also as soon as there was another sign-in. A change of `backups` wakes it too |
+| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>&beside=<count>` after it: also as soon as there was another sign-in, or anything else beside the asks has changed: `backups`, `listening` or a `fetchedAt` |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
+| `POST /api/asks/{id}/reopen` | Body `{endedAt}`: the `settledAt` the owner saw. `204`, also when the ask is open already |
+| `POST /api/asks/delete` | Body `{"asks": {"<id>": "<endedAt>"}}`: one or many, each with the `settledAt` or `withdrawnAt` the owner saw. `{"kept": ["<id>"]}`, the ones that are on the board and no longer have that end |
 
 `GET /api/board` answers:
 
@@ -49,8 +52,10 @@ The default page needs to read the board, learn about changes without a reload, 
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "auth": "owner-key", "hasProject": false }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "auth": "owner-key", "hasProject": false, "fetchedAt": "2026-12-21T09:40:10.131Z" }
   },
+  "listening": { "engineering": "yes" },
+  "beside": 1798018871402,
   "signIns": {
     "count": 2,
     "latest": "2026-12-21T08:12:44.501Z",
@@ -75,13 +80,15 @@ The default page needs to read the board, learn about changes without a reload, 
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
 - **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
+- **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
 
 - A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the page's cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
 - A sign-in, a device code and a seen notice don't move the cursor, so they wake the page by a signal of their own. A sign-in made between two polls has no poll to wake: the next one is answered at once, because its `signIns` is behind.
-- A change of `backups` wakes the page the same way. One made between two polls shows with the next reply, at most 25 s later: a round comes once an hour, so the page doesn't send what it knows.
+- A change of `backups` or `listening` wakes the page the same way. Whether a listener has stayed away is a matter of time alone, so a waiting poll looks once a second, in memory.
+- After a failed poll the page reads the whole board, so it says at once when the connection is back.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
 - Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
@@ -121,6 +128,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 408 | `too_slow` | The body took longer than the timeout |
 | 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
 | 409 | `stale` | The id now holds another ask than the one in `for` |
+| 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
 | 413 | `too_big` | The body, or the answer as stored, is over 64 KiB |
 | 415 | `not_json` | The body isn't `application/json` |
@@ -137,7 +145,7 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 
 Its files are in `src/page/`, built into the binary: `index.html` at `/`, one stylesheet, and the scripts that page loads, one per part. Plain HTML, CSS and JavaScript, no framework and no build step.
 
-- **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
+- **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or a download. An agent's `record` can become a link, under [the rules below](#what-becomes-of-an-answer-70). Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
 - **The page holds the sign-in, so this policy is what protects it.** A script that did run could read it, but not send it out by a request, a picture, a style, a frame or a form. It could still open another address with it, which no such policy prevents.
 - **The form is an ordinary one for a password manager:** a password field with `current-password`, and a user name, "owner". The script sends the key, so `form-action 'none'` doesn't get in the way. The field has no `name` and the form is a `POST`, so the key can't get into an address if the script ever fails.
 - **A sign-in that ends takes the board off the page,** in every tab of the browser. Another browser notices at its next request, at most 25 s later while it is visible.
@@ -147,11 +155,37 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - **The notice that backups have stopped** stands below the one about a new sign-in, so it never pushes that away. It has no button: it goes when a backup has worked. It doesn't move the text the owner is writing, and nothing of it is fixed to the screen.
 - "Later" sends the note with it, if there is one.
-- **A settled or withdrawn ask is shown as closed,** without a "Remove ask" button. "In work", "Reopen" and "Delete now" come with #70.
 - **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
-- **A replaced ask** says that the agent has replaced it with a newer one.
+- **A withdrawn ask** shows the agent's reason. A replaced one says that the agent has replaced it with a newer one.
 - **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
+
+### What becomes of an answer (#70)
+
+In their trial the owner answered on a board that no agent listened to, and the page didn't say so (#57). It now says what the board knows, and no more.
+
+| The board knows | The page says |
+|---|---|
+| An `inbox?since=` of the ask's role waits now | "An agent is listening for your answer." |
+| None does | "No agent is listening right now. The board keeps your answer until one asks for it." Once it is sent: "Tell your agent to read the board." |
+| The board started less than 30 s ago and none has called | "The board has just started and doesn't know yet whether an agent is listening." |
+| A reply of `inbox` held the answer | "Sent. An agent fetched it 2 min ago and hasn't taken it on yet." |
+| `settle` | "Taken on by the agent 5 min ago", and "The board doesn't hear when the work is done." |
+
+- **A wait is the sign,** a plain `inbox` isn't: it asks once and goes. A wait that ended with nothing new counts for 10 s more, because the listener calls again. One whose client hung up or that was woken doesn't.
+- **"Fetched" is worth its own line.** The answer itself ends the wait. Without it, the page would say right after sending that nobody listens, although the agent has the answer.
+- **It is kept in memory,** without names of agents: a number of waits per role, and the versions of the answers in its last inbox. A restart forgets it, and the page says that it doesn't know.
+- **What it can get wrong:** a client whose computer vanished without closing the connection counts until its wait is over, up to 25 s, and an answer given in that time shows as fetched. So does a listener whose token has just ended, but it gets no answer, and none shows as fetched. The answer itself waits in `inbox` in each case, and the page doesn't say "taken on".
+- **"In work" was the name in the plan.** The page doesn't use it: seven days later it would still say so, and the board can't know.
+- **The `record`** is text from an agent. It becomes a link only if all of it is one `https` address, without a user name in it and not to this board, some of whose links do something. The link shows the whole address as the browser reads it, so a letter that only looks like another one shows. It opens in a new tab.
+
+**Ended asks are folded together** under the open ones, with their number, the last one first. The fold is closed on each load.
+
+- **Answered but not settled asks stay above:** the owner can still change the answer.
+- **An ask that ends while the page is open stays in its place,** as open or closed as it was, until the owner sends an answer, reopens an ask, dismisses a text or comes back to the tab. So nothing jumps under their finger. The line that says what became of an answer always has room for two lines, for the same reason.
+- **One with text that wasn't sent stays above** until the owner dismisses it, or reopens the ask: then the text is in its field again.
+
+**Reopening and deleting ask once more first,** in the page itself, with what can't be undone. The question takes the focus, not its button, so pressing Enter twice confirms nothing, and neither does a double click. "Delete all" deletes the asks that were listed when the question came up. One that ends meanwhile stays, and so does one that another browser has reopened; the page says so.
 
 ## Rejected
 
@@ -163,11 +197,14 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - **Keeping `answers.submitted`.** See above.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
+- **"Last seen 2 h ago" in place of listening or not** (#70). The owner wants to know whether to go to the chat, not when a program last called.
+- **Moving an ask that has ended after a pause** without a click. The owner may be reading, and a pause doesn't say.
+- **A route of its own for "all"** without a list. It would delete what the owner hasn't seen.
 
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
-- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal changes nothing.
+- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
 - A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 

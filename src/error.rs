@@ -69,6 +69,14 @@ pub enum Error {
     /// Its role doesn't know yet how it ended, and deleting it would leave nothing to tell.
     #[error("ask {id} is {status}: only a settled or withdrawn one can be deleted")]
     NotEnded { id: String, status: String },
+    /// It was reopened and has ended once more since the owner saw it: that end is another one, with
+    /// another answer.
+    #[error("ask {id} ended at {live}, not at {given}")]
+    EndMoved {
+        id: String,
+        given: String,
+        live: String,
+    },
     /// It was published, so the owner has it: a draft push or a review comes too late.
     #[error("ask {id} is {status}, no longer a draft")]
     NotDraft { id: String, status: String },

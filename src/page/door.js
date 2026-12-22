@@ -68,7 +68,9 @@ function useSignIn(value, why) {
 function clearBoard() {
   cards.clear();
   list.replaceChildren();
+  clearEnded();
   cursor = null;
+  arrived = true;
   started = false;
   document.title = byId("name").textContent = "Board";
   byId("count").textContent = "Loading…";

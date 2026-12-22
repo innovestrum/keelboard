@@ -10,6 +10,7 @@
 <script src="/door.js" defer></script>
 <script src="/notices.js" defer></script>
 <script src="/card.js" defer></script>
+<script src="/ended.js" defer></script>
 <script src="/board.js" defer></script>
 </head>
 <body>
@@ -80,6 +81,23 @@
     </form>
   </section>
   <div id="list"></div>
+  <section id="fold" aria-labelledby="fold-head" hidden>
+    <h2>
+      <button type="button" id="fold-head" class="head" aria-expanded="false" aria-controls="fold-body">
+        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        <span>Ended asks</span> <span id="fold-count" class="tag count"></span>
+      </button>
+    </h2>
+    <div id="fold-body" hidden>
+      <div class="fold-top">
+        <p class="muted">Each one leaves the board by itself 7 days after it ended.</p>
+        <button type="button" id="fold-delete"></button>
+      </div>
+      <div id="fold-question"></div>
+      <p id="fold-problem" class="problem" role="alert"></p>
+      <div id="fold-list"></div>
+    </div>
+  </section>
 </main>
 <footer id="session" class="muted" hidden>
   <span id="signed-in"></span>
@@ -118,13 +136,17 @@
           <span class="lines">
             <span class="title" data-part="title"></span>
             <span class="muted" data-part="meta"></span>
-            <span class="muted" data-part="frozen" hidden></span>
+            <span class="muted fate" data-part="fate" hidden></span>
           </span>
           <span class="tag" data-part="tag"></span>
         </span>
       </button>
     </h2>
     <div class="body" data-part="body" hidden>
+      <div class="outcome" data-part="outcome" hidden>
+        <p data-part="ending"></p>
+        <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+      </div>
       <p class="question" data-part="question"></p>
       <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
       <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
@@ -139,14 +161,29 @@
       </div>
       <p class="problem" role="alert" data-part="problem"></p>
       <blockquote data-part="unsent" hidden></blockquote>
-      <div class="actions">
+      <div data-part="confirm"></div>
+      <div class="actions" data-part="actions">
         <button type="button" class="primary" data-part="send">Send answer</button>
         <button type="button" data-part="later">Later</button>
+        <button type="button" data-part="reopen" hidden>Reopen</button>
         <button type="button" data-part="dismiss" hidden>Dismiss</button>
         <button type="button" class="quiet" data-part="remove">Remove ask</button>
+        <button type="button" class="quiet" data-part="delete" hidden>Delete now</button>
       </div>
+      <p class="muted hint" data-part="hint"></p>
     </div>
   </section>
+</template>
+
+<template id="question">
+  <div class="confirm" role="group" tabindex="-1">
+    <p class="question" data-question="title"></p>
+    <p data-question="text"></p>
+    <div class="actions">
+      <button type="button" class="primary" data-question="yes"></button>
+      <button type="button" data-question="no">Cancel</button>
+    </div>
+  </div>
 </template>
 </body>
 </html>

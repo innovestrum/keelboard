@@ -15,7 +15,7 @@
 
 A correction or a withdrawal of an existing ask names its version. A role touches only its own asks. An answer names the `createdAt` of the ask it was given to. The owner's removal is the record and is never an answer.
 
-How an ask ends ([ADR-0012](0012-how-an-ask-ends.md), in place of close and drop): `settle` names the answer it read, locks it, and is refused if the answer moved or is already settled. An ask with a decision can't be withdrawn. The owner can reopen a settled ask, and its old answer can't be settled again. A settled or withdrawn ask leaves the board after 7 days, or at once if the owner says so. An id that was ever used takes no new ask; a push of the same content to an open ask succeeds and changes nothing.
+How an ask ends ([ADR-0012](0012-how-an-ask-ends.md), in place of close and drop): `settle` names the answer it read, locks it, and is refused if the answer moved or is already settled. An ask with a decision can't be withdrawn. The owner can reopen a settled ask, and its old answer can't be settled again. A settled or withdrawn ask leaves the board after 7 days, or at once if the owner says so. To reopen or delete one, the owner's page names the end that the owner saw, and a later end of the same ask is refused or kept. An id that was ever used takes no new ask; a push of the same content to an open ask succeeds and changes nothing.
 
 Replacing and drafts (ADR-0012): a new ask can withdraw an older one of its role in the same step, and is refused if that one was answered. This is the one withdrawal that names no version. A draft is for agents only. It is published at the version it was read at, and no push publishes it or turns an open ask back into a draft. It goes 7 days after its last change.
 

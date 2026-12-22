@@ -78,6 +78,7 @@ const note = (id) => `${card(id)}.querySelector("textarea").value`;
 const click = (page, id, name) => page.get(`${button(id, name)}.click()`);
 
 async function open(page, id) {
+  await page.get(`${card(id)}.closest("#fold-body[hidden]") && document.getElementById("fold-head").click()`);
   if (!(await page.get(expanded(id)))) await click(page, id, "Title");
 }
 
@@ -163,9 +164,54 @@ async function sendAnswer(id, fields) {
   assert.equal(reply.status, 200);
 }
 
+// ---- for what becomes of an answer ----
+
+/** An agent with a token of its own. `listen` waits for the owner as a program does, until `hangUp`. */
+async function agentOf(role) {
+  const headers = { Authorization: `Bearer ${await board("agent", { role })}` };
+  const at = base;
+  const inbox = async (query = "", signal = undefined) =>
+    (await fetch(`${at}/api/agent/inbox${query}`, { headers, signal })).json();
+  return {
+    inbox,
+    async listen() {
+      const { cursor } = await inbox();
+      const line = new AbortController();
+      const heard = inbox(`?since=${cursor}`, line.signal).catch(() => null);
+      return { heard, hangUp: () => line.abort() };
+    },
+  };
+}
+
+const LISTENS = "An agent is listening for your answer.";
+const NOBODY = "No agent is listening right now. The board keeps your answer until one asks for it.";
+const FOLD = `(document.getElementById("fold").offsetParent ? document.getElementById("fold").innerText : "")`;
+const folded = (id) => `Boolean(${card(id)}?.closest("#fold-list"))`;
+const top = (page, id) => page.get(`Math.round(${card(id)}.getBoundingClientRect().top)`);
+/** The answer of the box that asks before something that isn't undone. */
+const reply = (page, name) => page.get(`[...document.querySelectorAll(".confirm button")].find((b) => b.innerText === ${JSON.stringify(name)}).click()`);
+
+async function visit(page, hidden) {
+  await page.get(`Object.defineProperty(document, "hidden", { value: ${hidden}, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"))`);
+}
+
+/** The owner goes to another tab and comes back. */
+async function comeBack(page) {
+  await visit(page, true);
+  await visit(page, false);
+}
+
+/** Answered, settled, and long out of the way. */
+async function settled(id, more = {}) {
+  await push(id);
+  await sendAnswer(id, { choice: "a" });
+  await board("settle", { id, ...more });
+}
+
 // ---- hostile text ----
 
-const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "label", "detail", "picture", "download", "missing"];
+const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "label", "detail", "picture", "download", "missing", "record", "reason"];
 const payload = (field) => `<img src=x onerror="pwn('${field}')"><b>\u202E${field}</b>`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -195,6 +241,9 @@ async function hostileBoard() {
   await board("lose", { url: missing });
   // The card then names the option in its heading too.
   await sendAnswer("hostile", { choice: "a" });
+  await settled("recorded", { record: payload("record") });
+  await push("taken-back");
+  await board("withdraw", { id: "taken-back", reason: payload("reason") });
   return board("signed-in");
 }
 
@@ -966,6 +1015,23 @@ const checks = {
     return page;
   },
 
+  async "a connection that is back is told at once"() {
+    const page = await show(["one"]);
+    let line = "lost";
+    await page.intercept(`${base}/api/board*`, () => line);
+    await push("two");
+    await page.until("the page says so", shows("No connection."));
+    line = null;
+    await page.until("it is back", `${shows("Updates by itself")} && ${card("two")}`);
+    line = "lost";
+    await page.get("round.abort()");
+    await page.until("the page says so", shows("No connection."));
+    line = null;
+    // Nothing has changed meanwhile, so a poll would wait.
+    await page.until("it is back", shows("Updates by itself"), 5_000);
+    return page;
+  },
+
   async "a restart of the board keeps the page and the unsent text"() {
     const page = await show(["one"]);
     await page.get(`${card("one")}.querySelector("textarea").focus()`);
@@ -1092,7 +1158,7 @@ const checks = {
       assert(!(await page.get(`Boolean(${button(id, "Send answer")})`)), `${id} can still be sent`);
       await click(page, id, "Dismiss");
     }
-    assert(await page.get(says("closed", "Closed by the agent. The answer can't be changed.")));
+    assert(await page.get(says("closed", "The agent has withdrawn this ask. Its reason: moot")));
     await open(page, "closed");
     assert(!(await page.get(`Boolean(${button("closed", "Remove ask")})`)), "an ended ask can't be removed");
     assert.equal(await page.get(note("corrected")), "text for corrected");
@@ -1190,8 +1256,287 @@ const checks = {
     await page.until("the letter shows", tagged("two", "Answered: a"));
     // The agent acts on it at once: what was being written can no longer be sent, and says so.
     await board("settle", { id: "two" });
-    await page.until("the close is explained", says("two", "The agent has closed this ask. Your text was not sent."));
+    await page.until("the close is explained", says("two", "The agent has taken your earlier answer on. Your text was not sent. To send it, reopen the ask."));
     assert(await page.get(says("two", "still writing")));
+    return page;
+  },
+
+  // ---- what becomes of an answer ----
+
+  async "the owner sees whether an agent listens, before sending and right after"() {
+    const page = await show(["one", "two", "three"]);
+    const [eng, product] = [await agentOf("engineering"), await agentOf("product")];
+    await page.until("nobody listens", says("one", NOBODY));
+    await product.listen();
+    const first = await eng.listen();
+    await page.until("one listens", says("one", LISTENS));
+    // The buttons stay where they are while what stands below them changes.
+    const send = `Math.round(${button("one", "Send answer")}.getBoundingClientRect().top)`;
+    const before = await page.get(send);
+    first.hangUp();
+    await page.until("it has hung up, and another role's agent doesn't count", says("one", NOBODY));
+    assert.equal(await page.get(send), before);
+
+    await answer(page, "one", "b");
+    await page.until("nobody listens", says("one", "Sent. No agent is listening, so your answer waits here. Tell your agent to read the board."));
+    assert.match(await page.get(`document.getElementById("announcer").textContent`), /^Sent\. No agent is listening/);
+    assert.equal(await page.get(says("one", "fetched")), false);
+    await eng.inbox();
+    await page.until("a plain look is enough to fetch it", says("one", "Sent. An agent fetched it just now and hasn't taken it on yet."));
+
+    const second = await eng.listen();
+    await page.until("one listens", says("two", LISTENS));
+    await answer(page, "two", "a");
+    await page.until("it is fetched", says("two", "Sent. An agent fetched it just now"));
+    assert.equal((await second.heard).asks.length, 2);
+    await page.until("and gone with it", says("three", NOBODY));
+    // Changed since: the agent has the answer before.
+    await open(page, "two");
+    await page.get(`${card("two")}.querySelector("input[value=b]").click()`);
+    await click(page, "two", "Change answer");
+    await page.until("the new one waits", says("two", "Sent. No agent is listening"));
+    await open(page, "three");
+    await click(page, "three", "Later");
+    await page.until("it is put off", tagged("three", "Later"));
+    assert.equal(await page.get(says("three", "Sent.")), false, "\"later\" reaches no agent");
+    return page;
+  },
+
+  async "a board that has just started says that it doesn't know, until a listener is back"() {
+    const page = await show(["one"]);
+    const agent = await agentOf("engineering");
+    await agent.listen();
+    await page.until("one listens", says("one", LISTENS));
+    await board("just-started");
+    await page.until("the connection is lost", shows("No connection."));
+    assert(await page.get(says("one", LISTENS)), "it says something new without knowing it");
+    await board("start");
+    const unknown = "The board has just started and doesn't know yet whether an agent is listening.";
+    await page.until("it says so at once", says("one", unknown));
+    assert.equal(await page.get(shows("No connection.")), false);
+    await agent.listen();
+    await page.until("it is back", says("one", LISTENS));
+    return page;
+  },
+
+  async "a settled ask says that it was taken on, links the record, and stays where it is until the owner comes back"() {
+    const page = await show(["one", "two", "three"], { phone: true });
+    await answer(page, "one", "b", "after spring");
+    await page.until("it is sent", tagged("one", "Answered: Remove"));
+    await open(page, "one");
+    await page.get(`${card("two")}.querySelector("textarea").focus({ preventScroll: true })`);
+    const before = await top(page, "two");
+    await board("settle", { id: "one", record: "https://example.org/issues/7#note-2" });
+    await page.until("it says so", says("one", "Taken on by the agent just now"));
+    assert(Math.abs(await top(page, "two") - before) <= 1, "the ask in use has moved");
+    assert(await page.get(expanded("one")), "it closed under the owner's eyes");
+    for (const words of ["The board doesn't hear when the work is done.", "Where the agent wrote it down: https://example.org/issues/7#note-2"]) {
+      assert(await page.get(says("one", words)), words);
+    }
+    const link = await page.get(`(({ href, target, rel, textContent }) => ({ href, target, rel, textContent }))(${card("one")}.querySelector("a"))`);
+    const address = "https://example.org/issues/7#note-2";
+    assert.deepEqual(link, { href: address, target: "_blank", rel: "noopener noreferrer", textContent: address });
+    assert.equal(await page.get(FOLD), "");
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+
+    await comeBack(page);
+    await page.until("it is with the others that have ended", folded("one"));
+    assert.match(await page.get(FOLD), /^Ended asks\s+1$/);
+    assert.equal(await page.get(folded("two")), false);
+    // Of those that ended while the page was away nothing is announced as new.
+    await visit(page, true);
+    await settled("four");
+    await visit(page, false);
+    await page.until("the count goes up", `/^Ended asks\\s+2$/.test(${FOLD})`);
+    assert.equal(await page.get(`document.getElementById("announcer").textContent.includes("Title four")`), false);
+    return page;
+  },
+
+  async "only a whole https address to somewhere else becomes a link"() {
+    const plain = await board("fresh");
+    base = await httpsInFrontOf(plain);
+    const own = `${base}/#kbd_${"0".repeat(64)}`;
+    const texts = [
+      "docs/log.md", "javascript:pwn()", "data:text/html,x", "http://example.org/", "//example.org/", "https://",
+      "https://board@example.org/", "https://user:pass@example.org/", "see https://example.org/", "https://example.org/ and more",
+      "https://exa\tmple.org/", "https://\u202Eexample.org/", own, own.replace("board.test", "BOARD.test"), `blob:${base}/x`,
+    ].map((record) => [record, null]);
+    // The link shows what the browser makes of it, so a letter that only looks like another one is seen.
+    const records = [...texts, ["https://EXAMPLE.org/a", "https://example.org/a"], ["https://ex\u0430mple.org/", "https://xn--exmple-4nf.org/"]];
+    base = plain;
+    for (const [i, [record]] of records.entries()) await settled(`n${i}`, { record });
+    base = new URL(own).origin;
+    const page = await openTab();
+    await page.load();
+    await page.until("the asks are there", `document.querySelectorAll(".card").length === ${records.length}`);
+    for (const [i, [record, address]] of records.entries()) {
+      const shown = await page.get(`(({ textContent, firstElementChild }) => [textContent, firstElementChild.href ?? null])([...document.querySelectorAll(".card")]
+        .find((c) => c.querySelector(".title").textContent === "Title n${i}").querySelector("[data-part=recordText]"))`);
+      assert.deepEqual(shown, [address ?? record, address], record);
+    }
+    return page;
+  },
+
+  async "a reopened ask waits for a new answer, and the same one will do"() {
+    base = await board("fresh");
+    await settled("one", { record: "docs/log.md" });
+    await push("two");
+    const page = await openTab({ phone: true });
+    await page.load();
+    await page.until("it is folded", folded("one"));
+    await open(page, "one");
+    await click(page, "one", "Reopen");
+    assert(await page.get(says("one", "What it has done with this answer already isn't undone, and it may be working on it now.")));
+    assert.match(await page.focused(), /^Reopen this ask\?/);
+    await page.press("Escape");
+    assert.equal(await page.get(`document.querySelectorAll(".confirm").length`), 0);
+    assert.match(await page.focused(), /^Title one/, "the focus is lost");
+    await click(page, "one", "Reopen");
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    await reply(page, "Reopen");
+    await page.until("it waits", tagged("one", "Reopened"));
+    assert.equal(await page.get(folded("one")), false);
+    assert(await page.get(says("one", "You have reopened this ask. The answer below no longer counts")));
+    assert(await page.get(says("one", "docs/log.md")));
+    assert.match(await page.focused(), /^Title one/);
+    assert.equal(await page.get(`document.getElementById("count").textContent`), "2 asks wait for you");
+    assert.equal((await answerTo("one")).reopened, true);
+    await page.load();
+    await page.until("it still waits after a reload", `${card("one")} && ${tagged("one", "Reopened")}`);
+    await open(page, "one");
+    await click(page, "one", "Send answer");
+    await page.until("the same answer again counts", `${tagged("one", "Answered: Keep")} && ${says("one", "Sent.")}`);
+    assert.equal((await answerTo("one")).reopened, undefined);
+    return page;
+  },
+
+  async "a text that came too late is sent after a reopening"() {
+    const page = await show(["one"]);
+    await answer(page, "one", "a");
+    await page.until("it is sent", tagged("one", "Answered: Keep"));
+    await open(page, "one");
+    await page.get(`${card("one")}.querySelector("textarea").focus()`);
+    await page.type("only the small ones");
+    await board("settle", { id: "one" });
+    await page.until("it says so", says("one", "To send it, reopen the ask."));
+    await comeBack(page);
+    await push("two");
+    await page.until("the page has read the board", card("two"));
+    assert.equal(await page.get(folded("one")), false, "the text is out of sight");
+    assert.equal(await page.get(`Boolean(${button("one", "Delete now")})`), false, "a deletion would take the text along");
+    await click(page, "one", "Reopen");
+    await reply(page, "Reopen");
+    await page.until("the text is back in its field", `${button("one", "Send answer")} && ${note("one")} === "only the small ones"`);
+    await click(page, "one", "Send answer");
+    await page.until("it is sent", says("one", "Sent."));
+    assert.equal((await answerTo("one")).note, "only the small ones");
+    return page;
+  },
+
+  async "an old page neither reopens nor deletes what has ended anew"() {
+    base = await board("fresh");
+    for (const id of ["again", "open", "gone"]) await settled(id);
+    const page = await openTab();
+    let release;
+    const held = new Promise((done) => (release = done));
+    let polls = 0;
+    await page.intercept(`${base}/api/board*`, () => (polls++ ? held : null));
+    await page.load();
+    await page.until("they are folded", folded("gone"));
+    // Another browser of the owner's, meanwhile.
+    const signedIn = await board("signed-in");
+    const { asks } = await (await fetch(`${base}/api/board`, { headers: { Authorization: `Bearer ${signedIn}` } })).json();
+    const end = (id) => asks.find((ask) => ask.id === id).settledAt;
+    for (const id of ["again", "open"]) assert.equal((await send(`asks/${id}/reopen`, { endedAt: end(id) }, signedIn)).status, 204);
+    await sendAnswer("again", { choice: "b" });
+    await board("settle", { id: "again" });
+    await board("delete", { id: "gone" });
+
+    await open(page, "again");
+    await click(page, "again", "Reopen");
+    await reply(page, "Reopen");
+    await page.until("it says why not", says("again", "This ask was reopened and answered again since. It was not reopened."));
+    await open(page, "gone");
+    await click(page, "gone", "Reopen");
+    await reply(page, "Reopen");
+    await page.until("it says why not", says("gone", "This ask is no longer on the board. It was not reopened."));
+    await press(page, "fold-delete");
+    await reply(page, "Delete all 3");
+    await page.until("it says what stays", `${FOLD}.includes("2 asks have been reopened since, so they were not deleted.")`);
+    assert.equal(await page.get(`Boolean(${card("gone")})`), false);
+    release(null);
+    await page.until("the open one waits", tagged("open", "Reopened"));
+    await page.until("the other has its new answer", tagged("again", "Answered: Remove"));
+    assert.equal((await answerTo("again")).choice, "b");
+    return page;
+  },
+
+  async "one ask or all that are listed are deleted, after one question"() {
+    base = await board("fresh");
+    for (const id of ["one", "two", "three", "four"]) await settled(id);
+    await push("five");
+    const page = await openTab({ phone: true });
+    await page.load();
+    await page.until("they are folded", folded("four"));
+    assert.equal(await page.get(`document.getElementById("fold-body").offsetParent`), null, "it is open");
+    await page.tabTo("Ended asks");
+    assert((await page.spoken()).some((n) => n.role === "button" && /^Ended asks 4$/.test(n.name) && n.expanded === false));
+    await page.press("Enter");
+    // The one that ended last comes first.
+    const titles = `[...document.querySelectorAll("#fold-list .title")].map((t) => t.innerText).join()`;
+    assert.equal(await page.get(titles), "Title four,Title three,Title two,Title one");
+
+    await page.tabTo("Title four");
+    await page.press("Enter");
+    await page.tabTo("Delete now");
+    await page.press("Enter");
+    const told = "This can't be undone. The board's own backups keep them for up to 8 more days as a rule.";
+    assert(await page.get(says("four", told)));
+    assert((await page.spoken()).some((n) => n.role === "group" && n.name === "Delete this ask for good?"));
+    await page.press("Escape");
+    assert(await page.get(`Boolean(${card("four")})`));
+    await page.tabTo("Delete now");
+    await page.press("Enter");
+    await page.press("Enter");
+    assert(await page.get(`Boolean(${card("four")})`), "Enter twice was enough");
+    await page.press("Tab");
+    assert.equal(await page.focused(), "Delete");
+    await page.press("Enter");
+    await page.until("it is gone", `!${card("four")}`);
+    assert.match(await page.focused(), /^Title three/, "the focus is lost");
+    assert.equal(await page.get(`document.getElementById("announcer").textContent`), "Ask deleted.");
+
+    await press(page, "fold-delete");
+    const small = `[...document.querySelectorAll("#fold button")].filter((b) => b.offsetParent && b.offsetHeight < 44).length`;
+    assert.equal(await page.get(small), 0, "too small for a thumb");
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    assert(await page.get(`${FOLD}.includes("Delete these 3 asks for good?") && ${FOLD}.includes(${JSON.stringify(told)})`));
+    await board("stop");
+    await reply(page, "Delete all 3");
+    await page.until("a failure is told", `${FOLD}.includes("Nothing was deleted. No connection. Try again.")`);
+    assert.equal(await page.focused(), "Delete all 3");
+    await board("start");
+    await page.until("the board is back", shows("Updates by itself"));
+
+    await press(page, "fold-delete");
+    await page.get(`[...document.querySelectorAll(".confirm button")].find((b) => b.innerText === "Delete all 3").dispatchEvent(new MouseEvent("click", { detail: 2 }))`);
+    await new Promise((done) => setTimeout(done, 200));
+    assert.equal(await page.get(`document.querySelectorAll("#fold-list .card").length`), 3, "a double click was enough");
+    // One more ends while the question is open: the owner hasn't been asked about that one.
+    await sendAnswer("five", { choice: "b" });
+    await board("settle", { id: "five" });
+    await comeBack(page);
+    await page.until("it is folded too", folded("five"));
+    await reply(page, "Delete all 3");
+    await page.until("the three are gone", `document.querySelectorAll(".card").length === 1`);
+    assert.equal(await page.get(folded("five")), true);
+    assert.match(await page.focused(), /^Ended asks/, "the focus is lost");
+    await open(page, "five");
+    await click(page, "five", "Delete now");
+    await reply(page, "Delete");
+    await page.until("the fold is gone with the last one", `!${FOLD}`);
+    assert.equal(await page.focused(), "Board", "the focus is lost");
+    assert(await page.get(shows("Nothing waits for you")));
     return page;
   },
 
@@ -1223,8 +1568,12 @@ const checks = {
   },
 };
 
+/** Only some, while working on them (README, Develop). */
+const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));
+assert(chosen.length, "PAGE_CHECK names no check");
+
 try {
-  for (const [name, check] of Object.entries(checks)) {
+  for (const [name, check] of chosen) {
     const page = await check().catch((cause) => {
       throw new Error(name, { cause });
     });

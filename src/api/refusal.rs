@@ -107,6 +107,7 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
         Error::NotOpen { .. } => (StatusCode::CONFLICT, "closed"),
         Error::NotDraft { .. } => (StatusCode::CONFLICT, "not_draft"),
         Error::NotEnded { .. } => (StatusCode::CONFLICT, "not_ended"),
+        Error::EndMoved { .. } => (StatusCode::CONFLICT, "end_moved"),
         Error::IdUsed(_) => (StatusCode::CONFLICT, "id_used"),
         Error::VersionRequired { .. } => (StatusCode::CONFLICT, "version_required"),
         Error::Conflict { .. } => (StatusCode::CONFLICT, "version_moved"),

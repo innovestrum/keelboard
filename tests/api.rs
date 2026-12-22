@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{Arc, Barrier, LazyLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -213,6 +213,12 @@ fn a_bad_cursor_is_refused_and_one_from_another_board_answers_at_once() {
             "since=1&signIns=x",
         ])
         .chain(["since=1&signIns=1&signIns=1", "signIns=1&since=1"])
+        .chain([
+            "since=1&beside=1",
+            "since=1&signIns=1&beside=",
+            "since=1&signIns=1&beside=x",
+            "since=1&signIns=1&beside=1&beside=1",
+        ])
     {
         let refused = get(server.addr, &format!("/api/board?{query}"));
         assert_refused(&refused, 400, "bad_cursor", query);
@@ -425,6 +431,220 @@ fn a_removal_takes_the_ask_the_owner_saw_and_no_newer_one() {
     assert_eq!(events.len(), 1, "a second removal changes nothing");
     let gone = post(server.addr, "/api/asks/none/remove", &json!({ "for": T1 }));
     assert_refused(&gone, 404, "not_found", "no such ask");
+    stop(server);
+}
+
+// ---- reopening and deleting ----
+
+/// An answered and settled ask.
+fn settled(s: &mut Store, id: &str) {
+    push(s, id);
+    let given = AnswerIn {
+        choice: Some("a".into()),
+        for_created_at: T1.into(),
+        ..AnswerIn::default()
+    };
+    let answer = s.answer_ask(id, given).unwrap().version;
+    s.settle(&role(), id, Some(answer), Some("docs/log.md"))
+        .unwrap();
+}
+
+/// When the page says that `id` ended.
+fn ended_at(addr: SocketAddr, id: &str) -> Value {
+    let board = get(addr, "/api/board").2;
+    let asks = board["asks"].as_array().unwrap();
+    let ask = asks.iter().find(|ask| ask["id"] == id).unwrap();
+    let ended = [&ask["settledAt"], &ask["withdrawnAt"]];
+    (*ended.iter().find(|at| at.is_string()).unwrap()).clone()
+}
+
+#[test]
+fn a_reopening_takes_the_end_the_owner_saw_and_no_later_one() {
+    let (server, board) = board_with(|s| {
+        for id in ["q", "gone", "removed"] {
+            settled(s, id);
+        }
+        push(s, "withdrawn");
+        s.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
+        push(s, "taken");
+        s.remove("taken", None).unwrap();
+        let mut draft = ask(T1);
+        draft["status"] = json!("draft");
+        s.push(&role(), "draft", draft, None).unwrap();
+    });
+    let addr = server.addr;
+    let reopen = |id: &str, body: &Value| post(addr, &format!("/api/asks/{id}/reopen"), body);
+    let first = json!({ "endedAt": ended_at(addr, "q") });
+    let withdrawn = json!({ "endedAt": ended_at(addr, "withdrawn") });
+    write(&board, |s| s.delete_now("gone").unwrap());
+    let before = write(&board, |s| s.cursor().unwrap());
+    for (id, body, status, code) in [
+        ("q", &json!({ "endedAt": T2 }), 409, "end_moved"),
+        ("q", &json!({}), 400, "malformed"),
+        ("q", &json!({ "endedAt": 1 }), 400, "malformed"),
+        (
+            "q",
+            &json!({ "endedAt": T1, "choice": "a" }),
+            400,
+            "malformed",
+        ),
+        ("withdrawn", &withdrawn, 409, "closed"),
+        ("taken", &first, 410, "removed"),
+        ("draft", &first, 404, "not_found"),
+        ("gone", &first, 404, "not_found"),
+        ("none", &first, 404, "not_found"),
+    ] {
+        assert_refused(&reopen(id, body), status, code, &format!("{id} {body}"));
+    }
+    assert_eq!(write(&board, |s| s.cursor().unwrap()), before);
+    for again in [false, true] {
+        assert_eq!(reopen("q", &first).0, 204, "again: {again}");
+    }
+    let shown = get(addr, "/api/board").2;
+    assert_eq!(shown["asks"][0]["status"], "open");
+    assert_eq!(shown["answers"]["q"]["reopened"], true);
+    assert_eq!(shown["answers"]["q"]["record"], "docs/log.md");
+    let events = write(&board, move |s| s.events_since(before, 9).unwrap());
+    assert_eq!(events.len(), 1, "a second reopening changes nothing");
+
+    // Answered and settled once more: a click on the page from before must not undo that.
+    let sent = json!({ "choice": "b", "note": "", "for": T1 });
+    assert_eq!(post(addr, "/api/asks/q/answer", &sent).0, 200);
+    write(&board, |s| {
+        s.settle(&role(), "q", Some(2), None).unwrap();
+    });
+    assert_refused(&reopen("q", &first), 409, "end_moved", "an old page");
+    assert_eq!(get(addr, "/api/board").2["asks"][0]["status"], "settled");
+    stop(server);
+}
+
+#[test]
+fn a_deletion_takes_exactly_what_the_owner_was_shown() {
+    let (server, board) = board_with(|s| {
+        for id in ["one", "two", "again", "open", "unlisted"] {
+            settled(s, id);
+        }
+        push(s, "withdrawn");
+        s.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
+        push(s, "waiting");
+        push(s, "taken");
+        s.remove("taken", None).unwrap();
+        let mut draft = ask(T1);
+        draft["status"] = json!("draft");
+        s.push(&role(), "draft", draft, None).unwrap();
+    });
+    let addr = server.addr;
+    let shown = ["one", "two", "again", "open", "withdrawn"];
+    let mut asks: serde_json::Map<_, _> = shown
+        .into_iter()
+        .map(|id| (id.to_owned(), ended_at(addr, id)))
+        .collect();
+    write(&board, |s| {
+        for id in ["again", "open"] {
+            s.reopen(id).unwrap();
+        }
+        let given = AnswerIn {
+            choice: Some("b".into()),
+            for_created_at: T1.into(),
+            ..AnswerIn::default()
+        };
+        s.answer_ask("again", given).unwrap();
+        s.settle(&role(), "again", Some(2), None).unwrap();
+    });
+    // Made up: none of these has ended, and the draft isn't even named.
+    for id in ["waiting", "taken", "draft", "none"] {
+        asks.insert(id.into(), json!(T1));
+    }
+    let body = json!({ "asks": asks });
+    for bad in [
+        json!({}),
+        json!({ "asks": ["one"] }),
+        json!({ "asks": { "one": 1 } }),
+        json!({ "asks": {}, "all": true }),
+    ] {
+        let refused = post(addr, "/api/asks/delete", &bad);
+        assert_refused(&refused, 400, "malformed", &bad.to_string());
+    }
+    let left = |addr| {
+        let board = get(addr, "/api/board").2;
+        let asks = board["asks"].as_array().unwrap().clone();
+        asks.iter().map(|ask| ask["id"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(left(addr).len(), 7, "a refused one deleted something");
+    for again in [false, true] {
+        let (status, _, out) = post(addr, "/api/asks/delete", &body);
+        let kept = json!({ "kept": ["again", "open", "taken", "waiting"] });
+        assert_eq!((status, &out), (200, &kept), "again: {again}");
+        assert_eq!(left(addr), ["again", "open", "unlisted", "waiting"]);
+    }
+    let draft = write(&board, |s| s.ask("draft").unwrap());
+    assert!(draft.is_some(), "a draft was deleted");
+    stop(server);
+}
+
+/// Runs both at once and gives back what each got.
+fn at_once<A: Send + 'static, B: Send + 'static>(
+    one: impl FnOnce() -> A + Send + 'static,
+    other: impl FnOnce() -> B + Send + 'static,
+) -> (A, B) {
+    let gate = Arc::new(Barrier::new(2));
+    let theirs = Arc::clone(&gate);
+    let other = std::thread::spawn(move || {
+        theirs.wait();
+        other()
+    });
+    gate.wait();
+    let one = one();
+    (one, other.join().unwrap())
+}
+
+/// Two browsers and an agent: whoever comes first, nothing is lost and nobody is told something else than
+/// what happened.
+#[test]
+fn a_reopening_meets_a_deletion_and_a_settle_at_the_same_moment() {
+    let (server, board) = board_with(|s| {
+        for n in 0..20 {
+            settled(s, &format!("q{n}"));
+        }
+    });
+    let addr = server.addr;
+    for n in 0..20 {
+        let id = format!("q{n}");
+        let end = ended_at(addr, &id);
+        let reopen = {
+            let (path, body) = (
+                format!("/api/asks/{id}/reopen"),
+                json!({ "endedAt": end.clone() }),
+            );
+            move || post(addr, &path, &body)
+        };
+        if n % 2 == 0 {
+            let body = json!({ "asks": { &id: end } });
+            let (reopened, deleted) =
+                at_once(reopen, move || post(addr, "/api/asks/delete", &body));
+            let there = write(&board, move |s| s.ask(&id).unwrap());
+            match reopened.0 {
+                204 => {
+                    assert_eq!(deleted.2["kept"], json!([format!("q{n}")]));
+                    assert_eq!(there.unwrap().doc["status"], "open");
+                }
+                _ => {
+                    assert_refused(&reopened, 404, "not_found", "deleted first");
+                    assert_eq!(deleted.2["kept"], json!([]));
+                    assert!(there.is_none());
+                }
+            }
+        } else {
+            let (board, theirs) = (board.clone(), id.clone());
+            let (reopened, again) = at_once(reopen, move || {
+                write(&board, move |s| s.settle(&role(), &theirs, Some(1), None))
+            });
+            assert_eq!(reopened.0, 204);
+            assert!(again.is_err(), "the old answer was locked again");
+            let shown = get(addr, "/api/board").2;
+            assert_eq!(shown["answers"][&id]["reopened"], true);
+        }
+    }
     stop(server);
 }
 

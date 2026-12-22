@@ -6,8 +6,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
+use keelboard::listening::Patience;
 use keelboard::{Access, Api, Backups, Config, Door, Limits, Role, Store};
 use serde_json::{json, Value};
 
@@ -38,7 +40,14 @@ struct Bench {
     addr: SocketAddr,
     project_name: Option<String>,
     owner: Owner,
+    patience: Patience,
 }
+
+/// So long after its start that the board knows whether somebody listens.
+const LONG_UP: Patience = Patience {
+    between_waits: Duration::from_secs(10),
+    after_start: Duration::ZERO,
+};
 
 impl Drop for Bench {
     fn drop(&mut self) {
@@ -50,7 +59,8 @@ impl Bench {
     fn new() -> Self {
         let board = Board::new(Store::open_in_memory().unwrap());
         let mut bench = Bench {
-            board,
+            board: board.with_patience(LONG_UP),
+            patience: LONG_UP,
             server: None,
             addr: "127.0.0.1:0".parse().unwrap(),
             project_name: None,
@@ -78,14 +88,19 @@ impl Bench {
     fn stop(&mut self) {
         if let Some(server) = self.server.take() {
             stop(server);
-            self.board = Board::new(self.board.take().unwrap());
+            let store = self.board.take().unwrap();
+            self.hold(store);
         }
+    }
+
+    fn hold(&mut self, store: Store) {
+        self.board = Board::new(store).with_patience(self.patience);
     }
 
     fn lose(&mut self, url: &str) {
         self.stop();
         let store = self.board.take().unwrap();
-        self.board = Board::new(without_file(store, url));
+        self.hold(without_file(store, url));
         self.start();
     }
 
@@ -97,7 +112,7 @@ impl Bench {
         for ask in old.list(None, None).unwrap() {
             store.push(&role(), &ask.id, ask.doc, None).unwrap();
         }
-        self.board = Board::new(store);
+        self.hold(store);
         self.start();
     }
 
@@ -136,7 +151,6 @@ impl Bench {
     }
 
     fn act(&mut self, step: &Value) -> Value {
-        let id = step["id"].as_str().unwrap_or_default().to_owned();
         match step["do"].as_str().unwrap() {
             "fresh" => {
                 self.stop();
@@ -179,6 +193,34 @@ impl Bench {
                 self.lose(step["url"].as_str().unwrap());
                 Value::Null
             }
+            // Another board at the same address, as after a restore.
+            "replace" => {
+                self.stop();
+                self.hold(Store::open_in_memory().unwrap());
+                self.start();
+                Value::Null
+            }
+            // The token of an agent, which then calls by itself.
+            "agent" => {
+                let mut access = Access::open(&self.owner.data_dir).unwrap();
+                let role = Role::new(step["role"].as_str().unwrap()).unwrap();
+                json!(access.new_role_token(&role).unwrap().reveal())
+            }
+            "just-started" => {
+                self.stop();
+                self.patience = Patience::default();
+                let store = self.board.take().unwrap();
+                self.hold(store);
+                Value::Null
+            }
+            _ => self.act_on_ask(step),
+        }
+    }
+
+    /// What an agent, or the owner from elsewhere, does with the ask `id`.
+    fn act_on_ask(&self, step: &Value) -> Value {
+        let id = step["id"].as_str().unwrap().to_owned();
+        match step["do"].as_str().unwrap() {
             "push" => {
                 let ask = step["ask"].clone();
                 self.store(move |s| {
@@ -187,24 +229,20 @@ impl Bench {
                 });
                 Value::Null
             }
-            // Another board at the same address, as after a restore.
-            "replace" => {
-                self.stop();
-                self.board = Board::new(Store::open_in_memory().unwrap());
-                self.start();
-                Value::Null
-            }
             "settle" => {
+                let record = step["record"].as_str().map(str::to_owned);
                 self.store(move |s| {
                     let answer = s.answer(&id).unwrap().unwrap().version;
-                    s.settle(&role(), &id, Some(answer), None).unwrap();
+                    let record = record.as_deref();
+                    s.settle(&role(), &id, Some(answer), record).unwrap();
                 });
                 Value::Null
             }
             "withdraw" => {
+                let reason = step["reason"].as_str().unwrap_or("moot").to_owned();
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().unwrap().version;
-                    s.withdraw(&role(), &id, version, "moot").unwrap();
+                    s.withdraw(&role(), &id, version, &reason).unwrap();
                 });
                 Value::Null
             }

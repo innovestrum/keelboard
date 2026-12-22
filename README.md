@@ -28,6 +28,7 @@ The page's browser test needs Node 22 or newer and Chrome, so `cargo test` leave
 
 ```sh
 cargo test --test page -- --include-ignored
+PAGE_CHECK=reopened cargo test --test page -- --ignored   # only the checks with this in their name
 ```
 
 The demo keeps its board in a temporary directory and deletes it at the end; `KEELBOARD_PORT` moves it off a taken port.
@@ -234,7 +235,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. The ask and its files go up together or not at all.
 - **A draft** is `push … --draft`. Another role reads it with `mine checkout-look --files review/`, which saves the pictures there, and `push checkout-look --publish --version 1` puts it before the owner.
-- **`inbox --wait`** is for the background: whoever runs it is told when it ends. It ends at once if there is something to settle already, and it waits on while the board restarts.
+- **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
 - **Each command prints one line of JSON,** a refusal too, with its `code`. Notes go to standard error. The exit code says what to do next:
 
 | Exit code | Means |
@@ -300,9 +301,11 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
 | `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
 | `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
-| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>` after it ends the wait at a new sign-in too, and so does a change in whether the backups work. |
+| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
+| `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
+| `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |
 
 These `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. All but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`, with a role token `403 not_owner`. A program that runs as your user, or can use Docker, can still get around that ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 

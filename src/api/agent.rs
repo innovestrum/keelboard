@@ -18,7 +18,8 @@ use super::upload::{self, Announced, Files};
 use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::blobs::BlobId;
 use crate::error::Error;
-use crate::http::blob_response;
+use crate::http::{blob_response, Listener};
+use crate::listening::Fetched;
 use crate::model::{is_name_byte, Exchange, Role, Versioned};
 use crate::store::Store;
 
@@ -237,27 +238,49 @@ async fn inbox(
     let since = since(query.as_deref())?;
     let until = Instant::now() + api.poll_wait;
     let mut waited_out = false;
+    let mut listener = None;
     loop {
-        let role = role.clone();
+        let asked = role.clone();
         let read = move |s: &mut Store| {
-            let cursor = s.owner_cursor(&role)?;
+            let role = &asked;
+            let cursor = s.owner_cursor(role)?;
             if since == Some(cursor) && !waited_out {
                 return Ok(Err(s.page_cursor()?));
             }
-            let asks = s.unsettled(&role)?;
+            let asks = s.unsettled(role)?;
+            let now = s.now();
+            let answers = asks.iter().filter_map(|ask| fetched(ask, &now)).collect();
             let asks: Vec<_> = asks.iter().map(inbox_entry).collect();
-            Ok(Ok(json!({ "cursor": cursor, "asks": asks })))
+            Ok(Ok((json!({ "cursor": cursor, "asks": asks }), answers)))
         };
         let board_at = match board.call(read).await?? {
-            Ok(reply) => return Ok(json_response(&reply)),
+            Ok((reply, answers)) => {
+                // Before the listener goes, so that no page sees the one without the other.
+                board.fetched(&role, answers);
+                if let Some(listener) = listener.filter(|_| waited_out) {
+                    Listener::end_quietly(listener);
+                }
+                return Ok(json_response(&reply));
+            }
             Err(board_at) => board_at,
         };
+        listener.get_or_insert_with(|| board.listen(&role));
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
         // The token may have ended during the wait.
         api.door.role(&headers).await?;
     }
+}
+
+/// What the owner's page says of an answer once its role has got it. A removal has none.
+fn fetched(Exchange { ask, answer }: &Exchange, now: &str) -> Option<Fetched> {
+    let version = answer.as_ref()?.version;
+    Some(Fetched {
+        ask: ask.id.clone(),
+        version,
+        at: now.into(),
+    })
 }
 
 fn inbox_entry(Exchange { ask, answer }: &Exchange) -> Value {

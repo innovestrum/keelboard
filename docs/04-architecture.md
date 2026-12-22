@@ -17,7 +17,7 @@ flowchart LR
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(built)"]
-      AP["Page routes: sign in,<br/>read, wait, answer, remove<br/>(built)"]
+      AP["Page routes: sign in, read,<br/>wait, answer, remove,<br/>reopen, delete (built)"]
       AR["Agent routes: push, inbox,<br/>settle, withdraw, mine<br/>(built)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
@@ -60,9 +60,9 @@ flowchart LR
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page says when they have stopped. | Built |
-| **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
+| **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove, reopen, delete ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Agent routes** | The five calls for agents, each with the token of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
-| **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
+| **Board page** | Shows asks to the owner, updates by itself and takes answers. Says whether an agent is listening, and folds away what has ended. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Gives agents their five calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
 | **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
 | **Command-line tool** | Offers the same five calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
@@ -73,7 +73,7 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**Only the signed-in owner can read the whole board, open files, answer and remove.** The owner makes a key with a command and pastes it on the page. A signed-in browser then signs the owner's other devices in with a link or a QR code. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
+**Only the signed-in owner can read the whole board, open files, answer, remove, reopen and delete.** The owner makes a key with a command and pastes it on the page. A signed-in browser then signs the owner's other devices in with a link or a QR code. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
 
 Before the key, the HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 
