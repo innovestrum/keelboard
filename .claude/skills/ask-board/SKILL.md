@@ -3,7 +3,7 @@ name: ask-board
 description: Main only. Activate whenever an owner question is about to go to chat (a new `needs-user` item, an unresumed `ESCALATE`, a merge ack) and when the owner hands over board answers.
 ---
 
-Callers name the operation (**push**, **answers**, **close**, **removed**, **prune**), never the store. Only the **Store** section knows where asks live, so moving keelboard's own asks onto keelboard changes that section and nothing else.
+Callers name the operation (**push**, **answers**, **close**, **removed**, **prune**), never the store. Only the **Store** section knows where asks live, so moving keelboard's own asks onto keelboard changes that section, and the order in **close**: there the decision is recorded before the ask is locked.
 
 Ask shape: [`schema/question.schema.json`](../../../schema/question.schema.json). Role: always `engineering` (one coordinator here). Ids: `q<issue>-<n>`, keelboard issue numbers; the number goes in `project.issue` too.
 
@@ -18,7 +18,7 @@ The mechanics (tool names per app, publishing to take the wake button, version-c
 
 **Field names.** The ask files and every step below use keelboard's; the Artifact holds cruiso's. Translate on every write, after validating, and back on every read: `question` ↔ `ask`, `role` ↔ `coordinator`, `project.issue` ↔ `issue`. The rest of `project` and `files` stay off that page. TODO(#4): goes with the Artifact.
 
-**Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to one store call, with the same refusals, which is what `tests/contract.rs` pins.
+**Moving to keelboard** (roadmap step 3 and the self-hosting issue): each operation maps to the store calls below; `tests/contract.rs` pins their refusals.
 
 | Op | Artifact today | keelboard |
 |---|---|---|
