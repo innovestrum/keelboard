@@ -248,7 +248,7 @@ fn the_owner_key_is_made_on_a_terminal_and_nowhere_else() {
 
 #[cfg(unix)]
 #[test]
-fn copying_hands_over_the_key_alone_and_a_run_without_the_pipe_changes_nothing() {
+fn copying_hands_over_the_key_alone_and_on_a_terminal_changes_nothing() {
     let dir = Dir::new();
     let holder = |key: &str| holder(&dir.board(), key);
     let first = owner_key_on_a_terminal(&dir.board());
@@ -288,7 +288,9 @@ fn a_copy_that_nobody_takes_says_so_and_the_next_one_works() {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    assert!(refusal(&out).contains("run the command again"));
+    for said in ["the one before it no longer works", "run the command again"] {
+        assert!(refusal(&out).contains(said), "{out:?}");
+    }
     assert!(!text(&out.stderr).contains("kbo_"));
     let next = keelboard(&dir.board(), &["owner-key", "--copy"]);
     assert_eq!(

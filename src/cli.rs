@@ -88,7 +88,7 @@ pub enum CommandError {
     #[error("owner-key --copy hands the key to another program and never shows it on a terminal. Add that program, such as | pbcopy on a Mac, and leave out docker's -t. Nothing was changed")]
     NoPipe,
     /// The key is made by then, and nobody has seen it.
-    #[error("the new key could not be written out ({0}): run the command again for another one")]
+    #[error("the new key could not be written out ({0}), and the one before it no longer works: run the command again for another one")]
     Output(io::Error),
 }
 

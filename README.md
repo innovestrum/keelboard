@@ -185,6 +185,7 @@ docker exec keelboard keelboard revoke engineering
 - `pbcopy` is for macOS. On Linux it is `wl-copy` (Wayland, package `wl-clipboard`) or `xclip -sel clip` (X11), on Windows `clip`, in PowerShell and in the Command Prompt. The page shows the command for your system. The Windows one hasn't been tried yet.
 - Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
 - **Don't forget the `| pbcopy`.** Without it `docker exec` prints the key, and the board can't tell. If that happens, run the whole command again: the printed key then stops working.
+- No `-t` with `--copy`: Docker then makes a terminal, and instead of a key the clipboard gets the refusal.
 - Any program that runs as your user can read the clipboard. Copy something else once the key is in your password manager.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
 - The keys are in `access.db` in the data directory, not in an export. A restored board has none and starts closed.

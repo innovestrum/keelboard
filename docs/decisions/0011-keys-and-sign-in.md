@@ -39,7 +39,7 @@ The owner wanted one short command, without `grep`: `docker exec keelboard keelb
 
 - **Standard output gets the key alone,** without a line end, so the clipboard holds exactly the key. Standard error says what to do with it and what has ended, never the key.
 - **On a terminal it is refused,** before a key is made. Plain `owner-key` is still refused everywhere else, and its refusal doesn't name `--copy`: an agent that ran it by mistake would follow the hint and print the key.
-- **A forgotten pipe can't be noticed in a container.** `docker exec` without `-t` gives the program a pipe whether or not another program follows, so `--copy` alone prints the key: on the owner's screen, or into an agent's output. The message beside it says to run the whole command again, which ends that key.
+- **A forgotten pipe is noticed only on a terminal.** `docker exec` without `-t` gives the program a pipe whether or not another program follows, and so does an agent that captures the output, with or without Docker. There `--copy` alone prints the key: on the owner's screen, or into the agent's output. The message beside it says to run the whole command again, which ends that key.
 - **If the program after the pipe is missing,** the new key is lost and the old one has ended, and docker doesn't pass on what the board said about it. The next run makes another. So the page names the package that a Linux system may lack, and says to run the command again.
 - **Tried:** `wl-copy` and `xclip` in Linux containers. On macOS, the command with `cat` in place of `pbcopy`; `pbcopy` itself took a key on 2026-12-22, before there was `--copy` (#83). `clip` on Windows hasn't been tried, and the page and the README say so.
 
@@ -72,8 +72,9 @@ How it is built:
 |---|---|
 | Another device or program that has no key | Stopped |
 | An agent that uses its role token to answer | Stopped |
-| A slip: `owner-key` in a script or by an agent, without `--copy` | Stopped: no key is made |
-| A slip: `owner-key --copy` through `docker exec` without the pipe | **Not stopped:** the key is printed. Running it again ends that key |
+| A slip: `owner-key` in a script or by an agent, without a terminal | Stopped: no key is made |
+| The same with `docker exec -t`, which makes a terminal for a program that has none | **Not stopped:** the key is printed. Running it again ends that key |
+| A slip: `owner-key --copy` without the pipe, through `docker exec` or wherever the output is captured, as an agent's is | **Not stopped:** the key is printed. Running it again ends that key |
 | An agent that makes itself a new owner key with the command | **Not stopped, but it shows:** the owner's key stops working, and the owner is signed out |
 | An agent that copies the owner's key from a terminal or the clipboard | **Not stopped, and it hardly shows:** the page counts one browser more, but only until the agent signs out again. After that only the log has a trace |
 | An agent that copies a sign-in from a browser profile | **Not stopped, and it doesn't show** |
