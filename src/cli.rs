@@ -20,6 +20,7 @@ usage: keelboard                      serve the board
        keelboard import <file>        restore an export into an empty data dir
        keelboard backups              list the board's own backups; exit code 1 if something is wrong
        keelboard owner-key            make the owner's key and show it once, on a terminal only
+       keelboard owner-key --copy     make it for the clipboard: add | pbcopy on a Mac
        keelboard role-token <role>    make the role's token and print it once
        keelboard revoke <role>        end the role's token
        keelboard roles                list the roles that have a token
@@ -32,11 +33,19 @@ pub enum Command {
     Export(PathBuf),
     Import(PathBuf),
     Backups,
-    OwnerKey,
+    OwnerKey(HandOver),
     RoleToken(Role),
     Revoke(Role),
     Roles,
     Help,
+}
+
+/// How the owner gets the new key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandOver {
+    Show,
+    /// To a program that puts it on the clipboard.
+    Copy,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -49,6 +58,8 @@ pub enum UsageError {
     OneRole(&'static str),
     #[error("{0} takes no arguments")]
     NoArguments(&'static str),
+    #[error("owner-key takes --copy or nothing")]
+    OwnerKey,
 }
 
 /// Why a command failed; `main` prints it and exits 1.
@@ -71,10 +82,13 @@ pub enum CommandError {
     #[error(transparent)]
     Access(#[from] AccessError),
     /// Stops an agent, or a log, from getting the owner's key by accident.
+    /// It doesn't name `--copy`: an agent that got here would then print the key into its own output.
     #[error("owner-key shows the key on a terminal only: run it in your own (docker exec needs -it). Nothing was changed")]
     NotATerminal,
+    #[error("owner-key --copy hands the key to another program and never shows it on a terminal. Add that program, such as | pbcopy on a Mac, and leave out docker's -t. Nothing was changed")]
+    NoPipe,
     /// The key is made by then, and nobody has seen it.
-    #[error("the new key could not be written out ({0}): run the command again for another one")]
+    #[error("the new key could not be written out ({0}), and the one before it no longer works: run the command again for another one")]
     Output(io::Error),
 }
 
@@ -89,7 +103,7 @@ impl Command {
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
             Some("backups") => no_arguments("backups", args).map(|()| Command::Backups),
-            Some("owner-key") => no_arguments("owner-key", args).map(|()| Command::OwnerKey),
+            Some("owner-key") => hand_over(args).map(Command::OwnerKey),
             Some("role-token") => one_role("role-token", args).map(Command::RoleToken),
             Some("revoke") => one_role("revoke", args).map(Command::Revoke),
             Some("roles") => no_arguments("roles", args).map(|()| Command::Roles),
@@ -129,11 +143,11 @@ impl Command {
                     return Err(CommandError::DamagedFiles);
                 }
             }
-            Command::OwnerKey => owner_key()?,
+            Command::OwnerKey(hand_over) => owner_key(hand_over)?,
             Command::RoleToken(role) => {
                 let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
                 // Nothing else, on stderr either: `docker exec -t` would mix it into a redirect.
-                hand_out(&access.new_role_token(&role)?)?;
+                hand_out(&access.new_role_token(&role)?, "\n")?;
             }
             Command::Revoke(role) => {
                 let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
@@ -151,23 +165,48 @@ impl Command {
     }
 }
 
-fn owner_key() -> Result<(), CommandError> {
-    if !io::stdout().is_terminal() {
-        return Err(CommandError::NotATerminal);
+/// `Copy` can't tell a forgotten pipe: `docker exec` without `-t` gives this process one in any case.
+fn owner_key(hand_over: HandOver) -> Result<(), CommandError> {
+    match (hand_over, io::stdout().is_terminal()) {
+        (HandOver::Show, false) => return Err(CommandError::NotATerminal),
+        (HandOver::Copy, true) => return Err(CommandError::NoPipe),
+        _ => {}
     }
     let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
-    hand_out(&access.new_owner_key()?)?;
-    eprintln!("This is the owner's key. Save it in a password manager, because the board can't show it again, and paste it on the board's page to sign in.");
+    let key = access.new_owner_key()?;
+    match hand_over {
+        HandOver::Show => {
+            hand_out(&key, "\n")?;
+            eprintln!("This is the owner's key. Save it in a password manager, because the board can't show it again, and paste it on the board's page to sign in.");
+        }
+        HandOver::Copy => {
+            hand_out(&key, "")?;
+            eprintln!("The new owner's key went to the program after the |. Paste it on the board's page to sign in, and save it in a password manager, because the board can't show it again.");
+            eprintln!(
+                "If you see the key here, or that program failed, run the whole command again."
+            );
+        }
+    }
     eprintln!("A key made before it no longer works, and every browser is signed out.");
     Ok(())
 }
 
-/// The only place a key leaves the process. Not `println!`, which panics where writing fails.
-fn hand_out(key: &Secret) -> Result<(), CommandError> {
+/// The only place a key leaves the process. Not `print!`, which panics where writing fails.
+fn hand_out(key: &Secret, line_end: &str) -> Result<(), CommandError> {
     let mut out = io::stdout().lock();
-    writeln!(out, "{}", key.reveal())
+    write!(out, "{}{line_end}", key.reveal())
         .and_then(|()| out.flush())
         .map_err(CommandError::Output)
+}
+
+/// As [`one_role`], the refusal repeats nothing.
+fn hand_over(args: impl Iterator<Item = OsString>) -> Result<HandOver, UsageError> {
+    let args: Vec<_> = args.collect();
+    match args.as_slice() {
+        [] => Ok(HandOver::Show),
+        [flag] if flag == "--copy" => Ok(HandOver::Copy),
+        _ => Err(UsageError::OwnerKey),
+    }
 }
 
 /// The argument isn't repeated in the refusal: it may be a token, pasted by mistake.
@@ -236,7 +275,21 @@ mod tests {
     #[test]
     fn the_key_commands_take_what_they_need_and_no_more() {
         let role = Role::new("engineering").unwrap();
-        assert_eq!(parse(&["owner-key"]), Ok(Command::OwnerKey));
+        for (args, hand_over) in [
+            (&["owner-key"][..], HandOver::Show),
+            (&["owner-key", "--copy"], HandOver::Copy),
+        ] {
+            assert_eq!(parse(args), Ok(Command::OwnerKey(hand_over)));
+        }
+        for args in [
+            &["x"][..],
+            &["-copy"],
+            &["--copy", "--copy"],
+            &["--copy", "x"],
+        ] {
+            let args = [&["owner-key"], args].concat();
+            assert_eq!(parse(&args), Err(UsageError::OwnerKey), "{args:?}");
+        }
         assert_eq!(parse(&["roles"]), Ok(Command::Roles));
         assert_eq!(parse(&["backups"]), Ok(Command::Backups));
         assert_eq!(
@@ -244,7 +297,7 @@ mod tests {
             Ok(Command::RoleToken(role.clone()))
         );
         assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
-        for name in ["owner-key", "roles", "backups"] {
+        for name in ["roles", "backups"] {
             assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
         }
         for name in ["role-token", "revoke"] {

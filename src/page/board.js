@@ -33,6 +33,13 @@ const REFUSALS = {
   internal: ["Something went wrong on the board. Its log says what."],
 };
 const REPLACED = "The agent has replaced this ask with a newer one.";
+/** The program that puts the key on the clipboard, and what to know about it. */
+const CLIPBOARDS = {
+  mac: ["pbcopy", ""],
+  wayland: ["wl-copy", "wl-copy comes with the package wl-clipboard. If it is missing, the new key is lost: install it and run the command again."],
+  x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
+  windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
+};
 const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
@@ -208,6 +215,19 @@ function showHowTo(hasKey) {
   byId("make-key-effect").textContent = hasKey
     ? "The old key then stops working, and every browser is signed out."
     : "The asks already on this board are kept.";
+}
+
+/** A phone has no terminal for this, and Linux doesn't say which of its two it is: the owner can choose. */
+function ownSystem() {
+  const name = navigator.userAgentData?.platform || navigator.platform;
+  if (/^win/i.test(name)) return "windows";
+  return /^linux/i.test(name) && !/android/i.test(navigator.userAgent) ? "wayland" : "mac";
+}
+
+function showCopyCommand() {
+  const [program, note] = CLIPBOARDS[byId("system").value];
+  byId("copy-command").textContent = `docker exec keelboard keelboard owner-key --copy | ${program}`;
+  byId("copy-note").textContent = note;
 }
 
 async function sendKey() {
@@ -802,6 +822,9 @@ byId("sign-in").addEventListener("submit", (event) => {
   event.preventDefault();
   sendKey();
 });
+byId("system").value = ownSystem();
+byId("system").addEventListener("change", showCopyCommand);
+showCopyCommand();
 byId("sign-out").addEventListener("click", () => signOut(false));
 byId("sign-out-everywhere").addEventListener("click", () => signOut(true));
 if (signIn) showDoor(false);

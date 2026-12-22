@@ -204,18 +204,23 @@ fn a_token_that_cannot_be_written_out_is_a_failure_that_says_what_to_do() {
     assert!(!said.contains("kbr_"), "{said}");
 }
 
-/// `keelboard owner-key` on a terminal of its own, which `script` makes. The key and the messages
-/// come back mixed, as a person sees them.
-fn owner_key_on_a_terminal(data_dir: &Path) -> String {
+/// The command on a terminal of its own, which `script` makes. The key and the messages come back
+/// mixed, as a person sees them.
+fn on_a_terminal(data_dir: &Path, command: &str) -> Output {
     let binary = env!("CARGO_BIN_EXE_keelboard");
     let mut cmd = configured("script", data_dir);
     cmd.env("PATH", "/usr/bin:/bin");
     if cfg!(target_os = "macos") {
-        cmd.args(["-q", "/dev/null", binary, "owner-key"]);
+        cmd.args(["-q", "/dev/null", binary])
+            .args(command.split(' '));
     } else {
-        cmd.args(["-qec", &format!("'{binary}' owner-key"), "/dev/null"]);
+        cmd.args(["-qec", &format!("'{binary}' {command}"), "/dev/null"]);
     }
-    let out = cmd.output().unwrap();
+    cmd.output().unwrap()
+}
+
+fn owner_key_on_a_terminal(data_dir: &Path) -> String {
+    let out = on_a_terminal(data_dir, "owner-key");
     assert!(out.status.success(), "{out:?}");
     let shown = String::from_utf8_lossy(&out.stdout).into_owned();
     let at = shown.find("kbo_").unwrap_or_else(|| panic!("{shown:?}"));
@@ -232,11 +237,66 @@ fn the_owner_key_is_made_on_a_terminal_and_nowhere_else() {
 
     let piped = keelboard(&dir.board(), &["owner-key"]);
     assert!(refusal(&piped).contains("on a terminal only"));
+    // An agent that ran it by mistake would follow the hint and print the key.
+    assert!(!refusal(&piped).contains("copy"));
     assert_eq!(holder(&first), Some(Holder::Owner));
 
     let second = owner_key_on_a_terminal(&dir.board());
     assert_eq!(holder(&first), None);
     assert_eq!(holder(&second), Some(Holder::Owner));
+}
+
+#[cfg(unix)]
+#[test]
+fn copying_hands_over_the_key_alone_and_on_a_terminal_changes_nothing() {
+    let dir = Dir::new();
+    let holder = |key: &str| holder(&dir.board(), key);
+    let first = owner_key_on_a_terminal(&dir.board());
+
+    let shown = on_a_terminal(&dir.board(), "owner-key --copy");
+    let shown = String::from_utf8_lossy(&shown.stdout).into_owned();
+    assert!(shown.contains("| pbcopy"), "{shown}");
+    assert!(!shown.contains("kbo_"), "the key is on the terminal");
+    assert_eq!(holder(&first), Some(Holder::Owner));
+
+    let copied = keelboard(&dir.board(), &["owner-key", "--copy"]);
+    assert!(copied.status.success());
+    // `holder` takes the exact key only, so nothing is around it, a line end included.
+    let second = text(&copied.stdout);
+    assert_eq!(holder(second), Some(Holder::Owner));
+    assert_eq!(holder(&first), None);
+    let said = text(&copied.stderr);
+    assert!(said.contains("If you see the key here"), "{said}");
+    assert!(!said.contains("kbo_"), "{said}");
+
+    let mistyped = keelboard(&dir.board(), &["owner-key", "--copy", second]);
+    assert_eq!(mistyped.status.code(), Some(2));
+    assert!(!text(&mistyped.stderr).contains("kbo_"));
+    assert_eq!(holder(second), Some(Holder::Owner));
+}
+
+/// The pipe breaks when the program after it doesn't start.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_nobody_takes_says_so_and_the_next_one_works() {
+    let dir = Dir::new();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let out = configured(env!("CARGO_BIN_EXE_keelboard"), &dir.board())
+        .args(["owner-key", "--copy"])
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    for said in ["the one before it no longer works", "run the command again"] {
+        assert!(refusal(&out).contains(said), "{out:?}");
+    }
+    assert!(!text(&out.stderr).contains("kbo_"));
+    let next = keelboard(&dir.board(), &["owner-key", "--copy"]);
+    assert_eq!(
+        holder(&dir.board(), text(&next.stdout)),
+        Some(Holder::Owner)
+    );
 }
 
 #[test]

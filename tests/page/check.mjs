@@ -253,14 +253,50 @@ const checks = {
     await page.load();
     await page.until("the page says so", `document.body.innerText.includes("This board has no owner's key yet.")`);
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
-    const small = `[...document.querySelectorAll("button, summary, #key")].filter((b) => b.offsetParent && b.offsetHeight < 44).length`;
+    const small = `[...document.querySelectorAll("button, summary, select, #key")].filter((b) => b.offsetParent && b.offsetHeight < 44).length`;
     assert.equal(await page.get(small), 0, "too small for a thumb");
-    assert(await page.get(`document.body.innerText.includes("docker exec -it keelboard keelboard owner-key")`));
+    const command = `document.getElementById("copy-command").innerText`;
+    const start = "docker exec keelboard keelboard owner-key --copy | ";
+    const programs = { mac: "pbcopy", wayland: "wl-copy", x11: "xclip -sel clip", windows: "clip" };
+    for (const [system, program] of Object.entries(programs)) {
+      await page.get(`(() => {
+        const choice = document.getElementById("system");
+        choice.value = "${system}";
+        choice.dispatchEvent(new Event("change"));
+      })()`);
+      assert.equal(await page.get(command), start + program);
+      assert.equal(await page.get(`document.body.innerText.includes("hasn't been tried")`), system === "windows");
+      assert.equal(await page.get("document.documentElement.scrollWidth"), 375, `${system} scrolls sideways`);
+    }
     assert(await page.get(`document.body.innerText.includes("If yours has another name, put that there.")`));
     assert.equal(await page.get(`document.body.textContent.includes("Title one")`), false, "an ask shows");
     await board("new-key");
     await signIn(page, await board("key"));
     await page.until("the board shows", card("one"));
+    return page;
+  },
+
+  async "the page picks the command for the system it runs on"() {
+    base = await board("fresh");
+    const agent = (system) => `Mozilla/5.0 (${system}) AppleWebKit/537.36`;
+    const cases = [
+      ["macOS", "MacIntel", agent("Macintosh"), "mac"],
+      ["", "Win32", agent("Windows NT 10.0"), "windows"],
+      ["Linux", "Linux x86_64", agent("X11; Linux x86_64"), "wayland"],
+      ["", "Linux armv81", agent("Linux; Android 16"), "mac"],
+      ["", "iPhone", agent("iPhone"), "mac"],
+    ];
+    let page;
+    for (const [brand, platform, userAgent, system] of cases) {
+      await page?.close();
+      page = await browser.open(base);
+      const told = { userAgentData: { platform: brand }, platform, userAgent };
+      await page.before(`for (const [name, value] of Object.entries(${JSON.stringify(told)}))
+        Object.defineProperty(navigator, name, { value });`);
+      await page.load();
+      await page.until("the form shows", DOOR);
+      assert.equal(await page.get(`document.getElementById("system").value`), system, userAgent);
+    }
     return page;
   },
 

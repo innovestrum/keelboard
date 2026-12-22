@@ -80,8 +80,8 @@ status() {
 # Signs in with the commands of README's "Keys". The sign-in goes to curl in a file, so none is printed
 # or in the process list.
 sign_in() {
-  docker exec -t "$name" keelboard owner-key >"$work/key" || fail "owner-key failed on a terminal"
-  grep -oE '^kbo_[0-9a-f]{64}' "$work/key" >"$work/owner" || fail "owner-key showed no key"
+  docker exec "$name" keelboard owner-key --copy 2>"$work/said" | cat >"$work/owner" || fail "owner-key --copy failed"
+  if grep -q kbo_ "$work/said"; then fail "owner-key --copy shows the key beside the pipe"; fi
   printf '{"key":"%s"}' "$(cat "$work/owner")" \
     | curl -fsS -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$port/api/sign-in" >"$work/reply" \
     || fail "the owner's key doesn't sign in"
@@ -181,6 +181,9 @@ grep -qxE 'kbr_[0-9a-f]{64}' "$work/token" || fail "role-token printed no token"
 [ "$(wc -l <"$work/token")" -eq 1 ] || fail "role-token printed more than the token"
 [ "$(docker exec "$name" stat -c '%a %u' /data/access.db)" = "600 $uid" ] || fail "access.db is not the board's own"
 if docker exec "$name" keelboard owner-key >"$work/key" 2>&1; then fail "owner-key ran without a terminal"; fi
+if docker exec -t "$name" keelboard owner-key --copy >"$work/key" 2>&1; then fail "owner-key --copy ran on a terminal"; fi
+docker exec -t "$name" keelboard owner-key >"$work/key" || fail "owner-key failed on a terminal"
+grep -qE '^kbo_[0-9a-f]{64}' "$work/key" || fail "owner-key showed no key"
 sign_in
 sed 's/^/Authorization: Bearer /' "$work/token" >"$work/role"
 [ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 200 ] || fail "the owner can't read the board"

@@ -88,11 +88,13 @@ button.armed { color: var(--danger); }
 #door { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 #door h2 { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
 #door p, #door pre { margin: 0 0 12px; }
-#door #ended:empty { display: none; }
+#door #ended:empty, #door #copy-note:empty { display: none; }
 #door pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
 code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 #door form { display: flex; flex-direction: column; align-items: flex-start; }
-#door label { margin-bottom: 6px; font-weight: 500; }
+#door form label { margin-bottom: 6px; font-weight: 500; }
+#system-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 12px; }
+select { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; }
 .no-key details { margin-bottom: 12px; }
 #door details p:last-child { margin-bottom: 0; }
 #door:not(.no-key) details { margin-top: 8px; }
