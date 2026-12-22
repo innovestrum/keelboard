@@ -1,0 +1,402 @@
+//! The agents' five calls (ADR-0014): `push`, `inbox`, `settle`, `withdraw` and `mine`. The role is the
+//! one the token was made for, never something a caller says. An agent reads the owner's answer in one
+//! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
+
+use axum::body::Bytes;
+use axum::extract::{Extension, RawQuery, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use axum::routing::{any, get, post};
+use axum::Router;
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
+use tokio::time::Instant;
+
+use super::{from_json, json_response, since, Refused, Shared};
+use crate::error::Error;
+use crate::model::{Exchange, Role, Versioned};
+use crate::store::Store;
+
+/// Behind the check for a role's token.
+pub(super) fn routes() -> Router<Shared> {
+    Router::new()
+        .route("/agent/push", post(push).fallback(unknown_call))
+        .route("/agent/inbox", get(inbox).fallback(unknown_call))
+        .route("/agent/settle", post(settle).fallback(unknown_call))
+        .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
+        .route("/agent/mine", get(mine).fallback(unknown_call))
+}
+
+/// Open to anybody: a newer client has to hear that the board is older, whatever it sent.
+pub(super) fn unknown_routes() -> Router<Shared> {
+    Router::new().route("/agent/{*call}", any(unknown_call))
+}
+
+async fn unknown_call() -> Refused {
+    let version = env!("CARGO_PKG_VERSION");
+    Refused::new(
+        StatusCode::NOT_FOUND,
+        "unknown_call",
+        format!(
+            "this board, keelboard {version}, has no such call: a newer client needs a newer board"
+        ),
+    )
+}
+
+// ---- push ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PushBody {
+    id: String,
+    /// The version a correction has read, or the one that was reviewed.
+    version: Option<i64>,
+    ask: Option<Map<String, Value>>,
+    #[serde(default)]
+    publish: bool,
+}
+
+async fn push(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(role): Extension<Role>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let body: PushBody = from_json(&headers, &body)?;
+    let PushBody { id, version, .. } = body;
+    let done = match (body.ask, body.publish, version) {
+        (Some(ask), false, _) => {
+            let put_up = move |s: &mut Store| {
+                let out = put_up(s, &role, &id, ask.clone(), version);
+                or_answer(s, out)
+            };
+            board.call(put_up).await
+        }
+        (None, true, Some(version)) => {
+            let publish = move |s: &mut Store| {
+                let out = s.publish(&role, &id, version);
+                let out = out.and_then(|pushed| pushed_reply(s, pushed));
+                or_answer(s, out)
+            };
+            board.call(publish).await
+        }
+        _ => {
+            return Err(malformed(
+                "send an ask, or publish: true with the version that was reviewed",
+            ))
+        }
+    };
+    done??.map(|reply| json_response(&reply))
+}
+
+/// Fills in what the board knows better than the agent, then pushes. Without a `createdAt` a repeated
+/// push gets the one of its first run, so a client that lost the reply has nothing to remember.
+fn put_up(
+    store: &mut Store,
+    role: &Role,
+    id: &str,
+    mut ask: Map<String, Value>,
+    version: Option<i64>,
+) -> crate::Result<Value> {
+    // Before anything else is said about the ask that has this id.
+    let live = store.own(role, id)?;
+    let created = live.and_then(|live| live.doc.get("createdAt").cloned());
+    ask.entry("role").or_insert_with(|| role.as_str().into());
+    ask.entry("status").or_insert_with(|| "open".into());
+    ask.entry("createdAt")
+        .or_insert_with(|| created.unwrap_or_else(|| store.now().into()));
+    let pushed = store.push(role, id, ask.into(), version)?;
+    pushed_reply(store, pushed)
+}
+
+fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
+    let answer = store.answer(&pushed.ask.id)?;
+    let mut reply = json!({
+        "id": pushed.ask.id,
+        "version": pushed.ask.version,
+        "state": state(&pushed.ask, answer.as_ref()),
+        "long": pushed.long,
+    });
+    if let Some(Exchange { ask, answer }) = pushed.replaced {
+        reply["replaced"] = json!({ "id": ask.id });
+        put_answer(&mut reply["replaced"], &ask, answer.as_ref());
+    }
+    Ok(reply)
+}
+
+// ---- inbox ----
+
+/// Everything `role` has to settle, at once; with `?since=<cursor>`, once the owner has done something
+/// to one of its asks or the wait is over.
+async fn inbox(
+    State(Shared { board, api }): State<Shared>,
+    Extension(role): Extension<Role>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    let since = since(query.as_deref())?;
+    let until = Instant::now() + api.poll_wait;
+    let mut waited_out = false;
+    loop {
+        let role = role.clone();
+        let (board_at, cursor, asks) = board
+            .call(move |s| {
+                let asks = s.unsettled(&role)?;
+                Ok((s.page_cursor()?, s.owner_cursor(&role)?, asks))
+            })
+            .await??;
+        if since != Some(cursor) || waited_out {
+            let asks: Vec<_> = asks.iter().map(inbox_entry).collect();
+            return Ok(json_response(&json!({ "cursor": cursor, "asks": asks })));
+        }
+        // What moved may be another role's ask: then the wait goes on.
+        let left = until.saturating_duration_since(Instant::now());
+        waited_out = !board.moved_from(board_at, left).await;
+        // The token may have ended during the wait.
+        api.door.role(&headers).await?;
+    }
+}
+
+fn inbox_entry(Exchange { ask, answer }: &Exchange) -> Value {
+    let mut entry = match answer {
+        Some(answer) => said(ask, answer),
+        None => json!({ "kind": "removed", "at": ask.doc["removedAt"] }),
+    };
+    entry["id"] = ask.id.clone().into();
+    if let Some(refs) = ask.doc.get("refs") {
+        entry["refs"] = refs.clone();
+    }
+    entry
+}
+
+// ---- settle and withdraw ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SettleBody {
+    id: String,
+    /// Left out to acknowledge a removal.
+    answer_version: Option<i64>,
+    record: Option<String>,
+}
+
+async fn settle(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(role): Extension<Role>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let body: SettleBody = from_json(&headers, &body)?;
+    let settle = move |s: &mut Store| {
+        let out = s.settle(&role, &body.id, body.answer_version, body.record.as_deref());
+        or_answer(s, out.map(|locked| whole(&locked)))
+    };
+    board
+        .call(settle)
+        .await??
+        .map(|reply| json_response(&reply))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WithdrawBody {
+    id: String,
+    version: i64,
+    reason: String,
+}
+
+async fn withdraw(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(role): Extension<Role>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refused> {
+    let body: WithdrawBody = from_json(&headers, &body)?;
+    let withdraw = move |s: &mut Store| {
+        let out = s.withdraw(&role, &body.id, body.version, &body.reason);
+        or_answer(s, out.map(|taken| withdrawn_reply(&taken)))
+    };
+    board
+        .call(withdraw)
+        .await??
+        .map(|reply| json_response(&reply))
+}
+
+fn withdrawn_reply(Exchange { ask, answer }: &Exchange) -> Value {
+    // A draft is deleted at once, so no state of the board is left to name.
+    let state = if ask.is_draft() { "gone" } else { "withdrawn" };
+    let mut reply = json!({ "id": ask.id, "version": ask.version, "state": state });
+    put_answer(&mut reply, ask, answer.as_ref());
+    reply
+}
+
+// ---- mine ----
+
+/// The role's own asks without their texts; with `?id=<id>`, one ask whole.
+async fn mine(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(role): Extension<Role>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, Refused> {
+    let id = match query.as_deref().filter(|q| !q.is_empty()) {
+        None => None,
+        Some(q) => Some(q.strip_prefix("id=").map(str::to_owned).ok_or_else(|| {
+            Refused::new(
+                StatusCode::BAD_REQUEST,
+                "bad_query",
+                "the only parameter is id=<the id of an ask>",
+            )
+        })?),
+    };
+    let read = move |s: &mut Store| match &id {
+        Some(id) => Ok(whole(&s.readable(&role, id)?)),
+        None => list(s, &role),
+    };
+    Ok(json_response(&board.call(read).await??))
+}
+
+fn list(store: &Store, role: &Role) -> crate::Result<Value> {
+    let topics = store.topics_of_others(role)?;
+    let mut asks = Vec::new();
+    for ask in store.list(Some(role), None)? {
+        let answer = store.answer(&ask.id)?;
+        let state = state(&ask, answer.as_ref());
+        let refs = ask.doc.get("refs");
+        let topic = refs.and_then(|r| r.get("topic")).and_then(Value::as_str);
+        let mut entry = json!({
+            "id": ask.id,
+            "version": ask.version,
+            "state": state,
+            "alsoAsked": topic.is_some_and(|topic| topics.contains(topic)),
+        });
+        if let Some(refs) = refs {
+            entry["refs"] = refs.clone();
+        }
+        // "Later" is in no inbox, so what the owner wrote with it would reach nobody.
+        if let Some(note) = answer.as_ref().filter(|_| state == "later").and_then(note) {
+            entry["note"] = note.into();
+        }
+        asks.push(entry);
+    }
+    Ok(json!({ "asks": asks }))
+}
+
+// ---- what the calls have in common ----
+
+/// An ask with its texts, and what the owner said to it.
+fn whole(Exchange { ask, answer }: &Exchange) -> Value {
+    let mut reply = json!({
+        "id": ask.id,
+        "version": ask.version,
+        "state": state(ask, answer.as_ref()),
+        "ask": ask.doc,
+    });
+    put_answer(&mut reply, ask, answer.as_ref());
+    reply
+}
+
+fn put_answer(reply: &mut Value, ask: &Versioned, answer: Option<&Versioned>) {
+    if let Some(answer) = answer {
+        reply["answer"] = said(ask, answer);
+    }
+}
+
+/// What the owner said. A field that would be empty is left out, and so is `answerVersion` when there
+/// is nothing to settle.
+fn said(ask: &Versioned, answer: &Versioned) -> Value {
+    let doc = &answer.doc;
+    let kind = kind(answer);
+    let mut out = json!({ "kind": kind });
+    if !matches!(kind, "later" | "reopened") {
+        out["answerVersion"] = answer.version.into();
+    }
+    for field in ["choice", "at", "auth", "record", "project"] {
+        if let Some(value) = doc.get(field).filter(|v| !v.is_null()) {
+            out[field] = value.clone();
+        }
+    }
+    if let Some(note) = note(answer) {
+        out["note"] = note.into();
+    }
+    if kind != "later" && corrected_since(ask, answer) {
+        out["corrected"] = true.into();
+    } else if let Some(label) = label(ask, doc) {
+        out["label"] = label.clone();
+    }
+    out
+}
+
+fn kind(answer: &Versioned) -> &'static str {
+    if answer.doc.get("reopened").is_some() {
+        return "reopened";
+    }
+    match (text(&answer.doc, "choice"), note(answer)) {
+        (Some("later"), _) => "later",
+        (Some(_), Some(_)) => "choice_with_note",
+        (Some(_), None) => "choice",
+        (None, _) => "own_words",
+    }
+}
+
+/// Where an ask stands, in one word: its status and, while it is open, what the owner said.
+fn state<'a>(ask: &'a Versioned, answer: Option<&Versioned>) -> &'a str {
+    match text(&ask.doc, "status").unwrap_or_default() {
+        "open" => match answer.map(kind) {
+            None => "open",
+            Some(undecided @ ("later" | "reopened")) => undecided,
+            Some(_) => "answered",
+        },
+        status => status,
+    }
+}
+
+/// Whether the role has changed the ask since the owner answered it: then the text of the option may be
+/// another one than the owner chose. A settle raises the version by one and a reopening by one more. An
+/// answer from before `askVersion` existed can't tell.
+fn corrected_since(ask: &Versioned, answer: &Versioned) -> bool {
+    let by_the_board = if answer.doc.get("reopened").is_some() {
+        2
+    } else {
+        i64::from(ask.doc.get("settledAt").is_some())
+    };
+    let answered = answer.doc.get("askVersion").and_then(Value::as_i64);
+    answered.is_some_and(|answered| answered + by_the_board != ask.version)
+}
+
+fn label<'a>(ask: &'a Versioned, answer: &Value) -> Option<&'a Value> {
+    let options = ask.doc.get("options").and_then(Value::as_array)?;
+    let chosen = answer.get("choice")?;
+    let chosen = options.iter().find(|o| o.get("key") == Some(chosen))?;
+    chosen.get("label")
+}
+
+fn note(answer: &Versioned) -> Option<&str> {
+    text(&answer.doc, "note").filter(|note| !note.is_empty())
+}
+
+fn text<'a>(doc: &'a Value, field: &str) -> Option<&'a str> {
+    doc.get(field).and_then(Value::as_str)
+}
+
+/// A refusal because of the owner's answer brings that answer. It is read here because the reply needs the
+/// ask it was given to, and the store may be another one a moment later.
+fn or_answer<T>(store: &Store, out: crate::Result<T>) -> crate::Result<Result<T, Refused>> {
+    let answer = match out {
+        Ok(done) => return Ok(Ok(done)),
+        Err(
+            Error::AnswerMoved {
+                current: ref answer,
+                ..
+            }
+            | Error::Answered { ref answer, .. },
+        ) => answer.clone(),
+        Err(e) => return Err(e),
+    };
+    let ask = store.ask(&answer.id)?;
+    let answer = ask.map(|ask| said(&ask, &answer));
+    Ok(out.map_err(|e| Refused::from(e).with("answer", answer)))
+}
+
+fn malformed(message: &str) -> Refused {
+    Refused::new(StatusCode::BAD_REQUEST, "malformed", message)
+}

@@ -1,0 +1,1038 @@
+//! What an agent relies on, over real sockets: the five calls, the shape in which the owner's answer
+//! comes back, and every refusal with its status, its code and what the agent needs next (ADR-0014).
+//! Who may call at all is in `tests/door.rs`.
+
+#![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
+
+use std::io::Write;
+use std::net::SocketAddr;
+use std::sync::{Arc, Barrier};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use keelboard::http::{router, Board, HostPolicy};
+use keelboard::store::MAX_DOC_BYTES;
+use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Role, Stopped, Store};
+use serde_json::{json, Value};
+
+#[path = "common/client.rs"]
+mod client;
+use client::{assert_refused, open, reply, Reply};
+#[path = "common/owner.rs"]
+mod owner;
+use owner::{bearer, Owner};
+#[path = "common/serving.rs"]
+mod serving;
+use serving::{start, stop, Running};
+#[path = "common/temp.rs"]
+mod temp;
+use temp::temp_dir;
+
+const T1: &str = "2026-12-21T09:00:00Z";
+const JSON: &str = "Content-Type: application/json";
+/// Far below the wait of `inbox`, far above what a reply that doesn't wait takes.
+const SOON: Duration = Duration::from_secs(3);
+/// Long enough for a request to have got to its wait.
+const SETTLED: Duration = Duration::from_millis(300);
+
+/// A served board, its signed-in owner and the agents `engineering` and `product`.
+struct Served {
+    server: Option<Running>,
+    addr: SocketAddr,
+    board: Board,
+    owner: Owner,
+    eng: Agent,
+    prod: Agent,
+}
+
+#[derive(Clone)]
+struct Agent {
+    addr: SocketAddr,
+    header: String,
+}
+
+impl Agent {
+    fn get(&self, path: &str) -> Reply {
+        let line = format!("GET /api/agent/{path}");
+        reply(open(self.addr, &line, &[&self.header]))
+    }
+
+    fn post(&self, call: &str, body: &Value) -> Reply {
+        self.send(call, JSON, &body.to_string())
+    }
+
+    fn send(&self, call: &str, ty: &str, body: &str) -> Reply {
+        let length = format!("Content-Length: {}", body.len());
+        let line = format!("POST /api/agent/{call}");
+        let mut s = open(self.addr, &line, &[&self.header, ty, &length]);
+        s.write_all(body.as_bytes()).unwrap();
+        reply(s)
+    }
+
+    fn push(&self, id: &str, ask: Value) -> Reply {
+        self.post("push", &json!({ "id": id, "ask": ask }))
+    }
+
+    /// A call that has to succeed.
+    fn does(&self, call: &str, body: Value) -> Value {
+        let (status, head, out) = self.post(call, &body);
+        assert_eq!(status, 200, "{call} {body}: {out}");
+        assert!(head.contains("cache-control: no-store"), "{head}");
+        out
+    }
+
+    fn reads(&self, path: &str) -> Value {
+        let (status, _, out) = self.get(path);
+        assert_eq!(status, 200, "{path}: {out}");
+        out
+    }
+
+    /// `inbox` from `cursor` on, in a thread of its own.
+    fn waits(&self, cursor: &Value) -> JoinHandle<Reply> {
+        let (agent, path) = (self.clone(), format!("inbox?since={cursor}"));
+        std::thread::spawn(move || agent.get(&path))
+    }
+}
+
+impl Served {
+    fn new() -> Self {
+        Self::with(|_| {})
+    }
+
+    fn with(change: impl FnOnce(&mut Api)) -> Self {
+        let owner = Owner::of(&temp_dir());
+        let mut access = Access::open(&owner.data_dir).unwrap();
+        let mut token = |role: &Role| bearer(access.new_role_token(role).unwrap().reveal());
+        let headers = [token(&eng()), token(&prod())];
+        let board = Board::new(Store::open_in_memory().unwrap());
+        let config = Config::default();
+        let mut api = Api {
+            door: Door::new(&owner.data_dir),
+            ..Api::from(&config)
+        };
+        change(&mut api);
+        let app = router(board.clone(), HostPolicy::new(&[]), api);
+        let server = start(app, board.clone(), Limits::from(&config));
+        let addr = server.addr;
+        let [eng, prod] = headers.map(|header| Agent { addr, header });
+        Served {
+            server: Some(server),
+            addr,
+            board,
+            owner,
+            eng,
+            prod,
+        }
+    }
+
+    fn store<T: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
+        let rt = tokio::runtime::Builder::new_current_thread().build();
+        rt.unwrap().block_on(self.board.call_once(f)).unwrap()
+    }
+
+    fn cursor(&self) -> i64 {
+        self.store(|s| s.cursor().unwrap())
+    }
+
+    /// The owner answers on the page.
+    fn answer(&self, id: &str, choice: Option<&str>, note: &str) {
+        let created = self.reads_created(id);
+        let body = json!({ "choice": choice, "note": note, "for": created }).to_string();
+        let headers = [&*self.owner.header(), JSON, &length(&body)];
+        let mut s = open(self.addr, &format!("POST /api/asks/{id}/answer"), &headers);
+        s.write_all(body.as_bytes()).unwrap();
+        let (status, _, out) = reply(s);
+        assert_eq!(status, 200, "{out}");
+    }
+
+    fn reads_created(&self, id: &str) -> Value {
+        let id = id.to_owned();
+        self.store(move |s| s.ask(&id).unwrap().unwrap().doc["createdAt"].clone())
+    }
+
+    fn remove(&self, id: &'static str) {
+        self.store(|s| s.remove(id, None).unwrap());
+    }
+
+    fn reopen(&self, id: &'static str) {
+        self.store(|s| s.reopen(id).unwrap());
+    }
+
+    fn stop(&mut self) -> Stopped {
+        stop(self.server.take().unwrap())
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        if let Some(server) = self.server.take() {
+            stop(server);
+        }
+        let _ = std::fs::remove_dir_all(&self.owner.data_dir);
+    }
+}
+
+fn length(body: &str) -> String {
+    format!("Content-Length: {}", body.len())
+}
+
+fn eng() -> Role {
+    Role::new("engineering").unwrap()
+}
+
+fn prod() -> Role {
+    Role::new("product").unwrap()
+}
+
+/// What an agent has to say; the board knows the rest.
+fn ask() -> Value {
+    json!({
+        "title": "Guest orders", "question": "Do we keep them?",
+        "options": [{ "key": "a", "label": "Keep" }, { "key": "b", "label": "Remove" }],
+    })
+}
+
+fn with(field: &str, value: Value) -> Value {
+    let mut ask = ask();
+    ask[field] = value;
+    ask
+}
+
+// ---- the round trip ----
+
+#[test]
+fn an_ask_travels_to_the_owner_and_back() {
+    let board = Served::new();
+    let refs = json!({ "topic": "checkout", "issue": "118" });
+    let up = board.eng.push("q", with("refs", refs.clone())).2;
+    assert_eq!(
+        up,
+        json!({ "id": "q", "version": 1, "state": "open", "long": [] })
+    );
+    let nothing = board.eng.reads("inbox");
+    assert_eq!(nothing, json!({ "cursor": 0, "asks": [] }));
+
+    board.answer("q", Some("a"), "Only small ones.");
+    let inbox = board.eng.reads("inbox");
+    let at = inbox["asks"][0]["at"].clone();
+    let answer = json!({
+        "kind": "choice_with_note", "answerVersion": 1, "choice": "a", "label": "Keep",
+        "note": "Only small ones.", "at": at, "auth": "owner-key",
+    });
+    let mut entry = answer.clone();
+    entry["id"] = json!("q");
+    entry["refs"] = refs;
+    assert_eq!(inbox, json!({ "cursor": 2, "asks": [entry] }));
+    assert_eq!(board.eng.reads("inbox"), inbox, "every time");
+
+    let settle = json!({ "id": "q", "answerVersion": 1, "record": "docs/12.md" });
+    let locked = board.eng.does("settle", settle);
+    assert_eq!(
+        (&locked["state"], &locked["version"]),
+        (&json!("settled"), &json!(2))
+    );
+    assert_eq!(locked["ask"]["question"], "Do we keep them?");
+    assert_eq!(locked["ask"]["role"], "engineering");
+    let mut recorded = answer;
+    recorded["record"] = json!("docs/12.md");
+    assert_eq!(locked["answer"], recorded);
+    assert_eq!(board.eng.reads("inbox")["asks"], json!([]));
+    assert_eq!(board.eng.reads("mine?id=q"), locked);
+}
+
+#[test]
+fn an_inbox_says_what_kind_of_answer_it_is() {
+    let board = Served::new();
+    for id in [
+        "choice", "noted", "words", "later", "none", "gone", "again", "moved",
+    ] {
+        assert_eq!(board.eng.push(id, ask()).0, 200);
+    }
+    board.answer("choice", Some("b"), "");
+    board.answer("noted", Some("b"), "soon");
+    board.answer("words", None, "Ask me tomorrow.");
+    board.answer("later", Some("later"), "after Friday");
+    board.remove("gone");
+    board.answer("again", Some("a"), "");
+    let record = json!({ "id": "again", "answerVersion": 1, "record": "r" });
+    board.eng.does("settle", record);
+    board.reopen("again");
+    // The owner chose "Remove" here, and that is no longer what the option says.
+    board.answer("moved", Some("b"), "");
+    let mut other = ask();
+    other["options"][1]["label"] = json!("Delete the shop");
+    board
+        .eng
+        .does("push", json!({ "id": "moved", "version": 1, "ask": other }));
+
+    let inbox = board.eng.reads("inbox")["asks"].clone();
+    let shown: Vec<Value> = inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let mut entry = entry.clone();
+            for field in ["at", "auth"] {
+                entry.as_object_mut().unwrap().remove(field);
+            }
+            entry
+        })
+        .collect();
+    let want = [
+        json!({ "id": "choice", "kind": "choice", "answerVersion": 1, "choice": "b", "label": "Remove" }),
+        json!({ "id": "noted", "kind": "choice_with_note", "answerVersion": 1, "choice": "b", "label": "Remove", "note": "soon" }),
+        json!({ "id": "words", "kind": "own_words", "answerVersion": 1, "note": "Ask me tomorrow." }),
+        json!({ "id": "gone", "kind": "removed" }),
+        json!({ "id": "again", "kind": "reopened", "choice": "a", "label": "Keep", "record": "r" }),
+        json!({ "id": "moved", "kind": "choice", "answerVersion": 1, "choice": "b", "corrected": true }),
+    ];
+    assert_eq!(shown, want);
+    assert!(inbox
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|e| e["at"].is_string()));
+
+    // Settling raises the ask's version too, and that is no correction.
+    let locked = board
+        .eng
+        .does("settle", json!({ "id": "choice", "answerVersion": 1 }));
+    assert_eq!(locked["answer"]["label"], "Remove");
+    let late = board
+        .eng
+        .does("settle", json!({ "id": "moved", "answerVersion": 1 }));
+    assert_eq!(late["answer"]["corrected"], true);
+}
+
+/// The project's data is an answer too, and no question text gets into either list.
+#[test]
+fn neither_list_repeats_a_text_of_the_ask() {
+    let board = Served::new();
+    let full = json!({
+        "title": "SECRET", "question": "SECRET", "why": "SECRET", "blocks": "SECRET",
+        "context": ["SECRET"], "project": { "x": "SECRET" }, "refs": { "topic": "t" },
+        "options": [{ "key": "a", "label": "Keep", "detail": "SECRET" }, { "key": "b", "label": "SECRET" }],
+    });
+    for id in ["answered", "removed", "later"] {
+        assert_eq!(board.eng.push(id, full.clone()).0, 200);
+    }
+    board.store(|s| {
+        let created = s.ask("answered").unwrap().unwrap().doc["createdAt"].clone();
+        let given = AnswerIn {
+            for_created_at: created.as_str().unwrap().into(),
+            project: json!({ "retry": [1] }).as_object().cloned(),
+            choice: Some("a".into()),
+            ..AnswerIn::default()
+        };
+        s.answer_ask("answered", given).unwrap();
+    });
+    board.remove("removed");
+    board.answer("later", Some("later"), "");
+    let inbox = board.eng.reads("inbox");
+    assert_eq!(inbox["asks"][0]["project"], json!({ "retry": [1] }));
+    let mine = board.eng.reads("mine");
+    assert_eq!(mine["asks"].as_array().unwrap().len(), 3);
+    for list in [inbox, mine] {
+        assert!(!list.to_string().contains("SECRET"), "{list}");
+    }
+}
+
+#[test]
+fn mine_says_where_each_ask_stands_and_who_else_asks() {
+    let board = Served::new();
+    let on = |topic: &str| with("refs", json!({ "topic": topic }));
+    for id in [
+        "open",
+        "later",
+        "answered",
+        "settled",
+        "withdrawn",
+        "removed",
+        "reopened",
+    ] {
+        assert_eq!(board.eng.push(id, on(id)).0, 200);
+    }
+    let mut draft = on("draft");
+    draft["status"] = json!("draft");
+    assert_eq!(board.eng.push("draft", draft).2["state"], "draft");
+    assert_eq!(board.eng.push("plain", ask()).0, 200);
+    board.answer("later", Some("later"), "after Friday");
+    for id in ["answered", "settled", "reopened"] {
+        board.answer(id, Some("a"), "yes");
+    }
+    for id in ["settled", "reopened"] {
+        board
+            .eng
+            .does("settle", json!({ "id": id, "answerVersion": 1 }));
+    }
+    board.reopen("reopened");
+    board.remove("removed");
+    let moot = json!({ "id": "withdrawn", "version": 1, "reason": "moot" });
+    board.eng.does("withdraw", moot);
+    // Only an open one counts, whatever it has been answered, and only with the same text.
+    let mut hidden = on("later");
+    hidden["status"] = json!("draft");
+    for (id, other) in [
+        ("p1", on("open")),
+        ("p2", hidden),
+        ("p3", on("Answered")),
+        ("p4", on("draft")),
+    ] {
+        assert_eq!(board.prod.push(id, other).0, 200);
+    }
+    board.answer("p1", Some("a"), "");
+
+    let mine = board.eng.reads("mine");
+    let shown: Vec<_> = mine["asks"].as_array().unwrap().iter().collect();
+    let states: Vec<_> = shown.iter().map(|a| (&a["id"], &a["state"])).collect();
+    assert!(
+        states[..8].iter().all(|(id, state)| id == state),
+        "{states:?}"
+    );
+    assert_eq!(states.len(), 9);
+    let shared: Vec<_> = shown
+        .iter()
+        .filter(|a| a["alsoAsked"] == true)
+        .map(|a| &a["id"])
+        .collect();
+    assert_eq!(shared, ["open", "draft"]);
+    let later = json!({
+        "id": "later", "version": 1, "state": "later", "alsoAsked": false,
+        "refs": { "topic": "later" }, "note": "after Friday",
+    });
+    assert_eq!(shown[1], &later);
+    assert!(
+        shown.iter().skip(2).all(|a| a.get("note").is_none()),
+        "{mine}"
+    );
+    assert!(!mine.to_string().contains("product"), "{mine}");
+}
+
+// ---- push ----
+
+fn lost_file() -> Value {
+    json!([{ "name": "n", "url": format!("/_blob/{}", "0".repeat(32)) }])
+}
+
+/// Each with its refusal, and what of the message says where to look.
+fn bad_asks() -> Vec<(Value, u16, &'static str, &'static str)> {
+    let gone = lost_file();
+    vec![
+        (with("title", json!(1)), 422, "invalid", "/title"),
+        (with("titel", json!("x")), 422, "invalid", "titel"),
+        (
+            with("options", json!([{ "key": "a" }])),
+            422,
+            "invalid",
+            "/options/0",
+        ),
+        (
+            with("recommended", json!("z")),
+            422,
+            "invalid",
+            "recommended",
+        ),
+        (with("settledAt", json!(T1)), 422, "invalid", "settledAt"),
+        (
+            with("title", json!("x".repeat(901))),
+            422,
+            "too_long",
+            "/title",
+        ),
+        (
+            with("files", gone.clone()),
+            422,
+            "unknown_file",
+            "/files/0/url",
+        ),
+        (
+            with("project", json!({ "map": gone[0]["url"] })),
+            422,
+            "unknown_file",
+            "/project",
+        ),
+        (
+            with("sensitive", json!(true)),
+            403,
+            "needs_passkey",
+            "passkey",
+        ),
+        (with("role", json!("product")), 403, "wrong_role", "token"),
+        (
+            with("replaces", json!("answered")),
+            409,
+            "answered",
+            "answered",
+        ),
+        (
+            with("replaces", json!("nobody")),
+            404,
+            "not_found",
+            "nobody",
+        ),
+        (
+            with("project", json!({ "x": "y".repeat(MAX_DOC_BYTES) })),
+            413,
+            "too_big",
+            "65536",
+        ),
+    ]
+}
+
+#[test]
+fn a_refused_push_says_what_to_mend_and_writes_nothing() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("answered", ask()).0, 200);
+    board.answer("answered", Some("b"), "");
+    let before = board.cursor();
+    for (doc, status, code, hint) in bad_asks() {
+        let refused = board.eng.push("new", doc);
+        assert_refused(&refused, status, code, hint);
+        let message = refused.2["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{hint}: {message}");
+        assert!(message.len() < 300, "it repeats the ask: {message}");
+    }
+    let long = board
+        .eng
+        .push("new", with("title", json!("x".repeat(901))))
+        .2;
+    assert_eq!(
+        long["texts"],
+        json!([{ "field": "/title", "length": 901, "limit": 900 }])
+    );
+    let foreign = board.eng.push("new", with("files", lost_file())).2;
+    assert_eq!(foreign["field"], "/files/0/url");
+    let replaced = board.eng.push("new", with("replaces", json!("answered"))).2;
+    assert_eq!(
+        (
+            &replaced["answer"]["label"],
+            &replaced["answer"]["answerVersion"]
+        ),
+        (&json!("Remove"), &json!(1))
+    );
+    assert_refused(&board.eng.push("Bad Id", ask()), 422, "invalid", "an id");
+    assert_eq!(board.cursor(), before, "something was written");
+}
+
+#[test]
+fn a_correction_names_the_version_it_read_and_changes_no_more_than_it_may() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("live", ask()).0, 200);
+    let before = board.cursor();
+    let other = with("title", json!("other"));
+    let unread = board.eng.push("live", other.clone());
+    assert_refused(&unread, 409, "version_required", "no version");
+    assert_eq!(unread.2["version"], 1);
+    let correct = |version: i64, doc: &Value| {
+        board.eng.post(
+            "push",
+            &json!({ "id": "live", "version": version, "ask": doc }),
+        )
+    };
+    let old = correct(7, &other);
+    assert_refused(&old, 409, "version_moved", "a version nobody has");
+    assert_eq!(old.2["version"], 1);
+    let mut moved = other.clone();
+    moved["createdAt"] = json!(T1);
+    assert_refused(
+        &correct(1, &moved),
+        409,
+        "created_at_changed",
+        "another time",
+    );
+    moved = with("replaces", json!("older"));
+    assert_refused(
+        &correct(1, &moved),
+        409,
+        "replaces_changed",
+        "a late replaces",
+    );
+    assert_eq!(board.cursor(), before, "something was written");
+    assert_eq!(correct(1, &other).2["version"], 2);
+}
+
+#[test]
+fn a_body_the_board_does_not_know_is_refused_by_name() {
+    let board = Served::new();
+    let good = json!({ "id": "q", "ask": ask() });
+    for (call, body, hint) in [
+        (
+            "push",
+            json!({ "id": "q", "ask": ask(), "role": "product" }),
+            "role",
+        ),
+        (
+            "push",
+            json!({ "id": "q", "ask": ask(), "urgent": true }),
+            "urgent",
+        ),
+        ("push", json!({ "id": "q" }), "send an ask"),
+        ("push", json!({ "id": "q", "publish": true }), "version"),
+        (
+            "push",
+            json!({ "id": "q", "version": 1, "publish": true, "ask": ask() }),
+            "publish",
+        ),
+        (
+            "push",
+            json!({ "id": "q", "ask": "text" }),
+            "expected a map",
+        ),
+        ("settle", json!({ "id": "q", "answer": 1 }), "answerVersion"),
+        (
+            "settle",
+            json!({ "id": "q", "answerVersion": 1, "role": "product" }),
+            "role",
+        ),
+        (
+            "withdraw",
+            json!({ "id": "q", "reason": "moot" }),
+            "version",
+        ),
+        ("withdraw", json!({ "id": "q", "version": 1 }), "reason"),
+    ] {
+        let refused = board.eng.post(call, &body);
+        assert_refused(&refused, 400, "malformed", &body.to_string());
+        let message = refused.2["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{hint}: {message}");
+    }
+    for ty in ["Content-Type: text/plain", "Accept: */*"] {
+        let refused = board.eng.send("push", ty, &good.to_string());
+        assert_refused(&refused, 415, "not_json", ty);
+    }
+    for (path, code) in [
+        ("inbox?since=x", "bad_cursor"),
+        ("inbox?sinse=1", "bad_cursor"),
+        ("mine?role=product", "bad_query"),
+    ] {
+        assert_refused(&board.eng.get(path), 400, code, path);
+    }
+    assert_eq!(board.cursor(), 0);
+}
+
+/// A newer client has to hear why a call of its own doesn't work here, not a bare 404.
+#[test]
+fn a_call_this_board_does_not_have_says_which_board_it_is() {
+    let board = Served::new();
+    let version = env!("CARGO_PKG_VERSION");
+    let replies = [
+        board.eng.get("poke"),
+        board.eng.get("push"),
+        board.eng.get("mine/q"),
+        board.eng.post("poke", &json!({})),
+        board.eng.post("inbox", &json!({})),
+    ];
+    for refused in replies {
+        assert_refused(&refused, 404, "unknown_call", "a call from the future");
+        assert!(refused.2["message"].as_str().unwrap().contains(version));
+    }
+}
+
+/// The client that lost the reply knows neither the time nor the version the board gave the ask.
+#[test]
+fn a_push_whose_reply_was_lost_is_sent_again_as_it_was() {
+    let board = Served::new();
+    let first = board.eng.push("q", ask()).2;
+    let before = board.cursor();
+    assert_eq!(board.eng.push("q", ask()).2, first);
+    assert_eq!(board.cursor(), before);
+    board.answer("q", Some("a"), "");
+    let answered = board.eng.push("q", ask());
+    assert_eq!(
+        (answered.0, &answered.2["state"]),
+        (200, &json!("answered"))
+    );
+    // The time stays with the ask when a correction doesn't name it.
+    let created = board.reads_created("q");
+    let fixed = with("title", json!("Guest orders, fixed"));
+    board
+        .eng
+        .does("push", json!({ "id": "q", "version": 1, "ask": fixed }));
+    assert_eq!(board.reads_created("q"), created);
+    board
+        .eng
+        .does("settle", json!({ "id": "q", "answerVersion": 1 }));
+    assert_refused(&board.eng.push("q", fixed), 409, "closed", "once settled");
+    board.store(|s| s.delete_now("q").unwrap());
+    assert_refused(&board.eng.push("q", ask()), 409, "id_used", "once deleted");
+}
+
+#[test]
+fn a_long_text_goes_up_with_a_warning_and_a_replaced_ask_comes_back_with_its_later() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("old", ask()).0, 200);
+    board.answer("old", Some("later"), "after Friday");
+    let mut newer = with("title", json!("x".repeat(91)));
+    newer["replaces"] = json!("old");
+    let up = board.eng.push("new", newer.clone()).2;
+    assert_eq!(
+        up["long"],
+        json!([{ "field": "/title", "length": 91, "limit": 90 }])
+    );
+    assert_eq!(up["replaced"]["id"], "old");
+    let later = &up["replaced"]["answer"];
+    assert_eq!(
+        (&later["kind"], &later["note"]),
+        (&json!("later"), &json!("after Friday"))
+    );
+    assert_eq!(board.eng.push("new", newer).2, up, "sent again");
+}
+
+// ---- drafts ----
+
+#[test]
+fn a_draft_is_reviewed_by_another_role_and_goes_up_as_it_was_read() {
+    let board = Served::new();
+    let mut draft = ask();
+    draft["status"] = json!("draft");
+    assert_eq!(board.eng.push("q", draft.clone()).2["state"], "draft");
+    let read = board.prod.reads("mine?id=q");
+    assert_eq!(
+        (&read["state"], &read["version"]),
+        (&json!("draft"), &json!(1))
+    );
+    assert_eq!(read["ask"]["question"], "Do we keep them?");
+    assert_eq!(board.prod.reads("mine")["asks"], json!([]));
+
+    let publish = |version: i64| json!({ "id": "q", "version": version, "publish": true });
+    let by_another = [
+        board.prod.post("push", &publish(1)),
+        board.prod.push("q", draft.clone()),
+        board.prod.post(
+            "withdraw",
+            &json!({ "id": "q", "version": 1, "reason": "no" }),
+        ),
+    ];
+    for refused in by_another {
+        assert_refused(&refused, 403, "wrong_role", "a reviewer only reads");
+    }
+    assert_refused(
+        &board.eng.push("q", ask()),
+        409,
+        "draft",
+        "a push publishes nothing",
+    );
+    draft["title"] = json!("Another title");
+    board
+        .eng
+        .does("push", json!({ "id": "q", "version": 1, "ask": draft }));
+    let moved = board.eng.post("push", &publish(1));
+    assert_refused(&moved, 409, "version_moved", "changed after the review");
+    assert_eq!(moved.2["version"], 2);
+    for again in [false, true] {
+        let up = board.eng.does("push", publish(2));
+        assert_eq!(
+            (&up["state"], &up["version"]),
+            (&json!("open"), &json!(2)),
+            "again: {again}"
+        );
+    }
+    let refused = board.prod.get("mine?id=q");
+    assert_refused(&refused, 403, "wrong_role", "no longer a draft");
+    draft["title"] = json!("A third title");
+    assert_refused(
+        &board.eng.push("q", draft.clone()),
+        409,
+        "not_draft",
+        "back to a draft",
+    );
+
+    assert_eq!(board.eng.push("moot", draft).0, 200);
+    let gone = json!({ "id": "moot", "version": 1, "reason": "moot" });
+    assert_eq!(board.eng.does("withdraw", gone.clone())["state"], "gone");
+    assert_refused(&board.eng.post("withdraw", &gone), 404, "not_found", "gone");
+}
+
+// ---- settle and withdraw ----
+
+#[test]
+fn a_settle_that_comes_too_late_brings_the_new_answer() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    let settle = |version: Value, record: &str| {
+        let mut body = json!({ "id": "q", "record": record });
+        body["answerVersion"] = version;
+        board.eng.post("settle", &body)
+    };
+    assert_refused(&settle(json!(1), "r"), 409, "not_answered", "no answer yet");
+    board.answer("q", Some("a"), "");
+    board.answer("q", Some("b"), "Changed my mind.");
+    for unread in [json!(1), json!(null)] {
+        let moved = settle(unread, "r");
+        assert_refused(&moved, 409, "answer_moved", "another answer");
+        let mut entry = board.eng.reads("inbox")["asks"][0].clone();
+        entry.as_object_mut().unwrap().remove("id");
+        assert_eq!(moved.2["answer"], entry, "it reads like the inbox");
+        assert_eq!(entry["label"], "Remove");
+    }
+    board.answer("q", Some("later"), "not now");
+    let later = settle(json!(2), "r").2["answer"].clone();
+    assert_eq!(
+        (&later["kind"], &later["note"]),
+        (&json!("later"), &json!("not now"))
+    );
+    assert!(
+        later.get("answerVersion").is_none(),
+        "nothing to settle: {later}"
+    );
+    assert_refused(&settle(json!(3), "r"), 409, "not_answered", "later");
+    board.answer("q", Some("a"), "");
+    assert_refused(&settle(json!(4), " "), 422, "invalid", "an empty record");
+    assert_eq!(settle(json!(4), "commit 1f2e").0, 200);
+    let again = settle(json!(4), "commit 77aa");
+    assert_refused(&again, 409, "already_settled", "a second session");
+    assert_eq!(again.2["record"], "commit 1f2e");
+    assert!(again.2["at"].is_string(), "{again:?}");
+}
+
+#[test]
+fn of_two_sessions_that_settle_at_once_one_is_told_to_act() {
+    let board = Served::new();
+    for round in 0..10 {
+        let id = format!("q{round}");
+        assert_eq!(board.eng.push(&id, ask()).0, 200);
+        board.answer(&id, Some("a"), "");
+        let gate = Arc::new(Barrier::new(2));
+        let sessions = ["one", "two"].map(|name| {
+            let (agent, gate, id) = (board.eng.clone(), Arc::clone(&gate), id.clone());
+            std::thread::spawn(move || {
+                gate.wait();
+                let body = json!({ "id": id, "answerVersion": 1, "record": name });
+                agent.post("settle", &body)
+            })
+        });
+        let mut replies = sessions.map(|s| s.join().unwrap());
+        replies.sort_by_key(|reply| reply.0);
+        let [won, lost] = replies;
+        assert_eq!(won.0, 200, "{won:?}");
+        assert_refused(&lost, 409, "already_settled", "the slower one");
+        assert_eq!(lost.2["record"], won.2["answer"]["record"]);
+    }
+}
+
+#[test]
+fn a_removal_is_acknowledged_and_never_an_answer() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    board.answer("q", Some("a"), "");
+    board.remove("q");
+    let named = json!({ "id": "q", "answerVersion": 1 });
+    assert_refused(
+        &board.eng.post("settle", &named),
+        410,
+        "removed",
+        "the answer it read",
+    );
+    let moot = json!({ "id": "q", "version": 2, "reason": "moot" });
+    assert_refused(
+        &board.eng.post("withdraw", &moot),
+        410,
+        "removed",
+        "a withdrawal",
+    );
+    let done = board.eng.does("settle", json!({ "id": "q" }));
+    assert_eq!(done["state"], "settled");
+    assert!(done.get("answer").is_none(), "{done}");
+    assert_eq!(board.eng.reads("inbox")["asks"], json!([]));
+}
+
+#[test]
+fn a_withdrawal_never_loses_an_answer() {
+    let board = Served::new();
+    for id in ["q", "reopened"] {
+        assert_eq!(board.eng.push(id, ask()).0, 200);
+        board.answer(id, Some("a"), "");
+    }
+    let withdraw = |id: &str, version: i64, reason: &str| {
+        let body = json!({ "id": id, "version": version, "reason": reason });
+        board.eng.post("withdraw", &body)
+    };
+    let answered = withdraw("q", 1, "moot");
+    assert_refused(&answered, 409, "answered", "a decision");
+    assert_eq!(
+        (
+            &answered.2["answer"]["kind"],
+            &answered.2["answer"]["answerVersion"]
+        ),
+        (&json!("choice"), &json!(1))
+    );
+    board
+        .eng
+        .does("settle", json!({ "id": "reopened", "answerVersion": 1 }));
+    board.reopen("reopened");
+    let reopened = withdraw("reopened", 3, "moot");
+    assert_refused(&reopened, 409, "answered", "the owner asked for it back");
+    assert_eq!(reopened.2["answer"]["kind"], "reopened");
+
+    board.answer("q", Some("later"), "after Friday");
+    assert_refused(&withdraw("q", 7, "moot"), 409, "version_moved", "unread");
+    assert_refused(&withdraw("q", 1, ""), 422, "invalid", "no reason");
+    let taken = withdraw("q", 1, "moot").2;
+    assert_eq!(
+        (&taken["state"], &taken["answer"]["note"]),
+        (&json!("withdrawn"), &json!("after Friday"))
+    );
+    assert_refused(&withdraw("q", 2, "moot"), 409, "closed", "twice");
+}
+
+#[test]
+fn a_role_neither_reads_nor_changes_another_roles_ask() {
+    let board = Served::new();
+    assert_eq!(
+        board.eng.push("q", with("refs", json!({ "topic": "t" }))).0,
+        200
+    );
+    board.answer("q", Some("a"), "secret note");
+    let before = board.cursor();
+    let tries = [
+        board.prod.get("mine?id=q"),
+        board.prod.push("q", ask()),
+        board
+            .prod
+            .post("push", &json!({ "id": "q", "version": 1, "ask": ask() })),
+        board
+            .prod
+            .post("push", &json!({ "id": "q", "version": 1, "publish": true })),
+        board.prod.push("mine-now", with("replaces", json!("q"))),
+        board
+            .prod
+            .post("settle", &json!({ "id": "q", "answerVersion": 1 })),
+        board
+            .prod
+            .post("settle", &json!({ "id": "q", "answerVersion": 7 })),
+        board.prod.post(
+            "withdraw",
+            &json!({ "id": "q", "version": 1, "reason": "moot" }),
+        ),
+    ];
+    for refused in tries {
+        assert_refused(&refused, 403, "wrong_role", "another role's ask");
+        let said = refused.2.to_string();
+        assert!(
+            !said.contains("secret") && !said.contains("engineering"),
+            "{said}"
+        );
+    }
+    assert_eq!(board.prod.reads("inbox")["asks"], json!([]));
+    assert_eq!(board.prod.reads("mine")["asks"], json!([]));
+    assert_eq!(board.cursor(), before);
+}
+
+// ---- waiting ----
+
+/// Only what the owner does to this role's asks: anything else would wake every agent for nothing.
+#[test]
+fn a_waiting_inbox_wakes_on_the_owner_and_on_nobody_else() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    assert_eq!(board.prod.push("theirs", ask()).0, 200);
+    let cursor = board.eng.reads("inbox")["cursor"].clone();
+    let waiting = board.eng.waits(&cursor);
+    board.answer("theirs", Some("a"), "");
+    assert_eq!(board.eng.push("another", ask()).0, 200);
+    std::thread::sleep(SETTLED);
+    assert!(!waiting.is_finished(), "woken by others");
+    let t0 = Instant::now();
+    board.answer("q", Some("a"), "");
+    let woken = waiting.join().unwrap().2;
+    assert!(t0.elapsed() < SOON, "slept through the answer");
+    assert_eq!(woken["asks"][0]["id"], "q");
+
+    // What came between two calls isn't missed, and neither is a cursor from another board.
+    board.remove("another");
+    for since in [woken["cursor"].clone(), json!(999)] {
+        let t0 = Instant::now();
+        let seen = board.eng.waits(&since).join().unwrap().2;
+        assert!(t0.elapsed() < SOON, "{since} waited");
+        assert_eq!(
+            seen["asks"].as_array().unwrap().len(),
+            2,
+            "all of it: {seen}"
+        );
+    }
+}
+
+#[test]
+fn a_quiet_wait_ends_with_the_same_inbox() {
+    let wait = Duration::from_millis(600);
+    let board = Served::with(|api| api.poll_wait = wait);
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    board.answer("q", Some("a"), "");
+    let before = board.eng.reads("inbox");
+    let t0 = Instant::now();
+    let waiting = board.eng.waits(&before["cursor"]);
+    // The traffic of others neither ends the wait nor makes it longer.
+    for n in 0..5 {
+        assert_eq!(board.prod.push(&format!("p{n}"), ask()).0, 200);
+    }
+    let after = waiting.join().unwrap().2;
+    assert!(
+        t0.elapsed() >= wait && t0.elapsed() < SOON,
+        "{:?}",
+        t0.elapsed()
+    );
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_stop_answers_a_waiting_inbox_at_once() {
+    let mut board = Served::new();
+    let waiting = board.eng.waits(&json!(0));
+    std::thread::sleep(SETTLED);
+    let t0 = Instant::now();
+    assert_eq!(board.stop(), Stopped::Drained);
+    assert!(t0.elapsed() < SOON, "the wait held the stop");
+    assert_eq!(waiting.join().unwrap().0, 200);
+}
+
+/// By the answer it was waiting for, or by the end of the wait: a revoked token learns neither.
+#[test]
+fn a_token_revoked_during_a_wait_gets_no_inbox() {
+    for answered in [true, false] {
+        let board = Served::with(|api| {
+            if !answered {
+                api.poll_wait = 2 * SETTLED;
+            }
+        });
+        assert_eq!(board.eng.push("q", ask()).0, 200);
+        let waiting = board.eng.waits(&json!(0));
+        std::thread::sleep(SETTLED);
+        assert!(!waiting.is_finished(), "it didn't wait");
+        let mut access = Access::open(&board.owner.data_dir).unwrap();
+        access.revoke(&eng()).unwrap();
+        if answered {
+            board.answer("q", Some("a"), "secret");
+        }
+        let ended = waiting.join().unwrap();
+        assert_refused(&ended, 401, "no_token", "revoked");
+        assert!(!ended.2.to_string().contains("secret"), "{ended:?}");
+    }
+}
+
+// ---- the body ----
+
+#[test]
+fn a_body_too_big_or_too_slow_is_refused_and_the_client_hears_why() {
+    let board = Served::with(|api| api.body_timeout = Duration::from_millis(500));
+    let huge = with("project", json!({ "x": "y".repeat(4 * MAX_DOC_BYTES) }));
+    assert_refused(
+        &board.eng.push("q", huge),
+        413,
+        "too_big",
+        "over the body limit",
+    );
+    let body = json!({ "id": "q", "ask": ask() }).to_string();
+    let headers = [&*board.eng.header, JSON, &length(&body)];
+    let mut slow = open(board.addr, "POST /api/agent/push", &headers);
+    slow.write_all(&body.as_bytes()[..20]).unwrap();
+    assert_refused(&reply(slow), 408, "too_slow", "half a body");
+    let mut cut = open(board.addr, "POST /api/agent/push", &headers);
+    cut.write_all(&body.as_bytes()[..20]).unwrap();
+    drop(cut);
+    std::thread::sleep(SETTLED);
+    assert_eq!(board.cursor(), 0);
+    // An ask as big as the store takes fits with what goes around it.
+    let spare = MAX_DOC_BYTES - 400;
+    let full = with("project", json!({ "x": "y".repeat(spare) }));
+    assert_eq!(board.eng.push("q", full).0, 200);
+}

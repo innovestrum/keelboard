@@ -1,5 +1,5 @@
 //! What the board page calls (ADR-0009): signing in, the asks with their answers, a long-poll for
-//! changes, answering and removing.
+//! changes, answering and removing. What agents call is in [`agent`].
 //!
 //! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
 //! two checks that keep foreign pages out.
@@ -28,20 +28,25 @@ use serde_json::{json, Map, Value};
 use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
-use crate::http::{Board, CallError};
+use crate::http::Board;
 use crate::model::{AnswerIn, OwnerAuth, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
 
+mod agent;
 mod door;
+mod refusal;
 mod sign_in;
 
 pub use door::Door;
 use door::Session;
+use refusal::Refused;
 
 /// How long a poll waits for a change; well under the 60 s after which nginx, for one, cuts a silent request.
 const POLL_WAIT: Duration = Duration::from_secs(25);
 /// An oversized body is read on and thrown away up to here, so that its client hears the refusal.
 const MAX_DISCARDED_BYTES: usize = 16 * MAX_DOC_BYTES;
+/// Room for an ask of [`MAX_DOC_BYTES`] and what goes around it, so that the store judges its size.
+const MAX_AGENT_BYTES: usize = 2 * MAX_DOC_BYTES;
 
 #[derive(Clone)]
 pub struct Api {
@@ -71,96 +76,19 @@ struct Shared {
 
 pub(crate) fn routes(board: Board, api: Api) -> Router {
     let shared = Shared { board, api };
-    let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
+    let open = Router::new()
+        .route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in))
+        .merge(agent::unknown_routes());
     let owners = Router::new()
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/remove", post(remove))
         .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
-    guarded(open.with_state(shared.clone()), Needs::Nothing, &api).merge(guarded(
-        owners.with_state(shared),
-        Needs::SignIn,
-        &api,
-    ))
-}
-
-/// A refusal as the page gets it: `code` picks what it tells the owner, `message` is for a developer.
-#[derive(Debug)]
-struct Refused {
-    status: StatusCode,
-    code: &'static str,
-    message: String,
-}
-
-impl Refused {
-    fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
-        Refused {
-            status,
-            code,
-            message: message.into(),
-        }
-    }
-
-    fn internal(cause: &dyn std::fmt::Display) -> Self {
-        eprintln!("keelboard: api: {cause}");
-        Self::new(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "internal",
-            "the board failed; its log says why",
-        )
-    }
-}
-
-impl IntoResponse for Refused {
-    fn into_response(self) -> Response {
-        let body = json!({ "code": self.code, "message": self.message });
-        (self.status, json_response(&body)).into_response()
-    }
-}
-
-impl From<Error> for Refused {
-    fn from(e: Error) -> Self {
-        let (status, code) = match &e {
-            e if e.is_busy() => {
-                return Self::new(
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "busy",
-                    "another program holds the database: not saved, try again",
-                )
-            }
-            // Reworded: a removal gets it too.
-            Error::StaleAnswer { id, given, live } => {
-                return Self::new(
-                    StatusCode::CONFLICT,
-                    "stale",
-                    format!("{id} now holds the ask created at {live}, not the one from {given}"),
-                )
-            }
-            Error::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
-            Error::TooBig { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "too_big"),
-            Error::NeedsPasskey(_) => (StatusCode::FORBIDDEN, "needs_passkey"),
-            Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
-            Error::Removed(_) => (StatusCode::GONE, "removed"),
-            Error::NotOpen { .. } => (StatusCode::CONFLICT, "closed"),
-            Error::DiskFull(_) => (StatusCode::INSUFFICIENT_STORAGE, "disk_full"),
-            _ => return Self::internal(&e),
-        };
-        Self::new(status, code, e.to_string())
-    }
-}
-
-impl From<CallError> for Refused {
-    fn from(e: CallError) -> Self {
-        match e {
-            CallError::Closed => Self::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "stopping",
-                "the board is stopping: not saved, try again",
-            ),
-            CallError::Task(_) => Self::internal(&e),
-        }
-    }
+    let agents = agent::routes().with_state(shared.clone());
+    guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
+        .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
+        .merge(guarded(agents, Needs::RoleToken, &api))
 }
 
 fn json_response(body: &Value) -> Response {
@@ -176,6 +104,16 @@ pub(crate) enum Needs {
     SignIn,
     /// The files cookie will do too.
     SignInOrCookie,
+    RoleToken,
+}
+
+impl Needs {
+    fn max_body(self) -> usize {
+        match self {
+            Needs::RoleToken => MAX_AGENT_BYTES,
+            _ => MAX_DOC_BYTES,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -201,6 +139,10 @@ impl Guard {
                 // A write takes it from here, so a route left outside the door can't write.
                 parts.extensions.insert(auth);
             }
+            Needs::RoleToken => {
+                let role = self.api.door.role(&parts.headers).await?;
+                parts.extensions.insert(role);
+            }
         }
         Ok(())
     }
@@ -218,7 +160,7 @@ pub(crate) fn guarded(routes: Router, needs: Needs, api: &Api) -> Router {
 /// The key is checked after that, because it can end while a slow body comes in.
 async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let body = whole_body(body, guard.api.body_timeout).await;
+    let body = whole_body(body, guard.needs.max_body(), guard.api.body_timeout).await;
     let mut response = match guard.allows(&mut parts).await.and(body) {
         Ok(body) => next.run(Request::from_parts(parts, body.into())).await,
         Err(refused) => refused.into_response(),
@@ -432,8 +374,8 @@ fn is_json(headers: &HeaderMap) -> bool {
     essence.eq_ignore_ascii_case("application/json")
 }
 
-async fn whole_body(body: Body, within: Duration) -> Result<Vec<u8>, Refused> {
-    let read = tokio::time::timeout(within, read_body(body)).await;
+async fn whole_body(body: Body, limit: usize, within: Duration) -> Result<Vec<u8>, Refused> {
+    let read = tokio::time::timeout(within, read_body(body, limit)).await;
     read.unwrap_or_else(|_| {
         Err(Refused::new(
             StatusCode::REQUEST_TIMEOUT,
@@ -443,8 +385,8 @@ async fn whole_body(body: Body, within: Duration) -> Result<Vec<u8>, Refused> {
     })
 }
 
-/// The whole body, if it fits [`MAX_DOC_BYTES`].
-async fn read_body(mut body: Body) -> Result<Vec<u8>, Refused> {
+/// The whole body, if it fits `limit`.
+async fn read_body(mut body: Body, limit: usize) -> Result<Vec<u8>, Refused> {
     let (mut kept, mut size) = (Vec::new(), 0);
     while let Some(frame) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
         let frame =
@@ -453,40 +395,18 @@ async fn read_body(mut body: Body) -> Result<Vec<u8>, Refused> {
             continue;
         };
         size += data.len();
-        if size <= MAX_DOC_BYTES {
+        if size <= limit {
             kept.extend_from_slice(&data);
         } else if size > MAX_DISCARDED_BYTES {
             break;
         }
     }
-    if size > MAX_DOC_BYTES {
+    if size > limit {
         return Err(Refused::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "too_big",
-            format!("the body is over {MAX_DOC_BYTES} bytes"),
+            format!("the body is over {limit} bytes"),
         ));
     }
     Ok(kept)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The refusals no test over a socket can cause: they need a full disk or a broken database.
-    #[test]
-    fn a_failed_write_says_what_the_page_can_do() {
-        let full = Refused::from(Error::DiskFull("no space".into()));
-        assert_eq!(
-            (full.status, full.code),
-            (StatusCode::INSUFFICIENT_STORAGE, "disk_full")
-        );
-        let broken = Refused::from(Error::Db(rusqlite::Error::InvalidQuery));
-        assert_eq!(
-            (broken.status, broken.code),
-            (StatusCode::INTERNAL_SERVER_ERROR, "internal")
-        );
-        assert!(!broken.message.contains("Query"), "{}", broken.message);
-        assert_eq!(Refused::from(CallError::Closed).code, "stopping");
-    }
 }

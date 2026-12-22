@@ -33,7 +33,7 @@ It is built in two PRs. **The first makes the keys and changes no route:** a boa
 
 ### The check (second PR)
 
-- One check for the owner's routes and files, one for the agents' routes (#63). Both come before any store call.
+- One check for the owner's routes and files, one for the agents' routes ([0014](0014-agent-calls.md)). Both come before any store call.
 - The browser keeps the sign-in in `localStorage` and sends it in a header. A cookie would also go to every other port of the same address, `__Host-` ones too (tested in Chrome 159). Pictures need a cookie, because `<img>` sends no header; that one opens files only.
 - Each answer records `"auth": "owner-key"`.
 
@@ -49,7 +49,7 @@ How it is built:
 | Clearing | Signing in deletes the ones that have run out |
 
 - **The key is checked when it counts:** after a slow body has come in, and again after a poll's wait. Signing in looks the owner's key up again inside its write, so a sign-in with a key that is being replaced can't outlive it.
-- **The role comes from the token.** The agents' routes (#63) ask the same `Door`, never a parameter.
+- **The role comes from the token.** The agents' routes (0014) ask the same `Door`, never a parameter.
 - **What the log says:** signed in, signed out, and refused keys, at most one line a minute with a count. Never a key. A command says what it did on its own terminal; it can't write to the server's log.
 - **A damaged `access.db` stops the start.** If it is damaged while the board runs, every request for the board or a file is refused.
 - **A browser whose data was cleared** still counts as signed in until its 30 days are over, or until "Sign out everywhere".

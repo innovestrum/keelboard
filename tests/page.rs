@@ -10,6 +10,9 @@ use keelboard::http::{router, Board, HostPolicy};
 use keelboard::{Access, Api, Config, Door, Limits, Role, Store};
 use serde_json::{json, Value};
 
+#[path = "common/lost.rs"]
+mod lost;
+use lost::without_file;
 #[path = "common/owner.rs"]
 mod owner;
 use owner::Owner;
@@ -74,6 +77,13 @@ impl Bench {
         }
     }
 
+    fn lose(&mut self, url: &str) {
+        self.stop();
+        let store = self.board.take().unwrap();
+        self.board = Board::new(without_file(store, url));
+        self.start();
+    }
+
     fn store<T: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
         let rt = tokio::runtime::Builder::new_current_thread().build();
         rt.unwrap().block_on(self.board.call_once(f)).unwrap()
@@ -109,18 +119,16 @@ impl Bench {
                 access.unwrap().sign_out_everywhere().unwrap();
                 Value::Null
             }
-            "stop" => {
-                self.stop();
-                Value::Null
-            }
-            "start" => {
-                self.start();
-                Value::Null
-            }
+            "stop" => json!(self.stop()),
+            "start" => json!(self.start()),
             "blob" => {
                 let bytes: Vec<u8> = serde_json::from_value(step["bytes"].clone()).unwrap();
                 let ty = step["type"].as_str().unwrap().to_owned();
                 json!(self.store(move |s| s.put_blob(&bytes, &ty).unwrap().id.url()))
+            }
+            "lose" => {
+                self.lose(step["url"].as_str().unwrap());
+                Value::Null
             }
             "push" => {
                 let ask = step["ask"].clone();

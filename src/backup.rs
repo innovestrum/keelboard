@@ -966,8 +966,13 @@ mod tests {
         let mut b = Bench::new();
         let file = b.store.put_blob(b"picture", "image/png").unwrap().id;
         b.push("shows", Some(file));
-        // Never on the board, so nothing is lost.
-        b.push("made-up", BlobId::parse(&"0".repeat(32)));
+        // Never on the board, so nothing is lost. A push refuses such an ask now, an older build took it.
+        b.push("made-up", Some(file));
+        let raw = Connection::open(b.root.join("data/board.db")).unwrap();
+        let sql = "update asks set doc = replace(doc, ?1, ?2) where id = 'made-up'";
+        raw.execute(sql, [file.to_string(), "0".repeat(32)])
+            .unwrap();
+        drop(raw);
         b.round();
         fs::remove_file(b.root.join("data/blobs").join(file.to_string())).unwrap();
         for _ in 0..2 {

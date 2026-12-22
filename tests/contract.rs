@@ -1789,7 +1789,6 @@ fn schema_cap(field: &str) -> usize {
 /// In characters: each of these takes four bytes.
 #[test]
 fn a_long_text_is_accepted_with_a_warning_and_only_ten_times_that_is_refused() {
-    let file = json!([{ "name": "n", "url": format!("/_blob/{}", "0".repeat(32)) }]);
     for (field, comfortable, cap) in [
         ("/title", 90, 900),
         ("/question", 200, 2_000),
@@ -1803,9 +1802,9 @@ fn a_long_text_is_accepted_with_a_warning_and_only_ten_times_that_is_refused() {
     ] {
         assert_eq!(schema_cap(field), cap, "{field}");
         let mut s = store();
+        let file = s.put_blob(b"x", "image/png").unwrap();
         let mut push = |length: usize| {
-            let mut doc = ask(&ENG, T1);
-            doc["files"] = file.clone();
+            let mut doc = ask_showing(&file);
             for (field, was) in [("why", json!("w")), ("blocks", json!("b"))] {
                 doc[field] = was;
             }
@@ -2340,4 +2339,84 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
         .unwrap();
     assert_eq!(version, 5, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- what a role may name and read (ADR-0014) ----
+
+#[test]
+fn an_ask_names_only_files_the_board_has_and_none_of_another_roles() {
+    let mut s = store();
+    let put = |s: &mut Store, b: &[u8]| s.put_blob(b, "image/png").unwrap();
+    let [theirs, own, fresh] = [b"theirs", b"mine!!", b"fresh!"].map(|b| put(&mut s, b));
+    let mut foreign = ask_showing(&theirs);
+    foreign["role"] = json!(PROD.as_str());
+    s.push(&PROD, "theirs", foreign, None).unwrap();
+    s.push(&ENG, "mine", ask_showing(&own), None).unwrap();
+    let events = s.cursor().unwrap();
+    let never = format!("/_blob/{}", "0".repeat(32));
+    let refused =
+        |s: &mut Store, id: &str, doc: Value, version| match s.push(&ENG, id, doc, version) {
+            Err(Error::UnknownFile { field, .. }) => field,
+            other => panic!("{other:?}"),
+        };
+    for url in [theirs.id.url(), never] {
+        let mut doc = ask_showing(&fresh);
+        let more = json!({ "name": "n", "url": url });
+        doc["files"].as_array_mut().unwrap().push(more);
+        assert_eq!(refused(&mut s, "q", doc.clone(), None), "/files/1/url");
+        assert_eq!(refused(&mut s, "mine", doc, Some(1)), "/files/1/url");
+        let mut doc = ask_showing(&fresh);
+        doc["project"] = json!({ "deep": [{ "map": url }] });
+        assert_eq!(refused(&mut s, "q", doc.clone(), None), "/project");
+        doc["status"] = json!("draft");
+        assert_eq!(refused(&mut s, "q", doc, None), "/project");
+    }
+    assert_eq!(s.cursor().unwrap(), events);
+    // One of its own asks may be the only one that has it, and a file no ask names yet is nobody's.
+    s.push(&ENG, "q", ask_showing(&own), None).unwrap();
+    s.push(&ENG, "q2", ask_showing(&fresh), None).unwrap();
+}
+
+#[test]
+fn a_role_reads_its_own_asks_and_the_drafts_of_others() {
+    let mut s = store();
+    s.push(&ENG, "open", ask(&ENG, T1), None).unwrap();
+    s.push(&ENG, "draft", draft("t"), None).unwrap();
+    assert_eq!(s.readable(&PROD, "draft").unwrap().ask.id, "draft");
+    assert!(matches!(
+        s.readable(&PROD, "open"),
+        Err(Error::WrongRole { .. })
+    ));
+    assert!(matches!(s.readable(&PROD, "none"), Err(Error::NotFound(_))));
+    s.answer_ask("open", answer(Some("a"), "", T1)).unwrap();
+    assert_eq!(s.readable(&ENG, "open").unwrap().answer.unwrap().version, 1);
+    s.publish(&ENG, "draft", 1).unwrap();
+    assert!(matches!(
+        s.readable(&PROD, "draft"),
+        Err(Error::WrongRole { .. })
+    ));
+}
+
+#[test]
+fn a_roles_cursor_moves_with_what_the_owner_does_to_its_asks_and_with_nothing_else() {
+    let mut s = store();
+    for (role, id) in [(&ENG, "q"), (&PROD, "p")] {
+        s.push(role, id, ask(role, T1), None).unwrap();
+    }
+    let mut last = 0;
+    let mut moved = |s: &Store| {
+        let now = s.owner_cursor(&ENG).unwrap();
+        std::mem::replace(&mut last, now) != now
+    };
+    assert!(!moved(&s), "a push");
+    s.answer_ask("p", answer(Some("a"), "", T1)).unwrap();
+    assert!(!moved(&s), "another role's answer");
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    assert!(moved(&s), "an answer");
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    assert!(!moved(&s), "its own settle");
+    s.reopen("q").unwrap();
+    assert!(moved(&s), "a reopening");
+    s.remove("q", None).unwrap();
+    assert!(moved(&s), "a removal");
 }

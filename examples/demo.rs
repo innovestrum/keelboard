@@ -1,4 +1,4 @@
-//! A board with sample asks, to try the owner's page before agents can put up asks (#15):
+//! A board with sample asks, to try the owner's page:
 //!
 //! ```sh
 //! cargo run --example demo

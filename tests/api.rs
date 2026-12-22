@@ -19,6 +19,9 @@ use serde_json::{json, Value};
 #[path = "common/client.rs"]
 mod client;
 use client::{assert_refused, reply, Reply};
+#[path = "common/lost.rs"]
+mod lost;
+use lost::without_file;
 #[path = "common/owner.rs"]
 mod owner;
 use owner::Owner;
@@ -169,18 +172,24 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
 
 #[test]
 fn the_board_names_each_files_kind_and_only_hints_at_project_data() {
-    let (server, _) = board_with(|s| {
-        let mut files = Vec::new();
-        for ty in ["image/png", "audio/ogg", "video/webm", "image/svg+xml"] {
-            files.push(json!({ "name": ty, "url": s.put_blob(b"x", ty).unwrap().id.url() }));
-        }
-        files.push(json!({ "name": "gone", "url": format!("/_blob/{}", "0".repeat(32)) }));
-        let mut full = ask(T1);
-        full["files"] = files.into();
-        full["project"] = json!({ "secretish": 118 });
-        s.push(&role(), "full", full, None).unwrap();
-        push(s, "plain");
-    });
+    let mut store = Store::open_in_memory().unwrap();
+    let types = [
+        "image/png",
+        "audio/ogg",
+        "video/webm",
+        "image/svg+xml",
+        "image/gif",
+    ];
+    let files =
+        types.map(|ty| json!({ "name": ty, "url": store.put_blob(b"x", ty).unwrap().id.url() }));
+    let lost = files[4]["url"].as_str().unwrap().to_owned();
+    let mut full = ask(T1);
+    full["files"] = json!(files);
+    full["project"] = json!({ "secretish": 118 });
+    store.push(&role(), "full", full, None).unwrap();
+    push(&mut store, "plain");
+    let store = without_file(store, &lost);
+    let (server, _) = serve(store, api(), Limits::from(&Config::default()));
     let (_, _, board) = get(server.addr, "/api/board");
     let files = board["asks"][0]["files"].as_array().unwrap();
     let kinds: Vec<_> = files.iter().map(|f| &f["kind"]).collect();

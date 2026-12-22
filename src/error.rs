@@ -87,6 +87,13 @@ pub enum Error {
     /// The older ask is closed when the new one goes up, so a correction comes too late to name one.
     #[error("a correction of {0} must keep its replaces")]
     ReplacesChanged(String),
+    /// Never stored here, gone, or only in asks of other roles. Which of them isn't said.
+    #[error("{id}: {field} names a file that this board doesn't have or that isn't this role's")]
+    UnknownFile {
+        id: String,
+        /// A JSON pointer, as in [`LongText`].
+        field: String,
+    },
     /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for this one;
     /// rotation never removes what one of them shows.
     #[error("a {size}-byte blob does not fit: blobs of open asks and drafts leave {room} bytes of the quota")]

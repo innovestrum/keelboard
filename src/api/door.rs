@@ -1,5 +1,5 @@
-//! Who may pass (ADR-0011). One check stands before the owner's routes and one before files; the
-//! agents' routes (#63) get theirs from the same [`Door::holder`], role included.
+//! Who may pass (ADR-0011). One check stands before the owner's routes, one before files and one before
+//! the agents' calls, which get their role from it. All three ask [`Door::holder`] or the keys file.
 //!
 //! The keys file is opened for each question and nothing of it is kept, so a key that was replaced or
 //! a token that was revoked stops at once, whichever process did it.
@@ -15,7 +15,7 @@ use tokio::task::spawn_blocking;
 
 use super::Refused;
 use crate::access::{self, files_key, Access, AccessError, Holder, SignIns};
-use crate::model::OwnerAuth;
+use crate::model::{OwnerAuth, Role};
 
 /// The files cookie's name, before the board's id. A cookie goes to every port of its host, so two
 /// boards on one machine would otherwise overwrite each other's.
@@ -88,7 +88,30 @@ impl Door {
         }
     }
 
-    /// The same for a file. An `<img>` sends no header, so here the cookie is enough.
+    /// Passes a role's token and says whose it is.
+    pub(super) async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
+        let holder = self.holder(headers).await?;
+        if let Some(Holder::Role(role)) = holder {
+            return Ok(role);
+        }
+        if bearer(headers).is_some() {
+            self.log_refusal();
+        }
+        Err(match holder {
+            Some(_) => Refused::new(
+                StatusCode::FORBIDDEN,
+                "not_a_role",
+                "only a role token can do this, not the owner's key or sign-in",
+            ),
+            None => Refused::new(
+                StatusCode::UNAUTHORIZED,
+                "no_token",
+                "send a role token that is still valid: keelboard role-token <role> makes one",
+            ),
+        })
+    }
+
+    /// As [`Door::owner`], for a file. An `<img>` sends no header, so here the cookie is enough.
     pub(super) async fn files(&self, headers: &HeaderMap) -> Result<(), Refused> {
         if bearer(headers).is_some() {
             return self.owner(headers).await.map(drop);
