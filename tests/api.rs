@@ -216,6 +216,11 @@ fn a_bad_cursor_is_refused_and_one_from_another_board_answers_at_once() {
     {
         let refused = get(server.addr, &format!("/api/board?{query}"));
         assert_refused(&refused, 400, "bad_cursor", query);
+        let said = refused.2["message"].as_str().unwrap();
+        assert!(
+            said.contains("since=") && said.contains("signIns="),
+            "{said}"
+        );
     }
     for query in ["", "?", "?since=0", "?since=999"] {
         let t0 = Instant::now();

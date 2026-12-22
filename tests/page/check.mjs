@@ -644,13 +644,13 @@ const checks = {
     // As pasted into the address bar of this tab: nothing is loaded again.
     await page.get("window.sameDocument = true");
     await page.send("Page.navigate", { url: link });
-    await page.until("it says so", shows("This browser is signed in already, so the link wasn't used."));
+    await page.until("it says so", shows("This browser is signed in already, so it didn't use the link."));
     assert(await page.get("window.sameDocument"));
     await noCodeLeft(page, link);
     assert.equal(await page.get(note("one")), "half a sentence");
     assert.equal((await signInsOf(base)).code.used, false);
     await press(page, "unused-close");
-    assert.equal(await page.get(shows("the link wasn't used")), false);
+    assert.equal(await page.get(shows("it didn't use the link")), false);
     await page.close();
 
     // The sign-in this browser kept has ended meanwhile: found on loading, or while the tab was open.

@@ -180,7 +180,7 @@ docker exec keelboard keelboard revoke engineering
 
 - A new key or token ends the one before it at once, and a new owner's key signs every browser out. The board keeps only their hashes, so it can't show one again. Lost the key? Make a new one.
 - **Another device:** press "Add a device" at the end of the page, and scan the QR code or open the link on that device. It works once, for 5 minutes. The other device has to reach the board at the address you opened it at: on `127.0.0.1` only this computer does, so there the page shows only a link, for another browser. For a board behind a proxy or a tunnel, put its name into `KEELBOARD_ALLOWED_HOSTS`.
-- Every signed-in browser tells you of a new sign-in until you press "It was me" there. If it wasn't you, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
+- Every signed-in browser tells you of a new sign-in until you press "It was me" there. If it wasn't you, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key. Do the same if you find yourself signed out everywhere and didn't do it: then no browser is left to tell you.
 - A role token opens the [calls for agents](#calls-for-agents) and nothing of the owner's. The owner's key and sign-in don't open those calls.
 - `http://127.0.0.1:8080` and `http://localhost:8080` are two addresses to a browser, so each needs its own sign-in.
 - `pbcopy` is for macOS. On Linux it is `wl-copy` (Wayland, package `wl-clipboard`) or `xclip -sel clip` (X11), on Windows `clip`, in PowerShell and in the Command Prompt. The page shows the command for your system. The Windows one hasn't been tried yet.

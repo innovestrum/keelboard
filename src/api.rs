@@ -289,7 +289,12 @@ fn page_since(query: Option<&str>) -> Result<Option<(i64, Option<i64>)>, Refused
         Some((rest, Some(made))) if !rest.is_empty() => (Some(rest), Some(made)),
         _ => (query, None),
     };
-    Ok(since(query)?.map(|cursor| (cursor, known)))
+    let cursor = since(query).map_err(|refused| Refused {
+        message: "the only parameters are since=<cursor>, a cursor this board gave, and after it signIns=<made>"
+            .into(),
+        ..refused
+    })?;
+    Ok(cursor.map(|cursor| (cursor, known)))
 }
 
 /// The board as the page shows it: open and closed asks in the order they arrived, and the answers

@@ -90,6 +90,7 @@ The owner wanted to hand the sign-in on to their other devices, without a termin
 
 - **The board counts sign-ins ever made,** and each sign-in remembers up to which one its owner has seen. A count of live ones would miss a program that signs in and out again. The press sends the count that the page showed, so one made in between is still told.
 - **A new sign-in starts with nothing to tell.** If no browser is signed in at that moment, nobody gets the notice, and only the log has a trace.
+- **"Sign out everywhere" ends the notice with the sign-ins,** whoever presses it. If somebody else did, the owner only sees that their sign-in has ended. An owner who is signed out and didn't do it makes a new key.
 - **It doesn't say who it was,** only when. The board knows nothing about a device that could be trusted.
 
 ### What a key stops, and what it doesn't
@@ -103,8 +104,8 @@ The owner wanted to hand the sign-in on to their other devices, without a termin
 | The same with `docker exec -t`, which makes a terminal for a program that has none | **Not stopped:** the key is printed. Running it again ends that key |
 | A slip: `owner-key --copy` without the pipe, through `docker exec` or wherever the output is captured, as an agent's is | **Not stopped:** the key is printed. Running it again ends that key |
 | An agent that makes itself a new owner key with the command | **Not stopped, but it shows:** the owner's key stops working, and the owner is signed out |
-| An agent that copies the owner's key from a terminal or the clipboard | **Not stopped, but it shows:** every browser signed in at that moment gets the notice, also if the agent signs out again. If there is none, only the log has a trace |
-| A program that gets hold of the link in its 5 minutes, from the screen, the clipboard, a message or the browser's history, and uses it first | **Not stopped, but it shows:** the owner's device is refused, and the first browser gets the notice |
+| An agent that copies the owner's key from a terminal or the clipboard | **Not stopped, but it shows:** every browser signed in at that moment gets the notice, also if the agent signs out again. If the agent signs out everywhere, the owner is signed out too, without a notice. If no browser is signed in, only the log has a trace |
+| A program that gets hold of the link in its 5 minutes, from the screen, the clipboard, a message or the browser's history, and uses it first | **Not stopped, but it shows:** the owner's device is refused, and the first browser gets the notice, or is signed out if that program signs out everywhere |
 | An agent that copies a sign-in from a browser profile | **Not stopped, and it doesn't show** |
 | The same agent, if it then makes a device code | **Not stopped.** It gets a sign-in of its own, which goes on after "Sign out" in the copied browser. "Sign out everywhere" and a new key end it. The other browsers get the notice, but the agent can mark it as seen in the copied one |
 | An agent that writes to `access.db` or `board.db` | **Not stopped, and it doesn't show** |
