@@ -76,7 +76,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 |---|---|---|
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address to listen on. In a container, `0.0.0.0`, with the port published on the host's loopback. |
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db` and `blobs/`. In a container, `/data`. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and, once a command for keys has run, `access.db`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -122,6 +122,27 @@ An import restores them with their ids, and agents' cursors go on from the same 
 
 Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments the binary serves the board.
 
+## Keys
+
+<!-- TODO(#16): the routes check keys → drop the next paragraph and say when to make one. -->
+**Nothing asks for a key yet, so there is no need to make one.** The commands come first; the sign-in on the page and the check on the routes follow ([#16](https://github.com/innovestrum/keelboard/issues/16)).
+
+```sh
+docker exec -it keelboard keelboard owner-key        # shows the owner's key once; only on a terminal
+(umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.new) &&
+  mv ~/engineering.new ~/engineering.token           # a refused command leaves the old file
+docker exec keelboard keelboard roles                # the roles that have a token
+docker exec keelboard keelboard revoke engineering
+```
+
+- A new key or token ends the one before it at once. The board keeps only their hashes, so it can't show one again.
+- Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
+- No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
+- The keys are in `access.db` in the data directory, not in an export. A restored board has none.
+- On a Mac, use `docker exec` and not a binary on the host, as with an import.
+
+What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-sign-in.md).
+
 ## HTTP
 
 | Route | Answer |
@@ -141,11 +162,12 @@ The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-p
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)).
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
-- `src/cli.rs`: the command line, `export`, `import` or, with no arguments, the server.
+- `src/cli.rs`: the command line: `export`, `import`, the commands for keys or, with no arguments, the server.
+- `src/access.rs`: the owner's key and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports; `tests/access.rs`: the commands for keys, beside a running server.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

@@ -1,4 +1,5 @@
-//! Who may use a data dir: a server for its life, or one import while nothing else does.
+//! Who may use a data dir: a server for its life, a command for keys while it runs, or one import
+//! while nothing else does.
 
 use std::fs;
 use std::io;
@@ -18,7 +19,8 @@ type TryLock = fn(&fs::File) -> Result<(), fs::TryLockError>;
 
 /// An advisory lock on the directory itself (`flock`), released when dropped or when the process
 /// dies. The directory rather than a file in it: nothing to leave behind, and emptying the
-/// directory under a server doesn't free it. Servers share it, so two of them aren't refused here.
+/// directory under a server doesn't free it. Servers and commands for keys share it, so two servers
+/// aren't refused here.
 /// Off Unix a directory can't be locked and this holds nothing.
 pub(crate) struct DirLock {
     #[cfg(unix)]
@@ -26,8 +28,8 @@ pub(crate) struct DirLock {
 }
 
 impl DirLock {
-    /// A server's claim; `None` while an import runs. Any other failure to lock leaves the
-    /// server running without one: on a filesystem that can't lock, an import's claim fails too.
+    /// A server's or a key command's claim; `None` while an import runs. Any other failure to lock
+    /// leaves it running without one: on a filesystem that can't lock, an import's claim fails too.
     pub(crate) fn shared(dir: &Path) -> io::Result<Option<Self>> {
         Self::shared_by(dir, fs::File::try_lock_shared)
     }
@@ -40,7 +42,7 @@ impl DirLock {
         })
     }
 
-    /// An import's claim; `None` while a server or another import holds the directory.
+    /// An import's claim; `None` while a server, a command for keys or another import holds the directory.
     pub(crate) fn exclusive(dir: &Path) -> io::Result<Option<Self>> {
         Self::take(dir, fs::File::try_lock)
     }

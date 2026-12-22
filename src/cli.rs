@@ -1,25 +1,38 @@
-//! The command line: no arguments serve the board, `export` and `import` move one.
+//! The command line: no arguments serve the board, `export` and `import` move one, the rest make and
+//! end the keys to it.
 
 use std::ffi::OsString;
+use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 
 use thiserror::Error;
 
+use crate::access::{self, AccessError, Secret};
 use crate::archive::{self, ArchiveError};
 use crate::config::{Config, ConfigError};
+use crate::model::Role;
 use crate::server::{self, ServerError};
 
 pub const USAGE: &str = "\
-usage: keelboard                  serve the board
-       keelboard export <file>    write the whole board to a new file; the server may be running
-       keelboard import <file>    restore an export into an empty data dir
-KEELBOARD_* environment variables configure all three (README, Configure).";
+usage: keelboard                      serve the board
+       keelboard export <file>        write the whole board to a new file
+       keelboard import <file>        restore an export into an empty data dir
+       keelboard owner-key            make the owner's key and show it once, on a terminal only
+       keelboard role-token <role>    make the role's token and print it once
+       keelboard revoke <role>        end the role's token
+       keelboard roles                list the roles that have a token
+A new key or token ends the one before it. The server may run during all but import.
+KEELBOARD_* environment variables configure all of them (README, Configure).";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Serve,
     Export(PathBuf),
     Import(PathBuf),
+    OwnerKey,
+    RoleToken(Role),
+    Revoke(Role),
+    Roles,
     Help,
 }
 
@@ -29,6 +42,10 @@ pub enum UsageError {
     Unknown(OsString),
     #[error("{0} takes one file")]
     OneFile(&'static str),
+    #[error("{0} takes one role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
+    OneRole(&'static str),
+    #[error("{0} takes no arguments")]
+    NoArguments(&'static str),
 }
 
 /// Why a command failed; `main` prints it and exits 1.
@@ -42,6 +59,14 @@ pub enum CommandError {
     Export(ArchiveError),
     #[error("import: {0}")]
     Import(ArchiveError),
+    #[error(transparent)]
+    Access(#[from] AccessError),
+    /// Stops an agent, or a log, from getting the owner's key by accident.
+    #[error("owner-key shows the key on a terminal only: run it in your own (docker exec needs -it). Nothing was changed")]
+    NotATerminal,
+    /// The key is made by then, and nobody has seen it.
+    #[error("the new key could not be written out ({0}): run the command again for another one")]
+    Output(io::Error),
 }
 
 impl Command {
@@ -54,6 +79,10 @@ impl Command {
         match name.to_str() {
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
+            Some("owner-key") => no_arguments("owner-key", args).map(|()| Command::OwnerKey),
+            Some("role-token") => one_role("role-token", args).map(Command::RoleToken),
+            Some("revoke") => one_role("revoke", args).map(Command::Revoke),
+            Some("roles") => no_arguments("roles", args).map(|()| Command::Roles),
             Some("help" | "--help" | "-h") => Ok(Command::Help),
             _ => Err(UsageError::Unknown(name)),
         }
@@ -85,8 +114,67 @@ impl Command {
                 println!("imported {} into {}", file.display(), dir.display());
                 println!("{summary}");
             }
+            Command::OwnerKey => owner_key()?,
+            Command::RoleToken(role) => {
+                let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                // Nothing else, on stderr either: `docker exec -t` would mix it into a redirect.
+                hand_out(&access.new_role_token(&role)?)?;
+            }
+            Command::Revoke(role) => {
+                let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                access.revoke(&role)?;
+                println!("{role}: token revoked");
+            }
+            Command::Roles => {
+                let (_lock, access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                for token in access.roles()? {
+                    println!("{}\t{}", token.role, token.made_at);
+                }
+            }
         }
         Ok(())
+    }
+}
+
+fn owner_key() -> Result<(), CommandError> {
+    if !io::stdout().is_terminal() {
+        return Err(CommandError::NotATerminal);
+    }
+    let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+    hand_out(&access.new_owner_key()?)?;
+    eprintln!("This is the owner's key; one made before it no longer works. Save it in a password manager: the board can't show it again.");
+    // TODO(#16): the page asks for the key → drop this line.
+    eprintln!("The page doesn't ask for it yet.");
+    Ok(())
+}
+
+/// The only place a key leaves the process. Not `println!`, which panics where writing fails.
+fn hand_out(key: &Secret) -> Result<(), CommandError> {
+    let mut out = io::stdout().lock();
+    writeln!(out, "{}", key.reveal())
+        .and_then(|()| out.flush())
+        .map_err(CommandError::Output)
+}
+
+/// The argument isn't repeated in the refusal: it may be a token, pasted by mistake.
+fn one_role(
+    command: &'static str,
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<Role, UsageError> {
+    let (Some(name), None) = (args.next(), args.next()) else {
+        return Err(UsageError::OneRole(command));
+    };
+    let role = name.into_string().ok().and_then(|n| Role::new(n).ok());
+    role.ok_or(UsageError::OneRole(command))
+}
+
+fn no_arguments(
+    command: &'static str,
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<(), UsageError> {
+    match args.next() {
+        None => Ok(()),
+        Some(_) => Err(UsageError::NoArguments(command)),
     }
 }
 
@@ -129,6 +217,27 @@ mod tests {
             assert_eq!(parse(args), Err(UsageError::OneFile("export")), "{args:?}");
         }
         assert_eq!(parse(&["import"]), Err(UsageError::OneFile("import")));
+    }
+
+    #[test]
+    fn the_key_commands_take_what_they_need_and_no_more() {
+        let role = Role::new("engineering").unwrap();
+        assert_eq!(parse(&["owner-key"]), Ok(Command::OwnerKey));
+        assert_eq!(parse(&["roles"]), Ok(Command::Roles));
+        assert_eq!(
+            parse(&["role-token", "engineering"]),
+            Ok(Command::RoleToken(role.clone()))
+        );
+        assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
+        for name in ["owner-key", "roles"] {
+            assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
+        }
+        for name in ["role-token", "revoke"] {
+            for args in [&[][..], &["owner"], &["Engineering"], &["a", "b"]] {
+                let args = [&[name], args].concat();
+                assert_eq!(parse(&args), Err(UsageError::OneRole(name)), "{args:?}");
+            }
+        }
     }
 
     #[test]

@@ -25,7 +25,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - **Refusing a new file to keep a settled ask's.** A question that waits for an answer matters more than a look back at one that has it.
 - **A reference table kept by every ask write.** Exact, but it touches every write path the contract tests pin. A board holds dozens of asks, so scanning the open ones on a put is cheap.
 - **Content-addressed ids** (dedup, idempotent import). They need SHA-256 or BLAKE3, a new crate. Import (#11) keeps ids as they are anyway.
-- **`getrandom` as a direct dependency.** It's already locked, but it would still be a new direct dependency, for 128 bits std already provides.
+- **`getrandom` as a direct dependency.** It's already locked, but it would still be a new direct dependency, for 128 bits std already provides. *(Moved by [0011](0011-keys-and-sign-in.md): keys need it.)*
 - **Sniffing the bytes for the type.** The declared type is trusted only as far as the list. nosniff means a wrong declaration can only make a blob fail to display, never run.
 
 ## Failure and abuse cases
