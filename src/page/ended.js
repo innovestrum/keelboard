@@ -26,7 +26,7 @@ function tidy() {
 
 /** The owner has gone on to something else. */
 function goOn() {
-  if (!unsure.length) tellFold("");
+  tellFold("");
   tidy();
 }
 
@@ -63,8 +63,11 @@ function clearEnded() {
 /** The board has been read since, so it is known now what a deletion without a reply did. */
 function settleDoubt() {
   if (!unsure.length) return;
-  const left = unsure.filter(({ id, endedAt }) => foldedCards().some((card) => card.ask.id === id && card.endedAt === endedAt)).length;
-  tellFold(left ? `Not deleted: ${left}. Try again.` : "");
+  const left = unsure.filter(({ id, endedAt }) => foldedCards().some((card) => card.ask.id === id && card.endedAt === endedAt));
+  const text = left.length ? `Not deleted: ${left.length}. Try again.` : "";
+  // Written once: a screen reader would say it again with each reading of the board.
+  if (byId("fold-problem").textContent !== text) tellFold(text);
+  unsure = left;
 }
 
 /** The card that is closest to this one and isn't about to `leave` too, the next ones first. */
@@ -124,7 +127,7 @@ function openQuestion(place, { title, text, yes, danger = false }, run, closed) 
 
 /** The open question about all of them. */
 let allQuestion = null;
-/** The asks of a deletion that got no reply. */
+/** The asks of a deletion that got no reply, as long as they are still here. */
 let unsure = [];
 
 /** The line beside the fold. What it says holds until the owner goes on. */
@@ -148,16 +151,11 @@ function askToDeleteAll() {
     danger: true,
   };
   const run = async () => {
-    const by = signIn;
     const { text, lost } = await deleteEnded(shown);
-    if (by === signIn) {
-      tellFold(text);
-      if (lost) unsure = shown;
-    } else if (signIn) {
-      // Another tab has signed in again, so no form comes up to say it.
-      tellFold(lost ? NO_REPLY : "Not deleted. Try again.");
-      if (lost) unsure = shown;
-    }
+    // The sign-in has ended meanwhile, and the form says so.
+    if (!signIn) return;
+    tellFold(text);
+    if (lost) unsure = shown;
   };
   allQuestion = openQuestion(byId("fold-question"), words, run, () => {
     allQuestion = null;
@@ -178,10 +176,12 @@ async function deleteEnded(asks) {
     const part = asks.slice(from, from + MOST_AT_ONCE);
     const body = { asks: Object.fromEntries(part.map(({ id, endedAt }) => [id, endedAt])) };
     const taken = ({ status, data }) => status === 200 && Array.isArray(data?.kept) && data.kept;
-    const { saved, text, lost } = await change("asks/delete", body, taken, gone ? "Not all were deleted." : "Nothing was deleted.");
+    const notDeleted = gone ? "Not all were deleted." : "Nothing was deleted.";
+    const { saved, text, code, lost } = await change("asks/delete", body, taken, notDeleted);
     if (!saved) {
       readAgain();
-      return { text, lost };
+      // If another tab has signed in again, no form comes up: trying again is enough.
+      return { text: code === "signed_out" ? `${notDeleted} Try again.` : text, lost };
     }
     const stay = new Set(saved);
     const deleted = part.filter(({ id }) => !stay.has(id));

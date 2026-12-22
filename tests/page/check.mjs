@@ -1678,14 +1678,56 @@ const checks = {
     await press(page, "fold-head");
     await press(page, "fold-delete");
     await reply(page, "Delete all 2");
-    await page.until("it says so", `${line} === "Not deleted. Try again." && ${card("four")}`);
+    await page.until("it says so", `${line} === "Nothing was deleted. Try again." && ${card("four")}`);
     // Switching to another app and back is no answer to it.
     await comeBack(page);
     await push("five");
     await page.until("the board was read since", card("five"));
-    assert.equal(await page.get(line), "Not deleted. Try again.");
+    assert.equal(await page.get(line), "Nothing was deleted. Try again.");
     await answer(page, "five", "a");
     await page.until("the owner has gone on", `${line} === ""`);
+    return page;
+  },
+
+  async "a deletion whose reply comes after a newer sign-in says what the board did"() {
+    base = await board("fresh");
+    const signedIn = await board("signed-in");
+    for (const id of ["one", "two", "three", "four"]) await settled(id);
+    const page = await openTab();
+    await page.load();
+    await page.until("they are folded", folded("four"));
+    const line = `document.getElementById("fold-problem").textContent`;
+    let done;
+    await page.intercept(`${base}/api/asks/delete`, async ({ postData }) => {
+      const body = done ? await (await send("asks/delete", JSON.parse(postData), signedIn)).text() : "";
+      // As when another tab signs out and in again.
+      const newer = JSON.stringify(await enter());
+      await page.get(`localStorage.setItem("keelboard.sign-in", ${newer}); window.dispatchEvent(new StorageEvent("storage", { key: "keelboard.sign-in" }))`);
+      return done ? { body } : "lost";
+    });
+    const deleteAll = async (count) => {
+      await page.get(`document.getElementById("fold-body").hidden && document.getElementById("fold-head").click()`);
+      await press(page, "fold-delete");
+      await reply(page, `Delete all ${count}`);
+    };
+    done = false;
+    await deleteAll(4);
+    await page.until("the board tells", `${line} === "Not deleted: 4. Try again."`);
+    // Somebody else deletes one, then all of them: the line follows.
+    await board("delete", { id: "one" });
+    await page.until("one less", `${line} === "Not deleted: 3. Try again."`);
+    for (const id of ["two", "three", "four"]) await board("delete", { id });
+    await page.until("nothing is left to try", `${line} === ""`);
+
+    for (const id of ["five", "six"]) await settled(id);
+    await comeBack(page);
+    await page.until("they are folded", `${card("six")} && ${folded("six")}`);
+    done = true;
+    await deleteAll(2);
+    await page.until("they are gone", `!${card("five")} && !${card("six")}`);
+    await push("seven");
+    await page.until("the board was read since", card("seven"));
+    assert.equal(await page.get(line), "", "a deletion that was done is told as none");
     return page;
   },
 
