@@ -232,6 +232,8 @@ mod tests {
             thread::sleep(Duration::from_millis(5));
         }
         call(2);
+        // So that a server that goes on ends too.
+        drop(client);
         listening.join().unwrap().unwrap();
         assert_eq!(lock(&server.running).started, 1);
     }
