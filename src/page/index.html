@@ -6,8 +6,10 @@
 <title>Board</title>
 <link rel="stylesheet" href="/board.css">
 <script src="/board.js" defer></script>
+<script src="/qr.js" defer></script>
 </head>
 <body>
+<button type="button" id="news-bar" hidden>New sign-in on another browser. <u>Show</u></button>
 <header>
   <div>
     <h1 id="name" tabindex="-1">Board</h1>
@@ -19,9 +21,27 @@
   </p>
 </header>
 <main>
+  <section id="news" class="news" aria-labelledby="news-title" hidden>
+    <h2 id="news-title" tabindex="-1"></h2>
+    <p>If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.</p>
+    <p id="news-problem" class="problem" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="news-seen">It was me</button>
+      <button type="button" id="news-sign-out">Sign out everywhere</button>
+    </div>
+  </section>
+  <section id="unused" class="news" hidden>
+    <p id="unused-text" tabindex="-1">This browser is signed in already, so it didn't use the link. It may still work on another device.</p>
+    <div class="actions"><button type="button" id="unused-close">OK</button></div>
+  </section>
   <section id="door" hidden>
     <h2>Sign in</h2>
     <p id="ended" role="status"></p>
+    <div id="offer">
+      <p>You opened a link from "Add a device". It signs this browser in to the board, without the owner's key.</p>
+      <p id="offer-problem" class="problem" role="alert"></p>
+      <button type="button" id="offer-send" class="primary">Sign in on this device</button>
+    </div>
     <details id="make-key">
       <summary id="make-key-title">Lost the key?</summary>
       <p>Run this in your own terminal, not through an agent. It makes a new key and copies it:</p>
@@ -54,11 +74,29 @@
 </main>
 <footer id="session" class="muted" hidden>
   <span id="signed-in"></span>
+  <button type="button" id="add-device" class="quiet" aria-expanded="false" aria-controls="device">Add a device</button>
   <button type="button" id="sign-out" class="quiet">Sign out</button>
   <button type="button" id="sign-out-everywhere" class="quiet">Sign out everywhere</button>
   <p id="sign-out-problem" class="problem" role="alert"></p>
 </footer>
+<section id="device" aria-labelledby="device-title" hidden>
+  <h2 id="device-title" tabindex="-1">Add a device</h2>
+  <div id="device-live" hidden>
+    <p id="device-how"></p>
+    <div id="device-qr"></div>
+    <pre><code id="device-link"></code></pre>
+    <p><span id="device-left"></span> Whoever opens it first is signed in as you, so send it only to yourself.</p>
+  </div>
+  <p id="device-state" role="status"></p>
+  <p id="device-problem" class="problem" role="alert"></p>
+  <div class="actions">
+    <button type="button" id="device-copy" class="primary" hidden>Copy link</button>
+    <button type="button" id="device-new">Make a new link</button>
+    <button type="button" id="device-close">Close</button>
+  </div>
+</section>
 <p id="announcer" class="unseen" role="status"></p>
+<p id="alarm" class="unseen" role="alert"></p>
 <noscript>This page needs JavaScript.</noscript>
 
 <template id="card">

@@ -378,6 +378,68 @@ fn a_killed_owner_key_leaves_the_old_key_or_the_new_one() {
     }
 }
 
+/// Not a test of its own: the process the next one kills.
+#[test]
+#[ignore = "run by a_kill_never_spends_a_code_without_its_sign_in"]
+fn uses_device_codes_until_killed() {
+    let (Some(dir), Ok(sign_in)) = (std::env::var_os("KEYS_DIR"), std::env::var("SIGN_IN")) else {
+        return;
+    };
+    let mut access = Access::open(Path::new(&dir)).unwrap();
+    let mut out = std::io::stderr();
+    loop {
+        let made = access.new_device_code(&sign_in).unwrap().unwrap();
+        access
+            .sign_in_with_code(made.code.reveal())
+            .unwrap()
+            .unwrap();
+        writeln!(out, "used").unwrap();
+    }
+}
+
+#[test]
+fn a_kill_never_spends_a_code_without_its_sign_in() {
+    let dir = Dir::new();
+    let mut access = Access::open(&dir.board()).unwrap();
+    let key = access.new_owner_key().unwrap();
+    let sign_in = access.sign_in(key.reveal()).unwrap().unwrap();
+    drop(access);
+    let raw = || rusqlite::Connection::open(dir.board().join(FILE)).unwrap();
+    // The board keeps only the last code, so the file itself counts the used ones here.
+    raw()
+        .execute_batch(
+            "create table spent(at text);
+             create trigger spend after update of used on device_code
+             begin insert into spent values('now'); end;",
+        )
+        .unwrap();
+    for round in 0..20 {
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "uses_device_codes_until_killed"])
+            .arg("--nocapture")
+            .env("KEYS_DIR", dir.board())
+            .env("SIGN_IN", sign_in.reveal())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut first = String::new();
+        let mut said = BufReader::new(child.stderr.take().unwrap());
+        said.read_line(&mut first).unwrap();
+        assert_eq!(first, "used\n");
+        std::thread::sleep(Duration::from_micros(700 * round));
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        drop(Access::open(&dir.board()).unwrap());
+        let count = |sql| raw().query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let spent = count("select count(*) from spent");
+        let made = count("select sign_ins_made from board");
+        let rows = count("select count(*) from sign_ins");
+        assert_eq!((made, rows), (spent + 1, spent + 1), "round {round}");
+    }
+}
+
 #[test]
 fn an_export_carries_no_keys_and_a_restored_board_starts_without_any() {
     let dir = Dir::new();
@@ -439,10 +501,10 @@ fn a_file_that_holds_something_else_is_refused_and_left_alone() {
     fs::remove_file(&path).unwrap();
     drop(Access::open(&dir.board()).unwrap());
     let raw = rusqlite::Connection::open(&path).unwrap();
-    raw.pragma_update(None, "user_version", 3).unwrap();
+    raw.pragma_update(None, "user_version", 4).unwrap();
     assert!(matches!(
         refused(),
-        AccessError::NewerSchema { found: 3, .. }
+        AccessError::NewerSchema { found: 4, .. }
     ));
 }
 

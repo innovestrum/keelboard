@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#9 decision](https://github.com/innovestrum/keelboard/issues/9#issuecomment-7921535172))
 - Issue: #9
 - Changed by #16: the sign-in ([0011](0011-keys-and-sign-in.md))
+- Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -17,10 +18,12 @@ The default page needs to read the board, learn about changes without a reload, 
 | Route | Answer |
 |---|---|
 | `GET /api/sign-in` | `{"hasOwnerKey": true}`. Open to anybody, so that the form can say how to make a key |
-| `POST /api/sign-in` | Body `{key}`. `{"signIn": "kbs_…"}`, and the cookie for files |
+| `POST /api/sign-in` | Body `{key}` or `{code}`. `{"signIn": "kbs_…"}`, and the cookie for files |
 | `POST /api/sign-out` | Body `{everywhere}`. `204` |
+| `POST /api/device-code` | Body `{}`. `{"code": "kbd_…", "expiresAt": "…"}`, for one other device |
+| `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
-| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case |
+| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>` after it: also as soon as there was another sign-in |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
 
@@ -47,7 +50,14 @@ The default page needs to read the board, learn about changes without a reload, 
   "answers": {
     "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "auth": "owner-key", "hasProject": false }
   },
-  "signIns": { "count": 2, "latest": "2026-12-21T08:12:44.501Z" }
+  "signIns": {
+    "count": 2,
+    "latest": "2026-12-21T08:12:44.501Z",
+    "made": 7,
+    "unseen": 1,
+    "lastMade": "2026-12-21T09:38:02.118Z",
+    "code": { "expiresAt": "2026-12-21T09:43:01.007Z", "used": true }
+  }
 }
 ```
 
@@ -55,12 +65,13 @@ The default page needs to read the board, learn about changes without a reload, 
 - An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
-- **`signIns`** are the browsers signed in now and when the last one was. A new one alone wakes no poll, so the page shows it within 25 s.
+- **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
 
 - A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the page's cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
+- A sign-in, a device code and a seen notice don't move the cursor, so they wake the page by a signal of their own. A sign-in made between two polls has no poll to wake: the next one is answered at once, because its `signIns` is behind.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
 - Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
@@ -73,7 +84,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 
 ### Who may call
 
-- **Only the signed-in owner** ([0011](0011-keys-and-sign-in.md#the-check-second-pr)). `/api` takes the sign-in in `Authorization: Bearer`, `/_blob/{id}` takes that or the files cookie. The check comes after the body has been read and before any store call. A poll checks again after its wait. Only `/api/sign-in` and the page's three files are open.
+- **Only the signed-in owner** ([0011](0011-keys-and-sign-in.md#the-check-second-pr)). `/api` takes the sign-in in `Authorization: Bearer`, `/_blob/{id}` takes that or the files cookie. The check comes after the body has been read and before any store call. A poll checks again after its wait. Only `/api/sign-in` and the page's own files are open.
 - **Requests from other pages are refused.** The Origin check of 0004 ignores ports, so a page on another local port would pass it. `/api` and `/_blob` therefore refuse a request whose `Sec-Fetch-Site` is anything but `same-origin` or `none`. A write must also be `application/json`: a page of another origin can't send that without a preflight, and the server approves none. This second check still holds where the browser sends no `Sec-Fetch-Site`, for example over plain HTTP to a Tailscale name.
 
 ### Limits
@@ -88,10 +99,11 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 
 | Status | `code` | When |
 |---|---|---|
-| 400 | `bad_cursor` | `since` isn't a cursor, or there is another parameter |
+| 400 | `bad_cursor` | `since` or `signIns` isn't a number, or there is another parameter |
 | 400 | `malformed` | Not JSON, a field missing, unknown or of the wrong type |
 | 401 | `signed_out` | No sign-in, or one that has ended. The owner's key itself is none |
 | 401 | `wrong_key` | On `sign-in`: anything but the owner's key, always with the same reply |
+| 401 | `wrong_code` | On `sign-in`: a device code that was used, replaced, never made, or has ended, always with the same reply |
 | 403 | `not_owner` | A role token |
 | 403 | `foreign` | Another page sent it |
 | 403 | `needs_passkey` | The ask is `sensitive`, and the board has no passkey yet (#71). No such ask can be pushed, so only one from an archive gets here |
@@ -113,7 +125,7 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 
 ### The page
 
-Three files in `src/page/`, built into the binary and served at `/`, `/board.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
+Four files in `src/page/`, built into the binary and served at `/`, `/board.js`, `/qr.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
 
 - **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
 - **The page holds the sign-in, so this policy is what protects it.** A script that did run could read it, but not send it out by a request, a picture, a style, a frame or a form. It could still open another address with it, which no such policy prevents.

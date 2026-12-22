@@ -16,6 +16,8 @@ pub(super) enum Kind {
     SignIn,
     /// Its cookie, which opens files and nothing else.
     Files,
+    /// What signs one other device in, once.
+    Device,
 }
 
 impl Kind {
@@ -25,6 +27,7 @@ impl Kind {
             Kind::Role => "kbr_",
             Kind::SignIn => "kbs_",
             Kind::Files => "kbf_",
+            Kind::Device => "kbd_",
         }
     }
 }
@@ -85,7 +88,14 @@ impl Hash {
 
 /// What a caller presented, if it has the form of a key; anything else is refused unhashed.
 pub(super) fn parse(presented: &str) -> Option<(Kind, Hash)> {
-    let kind = [Kind::Owner, Kind::Role, Kind::SignIn, Kind::Files]
+    let kinds = [
+        Kind::Owner,
+        Kind::Role,
+        Kind::SignIn,
+        Kind::Files,
+        Kind::Device,
+    ];
+    let kind = kinds
         .into_iter()
         .find(|kind| presented.starts_with(kind.prefix()))?;
     let hex = &presented.as_bytes()[kind.prefix().len()..];

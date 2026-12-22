@@ -71,7 +71,7 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**Only the signed-in owner can read the whole board, open files, answer and remove.** The owner makes a key with a command and pastes it on the page once in each browser. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
+**Only the signed-in owner can read the whole board, open files, answer and remove.** The owner makes a key with a command and pastes it on the page. A signed-in browser then signs the owner's other devices in with a link or a QR code. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
 
 Before the key, the HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 

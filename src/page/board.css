@@ -100,8 +100,26 @@ select { min-height: 44px; max-width: 100%; padding: 8px 10px; border: 1px solid
 #door:not(.no-key) details { margin-top: 8px; }
 summary { min-height: 44px; padding: 10px 0; color: var(--muted); cursor: pointer; }
 .no-key summary { color: var(--text); }
+#door:not(.offered) #offer, #door.offered form, #door.offered details { display: none; }
 #session { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 20px; }
 #session .problem { flex-basis: 100%; }
+
+.news { margin-bottom: 12px; padding: 14px 18px; border: 1px solid var(--warning); border-radius: 12px; background: var(--warning-soft); }
+.news h2 { font-size: 16px; font-weight: 600; }
+.news p { margin: 4px 0 12px; }
+.news button { background: var(--card); }
+#news-bar { position: fixed; z-index: 1; inset: 0 0 auto; width: 100%; border-width: 0 0 1px; border-color: var(--warning); border-radius: 0; background: var(--warning-soft); }
+/* It must not cover what the owner is writing. */
+body:has(textarea:focus) #news-bar { display: none; }
+#news-title:focus, #unused-text:focus, #device-title:focus { outline: none; }
+
+#device { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+#device h2 { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+#device p, #device pre { margin: 0 0 12px; }
+#device #device-state:empty, #device .problem:empty, .news .problem:empty, #offer .problem:empty { display: none; }
+#device pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
+/* White also on a dark page: many readers can't read light on dark. */
+#device-qr svg { display: block; width: 260px; max-width: 100%; margin: 0 0 12px; border-radius: 8px; }
 
 .body { padding: 0 18px 18px; }
 .body p, .body figure, .body blockquote { margin: 0 0 12px; }
@@ -127,7 +145,7 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 label[data-part="noteLabel"] { display: block; margin: 12px 0 6px; }
 textarea, #key { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; }
 textarea { min-height: 68px; resize: vertical; field-sizing: content; }
-.body .problem, #door .problem, #session .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
+.body .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions [data-part="remove"] { margin-left: auto; }
 

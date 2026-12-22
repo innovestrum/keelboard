@@ -14,7 +14,7 @@ use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use tokio::task::spawn_blocking;
 
 use super::Refused;
-use crate::access::{self, files_key, Access, AccessError, Holder, SignIns};
+use crate::access::{self, files_key, Access, AccessError, Holder, News, SignIns};
 use crate::model::{OwnerAuth, Role};
 
 /// The files cookie's name, before the board's id. A cookie goes to every port of its host, so two
@@ -38,6 +38,7 @@ struct Refusals {
 /// What a signed-in browser gets with the board.
 pub(super) struct Session {
     pub sign_ins: SignIns,
+    pub news: News,
     pub cookie: HeaderValue,
 }
 
@@ -139,13 +140,17 @@ impl Door {
     pub(super) async fn session(&self, headers: &HeaderMap) -> Result<Session, Refused> {
         self.owner(headers).await?;
         let sign_in = bearer(headers).unwrap_or_default().to_owned();
-        self.ask(move |access| {
-            Ok(Session {
+        let session = self.ask(move |access| {
+            let Some(news) = access.news(&sign_in)? else {
+                return Ok(None);
+            };
+            Ok(Some(Session {
                 sign_ins: access.sign_ins()?,
+                news,
                 cookie: set_cookie(&access.board_id()?, &sign_in),
-            })
-        })
-        .await
+            }))
+        });
+        session.await?.ok_or_else(signed_out)
     }
 
     /// Without the key, and seldom: anybody who reaches the port can cause it.
@@ -174,7 +179,7 @@ pub(super) fn log(line: fmt::Arguments) {
     let _ = writeln!(io::stdout(), "keelboard: {line}");
 }
 
-fn signed_out() -> Refused {
+pub(super) fn signed_out() -> Refused {
     Refused::new(
         StatusCode::UNAUTHORIZED,
         "signed_out",

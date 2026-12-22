@@ -38,6 +38,8 @@ pub struct Board {
 struct Signals {
     /// The page's cursor after the last store call.
     seq: i64,
+    /// Goes up with every sign-in, code for a device and notice seen, none of which moves the cursor.
+    door: u64,
     stopping: bool,
 }
 
@@ -64,6 +66,7 @@ impl Board {
         let seq = store.page_cursor().unwrap_or_default();
         let signals = Signals {
             seq,
+            door: 0,
             stopping: false,
         };
         Board {
@@ -118,8 +121,31 @@ impl Board {
     /// next announcement, so a change that came before this call isn't missed. False once there is
     /// nothing more to wait for: the limit is over, or the board stops.
     pub async fn moved_from(&self, since: i64, limit: Duration) -> bool {
+        self.wait(limit, |s| s.seq != since).await
+    }
+
+    /// The same for the owner's page, which also shows who has signed in: wakes too once
+    /// [`Board::door_changed`] was called after `door` was read.
+    pub(crate) async fn moved_or_door_changed(
+        &self,
+        since: i64,
+        door: u64,
+        limit: Duration,
+    ) -> bool {
+        self.wait(limit, |s| s.seq != since || s.door != door).await
+    }
+
+    pub(crate) fn door(&self) -> u64 {
+        self.signals.borrow().door
+    }
+
+    pub(crate) fn door_changed(&self) {
+        self.signals.send_modify(|s| s.door += 1);
+    }
+
+    async fn wait(&self, limit: Duration, moved: impl Fn(&Signals) -> bool) -> bool {
         let mut signals = self.signals.subscribe();
-        let moved = signals.wait_for(|s| s.stopping || s.seq != since);
+        let moved = signals.wait_for(|s| s.stopping || moved(s));
         let moved = timeout(limit, moved).await;
         moved.is_ok_and(|signals| signals.is_ok_and(|s| !s.stopping))
     }
