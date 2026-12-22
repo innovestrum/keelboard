@@ -636,9 +636,17 @@ fn a_refusal_stays_short_whatever_was_sent() {
     let mut named = ask();
     named[&long] = json!(1);
     let many = with("files", json!(vec![0; 20_000]));
-    for doc in [named, many] {
+    let labels: Vec<_> = (0..70)
+        .map(|_| json!({ "key": "a", "label": "x".repeat(801) }))
+        .collect();
+    let all_long = with("options", json!(labels));
+    for (doc, code) in [
+        (named, "invalid"),
+        (many, "invalid"),
+        (all_long, "too_long"),
+    ] {
         let refused = board.eng.push("q", doc);
-        assert_refused(&refused, 422, "invalid", "a mistake as long as the ask");
+        assert_refused(&refused, 422, code, "a mistake as long as the ask");
         assert!(refused.2.to_string().len() < 1_500, "{refused:?}");
     }
     let mut body = json!({ "id": "q" });

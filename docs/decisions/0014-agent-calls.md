@@ -110,7 +110,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 413 | `too_big` | moves data into a file |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field` |
 
-A refusal never repeats a text of the ask. It names at most five mistakes, and `message` has at most 1,000 characters.
+Of the ask's texts a refusal repeats only the label of the option the owner chose. It names at most five mistakes, and `message` has at most 1,000 characters.
 
 ### Older and newer
 

@@ -85,11 +85,10 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
-    let unknown = agent::unknown_routes().with_state(shared.clone());
     guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
         .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
         .merge(guarded(agents, Needs::RoleToken, &api))
-        .merge(unknown)
+        .merge(guarded(agent::unknown_routes(), Needs::NoSuchCall, &api))
 }
 
 fn json_response(body: &Value) -> Response {
@@ -106,6 +105,8 @@ pub(crate) enum Needs {
     /// The files cookie will do too.
     SignInOrCookie,
     RoleToken,
+    /// Nothing, and what was sent doesn't matter: the board hasn't got the call.
+    NoSuchCall,
 }
 
 impl Needs {
@@ -133,7 +134,7 @@ impl Guard {
             ));
         }
         match self.needs {
-            Needs::Nothing => {}
+            Needs::Nothing | Needs::NoSuchCall => {}
             Needs::SignInOrCookie => self.api.door.files(&parts.headers).await?,
             Needs::SignIn => {
                 let auth = self.api.door.owner(&parts.headers).await?;
@@ -162,6 +163,10 @@ pub(crate) fn guarded(routes: Router, needs: Needs, api: &Api) -> Router {
 async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
     let body = whole_body(body, guard.needs.max_body(), guard.api.body_timeout).await;
+    let body = match guard.needs {
+        Needs::NoSuchCall => Ok(Vec::new()),
+        _ => body,
+    };
     let mut response = match guard.allows(&mut parts).await.and(body) {
         Ok(body) => next.run(Request::from_parts(parts, body.into())).await,
         Err(refused) => refused.into_response(),

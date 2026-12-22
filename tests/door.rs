@@ -279,9 +279,12 @@ fn every_agent_call_refuses_every_key_but_a_live_role_token_before_any_store_cal
                 assert_refused(&refused, *status, code, &format!("{what}, {path}, {when}"));
             }
         }
-        for (path, refused) in agent_calls(&board, &[&live, "Sec-Fetch-Site: cross-site"]) {
+        let foreign = "Sec-Fetch-Site: cross-site";
+        for (path, refused) in agent_calls(&board, &[&live, foreign]) {
             assert_refused(&refused, 403, "foreign", path);
         }
+        let no_such_call = board.get("/api/agent/poke", &[foreign]);
+        assert_refused(&no_such_call, 403, "foreign", "a call the board hasn't got");
     };
     check("board open");
     assert_eq!(

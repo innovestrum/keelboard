@@ -26,7 +26,6 @@ impl Refused {
         let mut message = message.into();
         if let Some((end, _)) = message.char_indices().nth(MAX_MESSAGE_CHARS) {
             message.truncate(end);
-            message.push('…');
         }
         Refused {
             status,

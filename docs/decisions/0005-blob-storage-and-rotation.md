@@ -34,7 +34,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - A concurrent or repeated call: the store lock serialises puts, and the eviction and the insert are one transaction. An id drawn twice is refused, not overwritten.
 - A hostile or malformed input: an id parses only as 32 lowercase hex, never as a path. A declared type off the list is served as a download. nosniff and the CSP sandbox apply to every blob.
 - A put that evicts a blob no ask names yet: files of asks that ended before the upload go first, but when there are none left, an agent that uploads two images under a full quota and then pushes the ask can lose the first one. That push is then refused (`UnknownFile`). It can't happen over the network: nothing can upload yet, and a push will bring its files in the same request ([0014](0014-agent-calls.md)). Import (#11) restores asks before their blobs for the same reason.
-- A resource exhausted: the quota bounds the disk, and disk-full is a clean refusal. A client that stops reading is cut by the write timeout. One that trickles reads, a byte inside each timeout, still holds its slot, and `KEELBOARD_MAX_CONNECTIONS` bounds how many can. A blob is read whole into memory to serve it, so the upload's body limit (#17) bounds that too.
+- A resource exhausted: the quota bounds the disk, and disk-full is a clean refusal. A client that stops reading is cut by the write timeout. One that trickles reads, a byte inside each timeout, still holds its slot, and `KEELBOARD_MAX_CONNECTIONS` bounds how many can. A blob is read whole into memory to serve it, so the largest file a push may carry (#63) bounds that too.
 
 ## Compliance
 

@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use super::MAX_TOLD;
 use crate::error::{Error, Result};
 use crate::model::LongText;
 
@@ -17,13 +18,14 @@ pub(super) fn long_texts(doc: &Value) -> Vec<LongText> {
 }
 
 /// Refuses texts over the caps, which the schema has as `maxLength`: its own error would quote the
-/// text and not say how long it is.
+/// text and not say how long it is. Names the first [`MAX_TOLD`] of them.
 pub(super) fn check_lengths(id: &str, doc: &Value) -> Result<()> {
     let capped = owner_texts(doc).map(|(field, text, limit)| (field, text, limit * GENEROUS));
-    let texts = over(capped.chain(refs(doc)));
+    let mut texts = over(capped.chain(refs(doc)));
     if texts.is_empty() {
         return Ok(());
     }
+    texts.truncate(MAX_TOLD);
     Err(Error::TooLong {
         id: id.into(),
         texts,

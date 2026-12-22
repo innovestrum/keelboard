@@ -2,7 +2,7 @@
 //! one the token was made for, never something a caller says. An agent reads the owner's answer in one
 //! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
 
-use axum::body::{Body, Bytes};
+use axum::body::Bytes;
 use axum::extract::{Extension, FromRequest, FromRequestParts, RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
-use super::{from_json, json_response, since, whole_body, Refused, Shared};
+use super::{from_json, json_response, since, Refused, Shared};
 use crate::error::Error;
 use crate::model::{is_name_byte, Exchange, Role, Versioned};
 use crate::store::Store;
@@ -28,14 +28,12 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/mine", get(mine).fallback(unknown_call))
 }
 
-/// Open to anybody and behind no check: a newer client has to hear that the board is older.
-pub(super) fn unknown_routes() -> Router<Shared> {
+/// Open to anybody, whatever they send: a newer client has to hear that the board is older.
+pub(super) fn unknown_routes() -> Router {
     Router::new().route("/agent/{*call}", any(unknown_call))
 }
 
-async fn unknown_call(State(shared): State<Shared>, body: Body) -> Refused {
-    // Read and thrown away, so that the client gets to the reply; what is wrong with it doesn't matter.
-    let _ = whole_body(body, 0, shared.api.body_timeout).await;
+async fn unknown_call() -> Refused {
     let version = env!("CARGO_PKG_VERSION");
     Refused::new(
         StatusCode::NOT_FOUND,
