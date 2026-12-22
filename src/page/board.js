@@ -46,17 +46,20 @@ const CLIPBOARDS = {
   x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
   windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
 };
-const TRIED_AGAIN = "The board tries again every hour, and at once after `docker restart keelboard`.";
+const TRIED_AGAIN = "The board tries again every hour, and at once after a restart: `docker restart keelboard`.";
 /** Why no backup can be made and what to do about it, by the board's `why`. Commands stand in backticks. */
 const BACKUPS = {
   missing: ["The backup folder isn't there.", "With Docker, the container was started without it: replace the container with one that has the folder's `-v` line, as in \"Back up and restore\" in the README. Without Docker, make the folder, or connect the disk it is on. The board tries again every hour."],
   notWritable: ["The board can't write to the backup folder.", `With Docker on Linux, give your folder to the board: \`sudo chown 10001 ~/keelboard-backups\`. Otherwise check that neither the folder nor its disk is read-only. ${TRIED_AGAIN}`],
   full: ["The disk with the backup folder is full.", `Make some room there. ${TRIED_AGAIN}`],
-  stuck: ["One has been running for over two hours.", "Check that the disk it goes to still answers, then restart the board: `docker restart keelboard`."],
-  failed: ["The board couldn't make one.", `The board's log says why: \`docker logs keelboard\`. ${TRIED_AGAIN}`],
+  stuck: ["One has been running for over two hours.", "Check that the disk it goes to still answers, then restart the board. With Docker: `docker restart keelboard`."],
+  failed: ["The board couldn't make one.", `The board's log says why. With Docker: \`docker logs keelboard\`. ${TRIED_AGAIN}`],
 };
 /** The default place, which the owner never chose. */
-const OWN_DISK_FULL = ["The board's own disk is full.", `Make some room there, or the board soon can't save your answers either. The README says under "Back up and restore" how to keep the backups in a folder of your computer. ${TRIED_AGAIN}`];
+const OWN_DISK = {
+  notWritable: ["The board can't write to `backups` in its data directory.", `With Docker, give it back to the board: \`docker exec -u 0 keelboard chown -R 10001 /data/backups\`. Otherwise check that neither it nor its disk is read-only. ${TRIED_AGAIN}`],
+  full: ["The board's own disk is full.", `Make some room there, or the board soon can't save your answers either. The README says under "Back up and restore" how to keep the backups in a folder of your computer. ${TRIED_AGAIN}`],
+};
 const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
@@ -503,7 +506,7 @@ function showBackups(health) {
   const { title, what, todo } = stopped ? backupWords(health) : { title: "", what: "", todo: "" };
   inPlace(() => {
     byId("backups-title").textContent = title;
-    byId("backups-what").textContent = what;
+    byId("backups-what").replaceChildren(...withCommands(what));
     byId("backups-do").replaceChildren(...withCommands(todo));
     byId("backups").hidden = !stopped;
   });
@@ -511,8 +514,8 @@ function showBackups(health) {
 }
 
 function backupWords({ why, newestDamaged, ownDisk, lastGood }) {
-  const known = Object.hasOwn(BACKUPS, why) ? BACKUPS[why] : BACKUPS.failed;
-  const [cause, todo] = why === "full" && ownDisk ? OWN_DISK_FULL : known;
+  const words = ownDisk && Object.hasOwn(OWN_DISK, why) ? OWN_DISK : BACKUPS;
+  const [cause, todo] = Object.hasOwn(words, why) ? words[why] : BACKUPS.failed;
   return {
     title: newestDamaged ? "The newest backup can't be restored" : "Backups have stopped",
     what: [newestDamaged && "No new one could be made.", cause, lastGoodBackup(lastGood)].filter(Boolean).join(" "),

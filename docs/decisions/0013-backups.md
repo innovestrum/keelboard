@@ -48,9 +48,9 @@ Export and import work, but only when somebody runs them. The board runs in a co
 
 ### On the owner's page (#78, Proposed)
 
-- **The hourly round works it out** from what it has just found, and keeps it in memory. A page that asks starts no reading of a backup and waits for none. The state is *unknown* until the first round after a start has ended, then *working* or *stopped*. A running round changes nothing.
+- **The hourly round works it out** from what it has just found, and keeps it in memory. A page that asks starts no reading of a backup and waits for none. The state is *unknown* after a start until a round has settled it, then *working* or *stopped*. As a rule the first round does. A running round changes nothing, nor does a failure that isn't told yet.
 - **The page is silent while backups work,** and it says nothing about *unknown* either: a page that shows the notice keeps it over a restart, until a round has worked.
-- **At once** when the folder is missing, not writable or full, because only a person can put that right. That is up to two hours before `keelboard backups` calls it late. **Any other failure** may pass by the next round, so it is told once a backup is late, or if the newest one can't be restored.
+- **At once** when the folder is missing, not writable or full, because only a person can put that right. That is up to two hours before `keelboard backups` calls it late. **Any other failure** may pass by the next round, so it is told once a backup is late, or if the newest one can't be restored. When a round can't even look at the backups, nobody knows whether one is late: the third such round in a row is told, two hours after the first.
 - **A round that has run for over 2 hours** is told too: a network disk that no longer answers would hold it for good, and no later round would come. The 2 hours count only while the computer is awake.
 - **A Mac that slept for days isn't told of a late backup** when it wakes: its next round makes one within the hour.
 - **The time of the last good backup comes from its name.** After a start without the folder the board can't know it and says so. Storing it elsewhere would be one more thing that can be wrong. A time still to come was written by a wrong clock, and isn't shown.

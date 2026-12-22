@@ -22,7 +22,7 @@ pub struct Health {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum State {
-    /// No round has ended since the start.
+    /// No round since the start has settled it.
     #[default]
     Unknown,
     Working,

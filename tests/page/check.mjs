@@ -865,6 +865,8 @@ const checks = {
       ["notWritable", {}, "The board can't write to the backup folder."],
       ["full", {}, "The disk with the backup folder is full."],
       ["full", { ownDisk: true }, "The board's own disk is full."],
+      ["notWritable", { ownDisk: true }, "chown -R 10001 /data/backups"],
+      ["stuck", { ownDisk: true }, "One has been running for over two hours."],
       ["stuck", {}, "One has been running for over two hours."],
       ["failed", {}, "The board couldn't make one."],
       ["constructor", {}, "The board couldn't make one."],

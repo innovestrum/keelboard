@@ -29,6 +29,10 @@ pub const BACKUPS_DIR: &str = "backups";
 /// rested for a month, a wrong deletion would then take the only backup from before it along.
 pub const KEPT_DAYS: u32 = 7;
 
+/// Rounds in a row that couldn't look at the backups before the owner hears of it. The third comes two
+/// hours after the first, when a backup would be late too.
+const BLIND_ROUNDS: u32 = 3;
+
 const PREFIX: &str = "board-";
 const SUFFIX: &str = ".keelboard";
 /// The time in a name: UTC, without the colons a Mac or Windows won't have in one. Such times sort as
@@ -69,6 +73,8 @@ pub struct Backups {
     /// The backups this process has read in full in the last day, and when.
     checked: HashMap<PathBuf, String>,
     found: Found,
+    /// The last rounds, in a row, that failed before they saw the backups.
+    blind: u32,
 }
 
 /// What the last round saw, as far as it got.
@@ -137,6 +143,7 @@ impl Backups {
             clock: Box::new(SystemTime::now),
             checked: HashMap::new(),
             found: Found::default(),
+            blind: 0,
         }
     }
 
@@ -155,6 +162,7 @@ impl Backups {
     /// stdout what it made.
     pub fn round(&mut self) -> Result<()> {
         self.found.late = None;
+        self.blind = self.blind.saturating_add(1);
         self.found.newest_damaged = false;
         self.prepare_dir()?;
         let live = self.live()?;
@@ -192,6 +200,7 @@ impl Backups {
         others: &Others,
         times: &Times,
     ) -> Result<()> {
+        self.blind = 0;
         let (good, damaged) = mine.split_at(newest.map_or(0, |i| i + 1));
         let newest = good.last();
         let since = newest.map_or("", |b| &b.stamp);
@@ -225,7 +234,8 @@ impl Backups {
             });
         };
         let why = Why::of(failure);
-        let late = self.found.late.unwrap_or(true) || self.found.newest_damaged;
+        let late = self.found.late.unwrap_or(self.blind >= BLIND_ROUNDS);
+        let late = late || self.found.newest_damaged;
         (told || late || why.needs_the_owner()).then(|| self.stopped(why))
     }
 
@@ -1152,6 +1162,28 @@ mod tests {
         block(&b);
         let rests = health(&mut b, false);
         assert_eq!(rests, working("2026-12-22T04:00:00Z"), "nothing to back up");
+    }
+
+    /// The volume or a network folder fails a read, and nobody can say whether a backup is late.
+    #[test]
+    fn rounds_that_cannot_even_look_are_told_after_two_hours() {
+        let mut b = timed("target");
+        fs::create_dir(b.root.join("target")).unwrap();
+        b.change();
+        b.round();
+        let (db, away) = (b.root.join("data").join(DB_FILE), b.root.join("away"));
+        for _ in 0..2 {
+            fs::rename(&db, &away).unwrap();
+            assert_eq!(health(&mut b, false), None);
+            assert_eq!(health(&mut b, false), None);
+            fs::rename(&away, &db).unwrap();
+            assert_eq!(health(&mut b, false), working("2026-12-22T00:00:00Z"));
+        }
+        fs::rename(&db, &away).unwrap();
+        assert_eq!(health(&mut b, false), None);
+        assert_eq!(health(&mut b, false), None);
+        let told = stopped(Why::Failed, false, at("2026-12-22T00:00:00Z"));
+        assert_eq!(health(&mut b, false), told);
     }
 
     #[test]
