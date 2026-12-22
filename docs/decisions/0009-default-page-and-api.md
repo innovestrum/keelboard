@@ -4,6 +4,7 @@
 - Issue: #9
 - Changed by #16: the sign-in ([0011](0011-keys-and-sign-in.md))
 - Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
+- Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -23,7 +24,7 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/device-code` | Body `{}`. `{"code": "kbd_…", "expiresAt": "…"}`, for one other device |
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
-| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>` after it: also as soon as there was another sign-in |
+| `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>` after it: also as soon as there was another sign-in. A change of `backups` wakes it too |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
 
@@ -57,6 +58,13 @@ The default page needs to read the board, learn about changes without a reload, 
     "unseen": 1,
     "lastMade": "2026-12-21T09:38:02.118Z",
     "code": { "expiresAt": "2026-12-21T09:43:01.007Z", "used": true }
+  },
+  "backups": {
+    "state": "stopped",
+    "lastGood": { "at": "2026-12-19T13:05:00Z" },
+    "why": "full",
+    "newestDamaged": false,
+    "ownDisk": false
   }
 }
 ```
@@ -66,12 +74,14 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
 - **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
+- **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
 
 - A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the page's cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
 - A sign-in, a device code and a seen notice don't move the cursor, so they wake the page by a signal of their own. A sign-in made between two polls has no poll to wake: the next one is answered at once, because its `signIns` is behind.
+- A change of `backups` wakes the page the same way. One made between two polls shows with the next reply, at most 25 s later: a round comes once an hour, so the page doesn't send what it knows.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
 - Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
@@ -135,6 +145,7 @@ Four files in `src/page/`, built into the binary and served at `/`, `/board.js`,
 - **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab and the end of a sign-in, "Sign out" included. It goes with the tab. When its ask is settled, withdrawn, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
 - **After each write the page reads the whole board again,** because a poll already on its way may carry the state from before the write.
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
+- **The notice that backups have stopped** stands below the one about a new sign-in, so it never pushes that away. It has no button: it goes when a backup has worked. It doesn't move the text the owner is writing, and nothing of it is fixed to the screen.
 - "Later" sends the note with it, if there is one.
 - **A settled or withdrawn ask is shown as closed,** without a "Remove ask" button. "In work", "Reopen" and "Delete now" come with #70.
 - **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.

@@ -5,7 +5,8 @@
 # on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
 # running container and imported on a fresh volume comes back whole, without the keys made there: it
 # starts closed, and opens to the key made next. So does the backup the container made by itself, on its
-# volume and in a mounted folder; a target that is full or not mounted costs the backup, not the board.
+# volume and in a mounted folder; a target that is full or not mounted costs the backup, not the board, and
+# the owner's page is told.
 # Needs cargo besides Docker.
 set -euo pipefail
 
@@ -126,14 +127,18 @@ own_backup() {
   fail "no backup after 30 s: $listed"
 }
 
-# The board started with these arguments runs, and its log says that the backup failed and why.
+# The board started with these arguments runs, and its log says that the backup failed and why. The signed-in
+# owner's page gets the word for it.
 runs_without_backup() {
-  local why="$1"
-  shift
+  local why="$1" word="$2"
+  shift 2
   start "$@"
   wait_healthy
   for _ in $(seq 30); do
     if grep 'backing up to' <<<"$(docker logs "$name" 2>&1)" | grep -q "$why"; then
+      sign_in
+      curl -fsS -H "@$work/signed-in" "http://127.0.0.1:$port/api/board" >"$work/reply"
+      grep -q "\"why\":\"$word\"" "$work/reply" || fail "the page isn't told that the backups have stopped: $word"
       stop_clean
       return 0
     fi
@@ -230,6 +235,6 @@ opens_to_a_new_key
 stop_clean
 same_as_seeded
 
-runs_without_backup 'is it mounted' -e KEELBOARD_BACKUP_DIR=/backups
-runs_without_backup 'full' -e KEELBOARD_BACKUP_DIR=/small --tmpfs "/small:size=16k,uid=$uid,mode=700"
+runs_without_backup 'is it mounted' missing -e KEELBOARD_BACKUP_DIR=/backups
+runs_without_backup 'full' full -e KEELBOARD_BACKUP_DIR=/small --tmpfs "/small:size=16k,uid=$uid,mode=700"
 echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in, a push with a file)"
