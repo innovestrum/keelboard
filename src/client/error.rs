@@ -41,7 +41,7 @@ pub enum ClientError {
     Refused(Refusal),
     #[error("no board answers at {address}: {source}")]
     Unreachable { address: String, source: io::Error },
-    #[error("the board at {address} got the call, but its reply didn't come through ({source}). It may have been done. The same command again is safe")]
+    #[error("the board at {address} got the call, but its reply didn't come through ({source}). It may have been done. The same again is safe")]
     NoReply { address: String, source: io::Error },
     #[error("what answers at {address} is no keelboard: {why}")]
     NotABoard { address: String, why: String },

@@ -1,6 +1,6 @@
 # keelboard
 
-A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents reach it over HTTP or with a [command line](#command-line-for-agents); a local MCP server in the same binary is planned.
+A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents reach it over HTTP, with a [command line](#command-line-for-agents) or through a [local MCP server](#mcp-server), both in the same binary.
 
 New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
 
@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP or [in a terminal](#command-line-for-agents). Step 3 goes on with an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP, [in a terminal](#command-line-for-agents) or [as MCP tools](#mcp-server). Step 3 ends once keelboard's own asks go through it; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
@@ -249,6 +249,45 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
+## MCP server
+
+The same five calls as tools, for Claude Code and other MCP clients ([ADR-0016](docs/decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#command-line-for-agents) and [make a token](#keys) first.
+
+**Claude Code, for you in one project.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
+
+```json
+{"env": {"KEELBOARD_TOKEN_FILE": "/Users/me/engineering.token"}}
+```
+
+```sh
+claude mcp add keelboard -- keelboard mcp
+claude mcp list                              # keelboard: … ✔ Connected
+```
+
+"Connected" says that the server runs, not that the token is right: ask the agent to read the inbox. With the settings only in the server, `claude mcp add keelboard --env KEELBOARD_TOKEN_FILE=/Users/me/engineering.token -- keelboard mcp`, the tools work and the wait in the background, below, doesn't.
+
+**For everybody in a project,** `.mcp.json` in its root. It holds no token and no path, because each person has their own in `.claude/settings.local.json`:
+
+```json
+{"mcpServers": {"keelboard": {"command": "keelboard", "args": ["mcp"]}}}
+```
+
+Another client gets the same command, `keelboard mcp`, and the variable `KEELBOARD_TOKEN_FILE`. Use the full path of the program if the client doesn't find it. Only Claude Code has been tried.
+
+| Tool | Arguments |
+|---|---|
+| `push` | `id` and `ask`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up |
+| `inbox` | none, or `waitSeconds` up to 50, and `since` |
+| `settle` | `id`, and `answerVersion` or `removed: true`; `record` |
+| `withdraw` | `id`, `version`, `reason` |
+| `mine` | none, or `id`, and `dir` to save its files in |
+
+- **Paths are absolute:** `path` of a file in an ask, and `dir`. The server may run in another directory than the agent.
+- **`push` can send any file that you can read** to the board. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
+- **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.
+- **To wait for hours,** the agent runs `keelboard inbox --wait 8h` in the background. Claude Code tells it when that ends. Allow it with `Bash(keelboard inbox:*)`.
+- **Without a token or a board** the server starts all the same, and each tool says what is missing. A new token in the same file counts at once; a changed variable needs a new session.
+
 ## HTTP
 
 | Route | Answer |
@@ -313,12 +352,13 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late; `src/backup/health.rs`: what the page is told of them ([ADR-0013](docs/decisions/0013-backups.md)).
 - `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server; `src/cli/agent.rs`: the agents' commands.
-- `src/client.rs`: the agents' calls from the agent's side, for the commands and later the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
+- `src/client.rs`: the agents' calls from the agent's side, for the commands and the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
+- `src/mcp.rs`: the MCP server: its loop and the calls that are running; `src/mcp/protocol.rs`: messages and versions; `src/mcp/tools.rs`, `src/mcp/tools.json`: the five tools and their texts ([ADR-0016](docs/decisions/0016-mcp-server.md)).
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file; `src/access/devices.rs`: the code for another device, and what the notice counts ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/qr.js`: the QR code.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies; `tests/mcp.rs`: the MCP server over pipes, in the same way.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

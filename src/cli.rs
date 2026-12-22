@@ -1,4 +1,5 @@
-//! The command line. For agents, the five calls to a running board ([`agent`]). For the board itself, where
+//! The command line. For agents, the five calls to a running board ([`agent`]), and `mcp`, which offers them
+//! as tools. For the board itself, where
 //! it runs: no arguments serve it, `export` and `import` move one, `backups` lists the ones the board made
 //! by itself, the rest make and end the keys to it.
 
@@ -14,6 +15,7 @@ use crate::archive::{self, ArchiveError};
 use crate::backup::{BackupError, Backups};
 use crate::client::text::shown;
 use crate::config::{Config, ConfigError};
+use crate::mcp;
 use crate::model::Role;
 use crate::server::{self, ServerError};
 
@@ -41,6 +43,7 @@ KEELBOARD_* environment variables configure all of them (README, Configure).";
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Agent(AgentCommand),
+    Mcp,
     Serve,
     Export(PathBuf),
     Import(PathBuf),
@@ -99,6 +102,8 @@ fn help() -> String {
 /// Why a command for the board failed; `main` prints it and exits 1.
 #[derive(Debug, Error)]
 pub enum CommandError {
+    #[error("mcp: standard input can't be read: {0}")]
+    Mcp(io::Error),
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
@@ -141,6 +146,7 @@ impl Command {
             };
         }
         match name.to_str() {
+            Some("mcp") => no_arguments("mcp", args).map(|()| Command::Mcp),
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
             Some("backups") => no_arguments("backups", args).map(|()| Command::Backups),
@@ -156,6 +162,12 @@ impl Command {
     pub fn run(self) -> Result<ExitCode, CommandError> {
         match self {
             Command::Agent(command) => return Ok(command.run()),
+            Command::Mcp => {
+                if io::stdin().is_terminal() {
+                    eprintln!("keelboard: this is for an agent's client to start. It speaks MCP on standard input and output (README, MCP server)");
+                }
+                mcp::serve(io::stdin().lock(), io::stdout()).map_err(CommandError::Mcp)?;
+            }
             // Not `print!`, which panics on `| head`.
             Command::Help => drop(io::stdout().write_all(help().as_bytes())),
             Command::AgentHelp => drop(io::stdout().write_all(agent::HELP.as_bytes())),
@@ -336,12 +348,13 @@ mod tests {
         }
         assert_eq!(parse(&["roles"]), Ok(Command::Roles));
         assert_eq!(parse(&["backups"]), Ok(Command::Backups));
+        assert_eq!(parse(&["mcp"]), Ok(Command::Mcp));
         assert_eq!(
             parse(&["role-token", "engineering"]),
             Ok(Command::RoleToken(role.clone()))
         );
         assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
-        for name in ["roles", "backups"] {
+        for name in ["roles", "backups", "mcp"] {
             assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
         }
         for name in ["role-token", "revoke"] {

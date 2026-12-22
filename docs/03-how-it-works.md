@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same five calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). Every rule below is in the code. **What is not built:** an MCP server that offers the calls as tools ([#15](https://github.com/innovestrum/keelboard/issues/15)).
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same five calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). An MCP server offers them to AI agents as tools ([decision record 0016](decisions/0016-mcp-server.md)). Every rule below is in the code. **What is not built:** waking an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23)).
 
 ## The path of an ask
 

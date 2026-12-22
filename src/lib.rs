@@ -2,7 +2,7 @@
 //!
 //! The store holds asks, the owner's answers and the event log they project from; the server puts
 //! it behind HTTP, with the attachments asks name. `page` is the owner's default page and `api` what
-//! it calls. The MCP server and the wake listeners build on both in later steps.
+//! it calls. `client` makes the agents' calls, for the command line in `cli` and the MCP server in `mcp`.
 
 pub mod access;
 pub mod api;
@@ -15,6 +15,7 @@ pub mod config;
 mod data_dir;
 pub mod error;
 pub mod http;
+pub mod mcp;
 pub mod model;
 mod page;
 pub mod server;

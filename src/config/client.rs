@@ -6,6 +6,7 @@ use std::net::IpAddr;
 use std::path::Path;
 
 use axum::http::Uri;
+use serde_json::{json, Value};
 use thiserror::Error;
 
 use super::{variables, ConfigError};
@@ -44,6 +45,17 @@ pub enum ClientConfigError {
     Https,
     #[error("{URL}: only localhost, 127.0.0.1 and [::1] work. Over plain http to another computer anybody on the way could read the token")]
     NotThisComputer,
+}
+
+impl ClientConfigError {
+    /// In the form of every other failure of a call. What it needs is a person.
+    pub fn to_json(&self) -> Value {
+        let code = match self {
+            ClientConfigError::Token(_) => "bad_token",
+            _ => "bad_setting",
+        };
+        json!({ "code": code, "message": self.to_string() })
+    }
 }
 
 impl Address {
