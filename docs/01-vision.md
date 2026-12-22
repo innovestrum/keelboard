@@ -49,7 +49,7 @@ flowchart LR
 
 - **The owner**: a person who works with several agents and wants to make the big decisions, not all decisions.
 - **Agents**: they need a clear way to ask, and a clear answer to act on.
-- **Other projects**: anyone can run their own keelboard. It is open source and is not made for one project. The first client is keelboard itself. The next will be a project called cruiso, but the board should need no knowledge of it.
+- **Other projects**: anyone can run their own keelboard. It is open source and is not made for one project. The first client will be a project called cruiso, but the board should need no knowledge of it.
 
 ## The link to keelson
 
