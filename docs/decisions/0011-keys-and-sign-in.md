@@ -1,6 +1,6 @@
 # 0011: Keys for the owner and the agents
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-22, [#16 decision](https://github.com/innovestrum/keelboard/issues/16#issuecomment-7931941704))
 - Issue: #16
 - Builds on: [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md). Moves [0005](0005-blob-storage-and-rotation.md) and, with the second PR, 0009; see [What this moves](#what-this-moves).
 
@@ -48,7 +48,7 @@ It is built in two PRs. **The first makes the keys and changes no route:** a boa
 
 The last three need an agent under the owner's user or with access to Docker. That is the open risk of 0010, and it stays open until hosting is decided. For the same reason, tokens keep honest agents apart: under one user, any agent can read another role's token file.
 
-### For the owner to ratify
+### Smaller decisions, accepted with this record
 
 1. A sign-in ends after 30 days without use. This is fixed, not a setting.
 2. The page's own three files load without a sign-in: they contain no board data, and the form has to load.
