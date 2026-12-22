@@ -51,7 +51,16 @@ function clearEnded() {
   toggleEnded(false);
   byId("fold-list").replaceChildren();
   byId("fold-problem").textContent = "";
+  unsure = [];
   showEnded();
+}
+
+/** The board has been read since, so it is known now what a deletion without a reply did. */
+function settleDoubt() {
+  if (!unsure.length) return;
+  const left = unsure.filter(({ id, endedAt }) => foldedCards().some((card) => card.ask.id === id && card.endedAt === endedAt)).length;
+  byId("fold-problem").textContent = left ? `Not deleted: ${left}. Try again.` : "";
+  unsure = [];
 }
 
 /** The card that is closest to this one and isn't about to `leave` too, the next ones first. */
@@ -111,6 +120,8 @@ function openQuestion(place, { title, text, yes, danger = false }, run, closed) 
 
 /** The open question about all of them. */
 let allQuestion = null;
+/** The asks of a deletion that got no reply. */
+let unsure = [];
 
 function closeAllQuestion() {
   allQuestion?.close();
@@ -127,7 +138,9 @@ function askToDeleteAll() {
     danger: true,
   };
   const run = async () => {
-    byId("fold-problem").textContent = await deleteEnded(shown);
+    const { text, lost } = await deleteEnded(shown);
+    byId("fold-problem").textContent = text;
+    unsure = lost ? shown : [];
   };
   allQuestion = openQuestion(byId("fold-question"), words, run, () => {
     allQuestion = null;
@@ -139,7 +152,7 @@ function askToDeleteAll() {
   showEnded();
 }
 
-/** Deletes `asks`, each with the end the owner saw. What is left to say to the owner comes back. */
+/** Deletes `asks`, each with the end the owner saw. Gives back what is left to say, and whether no reply came. */
 async function deleteEnded(asks) {
   const kept = [];
   let gone = 0;
@@ -147,10 +160,10 @@ async function deleteEnded(asks) {
     const part = asks.slice(from, from + MOST_AT_ONCE);
     const body = { asks: Object.fromEntries(part.map(({ id, endedAt }) => [id, endedAt])) };
     const taken = ({ status, data }) => status === 200 && Array.isArray(data?.kept) && data.kept;
-    const { saved, text } = await change("asks/delete", body, taken, gone ? "Not all were deleted." : "Nothing was deleted.");
+    const { saved, text, lost } = await change("asks/delete", body, taken, gone ? "Not all were deleted." : "Nothing was deleted.");
     if (!saved) {
       readAgain();
-      return text;
+      return { text, lost };
     }
     const stay = new Set(saved);
     const deleted = part.filter(({ id }) => !stay.has(id));
@@ -161,11 +174,13 @@ async function deleteEnded(asks) {
     kept.push(...saved);
   }
   readAgain();
-  announce(gone === 1 ? "Ask deleted." : `${gone} asks deleted.`);
-  if (!kept.length) return "";
-  return kept.length === 1
-    ? "One ask has been reopened since, so it was not deleted."
-    : `${kept.length} asks have been reopened since, so they were not deleted.`;
+  if (gone) announce(gone === 1 ? "Ask deleted." : `${gone} asks deleted.`);
+  if (!kept.length) return { text: "" };
+  return {
+    text: kept.length === 1
+      ? "One ask has been reopened since, so it was not deleted."
+      : `${kept.length} asks have been reopened since, so they were not deleted.`,
+  };
 }
 
 byId("fold-head").addEventListener("click", () => toggleEnded(byId("fold-body").hidden));

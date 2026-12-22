@@ -1460,14 +1460,126 @@ const checks = {
     await click(page, "gone", "Reopen");
     await reply(page, "Reopen");
     await page.until("it says why not", says("gone", "This ask is no longer on the board. It was not reopened."));
+    await open(page, "open");
+    await click(page, "open", "Delete now");
+    await reply(page, "Delete");
+    await page.until("it says what stays", says("open", "One ask has been reopened since, so it was not deleted."));
     await press(page, "fold-delete");
     await reply(page, "Delete all 3");
-    await page.until("it says what stays", `${FOLD}.includes("2 asks have been reopened since, so they were not deleted.")`);
+    const kept = "2 asks have been reopened since, so they were not deleted.";
+    await page.until("it says what stays", shows(kept));
     assert.equal(await page.get(`Boolean(${card("gone")})`), false);
     release(null);
     await page.until("the open one waits", tagged("open", "Reopened"));
     await page.until("the other has its new answer", tagged("again", "Answered: Remove"));
+    // What the owner has to read outlives the reading of the board that proves it.
+    assert(await page.get(says("again", "This ask was reopened and answered again since. It was not reopened.")));
+    assert(await page.get(says("open", "One ask has been reopened since, so it was not deleted.")));
+    assert(await page.get(shows(kept)));
     assert.equal((await answerTo("again")).choice, "b");
+    return page;
+  },
+
+  async "why nothing was done is told also when the ask or the whole fold has left its place"() {
+    base = await board("fresh");
+    for (const id of ["one", "two", "gone"]) await settled(id);
+    const page = await openTab();
+    // While it is held the page doesn't learn what happens elsewhere.
+    let line = null;
+    let release;
+    const hold = () => (line = new Promise((done) => (release = () => ((line = null), done(null)))));
+    await page.intercept(`${base}/api/board*`, () => line);
+    await page.load();
+    await page.until("they are folded", folded("gone"));
+    hold();
+    await page.get("round.abort()");
+    await board("delete", { id: "gone" });
+    await open(page, "gone");
+    await click(page, "gone", "Reopen");
+    await reply(page, "Reopen");
+    await page.until("it says why not", says("gone", "This ask is no longer on the board."));
+    release();
+    await page.until("an ask that is gone is none that can be deleted", `!${folded("gone")} && ${says("gone", "It was not reopened.")}`);
+    assert.match(await page.get(FOLD), /^Ended asks\s+2/);
+    await click(page, "gone", "Dismiss");
+
+    hold();
+    await page.get("round.abort(); announce('')");
+    const signedIn = await board("signed-in");
+    const { asks } = await (await fetch(`${base}/api/board`, { headers: { Authorization: `Bearer ${signedIn}` } })).json();
+    for (const { id, settledAt } of asks) assert.equal((await send(`asks/${id}/reopen`, { endedAt: settledAt }, signedIn)).status, 204);
+    await press(page, "fold-delete");
+    await reply(page, "Delete all 2");
+    const kept = "2 asks have been reopened since, so they were not deleted.";
+    await page.until("it says why not", shows(kept));
+    assert.equal(await page.get(`document.getElementById("announcer").textContent`), "", "it says that something was deleted");
+    release();
+    await page.until("the fold has gone", `!${FOLD}`);
+    assert(await page.get(shows(kept)), "the reason has gone with the fold");
+    return page;
+  },
+
+  async "what a lost reply did is told by the board, not guessed"() {
+    base = await board("fresh");
+    for (const id of ["one", "two", "three", "four"]) await settled(id);
+    const page = await openTab();
+    await page.load();
+    await page.until("they are folded", folded("four"));
+    const signedIn = await board("signed-in");
+    let arrives = true;
+    let release = () => {};
+    let line = null;
+    await page.intercept(`${base}/api/*`, async ({ url, postData }) => {
+      if (url.includes("/api/board")) return line;
+      const path = url.split("/api/")[1];
+      if (arrives) assert((await send(path, JSON.parse(postData), signedIn)).ok);
+      line = new Promise((done) => (release = () => ((line = null), done(null))));
+      return "lost";
+    });
+    const unknown = "No reply from the board. Once it is back, this page shows whether it was done.";
+    const lose = async (id, name, yes) => {
+      await open(page, id);
+      await click(page, id, name);
+      await reply(page, yes);
+      await page.until("it doesn't say more than it knows", says(id, unknown));
+      release();
+    };
+    await lose("one", "Reopen", "Reopen");
+    await page.until("it was reopened", tagged("one", "Reopened"));
+    assert.equal(await page.get(says("one", unknown)), false);
+    await lose("two", "Delete now", "Delete");
+    await page.until("it was deleted", `!${card("two")}`);
+    arrives = false;
+    for (const [name, yes] of [["Reopen", "Reopen"], ["Delete now", "Delete"]]) {
+      await lose("three", name, yes);
+      await page.until("it wasn't", says("three", "It was not done. Try again."));
+    }
+    for (const [reached, then] of [[false, shows("Not deleted: 2. Try again.")], [true, `!${FOLD}`]]) {
+      arrives = reached;
+      await press(page, "fold-delete");
+      await reply(page, "Delete all 2");
+      await page.until("it doesn't say more than it knows", shows(unknown));
+      release();
+      await page.until("the board tells", `${then} && !${shows(unknown)}`);
+    }
+    assert.equal(await page.get(`document.getElementById("fold-problem").textContent`), "");
+    return page;
+  },
+
+  async "a text that is late is no longer so once another browser has reopened the ask"() {
+    const page = await show(["one"]);
+    await answer(page, "one", "a");
+    await page.until("it is sent", tagged("one", "Answered: Keep"));
+    await open(page, "one");
+    await page.get(`${card("one")}.querySelector("textarea").focus()`);
+    await page.type("only the small ones");
+    await board("settle", { id: "one" });
+    await page.until("it says so", says("one", "To send it, reopen the ask."));
+    const signedIn = await board("signed-in");
+    const { asks } = await (await fetch(`${base}/api/board`, { headers: { Authorization: `Bearer ${signedIn}` } })).json();
+    assert.equal((await send("asks/one/reopen", { endedAt: asks[0].settledAt }, signedIn)).status, 204);
+    await page.until("the text is back in its field", `${button("one", "Send answer")} && ${note("one")} === "only the small ones"`);
+    assert.equal(await page.get(says("one", "was not sent")), false);
     return page;
   },
 
@@ -1513,10 +1625,10 @@ const checks = {
     assert(await page.get(`${FOLD}.includes("Delete these 3 asks for good?") && ${FOLD}.includes(${JSON.stringify(told)})`));
     await board("stop");
     await reply(page, "Delete all 3");
-    await page.until("a failure is told", `${FOLD}.includes("Nothing was deleted. No connection. Try again.")`);
+    await page.until("a failure is told", shows("No reply from the board. Once it is back, this page shows whether it was done."));
     assert.equal(await page.focused(), "Delete all 3");
     await board("start");
-    await page.until("the board is back", shows("Updates by itself"));
+    await page.until("the board tells", shows("Not deleted: 3. Try again."));
 
     await press(page, "fold-delete");
     await page.get(`[...document.querySelectorAll(".confirm button")].find((b) => b.innerText === "Delete all 3").dispatchEvent(new MouseEvent("click", { detail: 2 }))`);

@@ -27,6 +27,8 @@ const REFUSALS = {
   needs_passkey: ["This ask needs your passkey, and this board can't check one yet."],
   internal: ["Something went wrong on the board. Its log says what."],
 };
+/** For what may have been done all the same: the next reading of the board tells. */
+const NO_REPLY = "No reply from the board. Once it is back, this page shows whether it was done.";
 const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
@@ -88,14 +90,14 @@ async function readBoard(signal) {
 
 /**
  * Sends a change. `{ saved }` once the board has taken it: what `taken` makes of its reply. Else
- * `{ text, code }` for the owner, with no code when nothing came back.
+ * `{ text, code }` for the owner, or `{ text, lost }` when nothing came back.
  */
-async function change(path, body, taken, notSaved, lost = `${notSaved} No connection. Try again.`) {
+async function change(path, body, taken, notSaved, lost = NO_REPLY) {
   let reply;
   try {
     reply = await request(path, SEND_LIMIT, post(body));
   } catch {
-    return { text: lost };
+    return { text: lost, lost: true };
   }
   // Not any 2xx: a proxy or a guest network can answer 200 with a page of its own.
   const saved = taken(reply);

@@ -66,6 +66,8 @@ class Card {
     this.refusal = "";
     /** The write that is on its way: "answer", "remove", "reopen" or none. */
     this.sending = "";
+    /** What the line under the form is about: a write, "late" for a text that wasn't sent, "lost" or nothing. */
+    this.told = "";
     /** Whether an agent of its role listens: "yes", "no", "unknown", or "" before the board has said it. */
     this.heard = "";
     /** The owner has just sent an answer and hasn't been told yet who listens. */
@@ -201,6 +203,12 @@ class Card {
     this.heard = heard;
     // It was about another end, or none.
     if (this.endedAt !== endedAt) this.question?.close();
+    // It was about the lock, and that is off.
+    if (wasClosed && !this.closed && ["late", "answer"].includes(this.told)) {
+      this.refusal = "";
+      this.tell("");
+    }
+    if (this.told === "lost") this.tell(this.closed ? "It was not done. Try again." : "");
     if (!this.closed && this.isFolded) list.append(this.root);
     if (text !== this.shown) {
       this.shown = text;
@@ -210,7 +218,7 @@ class Card {
     // Saved after all, though its reply was lost.
     if (answered && (!this.draft || same(this.draft, this.saved))) {
       this.setDraft(null);
-      this.tell("");
+      if (this.told === "answer") this.tell("");
     }
     if (this.closed && !wasClosed) this.freeze();
     this.render();
@@ -226,7 +234,7 @@ class Card {
       const [happened, next = ""] = this.ask.settledAt
         ? ["The agent has taken your earlier answer on.", "To send it, reopen the ask."]
         : [this.ask.replacedBy ? REPLACED : WITHDRAWN];
-      this.tell(this.refusal || `${happened} Your text was not sent. ${next}`.trim());
+      this.tell(this.refusal || `${happened} Your text was not sent. ${next}`.trim(), "late");
       return;
     }
     this.setDraft(null);
@@ -238,6 +246,8 @@ class Card {
     this.question?.close();
     this.gone = true;
     if (!this.stranded && !this.refusal) return false;
+    // It is no longer one of those that can be deleted.
+    if (this.isFolded) list.append(this.root);
     if (!this.refusal) {
       const [happened] = replaced ? REFUSALS.stale : REFUSALS.not_found;
       this.tell(`${happened} Your text was not sent.`);
@@ -369,7 +379,8 @@ class Card {
   }
 
   /** The line under the form; an empty one clears it. */
-  tell(text) {
+  tell(text, about = "") {
+    this.told = about;
     this.part.problem.textContent = text;
   }
 
@@ -451,8 +462,8 @@ class Card {
   }
 
   async reopen() {
-    const { saved } = await this.write("reopen", { endedAt: this.endedAt }, isDone, "It was not reopened.");
-    if (saved) this.returning = arrived = true;
+    const { saved, lost } = await this.write("reopen", { endedAt: this.endedAt }, isDone, "It was not reopened.");
+    if (saved || lost) this.returning = arrived = true;
     readAgain();
   }
 
@@ -472,8 +483,8 @@ class Card {
       yes: "Delete",
       danger: true,
     }, async () => {
-      const problem = await deleteEnded([{ id: this.ask.id, endedAt: this.endedAt }]);
-      this.tell(problem);
+      const { text, lost } = await deleteEnded([{ id: this.ask.id, endedAt: this.endedAt }]);
+      this.tell(text, lost ? "lost" : "");
     });
   }
 
@@ -497,7 +508,7 @@ class Card {
     const result = await change(path, body, taken, notSaved, lost);
     this.sending = "";
     if (FINAL.has(result.code)) this.refusal = result.text;
-    if (result.text) this.tell(result.text);
+    if (result.text) this.tell(result.text, result.lost && action === "reopen" ? "lost" : action);
     return result;
   }
 
