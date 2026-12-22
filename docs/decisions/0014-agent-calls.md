@@ -109,7 +109,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
-| 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. An `upload:7` that wasn't sent is an `unknown_file`; one that was sent and isn't named is `invalid` |
+| 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
 | 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |
 | 507 | `quota_full` | settles or withdraws asks that show files, or sends smaller ones |
 
