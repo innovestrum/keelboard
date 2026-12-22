@@ -222,6 +222,100 @@ fn every_route_refuses_every_key_but_the_owners_sign_in_before_any_store_call() 
     assert_refused(&late, 503, "stopping", "the owner does get to the store");
 }
 
+/// Every call of the agents', with a body it would otherwise take.
+fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
+    let gets = [
+        "/api/agent/inbox",
+        "/api/agent/inbox?since=0",
+        "/api/agent/mine",
+        "/api/agent/mine?id=q",
+    ];
+    let posts = [
+        (
+            "/api/agent/push",
+            r#"{"id":"new","ask":{"title":"t","question":"q"}}"#,
+        ),
+        (
+            "/api/agent/push",
+            r#"{"id":"q","version":1,"publish":true}"#,
+        ),
+        ("/api/agent/settle", r#"{"id":"q","answerVersion":1}"#),
+        (
+            "/api/agent/withdraw",
+            r#"{"id":"q","version":1,"reason":"moot"}"#,
+        ),
+    ];
+    let gets = gets.map(|path| (path, board.get(path, headers)));
+    let posts = posts.map(|(path, body)| (path, board.post(path, headers, body)));
+    gets.into_iter().chain(posts).collect()
+}
+
+#[test]
+fn every_agent_call_refuses_every_key_but_a_live_role_token_before_any_store_call() {
+    let board = Served::new();
+    let mut access = board.access();
+    let replaced = bearer(access.new_role_token(&role()).unwrap().reveal());
+    let other = Role::new("product").unwrap();
+    let revoked = bearer(access.new_role_token(&other).unwrap().reveal());
+    access.revoke(&other).unwrap();
+    let live = bearer(access.new_role_token(&role()).unwrap().reveal());
+    let unknown = bearer(&format!("kbr_{}", "0".repeat(64)));
+    let owners_key = bearer(board.owner.key.reveal());
+    let sign_in = board.owner.header();
+    let files = format!("Cookie: {}", cookie(&board.get("/api/board", &[&sign_in])));
+    let cases: [(&str, Vec<&str>, u16, &str); 8] = [
+        ("nothing", vec![], 401, "no_token"),
+        ("a token nobody made", vec![&unknown], 401, "no_token"),
+        ("a replaced token", vec![&replaced], 401, "no_token"),
+        ("a revoked token", vec![&revoked], 401, "no_token"),
+        ("two tokens", vec![&live, &live], 401, "no_token"),
+        ("the files cookie", vec![&files], 401, "no_token"),
+        ("the owner's key", vec![&owners_key], 403, "not_a_role"),
+        ("the owner's sign-in", vec![&sign_in], 403, "not_a_role"),
+    ];
+    let check = |when: &str| {
+        for (what, headers, status, code) in &cases {
+            for (path, refused) in agent_calls(&board, headers) {
+                assert_refused(&refused, *status, code, &format!("{what}, {path}, {when}"));
+            }
+        }
+        let foreign = "Sec-Fetch-Site: cross-site";
+        for (path, refused) in agent_calls(&board, &[&live, foreign]) {
+            assert_refused(&refused, 403, "foreign", path);
+        }
+        let no_such_call = board.get("/api/agent/poke", &[foreign]);
+        assert_refused(&no_such_call, 403, "foreign", "a call the board hasn't got");
+    };
+    check("board open");
+    assert_eq!(
+        board.store(|s| s.cursor().unwrap()),
+        1,
+        "something was written"
+    );
+    // Closed, every store call answers `stopping`: the same refusals mean that none was made.
+    board.board.take().unwrap().shutdown().unwrap();
+    check("board closed");
+    for (path, late) in agent_calls(&board, &[&live]) {
+        assert_refused(&late, 503, "stopping", path);
+    }
+}
+
+#[test]
+fn a_push_whose_token_is_revoked_while_it_comes_in_is_not_saved() {
+    let board = Served::new();
+    let token = board.access().new_role_token(&role()).unwrap();
+    let body = r#"{"id":"new","ask":{"title":"t","question":"q"}}"#;
+    let length = format!("Content-Length: {}", body.len());
+    let headers = [&*bearer(token.reveal()), JSON, &length];
+    let mut slow = open(board.addr, "POST /api/agent/push", &headers);
+    slow.write_all(&body.as_bytes()[..5]).unwrap();
+    std::thread::sleep(SETTLED);
+    board.access().revoke(&role()).unwrap();
+    slow.write_all(&body.as_bytes()[5..]).unwrap();
+    assert_refused(&reply(slow), 401, "no_token", "a token revoked mid-body");
+    assert_eq!(board.store(|s| s.cursor().unwrap()), 1);
+}
+
 #[test]
 fn the_files_cookie_opens_files_and_nothing_else() {
     let board = Served::new();
@@ -604,6 +698,12 @@ fn the_log_says_what_happened_and_holds_no_key() {
             "GET /api/board",
             &[&bearer(token.reveal())],
         ));
+    }
+    // A live token, one that isn't, and one in the wrong place.
+    let settle = json!({ "id": token.reveal(), "answerVersion": 1 }).to_string();
+    for key in [&bearer(token.reveal()), &owner.header()] {
+        post(server.addr, "/api/agent/settle", &[key], &settle);
+        post(server.addr, "/api/agent/push", &[key], "{");
     }
     let made = sign_in(server.addr, owner.key.reveal());
     let header = bearer(made.2["signIn"].as_str().unwrap());

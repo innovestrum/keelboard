@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Params, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
@@ -19,6 +19,7 @@ use crate::model::{
     is_name_byte, Actor, AnswerIn, Event, Exchange, OwnerAuth, Pushed, Role, Versioned,
 };
 
+mod agents;
 mod drafts;
 mod ending;
 mod lengths;
@@ -29,6 +30,9 @@ pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 pub const BLOBS_DIR: &str = "blobs";
 /// The most JSON one ask, or one answer, may take as stored.
 pub const MAX_DOC_BYTES: usize = 64 * 1024;
+/// How many mistakes in an ask one refusal names, and the most it says about each.
+const MAX_TOLD: usize = 5;
+const MAX_TOLD_CHARS: usize = 200;
 const QUESTION_SCHEMA: &str = include_str!("../schema/question.schema.json");
 
 const MIGRATION_1: &str = "
@@ -192,7 +196,8 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     lengths::check_lengths(id, doc)?;
     let errors: Vec<String> = validator()
         .iter_errors(doc)
-        .map(|e| format!("{} at {}", e, e.instance_path()))
+        .take(MAX_TOLD)
+        .map(|e| told(&e))
         .collect();
     if !errors.is_empty() {
         return Err(Error::Invalid(errors.join("; ")));
@@ -220,6 +225,16 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     }
     check_options(doc)?;
     Ok(json)
+}
+
+/// What is wrong and where, without the text itself. A field the format doesn't have is named, and that
+/// name can be as long as the whole ask.
+fn told(e: &jsonschema::ValidationError) -> String {
+    let told = match e.instance_path().as_str() {
+        "" => e.masked().to_string(),
+        field => format!("{field}: {}", e.masked()),
+    };
+    told.chars().take(MAX_TOLD_CHARS).collect()
 }
 
 /// Each option answers under its own key, and the recommendation is one of them.
@@ -461,6 +476,7 @@ impl Store {
                 live.version + 1
             }
         };
+        agents::check_files(&tx, role, id, &doc)?;
         tx.execute(
             "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
              on conflict(id) do update set version = ?4, doc = ?5",
@@ -819,13 +835,14 @@ pub(crate) fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
     refs_of(
         conn,
         "select doc from asks where status in ('open', 'draft')",
+        [],
     )
 }
 
-fn refs_of(conn: &Connection, sql: &str) -> Result<HashSet<BlobId>> {
+fn refs_of(conn: &Connection, sql: &str, given: impl Params) -> Result<HashSet<BlobId>> {
     let mut refs = HashSet::new();
     let mut stmt = conn.prepare(sql)?;
-    for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
+    for doc in stmt.query_map(given, |r| r.get::<_, String>(0))? {
         blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)

@@ -220,7 +220,7 @@ fn files_before(conn: &Connection, now: &str) -> Result<HashSet<BlobId>> {
 /// once this is committed.
 fn drop_unnamed(tx: &Transaction, mut files: HashSet<BlobId>) -> Result<HashSet<BlobId>> {
     if !files.is_empty() {
-        let named = refs_of(tx, "select doc from asks")?;
+        let named = refs_of(tx, "select doc from asks", [])?;
         files.retain(|file| !named.contains(file));
     }
     for file in &files {

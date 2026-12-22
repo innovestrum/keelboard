@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Every rule below is in the code. **What is not built:** the agent tools ([#15](https://github.com/innovestrum/keelboard/issues/15)). So no agent can put up an ask over the network yet.
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). Every rule below is in the code. **What is not built:** sending files with an ask over the network ([#63](https://github.com/innovestrum/keelboard/issues/63)), and the tools that make the calls for an agent: a command line ([#17](https://github.com/innovestrum/keelboard/issues/17)) and an MCP server ([#15](https://github.com/innovestrum/keelboard/issues/15)).
 
 ## The path of an ask
 
@@ -11,7 +11,7 @@ This document follows one ask from an agent to the owner and back.
 sequenceDiagram
   autonumber
   participant A as Agent
-  participant K as keelboard<br/>(store and page built,<br/>agent tools planned)
+  participant K as keelboard<br/>(store, page and<br/>agent calls built)
   participant O as Owner
   rect rgb(255,255,255)
     A->>K: puts up an ask
@@ -94,6 +94,7 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | A text is more than ten times as long as reads well on a phone. | Nobody would read it to the end. A text that is only a bit long is accepted, and the agent gets a warning. |
 | An ask is marked `sensitive`. | Only the owner's passkey may answer it, and the board can't check one yet. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
+| An ask names a file that the board doesn't have, or that belongs to another role's ask. | The owner would see a gap, or one role's file on another role's ask. |
 | A file is too big for the space that open asks and drafts leave free. | Files the owner still needs are never deleted to make room. |
 | Another program holds the database for more than five seconds. | Nothing was saved. The page says so, and the owner can try again. |
 | The disk is full. | A half-saved change would be worse than none. |

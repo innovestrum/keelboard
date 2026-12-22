@@ -115,11 +115,13 @@ impl Board {
 
     /// Resolves once the cursor is another one than `since`, at once if it already is, or when `limit`
     /// is over or the board stops. It compares with the last cursor announced rather than wait for the
-    /// next announcement, so a change that came before this call isn't missed.
-    pub async fn moved_from(&self, since: i64, limit: Duration) {
+    /// next announcement, so a change that came before this call isn't missed. False once there is
+    /// nothing more to wait for: the limit is over, or the board stops.
+    pub async fn moved_from(&self, since: i64, limit: Duration) -> bool {
         let mut signals = self.signals.subscribe();
         let moved = signals.wait_for(|s| s.stopping || s.seq != since);
-        let _ = timeout(limit, moved).await;
+        let moved = timeout(limit, moved).await;
+        moved.is_ok_and(|signals| signals.is_ok_and(|s| !s.stopping))
     }
 
     /// Ends every `moved_from`, now and later: an open poll would hold the stop for the whole drain.
