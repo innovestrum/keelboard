@@ -158,8 +158,8 @@ The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-p
 
 ## Layout
 
-- `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
-- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)).
+- `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
+- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be.
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line: `export`, `import`, the commands for keys or, with no arguments, the server.

@@ -140,6 +140,7 @@ impl From<Error> for Refused {
             }
             Error::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
             Error::TooBig { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "too_big"),
+            Error::NeedsPasskey(_) => (StatusCode::FORBIDDEN, "needs_passkey"),
             Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
             Error::Removed(_) => (StatusCode::GONE, "removed"),
             Error::NotOpen { .. } => (StatusCode::CONFLICT, "closed"),
@@ -247,10 +248,11 @@ fn since(query: Option<&str>) -> Result<Option<i64>, Refused> {
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at.
 fn view(store: &Store, name: Option<&str>) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
-    for Versioned { id, doc, .. } in store.list(None, None)? {
-        if doc.get("removedAt").is_some() {
+    for ask in store.list(None, None)? {
+        if ask.is_draft() || ask.doc.get("removedAt").is_some() {
             continue;
         }
+        let Versioned { id, doc, .. } = ask;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
                 answers.insert(id.clone(), without_project(answer.doc).into());
@@ -264,7 +266,7 @@ fn view(store: &Store, name: Option<&str>) -> crate::Result<Value> {
     Ok(json!({
         "name": name,
         "now": store.now(),
-        "cursor": store.cursor()?,
+        "cursor": store.page_cursor()?,
         "asks": asks,
         "answers": answers,
     }))
@@ -366,7 +368,7 @@ async fn remove(
 }
 
 fn remove_seen(store: &mut Store, id: &str, seen: &str) -> crate::Result<()> {
-    let live = store.ask(id)?;
+    let live = store.ask(id)?.filter(|ask| !ask.is_draft());
     let live = live.as_ref().and_then(|ask| ask.doc.get("createdAt"));
     if let Some(live) = live.and_then(Value::as_str).filter(|live| *live != seen) {
         return Err(Error::StaleAnswer {

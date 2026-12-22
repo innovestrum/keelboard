@@ -41,6 +41,9 @@ stateDiagram-v2
     direction LR
     state "Gone from the board" as Gone
     [*] --> Open: agent asks
+    [*] --> Draft: agent drafts
+    Draft --> Open: agent publishes
+    Draft --> Gone: withdrawn, or 7 days
     Open --> Settled: agent settles
     Settled --> Open: owner reopens
     Open --> Withdrawn: agent withdraws
@@ -50,14 +53,15 @@ stateDiagram-v2
     Withdrawn --> Gone: 7 days
   }
   classDef built fill:#d6ece6,stroke:#2f6b53,color:#0b1f16,stroke-width:2px
-  class Open,Settled,Withdrawn,Removed,Gone built
+  class Draft,Open,Settled,Withdrawn,Removed,Gone built
 ```
 
 | State | What it means |
 |---|---|
+| **Draft** | Only agents can see it, so that another agent can review it first. The owner's page doesn't show it. |
 | **Open** | The ask waits for the owner. An answered ask is still open, and the owner can change the answer until the agent settles it. |
 | **Settled** | Locked: no new answer and no correction. The agent has recorded the decision and acts on it. |
-| **Withdrawn** | The agent took the ask back and gave a reason, because nobody needs the answer any more. |
+| **Withdrawn** | The agent took the ask back and gave a reason, because nobody needs the answer any more. Or it replaced the ask with a newer one in the same step. |
 | **Removed** | The owner took the ask off the board. Its answer is deleted. This is never treated as an answer. The ask waits until the agent has seen it. |
 | **Gone** | The ask, its answer and its files are deleted. Only their lines in the history remain, and the id is never used again. The owner can also delete a settled or withdrawn ask at once. |
 
@@ -85,7 +89,10 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | An agent puts up an ask under an id that was used before. | An old answer or link could be taken for the new one. |
 | An agent settles an answer that changed after the agent read it. | The new answer would be lost. The refusal contains it. |
 | A second session settles an answer that is already settled. | Both would act on it. |
-| An agent withdraws an ask the owner has answered. | The answer would be lost. |
+| An agent withdraws an ask the owner has answered, or replaces it with a new one. | The answer would be lost. |
+| An agent publishes a draft that changed after it was reviewed. | The owner would get a text that nobody checked. |
+| A text is more than ten times as long as reads well on a phone. | Nobody would read it to the end. A text that is only a bit long is accepted, and the agent gets a warning. |
+| An ask is marked `sensitive`. | Only the owner's passkey may answer it, and the board can't check one yet. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
 | A file is too big for the space that open asks leave free. | Files the owner still needs are never deleted to make room. |
 | Another program holds the database for more than five seconds. | Nothing was saved. The page says so, and the owner can try again. |

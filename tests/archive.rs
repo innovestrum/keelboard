@@ -85,8 +85,8 @@ fn answer(choice: &str) -> AnswerIn {
     }
 }
 
-/// Every kind of row: asks open, answered, settled, reopened, withdrawn, removed, an acknowledged removal
-/// and one that is gone, in both roles, and blobs.
+/// Every kind of row: asks open, answered, settled, reopened, withdrawn, replaced, removed, an acknowledged
+/// removal, a draft and one that is gone, in both roles, and blobs.
 fn fill(s: &mut Store) {
     let shown = s.put_blob(b"shown", "image/png").unwrap();
     s.put_blob(b"<svg/>", "image/svg+xml").unwrap();
@@ -113,6 +113,13 @@ fn fill(s: &mut Store) {
     s.answer_ask("q4-3", answer("a")).unwrap();
     s.settle(&PROD, "q4-3", Some(1), None).unwrap();
     s.reopen("q4-3").unwrap();
+    let mut draft = ask(&PROD, None);
+    draft["status"] = json!("draft");
+    s.push(&PROD, "q5-1", draft, None).unwrap();
+    s.push(&PROD, "q5-2", ask(&PROD, None), None).unwrap();
+    let mut newer = ask(&PROD, None);
+    newer["replaces"] = json!("q5-2");
+    s.push(&PROD, "q5-3", newer, None).unwrap();
 }
 
 type Contents = (
@@ -171,7 +178,7 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
 
     let mut to = dir.board("fresh");
     let (want, got) = (contents(&from), contents(&to));
-    assert_eq!(want.2.len(), 21);
+    assert_eq!(want.2.len(), 25);
     assert_eq!(imported.cursor, want.2.last().unwrap().seq);
     assert_eq!(got, want);
     for s in [&mut from, &mut to] {
@@ -366,6 +373,15 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
     let old = dir.at("old");
     match schema {
         3 => common::schema_3_board(&old),
+        4 => {
+            common::schema_3_board(&old);
+            Store::open(old.join("board.db")).unwrap();
+            // Over what a push takes now; from before that limit it has to come through.
+            let long =
+                "update asks set doc = json_set(doc, '$.context[0]', printf('%.*c', 20000, 'x'))";
+            let long = format!("{long}; pragma user_version = 4;");
+            sql(&old.join("board.db"), &long);
+        }
         _ => common::schema_2_board(&old),
     }
     let db = old.join("board.db");
@@ -385,7 +401,7 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
 
 #[test]
 fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
-    for (schema, id) in [(1, "q7-2"), (2, "q7-2"), (3, "closed")] {
+    for (schema, id) in [(1, "q7-2"), (2, "q7-2"), (3, "closed"), (4, "closed")] {
         let dir = Dir::new();
         let file = old_archive(&dir, schema);
         import(&dir.at("to"), QUOTA, &file).unwrap();
@@ -637,7 +653,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("events: 21 (cursor 21)"), "{said}");
+    assert!(said.contains("events: 25 (cursor 25)"), "{said}");
 
     let live = keelboard(&dir.at("live"), &["import", file])
         .output()
@@ -658,7 +674,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(contents(&dir.board("fresh")).2.len(), 21);
+    assert_eq!(contents(&dir.board("fresh")).2.len(), 25);
 }
 
 #[cfg(unix)]

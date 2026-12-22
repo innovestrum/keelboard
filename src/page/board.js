@@ -25,8 +25,10 @@ const REFUSALS = {
   stopping: ["The board is stopping.", "Try again in a moment."],
   too_slow: ["The connection is too slow.", "Try again."],
   not_owner: ["Only the owner can do this."],
+  needs_passkey: ["This ask needs your passkey, and this board can't check one yet."],
   internal: ["Something went wrong on the board. Its log says what."],
 };
+const REPLACED = "The agent has replaced this ask with a newer one.";
 const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
@@ -267,7 +269,8 @@ class Card {
 
   freeze() {
     if (this.stranded) {
-      this.tell(this.refusal || "The agent has closed this ask. Your text was not sent.");
+      const happened = this.ask.replacedBy ? REPLACED : REFUSALS.closed[0];
+      this.tell(this.refusal || `${happened} Your text was not sent.`);
       return;
     }
     this.setDraft(null);
@@ -290,9 +293,14 @@ class Card {
   }
 
   renderAsk() {
-    const { title, question, context, files, project, options } = this.part;
+    const { title, question, frozen, context, files, project, options } = this.part;
     title.textContent = this.ask.title;
     question.textContent = this.ask.question;
+    frozen.textContent = this.ask.replacedBy ? REPLACED : "Closed by the agent. The answer can't be changed.";
+    for (const name of ["why", "blocks"]) {
+      this.part[name].hidden = !this.ask[name];
+      this.part[name].querySelector("bdi").textContent = this.ask[name] ?? "";
+    }
     context.replaceChildren(...(this.ask.context ?? []).map((text) => el("p", { textContent: text })));
     files.replaceChildren(...(this.ask.files ?? []).map(fileView));
     project.hidden = !this.ask.hasProject;

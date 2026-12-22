@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#61 decision](https://github.com/innovestrum/keelboard/issues/61#issuecomment-7931054818))
 - Issue: #61
+- Extended by #62 (Proposed until the owner's ack on its PR): [replacing](#replacing) and [drafts](#drafts)
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -16,12 +17,18 @@ Until now an agent closed an ask, wrote the decision down and dropped the ask. I
 
 | From | Move | Who | To |
 |---|---|---|---|
-| nothing | push, with an id never used before | role | open |
+| nothing | push, with an id never used before | role | open or draft |
+| draft | push the same content | role | draft, nothing is written |
+| draft | push other content, naming the version | role | draft |
+| draft | publish, naming the version | role | open |
+| draft | withdraw, with a reason | role | gone |
+| draft | 7 days pass since its last push | board | gone |
 | open | push the same content | role | open, nothing is written |
 | open | push other content, naming the version | role | open |
 | open | answer, "later" included | owner | open |
 | open, answered | settle, naming the answer | role | settled |
 | open, no answer or "later" | withdraw, with a reason | role | withdrawn |
+| open, no answer or "later" | a new ask that `replaces` it goes up | role | withdrawn |
 | open | remove; the answer goes | owner | removed |
 | removed | settle, naming no answer | role | settled, still marked as removed |
 | settled | reopen | owner | open |
@@ -41,12 +48,38 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 **The text `settle` returns** is the ask as it stands when it is locked, and it can't change after that. If the role corrected the ask after the answer, that is the corrected text. The answer's `askVersion` says which version was live when the answer arrived.
 
+### Replacing
+
+An ask with `"replaces": "<id>"` withdraws that ask when it goes up on the owner's board: on its push, or, if it is a draft, when it is published. Both happen in one transaction.
+
+- **The older ask becomes `withdrawn`,** with `replacedBy` in place of a reason. The owner sees "The agent has replaced this ask with a newer one." for 7 days.
+- **It is refused with the answer if the older ask was answered** (`Answered`), a reopened one included. An older ask that is settled, withdrawn, removed, a draft, unknown or another role's is refused too. A refused replacement writes nothing.
+- **"Later" doesn't stop it.** The push returns the older ask with the note the owner wrote.
+- **It names no version of the older ask.** A version protects a correction by another session of the same role, and the new ask takes over the whole question. What must not be lost is the owner's answer.
+- **A repeated push or publish** succeeds, changes nothing and returns the older ask again, while that is on the board.
+- **A correction must keep `replaces`** (`ReplacesChanged`). The older ask was withdrawn when this one went up, so it would come too late.
+
+### Drafts
+
+A push with `"status": "draft"` puts an ask beside the board, so that another agent can review it first.
+
+- **For the owner it doesn't exist.** It isn't on the page or in its counts, and an answer or a removal gets `NotFound`. Its events are `draft.pushed`, `draft.withdrawn` and `draft.expired`, and the page's cursor skips them, so a draft wakes no page.
+- **Its role** lists, corrects, publishes and withdraws it. **Any other role** can read it by its id and do nothing else.
+- **`publish` names the version the reviewer read** and is refused if the draft has changed since. It changes nothing but the state, so no unreviewed text goes up with it. The version stays the same.
+- **No push turns a draft into an open ask** (`NotOpen`, "draft") **or an open ask into a draft** (`NotDraft`).
+- **A published ask goes to the end of the list,** because it reaches the owner now. It keeps its `createdAt`. Publishing writes `ask.pushed`, like any ask that goes up.
+- **After that it is an ordinary ask.** Its role can correct it as before, and nobody has to review the correction.
+- **A withdrawn draft goes at once,** with the files only it named. Nobody but agents saw it, so its reason is kept nowhere.
+- **A forgotten draft goes 7 days after its last push.** Until then rotation leaves its files alone.
+
+The review itself isn't recorded: the board can't know whether an agent has read a text with care.
+
 ### Seven days
 
 - **The time is fixed,** not a setting. It counts from `settledAt` or `withdrawnAt`, and a reopened ask starts again at its next `settle`.
 - **The server clears overdue asks and files when it starts and then every hour.** So one can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
-- **No other ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
-- **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early. One that was set back keeps them longer.
+- **Besides these and drafts, no ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
+- **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early, and drafts too. One that was set back keeps them longer.
 - **Files go with the last ask on the board that names them.** A file no ask names goes 7 days after its upload: a correction took it out, a repeated push uploaded it twice, or its push never came. A push deletes no file, because the next one may name it.
 
 ### What stays
@@ -84,13 +117,17 @@ Migration 4 changes data only.
 - **Clearing asks closed by the old build.** Little code saved, and a decision could be lost.
 - **Counting only the days the board was running.** It would survive a wrong clock, but nobody could say when an ask goes.
 
+- **Publishing with a push of the final text.** The push could change what was reviewed.
+- **Keeping drafts until somebody withdraws them.** An agent that is gone withdraws nothing, and its files would hold their space for good.
+- **A state "replaced".** Everything that knows "withdrawn" would need to learn it, for one line of text.
+
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: each move, and each round of clearing, is one transaction. Files are deleted after it. A file left behind can't be loaded any more and goes at the next start.
-- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing.
+- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing. When an answer and a replacement arrive together, the first one wins and the other is refused.
 - A hostile or malformed input: the record link and the reason are 1 to 500 characters and only data, like all text on the board. A role reaches only its own asks. "Delete now" and "Reopen" are for the owner; the routes for them come with #70, behind the sign-in of #16.
 - A resource exhausted: ended asks take space for a week. When the file quota is full, their files make room for new ones (0005); their texts stay. The log grows by a few short lines per ask, as before.
 
 ## Compliance
 
-`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.
+`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. For replacing and drafts: an answer and a correction that land at the same moment, and a failure between the two asks. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.

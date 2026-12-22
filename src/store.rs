@@ -15,9 +15,11 @@ use serde_json::{json, Map, Value};
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{is_name_byte, Actor, AnswerIn, Event, Exchange, Role, Versioned};
+use crate::model::{is_name_byte, Actor, AnswerIn, Event, Exchange, Pushed, Role, Versioned};
 
+mod drafts;
 mod ending;
+mod lengths;
 
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 
@@ -94,9 +96,19 @@ update asks set
   where status <> 'open' or doc -> '$.removedAt' is not null;
 ";
 
+/// Drafts (ADR-0012) need no change to the data. The number alone keeps out an older build, which
+/// would show them to the owner.
+const MIGRATION_5: &str = "";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 4] = [MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
-pub(crate) const SCHEMA_VERSION: i64 = 4;
+const MIGRATIONS: [&str; 5] = [
+    MIGRATION_1,
+    MIGRATION_2,
+    MIGRATION_3,
+    MIGRATION_4,
+    MIGRATION_5,
+];
+pub(crate) const SCHEMA_VERSION: i64 = 5;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -166,8 +178,8 @@ fn stored_json(id: &str, doc: &Value) -> Result<String> {
     Ok(json)
 }
 
-/// What `role` may push: an open ask of its own, in the format. The id and the size come first, so
-/// no error quotes input of unbounded length.
+/// What `role` may push: an open ask or a draft of its own, in the format. The id and the size come
+/// first, so no error quotes input of unbounded length.
 fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     if !is_id(id) {
         return Err(Error::Invalid(
@@ -175,6 +187,7 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
         ));
     }
     let json = stored_json(id, doc)?;
+    lengths::check_lengths(id, doc)?;
     let errors: Vec<String> = validator()
         .iter_errors(doc)
         .map(|e| format!("{} at {}", e, e.instance_path()))
@@ -183,10 +196,22 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
         return Err(Error::Invalid(errors.join("; ")));
     }
     check_owner(id, doc, role)?;
-    if str_field(doc, "status") != Some("open") {
-        return Err(Error::Invalid("a pushed ask is open".into()));
+    if !matches!(str_field(doc, "status"), Some("open" | "draft")) {
+        return Err(Error::Invalid("a pushed ask is open or a draft".into()));
     }
-    for field in ["settledAt", "withdrawnAt", "withdrawReason", "removedAt"] {
+    if is_sensitive(doc) {
+        return Err(Error::NeedsPasskey(id.into()));
+    }
+    if str_field(doc, "replaces") == Some(id) {
+        return Err(Error::Invalid("an ask can't replace itself".into()));
+    }
+    for field in [
+        "settledAt",
+        "withdrawnAt",
+        "withdrawReason",
+        "replacedBy",
+        "removedAt",
+    ] {
         if doc.get(field).is_some() {
             return Err(Error::Invalid(format!("only the board writes {field}")));
         }
@@ -215,6 +240,10 @@ fn option_keys(doc: &Value) -> impl Iterator<Item = &str> {
         .into_iter()
         .flatten()
         .filter_map(|o| str_field(o, "key"))
+}
+
+fn is_sensitive(doc: &Value) -> bool {
+    doc.get("sensitive") == Some(&Value::Bool(true))
 }
 
 fn str_field<'a>(doc: &'a Value, key: &str) -> Option<&'a str> {
@@ -356,6 +385,13 @@ impl Store {
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
+    /// The same for the owner's page, which must not learn from it that agents are at work on a draft.
+    pub fn page_cursor(&self) -> Result<i64> {
+        let sql = "select coalesce((select seq from events where kind not glob 'draft.*'
+                                    order by seq desc limit 1), 0)";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "select seq, at, actor, kind, subject, role, payload from events where seq > ?1 order by seq limit ?2",
@@ -388,7 +424,8 @@ impl Store {
 
     // ---- role writes ----
 
-    /// Puts an ask on the board, under an id no ask has had before. The same content again changes
+    /// Puts an ask on the board, or a draft beside it, under an id no ask has had before. An ask that
+    /// `replaces` another one withdraws that in the same step. The same content again changes
     /// nothing and succeeds, so a push whose reply was lost can be repeated. Other content under a live
     /// id is a correction: it names the version it read and keeps `createdAt`. No push deletes a file:
     /// the next one may name it.
@@ -398,47 +435,62 @@ impl Store {
         id: &str,
         doc: Value,
         if_version: Option<i64>,
-    ) -> Result<Versioned> {
+    ) -> Result<Pushed> {
         let json = check_pushed(role, id, &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
+        let is_draft = str_field(&doc, "status") == Some("draft");
         let version = match read_ask(&tx, id)? {
             None if is_used(&tx, id)? => return Err(Error::IdUsed(id.into())),
-            None => 1,
-            Some(live) => {
-                if str_field(&live.doc, "status") != Some("open") {
-                    check_owner(id, &live.doc, role)?;
-                    check_open(&live)?;
+            None => {
+                if !is_draft {
+                    drafts::replace_older(&tx, &now, role, id, &doc)?;
                 }
+                1
+            }
+            Some(live) => {
+                check_state(role, &live, is_draft)?;
                 // As it reads back: a float may differ in its last bit from the one pushed.
                 let pushed = serde_json::from_str(&json)?;
                 if same_content(&tx, &*self.volume, &pushed, &live.doc)? {
-                    return Ok(live);
+                    return drafts::pushed(&tx, live);
                 }
                 check_correction(role, &live, &doc, if_version)?;
                 live.version + 1
             }
         };
         tx.execute(
-            "insert into asks(id, role, status, version, doc) values(?1, ?2, 'open', ?3, ?4)
-             on conflict(id) do update set status = 'open', version = ?3, doc = ?4",
-            params![id, role.as_str(), version, json],
+            "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
+             on conflict(id) do update set version = ?4, doc = ?5",
+            params![
+                id,
+                role.as_str(),
+                if is_draft { "draft" } else { "open" },
+                version,
+                json
+            ],
         )?;
         append(
             &tx,
             &now,
             Actor::Role(role),
-            "ask.pushed",
+            if is_draft {
+                "draft.pushed"
+            } else {
+                "ask.pushed"
+            },
             Some(id),
             Some(role.as_str()),
             json!({ "version": version }),
         )?;
-        tx.commit()?;
-        Ok(Versioned {
+        let ask = Versioned {
             id: id.into(),
             version,
             doc,
-        })
+        };
+        let out = drafts::pushed(&tx, ask)?;
+        tx.commit()?;
+        Ok(out)
     }
 
     // ---- owner writes ----
@@ -448,8 +500,12 @@ impl Store {
     pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = live_ask(&tx, id)?;
+        let live = shown_ask(&tx, id)?;
         check_open(&live)?;
+        // None can be pushed; one could still come in an archive.
+        if is_sensitive(&live.doc) {
+            return Err(Error::NeedsPasskey(id.into()));
+        }
         let created = str_field(&live.doc, "createdAt").unwrap_or_default();
         if input.for_created_at != created {
             return Err(Error::StaleAnswer {
@@ -505,7 +561,7 @@ impl Store {
     pub fn remove(&mut self, id: &str) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = live_ask(&tx, id)?;
+        let live = shown_ask(&tx, id)?;
         if live.doc.get("removedAt").is_some() {
             return Ok(live);
         }
@@ -535,9 +591,9 @@ impl Store {
 /// Blobs: stored on put, removed by rotation (ADR-0005), with the last ask that names
 /// them, or after seven days if none does (ADR-0012).
 impl Store {
-    /// Stores `bytes` as a new blob, first evicting blobs no open ask names until it fits the quota,
+    /// Stores `bytes` as a new blob, first evicting blobs no open ask or draft names until it fits the quota,
     /// the one that has been without an open ask for longest going first. Refused with
-    /// [`Error::BlobQuota`] when the open asks' blobs leave too little, and [`Error::DiskFull`] when
+    /// [`Error::BlobQuota`] when the blobs of those leave too little, and [`Error::DiskFull`] when
     /// the volume does; a refused put keeps nothing and evicts nothing.
     pub fn put_blob(&mut self, bytes: &[u8], declared_type: &str) -> Result<BlobMeta> {
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
@@ -684,7 +740,7 @@ pub(crate) fn list_blobs(conn: &Connection) -> Result<Vec<BlobMeta>> {
     rows.map(|r| blob_meta(r?)).collect()
 }
 
-/// The blobs to evict so `size` more bytes fit `quota`, never one an open ask names.
+/// The blobs to evict so `size` more bytes fit `quota`, never one an open ask or a draft names.
 fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
     let mut used: u64 = list_blobs(conn)?.iter().map(|b| b.size).sum();
     let fits = |used: u64| used.checked_add(size).is_some_and(|total| total <= quota);
@@ -711,7 +767,7 @@ fn make_room(conn: &Connection, size: u64, quota: u64) -> Result<Vec<BlobId>> {
 fn evictable(conn: &Connection) -> Result<Vec<BlobMeta>> {
     let mut since = HashMap::new();
     let mut stmt = conn.prepare(&format!(
-        "select {ENDED_AT}, doc from asks where status <> 'open' order by 1"
+        "select {ENDED_AT}, doc from asks where status not in ('open', 'draft') order by 1"
     ))?;
     let ended = stmt.query_map([], |r| {
         Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
@@ -751,9 +807,12 @@ fn fresh_id(conn: &Connection) -> Result<BlobId> {
     }
 }
 
-/// Every blob an open ask names: the ones that never leave the volume.
+/// Every blob an open ask or a draft names: the ones that never leave the volume.
 pub(crate) fn open_refs(conn: &Connection) -> Result<HashSet<BlobId>> {
-    refs_of(conn, "select doc from asks where status = 'open'")
+    refs_of(
+        conn,
+        "select doc from asks where status in ('open', 'draft')",
+    )
 }
 
 fn refs_of(conn: &Connection, sql: &str) -> Result<HashSet<BlobId>> {
@@ -803,6 +862,15 @@ fn is_used(conn: &Connection, id: &str) -> Result<bool> {
 
 fn live_ask(conn: &Connection, id: &str) -> Result<Versioned> {
     read_ask(conn, id)?.ok_or_else(|| Error::NotFound(id.into()))
+}
+
+/// The ask as the owner may act on it: a draft isn't on the owner's board.
+fn shown_ask(conn: &Connection, id: &str) -> Result<Versioned> {
+    let ask = live_ask(conn, id)?;
+    if ask.is_draft() {
+        return Err(Error::NotFound(id.into()));
+    }
+    Ok(ask)
 }
 
 fn read_ask(conn: &Connection, id: &str) -> Result<Option<Versioned>> {
@@ -877,7 +945,21 @@ fn check_open(ask: &Versioned) -> Result<()> {
     }
 }
 
-/// `doc` may replace the open ask `live`.
+/// A push reaches an open ask or, as a draft, a draft. One becomes the other only by [`Store::publish`]:
+/// a push could change what was reviewed.
+fn check_state(role: &Role, live: &Versioned, is_draft: bool) -> Result<()> {
+    if str_field(&live.doc, "status") == Some("open") && !is_draft {
+        return Ok(());
+    }
+    check_owner(&live.id, &live.doc, role)?;
+    match (live.is_draft(), is_draft) {
+        (true, true) => Ok(()),
+        (false, true) => check_open(live).and_then(|()| drafts::check_draft(live)),
+        _ => check_open(live),
+    }
+}
+
+/// `doc` may take the place of `live`, an open ask or a draft.
 fn check_correction(role: &Role, live: &Versioned, doc: &Value, given: Option<i64>) -> Result<()> {
     let given = given.ok_or(Error::VersionRequired {
         id: live.id.clone(),
@@ -887,6 +969,9 @@ fn check_correction(role: &Role, live: &Versioned, doc: &Value, given: Option<i6
     check_version(live, given)?;
     if str_field(&live.doc, "createdAt") != str_field(doc, "createdAt") {
         return Err(Error::CreatedAtChanged(live.id.clone()));
+    }
+    if !live.is_draft() && live.doc.get("replaces") != doc.get("replaces") {
+        return Err(Error::ReplacesChanged(live.id.clone()));
     }
     Ok(())
 }

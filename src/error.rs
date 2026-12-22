@@ -2,7 +2,7 @@ use std::io;
 
 use thiserror::Error;
 
-use crate::model::Versioned;
+use crate::model::{LongText, Versioned};
 
 /// Every refusal the store can return. Each maps to one retry rule for the caller,
 /// so none of them is a generic "failed".
@@ -17,6 +17,12 @@ pub enum Error {
         size: usize,
         limit: usize,
     },
+    /// Texts no owner would read to the end; what is merely long is accepted with a warning.
+    #[error("{id}: {}", list(texts))]
+    TooLong { id: String, texts: Vec<LongText> },
+    /// TODO(#71): the passkey exists → its check replaces this refusal.
+    #[error("ask {0} is sensitive, and this board has no passkey yet to answer it with")]
+    NeedsPasskey(String),
     #[error("no ask {0}")]
     NotFound(String),
     /// An ask that has left the board had this id: a new ask takes a new one.
@@ -48,8 +54,8 @@ pub enum Error {
         at: String,
         record: Option<String>,
     },
-    /// The owner has decided, so the ask can't be withdrawn: settle the answer or, if it is marked
-    /// `reopened`, wait for the new one.
+    /// The owner has decided, so the ask can't be withdrawn or replaced: settle the answer or, if it is
+    /// marked `reopened`, wait for the new one.
     #[error("ask {id} was answered")]
     Answered { id: String, answer: Box<Versioned> },
     #[error("ask {id} belongs to {owner}, not {caller}")]
@@ -63,6 +69,9 @@ pub enum Error {
     /// Its role doesn't know yet how it ended, and deleting it would leave nothing to tell.
     #[error("ask {id} is {status}: only a settled or withdrawn one can be deleted")]
     NotEnded { id: String, status: String },
+    /// It was published, so the owner has it: a draft push or a review comes too late.
+    #[error("ask {id} is {status}, no longer a draft")]
+    NotDraft { id: String, status: String },
     /// The owner removed it: never an answer, resume nobody with it.
     #[error("ask {0} was removed by the owner")]
     Removed(String),
@@ -75,9 +84,12 @@ pub enum Error {
     },
     #[error("a re-push of {0} must keep its createdAt")]
     CreatedAtChanged(String),
-    /// The blobs of open asks leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for this one;
-    /// rotation never removes what an open ask shows.
-    #[error("a {size}-byte blob does not fit: blobs of open asks leave {room} bytes of the quota")]
+    /// The older ask is closed when the new one goes up, so a correction comes too late to name one.
+    #[error("a correction of {0} must keep its replaces")]
+    ReplacesChanged(String),
+    /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for this one;
+    /// rotation never removes what one of them shows.
+    #[error("a {size}-byte blob does not fit: blobs of open asks and drafts leave {room} bytes of the quota")]
     BlobQuota { size: u64, room: u64 },
     /// The volume ran out of space (or its disk quota) during a write; nothing of the write was kept.
     #[error("the volume is full: {0}")]
@@ -96,6 +108,11 @@ impl Error {
     pub fn is_busy(&self) -> bool {
         matches!(self, Error::Db(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy))
     }
+}
+
+fn list(texts: &[LongText]) -> String {
+    let texts: Vec<_> = texts.iter().map(LongText::to_string).collect();
+    texts.join("; ")
 }
 
 impl From<rusqlite::Error> for Error {

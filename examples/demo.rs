@@ -129,7 +129,10 @@ fn seed(db: &Path) -> Outcome<Store> {
         "title": "Guest orders at checkout",
         "question": "Do we keep orders without an account?",
         "role": "engineering",
-        "context": ["Half of last month's checkout errors came from guest orders. Repairing them takes a week. Removing them takes an hour, but it changes what the shop offers."],
+        "why": "Half of last month's checkout errors came from guest orders, and the spring sale starts in two weeks.",
+        "blocks": "The new checkout page.",
+        "refs": { "topic": "checkout" },
+        "context": ["Repairing guest orders takes a week. Removing them takes an hour, but it changes what the shop offers."],
         "files": [{ "name": "Checkout errors by order type", "url": chart }],
         "options": [
             { "key": "a", "label": "Keep and repair them", "detail": "One week of work. Nothing changes for customers." },

@@ -45,6 +45,7 @@ The default page needs to read the board, learn about changes without a reload, 
 }
 ```
 
+- **A draft never appears** ([0012](0012-how-an-ask-ends.md#drafts)). `cursor` skips what happens to drafts, so it can be behind the event log.
 - An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
@@ -52,7 +53,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 ### Long-poll
 
-- A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
+- A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the page's cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
 - Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
@@ -84,6 +85,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 400 | `malformed` | Not JSON, a field missing, unknown or of the wrong type |
 | 401 | `not_owner` | The gate refused. Can't happen before #16 |
 | 403 | `foreign` | Another page sent it |
+| 403 | `needs_passkey` | The ask is `sensitive`, and the board has no passkey yet (#71). No such ask can be pushed, so only one from an archive gets here |
 | 404 | `not_found` | No such ask; it has left the board |
 | 408 | `too_slow` | The body took longer than the timeout |
 | 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
@@ -111,6 +113,8 @@ Three files in `src/page/`, built into the binary and served at `/`, `/board.js`
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - "Later" sends the note with it, if there is one.
 - **A settled or withdrawn ask is shown as closed,** without a "Remove ask" button. "In work", "Reopen" and "Delete now" come with #70.
+- **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
+- **A replaced ask** says that the agent has replaced it with a newer one.
 - **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
 
