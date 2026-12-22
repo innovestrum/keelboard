@@ -1,0 +1,401 @@
+//! The agents' five calls from the agent's side (ADR-0015), over the board's HTTP routes (ADR-0014). The
+//! command line prints what it returns, and the MCP server (#15) will hand it on.
+//!
+//! It holds the role's token and passes on what others wrote: the token is in no error and no `Debug`, and
+//! the texts stay data. Whoever prints them uses [`text`].
+
+use std::io::ErrorKind;
+use std::path::Path;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+
+use crate::api::PUSH_TYPE;
+use crate::blobs::BlobId;
+use crate::config::ClientConfig;
+use crate::model::is_name_byte;
+
+mod error;
+mod files;
+mod http;
+pub mod text;
+mod token;
+
+pub use error::{Class, ClientError, Refusal};
+use files::Outgoing;
+use http::{exchange, Broken, Dial, Loopback, Reply, Request};
+pub use token::{Token, TokenError};
+
+const JSON: &str = "application/json";
+/// How long a reply may show no progress. The board lets an inbox wait 25 s, and a push with files 30 s
+/// for its turn.
+const REPLY_WITHIN: Duration = Duration::from_secs(60);
+/// How long after the first failure a call is still tried again: a restart of the board fits in.
+const PATIENCE: Duration = Duration::from_secs(10);
+const FIRST_PAUSE: Duration = Duration::from_millis(500);
+/// Between two tries of a wait whose board is away.
+const LONGEST_PAUSE: Duration = Duration::from_secs(5);
+/// A wait that ends sooner than this was none, such as at a board that is stopping.
+const SHORTEST_WAIT: Duration = Duration::from_secs(1);
+
+pub type Result<T> = std::result::Result<T, ClientError>;
+
+/// Each call blocks until its reply is there. Shared between threads, calls don't wait for each other.
+pub struct Client {
+    dial: Box<dyn Dial>,
+    /// Goes into the `Host` header and into messages.
+    host: String,
+    token: Token,
+    patience: Duration,
+    notice: Box<dyn Fn(&str) + Send + Sync>,
+}
+
+/// What a `settle` acknowledges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settles {
+    /// The answer with this `answerVersion`.
+    Answer(i64),
+    /// That the owner took the ask off the board.
+    Removal,
+}
+
+/// How a wait ended, with the inbox as it is now.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Waited {
+    New(Value),
+    TimeOver(Value),
+}
+
+/// Why one try brought nothing.
+enum Failed {
+    /// The next try may work.
+    Passing {
+        error: ClientError,
+        may_have_arrived: bool,
+    },
+    ForGood(ClientError),
+}
+
+impl Client {
+    pub fn new(config: ClientConfig) -> Self {
+        Client {
+            host: config.address.authority(),
+            dial: Box::new(Loopback(config.address)),
+            token: config.token,
+            patience: PATIENCE,
+            notice: Box::new(|_| {}),
+        }
+    }
+
+    /// Gets a line whenever a call takes longer because the board is away. No text of the board is in it.
+    pub fn on_notice(mut self, notice: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.notice = Box::new(notice);
+        self
+    }
+
+    /// Puts up `ask`, a draft if its `status` says so, or corrects the one that has `version`. An entry in
+    /// its `files` may have a `path`: that file goes along.
+    pub fn push(
+        &self,
+        id: &str,
+        mut ask: Map<String, Value>,
+        version: Option<i64>,
+    ) -> Result<Value> {
+        let files = Outgoing::take(&mut ask)?;
+        let mut call = json!({ "id": id, "ask": ask });
+        if let Some(version) = version {
+            call["version"] = version.into();
+        }
+        if files.is_empty() {
+            return self.post("push", &call);
+        }
+        call["uploads"] = files.announced();
+        let line = call.to_string() + "\n";
+        let mut body = vec![line.as_bytes()];
+        body.extend(files.bytes.iter().map(Vec::as_slice));
+        let mut reply = self.call(&Request {
+            method: "POST",
+            path: "/api/agent/push".into(),
+            content_type: PUSH_TYPE,
+            body,
+        })?;
+        files.name_downloads(&mut reply);
+        Ok(reply)
+    }
+
+    /// Puts up the draft whose `version` was reviewed.
+    pub fn publish(&self, id: &str, version: i64) -> Result<Value> {
+        self.post(
+            "push",
+            &json!({ "id": id, "version": version, "publish": true }),
+        )
+    }
+
+    /// Everything the owner did that this role hasn't settled, and the cursor it stands at.
+    pub fn inbox(&self) -> Result<Value> {
+        self.call(&get("inbox".into()))
+    }
+
+    /// The inbox, once there is something new in it or `limit` is over. New is what came after the cursor
+    /// `since`; without one, anything the agent can settle. The first reading has to reach the board, so
+    /// that a wrong address shows at once. After that a board that is away, or restarts, is waited for.
+    pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
+        let until = Instant::now() + limit;
+        let mut inbox = self.inbox()?;
+        let mut cursor = self.cursor_of(&inbox)?;
+        if since.map_or_else(|| has_work(&inbox), |since| since != cursor) {
+            return Ok(Waited::New(inbox));
+        }
+        let mut away: Option<ClientError> = None;
+        let mut pause = FIRST_PAUSE;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return away.map_or(Ok(Waited::TimeOver(inbox)), Err);
+            }
+            let asked = Instant::now();
+            match self.once(
+                &get(format!("inbox?since={cursor}")),
+                left.min(REPLY_WITHIN),
+            ) {
+                Ok(next) => {
+                    if away.take().is_some() {
+                        (self.notice)("the board is back");
+                    }
+                    pause = FIRST_PAUSE;
+                    let known = std::mem::replace(&mut cursor, self.cursor_of(&next)?);
+                    inbox = next;
+                    if cursor != known {
+                        return Ok(Waited::New(inbox));
+                    }
+                    if asked.elapsed() < SHORTEST_WAIT {
+                        sleep(SHORTEST_WAIT.min(left));
+                    }
+                }
+                Err(Failed::ForGood(error)) => return Err(error),
+                // The board was there, and the time ran out while it waited for the owner.
+                Err(Failed::Passing { .. }) if away.is_none() && Instant::now() >= until => {}
+                Err(Failed::Passing { error, .. }) => {
+                    if away.replace(error).is_none() {
+                        (self.notice)("the board is away, still waiting");
+                    }
+                    let left = until.saturating_duration_since(Instant::now());
+                    sleep(pause.min(left));
+                    pause = (pause * 2).min(LONGEST_PAUSE);
+                }
+            }
+        }
+    }
+
+    /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
+    pub fn settle(&self, id: &str, what: Settles, record: Option<&str>) -> Result<Value> {
+        let mut call = json!({ "id": id });
+        if let Settles::Answer(version) = what {
+            call["answerVersion"] = version.into();
+        }
+        if let Some(record) = record {
+            call["record"] = record.into();
+        }
+        self.post("settle", &call)
+    }
+
+    pub fn withdraw(&self, id: &str, version: i64, reason: &str) -> Result<Value> {
+        let call = json!({ "id": id, "version": version, "reason": reason });
+        self.post("withdraw", &call)
+    }
+
+    /// The role's own asks, without their texts.
+    pub fn mine(&self) -> Result<Value> {
+        self.call(&get("mine".into()))
+    }
+
+    /// One ask with its texts: an own one, or another role's draft.
+    pub fn read(&self, id: &str) -> Result<Value> {
+        self.call(&get(format!("mine?id={}", checked(id)?)))
+    }
+
+    /// The same, and its files saved in `dir`. `saved` in the reply says which is where, and which one the
+    /// board no longer has.
+    pub fn read_with_files(&self, id: &str, dir: &Path) -> Result<Value> {
+        let mut reply = self.read(id)?;
+        let mut saved = Vec::new();
+        for file in files::named_in(&reply["ask"]) {
+            saved.push(match self.file(id, file)? {
+                Some(Reply {
+                    content_type, body, ..
+                }) => {
+                    let path = files::save(dir, file, &content_type, &body)?;
+                    json!({ "url": file.url(), "path": path.to_string_lossy() })
+                }
+                None => json!({ "url": file.url(), "missing": true }),
+            });
+        }
+        reply["saved"] = saved.into();
+        Ok(reply)
+    }
+
+    fn file(&self, ask: &str, file: BlobId) -> Result<Option<Reply>> {
+        let request = get(format!("mine?id={}&file={file}", checked(ask)?));
+        match self.patiently(&request) {
+            Ok(reply) => Ok(Some(reply)),
+            Err(ClientError::Refused(refusal)) if refusal.code == "not_found" => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn post(&self, call: &str, body: &Value) -> Result<Value> {
+        self.call(&Request {
+            method: "POST",
+            path: format!("/api/agent/{call}"),
+            content_type: JSON,
+            body: vec![body.to_string().as_bytes()],
+        })
+    }
+
+    fn call(&self, request: &Request) -> Result<Value> {
+        let reply = self.patiently(request)?;
+        self.json_of(&reply)
+    }
+
+    /// Sends `request`, and the same bytes again while the board is away or busy. The board takes every call
+    /// twice (ADR-0014): it changes nothing, or is refused with what the first one did.
+    fn patiently(&self, request: &Request) -> Result<Reply> {
+        let mut first_failure = None;
+        let mut pause = FIRST_PAUSE;
+        let mut lost = None;
+        loop {
+            let (error, may_have_arrived) = match self.attempt(request, REPLY_WITHIN) {
+                Ok(reply) => return Ok(reply),
+                Err(Failed::ForGood(e)) => return Err(resent(e, lost.is_some())),
+                Err(Failed::Passing {
+                    error,
+                    may_have_arrived,
+                }) => (error, may_have_arrived),
+            };
+            let since = *first_failure.get_or_insert_with(Instant::now);
+            if since.elapsed() + pause > self.patience {
+                // That one of the tries may have worked matters more than why the last one didn't.
+                return Err(lost.unwrap_or(error));
+            }
+            if pause == FIRST_PAUSE {
+                (self.notice)("no reply from the board yet, trying again");
+            }
+            if may_have_arrived {
+                lost = Some(error);
+            }
+            sleep(pause);
+            pause *= 2;
+        }
+    }
+
+    fn once(&self, request: &Request, limit: Duration) -> std::result::Result<Value, Failed> {
+        let reply = self.attempt(request, limit)?;
+        self.json_of(&reply).map_err(Failed::ForGood)
+    }
+
+    fn attempt(&self, request: &Request, limit: Duration) -> std::result::Result<Reply, Failed> {
+        let reply = match exchange(&*self.dial, &self.host, &self.token, request, limit) {
+            Ok(reply) => reply,
+            Err(Broken::Foreign(why)) => return Err(Failed::ForGood(self.no_board(why))),
+            Err(Broken::NotConnected(source)) => {
+                let address = self.host.clone();
+                return Err(Failed::Passing {
+                    error: ClientError::Unreachable { address, source },
+                    may_have_arrived: false,
+                });
+            }
+            Err(Broken::Lost(source)) => return Err(self.no_reply(source)),
+        };
+        if reply.status == 200 {
+            return Ok(reply);
+        }
+        Err(self.refusal(&reply))
+    }
+
+    fn refusal(&self, reply: &Reply) -> Failed {
+        let body = serde_json::from_slice(&reply.body).ok();
+        let body = body.unwrap_or_default();
+        let Some(code) = Map::get(&body, "code").and_then(Value::as_str) else {
+            // From something between here and the board, which is away.
+            if matches!(reply.status, 502..=504) {
+                return self.no_reply(ErrorKind::ConnectionAborted.into());
+            }
+            let why = format!("it answers {} without a code", reply.status);
+            return Failed::ForGood(self.no_board(why));
+        };
+        let refusal = Refusal {
+            status: reply.status,
+            code: code.to_owned(),
+            body,
+        };
+        match refusal.is_passing() {
+            true => Failed::Passing {
+                error: ClientError::Refused(refusal),
+                may_have_arrived: false,
+            },
+            false => Failed::ForGood(ClientError::Refused(refusal)),
+        }
+    }
+
+    fn no_reply(&self, source: std::io::Error) -> Failed {
+        let address = self.host.clone();
+        Failed::Passing {
+            error: ClientError::NoReply { address, source },
+            may_have_arrived: true,
+        }
+    }
+
+    fn no_board(&self, why: impl Into<String>) -> ClientError {
+        ClientError::NotABoard {
+            address: self.host.clone(),
+            why: why.into(),
+        }
+    }
+
+    fn json_of(&self, reply: &Reply) -> Result<Value> {
+        let value = serde_json::from_slice::<Value>(&reply.body).ok();
+        let value = value.filter(Value::is_object);
+        value.ok_or_else(|| self.no_board("its reply isn't a JSON object"))
+    }
+
+    fn cursor_of(&self, inbox: &Value) -> Result<i64> {
+        let cursor = inbox.get("cursor").and_then(Value::as_i64);
+        cursor.ok_or_else(|| self.no_board("its inbox has no cursor"))
+    }
+}
+
+fn get(call: String) -> Request<'static> {
+    Request {
+        method: "GET",
+        path: format!("/api/agent/{call}"),
+        content_type: JSON,
+        body: Vec::new(),
+    }
+}
+
+/// An id that can stand in a query as it is.
+fn checked(id: &str) -> Result<&str> {
+    if !id.is_empty() && id.bytes().all(is_name_byte) {
+        return Ok(id);
+    }
+    let rule = "an id has only lower-case letters, digits and -";
+    Err(ClientError::Ask(rule.into()))
+}
+
+/// A refusal of the second try can be about what the first one did, and only the caller can tell.
+fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
+    match error {
+        ClientError::Refused(mut refusal) if may_have_arrived => {
+            refusal.body.insert("resent".into(), true.into());
+            ClientError::Refused(refusal)
+        }
+        other => other,
+    }
+}
+
+/// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again.
+fn has_work(inbox: &Value) -> bool {
+    let asks = inbox.get("asks").and_then(Value::as_array);
+    asks.is_some_and(|asks| asks.iter().any(|ask| ask["kind"] != "reopened"))
+}

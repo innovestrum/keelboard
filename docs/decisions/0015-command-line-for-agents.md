@@ -1,0 +1,114 @@
+# 0015: The command line for agents
+
+- Status: Proposed
+- Issue: #17
+- Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
+
+## Context
+
+Agents had the five calls as HTTP routes only. With `curl`, an agent has to count bytes for a picture, keep the token out of the process list by itself, and know what may be sent twice. #17 puts the calls on the command line, and #15 will offer the same ones as MCP tools.
+
+## Decision
+
+### Two layers
+
+`src/client` makes the calls: address, token, files, sending again, refusals. `src/cli/agent.rs` reads arguments, prints and picks the exit code. #15 uses `src/client` as it is. The client goes through the HTTP routes and never opens a store, so the token decides whose call it is.
+
+### Commands
+
+`push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. The board's own commands keep theirs. `keelboard --help` has the agents' part first and is all an agent needs to read.
+
+- **The id is an argument and the file holds only the ask,** so one file does for the draft, a correction and the final push. `-` reads standard input.
+- **`path` in place of `url`** names a file to send. The client puts `upload:<n>` there and works out the type from the file name; `type` beside `path` overrules that. In the reply, `downloads` has the paths. A file that only `project` names can't be sent this way: list it in `files` too, and `project` can say `upload:<n>`, counting the different files in `files` from 0.
+- **`settle` needs `--answer <n>` or `--removed`.** In the HTTP call a missing `answerVersion` acknowledges a removal. On a command line that would be a typo away.
+- **`mine <id> --files <dir>`** saves the ask's files, so that a reviewer can look at a draft's pictures. The reply says in `saved` which file is where. The names are the ids of the files with an ending from our own list.
+- **Options are refused if unknown, given twice or left over.** The refusal repeats no argument, since one may be a token pasted by mistake.
+
+### Output
+
+One line of JSON on standard output: the board's reply, or `{"code", "message", …}` with all that a refusal brings. The message also goes to standard error, with notes for people. A mistyped command prints to standard error only.
+
+**Texts from asks and answers are data, and a terminal must not obey them.** Control characters, U+0080 to U+009F among them, and those that change the direction of the text are printed as `\u….`. In JSON that is the same data.
+
+### Exit codes
+
+| | Means | The agent | `code` |
+|---|---|---|---|
+| 0 | done, or something new | goes on | |
+| 1 | the board or this computer failed | tells the owner | `internal`, `disk_full`, `not_saved`, or the reply couldn't be written out |
+| 2 | the command, the ask or a file is wrong | mends it | HTTP 400, 413, 415, 422; `bad_ask`, `bad_file` |
+| 3 | refused as things stand | reads `code` | 404, 409, 410, 507; `wrong_role` |
+| 4 | no reply, or the board is busy | the same command later | `unreachable`, `no_reply`, 408, 503 |
+| 5 | needs a person | asks for one | 401, 403; `bad_token`, `bad_setting`, `not_a_board`, `unknown_call` |
+| 6 | `--wait`: the time is over | waits again, or not | |
+
+An agent does something else for each class, and within one it needs `code`, often with the `answer` or `version` beside it. A number per `code` would say the same thing twice, and a code of a newer board would have none. By its HTTP status that one still falls into a class.
+
+### `inbox --wait <time>`
+
+This is what a harness runs in the background to be told of an answer (#23, #72).
+
+- **It ends with 0** when the owner has done something to an ask of this role, and prints the inbox. "Later" counts too: the inbox then may be empty, and `mine` has it.
+- **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again.
+- **With `--since <cursor>`** only the cursor counts: it ends when the board's is another one. That is for an agent that leaves something in its inbox on purpose.
+- **It ends with 6** when the time is over, and prints the inbox as well.
+- **The first reading has to reach the board,** so a wrong address shows in 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.
+- **There is no default time.** A wait without an end would outlive the session that started it.
+
+### What is sent again
+
+If the board isn't reached, the reply doesn't come through whole, or it is `busy`, `stopping`, `502`, `503` without a code or `504`: the same bytes again after 0.5, 1, 2 and 4 s, as long as that is within 10 s of the first failure. Then exit code 4. No other refusal is sent again.
+
+That is safe because the board takes every call twice (0014). `settle` is the one where the second try is refused for what the first one did: `already_settled`, and the client adds `"resent": true`. It doesn't turn that into a success, because another session of the role may have been first. The agent compares `record` with its own link, as 0014 says.
+
+If one of the tries may have reached the board, the failure is `no_reply` and says so, even if the last one didn't connect.
+
+### Address and token
+
+- `KEELBOARD_URL`, by default `http://127.0.0.1:8080`. **Plain `http` only to `localhost`, `127.…` or `[::1]`,** and `localhost` has to resolve to one of them. Anybody on the way to another computer could read the token.
+- `KEELBOARD_TOKEN_FILE`. A file that its group or others may read or write is refused, as `ssh` does. `KEELBOARD_TOKEN` is for places without files; both together are refused. There is no option for the token: the process list would show it.
+- What isn't a role token isn't sent. The owner's key gets a message of its own.
+- **No redirect is followed.** The token goes to the configured address only. `http_proxy` and the like aren't read.
+
+### The HTTP client
+
+A blocking socket of the standard library and `httparse`, which hyper brings into the binary anyway. One request per connection. Measured in the release profile on macOS arm64, each in a copy of `main` with one `POST`:
+
+| | Binary | Against `main` | New crates in it |
+|---|---|---|---|
+| `main` | 3,725,712 B | | |
+| **`std` + `httparse`** | 3,726,032 B | +0.3 KB | 0 |
+| `hyper` with its `client` feature | 3,776,096 B | +50 KB | 2 |
+| `ureq` 3 without TLS | 3,859,520 B | +134 KB | 5 |
+
+It knows just what the board does: a reply with a `Content-Length`. Anything else is `not_a_board`, because a reply that was cut off would otherwise look whole. While it sends a push it looks for an early reply, so a refusal is heard before the last file has gone.
+
+**HTTPS comes with hosting.** The place for it is `client::http::Dial`, which hands out a connection, and until then an `https` address is refused with that reason. `rustls` with `ring` on the same socket makes the binary 649 KB larger and brings 8 crates. One, `webpki-roots`, has a licence (CDLA-Permissive-2.0) that `deny.toml` doesn't allow today. A proxy in front may also need chunked replies.
+
+### On a Mac
+
+Built from source: `cargo install --git https://github.com/innovestrum/keelboard --locked`. It needs Rust and Apple's command line tools, and takes a minute or two. The static binary in the image is for Linux.
+
+Published binaries would save an adopter that. They need a CI job on a macOS runner, a signature or a note on Gatekeeper, and a decision about releases, so they are left for the owner to decide when somebody besides us installs it.
+
+## Rejected
+
+- **An exit code per refusal.** See above.
+- **`already_settled` as a success after a lost reply.** Two sessions that write to the same record would both act.
+- **Following the board's 25 s wait with a timer of the agent's.** Each round would cost it a call and its words.
+- **The token as an option or from standard input.** The first is public on the computer, the second is where the ask comes from.
+- **Only a warning for a token file others can read.** An agent doesn't act on warnings.
+- **An async client on tokio.** A command makes one call and ends. The MCP server can run a blocking call on a thread.
+- **Sending files while reading them.** Memory would stay flat, but a second try could send other bytes than the first.
+- **Finding the type in the file's first bytes.** The page goes by the declared type and never runs what it gets (0005), and the name is right nearly always.
+
+## Failure and abuse cases
+
+- A crash or kill mid-operation: the board has done all of a call or nothing. Files are saved beside their name first, so one that is there is whole.
+- A concurrent or repeated call: see [What is sent again](#what-is-sent-again). A file that is written while it is read is refused: half a screenshot would go up as a whole one.
+- A hostile or malformed input: a text from the board gets into no file name and reaches a terminal escaped. An id is checked before it goes into a query. Another program that has taken the board's port gets the token, as it would from `curl`; a program that can do that under the owner's user can read the token file too (0010).
+- A resource exhausted: a push is in memory whole, at most the 953 MiB that any board takes. A reply is read up to 1 GiB, and its headers up to 64 KiB. A wait holds one connection.
+
+## Compliance
+
+`tests/cli.rs` runs the binary against a real board over a real socket, with a proxy in between that cuts replies, renames calls or answers by itself: a whole round, each exit code, a restart during a wait, a cut reply for `push` and for `settle`, a token in each wrong state, escapes in every text, and a reader that is gone. The table of classes has a unit test with every code of 0014: **a new code of the board joins it.** A review refuses a token in a message, an argument or a `Debug`, and a text from the board that is printed without `client::text`.

@@ -1,0 +1,185 @@
+//! What a caller of the board needs from the environment, on the agent's machine: where the board is and
+//! the role's token (ADR-0015).
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::path::Path;
+
+use axum::http::Uri;
+use thiserror::Error;
+
+use super::{variables, ConfigError};
+use crate::client::{Token, TokenError};
+
+pub const URL: &str = "KEELBOARD_URL";
+pub const TOKEN: &str = "KEELBOARD_TOKEN";
+pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
+
+const DEFAULT_URL: &str = "http://127.0.0.1:8080";
+
+/// A board on this computer. One behind HTTPS comes with hosting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub host: String,
+    pub port: u16,
+}
+
+#[derive(Debug)]
+pub struct ClientConfig {
+    pub address: Address,
+    pub token: Token,
+}
+
+#[derive(Debug, Error)]
+pub enum ClientConfigError {
+    #[error(transparent)]
+    Env(#[from] ConfigError),
+    #[error(transparent)]
+    Token(#[from] TokenError),
+    /// Not quoted: an address can have a password in it.
+    #[error("{URL} is no address of a board: {DEFAULT_URL} is one, with nothing after the port")]
+    Url,
+    #[error("{URL} is https, and this version can't speak that yet")]
+    Https,
+    #[error("{URL} is another computer, and over plain http anybody on the way could read the token. Only localhost, 127.0.0.1 and [::1] work")]
+    NotThisComputer,
+}
+
+impl Address {
+    /// `host:port`, as in a `Host` header.
+    pub fn authority(&self) -> String {
+        match self.host.contains(':') {
+            true => format!("[{}]:{}", self.host, self.port),
+            false => format!("{}:{}", self.host, self.port),
+        }
+    }
+
+    fn parse(url: &str) -> Result<Self, ClientConfigError> {
+        let uri: Uri = url.parse().map_err(|_| ClientConfigError::Url)?;
+        let (Some(scheme), Some(authority)) = (uri.scheme_str(), uri.authority()) else {
+            return Err(ClientConfigError::Url);
+        };
+        if scheme == "https" {
+            return Err(ClientConfigError::Https);
+        }
+        let plain = !authority.as_str().contains('@') && uri.path() == "/" && uri.query().is_none();
+        if scheme != "http" || !plain {
+            return Err(ClientConfigError::Url);
+        }
+        let host = authority.host();
+        let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']'));
+        let host = bare.unwrap_or(host).to_ascii_lowercase();
+        let ip = host.parse::<IpAddr>();
+        if host != "localhost" && !ip.is_ok_and(|ip| ip.is_loopback()) {
+            return Err(ClientConfigError::NotThisComputer);
+        }
+        // Not `Authority::port`, which has none for one that is too high.
+        let port = match authority.as_str().strip_prefix(authority.host()) {
+            Some("") => Some(80),
+            rest => rest.and_then(|rest| rest.strip_prefix(':')?.parse().ok()),
+        };
+        let port = port.ok_or(ClientConfigError::Url)?;
+        Ok(Address { host, port })
+    }
+}
+
+impl ClientConfig {
+    pub fn from_env() -> Result<Self, ClientConfigError> {
+        Self::from_vars(&variables()?)
+    }
+
+    fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
+        // An empty value is what an unset variable in a script leaves behind.
+        let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
+        let address = Address::parse(var(URL).unwrap_or(DEFAULT_URL))?;
+        let token = match (var(TOKEN_FILE), var(TOKEN)) {
+            (Some(_), Some(_)) => return Err(TokenError::Two.into()),
+            (Some(path), None) => Token::from_file(Path::new(path))?,
+            (None, Some(token)) => Token::parse(token, TOKEN)?,
+            (None, None) => return Err(TokenError::Missing.into()),
+        };
+        Ok(ClientConfig { address, token })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn token() -> String {
+        format!("kbr_{}", "a".repeat(64))
+    }
+
+    fn at(url: &str) -> Result<Address, ClientConfigError> {
+        let vars = [(URL.into(), url.into()), (TOKEN.into(), token())];
+        ClientConfig::from_vars(&vars.into()).map(|c| c.address)
+    }
+
+    #[test]
+    fn a_token_goes_over_plain_http_to_this_computer_only() {
+        for (url, authority) in [
+            ("", "127.0.0.1:8080"),
+            ("http://localhost:8099/", "localhost:8099"),
+            ("HTTP://LocalHost", "localhost:80"),
+            ("http://127.0.0.2:1", "127.0.0.2:1"),
+            ("http://[::1]:8080", "[::1]:8080"),
+        ] {
+            assert_eq!(at(url).unwrap().authority(), authority, "{url}");
+        }
+        for url in [
+            "http://192.168.1.5:8080",
+            "http://board.example:8080",
+            "http://localhost.evil.example",
+            "http://127.0.0.1.evil.example",
+            "http://0.0.0.0:8080",
+            "http://[::ffff:10.0.0.1]:1",
+        ] {
+            let refused = at(url).unwrap_err();
+            assert!(
+                matches!(refused, ClientConfigError::NotThisComputer),
+                "{url}: {refused}"
+            );
+        }
+        let https = at("https://127.0.0.1:8080").unwrap_err();
+        assert!(matches!(https, ClientConfigError::Https));
+        for url in [
+            "127.0.0.1:8080",
+            "localhost",
+            "ftp://localhost",
+            "http://me:SECRET@localhost:8080",
+            "http://localhost@evil.example",
+            "http://localhost:99999",
+            "http://localhost:",
+            "http://localhost/api",
+            "http://localhost/?x",
+            "http://",
+            "http://local host",
+        ] {
+            let refused = at(url).unwrap_err();
+            assert!(
+                matches!(refused, ClientConfigError::Url),
+                "{url}: {refused}"
+            );
+            assert!(!format!("{refused} {refused:?}").contains("SECRET"));
+        }
+    }
+
+    #[test]
+    fn one_token_is_named_and_only_one() {
+        let of = |vars: &[(&str, &str)]| {
+            let vars = vars.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+            ClientConfig::from_vars(&vars.collect())
+        };
+        let refused = |vars: &[(&str, &str)]| match of(vars) {
+            Err(ClientConfigError::Token(e)) => e,
+            other => panic!("{other:?}"),
+        };
+        assert!(of(&[(TOKEN, &token())]).is_ok());
+        assert!(matches!(refused(&[]), TokenError::Missing));
+        assert!(matches!(refused(&[(TOKEN, "")]), TokenError::Missing));
+        let both = [(TOKEN, &*token()), (TOKEN_FILE, "t")];
+        assert!(matches!(refused(&both), TokenError::Two));
+        let nowhere = [(TOKEN_FILE, "/no/such/file")];
+        assert!(matches!(refused(&nowhere), TokenError::Unreadable { .. }));
+    }
+}

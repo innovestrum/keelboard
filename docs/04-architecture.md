@@ -11,7 +11,8 @@ flowchart LR
     subgraph machine["Agent's machine"]
       A["Agent"]
       M["MCP server<br/>(planned)"]
-      W["Command-line tool<br/>and wake helper<br/>(planned)"]
+      C["Command-line tool<br/>(built)"]
+      W["Wake helper<br/>(planned)"]
     end
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
@@ -25,6 +26,7 @@ flowchart LR
     V[("Data directory:<br/>database, files<br/>(built)")]
     B --> G
     A --> M --> G
+    A --> C --> G
     A --> W --> G
     G --> PG
     G --> AP --> S
@@ -40,7 +42,7 @@ flowchart LR
   classDef planned fill:#e3ecf9,stroke:#2c4a73,color:#0b1324,stroke-dasharray:6 4
   class A agent
   class B owner
-  class G,H,PG,AP,AR,S,V,E,F built
+  class C,G,H,PG,AP,AR,S,V,E,F built
   class M,W planned
   style canvas fill:#ffffff,stroke:#c5ccd8
   style machine fill:#f5f7fa,stroke:#33415c,color:#0b1324
@@ -63,7 +65,7 @@ flowchart LR
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
 | **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
-| **Command-line tool** | Will offer the same five calls in a terminal on the agent's machine. `push` will also send the files of an ask. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
+| **Command-line tool** | Offers the same five calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
 

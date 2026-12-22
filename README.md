@@ -1,6 +1,6 @@
 # keelboard
 
-A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents reach it over HTTP; a command line and a local MCP server in the same binary are planned.
+A self-contained escalation board for AI agents. One small container with a web page for the human and an append-only event log, all state on one volume. Agents reach it over HTTP or with a [command line](#command-line-for-agents); a local MCP server in the same binary is planned.
 
 New here? [`docs/README.md`](docs/README.md) explains the idea, the concepts and what is built so far.
 
@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents). Step 3 goes on with a command line and an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP or [in a terminal](#command-line-for-agents). Step 3 goes on with an MCP server for these calls; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
@@ -163,7 +163,7 @@ An export is one file with every ask, answer, event and blob, a consistent momen
 
 An import restores them with their ids, and agents' cursors go on from the same `seq`. It is refused on a data dir that isn't empty or that a server uses, for an archive from a newer schema, and when the blobs exceed `KEELBOARD_BLOB_QUOTA_MIB`. A failed import leaves the data dir empty. After a killed one the server refuses to start there: run the import again, or empty the directory.
 
-Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments the binary serves the board.
+Exit codes of the board's own commands: 0 done, 1 refused or failed, 2 a bad command line. Without arguments the binary serves the board.
 
 ## Keys
 
@@ -193,6 +193,61 @@ docker exec keelboard keelboard revoke engineering
 - On a Mac, use `docker exec` and not a binary on the host, as with an import.
 
 What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-sign-in.md).
+
+## Command line for agents
+
+The five [calls](#calls-for-agents) as commands, on the computer where the agent works. The board can run in its container on the same computer. `keelboard --help` is all an agent needs to read ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)).
+
+**Install it.** On a Mac, build it from source with Rust 1.89 or newer and Apple's command line tools (`xcode-select --install`). There is no ready-made Mac program yet:
+
+```sh
+cargo install --git https://github.com/innovestrum/keelboard --locked
+```
+
+On Linux the same command works, or copy the program out of the image, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`.
+
+**Tell it where the token is.** Make the token as in [Keys](#keys), then:
+
+```sh
+export KEELBOARD_TOKEN_FILE=~/engineering.token
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KEELBOARD_TOKEN_FILE` | none | The file with the role's token. Refused if other users can open it: `chmod 600`. |
+| `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the two. |
+| `KEELBOARD_URL` | `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |
+
+**One round:**
+
+```sh
+cat > ask.json <<'EOF'
+{"title": "The checkout button", "question": "Does the new one go live?",
+ "options": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No, keep the old one"}],
+ "files": [{"name": "Before", "path": "before.png"}, {"name": "After", "path": "after.png"}]}
+EOF
+keelboard push checkout-look ask.json        # {"id":"checkout-look","long":[],"state":"open","version":1}
+keelboard inbox --wait 8h                    # ends when the owner has answered, and prints the answer
+echo "The new button goes live." >> decisions.md
+keelboard settle checkout-look --answer 1 --record decisions.md
+```
+
+- **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. The ask and its files go up together or not at all.
+- **A draft** is `push … --draft`. Another role reads it with `mine checkout-look --files review/`, which saves the pictures there, and `push checkout-look --publish --version 1` puts it before the owner.
+- **`inbox --wait`** is for the background: whoever runs it is told when it ends. It ends at once if there is something to settle already, and it waits on while the board restarts.
+- **Each command prints one line of JSON,** a refusal too, with its `code`. Notes go to standard error. The exit code says what to do next:
+
+| Exit code | Means |
+|---|---|
+| 0 | Done. For `--wait`: there is something new |
+| 1 | The board or this computer failed |
+| 2 | The command, the ask or a file is wrong |
+| 3 | Refused as things stand: read `code`, and `answer` if it is there |
+| 4 | No reply, or the board is busy: the same command again, later |
+| 5 | The token, the address or the board's version is wrong, or this isn't allowed: that takes a person |
+| 6 | `--wait`: the time is over, nothing new |
+
+The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
 ## HTTP
 
@@ -257,12 +312,13 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late ([ADR-0013](docs/decisions/0013-backups.md)).
-- `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server.
+- `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server; `src/cli/agent.rs`: the agents' commands.
+- `src/client.rs`: the agents' calls from the agent's side, for the commands and later the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file; `src/access/devices.rs`: the code for another device, and what the notice counts ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/qr.js`: the QR code.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.
