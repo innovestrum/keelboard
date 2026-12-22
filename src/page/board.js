@@ -46,7 +46,7 @@ const CLIPBOARDS = {
   x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
   windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
 };
-const TRIED_AGAIN = "The board tries again every hour, and at once after a restart: `docker restart keelboard`.";
+const TRIED_AGAIN = "The board tries again every hour, and at once after a restart. With Docker: `docker restart keelboard`.";
 /** Why no backup can be made and what to do about it, by the board's `why`. Commands stand in backticks. */
 const BACKUPS = {
   missing: ["The backup folder isn't there.", "With Docker, the container was started without it: replace the container with one that has the folder's `-v` line, as in \"Back up and restore\" in the README. Without Docker, make the folder, or connect the disk it is on. The board tries again every hour."],

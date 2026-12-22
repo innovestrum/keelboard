@@ -200,7 +200,6 @@ impl Backups {
         others: &Others,
         times: &Times,
     ) -> Result<()> {
-        self.blind = 0;
         let (good, damaged) = mine.split_at(newest.map_or(0, |i| i + 1));
         let newest = good.last();
         let since = newest.map_or("", |b| &b.stamp);
@@ -219,6 +218,8 @@ impl Backups {
                 times,
             )?),
         };
+        // Only now: each step before this can fail in every round.
+        self.blind = 0;
         Ok(())
     }
 
@@ -1182,6 +1183,31 @@ mod tests {
         fs::rename(&db, &away).unwrap();
         assert_eq!(health(&mut b, false), None);
         assert_eq!(health(&mut b, false), None);
+        let told = stopped(Why::Failed, false, at("2026-12-22T00:00:00Z"));
+        assert_eq!(health(&mut b, false), told);
+    }
+
+    /// As with a damaged page in the log's end: the files can be read, and still nobody can say.
+    #[test]
+    fn a_log_that_cannot_be_read_to_its_end_is_told_after_two_hours_too() {
+        let mut b = timed("target");
+        fs::create_dir(b.root.join("target")).unwrap();
+        b.change();
+        b.round();
+        b.change();
+        let raw = Connection::open(b.root.join("data").join(DB_FILE)).unwrap();
+        raw.execute_batch(
+            "alter table events rename to whole;
+             create view events as select seq, kind, subject,
+             case when seq > 1 then abs(min(seq, -9223372036854775807 - 1)) else at end as at from whole;",
+        )
+        .unwrap();
+        b.at(START + DAY);
+        for _ in 0..2 {
+            let round = b.backups.round();
+            assert!(round.is_err());
+            assert_eq!(b.backups.health(&round, false), None);
+        }
         let told = stopped(Why::Failed, false, at("2026-12-22T00:00:00Z"));
         assert_eq!(health(&mut b, false), told);
     }
