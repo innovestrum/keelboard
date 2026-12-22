@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP, [in a terminal](#command-line-for-agents) or [as MCP tools](#mcp-server). Step 3 ends once keelboard's own asks go through it; after it come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
+Step 3 of the plan is done: keelboard's own asks go through keelboard. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP, [in a terminal](#command-line-for-agents) or [as MCP tools](#mcp-server). Next come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
