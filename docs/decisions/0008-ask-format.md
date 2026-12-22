@@ -88,7 +88,7 @@ An answer as stored. The owner's side sends all of it except `at` and `askVersio
 | `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `replacedBy`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
 | answer `marks` | answer `project` | optional JSON object; alone it is an answer, unless it is empty |
 
-- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from open asks' blobs ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
+- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from the blobs of open asks and drafts ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open or a draft. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
 - **`refs` are labels, `project` is content.** `refs` come back with an answer without the ask's text; `project` travels only with the whole ask. An entry has a name of up to 32 letters, digits, `_` and `-`, starting with a letter, and a text of up to 200 characters. There are at most 10. Only texts, because `118` and `"118"` would look the same and not match.
 - **Two asks are on the same ref when their `refs.topic` is the same text.** The board compares no other entry, and an ask without a `topic` stands alone. `mine` (#63) and grouping on the page (#69) use this rule.
 - **`why` and `blocks` are plain text,** shown under the question as "Why now" and "Waits for your answer". Without them the page has no extra line. An empty one is refused.
@@ -116,7 +116,7 @@ Counted in characters, so a Cyrillic text may be as long as an English one. Up t
 
 The lines were measured on the default page at 375 px. Title, question, `why` and `blocks` at their comfortable length fit on one screen together.
 
-Only a push checks lengths. An ask from before this rule can have longer texts: it migrates, imports, settles and reopens as before. A correction has to shorten them. The 64 KiB for a whole ask stay, and they count bytes, because they protect the disk.
+Only a push checks lengths. An ask from before this rule can have longer texts: it migrates, imports, settles and reopens as before. A correction has to shorten them, and a repeated push of such an ask is refused too: its first push came from an older build. The 64 KiB for a whole ask stay, and they count bytes, because they protect the disk.
 
 ### Existing boards and archives
 

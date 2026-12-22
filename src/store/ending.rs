@@ -62,12 +62,20 @@ impl Store {
         reason: &str,
     ) -> Result<Exchange> {
         let reason = remark("a reason", reason)?;
-        if self.ask(id)?.is_some_and(|ask| ask.is_draft()) {
-            return self.drop_draft(role, id, version);
-        }
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, id)?;
+        // Decided in here: published and answered a moment ago, it must not be deleted as a draft.
+        if live.is_draft() {
+            check_version(&live, version)?;
+            let gone = [live];
+            let actor = Actor::Role(role);
+            let files = clear(&tx, &now, actor, "withdrawn", &gone, HashSet::new())?;
+            tx.commit()?;
+            self.forget(files);
+            let [ask] = gone;
+            return Ok(Exchange { ask, answer: None });
+        }
         check_open(&live)?;
         let answer = refuse_answered(&tx, &live)?;
         check_version(&live, version)?;
@@ -121,44 +129,60 @@ impl Store {
         .map(drop)
     }
 
-    /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago and the drafts last pushed as
+    /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago and the drafts last changed as
     /// long ago, and returns their ids. Files as old that no ask names go too: a correction took them
     /// out, or their push never came. No other ask ever expires: a wrong clock can cost this short
     /// memory, a draft, and an upload that waits for its push.
     pub fn expire(&mut self) -> Result<Vec<String>> {
-        let gone = self.take_off(Actor::Board, "expired", |tx, now| {
+        self.take_off(Actor::Board, "expired", |tx, now| {
             Ok((overdue(tx, now)?, files_before(tx, now)?))
-        })?;
-        Ok(gone.into_iter().map(|ask| ask.id).collect())
+        })
     }
 
-    /// Deletes the asks `pick` names, with their answers, and of their files and the ones `pick` adds
-    /// those that no ask left on the board names. `how` they went is what the log says.
-    pub(super) fn take_off(
+    /// [`clear`]s what `pick` names, as one write, and returns the ids of the asks.
+    fn take_off(
         &mut self,
         actor: Actor,
         how: &str,
         pick: impl FnOnce(&Connection, &str) -> Result<(Vec<Versioned>, HashSet<BlobId>)>,
-    ) -> Result<Vec<Versioned>> {
+    ) -> Result<Vec<String>> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let (gone, mut files) = pick(&tx, &now)?;
-        for ask in &gone {
-            tx.execute("delete from answers where id = ?1", [&ask.id])?;
-            tx.execute("delete from asks where id = ?1", [&ask.id])?;
-            let what = if ask.is_draft() { "draft" } else { "ask" };
-            log(&tx, &now, actor, &format!("{what}.{how}"), ask, json!({}))?;
-            blobs::refs_in(&ask.doc, &mut files);
-        }
-        let files = drop_unnamed(&tx, files)?;
+        let (gone, files) = pick(&tx, &now)?;
+        let files = clear(&tx, &now, actor, how, &gone, files)?;
         tx.commit()?;
+        self.forget(files);
+        Ok(gone.into_iter().map(|ask| ask.id).collect())
+    }
+
+    /// What is left to do once a [`clear`] is committed.
+    fn forget(&mut self, files: HashSet<BlobId>) {
         self.remove_files(files);
         // Deleted texts are still in the WAL until it is emptied. An export may be reading it: then the
         // next call does it, which is why this runs even when nothing was deleted.
         let empty_wal = "pragma wal_checkpoint(truncate)";
         let _ = self.conn.query_row(empty_wal, [], |_| Ok(()));
-        Ok(gone)
     }
+}
+
+/// Deletes the asks `gone` with their answers, and of their files and `files` those that no ask left on
+/// the board names. Returns the files whose bytes can go. `how` the asks went is what the log says.
+fn clear(
+    tx: &Transaction,
+    now: &str,
+    actor: Actor,
+    how: &str,
+    gone: &[Versioned],
+    mut files: HashSet<BlobId>,
+) -> Result<HashSet<BlobId>> {
+    for ask in gone {
+        tx.execute("delete from answers where id = ?1", [&ask.id])?;
+        tx.execute("delete from asks where id = ?1", [&ask.id])?;
+        let what = if ask.is_draft() { "draft" } else { "ask" };
+        log(tx, now, actor, &format!("{what}.{how}"), ask, json!({}))?;
+        blobs::refs_in(&ask.doc, &mut files);
+    }
+    drop_unnamed(tx, files)
 }
 
 /// [`MEMORY_DAYS`] before the time `?1`, in SQL. A time SQLite can't read gives null, and nothing is
@@ -167,7 +191,8 @@ fn cutoff() -> String {
     format!("strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days')")
 }
 
-/// The asks whose time is over. A draft's `createdAt` is its role's word, so its last push counts.
+/// The asks whose time is over. A draft's `createdAt` is its role's word, so the log says when it
+/// last changed.
 fn overdue(conn: &Connection, now: &str) -> Result<Vec<Versioned>> {
     let mut stmt = conn.prepare(&format!(
         "select id from asks where case status

@@ -2161,6 +2161,37 @@ fn a_draft_changed_while_it_is_published_never_goes_up_changed() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// One session withdraws a draft while another publishes it and the owner answers. As a draft it goes
+/// without a trace; once the owner has it, it doesn't, and an answer stays.
+#[test]
+fn a_draft_withdrawn_while_it_is_published_takes_no_answer_with_it() {
+    let dir = blob_dir("withdraw-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        s.push(&ENG, &id, draft("one"), None).unwrap();
+        let publish_and_answer = |s: &mut Store| {
+            s.publish(&ENG, &id, 1)?;
+            s.answer_ask(&id, answer(Some("a"), "", T1))
+        };
+        let (answered, withdrawn) = at_once(&db, publish_and_answer, |s| {
+            s.withdraw(&ENG, &id, 1, "moot")
+        });
+        let left = s.ask(&id).unwrap().map(|ask| ask.doc["status"].clone());
+        match (answered, withdrawn) {
+            (Err(Error::NotFound(_)), Ok(_)) => assert_eq!(left, None),
+            (Err(Error::NotOpen { .. }), Ok(_)) => assert_eq!(left, Some(json!("withdrawn"))),
+            (Ok(given), Err(Error::Answered { .. })) => {
+                assert_eq!(s.answer(&id).unwrap(), Some(given));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The older ask stays with the owner for as long as the new one is only a draft.
 #[test]
 fn a_draft_replaces_the_older_ask_when_it_is_published() {

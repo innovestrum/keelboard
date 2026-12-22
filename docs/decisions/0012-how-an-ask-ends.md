@@ -22,7 +22,7 @@ Until now an agent closed an ask, wrote the decision down and dropped the ask. I
 | draft | push other content, naming the version | role | draft |
 | draft | publish, naming the version | role | open |
 | draft | withdraw, with a reason | role | gone |
-| draft | 7 days pass since its last push | board | gone |
+| draft | 7 days pass since its last change | board | gone |
 | open | push the same content | role | open, nothing is written |
 | open | push other content, naming the version | role | open |
 | open | answer, "later" included | owner | open |
@@ -70,7 +70,7 @@ A push with `"status": "draft"` puts an ask beside the board, so that another ag
 - **A published ask goes to the end of the list,** because it reaches the owner now. It keeps its `createdAt`. Publishing writes `ask.pushed`, like any ask that goes up.
 - **After that it is an ordinary ask.** Its role can correct it as before, and nobody has to review the correction.
 - **A withdrawn draft goes at once,** with the files only it named. Nobody but agents saw it, so its reason is kept nowhere.
-- **A forgotten draft goes 7 days after its last push.** Until then rotation leaves its files alone.
+- **A forgotten draft goes 7 days after its last change.** A repeated push of the same content is none. Until then rotation leaves its files alone.
 
 The review itself isn't recorded: the board can't know whether an agent has read a text with care.
 
@@ -124,7 +124,7 @@ Migration 4 changes data only.
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: each move, and each round of clearing, is one transaction. Files are deleted after it. A file left behind can't be loaded any more and goes at the next start.
-- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing. When an answer and a replacement arrive together, the first one wins and the other is refused.
+- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing. When a decision and a replacement arrive together, the first one wins and the other is refused.
 - A hostile or malformed input: the record link and the reason are 1 to 500 characters and only data, like all text on the board. A role reaches only its own asks. "Delete now" and "Reopen" are for the owner; the routes for them come with #70, behind the sign-in of #16.
 - A resource exhausted: ended asks take space for a week. When the file quota is full, their files make room for new ones (0005); their texts stay. The log grows by a few short lines per ask, as before.
 

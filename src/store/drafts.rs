@@ -1,7 +1,5 @@
 //! Asks before the owner sees them, and asks that take an older one's place (ADR-0012).
 
-use std::collections::HashSet;
-
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
@@ -46,19 +44,6 @@ impl Store {
         let out = pushed(&tx, ask)?;
         tx.commit()?;
         Ok(out)
-    }
-
-    /// The owner never saw it, so nothing of it stays to be read, its files included.
-    pub(super) fn drop_draft(&mut self, role: &Role, id: &str, version: i64) -> Result<Exchange> {
-        let dropped = self.take_off(Actor::Role(role), "withdrawn", |tx, _| {
-            let ask = own_ask(tx, role, id)?;
-            check_draft(&ask)?;
-            check_version(&ask, version)?;
-            Ok((vec![ask], HashSet::new()))
-        })?;
-        let ask = dropped.into_iter().next();
-        ask.map(|ask| Exchange { ask, answer: None })
-            .ok_or_else(|| Error::NotFound(id.into()))
     }
 }
 

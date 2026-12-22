@@ -110,7 +110,7 @@ This is the same ask as the agent sends it, under an id the project picks, such 
 
 `refs` are short labels of the shop's own. They come back with the answer, so the agent knows what it was about without reading the whole ask again. Asks with the same `topic` belong together.
 
-The last field is the shop's own too: here, a list of the failed orders. The shop's page could show it as a table. The core stores the field without reading its meaning, with one exception: a file named there is kept as long as the ask is open.
+The last field is the shop's own too: here, a list of the failed orders. The shop's page could show it as a table. The core stores the field without reading its meaning, with one exception: a file named there is kept as long as the ask is open or a draft.
 
 ## Glossary
 
