@@ -1,15 +1,11 @@
 //! Attachments: ids, the content types the board serves inline, and the volume their bytes live on.
 //! The store keeps one row per blob and decides what rotation removes (ADR-0005).
 
-use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -20,22 +16,12 @@ const URL_PREFIX: &str = "/_blob/";
 pub struct BlobId(u128);
 
 impl BlobId {
-    /// A fresh random id. std's `RandomState` keys SipHash from OS entropy once per thread and
-    /// steps the key on every `new`, so each half is a keyed PRF over a counter and the time.
-    pub(crate) fn random() -> Self {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let t = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos();
-        let half = || {
-            let mut h = RandomState::new().build_hasher();
-            h.write_u64(n);
-            h.write_u128(t);
-            u128::from(h.finish())
-        };
-        BlobId(half() << 64 | half())
+    /// From the operating system, because an id must be hard to guess: the cookie that opens files
+    /// opens any whose id is known (ADR-0011).
+    pub(crate) fn random() -> io::Result<Self> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+        Ok(BlobId(u128::from_ne_bytes(bytes)))
     }
 
     /// Exactly 32 lowercase hex digits, the schema's form.
@@ -265,7 +251,7 @@ mod tests {
 
     #[test]
     fn ids_parse_only_the_schema_form() {
-        let id = BlobId::random();
+        let id = BlobId::random().unwrap();
         assert_eq!(BlobId::parse(&id.to_string()), Some(id));
         assert_eq!(BlobId::from_url(&id.url()), Some(id));
         assert_eq!(id.url().len(), "/_blob/".len() + 32);
@@ -284,13 +270,13 @@ mod tests {
 
     #[test]
     fn random_ids_differ() {
-        let ids: HashSet<BlobId> = (0..10_000).map(|_| BlobId::random()).collect();
+        let ids: HashSet<BlobId> = (0..10_000).map(|_| BlobId::random().unwrap()).collect();
         assert_eq!(ids.len(), 10_000);
     }
 
     #[test]
     fn refs_are_found_anywhere_in_a_doc() {
-        let [a, b, c, unread] = [(); 4].map(|()| BlobId::random());
+        let [a, b, c, unread] = [(); 4].map(|()| BlobId::random().unwrap());
         let doc = json!({
             "files": [{ "name": "x", "url": a.url() }],
             "project": { "images": [{ "before": b.url() }], "map": { "base": c.url() }, unread.url(): 1 },
@@ -306,7 +292,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("keelboard-dirvol-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let mut volume = DirVolume::open(&dir).unwrap();
-        let id = BlobId::random();
+        let id = BlobId::random().unwrap();
         // A directory where the file would go: the temp file is written, the rename fails.
         fs::create_dir(dir.join(id.to_string())).unwrap();
         assert!(volume.write(id, b"bytes").is_err());

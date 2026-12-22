@@ -1,20 +1,21 @@
-//! What the board page calls (ADR-0009): the asks with their answers, a long-poll for changes,
-//! answering and removing.
+//! What the board page calls (ADR-0009): signing in, the asks with their answers, a long-poll for
+//! changes, answering and removing.
 //!
-//! On top of `http`'s Host/Origin guard, which ignores ports, every request here passes two checks.
+//! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
+//! two checks that keep foreign pages out.
 //! `Sec-Fetch-Site` stops a page the browser itself calls foreign, another local port included. A
 //! write must be `application/json`, which no page of another origin can send without a preflight
 //! this server never approves; that holds where the browser sends no `Sec-Fetch-Site`, as over plain
 //! HTTP to a name that isn't loopback. Programs outside a browser pass both: telling them from the
-//! owner is [`OwnerGate`]'s job.
+//! owner is the [`Door`]'s job.
 
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
-use axum::extract::{Path, RawQuery, Request, State};
+use axum::extract::{Extension, Path, RawQuery, Request, State};
+use axum::http::request::Parts;
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -28,27 +29,19 @@ use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
 use crate::http::{Board, CallError};
-use crate::model::{AnswerIn, Versioned};
+use crate::model::{AnswerIn, OwnerAuth, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
+
+mod door;
+mod sign_in;
+
+pub use door::Door;
+use door::Session;
 
 /// How long a poll waits for a change; well under the 60 s after which nginx, for one, cuts a silent request.
 const POLL_WAIT: Duration = Duration::from_secs(25);
 /// An oversized body is read on and thrown away up to here, so that its client hears the refusal.
 const MAX_DISCARDED_BYTES: usize = 16 * MAX_DOC_BYTES;
-
-/// Who may read the board and act as the owner.
-pub trait OwnerGate: Send + Sync {
-    fn admits(&self, headers: &HeaderMap) -> bool;
-}
-
-/// Lets everyone through. TODO(#16): the owner's token exists → its gate replaces this one.
-pub struct OpenGate;
-
-impl OwnerGate for OpenGate {
-    fn admits(&self, _: &HeaderMap) -> bool {
-        true
-    }
-}
 
 #[derive(Clone)]
 pub struct Api {
@@ -56,7 +49,7 @@ pub struct Api {
     /// How long a client may take to send a whole request body.
     pub body_timeout: Duration,
     pub poll_wait: Duration,
-    pub gate: Arc<dyn OwnerGate>,
+    pub door: Door,
 }
 
 impl From<&Config> for Api {
@@ -65,7 +58,7 @@ impl From<&Config> for Api {
             project_name: config.project_name.clone(),
             body_timeout: config.body_timeout,
             poll_wait: POLL_WAIT,
-            gate: Arc::new(OpenGate),
+            door: Door::new(&config.data_dir),
         }
     }
 }
@@ -78,12 +71,18 @@ struct Shared {
 
 pub(crate) fn routes(board: Board, api: Api) -> Router {
     let shared = Shared { board, api };
-    Router::new()
+    let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
+    let owners = Router::new()
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/remove", post(remove))
-        .layer(middleware::from_fn_with_state(shared.clone(), admit))
-        .with_state(shared)
+        .route("/sign-out", post(sign_in::sign_out));
+    let api = shared.api.clone();
+    guarded(open.with_state(shared.clone()), Needs::Nothing, &api).merge(guarded(
+        owners.with_state(shared),
+        Needs::SignIn,
+        &api,
+    ))
 }
 
 /// A refusal as the page gets it: `code` picks what it tells the owner, `message` is for a developer.
@@ -169,13 +168,58 @@ fn json_response(body: &Value) -> Response {
     (headers, body.to_string()).into_response()
 }
 
+/// What a route asks its caller for.
+#[derive(Clone, Copy)]
+pub(crate) enum Needs {
+    /// None: the page isn't signed in yet.
+    Nothing,
+    SignIn,
+    /// The files cookie will do too.
+    SignInOrCookie,
+}
+
+#[derive(Clone)]
+struct Guard {
+    api: Api,
+    needs: Needs,
+}
+
+impl Guard {
+    async fn allows(&self, parts: &mut Parts) -> Result<(), Refused> {
+        if !is_same_origin(&parts.headers) {
+            return Err(Refused::new(
+                StatusCode::FORBIDDEN,
+                "foreign",
+                "only the board's own page may call this",
+            ));
+        }
+        match self.needs {
+            Needs::Nothing => {}
+            Needs::SignInOrCookie => self.api.door.files(&parts.headers).await?,
+            Needs::SignIn => {
+                let auth = self.api.door.owner(&parts.headers).await?;
+                // A write takes it from here, so a route left outside the door can't write.
+                parts.extensions.insert(auth);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// `routes`, behind the check.
+pub(crate) fn guarded(routes: Router, needs: Needs, api: &Api) -> Router {
+    let api = api.clone();
+    // Not `layer`, which would also stand before every address this board doesn't have.
+    routes.route_layer(middleware::from_fn_with_state(Guard { api, needs }, admit))
+}
+
 /// In front of every route here. The body is read before anything answers, a refusal included:
 /// closing on a client that is still sending resets the connection, and it never hears the reply.
-async fn admit(State(shared): State<Shared>, request: Request, next: Next) -> Response {
-    let (parts, body) = request.into_parts();
-    let allowed = check(&parts.headers, &*shared.api.gate);
-    let body = whole_body(body, shared.api.body_timeout).await;
-    let mut response = match allowed.and(body) {
+/// The key is checked after that, because it can end while a slow body comes in.
+async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let body = whole_body(body, guard.api.body_timeout).await;
+    let mut response = match guard.allows(&mut parts).await.and(body) {
         Ok(body) => next.run(Request::from_parts(parts, body.into())).await,
         Err(refused) => refused.into_response(),
     };
@@ -188,24 +232,6 @@ async fn admit(State(shared): State<Shared>, request: Request, next: Next) -> Re
     response
 }
 
-fn check(headers: &HeaderMap, gate: &dyn OwnerGate) -> Result<(), Refused> {
-    if !is_same_origin(headers) {
-        return Err(Refused::new(
-            StatusCode::FORBIDDEN,
-            "foreign",
-            "only the board's own page may call this",
-        ));
-    }
-    if !gate.admits(headers) {
-        return Err(Refused::new(
-            StatusCode::UNAUTHORIZED,
-            "not_owner",
-            "only the owner may call this",
-        ));
-    }
-    Ok(())
-}
-
 /// `none` is the owner typing the address; no header at all is a program, or a browser over plain HTTP.
 fn is_same_origin(headers: &HeaderMap) -> bool {
     let mut sites = headers.get_all("sec-fetch-site").iter();
@@ -216,14 +242,18 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
 async fn read_board(
     State(Shared { board, api }): State<Shared>,
     RawQuery(query): RawQuery,
+    headers: HeaderMap,
 ) -> Result<Response, Refused> {
     if let Some(cursor) = since(query.as_deref())? {
         board.moved_from(cursor, api.poll_wait).await;
     }
-    let view = board
+    // Asks for the key again: it may have ended during the wait.
+    let Session { sign_ins, cookie } = api.door.session(&headers).await?;
+    let mut view = board
         .call(move |store| view(store, api.project_name.as_deref()))
         .await??;
-    Ok(json_response(&view))
+    view["signIns"] = json!({ "count": sign_ins.count, "latest": sign_ins.latest });
+    Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 
 /// Strict, because a misspelt `since` would answer at once and turn a poll into a busy loop.
@@ -321,6 +351,7 @@ struct AnswerBody {
 
 async fn answer(
     State(Shared { board, .. }): State<Shared>,
+    Extension(auth): Extension<OwnerAuth>,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -338,6 +369,7 @@ async fn answer(
         note: body.note,
         for_created_at: body.for_created_at,
         project: None,
+        auth: Some(auth),
     };
     let saved = board
         .call(move |store| store.answer_ask(&id, input.clone()))
@@ -356,18 +388,19 @@ struct RemoveBody {
 
 async fn remove(
     State(Shared { board, .. }): State<Shared>,
+    Extension(auth): Extension<OwnerAuth>,
     Path(id): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<StatusCode, Refused> {
     let body: RemoveBody = from_json(&headers, &body)?;
     board
-        .call(move |store| remove_seen(store, &id, &body.for_created_at))
+        .call(move |store| remove_seen(store, &id, &body.for_created_at, auth))
         .await??;
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn remove_seen(store: &mut Store, id: &str, seen: &str) -> crate::Result<()> {
+fn remove_seen(store: &mut Store, id: &str, seen: &str, auth: OwnerAuth) -> crate::Result<()> {
     let live = store.ask(id)?.filter(|ask| !ask.is_draft());
     let live = live.as_ref().and_then(|ask| ask.doc.get("createdAt"));
     if let Some(live) = live.and_then(Value::as_str).filter(|live| *live != seen) {
@@ -377,7 +410,7 @@ fn remove_seen(store: &mut Store, id: &str, seen: &str) -> crate::Result<()> {
             live: live.into(),
         });
     }
-    store.remove(id).map(drop)
+    store.remove(id, Some(auth)).map(drop)
 }
 
 fn from_json<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T, Refused> {

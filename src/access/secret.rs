@@ -7,11 +7,15 @@ use sha2::{Digest, Sha256};
 
 const RANDOM_BYTES: usize = 32;
 
-/// Whose key it is. The prefix also lets a secret scanner find a leaked one.
+/// What a key is for. The prefix also lets a secret scanner find a leaked one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Owner,
     Role,
+    /// What a signed-in browser shows in place of the owner's key.
+    SignIn,
+    /// Its cookie, which opens files and nothing else.
+    Files,
 }
 
 impl Kind {
@@ -19,6 +23,8 @@ impl Kind {
         match self {
             Kind::Owner => "kbo_",
             Kind::Role => "kbr_",
+            Kind::SignIn => "kbs_",
+            Kind::Files => "kbf_",
         }
     }
 }
@@ -31,10 +37,12 @@ impl Secret {
     pub(super) fn random(kind: Kind) -> Result<Self, getrandom::Error> {
         let mut bytes = [0; RANDOM_BYTES];
         getrandom::fill(&mut bytes)?;
+        Ok(Self::of(kind, &bytes))
+    }
+
+    fn of(kind: Kind, bytes: &[u8; RANDOM_BYTES]) -> Self {
         let hex = bytes.iter().map(|b| format!("{b:02x}"));
-        Ok(Secret(
-            kind.prefix().chars().map(String::from).chain(hex).collect(),
-        ))
+        Secret(kind.prefix().chars().map(String::from).chain(hex).collect())
     }
 
     /// The key as text, for the one place that hands it to its holder.
@@ -53,6 +61,14 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// The files key that goes with `sign_in`. Derived, so that every page load can set the same cookie
+/// again although the board stores only hashes. It doesn't lead back, and the label keeps it apart
+/// from the hash in the file.
+pub(crate) fn files_key(sign_in: &str) -> Secret {
+    let bytes = Sha256::digest(format!("keelboard files key\n{sign_in}"));
+    Secret::of(Kind::Files, &bytes.into())
+}
+
 /// SHA-256 of a whole key, prefix included. Fast on purpose: a slow hash protects guessable
 /// passwords, and 256 random bits can't be guessed.
 pub(super) struct Hash([u8; 32]);
@@ -69,7 +85,7 @@ impl Hash {
 
 /// What a caller presented, if it has the form of a key; anything else is refused unhashed.
 pub(super) fn parse(presented: &str) -> Option<(Kind, Hash)> {
-    let kind = [Kind::Owner, Kind::Role]
+    let kind = [Kind::Owner, Kind::Role, Kind::SignIn, Kind::Files]
         .into_iter()
         .find(|kind| presented.starts_with(kind.prefix()))?;
     let hex = &presented.as_bytes()[kind.prefix().len()..];

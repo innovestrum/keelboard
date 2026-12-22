@@ -11,6 +11,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
+use crate::access::{Access, AccessError};
 use crate::api::Api;
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, DirLock};
@@ -33,6 +34,8 @@ pub enum ServerError {
     /// Starting would show an empty board where the owner expects the restored one.
     #[error("an import into {0} did not finish: run it again, or empty the directory to start a new board")]
     UnfinishedImport(PathBuf),
+    #[error(transparent)]
+    Access(#[from] AccessError),
     #[error("store {path}: {source}")]
     Store { path: PathBuf, source: crate::Error },
     #[error("bind {addr}: {source}")]
@@ -139,6 +142,8 @@ fn stop_signal() -> io::Result<impl Future<Output = ()> + Send + 'static> {
 pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     // Held until the store is closed: an import refuses a data dir a server uses.
     let _lock = claim(&config.data_dir)?;
+    // Opened again for each request; a damaged one stops the start, before the store is migrated.
+    drop(Access::open(&config.data_dir)?);
     let path = config.db_path();
     let store = Store::open(&path).map_err(|source| ServerError::Store {
         path: path.clone(),

@@ -1,24 +1,30 @@
 //! What the board page relies on, over real sockets: the board as JSON, the poll, answering and
-//! removing, and every refusal with its status and code (ADR-0009).
+//! removing, and every refusal with its status and code (ADR-0009). Who may call at all is in
+//! `tests/door.rs`; here every request comes from the signed-in owner.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::LazyLock;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use axum::http::HeaderMap;
-use keelboard::api::OwnerGate;
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{AnswerIn, Api, Config, Limits, Role, Stopped, Store};
+use keelboard::{AnswerIn, Api, Config, Door, Limits, Role, Stopped, Store};
 use serde_json::{json, Value};
 
+#[path = "common/client.rs"]
+mod client;
+use client::{assert_refused, reply, Reply};
+#[path = "common/owner.rs"]
+mod owner;
+use owner::Owner;
 #[path = "common/serving.rs"]
 mod serving;
-use serving::{start, stop, Running, WAIT};
+use serving::{start, stop, Running};
 #[path = "common/temp.rs"]
 mod temp;
 use temp::temp_dir;
@@ -28,6 +34,9 @@ const T2: &str = "2026-12-21T09:30:00Z";
 /// Far below the poll's wait, far above what an answer that doesn't wait takes.
 const SOON: Duration = Duration::from_secs(3);
 const JSON: &str = "Content-Type: application/json";
+
+static OWNER: LazyLock<Owner> =
+    LazyLock::new(|| Owner::of(&Path::new(env!("CARGO_TARGET_TMPDIR")).join("api-owner")));
 
 fn role() -> Role {
     Role::new("engineering").unwrap()
@@ -46,7 +55,10 @@ fn push(store: &mut Store, id: &str) {
 }
 
 fn api() -> Api {
-    Api::from(&Config::default())
+    Api {
+        door: Door::new(&OWNER.data_dir),
+        ..Api::from(&Config::default())
+    }
 }
 
 fn serve(store: Store, api: Api, limits: Limits) -> (Running, Board) {
@@ -68,28 +80,9 @@ fn write<T: Send + 'static>(board: &Board, f: impl FnOnce(&mut Store) -> T + Sen
     rt.unwrap().block_on(board.call_once(f)).unwrap()
 }
 
-/// Status, lowercased head and JSON body (null when there is none).
-type Reply = (u16, String, Value);
-
-fn reply(mut s: TcpStream) -> Reply {
-    s.set_read_timeout(Some(WAIT)).unwrap();
-    let mut out = String::new();
-    s.read_to_string(&mut out).unwrap();
-    let (head, body) = out.split_once("\r\n\r\n").unwrap();
-    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
-    let body = serde_json::from_str(body).unwrap_or(Value::Null);
-    (status, head.to_ascii_lowercase(), body)
-}
-
+/// Signed in, on top of the `headers` given.
 fn open(addr: SocketAddr, line: &str, headers: &[&str]) -> TcpStream {
-    let mut s = TcpStream::connect(addr).unwrap();
-    let mut head = format!("{line} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
-    for h in headers {
-        head.push_str(h);
-        head.push_str("\r\n");
-    }
-    s.write_all((head + "\r\n").as_bytes()).unwrap();
-    s
+    client::open(addr, line, &[headers, &[&OWNER.header()]].concat())
 }
 
 fn get(addr: SocketAddr, path: &str) -> Reply {
@@ -106,12 +99,6 @@ fn post_with(addr: SocketAddr, path: &str, headers: &[&str], body: &str) -> Repl
 
 fn post(addr: SocketAddr, path: &str, body: &Value) -> Reply {
     post_with(addr, path, &[JSON], &body.to_string())
-}
-
-fn assert_refused(reply: &Reply, status: u16, code: &str, case: &str) {
-    let got = (reply.0, reply.2["code"].as_str().unwrap_or_default());
-    assert_eq!(got, (status, code), "{case}: {reply:?}");
-    assert!(reply.2["message"].is_string(), "{case}: {reply:?}");
 }
 
 // ---- reading ----
@@ -154,8 +141,8 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
         push(&mut store, id);
     }
     store.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
-    store.remove("removed").unwrap();
-    store.remove("acknowledged").unwrap();
+    store.remove("removed", None).unwrap();
+    store.remove("acknowledged", None).unwrap();
     store.settle(&role(), "acknowledged", None, None).unwrap();
     let api = Api {
         project_name: Some("Guest shop".into()),
@@ -328,7 +315,7 @@ fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
         s.answer_ask("settled", given).unwrap();
         s.settle(&role(), "settled", Some(1), None).unwrap();
         s.withdraw(&role(), "withdrawn", 1, "moot").unwrap();
-        s.remove("removed").unwrap();
+        s.remove("removed", None).unwrap();
         s.withdraw(&role(), "gone", 1, "moot").unwrap();
         s.delete_now("gone").unwrap();
     });
@@ -355,7 +342,11 @@ fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
 fn an_answer_takes_only_choice_note_and_for() {
     let (server, board) = board_with(|s| push(s, "q"));
     let path = "/api/asks/q/answer";
-    for (field, value) in [("project", json!({ "x": 1 })), ("marks", json!([]))] {
+    for (field, value) in [
+        ("project", json!({ "x": 1 })),
+        ("marks", json!([])),
+        ("auth", json!("passkey")),
+    ] {
         let mut sent = json!({ "choice": "a", "note": "", "for": T1 });
         sent[field] = value;
         let refused = post(server.addr, path, &sent);
@@ -453,32 +444,6 @@ fn a_request_from_another_page_is_refused_before_it_reads_or_writes() {
     assert_eq!(post_with(server.addr, path, &own, VALID).0, 200);
     let typed = open(server.addr, "GET /api/board", &["Sec-Fetch-Site: none"]);
     assert_eq!(reply(typed).0, 200);
-    stop(server);
-}
-
-#[test]
-fn the_owner_gate_stands_before_every_route() {
-    struct Shut;
-    impl OwnerGate for Shut {
-        fn admits(&self, _: &HeaderMap) -> bool {
-            false
-        }
-    }
-    let mut store = Store::open_in_memory().unwrap();
-    push(&mut store, "q");
-    let api = Api {
-        gate: Arc::new(Shut),
-        ..api()
-    };
-    let (server, board) = serve(store, api, Limits::from(&Config::default()));
-    let read = get(server.addr, "/api/board");
-    assert_refused(&read, 401, "not_owner", "read");
-    for (path, body) in [("answer", VALID), ("remove", r#"{"for":""}"#)] {
-        let path = format!("/api/asks/q/{path}");
-        let refused = post_with(server.addr, &path, &[JSON], body);
-        assert_refused(&refused, 401, "not_owner", &path);
-    }
-    assert_eq!(write(&board, |s| s.cursor().unwrap()), 1);
     stop(server);
 }
 

@@ -1,4 +1,5 @@
-//! Who holds a key to the board (ADR-0011): the owner's key and one token per role, as hashes.
+//! Who holds a key to the board (ADR-0011): the owner's key, the browsers signed in with it and one
+//! token per role, as hashes.
 //!
 //! They live in their own file beside the database, so an export never carries them and a restored
 //! board starts without any. A command changes the file while the server runs, so nothing of it is
@@ -9,7 +10,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
+use rusqlite::{
+    Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 use thiserror::Error;
 
 use crate::config::DB_FILE;
@@ -18,8 +21,9 @@ use crate::model::Role;
 
 mod secret;
 
-use secret::Kind;
+pub(crate) use secret::files_key;
 pub use secret::Secret;
+use secret::{Hash, Kind};
 
 /// The file inside the data dir.
 pub const ACCESS_FILE: &str = "access.db";
@@ -27,8 +31,7 @@ pub const ACCESS_FILE: &str = "access.db";
 /// SQLite's `application_id`, "KBK1": a keelboard keys file. An archive written under this name, or
 /// any other database, is refused rather than used.
 const APPLICATION_ID: i32 = i32::from_be_bytes(*b"KBK1");
-const SCHEMA_VERSION: i64 = 1;
-const SCHEMA: &str = "
+const SCHEMA_1: &str = "
 create table owner_key(
   one integer primary key check(one = 1),
   hash blob not null,
@@ -40,8 +43,29 @@ create table role_tokens(
   made_at text not null
 ) strict;
 ";
+/// The board's id is no secret: it keeps the cookies of two boards on one host apart.
+const SCHEMA_2: &str = "
+create table sign_ins(
+  hash blob primary key,
+  files_hash blob not null unique,
+  made_at text not null,
+  used_at text not null
+) strict;
+create table board(
+  one integer primary key check(one = 1),
+  id text not null
+) strict;
+insert into board(one, id) values(1, lower(hex(randomblob(8))));
+";
+/// Applied in order, in one transaction with the `user_version` they bring the file to.
+const SCHEMAS: [&str; 2] = [SCHEMA_1, SCHEMA_2];
+const SCHEMA_VERSION: i64 = 2;
 /// The shape of every other time on the board.
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
+/// A sign-in ends after this long without use.
+pub const IDLE_DAYS: u32 = 30;
+/// A use is written down only if the last one is older, so that an open page isn't a write per request.
+const USE_NOTED_EVERY: &str = "1 hour";
 /// How long a call waits for another process's write to this file.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 
@@ -80,8 +104,19 @@ pub type Result<T> = std::result::Result<T, AccessError>;
 /// Whose key a caller presented.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Holder {
+    /// The owner's key itself. It makes a sign-in and opens nothing else.
     Owner,
+    /// A browser the owner has signed in with.
+    Browser,
     Role(Role),
+}
+
+/// The browsers signed in now, for the owner to notice one that isn't theirs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIns {
+    pub count: i64,
+    /// When the last one was made.
+    pub latest: Option<String>,
 }
 
 /// A role that has a token, and when it was made.
@@ -138,10 +173,10 @@ impl Access {
             .set_transaction_behavior(TransactionBehavior::Immediate);
         let set_wait = self.conn.busy_timeout(BUSY_WAIT);
         self.tell_apart(set_wait)?;
-        let empty = is_empty(&self.conn);
-        if self.tell_apart(empty)? {
-            let created = create_schema(&mut self.conn);
-            self.tell_apart(created)?;
+        let behind = behind(&self.conn);
+        if self.tell_apart(behind)?.is_some() {
+            let upgraded = upgrade(&mut self.conn);
+            self.tell_apart(upgraded)?;
         }
         let header = header(&self.conn);
         match self.tell_apart(header)? {
@@ -154,16 +189,114 @@ impl Access {
         }
     }
 
-    /// Makes the owner's key; the one before it stops at once. One statement, so a kill leaves the
-    /// old key or the new one.
+    /// Makes the owner's key; the one before it stops at once, and so does every sign-in made with it.
+    /// One transaction, so a kill leaves the old key or the new one.
     pub fn new_owner_key(&mut self) -> Result<Secret> {
         let key = Secret::random(Kind::Owner)?;
-        let written = self.conn.execute(
-            &format!("insert or replace into owner_key(one, hash, made_at) values(1, ?1, {NOW})"),
-            [key.hash().as_bytes()],
-        );
-        self.tell_apart(written)?;
+        self.write(|tx| {
+            tx.execute(
+                &format!(
+                    "insert or replace into owner_key(one, hash, made_at) values(1, ?1, {NOW})"
+                ),
+                [key.hash().as_bytes()],
+            )?;
+            tx.execute("delete from sign_ins", [])
+        })?;
         Ok(key)
+    }
+
+    /// Whether the owner's key was ever made. Until then nobody can sign in.
+    pub fn has_owner_key(&self) -> Result<bool> {
+        let sql = "select exists(select 1 from owner_key)";
+        let found = self.conn.query_row(sql, [], |r| r.get(0));
+        self.tell_apart(found)
+    }
+
+    /// Signs a browser in: what it shows from now on in place of the owner's key. `None` if that isn't
+    /// `owner_key`.
+    pub fn sign_in(&mut self, owner_key: &str) -> Result<Option<Secret>> {
+        let Some((Kind::Owner, key)) = secret::parse(owner_key) else {
+            return Ok(None);
+        };
+        // Without the write lock, so that wrong keys can't hold up the rest.
+        if self.holder(owner_key)?.is_none() {
+            return Ok(None);
+        }
+        let sign_in = Secret::random(Kind::SignIn)?;
+        let files = secret::files_key(sign_in.reveal());
+        let made = self.write(|tx| {
+            tx.execute(&format!("delete from sign_ins where not ({})", live()), [])?;
+            // Asks for the key again: a new one made meanwhile has ended every sign-in, this one too.
+            tx.execute(
+                &format!(
+                    "insert into sign_ins(hash, files_hash, made_at, used_at)
+                     select ?2, ?3, {NOW}, {NOW} from owner_key where hash = ?1"
+                ),
+                [
+                    key.as_bytes(),
+                    sign_in.hash().as_bytes(),
+                    files.hash().as_bytes(),
+                ],
+            )
+        })?;
+        Ok((made == 1).then_some(sign_in))
+    }
+
+    /// Ends one sign-in; one that has ended before stays so.
+    pub fn sign_out(&mut self, sign_in: &str) -> Result<()> {
+        let Some((Kind::SignIn, hash)) = secret::parse(sign_in) else {
+            return Ok(());
+        };
+        let deleted = self
+            .conn
+            .execute("delete from sign_ins where hash = ?1", [hash.as_bytes()]);
+        self.tell_apart(deleted).map(drop)
+    }
+
+    pub fn sign_out_everywhere(&mut self) -> Result<()> {
+        let deleted = self.conn.execute("delete from sign_ins", []);
+        self.tell_apart(deleted).map(drop)
+    }
+
+    pub fn sign_ins(&self) -> Result<SignIns> {
+        let sql = format!(
+            "select count(*), max(made_at) from sign_ins where {}",
+            live()
+        );
+        let found = self.conn.query_row(&sql, [], |r| {
+            Ok(SignIns {
+                count: r.get(0)?,
+                latest: r.get(1)?,
+            })
+        });
+        self.tell_apart(found)
+    }
+
+    /// Whether `presented` is the files key of a sign-in that hasn't ended.
+    pub fn opens_files(&self, presented: &str) -> Result<bool> {
+        let Some((Kind::Files, hash)) = secret::parse(presented) else {
+            return Ok(false);
+        };
+        let sql = format!(
+            "select exists(select 1 from sign_ins where files_hash = ?1 and {})",
+            live()
+        );
+        let found = self.conn.query_row(&sql, [hash.as_bytes()], |r| r.get(0));
+        self.tell_apart(found)
+    }
+
+    /// Tells this board from another one on the same host. Not a secret. Hex, so it can go in a
+    /// cookie's name.
+    pub fn board_id(&self) -> Result<String> {
+        let found = self
+            .conn
+            .query_row("select id from board", [], |r| r.get::<_, String>(0));
+        let id = self.tell_apart(found)?;
+        if id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            Ok(id)
+        } else {
+            Err(AccessError::Damaged(self.path.clone()))
+        }
     }
 
     /// Makes `role`'s token; the one before it stops at once.
@@ -214,16 +347,47 @@ impl Access {
         let sql = match kind {
             Kind::Owner => "select '' from owner_key where hash = ?1",
             Kind::Role => "select role from role_tokens where hash = ?1",
+            Kind::SignIn => &format!("select '' from sign_ins where hash = ?1 and {}", live()),
+            Kind::Files => return Ok(None),
         };
         let found = self
             .conn
             .query_row(sql, [hash.as_bytes()], |r| r.get(0))
             .optional();
-        match (kind, self.tell_apart(found)?) {
-            (_, None) => Ok(None),
-            (Kind::Owner, Some(_)) => Ok(Some(Holder::Owner)),
-            (Kind::Role, Some(name)) => self.role(name).map(|role| Some(Holder::Role(role))),
+        let Some(name) = self.tell_apart(found)? else {
+            return Ok(None);
+        };
+        match kind {
+            Kind::Role => self.role(name).map(|role| Some(Holder::Role(role))),
+            Kind::SignIn => {
+                self.note_use(&hash);
+                Ok(Some(Holder::Browser))
+            }
+            Kind::Owner => Ok(Some(Holder::Owner)),
+            Kind::Files => Ok(None),
         }
+    }
+
+    /// A failure only brings the end of the sign-in nearer, so it is no reason to refuse the owner.
+    fn note_use(&self, sign_in: &Hash) {
+        let sql = format!(
+            "update sign_ins set used_at = {NOW} where hash = ?1 and used_at < {}",
+            ago(USE_NOTED_EVERY)
+        );
+        let _ = self.conn.execute(&sql, [sign_in.as_bytes()]);
+    }
+
+    /// Runs `change` as one transaction.
+    fn write(
+        &mut self,
+        change: impl FnOnce(&Transaction) -> rusqlite::Result<usize>,
+    ) -> Result<usize> {
+        let written = self.conn.transaction().and_then(|tx| {
+            let rows = change(&tx)?;
+            tx.commit()?;
+            Ok(rows)
+        });
+        self.tell_apart(written)
     }
 
     fn role(&self, stored: String) -> Result<Role> {
@@ -264,20 +428,38 @@ fn header(conn: &Connection) -> rusqlite::Result<(i32, i64)> {
     ))
 }
 
-fn is_empty(conn: &Connection) -> rusqlite::Result<bool> {
+/// The schema that a new file, or one from an older build, stands at; `None` when there is nothing to
+/// do or it isn't ours.
+fn behind(conn: &Connection) -> rusqlite::Result<Option<usize>> {
     let tables: i64 = conn.query_row("select count(*) from sqlite_schema", [], |r| r.get(0))?;
-    Ok(tables == 0 && header(conn)? == (0, 0))
+    Ok(match header(conn)? {
+        (0, 0) if tables == 0 => Some(0),
+        (APPLICATION_ID, v) if (1..SCHEMA_VERSION).contains(&v) => usize::try_from(v).ok(),
+        _ => None,
+    })
 }
 
 /// Asks again inside the transaction: another process may have been first.
-fn create_schema(conn: &mut Connection) -> rusqlite::Result<()> {
+fn upgrade(conn: &mut Connection) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
-    if is_empty(&tx)? {
-        tx.execute_batch(SCHEMA)?;
+    if let Some(from) = behind(&tx)? {
+        for sql in &SCHEMAS[from..] {
+            tx.execute_batch(sql)?;
+        }
         tx.pragma_update(None, "application_id", APPLICATION_ID)?;
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()
+}
+
+/// SQL for the time `span` before now, in the shape of [`NOW`].
+fn ago(span: &str) -> String {
+    format!("strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-{span}')")
+}
+
+/// SQL for a sign-in that hasn't run out.
+fn live() -> String {
+    format!("used_at > {}", ago(&format!("{IDLE_DAYS} days")))
 }
 
 #[cfg(test)]

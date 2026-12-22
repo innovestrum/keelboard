@@ -82,6 +82,7 @@ fn answer(choice: &str) -> AnswerIn {
         note: "so said the owner".into(),
         for_created_at: T1.into(),
         project: None,
+        auth: None,
     }
 }
 
@@ -101,14 +102,14 @@ fn fill(s: &mut Store) {
     s.answer_ask("q2-1", answer("a")).unwrap();
     s.settle(&ENG, "q2-1", Some(1), Some("docs/log.md"))
         .unwrap();
-    s.remove("q2-2").unwrap();
+    s.remove("q2-2", None).unwrap();
     s.withdraw(&ENG, "q3-1", 1, "moot").unwrap();
     s.delete_now("q3-1").unwrap();
     for id in ["q4-1", "q4-2", "q4-3"] {
         s.push(&PROD, id, ask(&PROD, None), None).unwrap();
     }
     s.withdraw(&PROD, "q4-1", 1, "moot").unwrap();
-    s.remove("q4-2").unwrap();
+    s.remove("q4-2", None).unwrap();
     s.settle(&PROD, "q4-2", None, None).unwrap();
     s.answer_ask("q4-3", answer("a")).unwrap();
     s.settle(&PROD, "q4-3", Some(1), None).unwrap();
@@ -284,7 +285,7 @@ fn a_write_waits_for_a_lock_an_export_holds_for_a_moment() {
             s.settle(&ENG, "q1-1", Some(1), None).map(drop)
         }),
         ("reopen", |s| s.reopen("q1-1").map(drop)),
-        ("remove", |s| s.remove("q1-1").map(drop)),
+        ("remove", |s| s.remove("q1-1", None).map(drop)),
         ("acknowledge", |s| {
             s.settle(&ENG, "q1-1", None, None).map(drop)
         }),

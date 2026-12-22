@@ -98,6 +98,21 @@ impl Versioned {
     }
 }
 
+/// How the owner showed that it was them. The board writes it down with what they did (ADR-0008).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnerAuth {
+    /// Signed in with the owner's key.
+    OwnerKey,
+}
+
+impl OwnerAuth {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OwnerAuth::OwnerKey => "owner-key",
+        }
+    }
+}
+
 /// What the owner sends from the page.
 #[derive(Debug, Clone, Default)]
 pub struct AnswerIn {
@@ -107,6 +122,8 @@ pub struct AnswerIn {
     pub for_created_at: String,
     /// The project's own data, as on an ask: stored and returned, never interpreted.
     pub project: Option<Map<String, Value>>,
+    /// Never from what was sent. `None` is a caller in this process that asked for no key.
+    pub auth: Option<OwnerAuth>,
 }
 
 /// An ask with the answer given to it, if there is one: what its role reads, settles or takes back.

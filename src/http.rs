@@ -5,7 +5,7 @@
 //! cross-site requests (a foreign `Origin`, or `Origin: null` from a sandboxed frame or a file).
 //! It lets through any client that sends no `Origin` (CLI, `wget`, MCP clients), and any `Origin`
 //! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
-//! local callers apart is the role tokens' job (step 3), not this guard's.
+//! local callers apart is the job of the keys (`api::Door`), not this guard's.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,7 +21,7 @@ use tokio::sync::{watch, Mutex};
 use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
-use crate::api::{self, Api};
+use crate::api::{self, Api, Needs};
 use crate::blobs::{self, Blob, BlobId};
 use crate::page;
 use crate::store::Store;
@@ -292,11 +292,15 @@ fn blob_response(blob: Blob) -> Response {
 
 /// Every route, the fallback included, sits behind the guard.
 pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
+    let files = Router::new()
+        .route("/_blob/{id}", get(blob))
+        .with_state(board.clone());
+    // Open to anybody: the health check, and the page, which holds no board data and has the form.
     Router::new()
         .route("/healthz", get(health))
-        .route("/_blob/{id}", get(blob))
         .with_state(board.clone())
         .merge(page::routes())
+        .merge(api::guarded(files, Needs::SignInOrCookie, &api))
         .nest("/api", api::routes(board, api))
         .layer(middleware::from_fn_with_state(policy, guard))
 }

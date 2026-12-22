@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21, [#9 decision](https://github.com/innovestrum/keelboard/issues/9#issuecomment-7921535172))
 - Issue: #9
+- Changed by #16: the sign-in ([0011](0011-keys-and-sign-in.md))
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
 ## Context
@@ -14,6 +15,9 @@ The default page needs to read the board, learn about changes without a reload, 
 
 | Route | Answer |
 |---|---|
+| `GET /api/sign-in` | `{"hasOwnerKey": true}`. Open to anybody, so that the form can say how to make a key |
+| `POST /api/sign-in` | Body `{key}`. `{"signIn": "kbs_…"}`, and the cookie for files |
+| `POST /api/sign-out` | Body `{everywhere}`. `204` |
 | `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
@@ -40,8 +44,9 @@ The default page needs to read the board, learn about changes without a reload, 
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "hasProject": false }
-  }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "auth": "owner-key", "hasProject": false }
+  },
+  "signIns": { "count": 2, "latest": "2026-12-21T08:12:44.501Z" }
 }
 ```
 
@@ -49,6 +54,7 @@ The default page needs to read the board, learn about changes without a reload, 
 - An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
+- **`signIns`** are the browsers signed in now and when the last one was. A new one alone wakes no poll, so the page shows it within 25 s.
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
@@ -66,8 +72,8 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 
 ### Who may call
 
-- **The gate is open until #16.** Every `/api` route goes through one `OwnerGate`, which today lets everyone in. #16 puts the owner's token there. Until then any program that reaches the port can read the asks and answer as the owner. The owner accepted this on the condition that no real asks go on the board before the tokens (#9). `/_blob/{id}` doesn't go through the gate; #16 decides about it.
-- **Requests from other pages are refused.** The Origin check of 0004 ignores ports, so a page on another local port would pass it. `/api` therefore refuses a request whose `Sec-Fetch-Site` is anything but `same-origin` or `none`. A write must also be `application/json`: a page of another origin can't send that without a preflight, and the server approves none. This second check still holds where the browser sends no `Sec-Fetch-Site`, for example over plain HTTP to a Tailscale name.
+- **Only the signed-in owner** ([0011](0011-keys-and-sign-in.md#the-check-second-pr)). `/api` takes the sign-in in `Authorization: Bearer`, `/_blob/{id}` takes that or the files cookie. The check comes after the body has been read and before any store call. A poll checks again after its wait. Only `/api/sign-in` and the page's three files are open.
+- **Requests from other pages are refused.** The Origin check of 0004 ignores ports, so a page on another local port would pass it. `/api` and `/_blob` therefore refuse a request whose `Sec-Fetch-Site` is anything but `same-origin` or `none`. A write must also be `application/json`: a page of another origin can't send that without a preflight, and the server approves none. This second check still holds where the browser sends no `Sec-Fetch-Site`, for example over plain HTTP to a Tailscale name.
 
 ### Limits
 
@@ -83,7 +89,9 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 |---|---|---|
 | 400 | `bad_cursor` | `since` isn't a cursor, or there is another parameter |
 | 400 | `malformed` | Not JSON, a field missing, unknown or of the wrong type |
-| 401 | `not_owner` | The gate refused. Can't happen before #16 |
+| 401 | `signed_out` | No sign-in, or one that has ended. The owner's key itself is none |
+| 401 | `wrong_key` | On `sign-in`: anything but the owner's key, always with the same reply |
+| 403 | `not_owner` | A role token |
 | 403 | `foreign` | Another page sent it |
 | 403 | `needs_passkey` | The ask is `sensitive`, and the board has no passkey yet (#71). No such ask can be pushed, so only one from an archive gets here |
 | 404 | `not_found` | No such ask; it has left the board |
@@ -107,8 +115,11 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 Three files in `src/page/`, built into the binary and served at `/`, `/board.js` and `/board.css`: plain HTML, CSS and JavaScript, no framework and no build step.
 
 - **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a `src` or `href`. Behind that stands a Content-Security-Policy: scripts, styles, media and requests from the board itself only, no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
+- **The page holds the sign-in, so this policy is what protects it.** A script that did run could read it, but not send it out by a request, a picture, a style, a frame or a form. It could still open another address with it, which no such policy prevents.
+- **The form is an ordinary one for a password manager:** a password field with `current-password`, and a user name, "owner". The script sends the key, so `form-action 'none'` doesn't get in the way. The field has no `name` and the form is a `POST`, so the key can't get into an address if the script ever fails.
+- **A sign-in that ends takes the board off the page,** in every tab of the browser. Another browser notices at its next request, at most 25 s later while it is visible.
 - **A card is one question:** an id and its `createdAt`. Another question under the same id, as on a restored board, is a new, empty card.
-- **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab. When its ask is settled, withdrawn, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
+- **The owner's text isn't lost silently.** Text not yet sent is kept in `sessionStorage`, so it survives a reload of the tab and the end of a sign-in, "Sign out" included. It goes with the tab. When its ask is settled, withdrawn, replaced or gone, the text stays on the page with the reason until the owner dismisses it.
 - **After each write the page reads the whole board again,** because a poll already on its way may carry the state from before the write.
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - "Later" sends the note with it, if there is one.
@@ -138,4 +149,4 @@ Three files in `src/page/`, built into the binary and served at `/`, `/board.js`
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. A gate that refuses everyone shows that no `/api` route goes around it. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail; each refusal; a restart; a lost reply. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.

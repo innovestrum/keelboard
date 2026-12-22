@@ -18,12 +18,12 @@ mod page;
 pub mod server;
 pub mod store;
 
-pub use access::{Access, AccessError, Holder, Secret};
-pub use api::Api;
+pub use access::{Access, AccessError, Holder, Secret, SignIns};
+pub use api::{Api, Door};
 pub use archive::ArchiveError;
 pub use blobs::{Blob, BlobId, BlobMeta, Volume};
 pub use config::{Config, ConfigError};
 pub use error::{Error, Result};
-pub use model::{Actor, AnswerIn, Event, Exchange, LongText, Pushed, Role, Versioned};
+pub use model::{Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Pushed, Role, Versioned};
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;

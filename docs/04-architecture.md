@@ -16,7 +16,7 @@ flowchart LR
     subgraph box["Container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(built)"]
-      AP["Page routes: read,<br/>wait, answer, remove<br/>(built)"]
+      AP["Page routes: sign in,<br/>read, wait, answer, remove<br/>(built)"]
       AR["Agent routes<br/>(planned)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
@@ -57,10 +57,10 @@ flowchart LR
 | **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page routes. Limits slow and too many connections, and the size of what they send. | Built |
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
-| **Page routes** | What the board page calls: read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
+| **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **MCP server** | Will give agents their five calls as tools ([decision record 0010](decisions/0010-tools-first.md)). MCP is a common standard for giving tools to AI models. It will run on the agent's machine and be part of the same program. | Planned: [#15](https://github.com/innovestrum/keelboard/issues/15) |
-| **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Commands to make them: built. Nothing asks for them yet: [#16](https://github.com/innovestrum/keelboard/issues/16) |
+| **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built. The routes that take a role's token are planned: [#63](https://github.com/innovestrum/keelboard/issues/63) |
 | **Command-line tool** | Will offer the same five calls in a terminal on the agent's machine. `push` will also send the files of an ask. | Planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
@@ -69,28 +69,28 @@ flowchart LR
 
 By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
 
-**The board asks for no key yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)). **Any program that can reach the port can read every ask, answer as the owner and remove asks.** So no real asks go on the board before it does. The owner accepted this for the time in between ([#9](https://github.com/innovestrum/keelboard/issues/9)).
+**Only the signed-in owner can read the asks, open their files, answer and remove.** The owner makes a key with a command and pastes it on the page once in each browser. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
 
-The HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
+Before the key, the HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
 
 | Who is calling | Result today |
 |---|---|
 | A foreign website that sends a request and names itself in `Origin` | Stopped. |
 | A foreign website that points its own name at your computer | Stopped. |
 | A sandboxed page, which has no origin of its own (`Origin: null`) | Stopped, when the browser sends that header. |
-| A link or a picture on a foreign website | **Not stopped.** Browsers usually send no `Origin` for these. The website normally can't read the reply. |
-| Any program on the same computer, agents included | **Not stopped.** Such programs send no `Origin`. |
-| Any device that can reach the port, once it is opened to a network | **Not stopped.** The check doesn't know who is calling. |
+| A link or a picture on a foreign website | Not stopped by this check, because browsers usually send no `Origin` for these. Without a sign-in it gets no ask and no file. |
+| Any program on the same computer, agents included | Not stopped by this check, because such programs send no `Origin`. Without a sign-in it gets no ask and no file. |
+| Any device that can reach the port, once it is opened to a network | The same. |
 
-The page routes check two more things. They refuse a request that the browser marks as coming from another page, even one on the same computer. And they take changes only as JSON, which a foreign website can't send without the server's permission.
+The page routes and the files check two more things. They refuse a request that the browser marks as coming from another page, even one on the same computer. And they take changes only as JSON, which a foreign website can't send without the server's permission.
 
-So the checks protect the owner's browser from other websites. They don't tell the owner from an agent. That is the job of the tokens.
+So these checks protect the owner's browser from other websites. The key tells the owner from everybody else.
 
 Four more limits to know:
 
 - **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
 - **The data directory is not encrypted.** Anyone who can read it can read the whole board.
-- **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The planned tokens, sign-in and passkey won't stop that. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
+- **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The sign-in doesn't stop that, and the planned passkey won't either. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
 - **A project page will not be trusted either.** Project pages come after the tokens, in step 5 of the [roadmap](roadmap.md). Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
 
 Back to the [index](README.md).

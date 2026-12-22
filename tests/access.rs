@@ -155,9 +155,7 @@ fn beside_a_running_server_a_token_works_until_it_is_replaced_or_revoked() {
 
     let again = keelboard(&dir.board(), &["revoke", "engineering"]);
     assert!(refusal(&again).contains("role engineering has no token"));
-
-    // TODO(#16): the routes check keys → this is refused.
-    assert!(server.get("/api/board").starts_with("HTTP/1.1 200"));
+    assert!(server.get("/api/board").starts_with("HTTP/1.1 401"));
 }
 
 #[test]
@@ -381,10 +379,10 @@ fn a_file_that_holds_something_else_is_refused_and_left_alone() {
     fs::remove_file(&path).unwrap();
     drop(Access::open(&dir.board()).unwrap());
     let raw = rusqlite::Connection::open(&path).unwrap();
-    raw.pragma_update(None, "user_version", 2).unwrap();
+    raw.pragma_update(None, "user_version", 3).unwrap();
     assert!(matches!(
         refused(),
-        AccessError::NewerSchema { found: 2, .. }
+        AccessError::NewerSchema { found: 3, .. }
     ));
 }
 

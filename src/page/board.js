@@ -11,6 +11,9 @@ const PAUSES = [1_000, 2_000, 5_000, 10_000, 30_000];
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 /** A change to what a draft holds, the ask in it included, takes the next number: older ones are then left alone. */
 const DRAFTS = "keelboard.drafts.1";
+/** Where this browser keeps its sign-in. A cookie would go to every other port of this address too. */
+const SIGN_IN = "keelboard.sign-in";
+const ENDED = "Your sign-in has ended. Text you haven't sent is kept.";
 
 /** What happened and what to do next, by the board's refusal code. */
 const REFUSALS = {
@@ -24,6 +27,7 @@ const REFUSALS = {
   busy: ["The board is busy.", "Try again in a moment."],
   stopping: ["The board is stopping.", "Try again in a moment."],
   too_slow: ["The connection is too slow.", "Try again."],
+  signed_out: ["Your sign-in has ended.", "Sign in again."],
   not_owner: ["Only the owner can do this."],
   needs_passkey: ["This ask needs your passkey, and this board can't check one yet."],
   internal: ["Something went wrong on the board. Its log says what."],
@@ -40,6 +44,9 @@ let cursor = null;
 let started = false;
 /** Ends the poll or the pause that is running. */
 let round = new AbortController();
+let signIn = storedSignIn();
+/** Goes on once this page has a sign-in. */
+let entered = () => {};
 
 function el(tag, props, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -59,7 +66,9 @@ function announce(text) {
 /** The reply, whatever its status; a reply that isn't JSON has null data. Throws when none came. */
 async function request(path, limit, options) {
   const signals = [AbortSignal.timeout(limit), options.signal].filter(Boolean);
-  const reply = await fetch(`/api/${path}`, { ...options, cache: "no-store", signal: AbortSignal.any(signals) });
+  const sent = signIn;
+  const headers = { ...options.headers, ...(sent && { Authorization: `Bearer ${sent}` }) };
+  const reply = await fetch(`/api/${path}`, { ...options, headers, cache: "no-store", signal: AbortSignal.any(signals) });
   const text = await reply.text();
   let data = null;
   try {
@@ -67,8 +76,16 @@ async function request(path, limit, options) {
   } catch {
     // A 204, the address check's plain text, or a proxy's error page.
   }
+  // Only the one that was refused: another tab may have signed in again meanwhile.
+  if (sent && sent === signIn && data?.code === "signed_out") keepSignIn(null, ENDED);
   return { status: reply.status, data };
 }
+
+const post = (body) => ({
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
 /** Its message is for the owner. */
 class Unreadable extends Error {}
@@ -89,11 +106,7 @@ async function readBoard(signal) {
  * else `{ text, code }`, with no code when nothing came back.
  */
 async function write(ask, action, fields, notSaved) {
-  const options = {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...fields, for: ask.createdAt }),
-  };
+  const options = post({ ...fields, for: ask.createdAt });
   let reply;
   try {
     reply = await request(`asks/${encodeURIComponent(ask.id)}/${action}`, SEND_LIMIT, options);
@@ -106,6 +119,129 @@ async function write(ask, action, fields, notSaved) {
   const code = reply.data?.code ?? "unknown";
   const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
   return { code, text: `${happened} ${notSaved} ${next}`.trim() };
+}
+
+// ---- signing in and out ----
+
+function storedSignIn() {
+  try {
+    return localStorage.getItem(SIGN_IN);
+  } catch {
+    return null;
+  }
+}
+
+/** Takes a new sign-in, or with null ends this one, and `why` is for the owner. */
+function keepSignIn(value, why = "") {
+  try {
+    if (value) localStorage.setItem(SIGN_IN, value);
+    else localStorage.removeItem(SIGN_IN);
+  } catch {
+    // Storage is off: this one lasts until the page is reloaded.
+  }
+  useSignIn(value, why);
+}
+
+/** What the board showed belongs to the sign-in before. */
+function useSignIn(value, why) {
+  if (value === signIn) return;
+  signIn = value;
+  clearBoard();
+  round.abort();
+  if (signIn) enter();
+  else askForKey(why);
+}
+
+/** Unsent text stays in `drafts`, and `openFirst` brings it back after the next sign-in. */
+function clearBoard() {
+  cards.clear();
+  list.replaceChildren();
+  cursor = null;
+  started = false;
+  document.title = byId("name").textContent = "Board";
+  byId("count").textContent = "Loading…";
+  byId("signed-in").textContent = byId("sign-out-problem").textContent = "";
+  announce("");
+}
+
+function showDoor(shut) {
+  byId("door").hidden = !shut;
+  for (const id of ["count", "link", "list", "session"]) byId(id).hidden = shut;
+}
+
+function enter() {
+  showDoor(false);
+  byId("name").focus();
+  entered();
+}
+
+async function askForKey(why = "") {
+  showDoor(true);
+  byId("ended").textContent = why;
+  byId("sign-in-problem").textContent = "";
+  byId("key").focus();
+  for (let failures = 0; !signIn; failures++) {
+    const reply = await request("sign-in", SEND_LIMIT, {}).catch(() => null);
+    if (typeof reply?.data?.hasOwnerKey === "boolean") {
+      showHowTo(reply.data.hasOwnerKey);
+      return;
+    }
+    await new Promise((done) => setTimeout(done, PAUSES[Math.min(failures, PAUSES.length - 1)]));
+  }
+}
+
+/** Without a key there is nothing to sign in with, so the way to make one comes first. */
+function showHowTo(hasKey) {
+  const howTo = byId("make-key");
+  byId("door").classList.toggle("no-key", !hasKey);
+  if (hasKey) byId("sign-in").after(howTo);
+  else byId("sign-in").before(howTo);
+  howTo.open = !hasKey;
+  byId("make-key-title").textContent = hasKey ? "Lost the key?" : "This board has no owner's key yet. Make one first.";
+  byId("make-key-effect").textContent = hasKey
+    ? "The old key then stops working, and every browser is signed out."
+    : "The asks already on this board are kept.";
+}
+
+async function sendKey() {
+  const field = byId("key");
+  const problem = byId("sign-in-problem");
+  const button = byId("sign-in-send");
+  const key = field.value.trim();
+  if (button.disabled) return;
+  problem.textContent = key ? "" : "Paste the owner's key.";
+  if (!key) return;
+  button.disabled = true;
+  const { status, data } = await request("sign-in", SEND_LIMIT, post({ key })).catch(() => ({}));
+  button.disabled = false;
+  if (status === 200 && typeof data?.signIn === "string") {
+    keepSignIn(data.signIn);
+    // Not before the form is hidden: that is how a password manager sees that the key was right.
+    byId("sign-in").reset();
+    return;
+  }
+  problem.textContent = whyNotSignedIn(status, data?.code);
+  field.select();
+}
+
+function whyNotSignedIn(status, code) {
+  if (code === "wrong_key") return "This key doesn't work.";
+  if (!status) return "No connection. Try again.";
+  return (Object.hasOwn(REFUSALS, code ?? "") ? REFUSALS[code] : UNKNOWN).join(" ");
+}
+
+async function signOut(everywhere) {
+  const problem = byId("sign-out-problem");
+  problem.textContent = "";
+  const { status } = await request("sign-out", SEND_LIMIT, post({ everywhere })).catch(() => ({}));
+  if (status === 204) keepSignIn(null);
+  // Still signed in: the board hasn't forgotten the sign-in, so the page mustn't look as if it had.
+  else if (signIn) problem.textContent = "Not signed out. Try again.";
+}
+
+function showSignIns({ count, latest }) {
+  const text = count > 1 ? `Signed in on ${count} browsers, the last one ${ago(latest)}` : "Signed in on this browser only";
+  if (byId("signed-in").textContent !== text) byId("signed-in").textContent = text;
 }
 
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
@@ -535,7 +671,7 @@ function count() {
   byId("count").textContent = later ? `${text} · ${later} for later` : text;
 }
 
-function showBoard({ name, now, asks, answers }) {
+function showBoard({ name, now, asks, answers, signIns }) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.root.contains(focused));
   document.title = byId("name").textContent = name ?? "Board";
@@ -555,6 +691,7 @@ function showBoard({ name, now, asks, answers }) {
   else if (arrived.length) announce(`New ask: ${arrived.join(", ")}`);
   started = true;
   count();
+  if (signIns) showSignIns(signIns);
   keepFocus(focused, owner);
 }
 
@@ -622,6 +759,10 @@ async function watch() {
   let failures = 0;
   for (;;) {
     await visible();
+    if (!signIn) {
+      await new Promise((done) => (entered = done));
+      continue;
+    }
     round = new AbortController();
     const { signal } = round;
     const since = cursor;
@@ -646,4 +787,16 @@ async function watch() {
 
 document.addEventListener("visibilitychange", () => round.abort());
 window.addEventListener("online", () => round.abort());
+// Another tab of this browser signed in or out. A null key is a cleared storage.
+window.addEventListener("storage", ({ key }) => {
+  if (key === SIGN_IN || key === null) useSignIn(storedSignIn(), "");
+});
+byId("sign-in").addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendKey();
+});
+byId("sign-out").addEventListener("click", () => signOut(false));
+byId("sign-out-everywhere").addEventListener("click", () => signOut(true));
+if (signIn) showDoor(false);
+else askForKey();
 watch();

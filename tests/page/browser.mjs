@@ -38,8 +38,10 @@ export class Browser {
     const browser = new Browser();
     browser.#profile = mkdtempSync(join(tmpdir(), "keelboard-chrome-"));
     // A tab behind another one counts as hidden otherwise, and the page then stops polling.
+    // The last flag: Chrome itself keeps a page that `intercept` answered away from this computer's other
+    // ports, and would hide whether the page's own policy does.
     const flags = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-background-networking",
-      "--disable-backgrounding-occluded-windows"];
+      "--disable-backgrounding-occluded-windows", "--disable-features=LocalNetworkAccessChecks"];
     const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {
       stdio: ["ignore", "ignore", "pipe"],
     });
@@ -81,11 +83,16 @@ export class Browser {
     });
   }
 
-  /** A new tab. `phone` gives it a 375 px touch screen. */
-  async open(url, { phone = false } = {}) {
-    // A context of its own, so tabs share no storage.
-    const { browserContextId } = await this.send("Target.createBrowserContext");
-    const { targetId } = await this.send("Target.createTarget", { url: "about:blank", browserContextId });
+  /**
+   * A new tab. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
+   * `beside` names one.
+   */
+  async open(url, { phone = false, beside = null } = {}) {
+    const { browserContextId } =
+      beside ?? (await this.send("Target.createBrowserContext"));
+    const { targetId } = await this.send("Target.createTarget", {
+      url: "about:blank", browserContextId, newWindow: true, // in one window only the last tab is visible
+    });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
     const page = new Page((call, params) => this.send(call, params, sessionId));
     this.#pages.set(sessionId, page);
@@ -94,6 +101,7 @@ export class Browser {
       const screen = { width: 375, height: 700, deviceScaleFactor: 2, mobile: true };
       await page.send("Emulation.setDeviceMetricsOverride", screen);
     }
+    page.browserContextId = browserContextId;
     page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;
     return page;
@@ -131,6 +139,11 @@ export class Page {
 
   async load() {
     await this.send("Page.navigate", { url: this.url });
+  }
+
+  /** Runs `source` in every document this tab loads from now on, before the page's own script. */
+  async before(source) {
+    await this.send("Page.addScriptToEvaluateOnNewDocument", { source });
   }
 
   /**
