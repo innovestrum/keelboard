@@ -19,6 +19,10 @@ use crate::blobs::BlobId;
 use crate::config::{Config, DB_FILE};
 use crate::store::{open_refs, SCHEMA_VERSION};
 
+mod health;
+
+pub use health::{Health, LastGood, State, Trouble, Why};
+
 /// Where the backups go inside the data dir when no other place is configured.
 pub const BACKUPS_DIR: &str = "backups";
 /// How long a backup stays once a later one is there. Not counted from its own time: on a board that had
@@ -64,6 +68,17 @@ pub struct Backups {
     clock: Clock,
     /// The backups this process has read in full in the last day, and when.
     checked: HashMap<PathBuf, String>,
+    found: Found,
+}
+
+/// What the last round saw, as far as it got.
+#[derive(Default)]
+struct Found {
+    /// Kept while the folder is gone.
+    last_good: LastGood,
+    newest_damaged: bool,
+    /// `None` if the round failed before it could tell.
+    late: Option<bool>,
 }
 
 /// The moments a round compares names with.
@@ -80,7 +95,14 @@ struct Times {
 }
 
 /// The files with a backup's name that are none of this board's, and why.
-type Others = Vec<(PathBuf, String)>;
+type Others = Vec<(PathBuf, NotOurs)>;
+
+#[derive(Debug)]
+enum NotOurs {
+    /// Of another board, or from before a restore.
+    History,
+    Unreadable(ArchiveError),
+}
 
 /// A backup of this board: its log ends with an event this board has at the same place.
 struct Backup {
@@ -114,7 +136,14 @@ impl Backups {
             dir: config.backup_dir.clone().unwrap_or(own),
             clock: Box::new(SystemTime::now),
             checked: HashMap::new(),
+            found: Found::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_clock(mut self, clock: impl Fn() -> SystemTime + Send + 'static) -> Self {
+        self.clock = Box::new(clock);
+        self
     }
 
     pub fn dir(&self) -> &Path {
@@ -125,6 +154,8 @@ impl Backups {
     /// order a full target can free itself. None is removed unless another one can be restored. Says on
     /// stdout what it made.
     pub fn round(&mut self) -> Result<()> {
+        self.found.late = None;
+        self.found.newest_damaged = false;
         self.prepare_dir()?;
         let live = self.live()?;
         let times = self.times(&live.conn)?;
@@ -132,8 +163,10 @@ impl Backups {
         for dir in [&self.dir, &own] {
             clear_halves(dir, &names(dir).unwrap_or_default(), &times);
         }
-        let (mine, _) = self.sorted(&self.dir, &live)?;
-        if let Some(newest) = self.newest_sound(&mine, &times) {
+        let (mine, others) = self.sorted(&self.dir, &live)?;
+        let newest = self.newest_sound(&mine, &times);
+        self.look(&live, &mine, newest, &others, &times)?;
+        if let Some(newest) = newest {
             let (before, after) = (&mine[..newest], &mine[newest + 1..]);
             let newest = &mine[newest];
             self.remove_old(before.iter().chain(after), &mine, &times);
@@ -141,11 +174,76 @@ impl Backups {
                 self.clear_former(&own, newest, &mine, &live, &times);
             }
             let recent = before.iter().any(|b| times.within_a_day(&b.stamp));
-            if recent || times.within_a_day(&newest.stamp) || !newest.is_behind(&live) {
+            let recent = recent || times.within_a_day(&newest.stamp);
+            // A damaged one is made up for at once, not a day after the one before it.
+            if !newest.is_behind(&live) || (recent && !self.found.newest_damaged) {
                 return Ok(());
             }
         }
         self.make(&live, &times)
+    }
+
+    /// Notes what [`Backups::health`] needs. `newest` is the place of the newest good one in `mine`.
+    fn look(
+        &mut self,
+        live: &Live,
+        mine: &[Backup],
+        newest: Option<usize>,
+        others: &Others,
+        times: &Times,
+    ) -> Result<()> {
+        let (good, damaged) = mine.split_at(newest.map_or(0, |i| i + 1));
+        let newest = good.last();
+        let since = newest.map_or("", |b| &b.stamp);
+        // A build that is too old for a file says nothing about the file.
+        let unreadable = others.iter().any(|(path, why)| {
+            matches!(why, NotOurs::Unreadable(e) if !matches!(e, ArchiveError::NewerSchema { .. }))
+                && stamp_in(path).is_some_and(|s| s > since && s <= &*times.now)
+        });
+        self.found = Found {
+            last_good: newest.map_or(LastGood::None, |b| times.made_at(&b.stamp)),
+            newest_damaged: unreadable || !damaged.is_empty(),
+            late: Some(is_late(
+                &live.conn,
+                newest.map_or(0, |b| b.seq),
+                good,
+                times,
+            )?),
+        };
+        Ok(())
+    }
+
+    /// How the backups stand after `round`. `None` when that changes nothing yet: it failed, but the next
+    /// one may well work before a backup is late. That is no longer enough once the owner has been told,
+    /// which `told` says.
+    pub fn health(&self, round: &Result<()>, told: bool) -> Option<Health> {
+        let Err(failure) = round else {
+            return Some(Health {
+                state: State::Working,
+                last_good: self.found.last_good.clone(),
+                trouble: None,
+            });
+        };
+        let why = Why::of(failure);
+        let late = self.found.late.unwrap_or(true) || self.found.newest_damaged;
+        (told || late || why.needs_the_owner()).then(|| self.stopped(why))
+    }
+
+    /// What to say of the next round if it doesn't end.
+    pub(crate) fn stuck(&self) -> Health {
+        self.stopped(Why::Stuck)
+    }
+
+    fn stopped(&self, why: Why) -> Health {
+        Health {
+            state: State::Stopped,
+            last_good: self.found.last_good.clone(),
+            trouble: Some(Trouble {
+                why,
+                newest_damaged: self.found.newest_damaged,
+                own_disk: self.own_dir,
+            }),
+        }
     }
 
     /// Removes from `own` what was made before another directory was configured; nothing else ever would.
@@ -279,6 +377,11 @@ impl Backups {
             made.summary
         );
         self.checked.insert(path, times.now.clone());
+        self.found = Found {
+            last_good: times.made_at(&times.now),
+            newest_damaged: false,
+            late: Some(false),
+        };
         Ok(())
     }
 
@@ -375,8 +478,8 @@ impl Backups {
                     seq: last.seq,
                     blobs,
                 }),
-                Ok(_) => others.push((path, "of another board, or from before a restore".into())),
-                Err(e) => others.push((path, format!("can't be read: {e}"))),
+                Ok(_) => others.push((path, NotOurs::History)),
+                Err(e) => others.push((path, NotOurs::Unreadable(e))),
             }
         }
         // By what they know, not by their names: a clock can be wrong.
@@ -389,6 +492,28 @@ impl Times {
     /// A time that is still to come was written by a wrong clock and is no recent one.
     fn within_a_day(&self, stamp: &str) -> bool {
         stamp > &*self.day_ago && stamp <= &*self.now
+    }
+
+    /// The time in a name, as the rest of the board writes one.
+    fn made_at(&self, stamp: &str) -> LastGood {
+        if stamp > &*self.now {
+            return LastGood::Unknown;
+        }
+        let part = |range| stamp.get(range).unwrap_or_default();
+        let (date, time) = (
+            [part(0..4), part(4..6), part(6..8)],
+            [part(9..11), part(11..13), part(13..15)],
+        );
+        LastGood::At(format!("{}T{}Z", date.join("-"), time.join(":")))
+    }
+}
+
+impl fmt::Display for NotOurs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotOurs::History => write!(f, "of another board, or from before a restore"),
+            NotOurs::Unreadable(e) => write!(f, "can't be read: {e}"),
+        }
     }
 }
 
@@ -458,6 +583,11 @@ fn stamp_of(name: &str) -> Option<(&str, &str)> {
         _ => b == *want,
     });
     fits.then_some((stamp, rest))
+}
+
+fn stamp_in(path: &Path) -> Option<&str> {
+    let name = path.file_name()?.to_str()?;
+    stamp_of(name).map(|(stamp, _)| stamp)
 }
 
 /// What `keelboard backups` shows.
@@ -841,6 +971,240 @@ mod tests {
         assert_eq!(b.files().len(), 1);
     }
 
+    /// Runs a round and says how the backups stand after it, as the server does.
+    fn health(b: &mut Bench, told: bool) -> Option<Health> {
+        let round = b.backups.round();
+        b.backups.health(&round, told)
+    }
+
+    fn at(time: &str) -> LastGood {
+        LastGood::At(time.into())
+    }
+
+    fn working(last: &str) -> Option<Health> {
+        Some(Health {
+            state: State::Working,
+            last_good: at(last),
+            trouble: None,
+        })
+    }
+
+    fn stopped(why: Why, newest_damaged: bool, last_good: LastGood) -> Option<Health> {
+        let trouble = Trouble {
+            why,
+            newest_damaged,
+            own_disk: false,
+        };
+        Some(Health {
+            state: State::Stopped,
+            last_good,
+            trouble: Some(trouble),
+        })
+    }
+
+    /// Its events carry the bench's time.
+    fn timed(target: &str) -> Bench {
+        let mut b = Bench::with_target(Some(target));
+        let at = Arc::clone(&b.now);
+        let clock = move || {
+            let at = i64::try_from(*at.lock().unwrap()).unwrap();
+            let sql = "select strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'unixepoch')";
+            let conn = Connection::open_in_memory().unwrap();
+            conn.query_row(sql, [at], |r| r.get(0)).unwrap()
+        };
+        let store = std::mem::replace(&mut b.store, Store::open_in_memory().unwrap());
+        b.store = store.with_clock(clock);
+        b
+    }
+
+    #[test]
+    fn a_missing_target_is_told_at_once_with_the_last_good_backup_until_one_works() {
+        let mut b = timed("target");
+        let target = b.root.join("target");
+        b.change();
+        let unknown = stopped(Why::Missing, false, LastGood::Unknown);
+        assert_eq!(health(&mut b, false), unknown);
+        fs::create_dir(&target).unwrap();
+        assert_eq!(health(&mut b, true), working("2026-12-22T00:00:00Z"));
+
+        // Gone again: what was in it is still known, and it doesn't matter that nothing has changed.
+        let away = b.root.join("away");
+        fs::rename(&target, &away).unwrap();
+        b.at(START + DAY);
+        let known = stopped(Why::Missing, false, at("2026-12-22T00:00:00Z"));
+        assert_eq!(health(&mut b, false), known);
+        fs::rename(&away, &target).unwrap();
+        assert_eq!(health(&mut b, true), working("2026-12-22T00:00:00Z"));
+        b.change();
+        assert_eq!(health(&mut b, false), working("2026-12-23T00:00:00Z"));
+    }
+
+    #[cfg(unix)]
+    fn set_mode(dir: &Path, mode: u32) {
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(mode);
+        fs::set_permissions(dir, mode).unwrap();
+    }
+
+    /// As on a disk that has gone read-only because it is dying: whatever the newest one has become.
+    #[cfg(unix)]
+    #[test]
+    fn a_damaged_newest_backup_is_told_when_no_other_can_be_made() {
+        let break_it: [fn(&Path); 2] = [
+            |p| fs::write(p, b"no database").unwrap(),
+            |p| {
+                let conn = Connection::open(p).unwrap();
+                conn.execute("update events set payload = 'no json'", [])
+                    .unwrap();
+            },
+        ];
+        for damage in break_it {
+            let mut b = timed("target");
+            let target = b.root.join("target");
+            fs::create_dir(&target).unwrap();
+            set_mode(&target, 0o500);
+            assert!(health(&mut b, false).unwrap().trouble.is_none(), "empty");
+            b.change();
+            let none = stopped(Why::NotWritable, false, LastGood::None);
+            assert_eq!(health(&mut b, false), none);
+            set_mode(&target, 0o700);
+            b.round();
+            b.at(START + 2 * DAY);
+            b.change();
+            b.round();
+            b.at(START + 3 * DAY);
+            set_mode(&target, 0o500);
+            assert!(health(&mut b, false).unwrap().trouble.is_none(), "rests");
+            b.change();
+
+            let newest = b.path("20261224T000000Z");
+            let whole = fs::read(&newest).unwrap();
+            set_mode(&target, 0o700);
+            damage(&newest);
+            set_mode(&target, 0o500);
+            // As after a restart: this process has read it today.
+            b.backups.checked.clear();
+            b.at(START + 3 * DAY + HOUR);
+            let told = stopped(Why::NotWritable, true, at("2026-12-22T00:00:00Z"));
+            assert_eq!(health(&mut b, false), told);
+            // It can be read again, as after a repair, and only the writing still fails.
+            fs::write(&newest, whole).unwrap();
+            let told = stopped(Why::NotWritable, false, at("2026-12-24T00:00:00Z"));
+            assert_eq!(health(&mut b, false), told);
+            set_mode(&target, 0o700);
+            damage(&newest);
+            b.backups.checked.clear();
+            assert_eq!(health(&mut b, true), working("2026-12-25T01:00:00Z"));
+        }
+    }
+
+    /// Two within a day come from an upgrade, or from two servers.
+    #[test]
+    fn a_damaged_newest_backup_is_made_up_for_within_its_day_and_only_once() {
+        let mut b = timed("target");
+        fs::create_dir(b.root.join("target")).unwrap();
+        b.change();
+        b.round();
+        b.change();
+        let (first, second) = (b.path("20261222T000000Z"), b.path("20261222T010000Z"));
+        archive::export_backup(&b.root.join("data"), &second).unwrap();
+        fs::write(&second, b"no database").unwrap();
+        b.at(START + 2 * HOUR);
+        assert_eq!(health(&mut b, false), working("2026-12-22T02:00:00Z"));
+        for hour in 3..20 {
+            b.at(START + hour * HOUR);
+            b.change();
+            assert_eq!(health(&mut b, false), working("2026-12-22T02:00:00Z"));
+        }
+        assert_eq!(b.stamps().len(), 3);
+        assert!(first.exists());
+    }
+
+    #[test]
+    fn a_failure_that_may_pass_is_told_only_once_a_backup_is_late() {
+        let mut b = timed("target");
+        let target = b.root.join("target");
+        fs::create_dir(&target).unwrap();
+        // The name of the next one is taken, by something that isn't a file.
+        let block = |b: &Bench| {
+            let secs = i64::try_from(*b.now.lock().unwrap()).unwrap();
+            let conn = Connection::open_in_memory().unwrap();
+            let sql = "select strftime(?1, ?2, 'unixepoch')";
+            let stamp: String = conn
+                .query_row(sql, params![STAMP, secs], |r| r.get(0))
+                .unwrap();
+            fs::create_dir(b.path(&stamp)).unwrap();
+        };
+        b.change();
+        block(&b);
+        assert_eq!(health(&mut b, false), None);
+        b.at(START + HOUR);
+        block(&b);
+        assert_eq!(health(&mut b, false), None);
+        // The page has a line already, so a new cause doesn't take it away.
+        let told = stopped(Why::Failed, false, LastGood::None);
+        assert_eq!(health(&mut b, true), told);
+        b.at(START + 3 * HOUR);
+        block(&b);
+        assert_eq!(health(&mut b, false), told);
+        b.at(START + 4 * HOUR);
+        assert_eq!(health(&mut b, true), working("2026-12-22T04:00:00Z"));
+        b.at(START + 1000 * HOUR);
+        block(&b);
+        let rests = health(&mut b, false);
+        assert_eq!(rests, working("2026-12-22T04:00:00Z"), "nothing to back up");
+    }
+
+    #[test]
+    fn a_clock_set_back_is_no_trouble_and_its_times_are_not_repeated() {
+        let mut b = timed("target");
+        let target = b.root.join("target");
+        fs::create_dir(&target).unwrap();
+        b.change();
+        b.at(START + 4000 * DAY);
+        b.round();
+        b.at(START);
+        let unknown = Some(Health {
+            state: State::Working,
+            ..Health::default()
+        });
+        assert_eq!(health(&mut b, false), unknown);
+        b.change();
+        assert_eq!(health(&mut b, false), working("2026-12-22T00:00:00Z"));
+        fs::remove_dir_all(&target).unwrap();
+        b.at(0);
+        let told = stopped(Why::Missing, false, at("2026-12-22T00:00:00Z"));
+        assert_eq!(health(&mut b, false), told);
+    }
+
+    #[test]
+    fn each_failure_of_the_target_is_named_and_the_boards_own_are_not() {
+        let target = |kind: io::ErrorKind| BackupError::Target {
+            path: "x".into(),
+            source: kind.into(),
+        };
+        let file = |kind: io::ErrorKind| {
+            BackupError::Archive(ArchiveError::File {
+                path: "x".into(),
+                source: kind.into(),
+            })
+        };
+        let written = |kind: io::ErrorKind| BackupError::Archive(io::Error::from(kind).into());
+        let full = rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_FULL);
+        for (failure, why) in [
+            (target(io::ErrorKind::PermissionDenied), Why::NotWritable),
+            (file(io::ErrorKind::PermissionDenied), Why::NotWritable),
+            (file(io::ErrorKind::ReadOnlyFilesystem), Why::NotWritable),
+            (file(io::ErrorKind::StorageFull), Why::Full),
+            (written(io::ErrorKind::StorageFull), Why::Full),
+            (rusqlite::Error::SqliteFailure(full, None).into(), Why::Full),
+            (file(io::ErrorKind::NotFound), Why::Missing),
+            (written(io::ErrorKind::PermissionDenied), Why::Failed),
+            (BackupError::Clock, Why::Failed),
+        ] {
+            assert_eq!(Why::of(&failure), why, "{failure}");
+        }
+    }
+
     #[test]
     fn what_a_kill_left_goes_after_an_hour_and_nothing_else_does() {
         let mut b = Bench::new();
@@ -1075,17 +1439,8 @@ mod tests {
 
     #[test]
     fn the_list_tells_a_late_board_from_one_that_waits_for_its_round() {
-        let mut b = Bench::new();
-        // The events carry the bench's time too.
-        let at = Arc::clone(&b.now);
-        let clock = move || {
-            let at = i64::try_from(*at.lock().unwrap()).unwrap();
-            let sql = "select strftime('%Y-%m-%dT%H:%M:%fZ', ?1, 'unixepoch')";
-            let conn = Connection::open_in_memory().unwrap();
-            conn.query_row(sql, [at], |r| r.get(0)).unwrap()
-        };
-        let store = std::mem::replace(&mut b.store, Store::open_in_memory().unwrap());
-        b.store = store.with_clock(clock);
+        let mut b = timed("target");
+        fs::create_dir(b.root.join("target")).unwrap();
         let late = |b: &mut Bench, secs: u64| {
             b.at(START + secs);
             b.backups.list().unwrap().is_late()

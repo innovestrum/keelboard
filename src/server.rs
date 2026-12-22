@@ -14,7 +14,7 @@ use tokio::sync::{oneshot, Mutex};
 
 use crate::access::{Access, AccessError};
 use crate::api::Api;
-use crate::backup::{BackupError, Backups};
+use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, DirLock};
 use crate::http::{self, Board, HostPolicy};
@@ -203,7 +203,7 @@ async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stop
     );
     let drain = config.drain;
     let backups = Arc::new(Mutex::new(backups));
-    let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), ROUND_EVERY));
+    let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), PACE));
     let stopping = Arc::new(OnceLock::new());
     let stopped_at = Arc::clone(&stopping);
     let stop = async move {
@@ -227,12 +227,23 @@ async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stop
 }
 
 /// How far past its seven days an ended ask, or a file in no ask, can stay, and how late a backup can be.
-const ROUND_EVERY: Duration = Duration::from_secs(60 * 60);
+const PACE: Pace = Pace {
+    every: Duration::from_secs(60 * 60),
+    stuck_after: Duration::from_secs(2 * 60 * 60),
+};
+
+#[derive(Clone, Copy)]
+struct Pace {
+    every: Duration,
+    /// A network disk that no longer answers can hold a backup for good, and then no round would ever
+    /// tell the owner.
+    stuck_after: Duration,
+}
 
 /// Clears overdue asks and files (ADR-0012), then looks after the backups (ADR-0013), so that a new one
-/// has nothing overdue in it. First at the start and then `every` so often. A failed round costs nothing
-/// but time: the next one finds the same work.
-async fn rounds(board: Board, backups: Arc<Mutex<Backups>>, every: Duration) {
+/// has nothing overdue in it, and tells the owner's page how they stand. First at the start and then
+/// `every` so often. A failed round costs nothing but time: the next one finds the same work.
+async fn rounds(board: Board, backups: Arc<Mutex<Backups>>, pace: Pace) {
     loop {
         match board.call(Store::expire).await {
             Ok(Ok(_)) => {}
@@ -240,17 +251,36 @@ async fn rounds(board: Board, backups: Arc<Mutex<Backups>>, every: Duration) {
             Err(e) => eprintln!("keelboard: clearing old asks: {e}"),
         }
         let mut held = Arc::clone(&backups).lock_owned().await;
+        let stuck = held.stuck();
         // The lock goes along: a stop that takes it has waited for the backup.
-        let round = tokio::task::spawn_blocking(move || {
-            held.round()
-                .map_err(|e| format!("backing up to {}: {e}", held.dir().display()))
+        let mut round = tokio::task::spawn_blocking(move || {
+            let done = held.round();
+            (held, done)
         });
-        match round.await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => eprintln!("keelboard: {e}"),
+        let done = match tokio::time::timeout(pace.stuck_after, &mut round).await {
+            Ok(done) => done,
+            Err(_) => {
+                eprintln!(
+                    "keelboard: a backup has been running for {:?}",
+                    pace.stuck_after
+                );
+                board.set_backups(stuck);
+                round.await
+            }
+        };
+        match done {
+            Ok((held, done)) => {
+                if let Err(e) = &done {
+                    eprintln!("keelboard: backing up to {}: {e}", held.dir().display());
+                }
+                let told = board.backups().state == State::Stopped;
+                if let Some(health) = held.health(&done, told) {
+                    board.set_backups(health);
+                }
+            }
             Err(e) => eprintln!("keelboard: backing up: {e}"),
         }
-        tokio::time::sleep(every).await;
+        tokio::time::sleep(pace.every).await;
     }
 }
 
@@ -278,7 +308,20 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::Role;
+    use crate::backup::Why;
+    use crate::{Health, Role};
+
+    const QUICK: Pace = Pace {
+        every: Duration::from_millis(10),
+        stuck_after: Duration::from_secs(60),
+    };
+    const WAIT: Duration = Duration::from_secs(10);
+
+    fn ask() -> serde_json::Value {
+        json!({
+            "title": "t", "question": "q", "status": "open", "createdAt": "2026-12-01T09:00:00Z", "role": "ops"
+        })
+    }
 
     /// The ask's time runs out while the board is up and nobody calls it: the next round clears it, and
     /// an open page hears of it.
@@ -289,10 +332,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         let mut store = store.with_clock(move || read.lock().unwrap().to_string());
         let role = Role::new("ops").unwrap();
-        let ask = json!({
-            "title": "t", "question": "q", "status": "open", "createdAt": "2026-12-01T09:00:00Z", "role": "ops"
-        });
-        store.push(&role, "q", ask, None).unwrap();
+        store.push(&role, "q", ask(), None).unwrap();
         store.withdraw(&role, "q", 1, "moot").unwrap();
         let cursor = store.cursor().unwrap();
         let board = Board::new(store);
@@ -301,7 +341,7 @@ mod tests {
             ..Config::default()
         };
         let backups = Arc::new(tokio::sync::Mutex::new(Backups::new(&nowhere)));
-        let sweeper = tokio::spawn(rounds(board.clone(), backups, Duration::from_millis(10)));
+        let sweeper = tokio::spawn(rounds(board.clone(), backups, QUICK));
         board.moved_from(cursor, Duration::from_millis(100)).await;
         let there = |s: &mut Store| s.ask("q").unwrap().is_some();
         assert!(board.call_once(there).await.unwrap(), "cleared too early");
@@ -312,5 +352,76 @@ mod tests {
         assert!(waited.elapsed() < Duration::from_secs(5), "no poll woke");
         assert!(!board.call_once(there).await.unwrap());
         sweeper.abort();
+    }
+
+    /// A board with one ask and a folder for its backups that isn't there yet.
+    fn board_in(name: &str) -> (PathBuf, Board, Config) {
+        let root = std::env::temp_dir().join(format!("keelboard-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let config = Config {
+            data_dir: root.join("data"),
+            backup_dir: Some(root.join("folder")),
+            ..Config::default()
+        };
+        std::fs::create_dir_all(&config.data_dir).unwrap();
+        let mut store = Store::open(config.db_path()).unwrap();
+        let role = Role::new("ops").unwrap();
+        store.push(&role, "q", ask(), None).unwrap();
+        (root, Board::new(store), config)
+    }
+
+    /// What an open page waits for.
+    async fn change(board: &Board) -> Health {
+        let cursor = board.call_once(|s| s.cursor().unwrap()).await.unwrap();
+        let beside = board.beside();
+        assert!(board.moved_or_changed_beside(cursor, beside, WAIT).await);
+        board.backups()
+    }
+
+    #[tokio::test]
+    async fn an_open_page_hears_that_the_backups_have_stopped_and_that_they_work_again() {
+        let (root, board, config) = board_in("rounds");
+        assert_eq!(board.backups(), Health::default(), "nothing is known yet");
+        let backups = Arc::new(tokio::sync::Mutex::new(Backups::new(&config)));
+        let rounds = tokio::spawn(rounds(board.clone(), backups, QUICK));
+        let health = change(&board).await;
+        assert_eq!(health.trouble.unwrap().why, Why::Missing);
+        let beside = board.beside();
+        tokio::time::sleep(10 * QUICK.every).await;
+        assert_eq!(board.beside(), beside, "each round woke the pages");
+        std::fs::create_dir(root.join("folder")).unwrap();
+        assert_eq!(change(&board).await.state, State::Working);
+        rounds.abort();
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The first round hangs in its clock until the test lets it go.
+    #[tokio::test]
+    async fn a_round_that_runs_changes_nothing_until_it_has_run_for_too_long() {
+        let (root, board, config) = board_in("stuck");
+        std::fs::create_dir(root.join("folder")).unwrap();
+        let (go_on, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let backups = Backups::new(&config).with_clock(move || {
+            // Only the first call waits: after that nobody holds the other end.
+            let _ = held.lock().unwrap().recv();
+            std::time::SystemTime::now()
+        });
+        let backups = Arc::new(tokio::sync::Mutex::new(backups));
+        let pace = Pace {
+            stuck_after: Duration::from_millis(500),
+            ..QUICK
+        };
+        let rounds = tokio::spawn(rounds(board.clone(), backups, pace));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(board.backups(), Health::default(), "it is still running");
+        let health = change(&board).await;
+        assert_eq!(health.trouble.unwrap().why, Why::Stuck);
+        // A request gets its answer all the while.
+        board.call_once(|s| s.ping().unwrap()).await.unwrap();
+        drop(go_on);
+        assert_eq!(change(&board).await.state, State::Working);
+        rounds.abort();
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

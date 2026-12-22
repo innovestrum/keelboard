@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#64 decision](https://github.com/innovestrum/keelboard/issues/64#issuecomment-7934074910))
 - Issue: #64
+- Changed by #78, Proposed: a damaged newest backup is made up for [at once](#when), and [the owner's page](#on-the-owners-page-78-proposed) says when backups have stopped
 - Builds on: [0006](0006-export-archive-format.md) (the file and its import), [0012](0012-how-an-ask-ends.md) (the hourly round, the seven days). Extends what 0012 says about deleted texts.
 
 ## Context
@@ -14,6 +15,7 @@ Export and import work, but only when somebody runs them. The board runs in a co
 
 - **The server does it, in its hourly round:** at the start, then every hour, always after the clearing of overdue asks. Nothing is installed on the host.
 - **One backup a day, and none while nothing has changed.** Changed means a new event, or another set of undamaged files. Nothing is remembered between rounds: the files and the event log say what is due, so a Mac that slept or a board that was off catches up in its first round.
+- **At once if the newest one turns out damaged** (#78, Proposed), also within a day of the one before it, unless that has everything. So after a round that worked, the newest backup can be restored or an older one lacks nothing.
 - **Before a migration:** a start that would migrate the database makes a backup first, unless the newest one has everything. If it can't, the server doesn't start and leaves the database as it is. Damaged keys ([0011](0011-keys-and-sign-in.md)) stop the start even before that. An older build can't open the database afterwards, so this is the only way back.
 
 ### Where
@@ -42,7 +44,17 @@ Export and import work, but only when somebody runs them. The board runs in a co
 
 - **`keelboard backups`** lists the files, reads the newest in full, and exits 1 if a backup is late: an event from more than 2 hours ago is in none, and the last one is more than 26 hours old. It works this out from the files and the log, so it also notices a round that never ran.
 - **`/healthz` doesn't change.** Docker restarts nothing because of it, and the board does work. A red container would send people looking in the wrong place.
-- **The owner's page is to say it.** That is [#78](https://github.com/innovestrum/keelboard/issues/78); until then only the command and the log do.
+- **The owner's page says it,** as follows.
+
+### On the owner's page (#78, Proposed)
+
+- **The hourly round works it out** from what it has just found, and keeps it in memory. A page that asks starts no reading of a backup and waits for none. The state is *unknown* until the first round after a start has ended, then *working* or *stopped*. A running round changes nothing.
+- **The page is silent while backups work,** and it says nothing about *unknown* either: a page that shows the notice keeps it over a restart, until a round has worked.
+- **At once** when the folder is missing, not writable or full, because only a person can put that right. That is up to two hours before `keelboard backups` calls it late. **Any other failure** may pass by the next round, so it is told once a backup is late, or if the newest one can't be restored.
+- **A round that has run for over 2 hours** is told too: a network disk that no longer answers would hold it for good, and no later round would come. The 2 hours count only while the computer is awake.
+- **A Mac that slept for days isn't told of a late backup** when it wakes: its next round makes one within the hour.
+- **The time of the last good backup comes from its name.** After a start without the folder the board can't know it and says so. Storing it elsewhere would be one more thing that can be wrong. A time still to come was written by a wrong clock, and isn't shown.
+- **The notice has the page's own words,** no path and no system error: those are in the log. Only the signed-in owner gets it, in `GET /api/board` ([0009](0009-default-page-and-api.md)); `/healthz` and the agents' calls say nothing of it.
 
 ### How long a deleted text stays
 
@@ -71,4 +83,4 @@ A text can stay in the backups for up to 8 more days after it has left the board
 
 ## Compliance
 
-`src/backup.rs` tests the rules with a clock it moves: a week of rounds, a resting board, weeks switched off, an old backup beside a new change, a damaged newest file, a damaged picture, a migration after a long rest, a change of directory, the default place under another name, a foreign history, a clock ahead and back, a missing target, four rounds and an export at once. `tests/archive.rs` runs the binary: it restores a backup the board made by itself, kills and stops a server in the middle of one, fills the target, and migrates an older board with and without one. `container_smoke.sh` runs the README's steps in the read-only container, with a full and a missing target. A change that adds state without an event must extend `Backup::is_behind`.
+`src/backup.rs` tests the rules with a clock it moves: a week of rounds, a resting board, weeks switched off, an old backup beside a new change, a damaged newest file, a damaged picture, a migration after a long rest, a change of directory, the default place under another name, a foreign history, a clock ahead and back, a missing target, four rounds and an export at once, and what the page is told after each kind of failure. `src/server.rs` tests a folder that comes back, and a round that hangs. `tests/archive.rs` runs the binary: it restores a backup the board made by itself, kills and stops a server in the middle of one, fills the target, and migrates an older board with and without one. `container_smoke.sh` runs the README's steps in the read-only container, with a full and a missing target, and reads what the page is told. A change that adds state without an event must extend `Backup::is_behind`.

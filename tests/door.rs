@@ -11,7 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Access, Api, Config, Holder, Limits, Role, Store};
+use keelboard::{Access, Api, Backups, Config, Holder, Limits, Role, Store};
 use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
@@ -877,6 +877,59 @@ fn a_foreign_page_gets_no_code_and_a_malformed_request_repeats_none() {
     let refused = board.post("/api/sign-in", &[foreign], &body);
     assert_refused(&refused, 403, "foreign", "a page on another port");
     assert!(!news().code.unwrap().used);
+}
+
+// ---- whether the backups work ----
+
+/// The board of a server whose folder for backups is missing.
+fn with_no_backups(board: &Served) {
+    let mut backups = Backups::new(&Config {
+        data_dir: board.owner.data_dir.clone(),
+        backup_dir: Some(board.owner.data_dir.join("no-such-folder")),
+        ..Config::default()
+    });
+    let round = backups.round();
+    board
+        .board
+        .set_backups(backups.health(&round, false).unwrap());
+}
+
+#[test]
+fn only_the_signed_in_owner_hears_that_the_backups_have_stopped_and_an_open_page_at_once() {
+    let served = Served::new();
+    let owner = served.owner.header();
+    let shown = served.get("/api/board", &[&owner]).2;
+    let unknown = json!({ "state": "unknown", "lastGood": "unknown" });
+    assert_eq!(shown["backups"], unknown, "no round has ended yet");
+    let (cursor, made) = (&shown["cursor"], &shown["signIns"]["made"]);
+    let line = format!("GET /api/board?since={cursor}&signIns={made}");
+    let (addr, header) = (served.addr, owner.clone());
+    let waiting = std::thread::spawn(move || reply(open(addr, &line, &[&header])));
+    std::thread::sleep(SETTLED);
+    assert!(!waiting.is_finished(), "nothing has happened yet");
+    let stopped_at = Instant::now();
+    with_no_backups(&served);
+    let told = json!({
+        "state": "stopped", "lastGood": "unknown",
+        "why": "missing", "newestDamaged": false, "ownDisk": false
+    });
+    assert_eq!(waiting.join().unwrap().2["backups"], told);
+    assert!(stopped_at.elapsed() < SOON, "it slept on");
+
+    let role = bearer(served.access().new_role_token(&role()).unwrap().reveal());
+    let mut others = served.all(&[]);
+    others.extend(served.all(&[&role]));
+    others.push(("health".into(), served.get("/healthz", &[])));
+    others.push(("form".into(), served.get("/api/sign-in", &[])));
+    for call in ["inbox", "mine", "mine?id=q"] {
+        let path = format!("/api/agent/{call}");
+        others.push((call.into(), served.get(&path, &[&role])));
+    }
+    for (call, (_, head, body)) in others {
+        let said = format!("{head}{body}").to_lowercase();
+        assert!(!said.contains("backup"), "{call}: {said}");
+    }
+    assert_eq!(served.get("/healthz", &[]).0, 200);
 }
 
 // ---- the notice about a new sign-in ----

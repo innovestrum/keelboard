@@ -46,6 +46,17 @@ const CLIPBOARDS = {
   x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
   windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
 };
+const TRIED_AGAIN = "The board tries again every hour, and at once after `docker restart keelboard`.";
+/** Why no backup can be made and what to do about it, by the board's `why`. Commands stand in backticks. */
+const BACKUPS = {
+  missing: ["The backup folder isn't there.", "With Docker, the container was started without it: replace the container with one that has the folder's `-v` line, as in \"Back up and restore\" in the README. Without Docker, make the folder, or connect the disk it is on. The board tries again every hour."],
+  notWritable: ["The board can't write to the backup folder.", `With Docker on Linux, give your folder to the board: \`sudo chown 10001 ~/keelboard-backups\`. Otherwise check that neither the folder nor its disk is read-only. ${TRIED_AGAIN}`],
+  full: ["The disk with the backup folder is full.", `Make some room there. ${TRIED_AGAIN}`],
+  stuck: ["One has been running for over two hours.", "Check that the disk it goes to still answers, then restart the board: `docker restart keelboard`."],
+  failed: ["The board couldn't make one.", `The board's log says why: \`docker logs keelboard\`. ${TRIED_AGAIN}`],
+};
+/** The default place, which the owner never chose. */
+const OWN_DISK_FULL = ["The board's own disk is full.", `Make some room there, or the board soon can't save your answers either. The README says under "Back up and restore" how to keep the backups in a folder of your computer. ${TRIED_AGAIN}`];
 const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
@@ -189,6 +200,7 @@ function clearBoard() {
   signInsMade = null;
   byId("news").hidden = byId("news-bar").hidden = byId("unused").hidden = true;
   byId("news-problem").textContent = byId("alarm").textContent = "";
+  showBackups({ state: "working" });
   handout = null;
   closeDevice();
   announce("");
@@ -475,6 +487,48 @@ async function seen() {
   if (status === 204) readAgain();
   else if (signIn) problem.textContent = `Not saved. ${whyNotSignedIn(status, data?.code)}`;
 }
+
+// ---- backups that have stopped ----
+
+/** What the notice was made from; empty while there is none. */
+let backupsShown = "";
+
+/** Silent while they work. A board that has just started doesn't know yet: what the page says then stays. */
+function showBackups(health) {
+  if (!health || health.state === "unknown") return;
+  const stopped = health.state === "stopped";
+  const shown = stopped ? JSON.stringify(health) : "";
+  if (shown === backupsShown) return;
+  backupsShown = shown;
+  const { title, what, todo } = stopped ? backupWords(health) : { title: "", what: "", todo: "" };
+  inPlace(() => {
+    byId("backups-title").textContent = title;
+    byId("backups-what").textContent = what;
+    byId("backups-do").replaceChildren(...withCommands(todo));
+    byId("backups").hidden = !stopped;
+  });
+  byId("backups-spoken").textContent = stopped ? `${title}. What to do is at the top of the page.` : "";
+}
+
+function backupWords({ why, newestDamaged, ownDisk, lastGood }) {
+  const known = Object.hasOwn(BACKUPS, why) ? BACKUPS[why] : BACKUPS.failed;
+  const [cause, todo] = why === "full" && ownDisk ? OWN_DISK_FULL : known;
+  return {
+    title: newestDamaged ? "The newest backup can't be restored" : "Backups have stopped",
+    what: [newestDamaged && "No new one could be made.", cause, lastGoodBackup(lastGood)].filter(Boolean).join(" "),
+    todo: `${todo} This notice goes away when a backup has worked.`,
+  };
+}
+
+function lastGoodBackup(last) {
+  if (last === "none") return "There is no good backup of this board.";
+  // `"unknown"` is a string, and every string has a method `at`.
+  if (typeof last?.at !== "string") return "The board can't tell when the last good backup was made.";
+  const at = new Date(last.at).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
+  return `The last good backup is from ${at}. Nothing newer is backed up.`;
+}
+
+const withCommands = (text) => text.split("`").map((part, i) => (i % 2 ? el("code", { textContent: part }) : part));
 
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
 
@@ -903,7 +957,7 @@ function count() {
   byId("count").textContent = later ? `${text} · ${later} for later` : text;
 }
 
-function showBoard({ name, now, asks, answers, signIns }) {
+function showBoard({ name, now, asks, answers, signIns, backups }) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.root.contains(focused));
   document.title = byId("name").textContent = name ?? "Board";
@@ -928,6 +982,7 @@ function showBoard({ name, now, asks, answers, signIns }) {
     showNews(signIns);
     checkHandout(signIns.code);
   }
+  showBackups(backups);
   if (offered) leaveCode();
   keepFocus(focused, owner);
 }

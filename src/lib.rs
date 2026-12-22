@@ -23,7 +23,7 @@ pub mod store;
 pub use access::{Access, AccessError, Holder, Secret, SignIns};
 pub use api::{Api, Door};
 pub use archive::ArchiveError;
-pub use backup::{BackupError, Backups};
+pub use backup::{BackupError, Backups, Health};
 pub use blobs::{Blob, BlobId, BlobMeta, Upload, Volume};
 pub use client::{Client, ClientError};
 pub use config::{ClientConfig, Config, ConfigError};

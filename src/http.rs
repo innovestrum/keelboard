@@ -22,6 +22,7 @@ use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
 use crate::api::{self, Api, Needs};
+use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
 use crate::page;
 use crate::store::Store;
@@ -38,8 +39,10 @@ pub struct Board {
 struct Signals {
     /// The page's cursor after the last store call.
     seq: i64,
-    /// Goes up with every sign-in, code for a device and notice seen, none of which moves the cursor.
-    door: u64,
+    /// Goes up with every sign-in, code for a device, notice seen and change of `backups`, none of which
+    /// moves the cursor.
+    beside: u64,
+    backups: Health,
     stopping: bool,
 }
 
@@ -66,7 +69,8 @@ impl Board {
         let seq = store.page_cursor().unwrap_or_default();
         let signals = Signals {
             seq,
-            door: 0,
+            beside: 0,
+            backups: Health::default(),
             stopping: false,
         };
         Board {
@@ -124,23 +128,38 @@ impl Board {
         self.wait(limit, |s| s.seq != since).await
     }
 
-    /// The same for the owner's page, which also shows who has signed in: wakes too once
-    /// [`Board::door_changed`] was called after `door` was read.
-    pub(crate) async fn moved_or_door_changed(
+    /// The same for the owner's page, which also shows who has signed in and whether the backups work:
+    /// wakes too once one of these has changed after `beside` was read.
+    pub(crate) async fn moved_or_changed_beside(
         &self,
         since: i64,
-        door: u64,
+        beside: u64,
         limit: Duration,
     ) -> bool {
-        self.wait(limit, |s| s.seq != since || s.door != door).await
+        self.wait(limit, |s| s.seq != since || s.beside != beside)
+            .await
     }
 
-    pub(crate) fn door(&self) -> u64 {
-        self.signals.borrow().door
+    pub(crate) fn beside(&self) -> u64 {
+        self.signals.borrow().beside
     }
 
     pub(crate) fn door_changed(&self) {
-        self.signals.send_modify(|s| s.door += 1);
+        self.signals.send_modify(|s| s.beside += 1);
+    }
+
+    /// How the backups stood after the last round. Costs nothing, so a page may ask as often as it likes.
+    pub fn backups(&self) -> Health {
+        self.signals.borrow().backups.clone()
+    }
+
+    pub fn set_backups(&self, health: Health) {
+        self.signals.send_if_modified(|s| {
+            let changed = s.backups != health;
+            s.beside += u64::from(changed);
+            s.backups = health;
+            changed
+        });
     }
 
     async fn wait(&self, limit: Duration, moved: impl Fn(&Signals) -> bool) -> bool {

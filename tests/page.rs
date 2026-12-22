@@ -4,10 +4,11 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Access, Api, Config, Door, Limits, Role, Store};
+use keelboard::{Access, Api, Backups, Config, Door, Limits, Role, Store};
 use serde_json::{json, Value};
 
 #[path = "common/lost.rs"]
@@ -88,6 +89,39 @@ impl Bench {
         self.start();
     }
 
+    /// The same asks in the data directory, where a backup finds them.
+    fn move_to_disk(&mut self) {
+        self.stop();
+        let old = self.board.take().unwrap();
+        let mut store = Store::open(self.owner.data_dir.join("board.db")).unwrap();
+        for ask in old.list(None, None).unwrap() {
+            store.push(&role(), &ask.id, ask.doc, None).unwrap();
+        }
+        self.board = Board::new(store);
+        self.start();
+    }
+
+    /// One round of a server that was just started, with the folder as `state` says.
+    fn back_up(&self, step: &Value) {
+        let state = step["folder"].as_str().unwrap();
+        let folder = self.owner.data_dir.join("folder");
+        if step["damaged"] == true {
+            damage_newest(&folder);
+        }
+        if state != "missing" {
+            let _ = std::fs::create_dir(&folder);
+            set_read_only(&folder, state == "read-only");
+        }
+        let mut backups = Backups::new(&Config {
+            data_dir: self.owner.data_dir.clone(),
+            backup_dir: Some(folder),
+            ..Config::default()
+        });
+        let round = backups.round();
+        let health = backups.health(&round, false);
+        self.board.set_backups(health.unwrap());
+    }
+
     /// The last code made, as after its five minutes.
     fn make_code_late(&self) {
         let file = self.owner.data_dir.join("access.db");
@@ -131,6 +165,8 @@ impl Bench {
                 access.unwrap().sign_out_everywhere().unwrap();
                 Value::Null
             }
+            "on-disk" => json!(self.move_to_disk()),
+            "back-up" => json!(self.back_up(step)),
             "code-late" => json!(self.make_code_late()),
             "stop" => json!(self.stop()),
             "start" => json!(self.start()),
@@ -184,6 +220,22 @@ impl Bench {
             other => panic!("no such step: {other}"),
         }
     }
+}
+
+/// The backup in the folder becomes one from days ago, with a later one beside it that is none.
+fn damage_newest(folder: &Path) {
+    let old = folder.join("board-20261219T130500Z.keelboard");
+    for entry in std::fs::read_dir(folder).unwrap() {
+        std::fs::rename(entry.unwrap().path(), &old).unwrap();
+    }
+    let newer = folder.join("board-20261220T130500Z.keelboard");
+    std::fs::write(newer, b"no database").unwrap();
+}
+
+fn set_read_only(folder: &Path, read_only: bool) {
+    let mut permissions = std::fs::metadata(folder).unwrap().permissions();
+    permissions.set_readonly(read_only);
+    std::fs::set_permissions(folder, permissions).unwrap();
 }
 
 /// Needs Node 22 or newer and Chrome, so it is ignored where they may be missing; CI's `page` job

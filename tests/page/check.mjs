@@ -113,6 +113,7 @@ const press = (page, id) => page.get(`document.getElementById("${id}").click()`)
 const LINK = `document.getElementById("device-link").textContent`;
 const OFFER = `Boolean(document.getElementById("offer-send").offsetParent)`;
 const NEWS = `Boolean(document.getElementById("news").offsetParent)`;
+const BACKUPS = `(document.getElementById("backups").offsetParent ? document.getElementById("backups").innerText : "")`;
 /** In place of the real one, which belongs to whoever runs the test. */
 const CLIPBOARD = `Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => { window.copied = text; } } })`;
 
@@ -611,7 +612,7 @@ const checks = {
     await page.until("the other tab's link has replaced it", shows("A newer link has replaced this one."));
     assert.equal(await page.get(LINK), "");
 
-    await beside.get(`(() => { const now = Date.now; Date.now = () => now() + 5 * 60_000; showDevice(); })()`);
+    await beside.get(`(() => { const now = Date.now; Date.now = () => now() + 6 * 60_000; showDevice(); })()`);
     assert(await beside.get(shows("This link has run out.")));
     assert.equal(await beside.get(LINK), "");
     assert.equal(await useLink(third), 200, "only this page's clock was wrong");
@@ -776,6 +777,109 @@ const checks = {
     await page.until("the form shows", `${DOOR} && !${NEWS}`);
     const headers = { Authorization: `Bearer ${other}` };
     assert.equal((await fetch(`${base}/api/board`, { headers })).status, 401);
+    return page;
+  },
+
+  async "backups that have stopped are told until one works, and nobody hears of it without a sign-in"() {
+    const page = await show(["one", "two", "three"], { phone: true });
+    await board("on-disk");
+    await page.load();
+    await page.until("the asks show", card("three"));
+    for (const id of ["two", "three"]) await open(page, id);
+    assert.equal(await page.get(BACKUPS), "", "nothing is known yet");
+    const field = `${card("one")}.querySelector("textarea")`;
+    const top = `Math.round(${field}.getBoundingClientRect().top)`;
+    await page.get(`${field}.focus(); ${field}.scrollIntoView()`);
+    await page.type("half a sent");
+    await new Promise((done) => setTimeout(done, 200));
+    const before = await page.get(top);
+    await board("back-up", { folder: "missing" });
+    await page.until("it is told without a reload", `${BACKUPS}.includes("The backup folder isn't there.")`);
+    assert(await page.get(`${BACKUPS}.includes("The board can't tell when the last good backup was made.")`));
+    // A screen scrolls by whole pixels of its own, the notice's height is any number.
+    assert(Math.abs(await page.get(top) - before) <= 1, "the text has moved");
+    await page.type("ence");
+    assert.equal(await page.get(note("one")), "half a sentence");
+    assert.match(await page.get(`document.getElementById("backups-spoken").textContent`), /^Backups have stopped\. /);
+    assert((await page.spoken()).some((n) => n.role === "heading" && n.name === "Backups have stopped"));
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+
+    // The notice about a sign-in stands above it, and its bar still points there.
+    await enter();
+    await page.until("both show", `${NEWS} && ${BACKUPS}`);
+    const [news, backups] = await page.get(`["news", "backups"].map((id) => document.getElementById(id).getBoundingClientRect().top)`);
+    assert(news < backups, "the sign-in is pushed down");
+    await page.get(`document.activeElement.blur(); scrollTo(0, document.body.scrollHeight)`);
+    await page.until("the bar shows", `document.getElementById("news-bar").getClientRects().length > 0`);
+    await press(page, "news-seen");
+    await page.until("the sign-in is seen", `!${NEWS}`);
+
+    // A board that has just started doesn't know yet, and that is no good news.
+    await board("stop");
+    await page.until("the connection is lost", shows("No connection."));
+    await board("start");
+    await push("four");
+    await page.until("it is back", card("four"));
+    assert(await page.get(BACKUPS), "a restart took the notice away");
+    await board("back-up", { folder: "there" });
+    await page.until("a backup that works takes it away", `!${BACKUPS}`);
+    assert.equal(await page.get(`document.getElementById("backups-spoken").textContent`), "");
+
+    // The newest one is damaged, on a disk that takes no other.
+    await push("five");
+    await board("back-up", { folder: "read-only", damaged: true });
+    await page.until("it is told", `${BACKUPS}.includes("The newest backup can't be restored")`);
+    for (const part of ["can't write to the backup folder", "The last good backup is from 19 December 2026 at ", "sudo chown 10001 ~/keelboard-backups."]) {
+      assert(await page.get(`${BACKUPS}.includes(${JSON.stringify(part)})`), part);
+    }
+    assert.equal(await page.get(`[...document.querySelectorAll("#backups code")].map((c) => c.innerText).join("; ")`),
+      "sudo chown 10001 ~/keelboard-backups; docker restart keelboard");
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+
+    const words = `/backups? (have|has|can't)|last good/i.test(document.documentElement.outerHTML)`;
+    assert(await page.get(words));
+    await press(page, "sign-out");
+    await page.until("the form shows", DOOR);
+    assert.equal(await page.get(words), false, "it is still in the page");
+    const stranger = await browser.open(base);
+    await stranger.load();
+    await stranger.until("the form shows", DOOR);
+    assert.equal(await stranger.get(words), false);
+    await stranger.close();
+    await board("back-up", { folder: "there" });
+    return page;
+  },
+
+  async "each cause has its own words, and one this page doesn't know has some too"() {
+    base = await board("fresh");
+    const page = await openTab();
+    let backups;
+    let cursor = 0;
+    await page.intercept(`${base}/api/board*`, () => {
+      cursor += 1;
+      return { body: JSON.stringify({ name: null, now: T2, cursor, asks: [], answers: {}, backups }) };
+    });
+    const stopped = { state: "stopped", lastGood: "none", newestDamaged: false, ownDisk: false };
+    const told = [
+      ["missing", {}, "The backup folder isn't there."],
+      ["notWritable", {}, "The board can't write to the backup folder."],
+      ["full", {}, "The disk with the backup folder is full."],
+      ["full", { ownDisk: true }, "The board's own disk is full."],
+      ["stuck", {}, "One has been running for over two hours."],
+      ["failed", {}, "The board couldn't make one."],
+      ["constructor", {}, "The board couldn't make one."],
+    ];
+    for (const [why, more, words] of told) {
+      backups = { ...stopped, why, ...more };
+      await page.load();
+      await page.until(`${why} is told`, `${BACKUPS}.includes(${JSON.stringify(words)})`);
+      assert(await page.get(`${BACKUPS}.includes("There is no good backup of this board.")`));
+      assert.equal(await page.get(`${BACKUPS}.includes("\`")`), false, "a command without its letters");
+    }
+    backups = { state: "working", lastGood: { at: T1 } };
+    await page.load();
+    await page.until("the board shows", shows("Nothing waits for you"));
+    assert.equal(await page.get(BACKUPS), "");
     return page;
   },
 

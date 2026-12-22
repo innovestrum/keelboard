@@ -223,7 +223,7 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
 }
 
 /// `GET /board`, at once; with `?since=<cursor>`, once the board has moved from it, somebody has signed
-/// in or the wait is over. `&signIns=<made>` after it says which sign-ins the page knows of.
+/// in, the backups have stopped or work again, or the wait is over. `&signIns=<made>` after it says which sign-ins the page knows of.
 async fn read_board(
     State(Shared { board, api, .. }): State<Shared>,
     RawQuery(query): RawQuery,
@@ -231,10 +231,10 @@ async fn read_board(
 ) -> Result<Response, Refused> {
     if let Some((cursor, known)) = page_since(query.as_deref())? {
         // Read before the count, so that a sign-in made right after that still ends the wait.
-        let door = board.door();
+        let beside = board.beside();
         let made = api.door.ask(|access| access.sign_ins_made()).await?;
         if known.is_none_or(|known| known == made) {
-            let moved = board.moved_or_door_changed(cursor, door, api.poll_wait);
+            let moved = board.moved_or_changed_beside(cursor, beside, api.poll_wait);
             moved.await;
         }
     }
@@ -244,6 +244,7 @@ async fn read_board(
         news,
         cookie,
     } = api.door.session(&headers).await?;
+    let backups = board.backups();
     let mut view = board
         .call(move |store| view(store, api.project_name.as_deref()))
         .await??;
@@ -258,6 +259,7 @@ async fn read_board(
         "lastMade": news.last_made,
         "code": code,
     });
+    view["backups"] = json!(backups);
     Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 

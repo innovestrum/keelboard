@@ -34,6 +34,11 @@
     <p id="unused-text" tabindex="-1">This browser is signed in already, so it didn't use the link. It may still work on another device.</p>
     <div class="actions"><button type="button" id="unused-close">OK</button></div>
   </section>
+  <section id="backups" class="news" aria-labelledby="backups-title" hidden>
+    <h2 id="backups-title"></h2>
+    <p id="backups-what"></p>
+    <p id="backups-do"></p>
+  </section>
   <section id="door" hidden>
     <h2>Sign in</h2>
     <p id="ended" role="status"></p>
@@ -97,6 +102,7 @@
 </section>
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
+<p id="backups-spoken" class="unseen" role="status"></p>
 <noscript>This page needs JavaScript.</noscript>
 
 <template id="card">
