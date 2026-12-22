@@ -137,8 +137,10 @@ export class Page {
     if (method === "Fetch.requestPaused") this.#reply(params);
   }
 
+  /** Comes back once the document is parsed, so that a check never looks at half of it. */
   async load() {
     await this.send("Page.navigate", { url: this.url });
+    await until("the document is parsed", () => this.get(`document.readyState !== "loading"`));
   }
 
   /** Runs `source` in every document this tab loads from now on, before the page's own script. */

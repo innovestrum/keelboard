@@ -725,12 +725,12 @@ fn a_keys_file_from_before_sign_in_is_upgraded_in_place_and_its_keys_stay() {
 }
 
 #[test]
-fn a_file_is_out_of_reach_by_guessing_ids() {
+fn blob_ids_have_no_part_that_stays_the_same() {
     let mut store = Store::open_in_memory().unwrap();
     let ids: Vec<Value> = (0..200)
         .map(|_| store.put_blob(b"x", "image/png").unwrap().id.url().into())
         .collect();
-    // No shared bits from one id to the next, as a counter or a clock would leave.
+    // As a counter or a clock in them would. That they come from the operating system is for review.
     let ids: Vec<u128> = ids
         .iter()
         .map(|url| u128::from_str_radix(&url.as_str().unwrap()[7..], 16).unwrap())

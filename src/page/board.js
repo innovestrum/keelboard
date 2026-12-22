@@ -76,8 +76,7 @@ async function request(path, limit, options) {
   } catch {
     // A 204, the address check's plain text, or a proxy's error page.
   }
-  // Only the one that was refused: another tab may have signed in again meanwhile.
-  if (sent && sent === signIn && data?.code === "signed_out") keepSignIn(null, ENDED);
+  if (sent && data?.code === "signed_out") signInEnded(sent);
   return { status: reply.status, data };
 }
 
@@ -140,6 +139,14 @@ function keepSignIn(value, why = "") {
     // Storage is off: this one lasts until the page is reloaded.
   }
   useSignIn(value, why);
+}
+
+/** The board has refused `sent`. Another tab may have signed in again already: that one must stay. */
+function signInEnded(sent) {
+  if (sent !== signIn) return;
+  const stored = storedSignIn();
+  if (stored && stored !== sent) useSignIn(stored, "");
+  else keepSignIn(null, ENDED);
 }
 
 /** What the board showed belongs to the sign-in before. */

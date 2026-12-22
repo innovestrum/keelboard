@@ -95,8 +95,10 @@ async function sendRefused(page, id, why) {
   assert.equal(await page.get(note(id)), `text for ${id}`);
 }
 
+const DOOR = `document.getElementById("door").hidden === false`;
+
 async function signIn(page, key) {
-  await page.until("the form shows", `!document.getElementById("door").hidden && !document.getElementById("sign-in-send").disabled`);
+  await page.until("the form shows", `${DOOR} && document.getElementById("sign-in-send").disabled === false`);
   await page.get(`document.getElementById("key").focus(); document.getElementById("key").select()`);
   await page.type(key);
   await page.press("Enter");
@@ -266,7 +268,7 @@ const checks = {
     const key = await board("key");
     const page = await browser.open(base);
     await page.load();
-    await page.until("the form shows", `document.activeElement === document.getElementById("key")`);
+    await page.until("the form shows", `document.activeElement.id === "key"`);
     const field = await page.get(`(() => {
       const { type, autocomplete, name, form } = document.getElementById("key");
       const user = form.querySelector("input[autocomplete=username]").value;
@@ -330,7 +332,7 @@ const checks = {
     // An open poll learns of it too, with nothing pressed.
     await board("expire");
     await push("three");
-    await page.until("the form is back", `!document.getElementById("door").hidden`);
+    await page.until("the form is back", DOOR);
     assert.equal(await page.get(`document.body.textContent.includes("Title")`), false);
     return page;
   },
@@ -347,7 +349,7 @@ const checks = {
     await beside.until("another tab is signed in too", card("one"));
     const press = (id) => page.get(`document.getElementById("${id}").click()`);
     const shut = (tab) => tab.until("the form shows",
-      `!document.getElementById("door").hidden && !document.body.textContent.includes("Title one")`);
+      `${DOOR} && !document.body.textContent.includes("Title one")`);
 
     await board("stop");
     await press("sign-out");
@@ -362,6 +364,17 @@ const checks = {
     await signIn(page, await board("key"));
     await page.until("the board shows", card("one"));
     await beside.until("in the other tab too", card("one"));
+
+    // Another tab has signed in again, and this one hears of it only from the storage itself.
+    const own = await page.get(`localStorage.getItem("keelboard.sign-in")`);
+    await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await board("signed-in"))})`);
+    const headers = { "Content-Type": "application/json", Authorization: `Bearer ${own}` };
+    const ended = await fetch(`${base}/api/sign-out`, { method: "POST", headers, body: `{"everywhere":false}` });
+    assert.equal(ended.status, 204);
+    await push("two");
+    await page.until("the newer sign-in is used", card("two"));
+    assert.equal(await page.get(`localStorage.getItem("keelboard.sign-in")`), await board("signed-in"));
+
     await press("sign-out-everywhere");
     await shut(page);
     await shut(beside);

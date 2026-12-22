@@ -61,7 +61,7 @@ How it is built:
 | Another device or program that has no key | Stopped |
 | An agent that uses its role token to answer | Stopped |
 | An agent that makes itself a new owner key with the command | **Not stopped, but it shows:** the owner's key stops working, and the owner is signed out |
-| An agent that copies the owner's key from a terminal | **Not stopped.** The page then counts one browser more |
+| An agent that copies the owner's key from a terminal | **Not stopped, and it hardly shows:** the page counts one browser more, but only until the agent signs out again. After that only the log has a trace |
 | An agent that copies a sign-in from a browser profile | **Not stopped, and it doesn't show** |
 | An agent that writes to `access.db` or `board.db` | **Not stopped, and it doesn't show** |
 
