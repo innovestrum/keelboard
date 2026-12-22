@@ -18,7 +18,7 @@ keelboard's own board, role `engineering`, through the **command line**. `keelbo
 
 ## push
 
-Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows as `open`, `later` or `reopened`, minus what the owner removed (`Owner (board, <id>): removed` on the issue), minus what belongs in chat (Store). `settled` while the label is still there → leftovers (**answers**), not a new ask. `answered` or `removed` in `mine` → **answers** first.
+Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows as `open`, `later` or `reopened`, minus what the owner removed (`Owner (board, <id>): removed` on the issue), minus what belongs in chat (Store). A question that `mine` shows as `settled` → leftovers (**answers**), not asked twice; a new question on the same issue goes up under the next `n`. `answered` or `removed` in `mine` → **answers** first.
 
 1. **Write** `<scratch>/<issue>/ask-<id>.json`, id `q<issue>-<n>`, `n` one above the highest in `mine` and on the issue. The id stays out of the file; the board fills in `role`, `status` and `createdAt`.
    - Plain words in the owner's chat language, short enough for a phone ([lengths](../../../docs/decisions/0008-ask-format.md#lengths)). `question` one line; `why` who gains and why now; `blocks` what waits; `context` what the owner needs to decide; each option's `detail` its consequence. `recommended` set, but left out for an owner step that isn't a decision.
@@ -56,7 +56,7 @@ With `--since` it doesn't end for what was already in that inbox, so work throug
 When the wait ends, at Start, and when the owner says they have answered: `keelboard inbox`. Per entry, by `kind`:
 
 - **`choice`, `choice_with_note`, `own_words`** (read the note first, it can limit the choice):
-  1. **Record:** comment `Owner (board, <id>, <at>): <key> — <label>. <note> Next: <the step>` on the issue. It is public: leave private details out. A line with this id and `at` is there already → another run stopped here, or another session is at it: use the line, and see `already_settled`.
+  1. **Record:** comment `Owner (board, <id>, <at>): <key> — <label>. <note> Next: <the step>` on the issue. It is public: leave private details out. A line with this id and `at` that you didn't post in this session → another run stopped here or is at it: post your own all the same, `… as above`, because the link in `record` says who won.
   2. **Settle:** `keelboard settle <id> --answer <answerVersion> --record <the comment's URL>`. `answer_moved` → the owner changed it: steps 1 and 2 with the new `answer`; the last line counts. No `answerVersion` in it ("later") → comment that the line before is void, and wait. `already_settled` → go on only if `record` is a comment you posted in this session; otherwise another one has it: don't act, tell the owner if its `Next:` doesn't happen.
   3. **Act** on it: resume the agent in `refs.resume` with choice and note, or do the step. Then drop `needs-user`, unless another ask of the issue waits.
 
