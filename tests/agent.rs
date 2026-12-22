@@ -612,9 +612,29 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
         assert!(message.contains(hint), "{hint}: {message}");
         assert!(!message.contains("SECRET"), "{message}");
     }
-    // Broken after the text, and fields without their names.
+    for ty in ["Content-Type: text/plain", "Accept: */*"] {
+        let refused = board.eng.send("push", ty, &good.to_string());
+        assert_refused(&refused, 415, "not_json", ty);
+    }
+    for (path, code) in [
+        ("inbox?since=x", "bad_cursor"),
+        ("inbox?sinse=1", "bad_cursor"),
+        ("mine?role=product", "bad_query"),
+    ] {
+        assert_refused(&board.eng.get(path), 400, code, path);
+    }
+    assert_eq!(board.cursor(), 0);
+}
+
+/// Broken after a text, a field twice, and fields without their names.
+#[test]
+fn a_broken_body_is_refused_without_quoting_it() {
+    let board = Served::new();
     let text = json!({ "id": "q", "ask": "SECRET" }).to_string();
+    let twice = r#"{"id":"q","answerVersion":1,"answerVersion":2}"#;
     let broken = [
+        ("settle", twice.to_owned(), "twice"),
+        ("push", text.replace('}', r#","ask":{}}"#), "twice"),
         ("push", text.replace('}', ",}"), "line 1"),
         ("push", text.replace('}', ""), "line 1"),
         (
@@ -633,17 +653,6 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
             message.contains(hint) && !message.contains("SECRET"),
             "{message}"
         );
-    }
-    for ty in ["Content-Type: text/plain", "Accept: */*"] {
-        let refused = board.eng.send("push", ty, &good.to_string());
-        assert_refused(&refused, 415, "not_json", ty);
-    }
-    for (path, code) in [
-        ("inbox?since=x", "bad_cursor"),
-        ("inbox?sinse=1", "bad_cursor"),
-        ("mine?role=product", "bad_query"),
-    ] {
-        assert_refused(&board.eng.get(path), 400, code, path);
     }
     assert_eq!(board.cursor(), 0);
 }

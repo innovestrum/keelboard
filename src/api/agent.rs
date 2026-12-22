@@ -68,12 +68,16 @@ impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
         let Value::Object(fields) = from_json(&parts.headers, &body)? else {
             return Err(malformed("send a JSON object"));
         };
-        Ok(Call(role, typed(fields)?))
+        typed::<T>(fields)?;
+        // As JSON the last of two fields with one name counts. Read as the call itself, two are refused.
+        let said = serde_json::from_slice(&body);
+        let said = said.map_err(|_| malformed("the body has a field twice"))?;
+        Ok(Call(role, said))
     }
 }
 
-/// The fields of a body as the call takes them. They are JSON by now, so that no refusal quotes a value:
-/// one can be a whole ask sent as a string.
+/// The fields of a body as the call takes them. They are JSON by now, and a refusal quotes no value: one
+/// can be a whole ask sent as a string.
 fn typed<T: DeserializeOwned>(fields: Map<String, Value>) -> Result<T, Refused> {
     let wrong = |(name, value): (String, Value)| {
         let alone = Map::from_iter([(name.clone(), value)]);

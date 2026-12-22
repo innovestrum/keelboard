@@ -89,7 +89,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 
 | Status | `code` | The agent |
 |---|---|---|
-| 400 | `malformed` | mends the body; `message` names the field, or the place where the JSON breaks. Of a key sent twice the last one counts |
+| 400 | `malformed` | mends the body; `message` names the field, or the place where the JSON breaks. |
 | 400 | `bad_cursor`, `bad_query` | mends the query |
 | 401 | `no_token` | needs a new token: none came, or it was replaced or revoked |
 | 403 | `not_a_role` | used a key of the owner's |
@@ -114,7 +114,7 @@ Of the ask's texts a refusal repeats only the label of the option the owner chos
 
 ### Older and newer
 
-**The board refuses what it doesn't know, and a client ignores what it doesn't know.** So replies and calls may gain fields, and a newer client that uses one an older board lacks gets `malformed` with its name, or `unknown_call`. Nothing is dropped silently, a query on a call that takes none included. A call never changes its meaning; a new meaning gets a new name.
+**The board refuses what it doesn't know, and a client ignores what it doesn't know.** So replies and calls may gain fields, and a newer client that uses one an older board lacks gets `malformed` with its name, or `unknown_call`. Nothing is dropped silently, a query on a call that takes none and a field sent twice included. Inside an ask the last of two equal keys counts, as usual in JSON. A call never changes its meaning; a new meaning gets a new name.
 
 ### Files (second PR)
 
