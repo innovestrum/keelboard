@@ -633,8 +633,16 @@ fn a_broken_body_is_refused_without_quoting_it() {
     let text = json!({ "id": "q", "ask": "SECRET" }).to_string();
     let twice = r#"{"id":"q","answerVersion":1,"answerVersion":2}"#;
     let broken = [
-        ("settle", twice.to_owned(), "twice"),
-        ("push", text.replace('}', r#","ask":{}}"#), "twice"),
+        (
+            "settle",
+            twice.to_owned(),
+            "duplicate field `answerVersion`",
+        ),
+        (
+            "push",
+            text.replace('}', r#","ask":{}}"#),
+            "twice, see line 1",
+        ),
         ("push", text.replace('}', ",}"), "line 1"),
         ("push", text.replace('}', ""), "line 1"),
         (

@@ -71,9 +71,22 @@ impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
         typed::<T>(fields)?;
         // As JSON the last of two fields with one name counts. Read as the call itself, two are refused.
         let said = serde_json::from_slice(&body);
-        let said = said.map_err(|_| malformed("the body has a field twice"))?;
+        let said = said.map_err(|e| malformed(&twice(&e)))?;
         Ok(Call(role, said))
     }
+}
+
+/// The parser names the field, unless the first of the two has the wrong type: then it quotes that one.
+fn twice(e: &serde_json::Error) -> String {
+    let told = e.to_string();
+    if told.starts_with("duplicate field") {
+        return told;
+    }
+    format!(
+        "a field is there twice, see line {} column {}",
+        e.line(),
+        e.column()
+    )
 }
 
 /// The fields of a body as the call takes them. They are JSON by now, and a refusal quotes no value: one
