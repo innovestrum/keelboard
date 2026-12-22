@@ -4,13 +4,14 @@
 //! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
 //! two checks that keep foreign pages out.
 //! `Sec-Fetch-Site` stops a page the browser itself calls foreign, another local port included. A
-//! write must be `application/json`, which no page of another origin can send without a preflight
-//! this server never approves; that holds where the browser sends no `Sec-Fetch-Site`, as over plain
+//! write must be `application/json`, or the type of a push with files ([`upload`]), which no page of another
+//! origin can send without a preflight this server never approves; that holds where the browser sends no `Sec-Fetch-Site`, as over plain
 //! HTTP to a name that isn't loopback. Programs outside a browser pass both: telling them from the
 //! owner is the [`Door`]'s job.
 
-use std::future::poll_fn;
+use std::future::{poll_fn, Future};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
@@ -24,6 +25,7 @@ use axum::Router;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
+use tokio::sync::Semaphore;
 
 use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
@@ -36,6 +38,7 @@ mod agent;
 mod door;
 mod refusal;
 mod sign_in;
+mod upload;
 
 pub use door::Door;
 use door::Session;
@@ -54,6 +57,8 @@ pub struct Api {
     pub project_name: Option<String>,
     /// How long a client may take to send a whole request body.
     pub body_timeout: Duration,
+    /// Bytes the files of one push may take together.
+    pub max_push: u64,
     pub poll_wait: Duration,
     pub door: Door,
 }
@@ -63,6 +68,7 @@ impl From<&Config> for Api {
         Api {
             project_name: config.project_name.clone(),
             body_timeout: config.body_timeout,
+            max_push: config.max_push,
             poll_wait: POLL_WAIT,
             door: Door::new(&config.data_dir),
         }
@@ -73,10 +79,16 @@ impl From<&Config> for Api {
 struct Shared {
     board: Board,
     api: Api,
+    /// One for each push whose files may be in memory at once.
+    pushes: Arc<Semaphore>,
 }
 
 pub(crate) fn routes(board: Board, api: Api) -> Router {
-    let shared = Shared { board, api };
+    let shared = Shared {
+        board,
+        api,
+        pushes: Arc::new(Semaphore::new(upload::MAX_AT_ONCE)),
+    };
     let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
     let owners = Router::new()
         .route("/board", get(read_board))
@@ -85,9 +97,11 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
+    let push = agent::push_route().with_state(shared.clone());
     guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
         .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
         .merge(guarded(agents, Needs::RoleToken, &api))
+        .merge(guarded(push, Needs::RoleTokenFirst, &api))
         .merge(guarded(agent::unknown_routes(), Needs::NoSuchCall, &api))
 }
 
@@ -105,6 +119,9 @@ pub(crate) enum Needs {
     /// The files cookie will do too.
     SignInOrCookie,
     RoleToken,
+    /// The same, for a call that can bring files: then the token is checked before anything of the body is
+    /// read, and the call reads it by itself.
+    RoleTokenFirst,
     /// Nothing, and what was sent doesn't matter: the board hasn't got the call.
     NoSuchCall,
 }
@@ -112,9 +129,13 @@ pub(crate) enum Needs {
 impl Needs {
     fn max_body(self) -> usize {
         match self {
-            Needs::RoleToken => MAX_AGENT_BYTES,
+            Needs::RoleToken | Needs::RoleTokenFirst => MAX_AGENT_BYTES,
             _ => MAX_DOC_BYTES,
         }
+    }
+
+    fn leaves_body(self, headers: &HeaderMap) -> bool {
+        matches!(self, Needs::RoleTokenFirst) && upload::brings_files(headers)
     }
 }
 
@@ -141,7 +162,7 @@ impl Guard {
                 // A write takes it from here, so a route left outside the door can't write.
                 parts.extensions.insert(auth);
             }
-            Needs::RoleToken => {
+            Needs::RoleToken | Needs::RoleTokenFirst => {
                 let role = self.api.door.role(&parts.headers).await?;
                 parts.extensions.insert(role);
             }
@@ -159,16 +180,28 @@ pub(crate) fn guarded(routes: Router, needs: Needs, api: &Api) -> Router {
 
 /// In front of every route here. The body is read before anything answers, a refusal included:
 /// closing on a client that is still sending resets the connection, and it never hears the reply.
-/// The key is checked after that, because it can end while a slow body comes in.
+/// The key is checked after that, because it can end while a slow body comes in. A push with files is the
+/// other way round: `upload` says why, and how its client still hears a refusal.
 async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let body = whole_body(body, guard.needs.max_body(), guard.api.body_timeout).await;
-    let body = match guard.needs {
-        Needs::NoSuchCall => Ok(Vec::new()),
-        _ => body,
+    let admitted = if guard.needs.leaves_body(&parts.headers) {
+        match guard.allows(&mut parts).await {
+            Ok(()) => Ok(body),
+            Err(refused) => {
+                upload::discard(body, &guard.api);
+                Err(refused)
+            }
+        }
+    } else {
+        let body = whole_body(body, guard.needs.max_body(), guard.api.body_timeout).await;
+        let body = match guard.needs {
+            Needs::NoSuchCall => Ok(Vec::new()),
+            _ => body,
+        };
+        guard.allows(&mut parts).await.and(body).map(Body::from)
     };
-    let mut response = match guard.allows(&mut parts).await.and(body) {
-        Ok(body) => next.run(Request::from_parts(parts, body.into())).await,
+    let mut response = match admitted {
+        Ok(body) => next.run(Request::from_parts(parts, body)).await,
         Err(refused) => refused.into_response(),
     };
     let headers = response.headers_mut();
@@ -188,7 +221,7 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
 
 /// `GET /board`, at once; with `?since=<cursor>`, once the board has moved from it or the wait is over.
 async fn read_board(
-    State(Shared { board, api }): State<Shared>,
+    State(Shared { board, api, .. }): State<Shared>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
@@ -363,25 +396,44 @@ fn remove_seen(store: &mut Store, id: &str, seen: &str, auth: OwnerAuth) -> crat
 
 fn from_json<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T, Refused> {
     if !is_json(headers) {
-        return Err(Refused::new(
-            StatusCode::UNSUPPORTED_MEDIA_TYPE,
-            "not_json",
-            "the body must be application/json",
-        ));
+        return Err(not_json());
     }
-    serde_json::from_slice(body)
+    parsed(body)
+}
+
+fn not_json() -> Refused {
+    Refused::new(
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "not_json",
+        "the body must be application/json",
+    )
+}
+
+fn parsed<T: DeserializeOwned>(json: &[u8]) -> Result<T, Refused> {
+    serde_json::from_slice(json)
         .map_err(|e| Refused::new(StatusCode::BAD_REQUEST, "malformed", e.to_string()))
 }
 
 fn is_json(headers: &HeaderMap) -> bool {
+    is_of_type(headers, "application/json")
+}
+
+fn is_of_type(headers: &HeaderMap, wanted: &str) -> bool {
     let declared = headers.get(header::CONTENT_TYPE);
     let declared = declared.and_then(|v| v.to_str().ok()).unwrap_or_default();
     let essence = declared.split(';').next().unwrap_or_default().trim();
-    essence.eq_ignore_ascii_case("application/json")
+    essence.eq_ignore_ascii_case(wanted)
 }
 
 async fn whole_body(body: Body, limit: usize, within: Duration) -> Result<Vec<u8>, Refused> {
-    let read = tokio::time::timeout(within, read_body(body, limit)).await;
+    in_time(within, read_body(body, limit)).await
+}
+
+async fn in_time<T>(
+    within: Duration,
+    read: impl Future<Output = Result<T, Refused>>,
+) -> Result<T, Refused> {
+    let read = tokio::time::timeout(within, read).await;
     read.unwrap_or_else(|_| {
         Err(Refused::new(
             StatusCode::REQUEST_TIMEOUT,
@@ -391,15 +443,23 @@ async fn whole_body(body: Body, limit: usize, within: Duration) -> Result<Vec<u8
     })
 }
 
+/// The next bytes of `body` as they come in, never none; `None` once it is over.
+async fn next_bytes(body: &mut Body) -> Result<Option<Bytes>, Refused> {
+    while let Some(frame) = poll_fn(|cx| Pin::new(&mut *body).poll_frame(cx)).await {
+        let frame =
+            frame.map_err(|e| Refused::new(StatusCode::BAD_REQUEST, "malformed", e.to_string()))?;
+        match frame.into_data() {
+            Ok(data) if !data.is_empty() => return Ok(Some(data)),
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
 /// The whole body, if it fits `limit`.
 async fn read_body(mut body: Body, limit: usize) -> Result<Vec<u8>, Refused> {
     let (mut kept, mut size) = (Vec::new(), 0);
-    while let Some(frame) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
-        let frame =
-            frame.map_err(|e| Refused::new(StatusCode::BAD_REQUEST, "malformed", e.to_string()))?;
-        let Ok(data) = frame.into_data() else {
-            continue;
-        };
+    while let Some(data) = next_bytes(&mut body).await? {
         size += data.len();
         if size <= limit {
             kept.extend_from_slice(&data);

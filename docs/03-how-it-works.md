@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). Every rule below is in the code. **What is not built:** sending files with an ask over the network ([#63](https://github.com/innovestrum/keelboard/issues/63)), and the tools that make the calls for an agent: a command line ([#17](https://github.com/innovestrum/keelboard/issues/17)) and an MCP server ([#15](https://github.com/innovestrum/keelboard/issues/15)).
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. Every rule below is in the code. **What is not built:** the tools that make the calls for an agent: a command line ([#17](https://github.com/innovestrum/keelboard/issues/17)) and an MCP server ([#15](https://github.com/innovestrum/keelboard/issues/15)).
 
 ## The path of an ask
 
@@ -95,7 +95,9 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | An ask is marked `sensitive`. | Only the owner's passkey may answer it, and the board can't check one yet. |
 | A correction to an ask changes its creation time. | A new time means a new question, and that needs a new ask. |
 | An ask names a file that the board doesn't have, or that belongs to another role's ask. | The owner would see a gap, or one role's file on another role's ask. |
-| A file is too big for the space that open asks and drafts leave free. | Files the owner still needs are never deleted to make room. |
+| The files of an ask are too big for the space that open asks and drafts leave free. | Files the owner still needs are never deleted to make room. |
+| The files of an ask take more than 64 MiB together, or there are more than 100. | One caller could fill the memory. The owner can change the size. |
+| A file comes without being named in its ask, or the ask names one that didn't come. | Nobody could open it, or the owner would see a gap. |
 | Another program holds the database for more than five seconds. | Nothing was saved. The page says so, and the owner can try again. |
 | The disk is full. | A half-saved change would be worse than none. |
 

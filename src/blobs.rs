@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
@@ -63,7 +63,7 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
 }
 
 /// Whether two docs are equal as JSON apart from the blob URLs in `files`, each pair of which must then
-/// prove to be the same file: a push that is repeated has uploaded its files again, under new ids.
+/// prove to be the same file: a push that is repeated brings its files again, under new ids.
 pub(crate) fn same_but_files(a: &Value, b: &Value, files: &mut HashSet<(BlobId, BlobId)>) -> bool {
     match (a, b) {
         (Value::String(x), Value::String(y)) if x != y => {
@@ -133,11 +133,71 @@ pub struct Blob {
     pub bytes: Vec<u8>,
 }
 
+/// A file that comes with a push. It has no id until the board takes it (ADR-0014).
+#[derive(Debug)]
+pub struct Upload {
+    pub declared_type: String,
+    pub bytes: Vec<u8>,
+    staged: Option<Staged>,
+}
+
+impl Upload {
+    pub fn new(declared_type: impl Into<String>, bytes: Vec<u8>) -> Self {
+        Upload {
+            declared_type: declared_type.into(),
+            bytes,
+            staged: None,
+        }
+    }
+
+    /// Writes the bytes to `dir`, a volume's [`Volume::staging`], where they stay until the board takes
+    /// them or this is dropped. It may take seconds, so it belongs outside the store's lock.
+    pub fn stage(&mut self, dir: &Path) -> io::Result<()> {
+        let staged = Staged(temp_in(dir, BlobId::random()?));
+        write_synced(&staged.0, &self.bytes)?;
+        self.staged = Some(staged);
+        Ok(())
+    }
+
+    pub(crate) fn staged(&self) -> Option<&Path> {
+        self.staged.as_ref().map(|staged| &*staged.0)
+    }
+}
+
+/// A file nobody has taken yet. After a kill the volume's `recover` removes it.
+#[derive(Debug)]
+struct Staged(PathBuf);
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn temp_in(dir: &Path, id: BlobId) -> PathBuf {
+    dir.join(format!(".{id}.tmp"))
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 /// Where blob bytes live. The store calls `write` before it commits the row, `remove` after it
 /// commits a delete, and `recover` at open to reconcile the two after a crash.
 pub trait Volume: Send {
     /// All or nothing: a failed write leaves no blob and no partial file behind.
     fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()>;
+    /// Where [`Upload::stage`] can write a file ahead, if that saves this volume anything.
+    fn staging(&self) -> Option<PathBuf> {
+        None
+    }
+    /// As `write`, with the bytes already in the file `staged` in [`Volume::staging`]. If it fails, `write`
+    /// is still to be tried.
+    fn take(&mut self, _id: BlobId, _staged: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
     /// `None` when the blob isn't there.
     fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>>;
     /// A blob already gone is not an error.
@@ -169,20 +229,26 @@ impl DirVolume {
     }
 
     fn temp(&self, id: BlobId) -> PathBuf {
-        self.dir.join(format!(".{id}.tmp"))
+        temp_in(&self.dir, id)
     }
 }
 
 impl Volume for DirVolume {
     fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
         let temp = self.temp(id);
-        let written = fs::File::create(&temp)
-            .and_then(|mut f| f.write_all(bytes).and_then(|()| f.sync_all()))
-            .and_then(|()| fs::rename(&temp, self.path(id)));
+        let written = write_synced(&temp, bytes).and_then(|()| self.take(id, &temp));
         if written.is_err() {
             let _ = fs::remove_file(&temp);
         }
         written
+    }
+
+    fn staging(&self) -> Option<PathBuf> {
+        Some(self.dir.clone())
+    }
+
+    fn take(&mut self, id: BlobId, staged: &Path) -> io::Result<()> {
+        fs::rename(staged, self.path(id))
     }
 
     fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {

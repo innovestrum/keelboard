@@ -274,7 +274,7 @@ async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
     }
 }
 
-fn blob_response(blob: Blob) -> Response {
+pub(crate) fn blob_response(blob: Blob) -> Response {
     let disposition = if blobs::is_inline(&blob.meta.content_type) {
         "inline"
     } else {

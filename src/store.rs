@@ -5,14 +5,14 @@
 //! names one is the event (ADR-0005).
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Params, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
-use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
+use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Upload, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
 use crate::model::{
@@ -22,9 +22,11 @@ use crate::model::{
 mod agents;
 mod drafts;
 mod ending;
+mod files;
 mod lengths;
 
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
+use files::NewFile;
 
 /// The blob directory, next to the database file.
 pub const BLOBS_DIR: &str = "blobs";
@@ -184,14 +186,19 @@ fn stored_json(id: &str, doc: &Value) -> Result<String> {
     Ok(json)
 }
 
-/// What `role` may push: an open ask or a draft of its own, in the format. The id and the size come
-/// first, so no error quotes input of unbounded length.
-fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
-    if !is_id(id) {
-        return Err(Error::Invalid(
-            "an ask id is up to 64 lower-case letters, digits and -, not starting with -".into(),
-        ));
+/// Comes before every other check of a push, so that no error quotes an id of unbounded length.
+fn check_id(id: &str) -> Result<()> {
+    if is_id(id) {
+        return Ok(());
     }
+    Err(Error::Invalid(
+        "an ask id is up to 64 lower-case letters, digits and -, not starting with -".into(),
+    ))
+}
+
+/// What `role` may push: an open ask or a draft of its own, in the format. The size comes first, so no
+/// error quotes input of unbounded length.
+fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
     let json = stored_json(id, doc)?;
     lengths::check_lengths(id, doc)?;
     let errors: Vec<String> = validator()
@@ -453,6 +460,22 @@ impl Store {
         doc: Value,
         if_version: Option<i64>,
     ) -> Result<Pushed> {
+        self.push_with_files(role, id, doc, if_version, &[])
+    }
+
+    /// The same with files the board doesn't have yet: the ask names them `upload:0`, `upload:1`, by their
+    /// place in `uploads`, and is stored with the URLs they get. Ask and files are one write, so a refused
+    /// push leaves no file, and a repeated one stores no second copy.
+    pub fn push_with_files(
+        &mut self,
+        role: &Role,
+        id: &str,
+        mut doc: Value,
+        if_version: Option<i64>,
+        uploads: &[Upload],
+    ) -> Result<Pushed> {
+        check_id(id)?;
+        let new = files::take_in(&self.conn, id, &mut doc, uploads)?;
         let json = check_pushed(role, id, &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
@@ -469,14 +492,14 @@ impl Store {
                 check_state(role, &live, is_draft)?;
                 // As it reads back: a float may differ in its last bit from the one pushed.
                 let pushed = serde_json::from_str(&json)?;
-                if same_content(&tx, &*self.volume, &pushed, &live.doc)? {
+                if files::same_content(&tx, &*self.volume, &new, &pushed, &live.doc)? {
                     return drafts::pushed(&tx, live);
                 }
                 check_correction(role, &live, &doc, if_version)?;
                 live.version + 1
             }
         };
-        agents::check_files(&tx, role, id, &doc)?;
+        agents::check_files(&tx, role, id, &doc, &new)?;
         tx.execute(
             "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
              on conflict(id) do update set version = ?4, doc = ?5",
@@ -507,7 +530,9 @@ impl Store {
             doc,
         };
         let out = drafts::pushed(&tx, ask)?;
-        tx.commit()?;
+        // After the ask is written: room is made for its new files, and never at the cost of an old one
+        // that it names.
+        files::commit_with(tx, &mut *self.volume, self.blob_quota, &now, &new)?;
         Ok(out)
     }
 
@@ -614,48 +639,28 @@ impl Store {
 /// Blobs: stored on put, removed by rotation (ADR-0005), with the last ask that names
 /// them, or after seven days if none does (ADR-0012).
 impl Store {
+    /// Where [`Upload::stage`] can write the files of a push before the store is locked for it.
+    pub fn staging(&self) -> Option<PathBuf> {
+        self.volume.staging()
+    }
+
     /// Stores `bytes` as a new blob, first evicting blobs no open ask or draft names until it fits the quota,
     /// the one that has been without an open ask for longest going first. Refused with
     /// [`Error::BlobQuota`] when the blobs of those leave too little, and [`Error::DiskFull`] when
     /// the volume does; a refused put keeps nothing and evicts nothing.
     pub fn put_blob(&mut self, bytes: &[u8], declared_type: &str) -> Result<BlobMeta> {
-        let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
         let stored_at = self.now();
         let tx = self.conn.transaction()?;
-        let victims = make_room(&tx, size, self.blob_quota)?;
-        for victim in &victims {
-            tx.execute("delete from blobs where id = ?1", [victim.to_string()])?;
-        }
-        let meta = BlobMeta {
-            id: fresh_id(&tx)?,
-            content_type: blobs::stored_type(declared_type).into(),
-            size,
-            stored_at,
-        };
-        tx.execute(
-            "insert into blobs(id, content_type, size, stored_at) values(?1, ?2, ?3, ?4)",
-            params![
-                meta.id.to_string(),
-                meta.content_type,
-                i64::try_from(size).unwrap_or(i64::MAX),
-                meta.stored_at
-            ],
-        )?;
-        self.volume.write(meta.id, bytes)?;
-        if let Err(e) = tx.commit() {
-            let _ = self.volume.remove(meta.id);
-            return Err(e.into());
-        }
-        self.remove_files(victims);
+        let file = NewFile::new(fresh_id(&tx)?, declared_type, bytes);
+        let meta = file.meta(&stored_at);
+        files::commit_with(tx, &mut *self.volume, self.blob_quota, &stored_at, &[file])?;
         Ok(meta)
     }
 
     /// The bytes of blobs whose rows are gone. A file left behind can't be loaded any more, and the
     /// next open removes it.
     fn remove_files(&mut self, ids: impl IntoIterator<Item = BlobId>) {
-        for id in ids {
-            let _ = self.volume.remove(id);
-        }
+        files::delete(&mut *self.volume, ids);
     }
 
     /// The blob with its bytes; `None` for an id never stored or already rotated out.
@@ -846,36 +851,6 @@ fn refs_of(conn: &Connection, sql: &str, given: impl Params) -> Result<HashSet<B
         blobs::refs_in(&serde_json::from_str(&doc?)?, &mut refs);
     }
     Ok(refs)
-}
-
-/// Equal as JSON, where two files are equal if their bytes and type are. Each pair is read once,
-/// however often the docs name it.
-fn same_content(conn: &Connection, volume: &dyn Volume, a: &Value, b: &Value) -> Result<bool> {
-    let mut files = HashSet::new();
-    if !blobs::same_but_files(a, b, &mut files) {
-        return Ok(false);
-    }
-    for (a, b) in files {
-        if !same_blob(conn, volume, a, b)? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Two blobs a browser couldn't tell apart; one that isn't stored is like no other.
-fn same_blob(conn: &Connection, volume: &dyn Volume, a: BlobId, b: BlobId) -> Result<bool> {
-    let twins: bool = conn.query_row(
-        "select exists(select 1 from blobs a, blobs b
-         where a.id = ?1 and b.id = ?2 and a.size = b.size and a.content_type = b.content_type)",
-        [a.to_string(), b.to_string()],
-        |r| r.get(0),
-    )?;
-    if !twins {
-        return Ok(false);
-    }
-    let bytes = volume.read(a)?;
-    Ok(bytes.is_some() && bytes == volume.read(b)?)
 }
 
 /// Whether any ask ever had this id: the event log names every one, and is never cut.

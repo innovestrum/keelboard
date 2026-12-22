@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
 mod client;
-use client::{assert_refused, open, reply, Reply};
+use client::{assert_refused, early_reply, open, reply, Reply};
 #[path = "common/owner.rs"]
 mod owner;
 use owner::{bearer, Owner};
@@ -29,6 +29,7 @@ use temp::temp_dir;
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
+const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z"}"#;
 /// Long enough for a request to have got to its wait.
 const SETTLED: Duration = Duration::from_millis(300);
@@ -229,6 +230,7 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
         "/api/agent/inbox?since=0",
         "/api/agent/mine",
         "/api/agent/mine?id=q",
+        "/api/agent/mine?id=q&file=00000000000000000000000000000000",
     ];
     let posts = [
         (
@@ -247,7 +249,23 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
     ];
     let gets = gets.map(|path| (path, board.get(path, headers)));
     let posts = posts.map(|(path, body)| (path, board.post(path, headers, body)));
-    gets.into_iter().chain(posts).collect()
+    let mut with_file = push_with_file(board, headers, 3);
+    with_file.write_all(b"PNG").unwrap();
+    let with_file = ("a push with a file", reply(with_file));
+    gets.into_iter().chain(posts).chain([with_file]).collect()
+}
+
+/// The first line of a push with one file of `size` bytes, which are still to come.
+fn push_with_file(board: &Served, headers: &[&str], size: usize) -> TcpStream {
+    let ask =
+        json!({ "title": "t", "question": "q", "files": [{ "name": "n", "url": "upload:0" }] });
+    let uploads = json!([{ "type": "image/png", "size": size }]);
+    let line = json!({ "id": "new", "ask": ask, "uploads": uploads }).to_string() + "\n";
+    let length = format!("Content-Length: {}", line.len() + size);
+    let headers = [headers, &[FILES, &length]].concat();
+    let mut s = open(board.addr, "POST /api/agent/push", &headers);
+    s.write_all(line.as_bytes()).unwrap();
+    s
 }
 
 #[test]
@@ -313,6 +331,45 @@ fn a_push_whose_token_is_revoked_while_it_comes_in_is_not_saved() {
     board.access().revoke(&role()).unwrap();
     slow.write_all(&body.as_bytes()[5..]).unwrap();
     assert_refused(&reply(slow), 401, "no_token", "a token revoked mid-body");
+    assert_eq!(board.store(|s| s.cursor().unwrap()), 1);
+}
+
+#[test]
+fn a_push_whose_token_is_revoked_while_its_files_come_in_leaves_none() {
+    let board = Served::new();
+    let token = board.access().new_role_token(&role()).unwrap();
+    let before = board.store(|s| (s.blobs().unwrap(), s.cursor().unwrap()));
+    let mut slow = push_with_file(&board, &[&bearer(token.reveal())], 9);
+    slow.write_all(b"half").unwrap();
+    std::thread::sleep(SETTLED);
+    board.access().revoke(&role()).unwrap();
+    slow.write_all(b" more").unwrap();
+    assert_refused(&reply(slow), 401, "no_token", "a token revoked mid-file");
+    let after = board.store(|s| (s.blobs().unwrap(), s.cursor().unwrap()));
+    assert_eq!(after, before);
+}
+
+/// Refused by the headers alone, while the gigabyte is still on its way, and the board stops taking it.
+#[test]
+fn a_stranger_who_sends_a_gigabyte_is_refused_at_once() {
+    const GIB: usize = 1 << 30;
+    let board = Served::new();
+    let unknown = bearer(&format!("kbr_{}", "0".repeat(64)));
+    for headers in [vec![], vec![&*unknown], vec![&*board.owner.header()]] {
+        let stranger = push_with_file(&board, &headers, GIB);
+        let mut sending = stranger.try_clone().unwrap();
+        let sent = std::thread::spawn(move || {
+            let chunk = vec![7; 1 << 20];
+            (0..GIB >> 20)
+                .take_while(|_| sending.write_all(&chunk).is_ok())
+                .count()
+        });
+        let refused = early_reply(&stranger);
+        assert!(matches!(refused.0, 401 | 403), "{refused:?}");
+        // The largest push, and what the sockets hold.
+        let sent = sent.join().unwrap();
+        assert!(sent < 100, "the board took {sent} MiB");
+    }
     assert_eq!(board.store(|s| s.cursor().unwrap()), 1);
 }
 

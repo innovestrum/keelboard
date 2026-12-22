@@ -87,16 +87,17 @@ pub enum Error {
     /// The older ask is closed when the new one goes up, so a correction comes too late to name one.
     #[error("a correction of {0} must keep its replaces")]
     ReplacesChanged(String),
-    /// Never stored here, gone, or only in asks of other roles. Which of them isn't said.
-    #[error("{id}: {field} names a file that this board doesn't have or that isn't this role's")]
+    /// Never stored here, gone, only in asks of other roles, or an `upload:<n>` that didn't come with the
+    /// push. Which of them isn't said.
+    #[error("{id}: {field} names a file that this board doesn't have, that isn't this role's or that didn't come with the push")]
     UnknownFile {
         id: String,
         /// A JSON pointer, as in [`LongText`].
         field: String,
     },
-    /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for this one;
+    /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for the new ones;
     /// rotation never removes what one of them shows.
-    #[error("a {size}-byte blob does not fit: blobs of open asks and drafts leave {room} bytes of the quota")]
+    #[error("{size} bytes of files do not fit: the files of open asks and drafts leave {room} bytes of the quota")]
     BlobQuota { size: u64, room: u64 },
     /// The volume ran out of space (or its disk quota) during a write; nothing of the write was kept.
     #[error("the volume is full: {0}")]

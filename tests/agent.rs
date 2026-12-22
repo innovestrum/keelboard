@@ -4,8 +4,9 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::io::Write;
-use std::net::SocketAddr;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
 use std::sync::{Arc, Barrier};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -17,7 +18,7 @@ use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
 mod client;
-use client::{assert_refused, open, reply, Reply};
+use client::{assert_refused, early_reply, open, reply, Reply};
 #[path = "common/owner.rs"]
 mod owner;
 use owner::{bearer, Owner};
@@ -30,6 +31,7 @@ use temp::temp_dir;
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
+const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 /// Far below the wait of `inbox`, far above what a reply that doesn't wait takes.
 const SOON: Duration = Duration::from_secs(3);
 /// Long enough for a request to have got to its wait.
@@ -58,15 +60,40 @@ impl Agent {
     }
 
     fn post(&self, call: &str, body: &Value) -> Reply {
-        self.send(call, JSON, &body.to_string())
+        self.send(call, JSON, body.to_string())
     }
 
-    fn send(&self, call: &str, ty: &str, body: &str) -> Reply {
-        let length = format!("Content-Length: {}", body.len());
+    fn send(&self, call: &str, ty: &str, body: impl AsRef<[u8]>) -> Reply {
+        reply(self.starts(call, ty, body.as_ref().len(), body))
+    }
+
+    /// Sends `part` of a body of `length` bytes.
+    fn starts(&self, call: &str, ty: &str, length: usize, part: impl AsRef<[u8]>) -> TcpStream {
+        let length = format!("Content-Length: {length}");
         let line = format!("POST /api/agent/{call}");
         let mut s = open(self.addr, &line, &[&self.header, ty, &length]);
-        s.write_all(body.as_bytes()).unwrap();
-        reply(s)
+        s.write_all(part.as_ref()).unwrap();
+        s
+    }
+
+    fn push_files(&self, id: &str, ask: Value, files: &[File]) -> Reply {
+        self.send(
+            "push",
+            FILES,
+            bringing(json!({ "id": id, "ask": ask }), files),
+        )
+    }
+
+    /// The head, lowercased, and the bytes of a file.
+    fn fetch(&self, ask: &str, url: &str) -> (String, Vec<u8>) {
+        let file = url.strip_prefix("/_blob/").unwrap();
+        let line = format!("GET /api/agent/mine?id={ask}&file={file}");
+        let mut out = Vec::new();
+        let mut s = open(self.addr, &line, &[&self.header]);
+        s.read_to_end(&mut out).unwrap();
+        let split = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8_lossy(&out[..split]).to_ascii_lowercase();
+        (head, out[split + 4..].to_vec())
     }
 
     fn push(&self, id: &str, ask: Value) -> Reply {
@@ -100,11 +127,28 @@ impl Served {
     }
 
     fn with(change: impl FnOnce(&mut Api)) -> Self {
+        Self::on(|_| Store::open_in_memory().unwrap(), change)
+    }
+
+    /// With its files in a directory, as in production.
+    fn on_disk(change: impl FnOnce(&mut Api)) -> Self {
+        Self::on(|dir| Store::open(dir.join("board.db")).unwrap(), change)
+    }
+
+    /// The names in the directory of its files.
+    fn disk(&self) -> Vec<String> {
+        let files = std::fs::read_dir(self.owner.data_dir.join("blobs")).unwrap();
+        files
+            .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .collect()
+    }
+
+    fn on(open: impl FnOnce(&Path) -> Store, change: impl FnOnce(&mut Api)) -> Self {
         let owner = Owner::of(&temp_dir());
         let mut access = Access::open(&owner.data_dir).unwrap();
         let mut token = |role: &Role| bearer(access.new_role_token(role).unwrap().reveal());
         let headers = [token(&eng()), token(&prod())];
-        let board = Board::new(Store::open_in_memory().unwrap());
+        let board = Board::new(open(&owner.data_dir));
         let config = Config::default();
         let mut api = Api {
             door: Door::new(&owner.data_dir),
@@ -196,6 +240,28 @@ fn with(field: &str, value: Value) -> Value {
     let mut ask = ask();
     ask[field] = value;
     ask
+}
+
+/// A type and the bytes.
+type File<'a> = (&'a str, &'a [u8]);
+
+/// The body of a push with files: its first line, then their bytes.
+fn bringing(mut push: Value, files: &[File]) -> Vec<u8> {
+    let uploads = files
+        .iter()
+        .map(|(ty, bytes)| json!({ "type": ty, "size": bytes.len() }));
+    push["uploads"] = uploads.collect();
+    let mut body = push.to_string().into_bytes();
+    body.push(b'\n');
+    files.iter().for_each(|(_, bytes)| body.extend(*bytes));
+    body
+}
+
+/// An ask that shows the first `n` files of its push.
+fn showing(n: usize) -> Value {
+    let files =
+        (0..n).map(|n| json!({ "name": format!("File {n}"), "url": format!("upload:{n}") }));
+    with("files", files.collect())
 }
 
 // ---- the round trip ----
@@ -613,7 +679,7 @@ fn a_body_the_board_does_not_know_is_refused_by_name() {
         assert!(!message.contains("SECRET"), "{message}");
     }
     for ty in ["Content-Type: text/plain", "Accept: */*"] {
-        let refused = board.eng.send("push", ty, &good.to_string());
+        let refused = board.eng.send("push", ty, good.to_string());
         assert_refused(&refused, 415, "not_json", ty);
     }
     for (path, code) in [
@@ -1156,4 +1222,401 @@ fn a_body_too_big_or_too_slow_is_refused_and_the_client_hears_why() {
     let body = body.replace('ф', "\\u0444");
     assert!(body.len() > 2 * MAX_DOC_BYTES);
     assert_eq!(board.eng.send("push", JSON, &body).0, 200);
+}
+
+// ---- files ----
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\xff{}\n";
+
+#[test]
+fn a_push_brings_its_files_and_the_ask_names_them_by_their_place() {
+    let board = Served::on_disk(|_| {});
+    let mut doc = showing(2);
+    // The one place where the ask's own words may look like a file.
+    doc["files"][0]["name"] = json!("upload:1");
+    doc["project"] =
+        json!({ "map": { "base": "upload:0" }, "table": ["upload:2"], "x": "upload:x" });
+    let csv: &[u8] = b"a,b\n1,2\n";
+    let files = [
+        ("image/png", PNG),
+        ("audio/webm; codecs=opus", b"\n\n"),
+        ("text/csv", csv),
+    ];
+    let up = board.eng.push_files("q", doc, &files);
+    let want =
+        json!({ "id": "q", "version": 1, "state": "open", "long": [], "downloads": ["upload:2"] });
+    assert_eq!((up.0, &up.2), (200, &want));
+
+    let ask = board.eng.reads("mine?id=q")["ask"].clone();
+    let urls = [
+        &ask["files"][0]["url"],
+        &ask["files"][1]["url"],
+        &ask["project"]["table"][0],
+    ];
+    assert_eq!(ask["project"]["map"]["base"], *urls[0]);
+    assert_eq!(
+        (&ask["files"][0]["name"], &ask["project"]["x"]),
+        (&json!("upload:1"), &json!("upload:x"))
+    );
+    let types = ["image/png", "audio/webm", "application/octet-stream"];
+    for ((url, ty), (_, bytes)) in urls.into_iter().zip(types).zip(files) {
+        let (head, got) = board.eng.fetch("q", url.as_str().unwrap());
+        assert_eq!(got, bytes, "{ty}");
+        assert!(head.contains(&format!("content-type: {ty}")), "{head}");
+    }
+    // Without files the form is only another way to send the JSON.
+    assert_eq!(board.eng.push_files("plain", showing(0), &[]).0, 200);
+}
+
+/// What every refused push has to leave behind.
+fn assert_nothing_stored(board: &Served, case: &str) {
+    let left = board.store(|s| (s.blobs().unwrap().len(), s.cursor().unwrap()));
+    assert_eq!(left, (0, 0), "{case}");
+    assert!(board.disk().is_empty(), "{case}: {:?}", board.disk());
+}
+
+/// Each push with its refusal and what the message says.
+fn bad_pushes() -> Vec<(Value, Vec<File<'static>>, u16, &'static str, &'static str)> {
+    let push = |ask: Value| json!({ "id": "q", "ask": ask });
+    let one = || vec![("image/png", PNG)];
+    let mut twice = showing(1);
+    twice["project"] = json!({ "map": "upload:1" });
+    let mut unnamed = showing(1);
+    // Only a whole value names a file, and only where files are named.
+    unnamed["context"] = json!(["upload:1"]);
+    unnamed["project"] = json!({ "text": "see upload:1", "upload:1": 1 });
+    vec![
+        (push(showing(8)), one(), 422, "unknown_file", "/files/1/url"),
+        (push(twice), one(), 422, "unknown_file", "/project"),
+        (
+            push(unnamed),
+            [one(), one()].concat(),
+            422,
+            "invalid",
+            "upload:1",
+        ),
+        (push(ask()), one(), 422, "invalid", "upload:0"),
+        (
+            push(showing(2)),
+            vec![("image/png", PNG), ("image/png", b"")],
+            400,
+            "malformed",
+            "file 1 is empty",
+        ),
+        (
+            push(showing(1)),
+            vec![("image/png", b"x"); 101],
+            413,
+            "uploads_too_big",
+            "at most 100",
+        ),
+        (
+            push(showing(1)),
+            vec![("image/png", &[0; 4097])],
+            413,
+            "uploads_too_big",
+            "at most 4096",
+        ),
+        (
+            json!({ "id": "q", "ask": showing(1), "role": "product" }),
+            one(),
+            400,
+            "malformed",
+            "role",
+        ),
+        (
+            json!({ "id": "q", "version": 1, "publish": true }),
+            one(),
+            400,
+            "malformed",
+            "no files",
+        ),
+        (
+            json!({ "id": "q", "version": 1, "ask": showing(1) }),
+            one(),
+            404,
+            "not_found",
+            "q",
+        ),
+        (
+            json!({ "id": "Bad Id", "ask": showing(1) }),
+            one(),
+            422,
+            "invalid",
+            "an ask id",
+        ),
+    ]
+}
+
+#[test]
+fn a_refused_push_leaves_none_of_its_files() {
+    let board = Served::on_disk(|api| api.max_push = 4096);
+    for (push, files, status, code, hint) in bad_pushes() {
+        let refused = board.eng.send("push", FILES, bringing(push, &files));
+        assert_refused(&refused, status, code, hint);
+        let message = refused.2["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{hint}: {message}");
+        assert_nothing_stored(&board, hint);
+    }
+    // As much as it may be.
+    let full = board
+        .eng
+        .push_files("q", showing(1), &[("image/png", &[0; 4096])]);
+    assert_eq!(full.0, 200, "{full:?}");
+}
+
+/// What is wrong with the body itself, and not with what it says.
+#[test]
+fn a_body_that_is_not_what_its_first_line_says_is_refused() {
+    let board = Served::on_disk(|api| api.max_push = 4096);
+    let good = bringing(
+        json!({ "id": "q", "ask": showing(1) }),
+        &[("image/png", PNG)],
+    );
+    let short = &good[..good.len() - 1];
+    let long = [&good[..], b"x"].concat();
+    let line = good.iter().position(|b| *b == b'\n').unwrap();
+    let endless = vec![b' '; 4 * MAX_DOC_BYTES + 1];
+    let sized = |size: &str| {
+        format!(r#"{{"id":"q","ask":{{}},"uploads":[{{"type":"image/png","size":{size}}}]}}"#)
+    };
+    let [negative, float] = ["-1", "1e9"].map(|size| sized(size).into_bytes());
+    let sum = format!(
+        r#"{{"id":"q","uploads":[{0},{0}]}}"#,
+        r#"{"type":"a/b","size":18446744073709551615}"#
+    );
+    let bodies: [(&[u8], u16, &str, &str); 9] = [
+        (short, 400, "malformed", "of file 0"),
+        (&long, 400, "malformed", "after the last file"),
+        (&good[..line], 400, "malformed", "after 0 of"),
+        (b"", 400, "malformed", "line 1"),
+        (b"\n{}", 400, "malformed", "line 1"),
+        (&endless, 413, "too_big", "first line"),
+        (&negative, 400, "malformed", "uploads: expected u64"),
+        (&float, 400, "malformed", "uploads: expected u64"),
+        (sum.as_bytes(), 413, "uploads_too_big", "4096"),
+    ];
+    for (body, status, code, hint) in bodies {
+        let refused = board.eng.send("push", FILES, body);
+        assert_refused(&refused, status, code, hint);
+        let message = refused.2["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{hint}: {message}");
+    }
+    let as_json = board.eng.send("push", JSON, &good[..line]);
+    assert_refused(&as_json, 400, "malformed", "files announced in plain JSON");
+    assert!(as_json.2["message"]
+        .as_str()
+        .unwrap()
+        .contains("vnd.keelboard.push"));
+    assert_refused(
+        &board.eng.send("push?x=1", FILES, &good),
+        400,
+        "bad_query",
+        "a query",
+    );
+    let elsewhere = board.eng.send("settle", FILES, br#"{"id":"q"}"#);
+    assert_refused(&elsewhere, 415, "not_json", "only a push brings files");
+    assert_nothing_stored(&board, "a bad body");
+}
+
+/// The client writes the whole body before it reads: closing on it would reset the connection.
+#[test]
+fn a_client_that_is_still_sending_hears_the_refusal() {
+    let board = Served::with(|api| api.max_push = 8 << 20);
+    let big = vec![7; (8 << 20) + 1];
+    let refused = board
+        .eng
+        .push_files("q", showing(1), &[("image/png", &big)]);
+    assert_refused(&refused, 413, "uploads_too_big", "a byte too many");
+    assert_eq!(refused.2["limit"], 8 << 20);
+    // And one that listens hears it before it has sent a single byte of the file.
+    let line = bringing(json!({ "id": "q", "ask": 1 }), &[("image/png", &big)]);
+    let line = &line[..line.len() - big.len()];
+    let early = board
+        .eng
+        .starts("push", FILES, line.len() + big.len(), line);
+    assert_refused(&early_reply(&early), 400, "malformed", "a bad first line");
+}
+
+#[test]
+fn an_upload_cut_off_in_the_middle_leaves_nothing_and_gives_its_place_back() {
+    let board = Served::on_disk(|api| api.body_timeout = Duration::from_millis(600));
+    let body = bringing(
+        json!({ "id": "q", "ask": showing(1) }),
+        &[("image/png", &[7; 9000])],
+    );
+    let half = || {
+        board
+            .eng
+            .starts("push", FILES, body.len(), &body[..body.len() - 4000])
+    };
+    // More of them than may be in memory at once.
+    for _ in 0..5 {
+        drop(half());
+    }
+    std::thread::sleep(SETTLED);
+    assert_nothing_stored(&board, "cut off");
+    let slow = [half(), half()];
+    std::thread::sleep(Duration::from_millis(100));
+    // Waits for a place and gets it once the slow ones have had their time.
+    let started = Instant::now();
+    assert_eq!(board.eng.send("push", FILES, &body).0, 200);
+    assert!(
+        started.elapsed() > Duration::from_millis(300),
+        "it didn't wait"
+    );
+    for slow in slow {
+        assert_refused(&reply(slow), 408, "too_slow", "half a file");
+    }
+}
+
+#[test]
+fn a_push_that_finds_no_place_in_time_is_told_to_try_again() {
+    let board = Served::with(|api| api.body_timeout = Duration::from_millis(600));
+    let body = bringing(
+        json!({ "id": "q", "ask": showing(1) }),
+        &[("image/png", &[7; 9000])],
+    );
+    let half = || board.eng.starts("push", FILES, body.len(), &body[..5000]);
+    // Two hold the places, and two more take them after that.
+    let slow = [(); 4].map(|()| {
+        let slow = half();
+        std::thread::sleep(Duration::from_millis(50));
+        slow
+    });
+    assert_refused(
+        &board.eng.send("push", FILES, &body),
+        503,
+        "busy",
+        "no place",
+    );
+    // Everything else goes on.
+    assert_eq!(board.eng.push("plain", ask()).0, 200);
+    drop(slow);
+    std::thread::sleep(SETTLED);
+    assert_eq!(board.eng.send("push", FILES, &body).0, 200);
+}
+
+#[test]
+fn a_push_with_files_sent_again_stores_no_second_copy() {
+    let board = Served::on_disk(|_| {});
+    let files: [File; 2] = [("image/png", PNG), ("text/csv", b"a,b")];
+    let first = board.eng.push_files("q", showing(2), &files).2;
+    let stored = board.store(|s| s.blobs().unwrap());
+    let before = board.cursor();
+    assert_eq!(board.eng.push_files("q", showing(2), &files).2, first);
+    let other: [File; 3] = [
+        ("image/png", b"PNG"),
+        ("image/gif", PNG),
+        ("text/csv", b"a;b"),
+    ];
+    for (n, changed) in [(0, other[0]), (0, other[1]), (1, other[2])] {
+        let mut files = files;
+        files[n] = changed;
+        let refused = board.eng.push_files("q", showing(2), &files);
+        assert_refused(&refused, 409, "version_required", "another file");
+    }
+    assert_eq!(board.cursor(), before);
+    assert_eq!(board.store(|s| s.blobs().unwrap()), stored);
+    assert_eq!(board.disk().len(), 2);
+    // As a correction it is a new file, and what the ask no longer names stays for now.
+    let fixed = json!({ "id": "q", "version": 1, "ask": showing(2) });
+    let fixed = board
+        .eng
+        .send("push", FILES, bringing(fixed, &[other[0], files[1]]));
+    assert_eq!(fixed.2["version"], 2, "{fixed:?}");
+    assert_eq!(board.store(|s| s.blobs().unwrap().len()), 4);
+}
+
+#[test]
+fn of_two_identical_pushes_at_once_one_is_stored() {
+    let board = Served::on_disk(|_| {});
+    let big = vec![7; 1 << 20];
+    let both = Arc::new(Barrier::new(2));
+    let pushes = [(); 2].map(|()| {
+        let (agent, both, big) = (board.eng.clone(), Arc::clone(&both), big.clone());
+        std::thread::spawn(move || {
+            both.wait();
+            agent.push_files("q", showing(1), &[("image/png", &big)])
+        })
+    });
+    let [one, other] = pushes.map(|push| push.join().unwrap());
+    assert_eq!((one.0, &one.2), (200, &other.2));
+    let left = board.store(|s| (s.blobs().unwrap().len(), s.cursor().unwrap()));
+    assert_eq!(left, (1, 1));
+    assert_eq!(board.disk().len(), 1);
+}
+
+#[test]
+fn a_reviewer_opens_the_files_of_the_draft_it_reads_and_no_others() {
+    let board = Served::new();
+    let url =
+        |id: &str| board.eng.reads(&format!("mine?id={id}"))["ask"]["files"][0]["url"].clone();
+    let mut draft = showing(1);
+    draft["status"] = json!("draft");
+    let svg: &[u8] = b"<svg onload='alert(1)'/>";
+    assert_eq!(
+        board
+            .eng
+            .push_files("draft", draft, &[("image/svg+xml", svg)])
+            .0,
+        200
+    );
+    assert_eq!(
+        board
+            .eng
+            .push_files("open", showing(1), &[("image/png", PNG)])
+            .0,
+        200
+    );
+    let (in_draft, in_open) = (url("draft"), url("open"));
+    let [in_draft, in_open] = [&in_draft, &in_open].map(|url| url.as_str().unwrap());
+
+    let (head, bytes) = board.prod.fetch("draft", in_draft);
+    assert_eq!(bytes, svg);
+    for line in [
+        "http/1.1 200",
+        "content-type: application/octet-stream",
+        "content-disposition: attachment",
+        "x-content-type-options: nosniff",
+        "content-security-policy: default-src 'none'; sandbox",
+        "cache-control: no-store",
+    ] {
+        assert!(head.contains(line), "{line} missing from {head}");
+    }
+    let file = |url: &str| url.replace("/_blob/", "");
+    let get =
+        |who: &Agent, id: &str, url: &str| who.get(&format!("mine?id={id}&file={}", file(url)));
+    let of_another = get(&board.prod, "open", in_open);
+    assert_refused(&of_another, 403, "wrong_role", "another role's ask");
+    // Its draft is no way to the files of its other asks, and the reply doesn't say that they exist.
+    let through_draft = get(&board.prod, "draft", in_open);
+    assert_refused(&through_draft, 404, "not_found", "a file of another ask");
+    let never = get(&board.prod, "draft", &format!("/_blob/{}", "0".repeat(32)));
+    assert_eq!(through_draft.2, never.2);
+    assert_eq!(board.eng.fetch("open", in_open).1, PNG);
+    for query in [
+        "mine?id=draft&file=",
+        "mine?id=draft&file=../board.db",
+        "mine?file=0&id=draft",
+    ] {
+        assert_refused(&board.prod.get(query), 400, "bad_query", query);
+    }
+    board.eng.does(
+        "push",
+        json!({ "id": "draft", "version": 1, "publish": true }),
+    );
+    let published = get(&board.prod, "draft", in_draft);
+    assert_refused(&published, 403, "wrong_role", "no longer a draft");
+}
+
+#[test]
+fn files_the_quota_has_no_room_for_are_refused_together() {
+    let small = |dir: &Path| Store::open(dir.join("board.db")).unwrap();
+    let board = Served::on(|dir| small(dir).with_blob_quota(100), |_| {});
+    let two: [File; 2] = [("image/png", &[1; 60]), ("image/png", &[2; 60])];
+    let refused = board.eng.push_files("q", showing(2), &two);
+    assert_refused(&refused, 507, "quota_full", "120 of 100 bytes");
+    assert_nothing_stored(&board, "quota");
+    assert_eq!(board.eng.push_files("q", showing(1), &two[..1]).0, 200);
 }

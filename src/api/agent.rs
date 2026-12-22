@@ -4,6 +4,7 @@
 
 use axum::body::Bytes;
 use axum::extract::{Extension, FromRequest, FromRequestParts, RawQuery, Request, State};
+use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{any, get, post};
@@ -13,19 +14,26 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
-use super::{from_json, json_response, since, Refused, Shared};
+use super::upload::{self, Announced, Files};
+use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
+use crate::blobs::BlobId;
 use crate::error::Error;
+use crate::http::blob_response;
 use crate::model::{is_name_byte, Exchange, Role, Versioned};
 use crate::store::Store;
 
 /// Behind the check for a role's token.
 pub(super) fn routes() -> Router<Shared> {
     Router::new()
-        .route("/agent/push", post(push).fallback(unknown_call))
         .route("/agent/inbox", get(inbox).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
         .route("/agent/mine", get(mine).fallback(unknown_call))
+}
+
+/// By itself, because its check is another one: a push can bring files.
+pub(super) fn push_route() -> Router<Shared> {
+    Router::new().route("/agent/push", post(push).fallback(unknown_call))
 }
 
 /// Open to anybody, whatever they send: a newer client has to hear that the board is older.
@@ -46,34 +54,44 @@ async fn unknown_call() -> Refused {
 
 /// A call that sends something: whose it is, and what it says. A query would be dropped unseen, so it is
 /// refused.
-struct Call<T>(Role, T);
+pub(super) struct Call<T>(pub Role, pub T);
 
 impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
     type Rejection = Refused;
 
     async fn from_request(request: Request, shared: &Shared) -> Result<Self, Refused> {
         let (mut parts, body) = request.into_parts();
-        let role = parts.extensions.get::<Role>().cloned();
-        let RawQuery(query) = RawQuery::from_request_parts(&mut parts, shared)
-            .await
-            .unwrap_or_else(|never| match never {});
-        if query.is_some_and(|q| !q.is_empty()) {
-            return Err(bad_query("this call takes no parameters, only a body"));
-        }
+        let role = caller(&mut parts, shared).await?;
         let body = Bytes::from_request(Request::new(body), shared).await;
         let body = body.map_err(|e| Refused::internal(&e))?;
-        // The check that stands before every route here has put it there.
-        let role =
-            role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))?;
-        let Value::Object(fields) = from_json(&parts.headers, &body)? else {
-            return Err(malformed("send a JSON object"));
-        };
-        typed::<T>(fields)?;
-        // As JSON the last of two fields with one name counts. Read as the call itself, two are refused.
-        let said = serde_json::from_slice(&body);
-        let said = said.map_err(|e| malformed(&twice(&e)))?;
-        Ok(Call(role, said))
+        if !is_json(&parts.headers) {
+            return Err(not_json());
+        }
+        Ok(Call(role, call_of(&body)?))
     }
+}
+
+/// Whose call it is, if it has no query.
+pub(super) async fn caller(parts: &mut Parts, shared: &Shared) -> Result<Role, Refused> {
+    let RawQuery(query) = RawQuery::from_request_parts(parts, shared)
+        .await
+        .unwrap_or_else(|never| match never {});
+    if query.is_some_and(|q| !q.is_empty()) {
+        return Err(bad_query("this call takes no parameters, only a body"));
+    }
+    // The check that stands before every route here has put it there.
+    let role = parts.extensions.get::<Role>().cloned();
+    role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))
+}
+
+/// The JSON of a call.
+pub(super) fn call_of<T: DeserializeOwned>(json: &[u8]) -> Result<T, Refused> {
+    let Value::Object(fields) = parsed(json)? else {
+        return Err(malformed("send a JSON object"));
+    };
+    typed::<T>(fields)?;
+    // As JSON the last of two fields with one name counts. Read as the call itself, two are refused.
+    serde_json::from_slice(json).map_err(|e| malformed(&twice(&e)))
 }
 
 /// The parser names the field, unless the first of the two has the wrong type: then it quotes that one.
@@ -109,29 +127,42 @@ fn typed<T: DeserializeOwned>(fields: Map<String, Value>) -> Result<T, Refused> 
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PushBody {
+pub(super) struct PushBody {
     id: String,
     /// The version a correction has read, or the one that was reviewed.
     version: Option<i64>,
     ask: Option<Map<String, Value>>,
     #[serde(default)]
     publish: bool,
+    /// Its files, in the order in which their bytes follow.
+    #[serde(default)]
+    pub uploads: Vec<Announced>,
 }
 
-async fn push(
-    State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<PushBody>,
-) -> Result<Response, Refused> {
+async fn push(State(shared): State<Shared>, request: Request) -> Result<Response, Refused> {
+    let (Call(role, body), files) = if upload::brings_files(request.headers()) {
+        upload::receive(request, &shared).await?
+    } else {
+        let call: Call<PushBody> = Call::from_request(request, &shared).await?;
+        if !call.1.uploads.is_empty() {
+            return Err(malformed(&format!(
+                "uploads: a push with files is Content-Type: {}, this JSON on its first line and then the bytes",
+                upload::CONTENT_TYPE
+            )));
+        }
+        (call, Files::default())
+    };
+    let board = shared.board;
     let PushBody { id, version, .. } = body;
     let done = match (body.ask, body.publish, version) {
         (Some(ask), false, _) => {
             let put_up = move |s: &mut Store| {
-                let out = put_up(s, &role, &id, ask.clone(), version);
+                let out = put_up(s, &role, &id, ask.clone(), version, &files);
                 or_answer(s, out)
             };
             board.call(put_up).await
         }
-        (None, true, Some(version)) => {
+        (None, true, Some(version)) if files.uploads.is_empty() => {
             let publish = move |s: &mut Store| {
                 let out = s.publish(&role, &id, version);
                 let out = out.and_then(|pushed| pushed_reply(s, pushed));
@@ -141,7 +172,7 @@ async fn push(
         }
         _ => {
             return Err(malformed(
-                "send an ask, or publish: true with the version that was reviewed",
+                "send an ask, or publish: true with the version that was reviewed and no files",
             ))
         }
     };
@@ -156,6 +187,7 @@ fn put_up(
     id: &str,
     mut ask: Map<String, Value>,
     version: Option<i64>,
+    files: &Files,
 ) -> crate::Result<Value> {
     // Before anything else is said about the ask that has this id.
     let live = store.own(role, id)?;
@@ -168,8 +200,13 @@ fn put_up(
     ask.entry("status").or_insert_with(|| "open".into());
     ask.entry("createdAt")
         .or_insert_with(|| created.unwrap_or_else(|| store.now().into()));
-    let pushed = store.push(role, id, ask.into(), version)?;
-    pushed_reply(store, pushed)
+    let pushed = store.push_with_files(role, id, ask.into(), version, &files.uploads)?;
+    let mut reply = pushed_reply(store, pushed)?;
+    let downloads = files.downloads();
+    if !downloads.is_empty() {
+        reply["downloads"] = downloads.into();
+    }
+    Ok(reply)
 }
 
 fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
@@ -192,7 +229,7 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
 /// Everything `role` has to settle, at once; with `?since=<cursor>`, once the owner has done something
 /// to one of its asks or the wait is over.
 async fn inbox(
-    State(Shared { board, api }): State<Shared>,
+    State(Shared { board, api, .. }): State<Shared>,
     Extension(role): Extension<Role>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
@@ -292,26 +329,46 @@ fn withdrawn_reply(Exchange { ask, answer }: &Exchange) -> Value {
 
 // ---- mine ----
 
-/// The role's own asks without their texts; with `?id=<id>`, one ask whole.
+/// The role's own asks without their texts; with `?id=<id>`, one ask whole; with `&file=<id>` after that,
+/// a file that ask names.
 async fn mine(
     State(Shared { board, .. }): State<Shared>,
     Extension(role): Extension<Role>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refused> {
-    let id = match query.as_deref().filter(|q| !q.is_empty()) {
-        None => None,
-        Some(q) => {
-            let id = q.strip_prefix("id=");
-            let id = id.filter(|id| !id.is_empty() && id.bytes().all(is_name_byte));
-            let id = id.ok_or_else(|| bad_query("the only parameter is id=<the id of an ask>"))?;
-            Some(id.to_owned())
-        }
+    let (id, file) = match query.as_deref().filter(|q| !q.is_empty()) {
+        None => (None, None),
+        Some(q) => wanted(q).ok_or_else(|| {
+            bad_query("the parameters are id=<the id of an ask>, and after it &file=<the 32 digits of a file's url>")
+        })?,
     };
+    if let (Some(id), Some(file)) = (id.clone(), file) {
+        let read = move |s: &mut Store| s.readable_file(&role, &id, file);
+        let file = board.call(read).await??;
+        return file.map(blob_response).ok_or_else(|| {
+            Refused::new(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "this ask names no such file, or the board no longer has it",
+            )
+        });
+    }
     let read = move |s: &mut Store| match &id {
         Some(id) => Ok(whole(&s.readable(&role, id)?)),
         None => list(s, &role),
     };
     Ok(json_response(&board.call(read).await??))
+}
+
+/// What a query of `mine` asks for: an ask, and maybe one file of it.
+fn wanted(query: &str) -> Option<(Option<String>, Option<BlobId>)> {
+    let query = query.strip_prefix("id=")?;
+    let (id, file) = match query.split_once("&file=") {
+        Some((id, file)) => (id, Some(BlobId::parse(file)?)),
+        None => (query, None),
+    };
+    let is_id = !id.is_empty() && id.bytes().all(is_name_byte);
+    is_id.then(|| (Some(id.to_owned()), file))
 }
 
 fn list(store: &Store, role: &Role) -> crate::Result<Value> {
@@ -460,6 +517,6 @@ fn bad_query(message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, "bad_query", message)
 }
 
-fn malformed(message: &str) -> Refused {
+pub(super) fn malformed(message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, "malformed", message)
 }

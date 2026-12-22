@@ -1,5 +1,7 @@
 //! One HTTP request with exactly the headers a test gives it.
 
+#![allow(dead_code)] // compiled into each test file that names it, and not all of them need `early_reply`
+
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
@@ -24,6 +26,23 @@ pub fn reply(mut s: TcpStream) -> Reply {
     s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut out = String::new();
     s.read_to_string(&mut out).unwrap();
+    parsed(&out)
+}
+
+/// A reply that comes while the request is still being sent. The connection stays open after it.
+pub fn early_reply(mut s: &TcpStream) -> Reply {
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut out = Vec::new();
+    let mut byte = [0];
+    // Every refusal is one flat JSON object.
+    while !out.ends_with(b"}") {
+        s.read_exact(&mut byte).unwrap();
+        out.push(byte[0]);
+    }
+    parsed(&String::from_utf8(out).unwrap())
+}
+
+fn parsed(out: &str) -> Reply {
     let (head, body) = out.split_once("\r\n\r\n").unwrap();
     let status = head.split(' ').nth(1).unwrap().parse().unwrap();
     let body = serde_json::from_str(body).unwrap_or(Value::Null);

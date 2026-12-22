@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
 use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{AnswerIn, BlobId, BlobMeta, Error, LongText, Pushed, Role, Store, Volume};
+use keelboard::{AnswerIn, BlobId, BlobMeta, Error, LongText, Pushed, Role, Store, Upload, Volume};
 use serde_json::{json, Value};
 
 mod common;
@@ -2435,4 +2435,228 @@ fn a_roles_cursor_moves_with_what_the_owner_does_to_its_asks_and_with_nothing_el
     assert!(moved(&s), "a reopening");
     s.remove("q", None).unwrap();
     assert!(moved(&s), "a removal");
+}
+
+// ---- files that come with a push (ADR-0014) ----
+
+fn upload(byte: u8, size: usize) -> Upload {
+    Upload::new("image/png", vec![byte; size])
+}
+
+/// An ask that shows the first `n` files of its push.
+fn bringing(n: usize) -> Value {
+    let mut doc = ask(&ENG, T1);
+    let files = (0..n).map(|n| json!({ "name": "shot", "url": format!("upload:{n}") }));
+    doc["files"] = files.collect();
+    doc
+}
+
+/// The names in the blob directory of `dir`.
+fn on_disk(dir: &std::path::Path) -> Vec<String> {
+    let files = std::fs::read_dir(dir.join("blobs")).unwrap();
+    let mut names: Vec<_> = files
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A board whose quota is taken: `ended` shows a file that can go. The push of two more files, which also
+/// replaces `older`, is refused by `fault`, and then the board has to be as it was.
+fn refused_push(name: &str, fault: impl Fn(&rusqlite::Connection)) {
+    let dir = blob_dir(name);
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap().with_blob_quota(100);
+    s.push_with_files(&ENG, "ended", bringing(1), None, &[upload(1, 60)])
+        .unwrap();
+    s.withdraw(&ENG, "ended", 1, "moot").unwrap();
+    s.push(&ENG, "older", ask(&ENG, T1), None).unwrap();
+    let (rows, files) = (raw(&db), on_disk(&dir));
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    fault(&conn);
+    let mut doc = bringing(2);
+    doc["replaces"] = json!("older");
+    // One comes by each way: written ahead, or by the push itself.
+    let mut new = [upload(2, 40), upload(3, 40)];
+    new[0].stage(&s.staging().unwrap()).unwrap();
+    assert!(s
+        .push_with_files(&ENG, "q", doc.clone(), None, &new)
+        .is_err());
+    conn.execute_batch("drop trigger if exists t; drop table if exists child;")
+        .unwrap();
+    assert_eq!(raw(&db), rows, "{name}");
+    let mut left = on_disk(&dir);
+    left.retain(|name| !name.ends_with(".tmp"));
+    assert_eq!(left, files, "{name}");
+    // The same call again, as when the database was busy: nothing else was in its way, and now the old file
+    // makes room.
+    s.push_with_files(&ENG, "q", doc, None, &new).unwrap();
+    drop(new);
+    assert_eq!(on_disk(&dir).len(), 2);
+    let sizes = s.blobs().unwrap();
+    for (blob, byte) in sizes.iter().zip([2, 3]) {
+        assert_eq!(s.blob(blob.id).unwrap().unwrap().bytes, [byte; 40]);
+    }
+    assert_eq!(s.ask("older").unwrap().unwrap().doc["replacedBy"], "q");
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_push_that_fails_at_any_step_leaves_no_file_and_evicts_none() {
+    let trigger = |when: &'static str| {
+        move |conn: &rusqlite::Connection| {
+            let sql =
+                format!("create trigger t {when} begin select raise(abort, 'dies here'); end");
+            conn.execute_batch(&sql).unwrap();
+        }
+    };
+    refused_push("push-event", trigger("before insert on events"));
+    refused_push("push-eviction", trigger("before delete on blobs"));
+    refused_push("push-row", trigger("before insert on blobs"));
+    // Both files are written, and the commit itself fails.
+    refused_push("push-commit", |conn| {
+        conn.execute_batch(
+            "create table child(id references asks(id) deferrable initially deferred);
+             create trigger t after insert on blobs begin insert into child values('nobody'); end",
+        )
+        .unwrap();
+    });
+}
+
+/// The same with a volume that can't take a file back: what a kill between the files and the commit leaves.
+#[test]
+fn files_of_a_push_that_was_killed_before_its_commit_go_at_the_next_start() {
+    let dir = blob_dir("push-kill");
+    let db = dir.join("board.db");
+    let volume = || Undeleting(DirVolume::open(dir.join("blobs")).unwrap());
+    let mut s = Store::open(&db).unwrap().with_volume(volume()).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "create table child(id references asks(id) deferrable initially deferred);
+         create trigger t after insert on blobs begin insert into child values('nobody'); end",
+    )
+    .unwrap();
+    let new = [upload(1, 9), upload(2, 9)];
+    assert!(s
+        .push_with_files(&ENG, "q", bringing(2), None, &new)
+        .is_err());
+    // Another one was only written ahead.
+    let mut ahead = upload(3, 9);
+    ahead.stage(&dir.join("blobs")).unwrap();
+    std::mem::forget(ahead);
+    assert_eq!(on_disk(&dir).len(), 3, "nothing to clean up");
+    conn.execute_batch("drop trigger t; drop table child")
+        .unwrap();
+    drop((s, conn));
+    let mut s = Store::open(&db).unwrap();
+    assert!(on_disk(&dir).is_empty());
+    assert_eq!((s.ask("q").unwrap(), s.cursor().unwrap()), (None, 0));
+    s.push_with_files(&ENG, "q", bringing(2), None, &new)
+        .unwrap();
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A volume with room for so many more files.
+struct Narrow {
+    inner: MemVolume,
+    left: Arc<AtomicU64>,
+    held: Arc<AtomicU64>,
+}
+
+impl Volume for Narrow {
+    fn write(&mut self, id: BlobId, bytes: &[u8]) -> io::Result<()> {
+        let left = self.left.load(Ordering::SeqCst);
+        if left == 0 {
+            return Err(io::Error::from(io::ErrorKind::StorageFull));
+        }
+        self.left.store(left - 1, Ordering::SeqCst);
+        self.held.fetch_add(1, Ordering::SeqCst);
+        self.inner.write(id, bytes)
+    }
+    fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>> {
+        self.inner.read(id)
+    }
+    fn remove(&mut self, id: BlobId) -> io::Result<()> {
+        if self.inner.read(id)?.is_some() {
+            self.held.fetch_sub(1, Ordering::SeqCst);
+        }
+        self.inner.remove(id)
+    }
+    fn recover(&mut self) -> io::Result<Vec<BlobId>> {
+        self.inner.recover()
+    }
+}
+
+#[test]
+fn a_disk_that_fills_up_in_the_middle_of_a_push_keeps_none_of_its_files() {
+    let [left, held] = [2, 0].map(|n| Arc::new(AtomicU64::new(n)));
+    let volume = Narrow {
+        inner: MemVolume::default(),
+        left: Arc::clone(&left),
+        held: Arc::clone(&held),
+    };
+    let mut s = store().with_volume(volume).unwrap();
+    let new = [1, 2, 3].map(|b| upload(b, 9));
+    assert!(matches!(
+        s.push_with_files(&ENG, "q", bringing(3), None, &new),
+        Err(Error::DiskFull(_))
+    ));
+    assert_eq!(held.load(Ordering::SeqCst), 0, "files left behind");
+    assert_eq!((s.ask("q").unwrap(), s.cursor().unwrap()), (None, 0));
+    assert!(ids(&s).is_empty());
+    left.store(3, Ordering::SeqCst);
+    s.push_with_files(&ENG, "q", bringing(3), None, &new)
+        .unwrap();
+    assert_eq!(held.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn a_push_makes_room_for_its_files_but_never_at_the_cost_of_one_it_names() {
+    let mut s = store().with_blob_quota(100);
+    for (id, byte) in [("first", 1), ("second", 2)] {
+        s.push_with_files(&ENG, id, bringing(1), None, &[upload(byte, 40)])
+            .unwrap();
+        s.withdraw(&ENG, id, 1, "moot").unwrap();
+    }
+    let [first, second] = ids(&s)[..] else {
+        panic!("two files")
+    };
+    // The first would go first, but the new ask shows it again.
+    let mut doc = bringing(1);
+    doc["project"] = json!({ "before": first.url() });
+    s.push_with_files(&ENG, "q", doc, None, &[upload(3, 60)])
+        .unwrap();
+    assert!(s.blob(first).unwrap().is_some());
+    assert_eq!(s.blob(second).unwrap(), None);
+    // One file fits what is left without the other, and together they don't.
+    let held = ids(&s);
+    let two = [upload(4, 40), upload(5, 40)];
+    s.withdraw(&ENG, "q", 1, "moot").unwrap();
+    s.push(
+        &ENG,
+        "pins",
+        ask_showing(&s.blob(first).unwrap().unwrap().meta),
+        None,
+    )
+    .unwrap();
+    assert!(matches!(
+        s.push_with_files(&ENG, "two", bringing(2), None, &two),
+        Err(Error::BlobQuota { size: 80, room: 60 })
+    ));
+    assert_eq!(ids(&s), held, "a refused push evicted a file");
+}
+
+/// The owner has lowered the quota. A push without files needs no room and must not be refused for it.
+#[test]
+fn a_push_without_files_goes_up_on_a_board_over_its_quota() {
+    let mut s = store();
+    s.push_with_files(&ENG, "shown", bringing(1), None, &[upload(1, 60)])
+        .unwrap();
+    s.put_blob(&[2; 60], "image/png").unwrap();
+    let held = ids(&s);
+    let mut s = s.with_blob_quota(50);
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    assert_eq!(ids(&s), held);
 }
