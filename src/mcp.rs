@@ -31,7 +31,7 @@ const MAX_CALLS: usize = 16;
 /// whose reply is lost can be sent again.
 const LAST_REPLIES: Duration = Duration::from_secs(1);
 
-/// Serves until the client closes `input` or no longer reads `output`.
+/// Serves until the client closes `input`, or sends something and no longer reads `output`.
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
     let server = Arc::new(Server {
         output: Mutex::new(Box::new(output)),
@@ -74,8 +74,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Server {
     fn listen(self: &Arc<Self>, mut input: impl BufRead, about: &About) -> io::Result<()> {
-        while !lock(&self.running).unread {
-            let line = match next_line(&mut input)? {
+        loop {
+            let line = next_line(&mut input)?;
+            // What it asks for now would be done without anybody hearing of it.
+            if lock(&self.running).unread {
+                break;
+            }
+            let line = match line {
                 Line::End => break,
                 Line::TooLong => {
                     self.say(&protocol::too_long(MAX_LINE));

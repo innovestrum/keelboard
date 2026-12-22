@@ -67,6 +67,7 @@ If one of the tries may have reached the board, the failure is `no_reply` and sa
 
 - `KEELBOARD_URL`, by default `http://127.0.0.1:8080`. **Plain `http` only to `localhost`, `127.0.0.1` or `[::1]`,** the names the board itself always answers to, and `localhost` has to resolve to this computer. Anybody on the way to another computer could read the token.
 - `KEELBOARD_TOKEN_FILE`. A file that its group or others may read or write is refused, as `ssh` does. `KEELBOARD_TOKEN` is for places without files; both together are refused. There is no option for the token: the process list would show it.
+- A file of an ask with a whole key of the board's in it isn't sent either ([0016](0016-mcp-server.md#files)).
 - What isn't a role token isn't sent. A key of the owner's, a sign-in or a device code among them (0011), gets a message of its own.
 - **No redirect is followed.** The token goes to the configured address only. `http_proxy` and the like aren't read.
 

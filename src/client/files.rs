@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use serde_json::{json, Map, Value};
 
 use super::error::ClientError;
-use super::text::shown;
+use super::text::{holds_a_key, shown};
 use crate::blobs::{refs_in_ask, BlobId};
 use crate::config::{MIB, MOST_MAX_PUSH_MIB};
 
@@ -169,13 +169,16 @@ impl<'a> Opened<'a> {
         let steady = bytes.len() as u64 == self.meta.len()
             && after.len() == self.meta.len()
             && after.modified().ok() == self.meta.modified().ok();
-        match steady {
-            true => Ok(bytes),
-            false => Err(unusable(
-                self.path,
-                &"the file changed while it was read: send it once it is written",
-            )),
+        if !steady {
+            let why = "the file changed while it was read: send it once it is written";
+            return Err(unusable(self.path, &why));
         }
+        // Another role can open the files of a draft, and backups keep them.
+        if holds_a_key(&bytes) {
+            let why = "a key of the board's is in this file, so it wasn't sent";
+            return Err(unusable(self.path, &why));
+        }
+        Ok(bytes)
     }
 }
 

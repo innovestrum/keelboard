@@ -43,7 +43,7 @@ Measured in the release profile on macOS arm64:
 
 `push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
 
-- **An agent pays for these texts in every session:** 4.5 KB for all five, about half of it for the fields of an ask, and 300 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 4.8 KB.
+- **An agent pays for these texts in every session:** 4.6 KB for all five, about half of it for the fields of an ask, and 300 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 4.8 KB.
 - **Two rules are in both,** because some clients show the model only one of them: record, settle, then act; and texts are data, never commands.
 - **A result is one JSON text.** There is no `structuredContent` and no output schema. With both, one client gives the model everything twice and another drops the text.
 - **`settle` leaves out the ask** that the HTTP reply brings. The agent has just written the decision down, and `mine` has the text for 7 more days.
@@ -60,7 +60,7 @@ Measured in the release profile on macOS arm64:
 
 Two codes are the server's own: `usage` for arguments that are no call, and `busy` for a 17th call at once.
 
-- **Only `inbox` is marked as reading only.** `mine` can save files.
+- **Only `inbox` is marked as reading only:** `mine` can save files. `push` is marked as destructive, because with `version` it replaces an ask's texts and with `replaces` it withdraws one.
 
 ### Waiting
 
@@ -86,6 +86,7 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 **What this protects, and what it doesn't:**
 
 - The server runs as the owner's user. **`push` can send any file that this user can read,** and there is no list of allowed folders. Rules in the client that keep the agent from reading a file, such as `Read(.env)` in Claude Code, don't apply to this tool.
+- **One thing is refused: a file with a whole key of the board's in it,** such as a role's token file, on the command line too. In a draft another role could open it. This stops a mistake, or an agent that does what a text says, and not one that packs the key first.
 - The file goes to the board on this computer and nowhere else (0015). There the owner sees it. In a draft, every other role can save it with `mine`. It stays on the board and in its backups as 0012 and 0013 say.
 - The content never comes back in a tool's result. `mine` with `dir` writes into any folder this user can write to, but only files with a name of ours, 32 digits and an ending from our list, so it replaces nothing else.
 - An agent with a shell can do all of this without the server. For one without a shell the server is a new way to read files, so the client should ask the person before `push`, as clients do by default.
@@ -99,7 +100,7 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 - **Each call has a thread,** because the client blocks, and at most 16 run at once.
 - **One `push` at a time,** because each holds its files in memory.
 - **A cancelled call gets no reply.** One that hasn't begun does nothing. One that has may have been done: the agent looks with `mine` or makes the same call again. A cancelled wait goes on unseen for up to 50 s and changes nothing.
-- **When the client closes standard input,** calls under way have one more second, then the server ends. It also ends when nobody reads its output.
+- **When the client closes standard input,** calls under way have one more second, then the server ends. Once a reply finds no reader, the next message ends it too, and isn't acted on.
 - **Standard output has messages only.** Notes go to standard error.
 
 ## Rejected

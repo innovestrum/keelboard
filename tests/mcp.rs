@@ -488,6 +488,26 @@ fn a_path_is_absolute_or_it_is_refused() {
     );
 }
 
+/// A text of somebody else's asks for it, and in a draft another role could open the file.
+#[test]
+fn a_file_with_a_key_of_the_board_in_it_is_not_sent() {
+    let board = Served::new();
+    let proxy = Proxy::new(board.addr, |_, _| Act::Pass);
+    let mut client = Session::via(&board, &proxy);
+    let token = fs::read_to_string(board.dir.join("product")).unwrap();
+    let notes = format!("export KEELBOARD_TOKEN={}\n", token.replace("kbr_", "kbo_"));
+    fs::write(board.dir.join("notes.txt"), notes).unwrap();
+    for file in ["engineering", "product", "notes.txt"] {
+        let mut draft = showing(json!([{ "name": "n", "path": board.dir.join(file) }]));
+        draft["status"] = json!("draft");
+        let push = json!({ "id": "q", "ask": draft });
+        let refusal = client.refused("push", push, "bad_file", "mend");
+        let message = refusal["message"].as_str().unwrap();
+        assert!(message.contains("it wasn't sent"), "{message}");
+    }
+    assert!(proxy.seen().is_empty(), "something was sent");
+}
+
 // ---- refusals ----
 
 #[test]
@@ -793,14 +813,19 @@ fn a_client_that_reads_no_more_ends_the_server_too() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    let ping = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n";
+    // The reply to the first is lost, so the second is no longer done.
+    let ping = json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" });
+    let push = json!({ "name": "push", "arguments": { "id": "q", "ask": ask() } });
+    let push = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": push });
+    write!(input, "{ping}\n{push}\n").unwrap();
     let started = Instant::now();
     while child.try_wait().unwrap().is_none() {
         assert!(started.elapsed() < LONG, "still there");
-        let _ = input.write_all(ping.as_bytes());
         std::thread::sleep(Duration::from_millis(10));
     }
     assert!(child.wait().unwrap().success());
+    let mut client = Session::of(&board, "engineering");
+    assert_eq!(client.done("mine", json!({})), json!({ "asks": [] }));
 }
 
 // ---- texts of others ----

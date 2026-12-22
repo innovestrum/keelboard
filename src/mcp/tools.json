@@ -34,6 +34,7 @@
                 "properties": {
                   "name": {"type": "string", "description": "Caption"},
                   "path": {"type": "string", "description": "Absolute path. The page shows png, jpg, gif, webp, webm, ogg, mp3, wav; the rest are downloads"},
+                  "type": {"type": "string", "description": "If the name of the file misleads, such as audio/webm for sound in .webm"},
                   "url": {"type": "string", "description": "Instead of path: a file the board has"}
                 },
                 "required": ["name"]
@@ -52,7 +53,7 @@
       "required": ["id"],
       "additionalProperties": false
     },
-    "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+    "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "inbox",
