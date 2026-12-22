@@ -142,9 +142,8 @@ fn owner_key() -> Result<(), CommandError> {
     }
     let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
     hand_out(&access.new_owner_key()?)?;
-    eprintln!("This is the owner's key; one made before it no longer works. Save it in a password manager: the board can't show it again.");
-    // TODO(#16): the page asks for the key → drop this line.
-    eprintln!("The page doesn't ask for it yet.");
+    eprintln!("This is the owner's key. Save it in a password manager, because the board can't show it again, and paste it on the board's page to sign in.");
+    eprintln!("A key made before it no longer works, and every browser is signed out.");
     Ok(())
 }
 

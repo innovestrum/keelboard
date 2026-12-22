@@ -55,7 +55,7 @@ A full one:
 }
 ```
 
-An answer as stored. The owner's side sends all of it except `at` and `askVersion`:
+An answer as stored. The owner's side sends all of it except `at`, `askVersion` and `auth`:
 
 ```json
 {
@@ -64,11 +64,12 @@ An answer as stored. The owner's side sends all of it except `at` and `askVersio
   "at": "2026-12-21T09:42:10.123Z",
   "for": "2026-12-21T09:00:00Z",
   "askVersion": 1,
+  "auth": "owner-key",
   "project": { "retryOrders": [5012] }
 }
 ```
 
-`askVersion` is the version of the ask that was live when the answer arrived. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
+`askVersion` is the version of the ask that was live when the answer arrived. `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
 | cruiso's field | Now | Rule |
 |---|---|---|

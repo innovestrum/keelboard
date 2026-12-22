@@ -6,11 +6,14 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY schema schema
 COPY src src
+# The touch: every checkout on this machine shares the cached target, and cargo goes by file times. Sources
+# older than another checkout's build would count as built, and the image would hold that one's program.
 # The explicit --target keeps +crt-static off build scripts and proc-macros, which can't link
 # statically, while the binary stays static whatever rustc's musl default becomes.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     set -eux; \
+    touch src/lib.rs src/main.rs; \
     target="$(rustc -vV | sed -n 's/^host: //p')"; \
     RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target "$target"; \
     cp "target/$target/release/keelboard" /keelboard; \

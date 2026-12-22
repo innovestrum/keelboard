@@ -4,8 +4,8 @@
 //! cargo run --example demo
 //! ```
 //!
-//! The board lives in a temporary directory and goes away at Ctrl-C. A few seconds after the start
-//! one more ask arrives, without a reload.
+//! It prints the owner's key to sign in with. The board lives in a temporary directory and goes away
+//! at Ctrl-C. A few seconds after the start one more ask arrives, without a reload.
 
 use std::error::Error;
 use std::io::ErrorKind;
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::server::serve;
-use keelboard::{Api, Config, Limits, Role, Store};
+use keelboard::{Access, Api, Config, Limits, Role, Store};
 use serde_json::{json, Value};
 
 const LATE: Duration = Duration::from_secs(10);
@@ -70,12 +70,17 @@ fn listen(config: &Config) -> Outcome<TcpListener> {
 }
 
 fn show(store: Store, listener: TcpListener, config: &Config) -> Outcome<()> {
+    let key = Access::open(&config.data_dir)?.new_owner_key()?;
     let board = Board::new(store);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        println!("Open http://{}", listener.local_addr()?);
+        println!(
+            "Open http://{} and sign in with this key:",
+            listener.local_addr()?
+        );
+        println!("{}", key.reveal());
         println!("One more ask arrives in {LATE:?}. Ctrl-C stops the demo.");
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let app = router(

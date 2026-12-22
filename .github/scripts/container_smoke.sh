@@ -3,7 +3,8 @@
 #   .github/scripts/container_smoke.sh keelboard:dev
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
 # on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
-# running container and imported on a fresh volume comes back whole, without the keys made there.
+# running container and imported on a fresh volume comes back whole, without the keys made there: it
+# starts closed, and opens to the key made next.
 # Needs cargo besides Docker.
 set -euo pipefail
 
@@ -70,6 +71,21 @@ volume_tar() {
   docker run --rm -i --read-only -v "$volume:/data" --entrypoint tar "$image" -C /data "$@"
 }
 
+status() {
+  curl -s -o /dev/null -w '%{http_code}' "$@"
+}
+
+# Signs in with the commands of README's "Keys". The sign-in goes to curl in a file, so none is printed
+# or in the process list.
+sign_in() {
+  docker exec -t "$name" keelboard owner-key >"$work/key" || fail "owner-key failed on a terminal"
+  grep -oE '^kbo_[0-9a-f]{64}' "$work/key" >"$work/owner" || fail "owner-key showed no key"
+  printf '{"key":"%s"}' "$(cat "$work/owner")" \
+    | curl -fsS -H 'Content-Type: application/json' -d @- "http://127.0.0.1:$port/api/sign-in" >"$work/reply" \
+    || fail "the owner's key doesn't sign in"
+  sed -E 's/.*"(kbs_[0-9a-f]{64})".*/Authorization: Bearer \1/' "$work/reply" >"$work/signed-in"
+}
+
 store_inode() {
   docker run --rm -v "$volume:/data" --entrypoint stat "$image" -c %i /data/board.db
 }
@@ -79,7 +95,7 @@ wait_healthy
 uid="$(docker exec "$name" id -u)"
 [ "$uid" != 0 ] || fail "runs as root"
 [ "$(curl -fsS "http://127.0.0.1:$port/healthz")" = ok ] || fail "/healthz from the host is not ok"
-foreign="$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: rebind.example' "http://127.0.0.1:$port/healthz")"
+foreign="$(status -H 'Host: rebind.example' "http://127.0.0.1:$port/healthz")"
 [ "$foreign" = 421 ] || fail "foreign Host got $foreign, want 421"
 stop_clean
 inode="$(store_inode)"
@@ -106,8 +122,10 @@ grep -qxE 'kbr_[0-9a-f]{64}' "$work/token" || fail "role-token printed no token"
 [ "$(wc -l <"$work/token")" -eq 1 ] || fail "role-token printed more than the token"
 [ "$(docker exec "$name" stat -c '%a %u' /data/access.db)" = "600 $uid" ] || fail "access.db is not the board's own"
 if docker exec "$name" keelboard owner-key >"$work/key" 2>&1; then fail "owner-key ran without a terminal"; fi
-docker exec -t "$name" keelboard owner-key >"$work/key" || fail "owner-key failed on a terminal"
-grep -qE '^kbo_[0-9a-f]{64}' "$work/key" || fail "owner-key showed no key"
+sign_in
+sed 's/^/Authorization: Bearer /' "$work/token" >"$work/role"
+[ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 200 ] || fail "the owner can't read the board"
+[ "$(status -H "@$work/role" "http://127.0.0.1:$port/api/board")" = 403 ] || fail "a role token reads the owner's board"
 docker exec "$name" keelboard revoke engineering
 [ -z "$(docker exec "$name" keelboard roles)" ] || fail "a revoked role is still listed"
 stop_clean
@@ -115,15 +133,17 @@ stop_clean
 volume="$name-restored"
 docker run --rm --read-only -v "$volume:/data" -v "$work/board.keelboard:/board.keelboard:ro" \
   "$image" import /board.keelboard
+files="$(docker run --rm -v "$volume:/data" --entrypoint ls "$image" -A /data)"
+if grep -q access <<<"$files"; then fail "the restored board has keys: $files"; fi
 start
 wait_healthy
+[ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 401 ] || fail "the restored board isn't closed"
+sign_in
 for blob in "$work"/seeded/blobs/*; do
-  curl -fsS "http://127.0.0.1:$port/_blob/$(basename "$blob")" | cmp - "$blob" || fail "blob $(basename "$blob") differs"
+  curl -fsS -H "@$work/signed-in" "http://127.0.0.1:$port/_blob/$(basename "$blob")" | cmp - "$blob" || fail "blob $(basename "$blob") differs"
 done
 stop_clean
 mkdir "$work/restored"
 volume_tar -c board.db blobs | tar -C "$work/restored" -x
 board_test container_smoke_restored_the_seeded_board
-files="$(docker run --rm -v "$volume:/data" --entrypoint ls "$image" -A /data)"
-if grep -q access <<<"$files"; then fail "the restored board has keys: $files"; fi
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, keys)"
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, keys, sign-in)"

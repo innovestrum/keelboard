@@ -45,6 +45,7 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         note: note.into(),
         for_created_at: created.into(),
         project: None,
+        auth: None,
     }
 }
 
@@ -310,7 +311,7 @@ fn project_data_comes_back_equal_and_means_nothing_to_the_board() {
     assert_eq!(given["choice"], Value::Null);
     assert_eq!(taken.ask.doc["project"], project_data());
     s.reopen("q1-1").unwrap();
-    let removed = s.remove("q1-1").unwrap();
+    let removed = s.remove("q1-1", None).unwrap();
     assert_eq!(s.ask("q1-1").unwrap().unwrap().doc, removed.doc);
     assert_eq!(removed.doc["project"], project_data());
 }
@@ -357,7 +358,7 @@ fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     assert!(settled.ask.doc.to_string().len() > MAX_DOC_BYTES);
     assert!(settled.answer.unwrap().doc.to_string().len() > MAX_DOC_BYTES);
     s.reopen("q1-1").unwrap();
-    s.remove("q1-1").unwrap();
+    s.remove("q1-1", None).unwrap();
     s.settle(&ENG, "q1-1", None, None).unwrap();
     s.delete_now("q1-1").unwrap();
 }
@@ -471,7 +472,7 @@ fn answers_are_taken_per_role() {
 fn an_owner_removal_is_the_record() {
     let mut s = store();
     decided(&mut s, "q1-1", ask(&ENG, T1));
-    let removed = s.remove("q1-1").unwrap();
+    let removed = s.remove("q1-1", None).unwrap();
     assert_eq!(removed.doc["status"], "removed");
     assert!(
         s.answer("q1-1").unwrap().is_none(),
@@ -489,7 +490,7 @@ fn an_owner_removal_is_the_record() {
         assert!(matches!(refused, Err(Error::Removed(_))), "{refused:?}");
     }
     // A second delete from the page changes nothing.
-    assert_eq!(s.remove("q1-1").unwrap().version, removed.version);
+    assert_eq!(s.remove("q1-1", None).unwrap().version, removed.version);
     assert_eq!(s.list(Some(&ENG), Some("removed")).unwrap().len(), 1);
 }
 
@@ -497,7 +498,7 @@ fn an_owner_removal_is_the_record() {
 fn a_removal_reaches_its_role_until_that_acknowledges_it() {
     let mut s = store();
     decided(&mut s, "q", ask(&ENG, T1));
-    let removed = s.remove("q").unwrap();
+    let removed = s.remove("q", None).unwrap();
     let told = s.unsettled(&ENG).unwrap();
     assert_eq!(told[0].ask, removed);
     assert_eq!(told[0].answer, None, "a removal is never an answer");
@@ -605,7 +606,7 @@ fn rotation_takes_what_was_longest_without_an_open_ask_and_never_an_open_asks_bl
     // They end in another order than they came.
     s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
     let loose = put(&mut s, "");
-    s.remove("removed").unwrap();
+    s.remove("removed", None).unwrap();
     s.answer_ask("settled", answer(Some("a"), "", T1)).unwrap();
     s.settle(&ENG, "settled", Some(1), None).unwrap();
     // The first one's blob, shown by the last one too: it goes with that.
@@ -682,7 +683,7 @@ fn a_blob_the_open_asks_leave_no_room_for_is_refused_and_evicts_nothing() {
         "a refused put evicted a blob"
     );
     // Once the ask is removed its blob can go too.
-    s.remove("q1-1").unwrap();
+    s.remove("q1-1", None).unwrap();
     s.put_blob(&[3; 50], "image/png").unwrap();
     assert_eq!(s.blob(shown.id).unwrap(), None);
 }
@@ -1051,7 +1052,7 @@ fn a_settle_locks_the_answer_and_returns_what_was_shown() {
     let frozen =
         |r: Option<Error>| matches!(r, Some(Error::NotOpen { status, .. }) if status == "settled");
     assert!(frozen(s.answer_ask("q", answer(Some("b"), "", T1)).err()));
-    assert!(frozen(s.remove("q").err()));
+    assert!(frozen(s.remove("q", None).err()));
     let mut fixed = ask(&ENG, T1);
     fixed["title"] = json!("Another title");
     assert!(frozen(s.push(&ENG, "q", fixed, Some(2)).err()));
@@ -1246,7 +1247,7 @@ fn ended() -> Store {
     s.push(&ENG, "withdrawn", ask(&ENG, T1), None).unwrap();
     s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
     s.push(&ENG, "removed", ask(&ENG, T1), None).unwrap();
-    s.remove("removed").unwrap();
+    s.remove("removed", None).unwrap();
     s
 }
 
@@ -1353,8 +1354,8 @@ fn an_ended_ask_stays_seven_days_and_everything_else_as_long_as_it_takes() {
     for id in ["settled", "answered"] {
         s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
     }
-    s.remove("removed").unwrap();
-    s.remove("acknowledged").unwrap();
+    s.remove("removed", None).unwrap();
+    s.remove("acknowledged", None).unwrap();
     s.settle(&ENG, "acknowledged", None, None).unwrap();
     s.settle(&ENG, "settled", Some(1), None).unwrap();
     s.settle(&ENG, "with-file", Some(1), None).unwrap();
@@ -2040,7 +2041,7 @@ fn a_draft_is_for_agents_only() {
     ));
     for refused in [
         s.answer_ask("q", answer(Some("a"), "", T1)).err(),
-        s.remove("q").err(),
+        s.remove("q", None).err(),
         s.reopen("q").err(),
         s.delete_now("q").err(),
         s.draft("unknown").err(),

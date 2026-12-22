@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner reads and answers asks on the default page. Step 3 adds tokens and sign-in with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
+Step 2 of the plan, the container, is done; step 3 is open. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, and the owner signs in with a key and answers asks on the default page. Step 3 goes on with the agents' calls (MCP and CLI); after it come a richer default page and waking agents. Until the MCP server, only a program that uses the crate can put up an ask; `cargo run --example demo` is one.
 
 ## Develop
 
@@ -18,8 +18,9 @@ Rust 1.89 or newer (`rust-version` in `Cargo.toml`).
 cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo deny check          # cargo install cargo-deny
-cargo run --example demo                  # the page with sample asks: http://127.0.0.1:8080
+cargo run --example demo                  # the page with sample asks: http://127.0.0.1:8080; prints the key to sign in with
 KEELBOARD_DATA_DIR=/tmp/kb cargo run      # an empty board on the same address
+KEELBOARD_DATA_DIR=/tmp/kb cargo run -- owner-key   # the key to sign in to it with
 curl http://127.0.0.1:8080/healthz        # ok
 ```
 
@@ -43,6 +44,7 @@ Docker 25 or newer (or OrbStack) on the host; the image is Alpine with a static 
 docker build -t keelboard .
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
 curl http://127.0.0.1:8080/healthz        # ok; docker ps shows (healthy); the page is on http://127.0.0.1:8080
+docker exec -it keelboard keelboard owner-key   # shows the key to sign in with, once: save it in a password manager
 docker stop keelboard                     # SIGTERM: drains, closes SQLite, exits 0
 .github/scripts/container_smoke.sh keelboard   # what CI checks; needs cargo too
 ```
@@ -66,7 +68,7 @@ docker run --rm --read-only -v keelboard-samples:/data \
 docker run -d --name keelboard-samples --read-only -v keelboard-samples:/data -p 127.0.0.1:8081:8080 keelboard
 ```
 
-The board is on http://127.0.0.1:8081. To remove it: `docker rm -f keelboard-samples && docker volume rm keelboard-samples && rm /tmp/samples.keelboard`.
+The board is on http://127.0.0.1:8081, and `docker exec -it keelboard-samples keelboard owner-key` shows the key for it: an export carries none. To remove it: `docker rm -f keelboard-samples && docker volume rm keelboard-samples && rm /tmp/samples.keelboard`.
 
 ## Configure
 
@@ -76,7 +78,7 @@ Environment only, parsed in `src/config.rs`; a bad value stops the start with a 
 |---|---|---|
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address to listen on. In a container, `0.0.0.0`, with the port published on the host's loopback. |
 | `KEELBOARD_PORT` | `8080` | TCP port; `0` takes a free one, named in the startup line. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and, once a command for keys has run, `access.db`. In a container, `/data`. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/` and `access.db`. In a container, `/data`. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the board also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -91,6 +93,16 @@ Every request passes a Host and Origin check first: a `Host` not in the list abo
 ## Back up and restore
 
 Export before every upgrade: a newer build migrates the database when it starts, and an older build then refuses it.
+
+To upgrade a container, take the backup below, then replace the container on the same volume:
+
+```sh
+docker build -t keelboard .
+docker stop keelboard && docker rm keelboard                     # the volume stays
+docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
+```
+
+**A board from before sign-in starts closed.** Its asks are kept. Make a key ([Keys](#keys)) and sign in. Don't go back to a build from before sign-in: it ignores the keys, and where it still opens the database, anybody who reaches the port can read and answer.
 
 In a container, back up while it runs:
 
@@ -124,8 +136,7 @@ Exit codes: 0 done, 1 refused or failed, 2 a bad command line. Without arguments
 
 ## Keys
 
-<!-- TODO(#16): the routes check keys → drop the next paragraph and say when to make one. -->
-**Nothing asks for a key yet, so there is no need to make one.** The commands come first; the sign-in on the page and the check on the routes follow ([#16](https://github.com/innovestrum/keelboard/issues/16)).
+**A new board is closed until you make the owner's key.** Run the first command, save the key in a password manager, and paste it on the page. The browser then stays signed in until 30 days pass without use.
 
 ```sh
 docker exec -it keelboard keelboard owner-key        # shows the owner's key once; only on a terminal
@@ -135,10 +146,13 @@ docker exec keelboard keelboard roles                # the roles that have a tok
 docker exec keelboard keelboard revoke engineering
 ```
 
-- A new key or token ends the one before it at once. The board keeps only their hashes, so it can't show one again.
+- A new key or token ends the one before it at once, and a new owner's key signs every browser out. The board keeps only their hashes, so it can't show one again. Lost the key? Make a new one.
+- The page shows how many browsers are signed in. If one isn't yours, make a new owner's key: "Sign out everywhere" alone doesn't stop somebody who has the key.
+- A role token doesn't open the owner's page or its routes. The agents' own routes come with [#63](https://github.com/innovestrum/keelboard/issues/63).
+- `http://127.0.0.1:8080` and `http://localhost:8080` are two addresses to a browser, so each needs its own sign-in.
 - Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
-- The keys are in `access.db` in the data directory, not in an export. A restored board has none.
+- The keys are in `access.db` in the data directory, not in an export. A restored board has none and starts closed.
 - On a Mac, use `docker exec` and not a binary on the host, as with an import.
 
 What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-sign-in.md).
@@ -148,13 +162,16 @@ What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-si
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
-| `GET /_blob/{id}` | The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
-| `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
+| `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /`, `/board.js`, `/board.css` | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
+| `GET /api/sign-in` | Whether the board has an owner's key. Open to anybody. |
+| `POST /api/sign-in` | `{"key"}`, the owner's key. Gives the browser its sign-in, and a cookie that opens files only. |
+| `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
 | `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 
-The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. **They ask for no token yet** ([#16](https://github.com/innovestrum/keelboard/issues/16)): any program that reaches the port can read the asks and answer as the owner, so put no real asks on the board before that.
+The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. All but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`, with a role token `403 not_owner`. A program that runs as your user, or can use Docker, can still get around that ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 
 ## Layout
 
@@ -163,11 +180,11 @@ The `/api` routes are the board page's. [ADR-0009](docs/decisions/0009-default-p
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/cli.rs`: the command line: `export`, `import`, the commands for keys or, with no arguments, the server.
-- `src/access.rs`: the owner's key and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
+- `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with.
-- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
+- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/door.rs`: the check that lets only the signed-in owner through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports; `tests/access.rs`: the commands for keys, beside a running server.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives and killed imports; `tests/access.rs`: the commands for keys, beside a running server.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

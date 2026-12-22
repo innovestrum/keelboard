@@ -9,22 +9,29 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout};
 use std::sync::mpsc;
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use axum::routing::post;
 use axum::Router;
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Api, Config, Limits, Role, Stopped, Store};
+use keelboard::{Api, Config, Door, Limits, Role, Stopped, Store};
 use serde_json::json;
 
+#[path = "common/owner.rs"]
+mod owner;
+use owner::Owner;
 #[path = "common/serving.rs"]
 mod serving;
 use serving::{fire, start, stop, Running, WAIT};
 #[path = "common/temp.rs"]
 mod temp;
 use temp::temp_dir;
+
+/// Files are for the signed-in owner; `tests/door.rs` has everybody else.
+static OWNER: LazyLock<Owner> =
+    LazyLock::new(|| Owner::of(&Path::new(env!("CARGO_TARGET_TMPDIR")).join("server-owner")));
 
 fn wal(db: &Path) -> PathBuf {
     let mut p = db.as_os_str().to_owned();
@@ -440,7 +447,9 @@ fn a_stop_while_a_client_waits_for_a_slot_drains_at_once() {
 fn fetch(addr: SocketAddr, path: &str) -> (String, Vec<u8>) {
     let mut s = TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(WAIT)).unwrap();
-    let req = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+    let auth = OWNER.header();
+    let req =
+        format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{auth}\r\nConnection: close\r\n\r\n");
     s.write_all(req.as_bytes()).unwrap();
     let mut out = Vec::new();
     s.read_to_end(&mut out).unwrap();
@@ -459,7 +468,10 @@ fn blob_app(blobs: &[(&[u8], &str)], limits: Limits) -> (Running, Vec<String>) {
     let app = router(
         board.clone(),
         HostPolicy::new(&[]),
-        Api::from(&Config::default()),
+        Api {
+            door: Door::new(&OWNER.data_dir),
+            ..Api::from(&Config::default())
+        },
     );
     (start(app, board, limits), urls)
 }
@@ -514,7 +526,11 @@ fn a_client_that_stops_reading_a_blob_is_cut_after_the_write_timeout() {
         drain: WAIT,
     };
     let (server, urls) = blob_app(&[(&big, "image/png")], limits);
-    let ask = format!("GET {} HTTP/1.1\r\nHost: localhost\r\n\r\n", urls[0]);
+    let auth = OWNER.header();
+    let ask = format!(
+        "GET {} HTTP/1.1\r\nHost: localhost\r\n{auth}\r\n\r\n",
+        urls[0]
+    );
 
     // A slow reader that keeps reading gets it all: each pause is under the timeout.
     let mut slow = TcpStream::connect(server.addr).unwrap();
@@ -643,10 +659,11 @@ fn binary_clears_overdue_asks_at_the_start_and_only_those() {
     let store = Store::open(dir.join("board.db")).unwrap();
     let store = withdrawn_at(store, "overdue", "2020-01-01T00:00:00.000Z");
     withdrawn_at(store, "recent", "2999-01-01T00:00:00.000Z");
+    let owner = Owner::of(&dir).header();
     let (mut child, _stdout, addr) = listening(&mut binary(&dir));
     let deadline = Instant::now() + WAIT;
     let board = loop {
-        let (_, board) = get(addr, "/api/board", &["Host: localhost"]);
+        let (_, board) = get(addr, "/api/board", &["Host: localhost", &owner]);
         if !board.contains("overdue") || Instant::now() > deadline {
             break board;
         }

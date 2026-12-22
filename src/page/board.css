@@ -85,6 +85,22 @@ button.armed { color: var(--danger); }
 .tag.success { background: var(--success-soft); color: var(--success); }
 .tag.warning { background: var(--warning-soft); color: var(--warning); }
 
+#door { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+#door h2 { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
+#door p, #door pre { margin: 0 0 12px; }
+#door #ended:empty { display: none; }
+#door pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
+code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#door form { display: flex; flex-direction: column; align-items: flex-start; }
+#door label { margin-bottom: 6px; font-weight: 500; }
+.no-key details { margin-bottom: 12px; }
+#door details p:last-child { margin-bottom: 0; }
+#door:not(.no-key) details { margin-top: 8px; }
+summary { min-height: 44px; padding: 10px 0; color: var(--muted); cursor: pointer; }
+.no-key summary { color: var(--text); }
+#session { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-top: 20px; }
+#session .problem { flex-basis: 100%; }
+
 .body { padding: 0 18px 18px; }
 .body p, .body figure, .body blockquote { margin: 0 0 12px; }
 .body .question { font-size: 16px; font-weight: 600; }
@@ -107,8 +123,9 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 .option .tag { display: inline-block; font-weight: 400; }
 
 label[data-part="noteLabel"] { display: block; margin: 12px 0 6px; }
-textarea { display: block; width: 100%; min-height: 68px; padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; field-sizing: content; }
-.body .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
+textarea, #key { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; }
+textarea { min-height: 68px; resize: vertical; field-sizing: content; }
+.body .problem, #door .problem, #session .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions [data-part="remove"] { margin-left: auto; }
 
@@ -116,6 +133,7 @@ textarea { display: block; width: 100%; min-height: 68px; padding: 10px 12px; bo
   body { padding: 16px 12px 40px; }
   .head { gap: 10px; padding: 12px 14px; }
   .body { padding: 0 14px 14px; }
+  #signed-in { flex-basis: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

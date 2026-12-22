@@ -15,7 +15,9 @@ use serde_json::{json, Map, Value};
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{is_name_byte, Actor, AnswerIn, Event, Exchange, Pushed, Role, Versioned};
+use crate::model::{
+    is_name_byte, Actor, AnswerIn, Event, Exchange, OwnerAuth, Pushed, Role, Versioned,
+};
 
 mod drafts;
 mod ending;
@@ -529,6 +531,7 @@ impl Store {
         let mut doc = json!({
             "choice": input.choice, "note": note, "at": now, "for": created, "askVersion": live.version
         });
+        name_auth(&mut doc, input.auth);
         if let Some(project) = input.project {
             doc["project"] = Value::Object(project);
         }
@@ -539,6 +542,8 @@ impl Store {
              on conflict(id) do update set version = ?2, doc = ?3",
             params![id, version, json],
         )?;
+        let mut payload = json!({ "version": version });
+        name_auth(&mut payload, input.auth);
         append(
             &tx,
             &now,
@@ -546,7 +551,7 @@ impl Store {
             "ask.answered",
             Some(id),
             str_field(&live.doc, "role"),
-            json!({ "version": version }),
+            payload,
         )?;
         tx.commit()?;
         Ok(Versioned {
@@ -558,7 +563,7 @@ impl Store {
 
     /// The owner takes an open ask off the board. `removedAt` is the record, and stays when its role
     /// acknowledges it. The answer goes; a removal is never handed to an agent as an answer.
-    pub fn remove(&mut self, id: &str) -> Result<Versioned> {
+    pub fn remove(&mut self, id: &str, auth: Option<OwnerAuth>) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = shown_ask(&tx, id)?;
@@ -570,6 +575,8 @@ impl Store {
         merge(&mut doc, json!({ "status": "removed", "removedAt": now }));
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
+        let mut payload = json!({ "version": version });
+        name_auth(&mut payload, auth);
         append(
             &tx,
             &now,
@@ -577,7 +584,7 @@ impl Store {
             "ask.removed",
             Some(id),
             str_field(&doc, "role"),
-            json!({ "version": version }),
+            payload,
         )?;
         tx.commit()?;
         Ok(Versioned {
@@ -795,7 +802,7 @@ const ENDED_AT: &str =
 /// A random id no row holds yet.
 fn fresh_id(conn: &Connection) -> Result<BlobId> {
     loop {
-        let id = BlobId::random();
+        let id = BlobId::random()?;
         let taken: bool = conn.query_row(
             "select exists(select 1 from blobs where id = ?1)",
             [id.to_string()],
@@ -995,6 +1002,12 @@ fn is_decision(answer: &Versioned) -> bool {
 fn merge(doc: &mut Value, patch: Value) {
     if let (Some(d), Value::Object(p)) = (doc.as_object_mut(), patch) {
         d.extend(p);
+    }
+}
+
+fn name_auth(doc: &mut Value, auth: Option<OwnerAuth>) {
+    if let Some(auth) = auth {
+        doc["auth"] = auth.as_str().into();
     }
 }
 

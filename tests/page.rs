@@ -7,12 +7,18 @@ use std::net::{SocketAddr, TcpStream};
 use std::process::{Command, Stdio};
 
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Api, Config, Limits, Role, Store};
+use keelboard::{Access, Api, Config, Door, Limits, Role, Store};
 use serde_json::{json, Value};
 
+#[path = "common/owner.rs"]
+mod owner;
+use owner::Owner;
 #[path = "common/serving.rs"]
 mod serving;
 use serving::{start, start_at, stop, Running, WAIT};
+#[path = "common/temp.rs"]
+mod temp;
+use temp::temp_dir;
 
 fn role() -> Role {
     Role::new("engineering").unwrap()
@@ -24,6 +30,13 @@ struct Bench {
     server: Option<Running>,
     addr: SocketAddr,
     project_name: Option<String>,
+    owner: Owner,
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.owner.data_dir);
+    }
 }
 
 impl Bench {
@@ -34,6 +47,7 @@ impl Bench {
             server: None,
             addr: "127.0.0.1:0".parse().unwrap(),
             project_name: None,
+            owner: Owner::of(&temp_dir()),
         };
         bench.start();
         bench
@@ -42,6 +56,7 @@ impl Bench {
     fn start(&mut self) {
         let api = Api {
             project_name: self.project_name.clone(),
+            door: Door::new(&self.owner.data_dir),
             ..Api::from(&Config::default())
         };
         let app = router(self.board.clone(), HostPolicy::new(&[]), api);
@@ -76,6 +91,23 @@ impl Bench {
                     self.start();
                 }
                 json!(format!("http://{}", self.addr))
+            }
+            // What a browser that signed in before has kept.
+            "signed-in" => json!(self.owner.sign_in),
+            "key" => json!(self.owner.key.reveal()),
+            // As `owner-key` does it; with no key, as on a board from before there were any.
+            "new-key" => {
+                self.owner = Owner::of(&self.owner.data_dir);
+                Value::Null
+            }
+            "no-key" => {
+                std::fs::remove_file(self.owner.data_dir.join("access.db")).unwrap();
+                Value::Null
+            }
+            "expire" => {
+                let access = Access::open(&self.owner.data_dir);
+                access.unwrap().sign_out_everywhere().unwrap();
+                Value::Null
             }
             "stop" => {
                 self.stop();
@@ -120,7 +152,7 @@ impl Bench {
                 Value::Null
             }
             "remove" => {
-                self.store(move |s| s.remove(&id).unwrap());
+                self.store(move |s| s.remove(&id, None).unwrap());
                 Value::Null
             }
             "delete" => {
@@ -175,6 +207,7 @@ fn get(addr: SocketAddr, path: &str, host: &str) -> (String, String) {
 #[test]
 fn the_page_and_its_two_files_come_with_the_policy_and_behind_the_address_check() {
     let board = Board::new(Store::open_in_memory().unwrap());
+    // The page itself needs no key, so nothing here opens a data dir.
     let api = Api::from(&Config::default());
     let app = router(board.clone(), HostPolicy::new(&[]), api);
     let server = start(app, board, Limits::from(&Config::default()));
@@ -196,6 +229,8 @@ fn the_page_and_its_two_files_come_with_the_policy_and_behind_the_address_check(
         for rule in [
             "default-src 'none'",
             "script-src 'self';",
+            "connect-src 'self';",
+            "form-action 'none'",
             "frame-ancestors 'none'",
             "require-trusted-types-for 'script'",
         ] {
