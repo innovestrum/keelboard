@@ -31,7 +31,7 @@
           <span class="lines">
             <span class="title" data-part="title"></span>
             <span class="muted" data-part="meta"></span>
-            <span class="muted" data-part="frozen" hidden>Closed by the agent. The answer can't be changed.</span>
+            <span class="muted" data-part="frozen" hidden></span>
           </span>
           <span class="tag" data-part="tag"></span>
         </span>
@@ -39,6 +39,8 @@
     </h2>
     <div class="body" data-part="body" hidden>
       <p class="question" data-part="question"></p>
+      <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
+      <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
       <div data-part="context"></div>
       <div data-part="files"></div>
       <p class="muted" data-part="project">This ask has project data that this page doesn't show.</p>

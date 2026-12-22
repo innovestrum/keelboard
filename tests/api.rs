@@ -116,6 +116,37 @@ fn assert_refused(reply: &Reply, status: u16, code: &str, case: &str) {
 
 // ---- reading ----
 
+/// Neither in what the page reads nor in what wakes it, and its id is one the page has never heard of.
+#[test]
+fn a_draft_is_not_on_the_page_and_wakes_no_poll() {
+    let (server, board) = board_with(|s| push(s, "open"));
+    let before = get(server.addr, "/api/board").2;
+    let waiting = poll(server.addr, &before["cursor"]);
+    let mut doc = ask(T2);
+    doc["status"] = json!("draft");
+    write(&board, move |s| s.push(&role(), "q", doc, None).unwrap());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!waiting.is_finished(), "a draft woke the page");
+    let during = get(server.addr, "/api/board").2;
+    assert_eq!(
+        (&during["asks"], &during["cursor"]),
+        (&before["asks"], &before["cursor"])
+    );
+    for (route, body) in [
+        ("answer", json!({ "choice": "a", "note": "", "for": T2 })),
+        ("remove", json!({ "for": T2 })),
+        ("remove", json!({ "for": T1 })),
+    ] {
+        let refused = post(server.addr, &format!("/api/asks/q/{route}"), &body);
+        assert_refused(&refused, 404, "not_found", route);
+    }
+    write(&board, |s| s.publish(&role(), "q", 1).unwrap());
+    let woken = waiting.join().unwrap().2;
+    assert_eq!(woken["asks"][1]["id"], "q");
+    assert_eq!(woken["asks"][1]["status"], "open");
+    stop(server);
+}
+
 #[test]
 fn the_board_shows_open_and_ended_asks_and_answers() {
     let mut store = Store::open_in_memory().unwrap();

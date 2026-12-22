@@ -36,7 +36,7 @@ pub struct Board {
 
 /// What a waiting poll wakes on.
 struct Signals {
-    /// The cursor after the last store call.
+    /// The page's cursor after the last store call.
     seq: i64,
     stopping: bool,
 }
@@ -61,7 +61,7 @@ impl Board {
             .fail_when_busy()
             .expect("SQLite sets a busy timeout on any open connection");
         // A cursor that can't be read now only makes the first poll answer at once.
-        let seq = store.cursor().unwrap_or_default();
+        let seq = store.page_cursor().unwrap_or_default();
         let signals = Signals {
             seq,
             stopping: false,
@@ -141,7 +141,7 @@ impl Board {
 /// Runs before the store is released, so no reader sees a cursor that isn't announced yet.
 fn announce(store: &Store, signals: &watch::Sender<Signals>) {
     // Unreadable now, it is announced by the next call; a poll re-reads the board after its wait anyway.
-    let Ok(seq) = store.cursor() else { return };
+    let Ok(seq) = store.page_cursor() else { return };
     signals.send_if_modified(|s| std::mem::replace(&mut s.seq, seq) != seq);
 }
 

@@ -84,7 +84,7 @@ async function sendAnswer(id, fields) {
 
 // ---- hostile text ----
 
-const HOSTILE = ["name", "title", "question", "context", "label", "detail", "picture", "download", "missing"];
+const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "label", "detail", "picture", "download", "missing"];
 const payload = (field) => `<img src=x onerror="pwn('${field}')"><b>\u202E${field}</b>`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -96,6 +96,8 @@ async function hostileBoard() {
   await push("hostile", {
     title: payload("title"),
     question: payload("question"),
+    why: payload("why"),
+    blocks: `${payload("blocks")} ${wide}`,
     context: [payload("context"), wide, "javascript:pwn('link')", "</p></section><script>pwn('script')</script>"],
     options: [{ key: "a", label: payload("label"), detail: payload("detail") }, { key: "b", label: wide }],
     files: [
@@ -207,6 +209,28 @@ const checks = {
     await push("one", { title: "Title one, corrected" });
     await page.until("the correction shows", says("one", "corrected"));
     assert.equal(await page.get(note("one")), "half a sentence");
+    return page;
+  },
+
+  async "why now and what waits show only when the ask says so, and a replaced ask says that it was"() {
+    const page = await show(["plain"]);
+    for (const label of ["Why now", "Waits for"]) assert.equal(await page.get(says("plain", label)), false, label);
+    await page.get(`${card("plain")}.querySelector("textarea").focus()`);
+    await page.type("half a sentence");
+    await push("newer", { why: "The sale starts soon.", blocks: "The new page.", replaces: "plain" });
+    await page.until("the new ask shows", card("newer"));
+    await open(page, "newer");
+    assert(await page.get(says("newer", "Why now: The sale starts soon.")));
+    assert(await page.get(says("newer", "Waits for your answer: The new page.")));
+    const replaced = "The agent has replaced this ask with a newer one.";
+    await page.until("the old one says so", says("plain", `${replaced} Your text was not sent.`));
+    assert(await page.get(says("plain", "half a sentence")), "the text is lost");
+    await click(page, "plain", "Dismiss");
+    assert(await page.get(says("plain", replaced)));
+    assert.equal(await page.get(`document.getElementById("count").textContent`), "1 ask waits for you");
+    // A correction takes the lines away again.
+    await push("newer", { replaces: "plain" });
+    await page.until("they are gone", `!${says("newer", "Why now")} && !${says("newer", "Waits for")}`);
     return page;
   },
 
@@ -403,6 +427,7 @@ const checks = {
     const cases = [
       [json(503, "busy"), "The board is busy. Your answer was not saved. Try again in a moment."],
       [json(503, "stopping"), "The board is stopping. Your answer was not saved. Try again in a moment."],
+      [json(403, "needs_passkey"), "This ask needs your passkey, and this board can't check one yet. Your answer was not saved."],
       [json(507, "disk_full"), "The board's disk is full. Your answer was not saved."],
       [json(413, "too_big"), "Your text is too long. Your answer was not saved. Shorten it and send again."],
       [json(500, "internal"), "Something went wrong on the board. Its log says what. Your answer was not saved."],
@@ -474,6 +499,10 @@ const checks = {
       assert.equal(await page.get(cut), false, "text is cut");
       assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     }
+    // The longest title a push takes.
+    await push("two", { title: `Title two ${"w".repeat(890)}` });
+    await page.until("the long title shows", says("two", "w".repeat(890)));
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     return page;
   },
 };

@@ -1,14 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "keelboard ask",
-  "description": "What an agent pushes (docs/decisions/0008-ask-format.md). The board also refuses what a schema can't say: an ask over 64 KiB of JSON, two options with one key, a recommended key no option has, and a push that isn't open or carries a readOnly field.",
+  "description": "What an agent pushes (docs/decisions/0008-ask-format.md). The board also refuses what a schema can't say: an ask over 64 KiB of JSON, two options with one key, a recommended key no option has, a `sensitive` ask while there is no passkey, and a push that isn't open or a draft or carries a readOnly field. A maxLength counts characters. Texts the owner reads are comfortable up to a tenth of it; a push takes a longer one and says so.",
   "type": "object",
   "required": ["title", "question", "status", "createdAt", "role"],
   "additionalProperties": false,
   "properties": {
-    "title": { "type": "string", "maxLength": 90 },
-    "question": { "type": "string", "maxLength": 200, "description": "The decision in one line" },
-    "status": { "enum": ["open", "settled", "withdrawn", "removed"], "description": "open on a push. settled = its role has recorded the decision and locked the answer, or acknowledged a removal; withdrawn = its role took it back; removed = the owner took it off the board" },
+    "title": { "type": "string", "maxLength": 900 },
+    "question": { "type": "string", "maxLength": 2000, "description": "The decision in one line" },
+    "why": { "type": "string", "maxLength": 3000, "pattern": "\\S", "description": "Who gains, and why the question comes now" },
+    "blocks": { "type": "string", "maxLength": 2000, "pattern": "\\S", "description": "What waits for the answer" },
+    "status": { "enum": ["draft", "open", "settled", "withdrawn", "removed"], "description": "open or draft on a push. draft = agents can review it, the owner can't see it; settled = its role has recorded the decision and locked the answer, or acknowledged a removal; withdrawn = its role took it back or replaced it; removed = the owner took it off the board" },
     "createdAt": {
       "type": "string",
       "format": "date-time",
@@ -21,7 +23,7 @@
       "not": { "const": "owner" },
       "description": "The project's own name for who asks; alone reads, corrects, settles and withdraws the ask. `owner` is the owner's in the event log"
     },
-    "context": { "type": "array", "items": { "type": "string" }, "maxItems": 4 },
+    "context": { "type": "array", "items": { "type": "string", "maxLength": 6000 }, "maxItems": 4 },
     "options": { "type": "array", "maxItems": 9, "items": { "$ref": "#/$defs/option" } },
     "recommended": { "type": ["string", "null"], "pattern": "^[a-z]$", "description": "The key of one option" },
     "files": {
@@ -32,15 +34,25 @@
         "required": ["name", "url"],
         "additionalProperties": false,
         "properties": {
-          "name": { "type": "string" },
+          "name": { "type": "string", "maxLength": 1000 },
           "url": { "type": "string", "pattern": "^/_blob/[0-9a-f]{32}$" }
         }
       }
     },
-    "project": { "type": "object", "description": "The project's own data: stored and returned, never interpreted. A string that is exactly a /_blob/ URL keeps that blob while the ask is open" },
+    "refs": {
+      "type": "object",
+      "description": "Labels of the project's own that come back with the answer, without the ask's text. Asks with the same `topic` are about the same thing; the board reads no other entry",
+      "maxProperties": 10,
+      "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$" },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }
+    },
+    "replaces": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "The id of an older ask of the same role, withdrawn when this one goes up; refused if the owner has answered it" },
+    "sensitive": { "type": "boolean", "description": "Spending, a release, a deletion or a public statement: only the owner's passkey may answer. Refused while the board has none" },
+    "project": { "type": "object", "description": "The project's own data: stored and returned, never interpreted. A string that is exactly a /_blob/ URL keeps that blob while the ask is open or a draft" },
     "settledAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
     "withdrawnAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "The ask leaves the board seven days later" },
     "withdrawReason": { "type": "string", "maxLength": 500, "readOnly": true, "description": "Why its role took it back, for the owner" },
+    "replacedBy": { "type": "string", "readOnly": true, "description": "The ask that took this one's place" },
     "removedAt": { "type": "string", "format": "date-time", "readOnly": true, "description": "Marks the ask removed whatever its status" }
   },
   "$defs": {
@@ -50,8 +62,8 @@
       "additionalProperties": false,
       "properties": {
         "key": { "type": "string", "pattern": "^[a-z]$" },
-        "label": { "type": "string" },
-        "detail": { "type": "string" }
+        "label": { "type": "string", "maxLength": 800 },
+        "detail": { "type": "string", "maxLength": 3000 }
       }
     }
   }

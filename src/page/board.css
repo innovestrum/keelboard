@@ -88,7 +88,7 @@ button.armed { color: var(--danger); }
 .body { padding: 0 18px 18px; }
 .body p, .body figure, .body blockquote { margin: 0 0 12px; }
 .body .question { font-size: 16px; font-weight: 600; }
-.body [data-part="context"] p, blockquote { white-space: pre-line; }
+.body [data-part="context"] p, .body bdi, blockquote { white-space: pre-line; }
 figure { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
 figcaption { margin-bottom: 8px; }
 figure img, figure video { display: block; max-width: 100%; height: auto; border-radius: 4px; }

@@ -76,6 +76,8 @@ An agent works on an online shop. While fixing the checkout, it finds that half 
 >
 > **Why now:** Half of last month's checkout errors came from guest orders.
 >
+> **Waits for your answer:** The new checkout page.
+>
 > - **a. Keep and repair them.** One week of work. Nothing changes for customers.
 > - **b. Remove them.** One hour of work. Every customer must create an account.
 >
@@ -94,17 +96,21 @@ This is the same ask as the agent sends it, under an id the project picks, such 
   "status": "open",
   "createdAt": "2026-12-21T09:00:00Z",
   "role": "engineering",
-  "context": ["Half of last month's checkout errors came from guest orders."],
+  "why": "Half of last month's checkout errors came from guest orders.",
+  "blocks": "The new checkout page.",
   "options": [
     { "key": "a", "label": "Keep and repair them", "detail": "One week of work. Nothing changes for customers." },
     { "key": "b", "label": "Remove them", "detail": "One hour of work. Every customer must create an account." }
   ],
   "recommended": "a",
+  "refs": { "topic": "checkout", "resume": "agent-7" },
   "project": { "failedOrders": [{ "order": 5012, "step": "payment" }] }
 }
 ```
 
-The last field is the shop's own: here, a list of the failed orders. The shop's page could show it as a table. The core stores the field without reading its meaning, with one exception: a file named there is kept as long as the ask is open.
+`refs` are short labels of the shop's own. They come back with the answer, so the agent knows what it was about without reading the whole ask again. Asks with the same `topic` belong together.
+
+The last field is the shop's own too: here, a list of the failed orders. The shop's page could show it as a table. The core stores the field without reading its meaning, with one exception: a file named there is kept as long as the ask is open or a draft.
 
 ## Glossary
 
@@ -113,9 +119,11 @@ The last field is the shop's own: here, a list of the failed orders. The shop's 
 | **Agent** | An AI model that works on a task by itself and can use tools. |
 | **Owner** | The person who decides. |
 | **Ask** | A question on the board, with context and usually options and a recommendation. |
+| **Draft** | An ask that only agents can see until it is published. |
 | **Answer** | The owner's choice, a note, or both. |
 | **Decision** | What the project does after the answer. The project writes it in its own records. |
 | **Role** | The name an agent acts under, chosen by the project. An agent can change only the asks of its own role. |
+| **Refs** | Short labels of the project's own that come back with the answer. |
 | **Project data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |
 | **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |

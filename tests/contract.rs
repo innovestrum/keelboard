@@ -1,5 +1,5 @@
 //! Contract tests: what a client of the board relies on. The refusals are ADR-0001's, the ask format
-//! is ADR-0008's.
+//! is ADR-0008's, and what becomes of an ask is ADR-0012's.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
 use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{AnswerIn, BlobId, BlobMeta, Error, Role, Store, Versioned, Volume};
+use keelboard::{AnswerIn, BlobId, BlobMeta, Error, LongText, Pushed, Role, Store, Volume};
 use serde_json::{json, Value};
 
 mod common;
@@ -46,6 +46,12 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         for_created_at: created.into(),
         project: None,
     }
+}
+
+fn with_text(field: &str, text: &str) -> Value {
+    let mut doc = ask(&ENG, T1);
+    doc[field] = json!(text);
+    doc
 }
 
 const T1: &str = "2026-12-08T09:00:00Z";
@@ -110,7 +116,7 @@ fn a_write_to_an_existing_ask_names_its_version() {
         })
     ));
     let v = s.push(&ENG, "q1-1", fixed, Some(1)).unwrap();
-    assert_eq!(v.version, 2);
+    assert_eq!(v.ask.version, 2);
     assert!(matches!(
         s.push(&ENG, "q1-1", ask(&ENG, T2), Some(2)),
         Err(Error::CreatedAtChanged(_))
@@ -240,6 +246,21 @@ fn an_ask_must_match_the_schema_and_its_id() {
         with("withdrawnAt", json!(T1)),
         with("withdrawReason", json!("moot")),
         with("closedAt", json!(T1)),
+        with("replacedBy", json!("q2")),
+        with("replaces", json!("Q2")),
+        with("replaces", json!("q1-1")),
+        with("why", json!(" \n")),
+        with("blocks", json!("")),
+        with("sensitive", json!("yes")),
+        // Only texts, so that 118 and "118" can't look like two topics.
+        with("refs", json!({ "topic": 118 })),
+        with("refs", json!({ "topic": "" })),
+        with("refs", json!({ "": "x" })),
+        with("refs", json!({ "topic": { "id": "x" } })),
+        with(
+            "refs",
+            (0..11).map(|i| (format!("r{i}"), json!("x"))).collect(),
+        ),
         // Stored as open, it would refuse every answer.
         with("removedAt", json!(T1)),
     ] {
@@ -282,7 +303,7 @@ fn project_data_comes_back_equal_and_means_nothing_to_the_board() {
     };
     s.answer_ask("q1-1", given).unwrap();
     // Sent again it is still the same content, last bits of its floats included.
-    assert_eq!(s.push(&ENG, "q1-1", doc, None).unwrap().version, 1);
+    assert_eq!(s.push(&ENG, "q1-1", doc, None).unwrap().ask.version, 1);
     let taken = s.settle(&ENG, "q1-1", Some(1), None).unwrap();
     let given = taken.answer.unwrap().doc;
     assert_eq!(given["project"], project_data());
@@ -306,23 +327,17 @@ fn padded(mut doc: Value, size: usize) -> Value {
 fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     let mut s = store();
     let over = MAX_DOC_BYTES + 1;
-    let too_big = |r: Result<_, Error>| matches!(r, Err(Error::TooBig { size, limit: MAX_DOC_BYTES, .. }) if size == over);
-    assert!(too_big(s.push(
-        &ENG,
-        "q1-1",
-        padded(ask(&ENG, T1), over),
-        None
-    )));
+    let too_big = |r: Option<Error>| matches!(r, Some(Error::TooBig { size, limit: MAX_DOC_BYTES, .. }) if size == over);
+    let push_over = |s: &mut Store, version| {
+        let doc = padded(ask(&ENG, T1), over);
+        s.push(&ENG, "q1-1", doc, version).err()
+    };
+    assert!(too_big(push_over(&mut s, None)));
     assert!(s.ask("q1-1").unwrap().is_none());
 
     let largest = padded(ask(&ENG, T1), MAX_DOC_BYTES);
     s.push(&ENG, "q1-1", largest.clone(), None).unwrap();
-    assert!(too_big(s.push(
-        &ENG,
-        "q1-1",
-        padded(ask(&ENG, T1), over),
-        Some(1)
-    )));
+    assert!(too_big(push_over(&mut s, Some(1))));
     // The limit counts the stored answer, with the time the board adds.
     let empty = s.answer_ask("q1-1", answer(None, "x", T1)).unwrap();
     let room = MAX_DOC_BYTES - empty.doc.to_string().len() + 1;
@@ -330,6 +345,7 @@ fn an_ask_or_answer_over_the_limit_is_refused_and_changes_nothing() {
     let kept = s.answer_ask("q1-1", full).unwrap();
     assert!(too_big(
         s.answer_ask("q1-1", answer(None, &"x".repeat(room + 1), T1))
+            .err()
     ));
     assert_eq!(s.ask("q1-1").unwrap().unwrap().doc, largest);
     assert_eq!(s.answer("q1-1").unwrap().unwrap(), kept);
@@ -357,6 +373,8 @@ fn a_refused_push_or_role_name_does_not_quote_oversized_input() {
         Role::new(long.clone()).err(),
         s.push(&ENG, &long, ask(&ENG, T1), None).err(),
         s.push(&ENG, "q1-1", big_title, None).err(),
+        s.push(&ENG, "q1-1", with_text("why", &long[..5_000]), None)
+            .err(),
     ] {
         let said = refused.unwrap().to_string();
         assert!(said.len() < 200, "{} bytes", said.len());
@@ -913,7 +931,7 @@ fn a_migrated_board_goes_on_where_it_was() {
     ));
     let mut fixed = migrated_ask();
     fixed["title"] = json!("Pick the map style (typo fixed)");
-    assert_eq!(s.push(&ENG, "q7-2", fixed, Some(1)).unwrap().version, 2);
+    assert_eq!(s.push(&ENG, "q7-2", fixed, Some(1)).unwrap().ask.version, 2);
     assert_eq!(s.events_since(13, 10).unwrap()[0].seq, 14);
     drop(s);
     let once = raw(&db);
@@ -990,7 +1008,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 4);
+    assert_eq!(v, 5);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1030,13 +1048,14 @@ fn a_settle_locks_the_answer_and_returns_what_was_shown() {
     assert_eq!(s.answer("q").unwrap().unwrap(), locked);
     assert!(s.unsettled(&ENG).unwrap().is_empty());
 
-    let frozen = |r: Result<Versioned, Error>| matches!(r, Err(Error::NotOpen { status, .. }) if status == "settled");
-    assert!(frozen(s.answer_ask("q", answer(Some("b"), "", T1))));
-    assert!(frozen(s.remove("q")));
+    let frozen =
+        |r: Option<Error>| matches!(r, Some(Error::NotOpen { status, .. }) if status == "settled");
+    assert!(frozen(s.answer_ask("q", answer(Some("b"), "", T1)).err()));
+    assert!(frozen(s.remove("q").err()));
     let mut fixed = ask(&ENG, T1);
     fixed["title"] = json!("Another title");
-    assert!(frozen(s.push(&ENG, "q", fixed, Some(2))));
-    assert!(frozen(s.push(&ENG, "q", ask(&ENG, T1), None)));
+    assert!(frozen(s.push(&ENG, "q", fixed, Some(2)).err()));
+    assert!(frozen(s.push(&ENG, "q", ask(&ENG, T1), None).err()));
     assert!(matches!(
         s.withdraw(&ENG, "q", 2, "moot"),
         Err(Error::NotOpen { .. })
@@ -1310,7 +1329,7 @@ fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
         Err(Error::VersionRequired { .. })
     ));
     assert_eq!(s.cursor().unwrap(), events);
-    assert_eq!(s.ask("q").unwrap().unwrap(), pushed);
+    assert_eq!(s.ask("q").unwrap().unwrap(), pushed.ask);
 }
 
 const DAY_0: &str = "2026-12-01T10:00:00.000Z";
@@ -1557,7 +1576,7 @@ fn a_push_never_deletes_a_file_the_next_one_may_name() {
     doc["project"] = json!({ "map": moved.id.url() });
     s.push(&ENG, "q", doc.clone(), None).unwrap();
     doc["files"][0]["url"] = json!(again.id.url());
-    assert_eq!(s.push(&ENG, "q", doc, None).unwrap().version, 1);
+    assert_eq!(s.push(&ENG, "q", doc, None).unwrap().ask.version, 1);
     s.push(&ENG, "q", ask_showing(&before), Some(1)).unwrap();
     for (id, file) in [("copy", &again), ("moved", &moved)] {
         s.push(&ENG, id, ask_showing(file), None).unwrap();
@@ -1599,9 +1618,9 @@ fn a_deleted_ask_leaves_no_text_in_any_file() {
     let mut s = Store::open(&db).unwrap();
     let mut doc = ask_showing(&s.put_blob(SECRET.as_bytes(), "image/png").unwrap());
     // Long enough to fill pages of its own.
-    let long = format!("{SECRET} ").repeat(1_000);
+    let long = format!("{SECRET} ").repeat(500);
     doc["title"] = json!(SECRET);
-    doc["context"] = json!([long]);
+    doc["context"] = json!([long, long]);
     doc["project"] = json!({ "secret": SECRET });
     for id in ["settled", "withdrawn"] {
         s.push(&ENG, id, doc.clone(), None).unwrap();
@@ -1731,5 +1750,593 @@ fn a_schema_3_migration_that_fails_midway_changes_nothing() {
     let s = Store::open(&db).unwrap();
     assert_eq!(s.list(None, Some("open")).unwrap().len(), 4);
     drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- the fields of #62 ----
+
+#[test]
+fn refs_come_back_with_the_answer() {
+    let mut s = store();
+    let mut doc = ask(&ENG, T1);
+    doc["refs"] = json!({ "topic": "checkout", "issue": "118", "resume": "agent-7" });
+    doc["why"] = json!("The spring sale starts in two weeks.");
+    doc["blocks"] = json!("The new checkout page.");
+    doc["sensitive"] = json!(false);
+    s.push(&ENG, "q", doc.clone(), None).unwrap();
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    let told = s.unsettled(&ENG).unwrap().remove(0);
+    assert_eq!(told.ask.doc["refs"], doc["refs"]);
+    assert_eq!(told.ask.doc, doc);
+}
+
+/// Where the schema has the cap of a text that an ask has at `field`.
+fn schema_cap(field: &str) -> usize {
+    let schema = include_str!("../schema/question.schema.json");
+    let schema: Value = serde_json::from_str(schema).unwrap();
+    let at = match field.split('/').collect::<Vec<_>>()[1..] {
+        ["context", _] => "/properties/context/items".into(),
+        ["options", _, name] => format!("/$defs/option/properties/{name}"),
+        [list, _, name] => format!("/properties/{list}/items/properties/{name}"),
+        ["refs", _] => "/properties/refs/additionalProperties".into(),
+        _ => format!("/properties{field}"),
+    };
+    let cap = schema.pointer(&format!("{at}/maxLength"));
+    usize::try_from(cap.unwrap().as_u64().unwrap()).unwrap()
+}
+
+/// In characters: each of these takes four bytes.
+#[test]
+fn a_long_text_is_accepted_with_a_warning_and_only_ten_times_that_is_refused() {
+    let file = json!([{ "name": "n", "url": format!("/_blob/{}", "0".repeat(32)) }]);
+    for (field, comfortable, cap) in [
+        ("/title", 90, 900),
+        ("/question", 200, 2_000),
+        ("/why", 300, 3_000),
+        ("/blocks", 200, 2_000),
+        ("/context/0", 600, 6_000),
+        ("/options/1/label", 80, 800),
+        ("/options/1/detail", 300, 3_000),
+        ("/files/0/name", 100, 1_000),
+        ("/refs/topic", 200, 200),
+    ] {
+        assert_eq!(schema_cap(field), cap, "{field}");
+        let mut s = store();
+        let mut push = |length: usize| {
+            let mut doc = ask(&ENG, T1);
+            doc["files"] = file.clone();
+            for (field, was) in [("why", json!("w")), ("blocks", json!("b"))] {
+                doc[field] = was;
+            }
+            doc["refs"] = json!({ "topic": "t" });
+            doc["options"][1]["detail"] = json!("d");
+            *doc.pointer_mut(field).unwrap() = json!("\u{1F5FA}".repeat(length));
+            s.push(&ENG, &format!("q{length}"), doc, None)
+        };
+        let is_long = |length, limit| {
+            let field = field.to_owned();
+            vec![LongText {
+                field,
+                length,
+                limit,
+            }]
+        };
+        assert_eq!(push(comfortable).unwrap().long, [], "{field}");
+        if cap > comfortable {
+            for length in [comfortable + 1, cap] {
+                assert_eq!(push(length).unwrap().long, is_long(length, comfortable));
+            }
+        }
+        match push(cap + 1) {
+            Err(Error::TooLong { texts, .. }) => assert_eq!(texts, is_long(cap + 1, cap)),
+            other => panic!("{field}: {other:?}"),
+        }
+    }
+}
+
+/// Until the passkey, no such ask may stand on the board looking as if it could be answered.
+#[test]
+fn a_sensitive_ask_is_refused_whole_while_there_is_no_passkey() {
+    let dir = blob_dir("sensitive");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    s.push(&ENG, "open", ask(&ENG, T1), None).unwrap();
+    let mut doc = ask(&ENG, T1);
+    doc["sensitive"] = json!(true);
+    let mut draft = doc.clone();
+    draft["status"] = json!("draft");
+    for (id, doc, version) in [
+        ("q", &doc, None),
+        ("q", &draft, None),
+        ("open", &doc, Some(1)),
+    ] {
+        assert!(matches!(
+            s.push(&ENG, id, doc.clone(), version),
+            Err(Error::NeedsPasskey(_))
+        ));
+    }
+    assert!(s.ask("q").unwrap().is_none());
+    // One that came in by another way, such as an archive, still takes no answer.
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute(
+        "update asks set doc = json_set(doc, '$.sensitive', json('true'))",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(
+        s.answer_ask("open", answer(Some("a"), "", T1)),
+        Err(Error::NeedsPasskey(_))
+    ));
+    assert!(s.answer("open").unwrap().is_none());
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- replacing ----
+
+fn replacing(older: &str) -> Value {
+    let mut doc = ask(&ENG, T1);
+    doc["title"] = json!("Pick the map style, with a third one");
+    doc["replaces"] = json!(older);
+    doc
+}
+
+#[test]
+fn a_new_ask_withdraws_the_one_it_replaces_and_a_repeated_push_says_the_same() {
+    let mut s = store();
+    s.push(&ENG, "old", ask(&ENG, T1), None).unwrap();
+    let put_off = s
+        .answer_ask("old", answer(Some("later"), "show a third style", T1))
+        .unwrap();
+    let pushed = s.push(&ENG, "new", replacing("old"), None).unwrap();
+    let replaced = pushed.replaced.clone().unwrap();
+    assert_eq!(replaced.answer, Some(put_off), "the owner's words are lost");
+    let older = s.ask("old").unwrap().unwrap();
+    assert_eq!(replaced.ask, older);
+    assert_eq!(
+        (&older.doc["status"], &older.doc["replacedBy"]),
+        (&json!("withdrawn"), &json!("new"))
+    );
+    assert!(older.doc["withdrawnAt"].is_string());
+    let events = s.events_since(2, 10).unwrap();
+    let events: Vec<_> = events
+        .iter()
+        .map(|e| (&*e.kind, e.subject.as_deref()))
+        .collect();
+    assert_eq!(
+        events,
+        [("ask.withdrawn", Some("old")), ("ask.pushed", Some("new"))]
+    );
+    assert_eq!(s.push(&ENG, "new", replacing("old"), None).unwrap(), pushed);
+    assert_eq!(s.cursor().unwrap(), 4);
+
+    // Its place was taken once: a correction can't take another's, or give this one up.
+    s.push(&ENG, "other", ask(&ENG, T1), None).unwrap();
+    for doc in [replacing("other"), ask(&ENG, T1)] {
+        assert!(matches!(
+            s.push(&ENG, "new", doc, Some(1)),
+            Err(Error::ReplacesChanged(_))
+        ));
+    }
+    assert_eq!(s.ask("other").unwrap().unwrap().doc["status"], "open");
+    let mut fixed = replacing("old");
+    fixed["title"] = json!("Another title");
+    s.push(&ENG, "new", fixed, Some(1)).unwrap();
+}
+
+#[test]
+fn an_answered_ask_is_not_replaced_and_its_answer_comes_with_the_refusal() {
+    let mut s = store();
+    decided(&mut s, "answered", ask(&ENG, T1));
+    decided(&mut s, "reopened", ask(&ENG, T1));
+    s.settle(&ENG, "reopened", Some(1), None).unwrap();
+    s.reopen("reopened").unwrap();
+    let before = (s.list(None, None).unwrap(), s.cursor().unwrap());
+    for id in ["answered", "reopened"] {
+        match s.push(&ENG, "new", replacing(id), None) {
+            Err(Error::Answered { id: named, answer }) => {
+                assert_eq!((&*named, &answer.doc["choice"]), (id, &json!("a")));
+            }
+            other => panic!("{id}: {other:?}"),
+        }
+    }
+    assert_eq!((s.list(None, None).unwrap(), s.cursor().unwrap()), before);
+}
+
+#[test]
+fn an_ask_that_is_not_the_roles_own_open_one_is_not_replaced() {
+    let mut s = ended();
+    s.push(&PROD, "foreign", ask(&PROD, T1), None).unwrap();
+    s.push(&ENG, "draft", draft("a draft"), None).unwrap();
+    s.push(&ENG, "gone", ask(&ENG, T1), None).unwrap();
+    s.withdraw(&ENG, "gone", 1, "moot").unwrap();
+    s.delete_now("gone").unwrap();
+    let before = (s.list(None, None).unwrap(), s.cursor().unwrap());
+    let said = [
+        ("settled", "ask settled is settled"),
+        ("withdrawn", "ask withdrawn is withdrawn"),
+        ("draft", "ask draft is draft"),
+        ("removed", "ask removed was removed by the owner"),
+        ("foreign", "ask foreign belongs to product, not engineering"),
+        ("gone", "no ask gone"),
+        ("unknown", "no ask unknown"),
+    ];
+    for (id, why) in said {
+        let refused = s.push(&ENG, "new", replacing(id), None).unwrap_err();
+        assert_eq!(refused.to_string(), why);
+    }
+    assert_eq!((s.list(None, None).unwrap(), s.cursor().unwrap()), before);
+}
+
+/// Runs both at the same moment, each on a connection of its own as two processes have.
+fn at_once<A: Send, B: Send>(
+    db: &std::path::Path,
+    a: impl FnOnce(&mut Store) -> A + Send,
+    b: impl FnOnce(&mut Store) -> B + Send,
+) -> (A, B) {
+    let start = Barrier::new(2);
+    let open = || {
+        let store = Store::open(db).unwrap();
+        start.wait();
+        store
+    };
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| a(&mut open()));
+        let b = scope.spawn(|| b(&mut open()));
+        (a.join().unwrap(), b.join().unwrap())
+    })
+}
+
+/// Whoever is first wins, and the owner's answer is never on an ask that was taken away.
+#[test]
+fn an_answer_that_lands_while_its_ask_is_replaced_is_not_lost() {
+    let dir = blob_dir("replace-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let (old, new) = (format!("old{round}"), format!("new{round}"));
+        s.push(&ENG, &old, ask(&ENG, T1), None).unwrap();
+        let (pushed, answered) = at_once(
+            &db,
+            |s| s.push(&ENG, &new, replacing(&old), None),
+            |s| s.answer_ask(&old, answer(Some("b"), "", T1)),
+        );
+        let status = s.ask(&old).unwrap().unwrap().doc["status"].clone();
+        match (pushed, answered) {
+            (Ok(_), Err(Error::NotOpen { .. })) => assert_eq!(status, "withdrawn"),
+            (Err(Error::Answered { answer, .. }), Ok(given)) => {
+                assert_eq!((*answer, status), (given, json!("open")));
+                assert!(s.ask(&new).unwrap().is_none());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- drafts ----
+
+fn draft(title: &str) -> Value {
+    let mut doc = with_text("title", title);
+    doc["status"] = json!("draft");
+    doc
+}
+
+/// Also what the page never gets to hear: its cursor stays where it is.
+#[test]
+fn a_draft_is_for_agents_only() {
+    let mut s = store();
+    s.push(&ENG, "open", ask(&ENG, T1), None).unwrap();
+    let pushed = s.push(&ENG, "q", draft("one"), None).unwrap();
+    assert_eq!(s.push(&ENG, "q", draft("one"), None).unwrap(), pushed);
+    assert_eq!((s.page_cursor().unwrap(), s.cursor().unwrap()), (1, 2));
+    // Any role reads it by its id, which is all a reviewer needs.
+    assert_eq!(s.draft("q").unwrap(), pushed.ask);
+    assert_eq!(s.list(Some(&ENG), Some("draft")).unwrap(), [pushed.ask]);
+    assert!(matches!(
+        s.draft("open"),
+        Err(Error::NotDraft { status, .. }) if status == "open"
+    ));
+    for refused in [
+        s.answer_ask("q", answer(Some("a"), "", T1)).err(),
+        s.remove("q").err(),
+        s.reopen("q").err(),
+        s.delete_now("q").err(),
+        s.draft("unknown").err(),
+    ] {
+        assert!(matches!(refused, Some(Error::NotFound(_))), "{refused:?}");
+    }
+    assert!(matches!(
+        s.settle(&ENG, "q", None, None),
+        Err(Error::NotOpen { status, .. }) if status == "draft"
+    ));
+}
+
+#[test]
+fn a_published_draft_reaches_the_owner_after_what_was_asked_meanwhile() {
+    let mut s = store();
+    s.push(&ENG, "q", draft("one"), None).unwrap();
+    s.push(&PROD, "meanwhile", ask(&PROD, T1), None).unwrap();
+    let up = s.publish(&ENG, "q", 1).unwrap();
+    let open = with_text("title", "one");
+    assert_eq!((up.ask.version, &up.ask.doc), (1, &open));
+    assert_eq!(s.ask("q").unwrap().unwrap(), up.ask);
+    let listed = s.list(None, Some("open")).unwrap();
+    let listed: Vec<_> = listed.iter().map(|a| &*a.id).collect();
+    assert_eq!(listed, ["meanwhile", "q"]);
+    let last = s.events_since(2, 10).unwrap().pop().unwrap();
+    assert_eq!(
+        (&*last.kind, last.subject.as_deref()),
+        ("ask.pushed", Some("q"))
+    );
+    assert_eq!(s.page_cursor().unwrap(), last.seq);
+    assert_eq!(s.publish(&ENG, "q", 1).unwrap(), up, "a repeated call");
+    assert_eq!(s.cursor().unwrap(), last.seq);
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+}
+
+#[test]
+fn only_the_version_that_was_reviewed_is_published_and_only_by_its_role() {
+    let mut s = store();
+    s.push(&ENG, "q", draft("one"), None).unwrap();
+    let read = s.draft("q").unwrap().version;
+    s.push(&ENG, "q", draft("two"), Some(1)).unwrap();
+    let conflict = |r: Result<Pushed, Error>, at| matches!(r, Err(Error::Conflict { current, .. }) if current == at);
+    assert!(conflict(s.publish(&ENG, "q", read), 2));
+    for refused in [
+        s.publish(&PROD, "q", 2).err(),
+        s.withdraw(&PROD, "q", 2, "moot").err(),
+        s.push(&PROD, "q", with_role(draft("x")), Some(2)).err(),
+    ] {
+        assert!(matches!(refused, Some(Error::WrongRole { .. })));
+    }
+    assert_eq!(s.draft("q").unwrap().doc, draft("two"));
+    s.publish(&ENG, "q", 2).unwrap();
+    // An old review publishes nothing more.
+    let fixed = with_text("title", "two, corrected");
+    s.push(&ENG, "q", fixed, Some(2)).unwrap();
+    assert!(conflict(s.publish(&ENG, "q", 2), 3));
+    s.withdraw(&ENG, "q", 3, "moot").unwrap();
+    let ended = s.publish(&ENG, "q", 4);
+    assert!(matches!(ended, Err(Error::NotOpen { .. })));
+}
+
+/// A push that also publishes could change the text as it goes up. And what the owner has seen can't be
+/// hidden again.
+#[test]
+fn no_push_turns_a_draft_into_an_open_ask_or_back() {
+    let mut s = store();
+    s.push(&ENG, "q", draft("one"), None).unwrap();
+    assert!(matches!(
+        s.push(&ENG, "q", draft("two"), None),
+        Err(Error::VersionRequired { current: 1, .. })
+    ));
+    for version in [None, Some(1)] {
+        assert!(matches!(
+            s.push(&ENG, "q", with_text("title", "one"), version),
+            Err(Error::NotOpen { status, .. }) if status == "draft"
+        ));
+    }
+    s.publish(&ENG, "q", 1).unwrap();
+    for version in [None, Some(1)] {
+        assert!(matches!(
+            s.push(&ENG, "q", draft("one"), version),
+            Err(Error::NotDraft { .. })
+        ));
+    }
+    assert_eq!(s.ask("q").unwrap().unwrap().doc["status"], "open");
+}
+
+fn with_role(mut doc: Value) -> Value {
+    doc["role"] = json!(PROD.as_str());
+    doc
+}
+
+/// Another session of the same role changes the draft at the moment it is published.
+#[test]
+fn a_draft_changed_while_it_is_published_never_goes_up_changed() {
+    let dir = blob_dir("publish-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        s.push(&ENG, &id, draft("read"), None).unwrap();
+        let (published, changed) = at_once(
+            &db,
+            |s| s.publish(&ENG, &id, 1),
+            |s| s.push(&ENG, &id, draft("changed"), Some(1)),
+        );
+        let now = s.ask(&id).unwrap().unwrap().doc;
+        let is = (now["status"].as_str(), now["title"].as_str());
+        match (published, changed) {
+            (Ok(_), Err(Error::NotDraft { .. })) => assert_eq!(is, (Some("open"), Some("read"))),
+            (Err(Error::Conflict { .. }), Ok(_)) => {
+                assert_eq!(is, (Some("draft"), Some("changed")));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One session withdraws a draft while another publishes it and the owner answers. As a draft it goes
+/// without a trace; once the owner has it, it doesn't, and an answer stays.
+#[test]
+fn a_draft_withdrawn_while_it_is_published_takes_no_answer_with_it() {
+    let dir = blob_dir("withdraw-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        s.push(&ENG, &id, draft("one"), None).unwrap();
+        let publish_and_answer = |s: &mut Store| {
+            s.publish(&ENG, &id, 1)?;
+            s.answer_ask(&id, answer(Some("a"), "", T1))
+        };
+        let (answered, withdrawn) = at_once(&db, publish_and_answer, |s| {
+            s.withdraw(&ENG, &id, 1, "moot")
+        });
+        let left = s.ask(&id).unwrap().map(|ask| ask.doc["status"].clone());
+        match (answered, withdrawn) {
+            (Err(Error::NotFound(_)), Ok(_)) => assert_eq!(left, None),
+            (Err(Error::NotOpen { .. }), Ok(_)) => assert_eq!(left, Some(json!("withdrawn"))),
+            (Ok(given), Err(Error::Answered { .. })) => {
+                assert_eq!(s.answer(&id).unwrap(), Some(given));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The older ask stays with the owner for as long as the new one is only a draft.
+#[test]
+fn a_draft_replaces_the_older_ask_when_it_is_published() {
+    let mut s = store();
+    s.push(&ENG, "old", ask(&ENG, T1), None).unwrap();
+    let mut doc = replacing("nothing-yet");
+    doc["status"] = json!("draft");
+    s.push(&ENG, "new", doc.clone(), None).unwrap();
+    doc["replaces"] = json!("old");
+    let pushed = s.push(&ENG, "new", doc, Some(1)).unwrap();
+    assert_eq!(pushed.replaced, None);
+    s.answer_ask("old", answer(Some("a"), "", T1)).unwrap();
+    assert!(matches!(
+        s.publish(&ENG, "new", 2),
+        Err(Error::Answered { .. })
+    ));
+    assert!(s.draft("new").is_ok());
+    s.answer_ask("old", answer(Some("later"), "", T1)).unwrap();
+    let up = s.publish(&ENG, "new", 2).unwrap();
+    let older = up.replaced.clone().unwrap();
+    assert_eq!(older.ask.doc["status"], "withdrawn");
+    assert_eq!(older.answer.unwrap().doc["choice"], "later");
+    assert_eq!(s.publish(&ENG, "new", 2).unwrap(), up);
+}
+
+#[test]
+fn a_withdrawn_draft_goes_at_once_with_its_files_and_its_id_stays_used() {
+    let mut s = store();
+    let shown = s.put_blob(b"shown", "image/png").unwrap();
+    let mut doc = ask_showing(&shown);
+    doc["status"] = json!("draft");
+    let Pushed { ask: pushed, .. } = s.push(&ENG, "q", doc.clone(), None).unwrap();
+    assert!(matches!(
+        s.withdraw(&ENG, "q", 7, "moot"),
+        Err(Error::Conflict { current: 1, .. })
+    ));
+    let back = s.withdraw(&ENG, "q", 1, "moot").unwrap();
+    assert_eq!((back.ask, back.answer), (pushed, None));
+    assert!(s.ask("q").unwrap().is_none());
+    assert!(s.blobs().unwrap().is_empty());
+    assert!(matches!(
+        s.push(&ENG, "q", doc, None),
+        Err(Error::IdUsed(_))
+    ));
+    let kinds: Vec<_> = s.events_since(0, 10).unwrap();
+    let kinds: Vec<_> = kinds.iter().map(|e| &*e.kind).collect();
+    assert_eq!(kinds, ["draft.pushed", "draft.withdrawn"]);
+    assert_eq!(s.page_cursor().unwrap(), 0);
+}
+
+#[test]
+fn a_forgotten_draft_goes_seven_days_after_its_last_push_and_keeps_its_files_until_then() {
+    let (s, set) = store_at(DAY_0);
+    let mut s = s.with_blob_quota(5);
+    let shown = s.put_blob(b"shown", "image/png").unwrap();
+    let mut doc = ask_showing(&shown);
+    doc["status"] = json!("draft");
+    s.push(&ENG, "q", doc.clone(), None).unwrap();
+    // A full quota takes no picture from under a draft.
+    assert!(matches!(
+        s.put_blob(b"x", "image/png"),
+        Err(Error::BlobQuota { .. })
+    ));
+    set("2026-12-05T10:00:00.000Z");
+    doc["title"] = json!("Changed");
+    s.push(&ENG, "q", doc, Some(1)).unwrap();
+    set("2026-12-12T09:59:59.999Z");
+    assert!(s.expire().unwrap().is_empty());
+    assert!(s.blob(shown.id).unwrap().is_some());
+    set("2026-12-12T10:00:00.000Z");
+    assert_eq!(s.expire().unwrap(), ["q"]);
+    assert!(s.blobs().unwrap().is_empty());
+    let last = s.events_since(0, 10).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("draft.expired", "@board"));
+    assert_eq!(s.page_cursor().unwrap(), 0);
+}
+
+/// The process dies when the older ask is already withdrawn and the new one not yet logged.
+#[test]
+fn a_replacement_that_fails_halfway_leaves_both_asks_as_they_were() {
+    let dir = blob_dir("replace-halfway");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    s.push(&ENG, "old", ask(&ENG, T1), None).unwrap();
+    let mut doc = replacing("old");
+    doc["status"] = json!("draft");
+    s.push(&ENG, "drafted", doc, None).unwrap();
+    s.push(&ENG, "dropped", draft("x"), None).unwrap();
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "create trigger t before insert on events when new.kind in ('ask.pushed', 'draft.withdrawn')
+         begin select raise(abort, 'dies here'); end",
+    )
+    .unwrap();
+    let before = raw(&db);
+    assert!(s.push(&ENG, "new", replacing("old"), None).is_err());
+    assert!(s.publish(&ENG, "drafted", 1).is_err());
+    assert!(s.withdraw(&ENG, "dropped", 1, "moot").is_err());
+    assert_eq!(raw(&db), before);
+    conn.execute_batch("drop trigger t").unwrap();
+    s.publish(&ENG, "drafted", 1).unwrap();
+    assert_eq!(s.ask("old").unwrap().unwrap().doc["replacedBy"], "drafted");
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- databases from before #62 ----
+
+/// Schema 5 differs from 4 in nothing but its number. Before it, a paragraph could be of any length.
+#[test]
+fn a_schema_4_ask_longer_than_the_caps_lives_on() {
+    let dir = blob_dir("v4");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    decided(&mut s, "q", ask(&ENG, T1));
+    drop(s);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let long = "x".repeat(20_000);
+    conn.execute(
+        "update asks set doc = json_set(doc, '$.context[0]', ?1)",
+        [&long],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 4).unwrap();
+    drop(conn);
+    let mut s = Store::open(&db).unwrap();
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    let open = s.reopen("q").unwrap();
+    assert_eq!(open.doc["context"][0], long);
+    // A correction is a push, so it has to shorten the text; the old build's push repeated is one too.
+    let mut fixed = open.doc.clone();
+    fixed["title"] = json!("Another title");
+    for doc in [fixed, open.doc] {
+        assert!(matches!(
+            s.push(&ENG, "q", doc, Some(open.version)),
+            Err(Error::TooLong { .. })
+        ));
+    }
+    s.answer_ask("q", answer(Some("b"), "", T1)).unwrap();
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+    drop(s);
+    let version = |db| rusqlite::Connection::open(db).unwrap();
+    let version: i64 = version(&db)
+        .pragma_query_value(None, "user_version", |r| r.get(0))
+        .unwrap();
+    assert_eq!(version, 5, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }

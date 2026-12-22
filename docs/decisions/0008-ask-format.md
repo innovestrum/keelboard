@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21, [#42 decision](https://github.com/innovestrum/keelboard/issues/42#issuecomment-7909856586))
 - Issue: #42
+- Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -31,8 +32,10 @@ A full one:
   "status": "open",
   "createdAt": "2026-12-21T09:00:00Z",
   "role": "engineering",
+  "why": "Half of last month's checkout errors came from guest orders, and the spring sale starts in two weeks.",
+  "blocks": "The new checkout page.",
   "context": [
-    "Half of last month's checkout errors came from guest orders.",
+    "Repairing guest orders takes a week. Removing them takes an hour.",
     "One order in three is a guest order."
   ],
   "options": [
@@ -43,6 +46,8 @@ A full one:
   "files": [
     { "name": "The error a guest sees", "url": "/_blob/0123456789abcdef0123456789abcdef" }
   ],
+  "refs": { "topic": "checkout", "issue": "118", "resume": "agent-7" },
+  "replaces": "guest-orders-1",
   "project": {
     "issue": 118,
     "failedOrders": [{ "order": 5012, "step": "payment" }, { "order": 5040, "step": "address" }]
@@ -67,19 +72,27 @@ An answer as stored. The owner's side sends all of it except `at` and `askVersio
 
 | cruiso's field | Now | Rule |
 |---|---|---|
-| `title` | `title` | required, up to 90 characters |
-| `ask` | `question` | required, up to 200 characters |
-| `status` | `status` | required, `open` on a push |
+| `title` | `title` | required |
+| `ask` | `question` | required |
+| `status` | `status` | required, `open` or `draft` on a push ([0012](0012-how-an-ask-ends.md#drafts)) |
 | `createdAt` | `createdAt` | required, a whole UTC time ending in `Z` |
 | `coordinator` | `role` | required, any well-formed name |
 | `context`, `options`, `recommended` | the same | optional |
 | `images`, `audio` | `files` | optional list of `{name, url}`, each `url` a `/_blob/` URL |
 | `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `project` |
+| none | `why`, `blocks` | optional texts: why the question comes now, and what waits for the answer |
+| none | `refs` | optional labels that come back with the answer |
+| none | `replaces` | optional id of an older ask that this one withdraws ([0012](0012-how-an-ask-ends.md#replacing)) |
+| none | `sensitive` | optional; `true` is refused until the passkey exists (#71) |
 | none | `project` | optional JSON object |
-| `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
+| `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `replacedBy`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
 | answer `marks` | answer `project` | optional JSON object; alone it is an answer, unless it is empty |
 
-- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from open asks' blobs ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
+- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from the blobs of open asks and drafts ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open or a draft. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer.
+- **`refs` are labels, `project` is content.** `refs` come back with an answer without the ask's text; `project` travels only with the whole ask. An entry has a name of up to 32 letters, digits, `_` and `-`, starting with a letter, and a text of up to 200 characters. There are at most 10. Only texts, because `118` and `"118"` would look the same and not match.
+- **Two asks are on the same ref when their `refs.topic` is the same text.** The board compares no other entry, and an ask without a `topic` stands alone. `mine` (#63) and grouping on the page (#69) use this rule.
+- **`why` and `blocks` are plain text,** shown under the question as "Why now" and "Waits for your answer". Without them the page has no extra line. An empty one is refused.
+- **`sensitive` marks spending, a release, a deletion or a public statement.** Only the owner's passkey may answer such an ask ([0010](0010-tools-first.md), point 5). While the board has none, a push with `true` is refused whole, as a draft too (`NeedsPasskey`). An answer is refused as well, in case such an ask comes in through an archive.
 - **Files are core, in one list.** The default page has to show pictures and can't look into `project`. The stored content type already says whether a file is a picture, a sound or a download.
 - **The project picks ids:** `^[a-z0-9][a-z0-9-]{0,63}$`, so `guest-orders` and `q42-1` both work. A push of other content to an id in use without its version is `VersionRequired`; the same content succeeds and changes nothing, so a retry after a lost reply can't create a second ask. An id whose ask was settled, withdrawn or removed is never used again (0012). It stays in the event log for good, so it shouldn't say anything private. `next_id` is gone. `list` returns asks in the order they arrived.
 - **Roles:** `^[a-z][a-z0-9-]{0,31}$`. One spelling per name: no upper case, spaces or Unicode lookalikes. No `_`, so #16 can turn a name into a variable name without clashes. `owner` is refused because the event log writes the owner under that name. Until #16, a mistyped name creates a role nobody reads. Events carry `role`, no longer `coordinator`.
@@ -87,9 +100,29 @@ An answer as stored. The owner's side sends all of it except `at` and `askVersio
 - **64 KiB for a whole ask and 64 KiB for a whole answer,** measured on the stored JSON. Over it is `Error::TooBig { id, size, limit }`. The check runs on push and answer only, so an ask at the limit can still be settled, withdrawn and removed. Bigger data goes in as a file. Raising the limit later breaks nobody.
 - **`Invalid` now covers:** a push that carries a field only the board writes (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
 
+### Lengths
+
+Counted in characters, so a Cyrillic text may be as long as an English one. Up to the comfortable length a push says nothing. Over it the push succeeds and lists the long texts (`Pushed::long`). Over ten times the comfortable length it is refused (`TooLong`), and the error names each field, its length and the limit.
+
+| Text | Comfortable | Lines on a phone | Refused over |
+|---|---|---|---|
+| `title` | 90 | 4 | 900 |
+| `question`, `blocks` | 200 | 5 | 2000 |
+| `why` | 300 | 7 | 3000 |
+| a paragraph of `context` | 600 | 13 | 6000 |
+| an option's `label` | 80 | 3 | 800 |
+| an option's `detail` | 300 | 8 | 3000 |
+| a file's `name` | 100 | 3 | 1000 |
+
+The lines were measured on the default page at 375 px. Title, question, `why` and `blocks` at their comfortable length fit on one screen together.
+
+Only a push checks lengths. An ask from before this rule can have longer texts: it migrates, imports, settles and reopens as before. A correction has to shorten them, and a repeated push of such an ask is refused too: its first push came from an older build. The 64 KiB for a whole ask stay, and they count bytes, because they protect the disk.
+
 ### Existing boards and archives
 
 Migration 3 is SQL. It renames the fields and moves the ones that left the core into `project` as they are, pictures and sounds included; an answer's `marks` become `project.marks`. Ids, versions, times, events and the cursor stay. An import runs an older archive through the same migration ([0006](0006-export-archive-format.md)).
+
+Migration 5 changes no data. It raises the schema number, so that an older build, which doesn't know drafts and would show them to the owner, refuses the database.
 
 An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `project`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
 
@@ -102,6 +135,10 @@ An older build refuses a migrated database, so going back needs an export made b
 - **Free text as a role name.** `Engineering` and `engineering` would be two roles that look like one.
 - **A limit on `project` only.** Long context and notes had no bound either.
 - **Refusing old databases.** Little code saved, and boards lost.
+- **Any shared entry in `refs` makes two asks belong together.** One entry that every ask has, such as the repository, would join them all.
+- **Numbers in `refs`.** See above.
+- **A hard limit at the comfortable length,** as `title` and `question` had. An agent would cut a sentence to pass, and the owner would read the worse text.
+- **Accepting `sensitive` and leaving the ask unanswerable.** The owner would see a question they can't answer, and the agent would wait.
 
 ## Failure and abuse cases
 

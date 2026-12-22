@@ -91,6 +91,13 @@ pub struct Versioned {
     pub doc: Value,
 }
 
+impl Versioned {
+    /// Its role is still working on it: agents may read it, for the owner it doesn't exist.
+    pub fn is_draft(&self) -> bool {
+        self.doc.get("status").and_then(Value::as_str) == Some("draft")
+    }
+}
+
 /// What the owner sends from the page.
 #[derive(Debug, Clone, Default)]
 pub struct AnswerIn {
@@ -107,6 +114,39 @@ pub struct AnswerIn {
 pub struct Exchange {
     pub ask: Versioned,
     pub answer: Option<Versioned>,
+}
+
+/// A text of an ask that is over `limit`. Both numbers count characters.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LongText {
+    /// Where it is in the ask, as a JSON pointer: `/options/0/label`.
+    pub field: String,
+    pub length: usize,
+    pub limit: usize,
+}
+
+impl fmt::Display for LongText {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let LongText {
+            field,
+            length,
+            limit,
+        } = self;
+        write!(
+            f,
+            "{field} is {length} characters long, the limit is {limit}"
+        )
+    }
+}
+
+/// An ask that was pushed or published. The same call again returns the same.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Pushed {
+    pub ask: Versioned,
+    /// The ask it took the place of, while that is on the board, with the owner's "later" if any.
+    pub replaced: Option<Exchange>,
+    /// Accepted, but longer than reads well on a phone.
+    pub long: Vec<LongText>,
 }
 
 /// One line of the append-only log. `seq` is the cursor agents and the page resume from.

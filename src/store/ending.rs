@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{
     append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
-    refs_of, str_field, write_ask, Store, ENDED_AT,
+    refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
 };
 use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
@@ -53,7 +53,7 @@ impl Store {
 
     /// Takes back an ask that nobody needs answered any more. Refused with the answer if there is one,
     /// a reopened one included: the owner has just asked for it back. "Later" is none, but what the
-    /// owner wrote with it comes back here.
+    /// owner wrote with it comes back here. A draft goes at once instead, and the reason with it.
     pub fn withdraw(
         &mut self,
         role: &Role,
@@ -65,14 +65,19 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, id)?;
-        check_open(&live)?;
-        let answer = read_answer(&tx, id)?;
-        if let Some(answer) = answer.as_ref().filter(|a| is_decision(a)) {
-            return Err(Error::Answered {
-                id: id.into(),
-                answer: Box::new(answer.clone()),
-            });
+        // Decided in here: published and answered a moment ago, it must not be deleted as a draft.
+        if live.is_draft() {
+            check_version(&live, version)?;
+            let gone = [live];
+            let actor = Actor::Role(role);
+            let files = clear(&tx, &now, actor, "withdrawn", &gone, HashSet::new())?;
+            tx.commit()?;
+            self.forget(files);
+            let [ask] = gone;
+            return Ok(Exchange { ask, answer: None });
         }
+        check_open(&live)?;
+        let answer = refuse_answered(&tx, &live)?;
         check_version(&live, version)?;
         let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "withdrawReason": reason });
         let ask = change(&tx, live, patch)?;
@@ -88,7 +93,7 @@ impl Store {
     pub fn reopen(&mut self, id: &str) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let mut live = live_ask(&tx, id)?;
+        let mut live = shown_ask(&tx, id)?;
         if live.doc.get("settledAt").is_none() || live.doc.get("removedAt").is_some() {
             check_open(&live)?;
             return Ok(live);
@@ -111,8 +116,8 @@ impl Store {
     /// now. The event log keeps the id, never a text. A file a correction took out before, or a second
     /// copy a repeated push uploaded, is in no ask any more: [`Store::expire`] clears it.
     pub fn delete_now(&mut self, id: &str) -> Result<()> {
-        self.take_off(Actor::Owner, "ask.deleted", |tx, _| {
-            let live = live_ask(tx, id)?;
+        self.take_off(Actor::Owner, "deleted", |tx, _| {
+            let live = shown_ask(tx, id)?;
             match str_field(&live.doc, "status").unwrap_or_default() {
                 "settled" | "withdrawn" => Ok((vec![live], HashSet::new())),
                 status => Err(Error::NotEnded {
@@ -124,41 +129,60 @@ impl Store {
         .map(drop)
     }
 
-    /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago, and returns their ids. Files
-    /// as old that no ask names go too: a correction took them out, or their push never came. No other
-    /// ask ever expires: a wrong clock can cost this short memory and an upload that waits for its push.
+    /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago and the drafts last changed as
+    /// long ago, and returns their ids. Files as old that no ask names go too: a correction took them
+    /// out, or their push never came. No other ask ever expires: a wrong clock can cost this short
+    /// memory, a draft, and an upload that waits for its push.
     pub fn expire(&mut self) -> Result<Vec<String>> {
-        self.take_off(Actor::Board, "ask.expired", |tx, now| {
+        self.take_off(Actor::Board, "expired", |tx, now| {
             Ok((overdue(tx, now)?, files_before(tx, now)?))
         })
     }
 
-    /// Deletes the asks `pick` names, with their answers, and of their files and the ones `pick` adds
-    /// those that no ask left on the board names.
+    /// [`clear`]s what `pick` names, as one write, and returns the ids of the asks.
     fn take_off(
         &mut self,
         actor: Actor,
-        kind: &str,
+        how: &str,
         pick: impl FnOnce(&Connection, &str) -> Result<(Vec<Versioned>, HashSet<BlobId>)>,
     ) -> Result<Vec<String>> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let (gone, mut files) = pick(&tx, &now)?;
-        for ask in &gone {
-            tx.execute("delete from answers where id = ?1", [&ask.id])?;
-            tx.execute("delete from asks where id = ?1", [&ask.id])?;
-            log(&tx, &now, actor, kind, ask, json!({}))?;
-            blobs::refs_in(&ask.doc, &mut files);
-        }
-        let files = drop_unnamed(&tx, files)?;
+        let (gone, files) = pick(&tx, &now)?;
+        let files = clear(&tx, &now, actor, how, &gone, files)?;
         tx.commit()?;
+        self.forget(files);
+        Ok(gone.into_iter().map(|ask| ask.id).collect())
+    }
+
+    /// What is left to do once a [`clear`] is committed.
+    fn forget(&mut self, files: HashSet<BlobId>) {
         self.remove_files(files);
         // Deleted texts are still in the WAL until it is emptied. An export may be reading it: then the
         // next call does it, which is why this runs even when nothing was deleted.
         let empty_wal = "pragma wal_checkpoint(truncate)";
         let _ = self.conn.query_row(empty_wal, [], |_| Ok(()));
-        Ok(gone.into_iter().map(|ask| ask.id).collect())
     }
+}
+
+/// Deletes the asks `gone` with their answers, and of their files and `files` those that no ask left on
+/// the board names. Returns the files whose bytes can go. `how` the asks went is what the log says.
+fn clear(
+    tx: &Transaction,
+    now: &str,
+    actor: Actor,
+    how: &str,
+    gone: &[Versioned],
+    mut files: HashSet<BlobId>,
+) -> Result<HashSet<BlobId>> {
+    for ask in gone {
+        tx.execute("delete from answers where id = ?1", [&ask.id])?;
+        tx.execute("delete from asks where id = ?1", [&ask.id])?;
+        let what = if ask.is_draft() { "draft" } else { "ask" };
+        log(tx, now, actor, &format!("{what}.{how}"), ask, json!({}))?;
+        blobs::refs_in(&ask.doc, &mut files);
+    }
+    drop_unnamed(tx, files)
 }
 
 /// [`MEMORY_DAYS`] before the time `?1`, in SQL. A time SQLite can't read gives null, and nothing is
@@ -167,11 +191,15 @@ fn cutoff() -> String {
     format!("strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days')")
 }
 
-/// The asks whose time is over.
+/// The asks whose time is over. A draft's `createdAt` is its role's word, so the log says when it
+/// last changed.
 fn overdue(conn: &Connection, now: &str) -> Result<Vec<Versioned>> {
     let mut stmt = conn.prepare(&format!(
-        "select id from asks where status in ('settled', 'withdrawn') and {ENDED_AT} <= {}
-         order by rowid",
+        "select id from asks where case status
+           when 'draft' then (select max(at) from events where subject = asks.id)
+           when 'settled' then {ENDED_AT}
+           when 'withdrawn' then {ENDED_AT}
+         end <= {} order by rowid",
         cutoff()
     ))?;
     let ids = stmt.query_map([now], |r| r.get::<_, String>(0))?;
@@ -227,7 +255,18 @@ fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64
     }
 }
 
-fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versioned> {
+/// The answer so far, unless it is a decision: then the ask can't be taken away from under it.
+pub(super) fn refuse_answered(conn: &Connection, ask: &Versioned) -> Result<Option<Versioned>> {
+    match read_answer(conn, &ask.id)? {
+        Some(answer) if is_decision(&answer) => Err(Error::Answered {
+            id: ask.id.clone(),
+            answer: Box::new(answer),
+        }),
+        undecided => Ok(undecided),
+    }
+}
+
+pub(super) fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versioned> {
     let live = live_ask(conn, id)?;
     check_owner(id, &live.doc, role)?;
     Ok(live)
@@ -244,7 +283,7 @@ fn remark(what: &str, text: &str) -> Result<String> {
     Ok(text.into())
 }
 
-fn change(tx: &Transaction, mut ask: Versioned, patch: Value) -> Result<Versioned> {
+pub(super) fn change(tx: &Transaction, mut ask: Versioned, patch: Value) -> Result<Versioned> {
     merge(&mut ask.doc, patch);
     ask.version = write_ask(tx, &ask.id, &ask.doc, ask.version)?;
     Ok(ask)
@@ -259,7 +298,7 @@ fn mark_answer(tx: &Transaction, answer: &Versioned) -> Result<()> {
     Ok(())
 }
 
-fn log(
+pub(super) fn log(
     tx: &Transaction,
     at: &str,
     actor: Actor,

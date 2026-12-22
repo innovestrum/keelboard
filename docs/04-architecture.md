@@ -53,7 +53,7 @@ flowchart LR
 |---|---|---|
 | **Store** | Keeps asks and answers in a SQLite database and guards the rules. | Built |
 | **Event log** | A list of everything that happened, only ever added to. A reader remembers its place and continues from there. | Built |
-| **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask uses go first. | Built. Sending a file in is planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
+| **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask and no draft uses go first. | Built. Sending a file in is planned: [#17](https://github.com/innovestrum/keelboard/issues/17) |
 | **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page routes. Limits slow and too many connections, and the size of what they send. | Built |
 | **Container image** | Runs the program with one command. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
