@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#16 decision](https://github.com/innovestrum/keelboard/issues/16#issuecomment-7931941704))
 - Issue: #16
 - The second PR adds the details under "How it is built"; the owner accepts them with its merge
-- Extended by [#83](https://github.com/innovestrum/keelboard/issues/83), Proposed until the owner accepts it: `owner-key --copy`, in [Copying the key](#copying-the-key-83) and in what a key stops
+- Extended by [#83](https://github.com/innovestrum/keelboard/issues/83): Accepted (owner, 2026-12-22, [#83 decision](https://github.com/innovestrum/keelboard/issues/83#issuecomment-7936553910)): `owner-key --copy`, in [Copying the key](#copying-the-key-83) and in what a key stops
 - Builds on: [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md). Moves [0005](0005-blob-storage-and-rotation.md) and, with the second PR, 0009; see [What this moves](#what-this-moves).
 
 ## Context
