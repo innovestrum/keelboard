@@ -141,6 +141,11 @@ class Stage {
     else this.start();
   }
 
+  /** Shows the files of its ask by code of keelboard's own, so its word on a press can be taken. */
+  get isOurGallery() {
+    return this.files && this.ours;
+  }
+
   /** `turn` tells this start from one after it. */
   async start() {
     const turn = (this.turn = {});
@@ -265,7 +270,7 @@ class Stage {
     // Stopped by now, so the rest comes from nobody.
     if (!this.frame) return;
     if (here) isHere();
-    if (pressed && this.files) leaveStages(this);
+    if (pressed && this.isOurGallery) leaveStages(this);
     if (full === true) this.enlarge(isPressed);
     if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
@@ -336,7 +341,9 @@ class Stage {
    * take the focus by itself, so with no press in it at all nothing counts.
    */
   answer(sent, isPressed) {
-    const parts = this.owner.take && this.isInside() ? partsOf(sent, this.ask) : null;
+    // What waits is older.
+    const all = { ...this.waiting?.answer, ...sent };
+    const parts = this.owner.take && this.isInside() ? partsOf(all, this.ask) : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
@@ -344,6 +351,8 @@ class Stage {
       else this.tell({ current: this.owner.marks() });
       return;
     }
+    if (this.waiting?.full) delete this.waiting.answer;
+    else this.drop();
     this.taking = true;
     this.owner.take(parts, isPressed);
     this.sync();
@@ -412,7 +421,7 @@ class Stage {
   enlarge(isPressed) {
     if (this.giveBack) return;
     // What is pressed in the files uses up the word of the browser for them too.
-    if (!isPressed && (TELLS ? !this.files : !this.ours)) {
+    if (!isPressed && (TELLS ? !this.isOurGallery : !this.ours)) {
       if (!TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ full: true });
       else this.tell({ full: false });
       return;

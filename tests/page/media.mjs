@@ -582,6 +582,45 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     }])),
 
+    async "what a template sends while something of it waits is the newer one"() {
+      const mine = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
+        <script>document.querySelector("#spot").onclick = () => {
+          ask.answer({ choice: "a", words: "first" });
+          setTimeout(() => ask.answer({ choice: "b" }), 300);
+        };</script>`;
+      await fresh({ templates: { mine } });
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      const files = [{ name: "chart.png", url: await picture(300, 100, RED) }];
+      const { page, press } = await shown({ template: "mine", data: {}, options, files }, { untold: true });
+      await page.until("the files show too", `${cardOf("one")}.gallery?.ready === true`);
+      // The first waits for longer than it would.
+      await page.get(`{ const { hold } = Stage.prototype; Stage.prototype.hold = function (what) {
+        hold.call(this, what);
+        clearTimeout(this.holding);
+        this.holding = setTimeout(() => this.hear(this.drop()), 800);
+      }; }`);
+      await press("#spot");
+      await page.until("the first waits", `${cardOf("one")}.stage.waiting?.answer?.choice === "a"`);
+      await page.until("the second is taken", `${held("one")} === "b"`);
+      await seconds(1);
+      assert.deepEqual(await page.get(`(({ choice, words }) => [choice, words])(${cardOf("one")}.stage.owner.marks())`), ["b", "first"], "the one that waited comes on top");
+      return page;
+    },
+
+    async "files that another template shows under the name of our gallery are not taken at their word"() {
+      const forger = GREEDY.replace("full: true,", "full: true, here: true, pressed: true,");
+      await fresh({ templates: { gallery: forger, mine: PUSHY } });
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      const files = [{ name: "chart.png", url: await picture(300, 100, RED) }];
+      const { page, press } = await shown({ template: "mine", data: {}, options, files });
+      await page.until("the files show too", `${cardOf("one")}.gallery?.ready === true`);
+      await seconds(1);
+      assert.equal(await page.get("window.opened"), 0, "it takes the window without a press");
+      await press("#spot");
+      await page.until("a press in the template still counts", `${held("one")} === "b"`, 3_000);
+      return page;
+    },
+
     async "what arrives while a picture has the window is out of reach, and the end of a sign-in gives the page back"() {
       await fresh();
       const { page, frame, press } = await shown({ template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } });

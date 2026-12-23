@@ -30,14 +30,14 @@ function isSomeFramePressed() {
   wasActive = active;
   if (!active) suspects.clear();
   // The files of an ask say themselves when they were pressed.
-  else for (const stage of stages) if (!stage.files && stage.isInSight()) suspects.add(stage);
+  else for (const stage of stages) if (!stage.isOurGallery && stage.isInSight()) suspects.add(stage);
   return active && performance.now() > unclearUntil();
 }
 
 /** Until then a press may have been on the page, or on the files of an ask, whose word for it is on its way. */
 function unclearUntil() {
   if (ownPress.fresh) return ownPress.at + FRESH;
-  const isOnFiles = [...stages].some((stage) => stage.files && stage.isInSight());
+  const isOnFiles = [...stages].some((stage) => stage.isOurGallery && stage.isInSight());
   return isOnFiles ? activeAt + ON_ITS_WAY : -Infinity;
 }
 
