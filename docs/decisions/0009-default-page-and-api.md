@@ -184,13 +184,13 @@ In their trial the owner answered on a board that no agent listened to, and the 
 
 | The board knows | The page says |
 |---|---|
-| An `inbox?since=` of the ask's role waits now | "An agent is listening for your answer." |
+| An `inbox?since=` or `inbox/peek?since=` of the ask's role waits now | "An agent is listening for your answer." |
 | None does | "No agent is listening right now. The board keeps your answer until one asks for it." Once it is sent: "Tell your agent to read the board." |
 | The board started less than 30 s ago and none has called | "The board has just started and doesn't know yet whether an agent is listening." |
 | A reply of `inbox` held the answer | "Sent. An agent fetched it 2 min ago and hasn't taken it on yet." |
 | `settle` | "Taken on by the agent 5 min ago", and "The board doesn't hear when the work is done." |
 
-- **A wait is the sign,** a plain `inbox` isn't: it asks once and goes. A wait that ended with nothing new counts for 10 s more, because the listener calls again. One whose client hung up or that was woken doesn't.
+- **A wait is the sign,** a plain `inbox` isn't: it asks once and goes. A wait that ended with nothing new counts for 10 s more, because the listener calls again. One whose client hung up or that was woken doesn't; a `peek` that was woken does, because its client calls again.
 - **"Fetched" is worth its own line.** The answer itself ends the wait. Without it, the page would say right after sending that nobody listens, although the agent has the answer.
 - **It is kept in memory,** without names of agents: a number of waits per role, and the versions of the answers in its last inbox. A restart forgets it, and the page says that it doesn't know.
 - **What it can get wrong:** a client whose computer vanished without closing the connection counts until its wait is over, up to 25 s, and an answer given in that time shows as fetched. So does a listener whose token has just ended, but it gets no answer, and none shows as fetched. The answer itself waits in `inbox` in each case, and the page doesn't say "taken on".
