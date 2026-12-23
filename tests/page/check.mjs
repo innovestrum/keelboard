@@ -1,5 +1,6 @@
 // What the owner's page does in a real browser. `tests/page.rs` runs this and serves the board: one
-// JSON line on stdout is a step for it, one line on stdin its result.
+// JSON line on stdout is a step for it, one line on stdin its result. It runs this more than once at a time,
+// each with a board of its own, and tells each which check is next.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -11,8 +12,17 @@ import { httpsInFrontOf } from "./https.mjs";
 import { templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
+/** The check that runs now, and since when. Whatever ends this too early, a crash included, both are told. */
+let running = null;
+process.on("exit", (code) => {
+  if (code === 0) return;
+  console.error(running ? `It was in the check "${running.name}" for ${Math.round(process.uptime() - running.since)} s.` : "It was in no check.");
+});
 /** Without its Rust side there is nothing left to test, and Chrome must not stay behind. */
-process.stdin.on("end", () => process.exit(1));
+process.stdin.on("end", () => {
+  console.error("the board is gone");
+  process.exit(1);
+});
 setTimeout(() => {
   console.error("the browser test takes too long");
   process.exit(1);
@@ -3157,15 +3167,19 @@ const chosen = Object.entries(checks).filter(([name]) => name.includes(process.e
 assert(chosen.length, "PAGE_CHECK names no check");
 
 try {
-  for (const [name, check] of chosen) {
-    const page = await check().catch((cause) => {
-      throw new Error(name, { cause });
-    });
-    for (const { url } of page.requests) assert(url.startsWith(base), `${name}: it loaded ${url}`);
+  let done = 0;
+  // The number of a check that no other run has taken.
+  for (let next; (next = chosen[await board("next")]); done++) {
+    const [name, check] = next;
+    running = { name, since: process.uptime() };
+    const page = await check();
+    for (const { url } of page.requests) assert(url.startsWith(base), `it loaded ${url}`);
     await page.close();
     console.log(`ok: ${name}`);
+    running = null;
   }
   await browser.stop();
+  console.log(`${done} of ${chosen.length} checks in ${Math.round(process.uptime())} s`);
   process.exit(0);
 } catch (cause) {
   console.error(cause);

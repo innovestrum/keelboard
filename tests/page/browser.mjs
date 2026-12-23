@@ -68,20 +68,32 @@ export class Browser {
   }
 
   #receive({ id, result, error, method, params, sessionId }) {
+    if (method === "Target.detachedFromTarget") this.#lose(params.sessionId);
     if (id === undefined) {
       this.#pages.get(sessionId)?.receive(method, params);
       return;
     }
+    // Given up in `#lose`, and refused by Chrome after that.
+    if (!this.#calls.has(id)) return;
     const { done, failed, call } = this.#calls.get(id);
     this.#calls.delete(id);
     if (error) failed(new Error(`${call}: ${error.message}`));
     else done(result);
   }
 
+  /** A tab or frame is gone, and Chrome answers none of the calls that were on their way to it. */
+  #lose(sessionId) {
+    for (const [id, { failed, call, to }] of this.#calls) {
+      if (to !== sessionId) continue;
+      this.#calls.delete(id);
+      failed(new Error(`${call}: what it was sent to is gone`));
+    }
+  }
+
   send(call, params = {}, sessionId = undefined) {
     const id = ++this.#last;
     return new Promise((done, failed) => {
-      this.#calls.set(id, { done, failed, call });
+      this.#calls.set(id, { done, failed, call, to: sessionId });
       this.#socket.send(JSON.stringify({ id, method: call, params, sessionId }));
     });
   }
@@ -112,11 +124,12 @@ export class Browser {
 
   /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others. */
   async frameIn(page, ask = null) {
-    const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).stage.frame.src`));
     const target = await until("the frame is there", async () => {
+      // Read each time: a template that is loaded anew meanwhile gets another address.
+      const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).stage?.frame?.src`));
       const { targetInfos } = await this.send("Target.getTargets");
       return targetInfos.find(({ type, url, browserContextId }) => browserContextId === page.browserContextId &&
-        type === "iframe" && (address ? url === address : url.includes("/_frame/")));
+        type === "iframe" && (ask ? url === address : url.includes("/_frame/")));
     });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
     const frame = new Page((call, params) => this.send(call, params, sessionId));
@@ -159,7 +172,8 @@ export class Page {
     if (method === "Fetch.requestPaused") this.#reply(params);
     if (method === "Page.javascriptDialogOpening") {
       this.asked.push(params.type);
-      this.send("Page.handleJavaScriptDialog", { accept: true });
+      // The tab may be gone with the answer.
+      this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
     }
   }
 
