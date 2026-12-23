@@ -184,15 +184,10 @@ class Card {
     return { choice, note };
   }
 
-  /** The ask was corrected after the answer that the board has. */
-  get outdated() {
-    return this.answer?.askVersion < this.ask.version;
-  }
-
   /** For which version each part of `held` was made. An answer from before `askVersion` existed can't tell. */
   get made() {
     const { version } = this.ask;
-    const answered = this.outdated ? this.answer.askVersion : version;
+    const answered = isOlder(this.answer, this.ask) ? this.answer.askVersion : version;
     return this.at ?? { choice: answered, label: null, note: answered };
   }
 
@@ -294,11 +289,11 @@ class Card {
       this.part.toArchive.href = archiveAddress(ask.id);
       showTexts(this.part, ask, this.name);
     }
-    this.fill(this.closed ? this.saved : this.held);
+    this.fill(this.closed ? { ...this.saved, ...(isOlder(answer, ask) && { choice: null }) } : this.held);
     // Saved after all, though its reply was lost.
     if (answered && (!this.draft || same(this.draft, this.saved))) {
       this.setDraft(null);
-      if (this.told === "answer") this.tell("");
+      if (["answer", "corrected"].includes(this.told)) this.tell("");
     }
     if (this.closed && !wasClosed) this.freeze();
     // The card says the rest beside what is old.
@@ -426,8 +421,7 @@ class Card {
     if (choice === "later") return ["warning", "Later"];
     const tone = this.closed ? "" : "success";
     if (!choice) return [tone, "Answered in your own words"];
-    // The option may say something else now than what the owner chose.
-    if (this.outdated) return [this.closed ? "" : "warning", "Answered before the question changed"];
+    if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", ANSWERED_BEFORE];
     return [tone, "Answered: ", chosenText(this.ask, choice)];
   }
 

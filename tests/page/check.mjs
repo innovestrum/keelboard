@@ -1336,6 +1336,10 @@ const checks = {
     assert.equal(await page.get(sendOff("two")), false, "nothing was prepared there");
     for (const id of ["one", "two"]) assert.equal(await answerTo(id), null, "the board took it");
 
+    // Nothing is left to say about "later" once another device has answered.
+    await sendAnswer("two", { choice: "b" });
+    await page.until("the other answer shows", `${tagged("two", "Answered: Keep")} && !${says("two", "Your answer was not saved.")}`);
+
     await click(page, "one", "Remove all");
     const form = `[${card("one")}.querySelector("input:checked")?.value ?? null, ${note("one")}]`;
     assert.deepEqual(await page.get(form), [null, ""]);
@@ -1412,6 +1416,27 @@ const checks = {
     await page.until("the board shows", card("two"));
     assert.equal(await page.get(note("two")), "half a thought");
     assert.deepEqual(await page.get(oldParts("two")), ["the option “Keep”; when you chose it, it said “Remove”", "your note"]);
+    return page;
+  },
+
+  async "an ask that was corrected after its answer ends without naming an option the owner never saw"() {
+    const page = await show(["one"]);
+    await answer(page, "one", "a");
+    await page.until("it is sent", tagged("one", "Answered: Keep"));
+    await open(page, "one");
+    await push("one", { options: SWAPPED });
+    await board("settle", { id: "one" });
+    const marked = (root) => `Boolean(${root}.querySelector("input:checked"))`;
+    await page.until("it is taken on", says("one", "Taken on by the agent"));
+    assert(await page.get(tagged("one", "Answered before the question changed")));
+    assert.equal(await page.get(marked(card("one"))), false, "the card marks it");
+    await go(page, "#archive");
+    await page.until("the table shows", TITLES);
+    assert.equal((await page.get(cells("one")))[1], "Answered before the question changed");
+    await go(page, "#archive/one");
+    const entry = `document.getElementById("archive-entry")`;
+    await page.until("the ask shows", `${entry}.innerText.includes("Your answer: given before the question changed.")`);
+    assert.equal(await page.get(marked(entry)), false, "the archive marks it");
     return page;
   },
 

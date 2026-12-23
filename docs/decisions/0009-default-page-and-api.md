@@ -161,7 +161,7 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - "Later" sends the note with it, if there is one.
 - **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
 - **A withdrawn ask** shows the agent's reason. A replaced one says that the agent has replaced it with a newer one.
-- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96, Proposed): the option may say something else now, or be gone.
+- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96, Proposed): the option may say something else now, or be gone. The archive says the same and marks no option.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
 
 ### When the question changes (#96)
@@ -173,7 +173,7 @@ Proposed. An agent may correct an open ask, and the letter the owner has picked 
 - **An option chosen now is new. The note stays old until it is checked,** also when the owner writes on: the correction may have come in the middle of a word.
 - **An option that is gone** can't be kept. The card names it by its old text and asks for another one. A note beside it can be kept alone.
 - **"Later" still works.** What is old isn't sent along and stays in the tab.
-- **An answer that was sent before the correction** stands, and the agent sees `corrected: true` as before (0014). The card says so, and doesn't send the same answer again before it is checked. This holds for a reopened ask too.
+- **An answer that was sent before the correction** stands, and the agent sees `corrected: true` as before (0014). The card says so, and doesn't send the same answer again before it is checked. This holds for a reopened ask too. That it was checked is forgotten at a reload if nothing else was changed: then the card asks once more.
 - **With nothing prepared** the new text shows, and nothing is asked.
 - **A correction that meets an answer on its way** is caught by the board, with `ask_corrected`. The page reads the board again and shows the same as above.
 - **A page of an older build, open during an upgrade,** sends no `askVersion`. It gets `malformed` and says "Your answer was not saved. Reload the page and try again." The reload keeps its text, and the new page compares the ask it was written for with the one of now.
