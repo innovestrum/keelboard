@@ -56,6 +56,7 @@ How it is built:
 |---|---|
 | Sign-in | `kbs_` and 32 random bytes. The owner's key makes it and opens nothing else, so the key is sent once per browser |
 | Files cookie | `kbf_` and the SHA-256 of a label and the sign-in. So each read of the board can set the same cookie again, although the board stores only hashes. It doesn't lead back to the sign-in. `HttpOnly; SameSite=Strict; Path=/_blob`, until the browser is closed |
+| Key of a frame | 128 random bits in an address, in memory. The page gets one for an ask's template, whose frame can send neither a sign-in nor a cookie. It reads that ask and the files in its `data`, and ends with the sign-in ([0017](0017-templates.md#in-a-sandboxed-frame)) |
 | Its name | `keelboard_files_` and a random id of the board, so two boards on one host don't overwrite each other's |
 | Stored | One row per sign-in in `access.db`: both hashes, when it was made and last used. Schema 2; a file from the first PR is upgraded when it is opened |
 | Last use | Written at most once an hour, so an open page isn't a write per request |

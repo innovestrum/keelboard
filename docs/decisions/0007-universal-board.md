@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21, [#39 decision](https://github.com/innovestrum/keelboard/issues/39#issuecomment-7898863790))
 - Issue: #39
-- Changed by [0017](0017-templates.md) (proposed, #44): templates that agents write come before project pages and hold code too, in the same kind of frame; the confirm step of point 1 is the answer block of the page. Point 3 stands: asks and answers are data
+- Changed by [0017](0017-templates.md) (accepted for what is built, #44): templates that agents write come before project pages and hold code too, in the same kind of frame; the confirm step of point 1 is the answer block of the page. Point 3 stands: asks and answers are data
 - Supersedes: the "cruiso ask schema unchanged" line of [0001](0001-rust-sqlite-event-log.md). The rest of 0001 stands.
 
 ## Context
@@ -37,8 +37,8 @@ Each is settled in the issue that builds it:
 
 - In #42: the exact core fields, whether pictures and sounds are among them, the shape of ids, and the migration of existing asks. Settled in [0008](0008-ask-format.md).
 - In #19: what cruiso's adapter translates: its issue and pull request numbers, maps and map marks move to project fields, and it cleans up a finished issue's asks itself if the core no longer knows issues.
-- In #44: whether a project page may contact other websites. The sandbox alone doesn't stop a page from sending out what it shows.
-- In #44: how the frame and keelboard's own area exchange a prepared answer.
+- In #44, settled by [0017](0017-templates.md): it may not. Whether a project page may contact other websites. The sandbox alone doesn't stop a page from sending out what it shows.
+- In #44, settled by 0017: how the frame and keelboard's own area exchange a prepared answer.
 
 ## Failure and abuse cases
 

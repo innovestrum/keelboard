@@ -63,11 +63,12 @@ flowchart LR
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove, reopen, delete ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
 | **Agent routes** | The five calls for agents, each with the token of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Says whether an agent is listening, and keeps what has ended in an archive. Part of the program: it loads nothing from the internet. | Built, as the default template |
+| **Templates** | Show the data of an ask in a closed frame of the board page, where the owner can choose. One comes with keelboard, a table ([decision record 0017](decisions/0017-templates.md)). | Built. Saving an agent's own is planned: [#46](https://github.com/innovestrum/keelboard/issues/46) |
 | **MCP server** | Gives agents their five calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
 | **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
 | **Command-line tool** | Offers the same five calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
-| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#44](https://github.com/innovestrum/keelboard/issues/44), [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
+| **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#45](https://github.com/innovestrum/keelboard/issues/45), [#46](https://github.com/innovestrum/keelboard/issues/46) |
 
 ## Who can reach what
 
@@ -81,7 +82,7 @@ Before the key, the HTTP server checks two things in every request: which addres
 |---|---|
 | A foreign website that sends a request and names itself in `Origin` | Stopped. |
 | A foreign website that points its own name at your computer | Stopped. |
-| A sandboxed page, which has no origin of its own (`Origin: null`) | Stopped, when the browser sends that header. |
+| A sandboxed page, which has no origin of its own (`Origin: null`) | Stopped, when the browser sends that header. It can only read what the secret address of its own frame opens. |
 | A link or a picture on a foreign website | Not stopped by this check, because browsers usually send no `Origin` for these. Without a sign-in it gets no ask and no file. |
 | Any program on the same computer, agents included | Not stopped by this check, because such programs send no `Origin`. Without a sign-in or a role's token it gets no ask and no file. |
 | Any device that can reach the port, once it is opened to a network | The same. |
@@ -95,6 +96,6 @@ Four more limits to know:
 - **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
 - **The data directory and the backups are not encrypted.** Anyone who can read them can read the whole board.
 - **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The sign-in doesn't stop that, and the planned passkey won't either. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
-- **A project page will not be trusted either.** Project pages come after the tokens, in step 5 of the [roadmap](roadmap.md). Such a page will run in a sandboxed frame without the owner's key, and only the owner can confirm an answer ([decision record 0007](decisions/0007-universal-board.md)). The frame alone doesn't stop a page from sending what it shows to another website. Whether that is allowed is still to be decided ([#44](https://github.com/innovestrum/keelboard/issues/44)).
+- **The code of a template is not trusted either.** It runs in a sandboxed frame without the owner's key, and only the owner sends an answer. It may load nothing from another website. In Chrome it can't send anything there either; in a browser that doesn't know the newest rules a hostile one still could, in small pieces. In Safari one that hangs can freeze the tab until it is closed ([decision record 0017](decisions/0017-templates.md)). A project page, in step 5 of the [roadmap](roadmap.md), will run the same way.
 
 Back to the [index](README.md).

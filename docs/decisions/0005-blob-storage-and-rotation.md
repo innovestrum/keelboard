@@ -18,6 +18,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - **A write timeout.** `KEELBOARD_WRITE_TIMEOUT_SECS` (default 30) closes a connection whose response writes make no progress for that long (`src/server/stall.rs`). Without it, a client that stops reading a blob would hold its connection slot forever.
 - **Outside the event log.** Attachments aren't board state: the ask that names a blob is the event, and agents' cursors don't wake on uploads.
 - **Not here:** how files come in over the network. A push brings them, with limits of its own, and a role reads a draft's files through a route of the agents' ([0014](0014-agent-calls.md#files)).
+- **A second route serves files,** `GET /_frame/{key}/{id}`, to the frame of a template, which can send no cookie: only those that the ask's `data` names, for as long as its key lives ([0017](0017-templates.md#in-a-sandboxed-frame)).
 
 ## Parts and mp4
 
