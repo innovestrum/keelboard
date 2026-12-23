@@ -12,7 +12,7 @@ use crate::model::Role;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Heard {
-    /// One waits, or its wait has just ended with nothing new.
+    /// One waits, or its wait has just ended and it calls again.
     Yes,
     No,
     /// The board has just started: a listener may not have come back yet.
@@ -22,7 +22,7 @@ pub enum Heard {
 /// How long the board gives a listener to call again before it says that nobody listens.
 #[derive(Debug, Clone, Copy)]
 pub struct Patience {
-    /// After a wait that ended with nothing new.
+    /// After a wait whose listener calls again.
     pub between_waits: Duration,
     /// After the board has started. The command line tries a board that was away every 5 s at least.
     pub after_start: Duration,
@@ -48,7 +48,7 @@ pub(crate) struct Fetched {
 #[derive(Debug, Default)]
 struct Ear {
     waiting: usize,
-    /// When the last wait with nothing new ended, unless somebody hung up or was woken since.
+    /// When the last wait ended whose listener calls again, unless another one has ended for good since.
     quiet_since: Option<Instant>,
     /// The answers in the last inbox reply. Each reply has everything that isn't settled.
     fetched: Vec<Fetched>,
@@ -69,7 +69,7 @@ pub(crate) struct Listening {
 /// How a wait ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum End {
-    /// With nothing new: a listener calls again at once.
+    /// The listener calls again at once: nothing new came, or it only peeked.
     Quiet,
     /// The caller got something to work on, hung up, or its token has ended.
     Gone,

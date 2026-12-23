@@ -27,6 +27,7 @@ use crate::store::Store;
 pub(super) fn routes() -> Router<Shared> {
     Router::new()
         .route("/agent/inbox", get(inbox).fallback(unknown_call))
+        .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
         .route("/agent/mine", get(mine).fallback(unknown_call))
@@ -227,50 +228,99 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
 
 // ---- inbox ----
 
-/// Everything `role` has to settle, at once; with `?since=<cursor>`, once the owner has done something
-/// to one of its asks or the wait is over.
+/// Everything the role has to settle, at once; with `?since=<cursor>`, once the owner has done something to
+/// one of its asks or the wait is over.
 async fn inbox(
-    State(Shared { board, api, .. }): State<Shared>,
+    State(shared): State<Shared>,
     Extension(role): Extension<Role>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
-    let since = since(query.as_deref())?;
+    let inbox = next_inbox(&shared, &role, query.as_deref(), &headers).await?;
+    let answers = inbox.asks.iter().filter_map(|ask| fetched(ask, &inbox.now));
+    // Before the listener goes, so that no page sees the one without the other.
+    shared.board.fetched(&role, answers.collect());
+    if let Some(listener) = inbox.listener.filter(|_| inbox.waited_out) {
+        listener.end_quietly();
+    }
+    let asks: Vec<_> = inbox.asks.iter().map(inbox_entry).collect();
+    Ok(json_response(
+        &json!({ "cursor": inbox.cursor, "asks": asks }),
+    ))
+}
+
+/// The same wait, for a client that doesn't hand anything on yet: it hears how much there is to settle and
+/// no answer, so the page doesn't call one fetched, and says that the client is still there.
+async fn peek(
+    State(shared): State<Shared>,
+    Extension(role): Extension<Role>,
+    RawQuery(query): RawQuery,
+    headers: HeaderMap,
+) -> Result<Response, Refused> {
+    let inbox = next_inbox(&shared, &role, query.as_deref(), &headers).await?;
+    if let Some(listener) = inbox.listener {
+        listener.end_quietly();
+    }
+    let to_settle = inbox.asks.iter().filter(|ask| can_be_settled(ask)).count();
+    Ok(json_response(
+        &json!({ "cursor": inbox.cursor, "toSettle": to_settle }),
+    ))
+}
+
+/// A role's inbox, and how the wait for it went.
+struct Inbox {
+    cursor: i64,
+    asks: Vec<Exchange>,
+    now: String,
+    /// The caller among the listeners, if it had to wait.
+    listener: Option<Listener>,
+    /// Nothing new came.
+    waited_out: bool,
+}
+
+async fn next_inbox(
+    Shared { board, api, .. }: &Shared,
+    role: &Role,
+    query: Option<&str>,
+    headers: &HeaderMap,
+) -> Result<Inbox, Refused> {
+    let since = since(query)?;
     let until = Instant::now() + api.poll_wait;
     let mut waited_out = false;
     let mut listener = None;
     loop {
         let asked = role.clone();
         let read = move |s: &mut Store| {
-            let role = &asked;
-            let cursor = s.owner_cursor(role)?;
+            let cursor = s.owner_cursor(&asked)?;
             if since == Some(cursor) && !waited_out {
                 return Ok(Err(s.page_cursor()?));
             }
-            let asks = s.unsettled(role)?;
-            let now = s.now();
-            let answers = asks.iter().filter_map(|ask| fetched(ask, &now)).collect();
-            let asks: Vec<_> = asks.iter().map(inbox_entry).collect();
-            Ok(Ok((json!({ "cursor": cursor, "asks": asks }), answers)))
+            Ok(Ok((cursor, s.unsettled(&asked)?, s.now())))
         };
         let board_at = match board.call(read).await?? {
-            Ok((reply, answers)) => {
-                // Before the listener goes, so that no page sees the one without the other.
-                board.fetched(&role, answers);
-                if let Some(listener) = listener.filter(|_| waited_out) {
-                    Listener::end_quietly(listener);
-                }
-                return Ok(json_response(&reply));
+            Ok((cursor, asks, now)) => {
+                return Ok(Inbox {
+                    cursor,
+                    asks,
+                    now,
+                    listener,
+                    waited_out,
+                })
             }
             Err(board_at) => board_at,
         };
-        listener.get_or_insert_with(|| board.listen(&role));
+        listener.get_or_insert_with(|| board.listen(role));
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
         // The token may have ended during the wait.
-        api.door.role(&headers).await?;
+        api.door.role(headers).await?;
     }
+}
+
+/// A reopened ask is in the inbox and waits for the owner.
+fn can_be_settled(Exchange { answer, .. }: &Exchange) -> bool {
+    answer.as_ref().is_none_or(|a| kind(a) != "reopened")
 }
 
 /// What the owner's page says of an answer once its role has got it. A removal has none.

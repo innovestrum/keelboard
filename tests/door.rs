@@ -243,6 +243,8 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
     let gets = [
         "/api/agent/inbox",
         "/api/agent/inbox?since=0",
+        "/api/agent/inbox/peek",
+        "/api/agent/inbox/peek?since=0",
         "/api/agent/mine",
         "/api/agent/mine?id=q",
         "/api/agent/mine?id=q&file=00000000000000000000000000000000",

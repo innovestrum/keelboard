@@ -25,6 +25,8 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   push <id> --publish --version <n>     put up the draft that was reviewed
   inbox                      all the owner said that you haven't settled, and a cursor
        --wait <time>         first wait for something new, no longer than <time>: 90s, 30m, 8h
+       --quiet <time>        then go on until nothing more has come for <time>, 60s for one: the
+                             owner may be answering several, or changing an answer
        --since <cursor>      new is what came after this cursor from an earlier inbox
   settle <id> --answer <n>   lock the answer; n is its answerVersion
        --record <text>       where the decision is written down
@@ -82,6 +84,7 @@ pub enum AgentCommand {
     Inbox,
     Wait {
         limit: Duration,
+        quiet: Option<Duration>,
         since: Option<i64>,
     },
     Settle {
@@ -129,11 +132,12 @@ pub(super) struct Arguments {
 }
 
 /// Every option, and whether a value comes after it.
-const OPTIONS: [(&str, bool); 11] = [
+const OPTIONS: [(&str, bool); 12] = [
     ("--version", true),
     ("--draft", false),
     ("--publish", false),
     ("--wait", true),
+    ("--quiet", true),
     ("--since", true),
     ("--answer", true),
     ("--removed", false),
@@ -207,6 +211,16 @@ impl Arguments {
         }
     }
 
+    fn time(&mut self, name: &str) -> Result<Option<Duration>, UsageError> {
+        let Some(value) = self.take(name) else {
+            return Ok(None);
+        };
+        match time(&value) {
+            Some(time) => Ok(Some(time)),
+            None => wrong(format!("{name} takes a time such as 90s, 30m or 8h")),
+        }
+    }
+
     /// Ends the parsing: whatever is left over would be dropped unseen.
     fn words<const N: usize>(self, form: &str) -> Result<[String; N], UsageError> {
         match (self.words.try_into(), self.options.is_empty()) {
@@ -242,15 +256,20 @@ fn push(mut args: Arguments) -> Parsed {
 
 fn inbox(mut args: Arguments) -> Parsed {
     let since = args.number("--since")?;
-    let limit = args.take("--wait");
-    let [] = args.words("inbox [--wait <time> [--since <cursor>]]")?;
-    match (limit, since) {
-        (None, None) => Ok(AgentCommand::Inbox),
-        (None, Some(_)) => wrong("--since goes with --wait; a plain inbox always has everything"),
-        (Some(limit), since) => match time(&limit) {
-            Some(limit) => Ok(AgentCommand::Wait { limit, since }),
-            None => wrong("--wait takes a time such as 90s, 30m or 8h"),
-        },
+    let quiet = args.time("--quiet")?;
+    let limit = args.time("--wait")?;
+    let [] = args.words("inbox [--wait <time> [--quiet <time>] [--since <cursor>]]")?;
+    match (limit, quiet, since) {
+        (Some(limit), quiet, since) => Ok(AgentCommand::Wait {
+            limit,
+            quiet,
+            since,
+        }),
+        (None, None, None) => Ok(AgentCommand::Inbox),
+        (None, Some(_), _) => wrong("--quiet goes with --wait, which says how long at the most"),
+        (None, None, Some(_)) => {
+            wrong("--since goes with --wait; a plain inbox always has everything")
+        }
     }
 }
 
@@ -346,11 +365,19 @@ impl AgentCommand {
             } => client.push(&id, ask.read(draft)?, version),
             AgentCommand::Publish { id, version } => client.publish(&id, version),
             AgentCommand::Inbox => client.inbox(),
-            AgentCommand::Wait { limit, since } => {
-                return client.wait(since, limit).map(|waited| match waited {
+            AgentCommand::Wait {
+                limit,
+                quiet,
+                since,
+            } => {
+                let waited = match quiet {
+                    Some(quiet) => client.wait_for_quiet(since, limit, quiet),
+                    None => client.wait(since, limit),
+                };
+                return waited.map(|waited| match waited {
                     Waited::New(inbox) => (inbox, 0),
                     Waited::TimeOver(inbox) => (inbox, NOTHING_NEW),
-                })
+                });
             }
             AgentCommand::Settle { id, what, record } => {
                 client.settle(&id, what, record.as_deref())
@@ -474,12 +501,19 @@ mod tests {
     fn a_wait_has_a_time_and_a_settle_says_what_it_settles() {
         let wait = |secs, since| AgentCommand::Wait {
             limit: Duration::from_secs(secs),
+            quiet: None,
             since,
         };
         assert_eq!(agent("inbox"), AgentCommand::Inbox);
         assert_eq!(agent("inbox --wait 90s"), wait(90, None));
         assert_eq!(agent("inbox --since 0 --wait 30m"), wait(1800, Some(0)));
         assert_eq!(agent("inbox --wait 8h"), wait(28_800, None));
+        let quiet = AgentCommand::Wait {
+            limit: Duration::from_secs(28_800),
+            quiet: Some(Duration::from_secs(60)),
+            since: Some(4),
+        };
+        assert_eq!(agent("inbox --quiet 60s --wait 8h --since 4"), quiet);
         let settled = |what, record: Option<&str>| AgentCommand::Settle {
             id: "q".into(),
             what,
@@ -518,6 +552,11 @@ mod tests {
             "push q --publish --version 1 --draft",
             "inbox q",
             "inbox --since 3",
+            "inbox --quiet 60s",
+            "inbox --quiet 60s --since 3",
+            "inbox --wait 8h --quiet",
+            "inbox --wait 8h --quiet 0s",
+            "inbox --wait 8h --quiet 60",
             "inbox --wait 0s",
             "inbox --wait 5",
             "inbox --wait h",

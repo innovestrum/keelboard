@@ -123,7 +123,11 @@ impl Agent {
 
     /// `inbox` from `cursor` on, in a thread of its own.
     fn waits(&self, cursor: &Value) -> JoinHandle<Reply> {
-        let (agent, path) = (self.clone(), format!("inbox?since={cursor}"));
+        self.waits_for("inbox", cursor)
+    }
+
+    fn waits_for(&self, call: &str, cursor: &Value) -> JoinHandle<Reply> {
+        let (agent, path) = (self.clone(), format!("{call}?since={cursor}"));
         std::thread::spawn(move || agent.get(&path))
     }
 }
@@ -779,6 +783,9 @@ fn a_query_that_would_be_dropped_unseen_is_refused() {
     for path in ["mine?id=q&full=1", "mine?id=", "mine?id=%71"] {
         assert_refused(&board.eng.get(path), 400, "bad_query", path);
     }
+    for path in ["inbox?x=1", "inbox/peek?x=1", "inbox/peek?since=0&x=1"] {
+        assert_refused(&board.eng.get(path), 400, "bad_cursor", path);
+    }
 }
 
 #[test]
@@ -1203,14 +1210,15 @@ fn a_stop_answers_a_waiting_inbox_at_once() {
 /// By the answer it was waiting for, or by the end of the wait: a revoked token learns neither.
 #[test]
 fn a_token_revoked_during_a_wait_gets_no_inbox() {
-    for answered in [true, false] {
+    let calls = ["inbox", "inbox/peek"].into_iter();
+    for (call, answered) in calls.flat_map(|call| [(call, true), (call, false)]) {
         let board = Served::with(|api| {
             if !answered {
                 api.poll_wait = 2 * SETTLED;
             }
         });
         assert_eq!(board.eng.push("q", ask()).0, 200);
-        let waiting = board.eng.waits(&json!(0));
+        let waiting = board.eng.waits_for(call, &json!(0));
         std::thread::sleep(SETTLED);
         assert!(!waiting.is_finished(), "it didn't wait");
         let mut access = Access::open(&board.owner.data_dir).unwrap();
@@ -1315,6 +1323,53 @@ fn an_answer_is_shown_as_fetched_once_an_inbox_held_it() {
     let page = board.page("");
     assert!(fetched(&page).is_string());
     assert_eq!(page["answers"]["later"]["fetchedAt"], Value::Null);
+}
+
+/// A client that waits for the owner to finish has given its agent nothing yet, and may never do so.
+#[test]
+fn a_peek_says_how_much_there_is_and_the_page_calls_no_answer_fetched() {
+    let board = Served::new();
+    for id in ["q", "gone", "again"] {
+        assert_eq!(board.eng.push(id, ask()).0, 200);
+    }
+    let nothing = json!({ "cursor": 0, "toSettle": 0 });
+    assert_eq!(board.eng.reads("inbox/peek"), nothing);
+    assert_eq!(board.heard("engineering"), "no", "it asks once and goes");
+    let waiting = board.eng.waits_for("inbox/peek", &json!(0));
+    std::thread::sleep(SETTLED);
+    let before = board.page("");
+    assert_eq!(before["listening"]["engineering"], "yes");
+    board.answer("q", Some("a"), "Not yours yet.");
+    let woken = waiting.join().unwrap().2;
+    let cursor = board.eng.reads("inbox/peek")["cursor"].clone();
+    assert_eq!(woken, json!({ "cursor": cursor, "toSettle": 1 }));
+    let seen = |page: Value| {
+        let fetched = page["answers"]["q"]["fetchedAt"].clone();
+        (page["listening"]["engineering"].clone(), fetched)
+    };
+    assert_eq!(seen(board.page("")), (json!("yes"), Value::Null));
+
+    // Killed before the owner has finished.
+    let line = format!("GET /api/agent/inbox/peek?since={cursor}");
+    let killed = open(board.addr, &line, &[&board.eng.header]);
+    std::thread::sleep(SETTLED);
+    assert_eq!(seen(board.page("")), (json!("yes"), Value::Null));
+    drop(killed);
+    std::thread::sleep(SETTLED);
+    assert_eq!(seen(board.page("")), (json!("no"), Value::Null));
+
+    // A removal is there to settle, an ask that waits for the owner again isn't.
+    board.remove("gone");
+    board.answer("again", Some("a"), "");
+    let settled = json!({ "id": "again", "answerVersion": 1 });
+    board.eng.does("settle", settled);
+    board.reopen("again");
+    assert_eq!(board.eng.reads("inbox/peek")["toSettle"], 2);
+    assert_eq!(
+        board.eng.reads("inbox")["asks"].as_array().unwrap().len(),
+        3
+    );
+    assert!(seen(board.page("")).1.is_string());
 }
 
 /// It gets nothing, so the owner must not read that it did.

@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use keelboard::{Access, Role};
@@ -49,16 +50,25 @@ impl Served {
 
     /// A wait that has got to the board: it has read the inbox once, and has asked to be told.
     fn waiting(&self, args: &[&str]) -> Child {
+        self.watched(args).0
+    }
+
+    /// The same, and what it asks the board.
+    fn watched(&self, args: &[&str]) -> (Child, Proxy) {
         let proxy = Proxy::new(self.addr, |_, _| Act::Pass);
         let mut command = self.command("engineering", args);
         command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
         let child = command.spawn().unwrap();
-        let started = Instant::now();
-        while proxy.seen().len() < 2 {
-            assert!(started.elapsed() < Duration::from_secs(20), "no wait came");
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        child
+        until(|| proxy.seen().len() >= 2);
+        (child, proxy)
+    }
+
+    /// Until the wait behind `proxy` has heard of the last thing the owner did, and waits on.
+    fn hears(&self, proxy: &Proxy) {
+        let role = Role::new("engineering").unwrap();
+        let cursor = self.store(move |s| s.owner_cursor(&role).unwrap());
+        let next = format!("inbox/peek?since={cursor}");
+        until(|| calls(proxy).last() == Some(&next));
     }
 
     /// Puts up an ask with two options.
@@ -66,6 +76,24 @@ impl Served {
         self.write("plain.json", &ask());
         assert_eq!(self.eng(&["push", id, "plain.json"]).code, 0);
     }
+}
+
+fn until(come: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !come() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it never came");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The calls that came through `proxy`: `inbox?since=3`.
+fn calls(proxy: &Proxy) -> Vec<String> {
+    let call = |request: Vec<u8>| {
+        let request = String::from_utf8(request).unwrap();
+        let path = request.split(' ').nth(1).unwrap();
+        path.strip_prefix("/api/agent/").unwrap().to_owned()
+    };
+    proxy.seen().into_iter().map(call).collect()
 }
 
 fn done(out: Output) -> Done {
@@ -560,6 +588,184 @@ fn a_board_that_stays_away_is_4() {
         took > Duration::from_secs(5) && took < Duration::from_secs(20),
         "{took:?}"
     );
+}
+
+// ---- until the owner has finished ----
+
+/// Whatever the owner does starts the quiet time again: each of these comes within it, all of them take
+/// longer than it.
+#[test]
+fn a_whole_sitting_is_one_wake_with_the_answers_as_they_are_at_its_end() {
+    let board = Served::new();
+    for id in ["changed", "later", "gone", "again"] {
+        board.has(id);
+    }
+    board.answer("again", "a", "");
+    assert_eq!(board.eng(&["settle", "again", "--answer", "1"]).code, 0);
+    let quiet = Duration::from_secs(3);
+    let (wait, proxy) = board.watched(&["inbox", "--wait", "1m", "--quiet", "3s"]);
+    let sitting: [&dyn Fn(); 5] = [
+        &|| board.answer("changed", "a", "First thought."),
+        &|| board.answer("changed", "b", ""),
+        &|| drop(board.store(|s| s.reopen("again").unwrap())),
+        &|| drop(board.store(|s| s.remove("gone", None).unwrap())),
+        &|| board.answer("later", "later", ""),
+    ];
+    let mut last = Instant::now();
+    for act in sitting {
+        std::thread::sleep(Duration::from_secs(1));
+        last = Instant::now();
+        act();
+        board.hears(&proxy);
+    }
+    let news = ended(wait);
+    assert!(last.elapsed() >= quiet, "it ended in the middle");
+    assert_eq!((news.code, &*news.err), (0, ""), "{news:?}");
+    let asks = news.out["asks"].as_array().unwrap();
+    let mut kinds: Vec<_> = asks.iter().map(|ask| (&ask["id"], &ask["kind"])).collect();
+    kinds.sort_by_key(|(id, _)| id.to_string());
+    let expected = [
+        ("again", "reopened"),
+        ("changed", "choice"),
+        ("gone", "removed"),
+    ];
+    let expected = expected.map(|(id, kind)| (json!(id), json!(kind)));
+    assert!(
+        kinds
+            .iter()
+            .copied()
+            .eq(expected.iter().map(|(i, k)| (i, k))),
+        "{kinds:?}"
+    );
+    let changed = asks.iter().find(|ask| ask["id"] == "changed").unwrap();
+    assert_eq!(
+        (&changed["choice"], &changed["answerVersion"]),
+        (&json!("b"), &json!(2))
+    );
+    // Only the last call takes the answers, so until then the page calls none of them fetched.
+    let calls = calls(&proxy);
+    let (last, before) = calls.split_last().unwrap();
+    assert_eq!(last, "inbox");
+    assert!(
+        before.iter().all(|call| call.starts_with("inbox/peek")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn the_time_of_a_wait_ends_the_quiet_time_too() {
+    let board = Served::new();
+    board.has("q");
+    let started = Instant::now();
+    let wait = ["inbox", "--wait", "4s", "--quiet", "1h"];
+    let (waits, proxy) = board.watched(&wait);
+    board.answer("q", "a", "");
+    board.hears(&proxy);
+    let news = ended(waits);
+    let took = started.elapsed();
+    assert_eq!(
+        (news.code, &news.out["asks"][0]["choice"]),
+        (0, &json!("a")),
+        "{news:?}"
+    );
+    assert!(
+        took >= Duration::from_secs(4) && took < Duration::from_secs(10),
+        "{took:?}"
+    );
+    assert_eq!(board.eng(&["settle", "q", "--answer", "1"]).code, 0);
+    let nothing = board.eng(&["inbox", "--wait", "1s", "--quiet", "1s"]);
+    assert_eq!(
+        (nothing.code, &nothing.out),
+        (6, &json!({ "cursor": news.out["cursor"], "asks": [] })),
+        "{nothing:?}"
+    );
+}
+
+/// The owner may have written it a second ago.
+#[test]
+fn what_is_there_at_the_start_has_its_quiet_time_and_a_cursor_leaves_it_out() {
+    let board = Served::new();
+    board.has("q");
+    board.answer("q", "a", "");
+    let quiet = |more: &[&str]| {
+        let started = Instant::now();
+        let done = board.eng(&[&["inbox", "--quiet", "2s"], more].concat());
+        (done, started.elapsed())
+    };
+    let cursor = board.eng(&["inbox"]).out["cursor"].to_string();
+    for start in [&["--wait", "1m"][..], &["--wait", "1m", "--since", "0"]] {
+        let (news, took) = quiet(start);
+        assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
+        assert!(
+            took >= Duration::from_secs(2) && took < Duration::from_secs(20),
+            "{took:?}"
+        );
+    }
+    let (over, _) = quiet(&["--wait", "3s", "--since", &cursor]);
+    assert_eq!((over.code, &over.out["asks"][0]["id"]), (6, &json!("q")));
+}
+
+/// A board that is away can't be answered on, so that time isn't quiet.
+#[test]
+fn a_restart_in_the_quiet_time_loses_nothing_and_starts_it_again() {
+    let mut board = Served::new();
+    board.has("q");
+    let (wait, proxy) = board.watched(&["inbox", "--wait", "1m", "--quiet", "3s"]);
+    board.answer("q", "a", "");
+    board.hears(&proxy);
+    board.stop();
+    std::thread::sleep(Duration::from_secs(4));
+    board.start();
+    let seen = proxy.seen().len();
+    until(|| calls(&proxy)[seen..].iter().any(|c| c.contains("since")));
+    board.answer("q", "b", "Changed after the restart.");
+    let news = ended(wait);
+    let answer = &news.out["asks"][0];
+    assert_eq!(
+        (news.code, &answer["choice"], &answer["answerVersion"]),
+        (0, &json!("b"), &json!(2)),
+        "{news:?}"
+    );
+    assert!(news.err.contains("the board is back"), "{news:?}");
+
+    // Still away when the time is over: the answer stays where it is.
+    let wait = board.waiting(&["inbox", "--wait", "4s", "--quiet", "3s"]);
+    board.stop();
+    refused(&ended(wait), 4, "no_reply");
+    board.start();
+    assert_eq!(&board.eng(&["inbox"]).out["asks"][0], answer);
+}
+
+#[test]
+fn a_last_reading_that_is_lost_is_made_again() {
+    let board = Served::new();
+    board.has("q");
+    board.answer("q", "a", "");
+    // After the quiet time, and after the whole time.
+    for (limit, quiet) in [("1m", "1s"), ("1s", "1m")] {
+        let cut = AtomicBool::new(false);
+        let cuts = Proxy::new(board.addr, move |_, request| {
+            let last = request.starts_with("GET /api/agent/inbox ");
+            match last && !cut.swap(true, Ordering::Relaxed) {
+                true => Act::Cut(100),
+                false => Act::Pass,
+            }
+        });
+        let news = board.via(&cuts, &["inbox", "--wait", limit, "--quiet", quiet]);
+        assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
+        let readings = calls(&cuts).iter().filter(|call| *call == "inbox").count();
+        assert_eq!(readings, 2);
+    }
+}
+
+/// Without `peek` the page would call answers fetched that no agent has.
+#[test]
+fn an_older_board_refuses_a_quiet_time_at_once() {
+    let board = Served::new();
+    let older = Proxy::new(board.addr, |_, _| Act::Rename("/inbox/peek", "/not-yet"));
+    let wait = ["inbox", "--wait", "8h", "--quiet", "60s"];
+    refused(&board.via(&older, &wait), 5, "unknown_call");
+    assert_eq!(older.seen().len(), 1);
 }
 
 // ---- a reply that is lost ----

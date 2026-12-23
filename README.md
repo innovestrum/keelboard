@@ -236,6 +236,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. The ask and its files go up together or not at all.
 - **A draft** is `push … --draft`. Another role reads it with `mine checkout-look --files review/`, which saves the pictures there, and `push checkout-look --publish --version 1` puts it before the owner.
 - **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
+- **`--quiet 60s`** beside it, `inbox --wait 8h --quiet 60s`, lets the owner finish: the wait then ends once something is there and the owner has done nothing new for 60 s. Several answers in a row are one wake, and an answer that was changed meanwhile comes as it is at the end. `--wait` stays the limit. Until the end the page doesn't say that an agent has fetched the answers. Without `--quiet` the first answer ends the wait. It needs a board of the same version or newer.
 - **Each command prints one line of JSON,** a refusal too, with its `code`. Notes go to standard error. The exit code says what to do next:
 
 | Exit code | Means |
@@ -317,6 +318,7 @@ With a role token, `Authorization: Bearer kbr_…`. The token says which role it
 |---|---|
 | `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. Files come [in the same request](#an-ask-with-pictures). |
 | `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
+| `GET /api/agent/inbox/peek` | The same wait, for a client that lets the owner finish first: only the `cursor` and how much there is `toSettle`. The page doesn't count an answer as fetched for it. |
 | `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
 | `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
 | `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. With `&file=<the 32 digits of its url>` after that, a file which that ask names. |

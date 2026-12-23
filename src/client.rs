@@ -36,6 +36,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const FIRST_PAUSE: Duration = Duration::from_millis(500);
 /// Between two tries of a wait whose board is away.
 const LONGEST_PAUSE: Duration = Duration::from_secs(5);
+/// How long a wait whose time is over still tries to read the inbox, if it hasn't yet.
+const LAST_READING: Duration = Duration::from_secs(3);
 /// A wait that ends sooner than this was none, such as at a board that is stopping.
 const SHORTEST_WAIT: Duration = Duration::from_secs(1);
 
@@ -64,6 +66,27 @@ pub enum Settles {
 pub enum Waited {
     New(Value),
     TimeOver(Value),
+}
+
+/// What a wait asks the board again and again, and what it knows by now.
+struct Watch {
+    call: &'static str,
+    cursor: i64,
+    /// The last reply.
+    seen: Value,
+    /// Why the board doesn't reply, while it doesn't.
+    away: Option<ClientError>,
+    pause: Duration,
+}
+
+/// Why a [`Watch`] stops.
+#[derive(Debug, PartialEq, Eq)]
+enum Stop {
+    /// The owner has done something.
+    News,
+    /// The board was away and is back, with nothing new.
+    Back,
+    Over,
 }
 
 /// Why one try brought nothing.
@@ -140,67 +163,144 @@ impl Client {
     /// 10 s, so that a wrong address shows. After that a board that is away, or restarts, is waited for.
     pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
         let until = Instant::now() + limit;
-        let first = until.min(Instant::now() + PATIENCE);
-        let first = self.patiently(&get("inbox".into()), Some(first))?;
-        let mut inbox = self.json_of(&first)?;
-        let mut cursor = self.cursor_of(&inbox)?;
-        if since.map_or_else(|| has_work(&inbox), |since| since != cursor) {
-            return Ok(Waited::New(inbox));
+        let mut watch = self.watch("inbox", until)?;
+        let news = |since| since != watch.cursor;
+        if since.map_or_else(|| has_work(&watch.seen), news) {
+            return Ok(Waited::New(watch.seen));
         }
-        let mut away: Option<ClientError> = None;
-        let mut pause = FIRST_PAUSE;
         loop {
-            let left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                return match away {
-                    Some(error) => self.last_look(cursor, error),
-                    None => Ok(Waited::TimeOver(inbox)),
-                };
-            }
-            let asked = Instant::now();
-            // A board that is back answers a plain inbox at once. A wait would tell nothing until it is over.
-            let read = match away {
-                Some(_) => "inbox".into(),
-                None => format!("inbox?since={cursor}"),
-            };
-            match self.once(&get(read), left.min(REPLY_WITHIN)) {
-                Ok(next) => {
-                    if away.take().is_some() {
-                        (self.notice)("the board is back");
-                    }
-                    pause = FIRST_PAUSE;
-                    let known = std::mem::replace(&mut cursor, self.cursor_of(&next)?);
-                    inbox = next;
-                    if cursor != known {
-                        return Ok(Waited::New(inbox));
-                    }
-                    if asked.elapsed() < SHORTEST_WAIT {
-                        sleep(SHORTEST_WAIT.min(left));
-                    }
-                }
-                Err(Failed::ForGood(error)) => return Err(error),
-                // The board was there, and the time ran out while it waited for the owner.
-                Err(Failed::Passing { .. }) if away.is_none() && Instant::now() >= until => {}
-                Err(Failed::Passing { error, .. }) => {
-                    if away.replace(error).is_none() {
-                        (self.notice)("the board is away, still waiting");
-                    }
-                    let left = until.saturating_duration_since(Instant::now());
-                    sleep(pause.min(left));
-                    pause = (pause * 2).min(LONGEST_PAUSE);
+            match self.next(&mut watch, until)? {
+                Stop::News => return Ok(Waited::New(watch.seen)),
+                Stop::Back => {}
+                Stop::Over => {
+                    return match watch.away {
+                        // The board may have come back during the last pause.
+                        Some(away) => match self.once(&get("inbox".into()), SHORTEST_WAIT) {
+                            Ok(inbox) => self.waited(inbox, watch.cursor),
+                            Err(Failed::ForGood(error)) => Err(error),
+                            Err(Failed::Passing { .. }) => Err(away),
+                        },
+                        None => Ok(Waited::TimeOver(watch.seen)),
+                    };
                 }
             }
         }
     }
 
-    /// The board may have come back during the last pause.
-    fn last_look(&self, known: i64, away: ClientError) -> Result<Waited> {
-        match self.once(&get("inbox".into()), SHORTEST_WAIT) {
-            Ok(inbox) if self.cursor_of(&inbox)? == known => Ok(Waited::TimeOver(inbox)),
-            Ok(inbox) => Ok(Waited::New(inbox)),
-            Err(Failed::ForGood(error)) => Err(error),
-            Err(Failed::Passing { .. }) => Err(away),
+    /// The same, but once there is something new it goes on until nothing more has come for `quiet`, or
+    /// `limit` is over. New to that is all the owner does. What is there at the start counts from then, and a
+    /// board that is away isn't quiet. Until the end the answers stay on the board: its page tells the owner
+    /// which of them an agent has.
+    pub fn wait_for_quiet(
+        &self,
+        since: Option<i64>,
+        limit: Duration,
+        quiet: Duration,
+    ) -> Result<Waited> {
+        let until = Instant::now() + limit;
+        let mut watch = self.watch("inbox/peek", until)?;
+        let to_settle = self.to_settle(&watch.seen)?;
+        let mut news = since.map_or(to_settle > 0, |since| since != watch.cursor);
+        loop {
+            let now = Instant::now();
+            let end = if news { until.min(now + quiet) } else { until };
+            match self.next(&mut watch, end)? {
+                Stop::News => news = true,
+                Stop::Back => {}
+                // Away for longer than the quiet time.
+                Stop::Over if watch.away.is_some() && Instant::now() < until => {}
+                Stop::Over if Instant::now() < until => {
+                    let left = until.saturating_duration_since(Instant::now());
+                    match self.once(&get("inbox".into()), left.min(REPLY_WITHIN)) {
+                        Ok(inbox) => return Ok(Waited::New(inbox)),
+                        Err(Failed::ForGood(error)) => return Err(error),
+                        Err(Failed::Passing { error, .. }) => self.lost(&mut watch, error),
+                    }
+                }
+                Stop::Over => {
+                    let last = Instant::now() + LAST_READING;
+                    let last = self.patiently(&get("inbox".into()), Some(last))?;
+                    let inbox = self.json_of(&last)?;
+                    return match news {
+                        true => Ok(Waited::New(inbox)),
+                        false => self.waited(inbox, watch.cursor),
+                    };
+                }
+            }
         }
+    }
+
+    /// The first reading of a wait.
+    fn watch(&self, call: &'static str, until: Instant) -> Result<Watch> {
+        let first = until.min(Instant::now() + PATIENCE);
+        let first = self.patiently(&get(call.into()), Some(first))?;
+        let seen = self.json_of(&first)?;
+        Ok(Watch {
+            call,
+            cursor: self.cursor_of(&seen)?,
+            seen,
+            away: None,
+            pause: FIRST_PAUSE,
+        })
+    }
+
+    /// Waits for the owner until `until`, and for a board that is away.
+    fn next(&self, watch: &mut Watch, until: Instant) -> Result<Stop> {
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(Stop::Over);
+            }
+            let asked = Instant::now();
+            // A board that is back answers this at once. A wait would tell nothing until it is over.
+            let read = match watch.away {
+                Some(_) => watch.call.into(),
+                None => format!("{}?since={}", watch.call, watch.cursor),
+            };
+            match self.once(&get(read), left.min(REPLY_WITHIN)) {
+                Ok(seen) => {
+                    let back = watch.away.take().is_some();
+                    if back {
+                        (self.notice)("the board is back");
+                    }
+                    watch.pause = FIRST_PAUSE;
+                    let known = std::mem::replace(&mut watch.cursor, self.cursor_of(&seen)?);
+                    watch.seen = seen;
+                    if watch.cursor != known {
+                        return Ok(Stop::News);
+                    }
+                    if asked.elapsed() < SHORTEST_WAIT {
+                        sleep(SHORTEST_WAIT.min(left));
+                    }
+                    if back {
+                        return Ok(Stop::Back);
+                    }
+                }
+                Err(Failed::ForGood(error)) => return Err(error),
+                // The board was there, and the time ran out while it waited for the owner.
+                Err(Failed::Passing { .. }) if watch.away.is_none() && Instant::now() >= until => {}
+                Err(Failed::Passing { error, .. }) => {
+                    self.lost(watch, error);
+                    let left = until.saturating_duration_since(Instant::now());
+                    sleep(watch.pause.min(left));
+                    watch.pause = (watch.pause * 2).min(LONGEST_PAUSE);
+                }
+            }
+        }
+    }
+
+    fn lost(&self, watch: &mut Watch, why: ClientError) {
+        if watch.away.replace(why).is_none() {
+            (self.notice)("the board is away, still waiting");
+        }
+    }
+
+    /// How a wait ended that knew `cursor` before this `inbox`.
+    fn waited(&self, inbox: Value, cursor: i64) -> Result<Waited> {
+        Ok(match self.cursor_of(&inbox)? == cursor {
+            true => Waited::TimeOver(inbox),
+            false => Waited::New(inbox),
+        })
     }
 
     /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
@@ -381,6 +481,11 @@ impl Client {
     fn cursor_of(&self, inbox: &Value) -> Result<i64> {
         let cursor = inbox.get("cursor").and_then(Value::as_i64);
         cursor.ok_or_else(|| self.no_board("its inbox has no cursor"))
+    }
+
+    fn to_settle(&self, peeked: &Value) -> Result<u64> {
+        let count = peeked.get("toSettle").and_then(Value::as_u64);
+        count.ok_or_else(|| self.no_board("it doesn't say how much there is to settle"))
     }
 }
 
