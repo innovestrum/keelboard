@@ -296,7 +296,7 @@ fn set_read_only(folder: &Path, read_only: bool) {
 }
 
 /// So many runs of `check.mjs` beside each other, each with a board and a Chrome of its own.
-const BROWSERS: usize = 2;
+const BROWSERS: usize = 3;
 
 /// Hands out the checks by their number. All runs have the same ones in the same order; the run that
 /// is free takes the next, so nobody has to balance them.
