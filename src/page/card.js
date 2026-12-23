@@ -2,7 +2,7 @@
 
 // One open ask: its card and the text the owner hasn't sent.
 
-/** A change to what a draft holds, the ask in it included, takes the next number: older ones are then left alone. */
+/** A change to what a draft holds that this page can't read takes the next number: older ones are then left alone. */
 const DRAFTS = "keelboard.drafts.1";
 const REOPENED = "You have reopened this ask. The answer below no longer counts: send it again or give another one. What the agent has done already isn't undone.";
 /** Whether an agent listens, before the owner answers and once they have. */
@@ -16,6 +16,11 @@ const AFTER = {
   no: "Sent. No agent is listening, so your answer waits here. Tell your agent to read the board.",
   unknown: "Sent. The board has just started and doesn't know yet whether an agent is listening.",
 };
+
+const CHANGED = "The question has changed since you marked this. Check that it still fits:";
+/** Nothing has to be done: the agent is told `corrected` with that answer. */
+const CHANGED_AFTER = "The question has changed since your answer. The agent sees that it is for an older one. To answer the new one, check:";
+const UNCHECKED = "Sending is off until you have checked what you marked.";
 
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
 
@@ -44,9 +49,34 @@ function keepDraft(key, draft) {
   }
 }
 
+// ---- which version of the ask it was made for ----
+
+/** What an option says, or null once the ask doesn't have it. */
+const labelOf = ({ options }, choice) => options?.find(({ key }) => key === choice)?.label ?? null;
+
+/** All of it was made for the ask as it stands. The option's text of now is what the owner chose. */
+const madeNow = (ask, { choice }) => ({ choice: ask.version, label: labelOf(ask, choice), note: ask.version });
+
+/**
+ * The same for a draft that a page from before versions left: it holds the ask as it was. TODO(#96): goes when
+ * the number in `DRAFTS` goes up.
+ */
+function madeThen({ ask, choice }, now) {
+  const same = JSON.stringify(ask) === JSON.stringify({ ...now, version: undefined });
+  return { ...madeNow(ask, { choice }), ...(same && { choice: now.version, note: now.version }) };
+}
+
 // ---- one ask ----
 
 const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim();
+
+/** One old option: what it says now and, where that is known and another text, what it said then. */
+function optionLine(now, then) {
+  const option = (words, label) => [`${words} \u201C`, quoted(label), "\u201D"];
+  if (now === null) return [...(then ? option("the option", then) : ["the option you chose"]), " is no longer there: choose another one"];
+  if (!then) return option("the option you chose, which now says", now);
+  return [...option("the option", now), ...(then === now ? [] : option("; when you chose it, it said", then))];
+}
 
 class Card {
   static count = 0;
@@ -54,6 +84,10 @@ class Card {
   constructor(ask) {
     this.key = keyOf(ask);
     this.draft = drafts.get(this.key) ?? null;
+    /** For which version the option and the note were made, and what the option said; null: as the answer says. */
+    this.at = this.draft && (this.draft.at ?? madeThen(this.draft, ask));
+    /** What "Remove all" took away, until the owner goes on. */
+    this.undo = null;
     this.answer = null;
     /** The ask is no longer on the board; the card stays for the text the owner hasn't sent. */
     this.gone = false;
@@ -88,13 +122,16 @@ class Card {
   }
 
   listen() {
-    const { head, options, clear, note, send, later, dismiss, remove } = this.part;
+    const { head, options, clear, note, send, later, dismiss, remove, keep, removeAll, undo } = this.part;
     head.addEventListener("click", () => this.toggle(!this.expanded));
-    options.addEventListener("change", () => this.edited());
-    note.addEventListener("input", () => this.edited());
+    options.addEventListener("change", () => this.choose(this.form().choice));
+    note.addEventListener("input", () => this.type(note.value));
+    keep.addEventListener("click", () => this.keep());
+    removeAll.addEventListener("click", () => this.removeAll());
+    undo.addEventListener("click", () => this.takeBack());
     clear.addEventListener("click", () => {
       this.fill({ choice: null, note: note.value });
-      this.edited();
+      this.choose(null);
       options.querySelector("input")?.focus();
     });
     send.addEventListener("click", () => this.send(this.form().choice));
@@ -141,6 +178,27 @@ class Card {
     return { choice: choice === "later" ? null : choice, note };
   }
 
+  /** What stands in the form, also an option that the ask no longer has. */
+  get held() {
+    const { choice, note } = this.draft ?? this.saved;
+    return { choice, note };
+  }
+
+  /** For which version each part of `held` was made. An answer from before `askVersion` existed can't tell. */
+  get made() {
+    const { version } = this.ask;
+    const answered = isOlder(this.answer, this.ask) ? this.answer.askVersion : version;
+    return this.at ?? { choice: answered, label: null, note: answered };
+  }
+
+  /** The parts of `held` that were made for another text than the ask has now: they don't go out unchecked. */
+  get old() {
+    if (this.closed || this.gone) return [];
+    const { held, made } = this;
+    const filled = { choice: held.choice !== null, note: Boolean(held.note.trim()) };
+    return ["choice", "note"].filter((part) => filled[part] && made[part] !== this.ask.version);
+  }
+
   /** Text the owner wrote and can no longer send from here. */
   get stranded() {
     return this.gone || this.closed ? (this.draft?.note.trim() ?? "") : "";
@@ -157,13 +215,55 @@ class Card {
     if (this.part.note.value !== note) this.part.note.value = note;
   }
 
-  setDraft(form) {
+  setDraft(form, at = form && this.made) {
     this.draft = form && !same(form, this.saved) ? form : null;
-    keepDraft(this.key, this.draft && { ask: this.ask, ...form });
+    this.at = at;
+    keepDraft(this.key, this.draft && { ask: this.ask, ...form, at });
   }
 
-  edited() {
-    this.setDraft(this.form());
+  /** An option chosen now is for the ask as it stands. The note stays as old as it was. */
+  choose(choice) {
+    const { held, made, ask } = this;
+    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note });
+  }
+
+  /** Writing on doesn't mean that the owner has seen a change: it may have come in the middle of a word. */
+  type(note) {
+    const { held, made, ask } = this;
+    this.edited({ ...held, note }, { ...made, note: held.note.trim() ? made.note : ask.version });
+  }
+
+  /** The owner has checked it: from now on it is for the ask as it stands. */
+  keep() {
+    const { held, ask } = this;
+    const kept = { ...held, choice: labelOf(ask, held.choice) === null ? null : held.choice };
+    this.edited(kept, madeNow(ask, kept));
+    this.part.send.focus();
+    this.tell("Kept, and not sent yet.");
+    announce("Kept, and not sent yet.");
+  }
+
+  removeAll() {
+    const { held, made, ask } = this;
+    const nothing = { choice: null, note: "" };
+    this.edited(nothing, madeNow(ask, nothing));
+    this.fill(nothing);
+    this.undo = { held, made };
+    this.render();
+    this.part.undo.focus();
+  }
+
+  takeBack() {
+    const { held, made } = this.undo;
+    this.edited(held, made);
+    this.fill(held);
+    this.render();
+    (this.old.length ? this.part.removeAll : this.part.send).focus();
+  }
+
+  edited(held, at) {
+    this.setDraft(held, at);
+    this.undo = null;
     this.refusal = "";
     this.tell("");
     this.arm(false);
@@ -189,13 +289,15 @@ class Card {
       this.part.toArchive.href = archiveAddress(ask.id);
       showTexts(this.part, ask, this.name);
     }
-    this.fill(this.closed ? this.saved : (this.draft ?? this.saved));
+    this.fill(this.closed ? { ...this.saved, ...(isOlder(answer, ask) && { choice: null }) } : this.held);
     // Saved after all, though its reply was lost.
     if (answered && (!this.draft || same(this.draft, this.saved))) {
       this.setDraft(null);
-      if (this.told === "answer") this.tell("");
+      if (["answer", "corrected"].includes(this.told)) this.tell("");
     }
     if (this.closed && !wasClosed) this.freeze();
+    // The card says the rest beside what is old.
+    if (this.told === "corrected" && this.old.length) this.tell("Your answer was not saved.", "answer");
     this.render();
     if (this.untold && heard) announce(this.fate());
     if (heard) this.untold = false;
@@ -229,6 +331,26 @@ class Card {
     return true;
   }
 
+  /** What was made for an older text of the ask, and the ways out. */
+  renderOld() {
+    const { corrected, correctedText, oldParts, keep, undone } = this.part;
+    const { old, held, made, ask } = this;
+    undone.hidden = !this.undo || this.closed || this.gone;
+    corrected.hidden = !old.length;
+    if (corrected.hidden) return;
+    const label = labelOf(ask, held.choice);
+    const lost = old.includes("choice") && label === null;
+    keep.hidden = lost && !held.note.trim();
+    keep.textContent = lost ? "Checked, keep only the note" : "Checked, keep it";
+    const lines = old.map((part) => (part === "note" ? ["your note"] : optionLine(label, made.label)));
+    const shown = JSON.stringify([this.answered && !this.draft, old, label, made.label]);
+    // Filled anew, a screen reader would read it out at each update.
+    if (oldParts.dataset.shown === shown) return;
+    oldParts.dataset.shown = shown;
+    correctedText.textContent = this.answered && !this.draft ? CHANGED_AFTER : CHANGED;
+    oldParts.replaceChildren(...lines.map((line) => el("li", {}, ...line)));
+  }
+
   renderOutcome() {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
@@ -245,7 +367,9 @@ class Card {
     part.tag.replaceChildren(...words);
     part.tag.className = `tag ${tone}`;
     this.renderOutcome();
+    this.renderOld();
     this.renderAge();
+    const unchecked = this.old.length > 0;
     for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
     part.form.hidden = gone;
     part.clear.hidden = frozen || this.form().choice === null;
@@ -256,9 +380,10 @@ class Card {
     part.unsent.hidden = !stranded;
     part.send.hidden = part.later.hidden = frozen;
     part.send.textContent = this.sendText();
+    part.send.disabled = unchecked;
     part.dismiss.hidden = !gone && !stranded;
-    part.hint.textContent = BEFORE[this.heard] ?? "";
-    part.hint.hidden = frozen || this.answered || this.postponed;
+    part.hint.textContent = unchecked ? UNCHECKED : (BEFORE[this.heard] ?? "");
+    part.hint.hidden = frozen || (!unchecked && (this.answered || this.postponed));
     part.remove.hidden = frozen;
     part.remove.textContent = this.removeText();
     part.remove.classList.toggle("armed", this.armed);
@@ -296,6 +421,7 @@ class Card {
     if (choice === "later") return ["warning", "Later"];
     const tone = this.closed ? "" : "success";
     if (!choice) return [tone, "Answered in your own words"];
+    if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", ANSWERED_BEFORE];
     return [tone, "Answered: ", chosenText(this.ask, choice)];
   }
 
@@ -334,37 +460,43 @@ class Card {
   }
 
   async send(choice) {
-    if (this.sending) return;
+    const { old } = this;
+    if (this.sending || (old.length && choice !== "later")) return;
     const form = this.form();
     this.arm(false);
     if (choice === null && !form.note.trim()) {
       this.tell("Choose an option or write an answer.");
       return;
     }
-    const { createdAt } = this.ask;
+    const { createdAt, version } = this.ask;
     const taken = ({ status, data }) => status === 200 && data?.for === createdAt && data;
-    const body = { choice, note: form.note, for: createdAt };
+    // With "later" what is old stays here, for when the owner comes back to it.
+    const note = old.includes("note") ? "" : form.note;
+    const body = { choice, note, for: createdAt, askVersion: version };
     const lost = "Not sent. Your text is kept. Try again.";
     const { saved } = await this.write("answer", body, taken, "Your answer was not saved.", lost);
-    if (saved) this.accepted(saved, form);
+    if (saved) this.accepted(saved, form, old.length > 0);
     this.render();
     count();
     readAgain();
   }
 
-  accepted(answer, sent) {
+  accepted(answer, sent, stays) {
+    const { held, made } = this;
     this.answer = answer;
+    this.undo = null;
     // The board is read again now, and that says who listens.
     this.heard = "";
     this.untold = this.answered;
     announce("Answer saved.");
     // The owner may have gone on typing while the answer was on its way.
     const edited = !same(this.form(), sent);
-    this.setDraft(edited ? this.form() : null);
+    // With what was sent, the option's text of now is kept: a correction may change it.
+    this.setDraft(edited || stays ? held : null, made);
     if (edited) return;
     // Hiding the pressed button leaves the focus nowhere, unless the owner has moved on to another ask.
     const moved = !this.root.contains(document.activeElement) && document.activeElement !== document.body;
-    this.fill(this.saved);
+    this.fill(this.held);
     this.toggle(false);
     tidy();
     if (moved) return;
@@ -406,7 +538,7 @@ class Card {
     const result = await change(path, body, taken, notSaved, lost);
     this.sending = "";
     if (FINAL.has(result.code)) this.refusal = result.text;
-    if (result.text) this.tell(result.text, action);
+    if (result.text) this.tell(result.text, result.code === "ask_corrected" ? "corrected" : action);
     return result;
   }
 

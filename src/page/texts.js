@@ -28,6 +28,10 @@ function optionView({ key, label, detail }, recommended, name) {
   return el("label", { className: "option" }, el("input", { type: "radio", name, value: key }), text);
 }
 
+/** The ask was corrected after this answer, so what the owner chose may have said something else. */
+const isOlder = (answer, ask) => answer?.askVersion < ask.version;
+const ANSWERED_BEFORE = "Answered before the question changed";
+
 /** The option the owner chose. The agent may have taken it out of the ask since: then its letter. */
 const chosenText = ({ options }, choice) => quoted(options?.find(({ key }) => key === choice)?.label ?? choice);
 

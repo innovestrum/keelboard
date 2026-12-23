@@ -45,6 +45,7 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         choice: choice.map(String::from),
         note: note.into(),
         for_created_at: created.into(),
+        ask_version: 1,
         project: None,
         auth: None,
     }
@@ -442,6 +443,117 @@ fn an_answer_belongs_to_the_ask_it_was_given_to() {
             .version,
         2
     );
+}
+
+/// `answer` for the version that the owner saw.
+fn answer_seen(choice: Option<&str>, ask_version: i64) -> AnswerIn {
+    AnswerIn {
+        ask_version,
+        ..answer(choice, "", T1)
+    }
+}
+
+/// The version that the page shows for `id`.
+fn pushed_version(s: &Store, id: &str) -> i64 {
+    s.pushed_version(&s.ask(id).unwrap().unwrap()).unwrap()
+}
+
+#[test]
+fn an_answer_to_a_text_the_role_has_corrected_since_is_refused_and_writes_nothing() {
+    let mut s = store();
+    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
+    s.push(&ENG, "q1-1", with_text("question", "Another one?"), Some(1))
+        .unwrap();
+    // "later" and an option that no longer exists too: the owner has to see the new text first.
+    for choice in [Some("a"), Some("z"), Some("later")] {
+        assert!(matches!(
+            s.answer_ask("q1-1", answer_seen(choice, 1)),
+            Err(Error::AskCorrected {
+                current: 2,
+                given: 1,
+                ..
+            })
+        ));
+    }
+    assert!(s.answer("q1-1").unwrap().is_none());
+    assert_eq!(s.events_since(0, 9).unwrap().len(), 2);
+    // A page that has seen a later version than a restored board has.
+    assert!(matches!(
+        s.answer_ask("q1-1", answer_seen(Some("a"), 3)),
+        Err(Error::AskCorrected { .. })
+    ));
+    let given = s.answer_ask("q1-1", answer_seen(Some("a"), 2)).unwrap();
+    assert_eq!(given.doc["askVersion"], 2);
+}
+
+/// The ask's own version moves with each of these, or the log gets one more push of it.
+#[test]
+fn an_answer_to_the_same_text_is_taken_whatever_else_has_moved_the_ask() {
+    let mut s = store();
+    let mut draft = ask(&ENG, T1);
+    draft["status"] = json!("draft");
+    s.push(&ENG, "q1-1", draft.clone(), None).unwrap();
+    draft["why"] = json!("Because.");
+    s.push(&ENG, "q1-1", draft.clone(), Some(1)).unwrap();
+    s.publish(&ENG, "q1-1", 2).unwrap();
+    assert_eq!(pushed_version(&s, "q1-1"), 2);
+    let mut seen = draft;
+    seen["status"] = json!("open");
+    s.push(&ENG, "q1-1", seen.clone(), None).unwrap();
+    s.answer_ask("q1-1", answer_seen(Some("a"), 2)).unwrap();
+    for round in 1..3 {
+        s.settle(&ENG, "q1-1", Some(round), None).unwrap();
+        assert_eq!(pushed_version(&s, "q1-1"), 2);
+        s.reopen("q1-1").unwrap();
+        s.answer_ask("q1-1", answer_seen(Some("b"), 2)).unwrap();
+    }
+    // Two rounds of a settling and a reopening: each version since the push is this text.
+    let version = s.ask("q1-1").unwrap().unwrap().version;
+    assert_eq!(version, 6);
+    for seen in 2..=version {
+        s.answer_ask("q1-1", answer_seen(Some("a"), seen)).unwrap();
+    }
+    // Corrected after all that: now it is another text.
+    seen["why"] = json!("For another reason.");
+    s.push(&ENG, "q1-1", seen, Some(version)).unwrap();
+    assert_eq!(pushed_version(&s, "q1-1"), 7);
+    assert!(matches!(
+        s.answer_ask("q1-1", answer_seen(Some("a"), version)),
+        Err(Error::AskCorrected {
+            current: 7,
+            given: 6,
+            ..
+        })
+    ));
+}
+
+/// Two connections, as two processes have. If the answer comes first it was to the old text, and says so.
+#[test]
+fn an_answer_and_a_correction_at_the_same_moment_do_not_mix() {
+    let dir = blob_dir("corrected");
+    let db = dir.join("board.db");
+    let mut owner = Store::open(&db).unwrap();
+    let mut agent = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        owner.push(&ENG, &id, ask(&ENG, T1), None).unwrap();
+        let start = Barrier::new(2);
+        let answered = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                let other = with_text("question", "Another one?");
+                agent.push(&ENG, &id, other, Some(1)).unwrap();
+            });
+            start.wait();
+            owner.answer_ask(&id, answer_seen(Some("a"), 1))
+        });
+        match answered {
+            Ok(answer) => assert_eq!(answer.doc["askVersion"], 1),
+            Err(e) => assert!(matches!(e, Error::AskCorrected { current: 2, .. }), "{e}"),
+        }
+    }
+    drop((owner, agent));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -1234,8 +1346,12 @@ fn a_reopened_ask_is_unsettled_and_waits_for_a_new_answer() {
         s.settle(&ENG, "q", Some(1), None),
         Err(Error::NotAnswered(_))
     ));
-    // The same choice again is a new answer.
-    let new = s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    // The same choice again is a new answer, to the text as it is now.
+    assert!(matches!(
+        s.answer_ask("q", answer_seen(Some("a"), open.version)),
+        Err(Error::AskCorrected { .. })
+    ));
+    let new = s.answer_ask("q", answer_seen(Some("a"), 4)).unwrap();
     assert_eq!((new.version, new.doc.get("reopened")), (2, None));
     s.settle(&ENG, "q", Some(2), None).unwrap();
 }

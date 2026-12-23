@@ -187,8 +187,11 @@ impl Served {
 
     /// The owner answers on the page.
     fn answer(&self, id: &str, choice: Option<&str>, note: &str) {
-        let created = self.reads_created(id);
-        let body = json!({ "choice": choice, "note": note, "for": created }).to_string();
+        let asks = self.page("")["asks"].clone();
+        let ask = asks.as_array().unwrap().iter().find(|ask| ask["id"] == id);
+        let (created, version) = (&ask.unwrap()["createdAt"], &ask.unwrap()["version"]);
+        let body = json!({ "choice": choice, "note": note, "for": created, "askVersion": version });
+        let body = body.to_string();
         let headers = [&*self.owner.header(), JSON, &length(&body)];
         let mut s = open(self.addr, &format!("POST /api/asks/{id}/answer"), &headers);
         s.write_all(body.as_bytes()).unwrap();
@@ -413,9 +416,10 @@ fn neither_list_repeats_a_text_of_the_ask() {
         assert_eq!(board.eng.push(id, full.clone()).0, 200);
     }
     board.store(|s| {
-        let created = s.ask("answered").unwrap().unwrap().doc["createdAt"].clone();
+        let asked = s.ask("answered").unwrap().unwrap();
         let given = AnswerIn {
-            for_created_at: created.as_str().unwrap().into(),
+            for_created_at: asked.doc["createdAt"].as_str().unwrap().into(),
+            ask_version: asked.version,
             project: json!({ "retry": [1] }).as_object().cloned(),
             choice: Some("a".into()),
             ..AnswerIn::default()

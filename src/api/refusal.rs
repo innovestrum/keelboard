@@ -103,6 +103,7 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
         Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
         Error::Removed(_) => (StatusCode::GONE, "removed"),
         Error::StaleAnswer { .. } => (StatusCode::CONFLICT, "stale"),
+        Error::AskCorrected { .. } => (StatusCode::CONFLICT, "ask_corrected"),
         Error::NotOpen { status, .. } if status == "draft" => (StatusCode::CONFLICT, "draft"),
         Error::NotOpen { .. } => (StatusCode::CONFLICT, "closed"),
         Error::NotDraft { .. } => (StatusCode::CONFLICT, "not_draft"),
@@ -126,9 +127,9 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
 /// What the caller has to know to go on, besides the answer: that one needs the ask to read well.
 fn next_step(e: Error) -> Vec<(&'static str, Value)> {
     match e {
-        Error::VersionRequired { current, .. } | Error::Conflict { current, .. } => {
-            vec![("version", current.into())]
-        }
+        Error::VersionRequired { current, .. }
+        | Error::Conflict { current, .. }
+        | Error::AskCorrected { current, .. } => vec![("version", current.into())],
         Error::TooLong { texts, .. } => vec![("texts", json!(texts))],
         Error::UnknownFile { field, .. } => vec![("field", field.into())],
         Error::AlreadySettled { at, record, .. } => {

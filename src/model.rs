@@ -120,6 +120,9 @@ pub struct AnswerIn {
     pub note: String,
     /// The `createdAt` of the ask the owner saw.
     pub for_created_at: String,
+    /// The version of the ask the owner saw. A settling and a reopening since then don't matter, a
+    /// correction does.
+    pub ask_version: i64,
     /// The project's own data, as on an ask: stored and returned, never interpreted.
     pub project: Option<Map<String, Value>>,
     /// Never from what was sent. `None` is a caller in this process that asked for no key.

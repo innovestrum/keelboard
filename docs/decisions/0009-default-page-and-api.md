@@ -6,6 +6,7 @@
 - Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
 - Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
+- Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -26,7 +27,7 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | Every ask but drafts, and the answers given to them. A removed one has `removedAt`, and also `settledAt` once its agent has seen that |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>&beside=<count>` after it: also as soon as there was another sign-in, or anything else beside the asks has changed: `backups`, `listening` or a `fetchedAt` |
-| `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
+| `POST /api/asks/{id}/answer` | Body `{choice, note, for, askVersion}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
 | `POST /api/asks/{id}/reopen` | Body `{endedAt}`: the `settledAt` the owner saw. `204`, also when the ask is open already |
 | `POST /api/asks/delete` | Body `{"asks": {"<id>": "<endedAt>"}}`: one or many, each with the `settledAt` or `withdrawnAt` the owner saw. `{"kept": ["<id>"]}`, the ones that are on the board and no longer have that end |
@@ -41,6 +42,7 @@ The default page needs to read the board, learn about changes without a reload, 
   "asks": [
     {
       "id": "guest-orders",
+      "version": 1,
       "title": "Guest orders at checkout",
       "question": "Do we keep orders without an account?",
       "status": "open",
@@ -52,7 +54,7 @@ The default page needs to read the board, learn about changes without a reload, 
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "auth": "owner-key", "hasProject": false, "fetchedAt": "2026-12-21T09:40:10.131Z" }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "hasProject": false, "fetchedAt": "2026-12-21T09:40:10.131Z" }
   },
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
@@ -75,8 +77,9 @@ The default page needs to read the board, learn about changes without a reload, 
 ```
 
 - **A draft never appears** ([0012](0012-how-an-ask-ends.md#drafts)). `cursor` skips what happens to drafts, so it can be behind the event log.
-- An ask has the fields of ADR-0008, with three changes. `id` is added. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
+- An ask has the fields of ADR-0008, with four changes. `id` is added, and `version`: the one that its last push gave it. Settling and reopening move the version that agents read, and not this one, so here another version is always another text. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
+- **`askVersion` is the `version` of the ask the owner saw.** Required: a page that leaves it out can't tell of a correction.
 - **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
 - **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
@@ -128,6 +131,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 408 | `too_slow` | The body took longer than the timeout |
 | 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
 | 409 | `stale` | The id now holds another ask than the one in `for` |
+| 409 | `ask_corrected` | The agent has corrected the ask since the version in `askVersion`. `version` has the one of now. It comes before `invalid`: an option that is gone is a sign of the same |
 | 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
 | 413 | `too_big` | The body, or the answer as stored, is over 64 KiB |
@@ -157,8 +161,22 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - "Later" sends the note with it, if there is one.
 - **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
 - **A withdrawn ask** shows the agent's reason. A replaced one says that the agent has replaced it with a newer one.
-- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask no longer has that option, it shows the letter.
+- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96): the option may say something else now, or be gone. The archive says the same and marks no option.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
+
+### When the question changes (#96)
+
+An agent may correct an open ask, and the letter the owner has picked may then stand for something else. Before this, such a pick went out with the new text.
+
+- **The page keeps the option and the note, each with the version it was made for,** over a reload too. If one is older than the ask, the card says "The question has changed since you marked this", names what is old, and what the option said when it was chosen. "Send answer" is off.
+- **Two ways out:** "Checked, keep it" makes it an answer to the ask as it stands, and sends nothing by itself. "Remove all" empties the form, and "Undo" brings it back until the owner goes on or reloads.
+- **An option chosen now is new. The note stays old until it is checked,** also when the owner writes on: the correction may have come in the middle of a word.
+- **An option that is gone** can't be kept. The card names it by its old text and asks for another one. A note beside it can be kept alone.
+- **"Later" still works.** What is old isn't sent along and stays in the tab.
+- **An answer that was sent before the correction** stands, and the agent sees `corrected: true` as before (0014). The card says so, and doesn't send the same answer again before it is checked. This holds for a reopened ask too. That it was checked is forgotten at a reload if nothing else was changed: then the card asks once more.
+- **With nothing prepared** the new text shows, and nothing is asked.
+- **A correction that meets an answer on its way** is caught by the board, with `ask_corrected`. The page reads the board again and shows the same as above.
+- **A page of an older build, open during an upgrade,** sends no `askVersion`. It gets `malformed` and says "Your answer was not saved. Reload the page and try again." The reload keeps its text, and the new page compares the ask it was written for with the one of now.
 
 ### What becomes of an answer (#70)
 
@@ -212,10 +230,10 @@ The owner's trial had four ended asks take up half the page. A first version fol
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
-- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
+- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was corrected, replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
 - A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks, and the removed ones that no agent has seen; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.

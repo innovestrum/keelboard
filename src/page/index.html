@@ -165,6 +165,17 @@
       </div>
       <div data-slot="texts"></div>
       <div data-part="form">
+        <div class="corrected" data-part="corrected" hidden>
+          <div role="alert">
+            <p data-part="correctedText"></p>
+            <ul data-part="oldParts"></ul>
+          </div>
+          <div class="actions">
+            <button type="button" data-part="keep"></button>
+            <button type="button" data-part="removeAll">Remove all</button>
+          </div>
+        </div>
+        <p class="corrected" data-part="undone" hidden>What you had marked is removed. <button type="button" data-part="undo">Undo</button></p>
         <div role="radiogroup" data-part="options"></div>
         <button type="button" class="quiet" data-part="clear">Clear choice</button>
         <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>

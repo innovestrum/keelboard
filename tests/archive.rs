@@ -82,6 +82,7 @@ fn answer(choice: &str) -> AnswerIn {
         choice: Some(choice.into()),
         note: "so said the owner".into(),
         for_created_at: T1.into(),
+        ask_version: 1,
         project: None,
         auth: None,
     }

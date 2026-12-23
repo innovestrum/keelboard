@@ -4,6 +4,7 @@
 - Issue: #61
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): [replacing](#replacing) and [drafts](#drafts)
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): [what the owner names](#what-the-owner-names-70) to reopen or delete, and what a deletion tells an agent
+- Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): [what an answer is to](#what-an-answer-is-to-96)
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -48,6 +49,15 @@ Every other move is refused, and a refused move changes nothing. A second remova
 - **"Delete now" is refused for an open or freshly removed ask** (`NotEnded`): its role would never learn how it ended.
 
 **The text `settle` returns** is the ask as it stands when it is locked, and it can't change after that. If the role corrected the ask after the answer, that is the corrected text. The answer's `askVersion` says which version was live when the answer arrived.
+
+### What an answer is to (#96)
+
+Accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)).
+
+- **An answer names the version of the ask the owner saw** (`askVersion`), beside its `createdAt`. If the role has corrected the ask since, it is refused (`AskCorrected`), "later" included. Both are one transaction, so a correction and an answer that meet can't mix: the second one sees the first.
+- **Only a correction counts.** Settling and reopening move the version too, but not the text. So the board takes every version from the last push up to the one of now. The event log knows the last push, as `ask.pushed` carries its version. This needs no column and travels in an export. Publishing a draft keeps its version.
+- **A version still to come is refused as well:** the board was restored from a backup, and the owner saw a text that it no longer has. If the ask is corrected again after that, up to the same number, the board can't tell the two apart.
+- **A correction after the answer** changes nothing here: the answer stands, and the agent sees `corrected: true` ([0014](0014-agent-calls.md)).
 
 ### What the owner names (#70)
 
@@ -139,4 +149,4 @@ Migration 4 changes data only.
 
 ## Compliance
 
-`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, an end the owner hasn't seen, two deletions of which one fails, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. For replacing and drafts: an answer and a correction that land at the same moment, and a failure between the two asks. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.
+`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, an end the owner hasn't seen, two deletions of which one fails, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. For what an answer is to: a correction before it, one at the same moment, and every other move in between. For replacing and drafts: an answer and a correction that land at the same moment, and a failure between the two asks. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.

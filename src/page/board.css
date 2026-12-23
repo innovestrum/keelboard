@@ -92,6 +92,11 @@ button.armed { color: var(--danger); }
 #list .fate { min-height: 3.2em; }
 .outcome { margin-bottom: 14px; padding: 12px 14px; border-radius: 8px; background: var(--page); }
 .outcome p:last-child { margin-bottom: 0; }
+.corrected { margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
+.body .corrected p { margin: 0; }
+.corrected ul { margin: 6px 0 12px; padding-left: 20px; overflow-wrap: anywhere; }
+.corrected button { background: var(--card); }
+.corrected [data-part="undo"] { display: block; margin-top: 10px; }
 .hint { min-height: 1.6em; }
 .body .hint { margin: 10px 0 0; }
 

@@ -30,7 +30,7 @@ use temp::temp_dir;
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
 const FILES: &str = "Content-Type: application/vnd.keelboard.push";
-const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z"}"#;
+const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}"#;
 /// Long enough for a request to have got to its wait.
 const SETTLED: Duration = Duration::from_millis(300);
 /// Far below a poll's wait, far above what a reply that doesn't wait takes.

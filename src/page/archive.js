@@ -9,6 +9,7 @@ const MOST_AT_ONCE = 500;
 const MOST_NAMED = 5;
 const ABOUT = "Asks that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.";
 
+const OLDER = "given before the question changed. The board doesn't have what the option said then.";
 /** What the board has now, by `endKey`: `{ key, ask, answer, gone }`. Null until it has been read. */
 let latest = null;
 /** The ids on the board, and whether each is open. */
@@ -161,7 +162,8 @@ function renderRow(row) {
 function decisionOf(ask, answer) {
   if (ask.removedAt) return "Removed by you";
   if (!ask.settledAt) return ask.replacedBy ? "Replaced by the agent" : "Withdrawn by the agent";
-  return answer?.choice ? chosenText(ask, answer.choice) : "In your own words";
+  if (!answer?.choice) return "In your own words";
+  return isOlder(answer, ask) ? ANSWERED_BEFORE : chosenText(ask, answer.choice);
 }
 
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
@@ -225,11 +227,12 @@ function entryOf({ ask, answer }) {
   part.reason.hidden = !ask.withdrawReason;
   part.reasonText.textContent = ask.withdrawReason ?? "";
   part.decision.hidden = !ask.settledAt || !answer;
-  part.decisionText.replaceChildren(decisionOf(ask, answer));
+  const older = isOlder(answer, ask);
+  part.decisionText.replaceChildren(older && answer.choice ? OLDER : decisionOf(ask, answer));
   showRecord(part.record, answer?.record);
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {
-    input.checked = input.value === answer?.choice;
+    input.checked = !older && input.value === answer?.choice;
     input.disabled = true;
   }
   part.note.hidden = !answer?.note;

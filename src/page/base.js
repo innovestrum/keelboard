@@ -15,6 +15,7 @@ const REFUSALS = {
   removed: ["This ask was removed."],
   not_found: ["This ask is no longer on the board."],
   stale: ["The agent has replaced this ask with a new question."],
+  ask_corrected: ["The question has changed since you opened it.", "Read it again."],
   end_moved: ["This ask was reopened and answered again since."],
   invalid: ["This option is no longer there.", "Choose another one."],
   too_big: ["Your text is too long.", "Shorten it and send again."],

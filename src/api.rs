@@ -334,6 +334,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         if ask.is_draft() {
             continue;
         }
+        let version = store.pushed_version(&ask)?;
         let Versioned { id, doc, .. } = ask;
         let role = Role::new(doc["role"].as_str().unwrap_or_default())?;
         if let Some(answer) = store.answer(&id)? {
@@ -351,6 +352,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         let mut ask = without_project(doc);
         name_file_kinds(store, &mut ask)?;
         ask.insert("id".into(), id.into());
+        ask.insert("version".into(), version.into());
         asks.push(ask);
     }
     Ok(json!({
@@ -408,6 +410,9 @@ struct AnswerBody {
     note: String,
     #[serde(rename = "for")]
     for_created_at: String,
+    /// Required, so that a page of an older build is refused and says so: it can't tell of a correction.
+    #[serde(rename = "askVersion")]
+    ask_version: i64,
 }
 
 async fn answer(
@@ -429,6 +434,7 @@ async fn answer(
         choice: body.choice,
         note: body.note,
         for_created_at: body.for_created_at,
+        ask_version: body.ask_version,
         project: None,
         auth: Some(auth),
     };

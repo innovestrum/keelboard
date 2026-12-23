@@ -91,11 +91,12 @@ impl Served {
 
     pub fn answer(&self, id: &'static str, choice: &'static str, note: &'static str) {
         self.store(move |s| {
-            let created = s.ask(id).unwrap().unwrap().doc["createdAt"].clone();
+            let asked = s.ask(id).unwrap().unwrap();
             let given = AnswerIn {
                 choice: Some(choice.into()),
                 note: note.into(),
-                for_created_at: created.as_str().unwrap().into(),
+                for_created_at: asked.doc["createdAt"].as_str().unwrap().into(),
+                ask_version: asked.version,
                 ..AnswerIn::default()
             };
             s.answer_ask(id, given).unwrap();
