@@ -1646,6 +1646,12 @@ const checks = {
     for (const id of ["sensitive", "unchecked", "refused", "put-off"]) assert.equal(await answerTo(id), null, id);
     assert.equal((await answerTo("upgraded")).choice, "a");
     assert.equal((await answerTo("elsewhere")).choice, "b", "the newer answer is overwritten");
+    // What is kept names the ask as it was when that was written down, not as it was before a reload.
+    const kept = `JSON.parse(sessionStorage.getItem("keelboard.drafts.1")).find(([key]) => key.startsWith("refused"))[1].ask.title`;
+    await push("refused", { title: "Title refused, corrected" });
+    await page.until("the correction shows", says("refused", "corrected"));
+    await page.get(`[...cards.values()].find((c) => c.ask.id === "refused").holdBack()`);
+    assert.equal(await page.get(kept), "Title refused, corrected");
     return page;
   },
 
@@ -2522,6 +2528,16 @@ const checks = {
     await click(page, "one", "Take back");
     for (const choice of ["b", "a"]) await page.get(`${card("one")}.querySelector("input[value=${choice}]").click()`);
     assert.equal(await page.get(SEND), "Send 1 answer", "the old option, chosen again, isn't an answer");
+    // An option that was only tried says nothing of an old answer in the owner's own words.
+    await push("words");
+    await sendAnswer("words", { choice: null, note: "x" });
+    await board("settle", { id: "words" });
+    await reopenElsewhere("words");
+    await page.until("it is open", `${card("words")} && ${tagged("words", "Reopened")}`);
+    await prepare(page, "words", "a");
+    assert.equal(await page.get(SEND), "Send 2 answers");
+    await click(page, "words", "Clear choice");
+    assert.equal(await page.get(SEND), "Send 1 answer", "the old words count again");
     await sendAll(page);
     await page.until("the same answer again counts", `${tagged("one", "Answered: Keep")} && ${says("one", "Sent.")}`);
     assert.equal((await answerTo("one")).reopened, undefined);

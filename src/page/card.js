@@ -255,10 +255,10 @@ class Card {
   }
 
   storeDraft() {
-    keepDraft(this.key, this.draft && { ask: this.ask, ...this.draft, at: this.at });
+    keepDraft(this.key, this.draft && { ...this.draft, ask: this.ask, at: this.at });
   }
 
-  /** `again`: it goes out although the board has the same already. `over`: the answer it was begun after. */
+  /** `again`: it goes out although the board has the same already, because the owner said so. `over`: the answer it was begun after. */
   setDraft(form, at = form && this.made, again = false) {
     const over = this.draft ? this.draft.over : (this.answer?.at ?? null);
     this.draft = form && (again || !same(form, this.saved)) ? { ...form, again, over } : null;
@@ -269,8 +269,8 @@ class Card {
   /** An option chosen now is for the ask as it stands. The note stays as old as it was. */
   choose(choice) {
     const { held, made, ask } = this;
-    // Chosen on a reopened ask it is an answer, also if it is the old one.
-    const again = this.draft?.again || (this.reopened && choice !== null);
+    // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
+    const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
     this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note }, again);
   }
 
