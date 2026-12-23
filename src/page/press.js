@@ -47,7 +47,10 @@ function leaveStages() {
   // With no template running too: the press that opens an ask is still fresh when its template is there.
   Object.assign(ownPress, { at: now, fresh: true });
   if (!stages.size) return;
-  for (const stage of stages) Object.assign(stage, { pressedAt: -Infinity, leftAt: acting ? Infinity : now });
+  for (const stage of stages) {
+    Object.assign(stage, { pressedAt: -Infinity, leftAt: acting ? Infinity : now });
+    stage.letGo();
+  }
   if (!acting) useUp();
 }
 

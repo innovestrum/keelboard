@@ -334,6 +334,45 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       return last;
     },
 
+    async "a mark that has to wait never comes over what the owner or another device has done since"() {
+      const script = `b.onclick = () => ask.answer({ choice: "b" }); w.onclick = () => ask.answer({ words: "only words" });`;
+      await fresh({ templates: { mine: file(script, `<button id="b">b</button><button id="w">words</button>`) } });
+      const page = await openTab();
+      await tellNoPress(page);
+      await page.load();
+      for (const id of ["one", "two", "three"]) {
+        await push(id, { template: "mine", data: {} });
+        await page.until("it is there", `Boolean(${cardOf(id)})`);
+        await page.get(`for (const card of cards.values()) card.toggle(false)`);
+        await seconds(0.3);
+        const at = (element) => page.get(`(() => { ${element}.scrollIntoView({ block: "center" }); const { x, y } = ${element}.getBoundingClientRect(); return { x: x + 12, y: y + 12 }; })()`);
+        await pressAt(page, await at(part(id, "head")));
+        await page.until("the template runs", isRunning(id));
+        const frame = await browser.frameIn(page, id);
+        await pressIn(page, frame, id, "#b");
+        await page.until("it waits", `${cardOf(id)}.stage.waiting?.choice === "b"`);
+        if (id === "one") {
+          await pressAt(page, await at(`${part(id, "options")}.querySelector("[value=a]")`));
+          await until("the template has it back", () => frame.get(`ask.current.choice === "a"`));
+          await seconds(0.2);
+          await pressIn(page, frame, id, "#w");
+          await page.until("the words are there", `${cardOf(id)}.held.extra?.words === "only words"`);
+        } else if (id === "two") {
+          await sendAnswer(id, { choice: "a", note: "" });
+          await until("the template has it", () => frame.get(`ask.current.choice === "a"`));
+          await seconds(5.5);
+        } else {
+          // Whether that was the owner can no longer be told, so the template doesn't go on showing it.
+          await pressAt(page, await at(part(id, "note")));
+          await seconds(0.5);
+          assert.equal(await frame.get("ask.current.choice"), null, "it goes on showing it");
+          await page.get(`${cardOf(id)}.pick("a")`);
+        }
+        assert.equal(await page.get(`${cardOf(id)}.held.choice`), "a", id);
+      }
+      return page;
+    },
+
     async "of two hostile templates neither gets the owner's press, nor the focus, from the other or from the page"() {
       const pushes = file(`setInterval(() => {
         for (let n = 0; n < 5; n++) try { parent.frames[n].focus(); } catch {}

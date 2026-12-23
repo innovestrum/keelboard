@@ -87,6 +87,7 @@ class Stage {
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
     this.restarts = 0;
+    this.waiting = null;
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
@@ -127,9 +128,8 @@ class Stage {
 
   stop() {
     this.turn = null;
-    this.waiting = null;
+    this.drop();
     clearInterval(this.timer);
-    clearTimeout(this.holding);
     suspects.delete(this);
     if (!stages.delete(this)) return;
     running.forget(this.name);
@@ -172,6 +172,7 @@ class Stage {
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
     if (this.taking) return;
+    this.drop();
     this.restarts = 0;
     this.tell({ current });
   }
@@ -290,15 +291,26 @@ class Stage {
    * browser still counts a press when that one must be over, there was another.
    */
   hold(sent) {
-    clearTimeout(this.holding);
-    this.waiting = { ...this.waiting, ...sent };
-    const { at } = ownPress;
+    const answer = { ...this.waiting, ...sent };
+    this.drop();
+    this.waiting = answer;
     this.holding = setTimeout(() => {
-      const answer = this.waiting;
-      this.waiting = null;
-      if (ownPress.at === at) this.hear({ answer });
-      else this.tell({ current: this.owner.marks() });
-    }, at + FRESH + 10 - performance.now());
+      this.drop();
+      this.hear({ answer });
+    }, ownPress.at + FRESH + 10 - performance.now());
+  }
+
+  /** What was held, if anything. */
+  drop() {
+    clearTimeout(this.holding);
+    const held = this.waiting;
+    this.waiting = null;
+    return held;
+  }
+
+  /** The owner has gone on on the page, and what they do there counts. */
+  letGo() {
+    if (this.drop()) this.tell({ current: this.owner.marks() });
   }
 
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
