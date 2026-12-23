@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#17 decision](https://github.com/innovestrum/keelboard/issues/17#issuecomment-7947868701))
 - Issue: #17
+- Changed by #95, Proposed: [`--quiet`](#--quiet-time-95), a wait for the end of a sitting
 - Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
 
 ## Context
@@ -55,6 +56,19 @@ This is what a harness runs in the background to be told of an answer (#23, #72)
 - **The first reading has to reach the board,** so a wrong address shows within 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.
 - **There is no default time.** A wait without an end would outlive the session that started it.
 
+### `--quiet <time>` (#95)
+
+`inbox --wait` ends at the first answer. An owner who answers five asks in one sitting starts the agent in the middle of it, wakes it five times, and may still be changing the first answer. `inbox --wait 8h --quiet 60s` goes on until something is there **and** nothing new has come for 60 s, then prints the inbox as it is by then.
+
+- **New is whatever the owner does to an ask of this role:** an answer, a changed one, "Later", a removal, a reopening. Each starts the quiet time again. A deletion doesn't, as with every wait.
+- **What is there at the start** has its quiet time from the start: the owner may have written it a second ago. With `--since`, that is only what came after the cursor.
+- **`--wait` stays the limit.** If it runs out during the quiet time, that is 0 with the inbox: something is there. 6 still means that nothing is.
+- **A board that is away isn't quiet,** because nobody can answer on it. Once it is back, the quiet time starts again. If it is still away at the limit, that is 4, and the answers are still in the inbox.
+- **The answers stay on the board until the end.** Meanwhile the command only asks [`peek`](0014-agent-calls.md#peek-95) whether something has come, so the owner's page says that an agent is listening and calls no answer fetched. A command that is killed in the quiet time has taken nothing.
+- **There is no default.** Without `--quiet` a wait ends at the first answer, as before. An agent whose work stands still for one answer wants it at once, and only the agent knows which it is.
+- **An older board** refuses it at the first call, as `unknown_call`: 5.
+- **The MCP server doesn't have it.** Its wait ends after 50 s with the agent's turn open (0016). That is for an owner who is at the board now, and a quiet time would use up most of it.
+
 ### What is sent again
 
 If the board isn't reached, the reply doesn't come through whole, or it is `busy`, `stopping`, `502`, `503` without a code or `504`: the same bytes again after 0.5, 1, 2 and 4 s, as long as that is within 10 s of the first failure. Then exit code 4. No other refusal is sent again.
@@ -97,6 +111,9 @@ Published binaries would save an adopter that. They need a CI job on a macOS run
 - **An exit code per refusal.** See above.
 - **`already_settled` as a success after a lost reply.** Two sessions that write to the same record would both act.
 - **Following the board's 25 s wait with a timer of the agent's.** Each round would cost it a call and its words.
+- **The quiet time with `inbox` alone,** without a change to the board (#95). Any reply that holds an answer makes the page say "An agent fetched it". It would say so while no agent has it, and go on saying so if the command is killed.
+- **The quiet time on the board,** as a parameter of `inbox`. A call waits 25 s at most, so the board would have to remember a wait between calls and after a restart.
+- **The quiet time from the time in the answer** (`at`) for what is there at the start. It would save an agent up to that time once, and compare the clocks of two computers.
 - **The token as an option or from standard input.** The first is public on the computer, the second is where the ask comes from.
 - **Only a warning for a token file others can read.** An agent doesn't act on warnings.
 - **An async client on tokio.** A command makes one call and ends. The MCP server can run a blocking call on a thread.
@@ -112,4 +129,4 @@ Published binaries would save an adopter that. They need a CI job on a macOS run
 
 ## Compliance
 
-`tests/cli.rs` runs the binary against a real board over a real socket, with a proxy in between that cuts replies, renames calls or answers by itself: a whole round, each exit code, a restart during a wait, a cut reply for `push` and for `settle`, a token in each wrong state, escapes in every text, and a reader that is gone. The table of classes has a unit test with every code of 0014: **a new code of the board joins it.** A review refuses a token in a message, an argument or a `Debug`, and a text from the board that is printed without `client::text`.
+`tests/cli.rs` runs the binary against a real board over a real socket, with a proxy in between that cuts replies, renames calls or answers by itself: a whole round, each exit code, a restart during a wait and during a quiet time, a whole sitting that is one wake, a cut reply for `push` and for `settle`, a token in each wrong state, escapes in every text, and a reader that is gone. The table of classes has a unit test with every code of 0014: **a new code of the board joins it.** A review refuses a token in a message, an argument or a `Debug`, and a text from the board that is printed without `client::text`.

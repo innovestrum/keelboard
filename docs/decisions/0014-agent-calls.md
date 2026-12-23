@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#63 decision](https://github.com/innovestrum/keelboard/issues/63#issuecomment-7935627983))
 - Issue: #63
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): a deletion doesn't move the cursor of `inbox`, and the owner's page says [whether an agent listens](#is-anybody-listening-70)
+- Changed by #95, Proposed: [`inbox/peek`](#peek-95), a wait that takes no answers
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -77,6 +78,14 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 - **Everything that isn't settled, every time,** and no text of the ask but the label of the chosen option. An entry takes 200 to 300 bytes plus the owner's note. There is no limit and no paging: a cut list would look like a complete one.
 - **`cursor` is the last thing the owner did to an ask of this role.** So other roles, other agents and the role's own calls wake nobody. Neither does the owner deleting an ask that has ended: the agent would find nothing new (#70). The board waits for the client, as with the page: 25 s, then the same inbox again. #15, #17 and #23 call it again with the new cursor and need no timer.
 - **The token is checked again after the wait,** before anything is read out.
+
+### `peek` (#95)
+
+`GET /api/agent/inbox/peek`, with `?since=<cursor>` too, waits exactly as `inbox` does and replies `{"cursor":7,"toSettle":2}`: how many entries of the inbox can be settled, so without the reopened ones, and nothing of what the owner said.
+
+- **It is for a client that waits on for the end of a sitting** ([0015](0015-command-line-for-agents.md#--quiet-time-95)) and has given its agent nothing yet. Its reply counts no answer as fetched, and the client counts as listening for 10 s after each reply, because it calls again.
+- **It isn't a sixth call for agents:** no command and no tool has its name, and an agent never needs it.
+- **It has a path of its own,** not a parameter of `inbox`. So an older board says `unknown_call`, which already means that the board has to be newer. For a parameter it would say `bad_cursor`, and the agent would try to mend a command that is right.
 
 ### `mine`
 
@@ -178,7 +187,7 @@ Why one request:
 
 ### Is anybody listening? (#70)
 
-The owner's page says it, from two things the board keeps in memory: how many calls of `inbox` with `since` wait now, by role, and which answers the last inbox held. An agent has to do nothing for it. **To be seen, it waits** (`keelboard inbox --wait`, or `since` again and again); an agent that only looks now and then shows as not listening. Between two waits it has 10 s. The rules and what they can get wrong: [0009](0009-default-page-and-api.md#what-becomes-of-an-answer-70).
+The owner's page says it, from two things the board keeps in memory: how many calls of `inbox` or `inbox/peek` with `since` wait now, by role, and which answers the last inbox held. An agent has to do nothing for it. **To be seen, it waits** (`keelboard inbox --wait`, or `since` again and again); an agent that only looks now and then shows as not listening. Between two waits it has 10 s. At the end of a quiet time the command hangs up and then reads `inbox`, so for the moment between the two the page can say that nobody listens. The rules and what they can get wrong: [0009](0009-default-page-and-api.md#what-becomes-of-an-answer-70).
 
 ## Rejected
 
@@ -203,4 +212,4 @@ The owner's page says it, from two things the board keeps in memory: how many ca
 
 ## Compliance
 
-`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake; and what the owner's page says of listeners that hang up, come back, lose their token, are two or of another role. For files: every refusal with an empty directory after it, a push cut off in the middle, too slow, sent twice and twice at once, a third one that waits. `tests/door.rs` drives each call with every kind of key, also with the store closed, ends tokens during a body and during a file, and has strangers send a gigabyte. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves; and a push with files that fails at each step, on a disk that fills up, and by a kill before the commit. `container_smoke.sh` pushes a file and reads it back. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.
+`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake; a `peek`, after which no answer counts as fetched; and what the owner's page says of listeners that hang up, come back, lose their token, are two or of another role. For files: every refusal with an empty directory after it, a push cut off in the middle, too slow, sent twice and twice at once, a third one that waits. `tests/door.rs` drives each call with every kind of key, also with the store closed, ends tokens during a body and during a file, and has strangers send a gigabyte. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves; and a push with files that fails at each step, on a disk that fills up, and by a kill before the commit. `container_smoke.sh` pushes a file and reads it back. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.
