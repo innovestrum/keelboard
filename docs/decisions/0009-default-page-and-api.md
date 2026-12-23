@@ -6,7 +6,7 @@
 - Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
 - Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
-- Changed by #96, Proposed: `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
+- Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -161,12 +161,12 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - "Later" sends the note with it, if there is one.
 - **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
 - **A withdrawn ask** shows the agent's reason. A replaced one says that the agent has replaced it with a newer one.
-- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96, Proposed): the option may say something else now, or be gone. The archive says the same and marks no option.
+- **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96): the option may say something else now, or be gone. The archive says the same and marks no option.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
 
 ### When the question changes (#96)
 
-Proposed. An agent may correct an open ask, and the letter the owner has picked may then stand for something else. Before this, such a pick went out with the new text.
+An agent may correct an open ask, and the letter the owner has picked may then stand for something else. Before this, such a pick went out with the new text.
 
 - **The page keeps the option and the note, each with the version it was made for,** over a reload too. If one is older than the ask, the card says "The question has changed since you marked this", names what is old, and what the option said when it was chosen. "Send answer" is off.
 - **Two ways out:** "Checked, keep it" makes it an answer to the ask as it stands, and sends nothing by itself. "Remove all" empties the form, and "Undo" brings it back until the owner goes on or reloads.

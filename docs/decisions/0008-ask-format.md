@@ -69,7 +69,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 }
 ```
 
-`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96), Proposed). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
+`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
 | cruiso's field | Now | Rule |
 |---|---|---|

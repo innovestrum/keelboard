@@ -4,7 +4,7 @@
 - Issue: #61
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): [replacing](#replacing) and [drafts](#drafts)
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): [what the owner names](#what-the-owner-names-70) to reopen or delete, and what a deletion tells an agent
-- Changed by #96, Proposed: [what an answer is to](#what-an-answer-is-to-96)
+- Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): [what an answer is to](#what-an-answer-is-to-96)
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -52,7 +52,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 ### What an answer is to (#96)
 
-Proposed.
+Accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)).
 
 - **An answer names the version of the ask the owner saw** (`askVersion`), beside its `createdAt`. If the role has corrected the ask since, it is refused (`AskCorrected`), "later" included. Both are one transaction, so a correction and an answer that meet can't mix: the second one sees the first.
 - **Only a correction counts.** Settling and reopening move the version too, but not the text. So the board takes every version from the last push up to the one of now. The event log knows the last push, as `ask.pushed` carries its version. This needs no column and travels in an export. Publishing a draft keeps its version.
