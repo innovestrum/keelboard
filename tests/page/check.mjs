@@ -1573,6 +1573,8 @@ const checks = {
     await push("three");
     await go(page, "#archive/three");
     await page.until("so does an open one", shows("This ask is open. It is with the open asks."));
+    await board("withdraw", { id: "three", reason: "It was decided elsewhere." });
+    await page.until("once it has ended, it shows", `${HEADING} === "Title three" && ${shows("It was decided elsewhere.")}`);
     await go(page, "#archive/%");
     await page.until("a broken address breaks nothing", shows("This ask is not on the board."));
 
@@ -1868,6 +1870,98 @@ const checks = {
     return page;
   },
 
+  async "what came of a change is told also when the owner has gone on meanwhile, and takes nothing out of their hands"() {
+    const page = await showArchive(["one", "two", "three"]);
+    await push("open");
+    let reply = null;
+    const poll = await holdBoard(page, () => new Promise((done) => (reply = done)));
+    const pickOnly = async (id) => {
+      await page.get(`document.querySelectorAll("#archive-rows input:checked").forEach((box) => box.click())`);
+      await pick(page, id);
+    };
+    const leaveDuring = async (action, id) => {
+      reply = null;
+      await pickOnly(id);
+      await press(page, `archive-${action}`);
+      await yes(page);
+      await until("it is on its way", () => reply);
+      await go(page, "");
+      await page.until("the open asks show", `!document.getElementById("list").hidden`);
+    };
+    await leaveDuring("delete", "one");
+    reply({ body: JSON.stringify({ kept: ["one"] }) });
+    await page.until("it says what stays", `${SAID} === "Not deleted, because reopened since: Title one." && ${TITLES}`);
+    assert.equal(await page.focused(), "Archive");
+    await leaveDuring("reopen", "two");
+    reply({ status: 409, body: JSON.stringify({ code: "end_moved" }) });
+    await page.until("it says why not", `${SAID} === "This ask was reopened and answered again since. It was not reopened." && ${TITLES}`);
+    // A deletion that was done is no reason to take the owner back.
+    await leaveDuring("delete", "one");
+    reply(null);
+    await page.until("it is gone", `!${ASKED} && ${COUNT} === "Archive 2"`);
+    assert.equal(await page.get("location.hash"), "");
+    assert.match(await page.focused(), /^Archive/, "the focus is lost");
+
+    // A lost reopening, and the owner has gone on to something else before the board is back.
+    await go(page, "#archive");
+    await page.until("the table shows", TITLES);
+    reply = null;
+    await pickOnly("two");
+    await press(page, "archive-reopen");
+    await yes(page);
+    await until("it is on its way", () => reply);
+    await poll.hold();
+    await reopenElsewhere("two");
+    reply("lost");
+    await page.until("it doesn't say more than it knows", `${SAID} === ${JSON.stringify(NO_REPLY)}`);
+    await pick(page, "two");
+    await pick(page, "three");
+    await press(page, "archive-delete");
+    poll.release();
+    await page.until("the board was read", `${row("two")}.innerText.includes("Open again.")`);
+    await new Promise((done) => setTimeout(done, 200));
+    assert((await page.get(ASKED)).includes("Title three"), "the question was taken away");
+    assert.equal(await page.get("location.hash"), "#archive");
+    return page;
+  },
+
+  async "a deletion in parts tells of each part, also when the last one got no reply"() {
+    base = await board("fresh");
+    for (const id of ["one", "two", "three", "four"]) await settled(id);
+    const page = await openTab();
+    page.url = `${base}/#archive`;
+    const script = await (await fetch(`${base}/archive.js`)).text();
+    const small = script.replace("MOST_AT_ONCE = 500;", "MOST_AT_ONCE = 2;");
+    assert.notEqual(small, script);
+    let parts = 0;
+    await page.intercept(`${base}/*`, async ({ url }) => {
+      if (url.endsWith("/archive.js")) return { type: "text/javascript", body: small };
+      if (!url.endsWith("/delete")) return null;
+      if (parts++) return "lost";
+      await reopenElsewhere("three");
+      return null;
+    });
+    await page.load();
+    await page.until("the table shows", `${ROWS}.length === 4`);
+    await press(page, "archive-all");
+    await deletePicked(page);
+    await page.until("each part is told", `${SAID} === "1 ask deleted. Not deleted, because reopened since: Title three. Not deleted: Title two, Title one. Try again."`);
+    assert.equal(parts, 2);
+    return page;
+  },
+
+  async "the tab's title names a new sign-in and the archive together"() {
+    const page = await showArchive(["one"]);
+    await enter();
+    await page.until("the notice is there", NEWS);
+    assert.equal(await page.get("document.title"), "New sign-in · Archive · Board");
+    await pick(page, "one");
+    assert.equal(await page.get("document.title"), "New sign-in · Archive · Board");
+    await go(page, "");
+    await page.until("the open asks show", `document.title === "New sign-in · Board"`);
+    return page;
+  },
+
   async "a sign-in that has ended takes the archive and its question along"() {
     const page = await showArchive(["one", "two"]);
     await press(page, "archive-all");
@@ -1877,7 +1971,7 @@ const checks = {
     await new Promise((done) => setTimeout(done, 300));
     assert.equal(await page.get(`${ASKED} + ${SAID}`), "", "it stands beside the form");
     assert.equal(await page.get(`document.getElementById("archive-view").offsetParent`), null);
-    assert.equal(await page.get(`document.getElementById("archive-rows").textContent`), "");
+    assert.equal(await page.get(`document.getElementById("archive-rows").textContent + document.getElementById("question").textContent.includes("Title")`), "false");
     assert.equal(await page.get("document.activeElement.id"), "key");
     await signIn(page, await board("key"));
     await page.until("the same view is back", `${ROWS}.length === 2 && ${TITLES}`);
@@ -1905,6 +1999,14 @@ const checks = {
     await settled("three");
     await page.until("the board was read since", shows("Show 1 more"));
     assert.equal(await page.get(SAID), "Nothing was deleted. Try again.");
+    // The same for a reopening.
+    const second = await page.get(`localStorage.getItem("keelboard.sign-in")`);
+    await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await enter())})`);
+    assert.equal((await send("sign-out", { everywhere: false }, second)).status, 204);
+    await pick(page, "one");
+    await press(page, "archive-reopen");
+    await yes(page);
+    await page.until("it says so", `${SAID} === "It was not reopened. Try again." && ${TITLES}`);
 
     const signedIn = await board("signed-in");
     for (const lost of [true, false]) {

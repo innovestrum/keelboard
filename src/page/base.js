@@ -103,6 +103,8 @@ async function change(path, body, taken, notSaved, lost = NO_REPLY) {
   const saved = taken(reply);
   if (saved) return { saved };
   const code = reply.data?.code ?? "unknown";
+  // Another tab has signed in again already: no form comes up, and trying again is enough.
+  if (code === "signed_out" && signIn) return { code, text: `${notSaved} Try again.` };
   const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
   return { code, text: `${happened} ${notSaved} ${next}`.trim() };
 }

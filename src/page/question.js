@@ -35,6 +35,7 @@ function askFirst({ title, items = [], text, yes, busy, danger = false }, run) {
 /** Also when the sign-in has ended: what is on its way goes on, and its question is over. */
 function closeQuestion() {
   current = null;
+  byId("question-items").replaceChildren();
   byId("question").close();
 }
 

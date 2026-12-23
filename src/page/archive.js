@@ -7,7 +7,7 @@
 const MOST_AT_ONCE = 500;
 /** So many titles are named in a question or a message; the rest is a number. */
 const MOST_NAMED = 5;
-const ABOUT = "Asks that have ended. Each one leaves the board by itself 7 days later. One whose answer the agent has taken on can be reopened.";
+const ABOUT = "Asks that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.";
 
 /** What the board has now, by `endKey`: `{ key, ask, answer, gone }`. Null until it has been read. */
 let latest = null;
@@ -18,8 +18,8 @@ let rows = new Map();
 const picked = new Set();
 /** The row whose ask is shown with its texts. */
 let single = null;
-/** Asks of a deletion that got no reply: the next reading of the board tells what became of them. */
-let unsure = [];
+/** A deletion of which a part got no reply: `{ asks, deleted, kept }`. The next reading of the board tells. */
+let unsure = null;
 /** The ask that is being reopened, until the board has been read again. */
 let returning = null;
 
@@ -73,7 +73,8 @@ function goTo(address) {
 
 function showTitle() {
   const name = byId("name").textContent;
-  document.title = place().archive && signIn ? `Archive · ${name}` : name;
+  const parts = [!byId("news").hidden && "New sign-in", place().archive && signIn && "Archive", name];
+  document.title = parts.filter(Boolean).join(" · ");
 }
 
 // ---- what the board says ----
@@ -86,7 +87,8 @@ function showArchive({ asks, answers }) {
     return [key, { key, ask, answer: Object.hasOwn(answers, ask.id) ? answers[ask.id] : null, gone: "" }];
   }));
   byId("archive-count").textContent = latest.size;
-  if (arrived) refreshRows();
+  // Nothing is shown yet of an ask whose address came before its end.
+  if (arrived || (place().id !== null && !single)) refreshRows();
   else for (const row of rows.values()) Object.assign(row, latest.get(row.key) ?? { gone: whereNow(row.ask) });
   settleDoubt();
   renderArchive();
@@ -113,7 +115,7 @@ function refreshRows() {
 
 /** After a sign-out nothing of it stays on the page. */
 function clearArchive() {
-  latest = single = returning = null;
+  latest = single = null;
   onBoard = new Map();
   rows = new Map();
   picked.clear();
@@ -273,10 +275,15 @@ function named(asks) {
   return asks.length > MOST_NAMED ? [...shown, ` and ${asks.length - MOST_NAMED} more`] : shown;
 }
 
-/** The line above the table. What it says holds until the owner goes on. */
+/** The line above the table. What it says, or still waits for, holds until the owner goes on. */
 function tellArchive(...parts) {
   byId("archive-said").replaceChildren(...parts);
-  unsure = [];
+  unsure = returning = null;
+}
+
+/** For what the owner has to read, if they have gone to the open asks while a change was on its way. */
+function backToArchive() {
+  if (!place().archive) goTo("#archive");
 }
 
 function askToReopen() {
@@ -290,12 +297,15 @@ function askToReopen() {
     busy: "Reopening…",
   }, async () => {
     const path = `asks/${encodeURIComponent(ask.id)}/reopen`;
-    const { text = "", lost } = await change(path, { endedAt: boardEnd(ask) }, isDone, "It was not reopened.");
+    const { text, lost } = await change(path, { endedAt: boardEnd(ask) }, isDone, "It was not reopened.");
     // The sign-in has ended meanwhile, and the form says so.
-    if (!signIn) return;
-    tellArchive(text);
-    if (!text || lost) returning = { key, id: ask.id, lost };
-    readAgain();
+    if (!signIn) return null;
+    return () => {
+      if (text) backToArchive();
+      tellArchive(text ?? "");
+      if (!text || lost) returning = { key, id: ask.id, lost };
+      readAgain();
+    };
   });
 }
 
@@ -305,9 +315,12 @@ function backToOpen() {
   returning = null;
   const card = [...cards.values()].find(({ ask, closed, gone }) => ask.id === id && !closed && !gone);
   if (card) {
-    goTo("");
+    if (place().archive) goTo("");
     card.returned();
-  } else if (latest.has(key)) tellArchive("It was not reopened. Try again.");
+    return;
+  }
+  backToArchive();
+  if (latest.has(key)) tellArchive("It was not reopened. Try again.");
   else if (!onBoard.has(id)) tellArchive(REFUSALS.not_found[0]);
   else tellArchive(lost ? REFUSALS.end_moved[0] : "It was reopened, and has ended again since.");
 }
@@ -339,8 +352,7 @@ async function deleteAll(asks) {
     const notDeleted = deleted.length ? "Not all were deleted." : "Nothing was deleted.";
     const { saved, ...rest } = await change("asks/delete", body, taken, notDeleted);
     if (saved) for (const ask of part) (saved.includes(ask.id) ? kept : deleted).push(ask);
-    // If another tab has signed in again, no form comes up: trying again is enough.
-    else failed = rest.code === "signed_out" ? { text: `${notDeleted} Try again.` } : rest;
+    else failed = rest;
   }
   if (!signIn) return null;
   for (const { key } of deleted) {
@@ -349,11 +361,12 @@ async function deleteAll(asks) {
   }
   return () => {
     // Its address names nothing any more.
-    if (deleted.some(({ key }) => key === single?.key)) history.replaceState(null, "", "#archive");
+    if (single && deleted.some(({ key }) => key === single.key)) history.replaceState(null, "", "#archive");
+    if (failed || kept.length) backToArchive();
     showPlace();
     tellDeleted(deleted, kept, failed?.text ?? "");
-    if (failed?.lost) unsure = asks.filter((ask) => !deleted.includes(ask) && !kept.includes(ask));
-    byId("archive-title").focus();
+    if (failed?.lost) unsure = { asks: asks.filter((ask) => !deleted.includes(ask) && !kept.includes(ask)), deleted, kept };
+    byId(place().archive ? "archive-title" : "archive-link").focus();
     readAgain();
   };
 }
@@ -367,11 +380,12 @@ function tellDeleted(deleted, kept, ...rest) {
 
 /** The board has been read since, so it is known now what a deletion without a reply did. */
 function settleDoubt() {
-  if (!unsure.length) return;
-  const stayed = unsure.filter(({ key }) => latest.has(key));
-  const reopened = unsure.filter(({ key, id }) => !latest.has(key) && onBoard.has(id));
-  const deleted = unsure.filter(({ id }) => !onBoard.has(id));
-  tellDeleted(deleted, reopened, ...(stayed.length ? ["Not deleted: ", ...named(stayed), ". Try again."] : []));
+  if (!unsure) return;
+  const { asks, deleted, kept } = unsure;
+  const stayed = asks.filter(({ key }) => latest.has(key));
+  const reopened = asks.filter(({ key, id }) => !latest.has(key) && onBoard.has(id));
+  const gone = asks.filter(({ id }) => !onBoard.has(id));
+  tellDeleted([...deleted, ...gone], [...kept, ...reopened], ...(stayed.length ? ["Not deleted: ", ...named(stayed), ". Try again."] : []));
 }
 
 // ---- its controls ----

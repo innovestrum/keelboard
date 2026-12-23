@@ -192,7 +192,7 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 **Reopening and deleting ask once more first,** in a dialog of the page, with the titles, how many, and what can't be undone. The focus starts on "Cancel", so pressing Enter twice confirms nothing, and neither does a double click. What was selected when the question came up is deleted, nothing that ended since.
 
-**Several are deleted with one call,** as one write; past 500, with one call per 500. What another browser has reopened meanwhile stays, and the page names it. All or nothing would make the owner select everything again because of one ask. If no reply comes, the page says that it doesn't know, reads the board, and then names what is still there.
+**Several are deleted with one call,** as one write; past 500, with one call per 500. What another browser has reopened meanwhile stays, and the page names it. All or nothing would make the owner select everything again because of one ask. If no reply comes, the page says that it doesn't know, reads the board, and then names what is still there. An owner who has gone to the open asks meanwhile is brought back only if something stayed or failed. What they do next ends the wait: a late reply then moves nothing.
 
 ## Rejected
 

@@ -34,7 +34,7 @@ function showNews({ made, unseen, lastMade }) {
     news.hidden = !unseen;
   });
   showNewsBar();
-  if (unseen) document.title = `New sign-in · ${document.title}`;
+  showTitle();
   if (isNew) byId("alarm").textContent = `${text}. What to do is at the top of the page.`;
 }
 
