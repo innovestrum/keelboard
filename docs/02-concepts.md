@@ -62,7 +62,7 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
 
-keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Today there is one, a table ([decision record 0017](decisions/0017-templates.md)); without one the page shows the data as text.
+keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Today there are three: before and after, a gallery and a table ([decision record 0017](decisions/0017-templates.md)). Without one the page shows the data as text, and the pictures, clips and sounds of the ask as a gallery.
 
 A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run as a template does today, in a sandboxed frame: a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
 

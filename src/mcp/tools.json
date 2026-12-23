@@ -1,7 +1,7 @@
 [
   {
     "name": "push",
-    "description": "Put a decision before the owner, a person who answers on the board's page. Give options and recommend one; keep texts short, they are read on a phone. Sending the same push again is safe.",
+    "description": "Put a decision before the owner, a person who answers on the board's page. Give options, recommend one; keep texts short, for a phone. Sending the same push again is safe.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -33,22 +33,22 @@
                 "type": "object",
                 "properties": {
                   "name": {"type": "string", "description": "Caption"},
-                  "path": {"type": "string", "description": "Absolute path. The page shows png, jpg, gif, webp, webm, mp4, m4a, ogg, mp3, wav; the rest are downloads"},
-                  "type": {"type": "string", "description": "If the name of the file misleads, such as audio/webm for sound in .webm"},
+                  "path": {"type": "string", "description": "Absolute path. Shown: png, jpg, gif, webp, webm, mp4, m4a, ogg, mp3, wav; the rest are downloads"},
+                  "type": {"type": "string", "description": "If its name misleads: audio/webm for .webm sound"},
                   "url": {"type": "string", "description": "Instead of path: a file the board has"}
                 },
                 "required": ["name"]
               }
             },
             "refs": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Labels that come back with the answer. Asks with one `topic` belong together"},
-            "replaces": {"type": "string", "description": "Id of your unanswered ask that this one takes the place of"},
+            "replaces": {"type": "string", "description": "Id of your unanswered ask that this replaces"},
             "status": {"enum": ["open", "draft"], "description": "draft: only other agents see it, to review"},
-            "template": {"type": "string", "description": "`table` draws `data` {head, rows, options: key per row}"},
-            "data": {"type": "object", "description": "Your own data. {\"path\": \"<absolute>\"} in it sends that file"}
+            "template": {"type": "string", "description": "Draws `data`. `table`: {head, rows, options: key per row}. `compare`: {pairs: [{before, after}], options}. `gallery`: {items: [{file, caption, option}]}"},
+            "data": {"type": "object", "description": "{\"path\": \"<absolute>\"} in it sends that file"}
           },
           "required": ["title", "question"]
         },
-        "version": {"type": "integer", "description": "Correct the ask that is at this version; send it whole"},
+        "version": {"type": "integer", "description": "Correct the ask at this version; send it whole"},
         "publish": {"type": "boolean", "description": "Put up the reviewed draft at `version`; no `ask`"}
       },
       "required": ["id"],
@@ -62,7 +62,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "waitSeconds": {"type": "integer", "minimum": 0, "maximum": 50, "description": "First wait for something to settle. For hours, run `keelboard inbox --wait 8h` in the background instead"},
+        "waitSeconds": {"type": "integer", "minimum": 0, "maximum": 50, "description": "First wait for something to settle. For hours, run `keelboard inbox --wait 8h` in the background"},
         "since": {"type": "integer", "description": "With waitSeconds: wait for what comes after this cursor"}
       },
       "additionalProperties": false
@@ -107,7 +107,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
-        "dir": {"type": "string", "description": "With id: absolute path of a folder to save its files in"}
+        "dir": {"type": "string", "description": "With id: absolute path of a folder for its files"}
       },
       "additionalProperties": false
     },

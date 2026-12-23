@@ -226,7 +226,8 @@ export KEELBOARD_TOKEN_FILE=~/engineering.token
 cat > ask.json <<'EOF'
 {"title": "The checkout button", "question": "Does the new one go live?",
  "options": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No, keep the old one"}],
- "files": [{"name": "Before", "path": "before.png"}, {"name": "After", "path": "after.png"}]}
+ "template": "compare",
+ "data": {"pairs": [{"before": {"path": "before.png"}, "after": {"path": "after.png"}}], "options": ["b", "a"]}}
 EOF
 keelboard push checkout-look ask.json        # {"id":"checkout-look","long":[],"state":"open","version":1}
 keelboard inbox --wait 8h                    # ends when the owner has answered, and prints the answer
@@ -235,8 +236,12 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
-- **`"template": "table"`** in the ask shows its `data` as a table in which the owner can choose: `{"head": ["Who pays", "Left for us"], "rows": [["The customer", "86,400"], ["The shop", "78,000"]], "options": ["a", "b"]}`, one option's key for each row; `caption` and `note` may be there too. `dataLacks` in the reply names what is missing. It is the only template so far; saving your own comes with [#46](https://github.com/innovestrum/keelboard/issues/46) ([ADR-0017](docs/decisions/0017-templates.md)).
-- **What a template adds** comes back in the answer: `words` that the owner has read, and `data` for the agent; `table` only chooses. If a template fails on the owner's page, `inbox` has `problems`, with the reason and the line. The owner can answer all the same.
+- **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. Saving templates of your own comes with [#46](https://github.com/innovestrum/keelboard/issues/46) ([ADR-0017](docs/decisions/0017-templates.md)). There are three:
+  - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
+  - **`gallery`** is for "which one?" among pictures, clips or sounds: `{"items": [{"file": {"path": "a.png"}, "caption": "With a photo", "option": "a"}]}`. `caption` and `option` can be left out.
+  - **`table`** is for a decision by numbers: `{"head": ["Who pays", "Left for us"], "rows": [["The customer", "86,400"], ["The shop", "78,000"]], "options": ["a", "b"]}`, one option's key for each row; `caption` and `note` may be there too.
+- **`files`** needs no template: `"files": [{"name": "The new page", "path": "new.png"}]`. The page shows pictures, clips and sounds as a `gallery` without options, and any other file as a download.
+- **What a template adds** comes back in the answer: `words` that the owner has read, and `data` for the agent; the three above only choose. If a template fails on the owner's page, `inbox` has `problems`, with the reason and the line. The owner can answer all the same.
 - **A draft** is `push … --draft`. Another role reads it with `mine checkout-look --files review/`, which saves the pictures there, and `push checkout-look --publish --version 1` puts it before the owner.
 - **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
 - **`--quiet 60s`** beside it, `inbox --wait 8h --quiet 60s`, lets the owner finish: the wait then ends once something is there and the owner has done nothing new for 60 s. Several answers in a row are one wake, and an answer that was changed meanwhile comes as it is at the end. `--wait` stays the limit. Until the end the page doesn't say that an agent has fetched the answers. Without `--quiet` the first answer ends the wait. It needs a board of the same version or newer.
