@@ -122,11 +122,12 @@ export class Browser {
     return page;
   }
 
-  /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others. */
-  async frameIn(page, ask = null) {
+  /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others,
+   *  and `which` the "stage" of its template from the "gallery" of its files. */
+  async frameIn(page, ask = null, which = "stage") {
     const target = await until("the frame is there", async () => {
       // Read each time: a template that is loaded anew meanwhile gets another address.
-      const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).stage?.frame?.src`));
+      const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).${which}?.frame?.src`));
       const { targetInfos } = await this.send("Target.getTargets");
       return targetInfos.find(({ type, url, browserContextId }) => browserContextId === page.browserContextId &&
         type === "iframe" && (ask ? url === address : url.includes("/_frame/")));

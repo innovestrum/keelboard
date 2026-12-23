@@ -14,7 +14,7 @@ function showTexts({ question, why, blocks, context, files, data, options }, ask
     node.querySelector("bdi").textContent = text ?? "";
   }
   context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text })));
-  files.replaceChildren(...(ask.files ?? []).map(fileView));
+  files.replaceChildren(...(ask.files ?? []).map(fileLine).filter(Boolean));
   // With a template it is for that one, which shows it or stands in its place.
   data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView("Data from the agent", ask.data)] : []));
   options.hidden = !ask.options?.length;
@@ -61,20 +61,18 @@ function recordView(text) {
   return href ? el("a", { href, target: "_blank", rel: "noopener noreferrer", textContent: href }) : quoted(text);
 }
 
-/** Shown in place by its kind; a kind this page doesn't know becomes a download. */
-function fileView({ name, url, kind }) {
+/** Our gallery draws these, in a frame of its own. */
+const isShown = ({ kind, url }) => ["picture", "sound", "video"].includes(kind) && FILE_URL.test(url);
+const hasShown = ({ files }) => Boolean(files?.some(isShown));
+
+/** What the gallery can't do: a frame downloads nothing. A picture can be saved from where it is. */
+function fileLine(file) {
+  const { name, url, kind } = file;
   if (kind === "missing" || !FILE_URL.test(url)) {
     return el("p", { className: "muted" }, "File no longer on the board: ", quoted(name));
   }
-  const download = el("a", { className: "file", href: url, download: name }, "Download: ", quoted(name));
-  const players = {
-    picture: () => ["Picture from the agent: ", el("img", { src: url, alt: name })],
-    sound: () => ["Sound from the agent: ", el("audio", { src: url, controls: true, preload: "metadata" }), download],
-    video: () => ["Video from the agent: ", el("video", { src: url, controls: true, preload: "metadata" }), download],
-  };
-  if (!Object.hasOwn(players, kind)) return el("p", {}, download);
-  const [caption, ...shown] = players[kind]();
-  return el("figure", {}, el("figcaption", { className: "muted" }, caption, quoted(name)), ...shown);
+  if (kind === "picture") return null;
+  return el("a", { className: "file", href: url, download: name }, "Download: ", quoted(name));
 }
 
 /** `settle` says no more than this: what the agent does with the answer, the board never hears. */

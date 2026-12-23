@@ -1,0 +1,31 @@
+<title>Before and after: flip on the same spot, side by side, or in the full window</title>
+<script type="application/json" id="example">{"pairs": [{"caption?": "Checkout on a phone", "before?": {"path": "before.png"}, "after": {"path": "after.png"}}], "labels?": ["Before", "After"], "options?": ["b", "a"]}</script>
+<style>
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); align-items: start; gap: 14px; }
+  .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px; margin-top: 10px; }
+</style>
+<main></main>
+<script>
+  const { pairs, labels = [], options = [] } = ask.data;
+  const [before = "Before", after = "After"] = labels;
+  const part = (tag, attributes, ...children) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value ?? "");
+    node.append(...children);
+    return node;
+  };
+
+  document.querySelector("main").append(...pairs.map((pair) => {
+    const { caption = "" } = pair;
+    if (!pair.before) return part("kb-media", { src: pair.after, caption: caption ? `New: ${caption}` : "New" });
+    return part("kb-compare", { caption }, part("kb-media", { src: pair.before, caption: before }), part("kb-media", { src: pair.after, caption: after }));
+  }));
+
+  // What each side stands for. Without it the page's own list is there.
+  const known = options.filter((key) => ask.options.some((option) => option.key === key));
+  if (known.length) {
+    const picks = part("div", { class: "picks" }, ...known.map((option) => part("kb-pick", { option })));
+    document.querySelector("main").after(picks);
+  }
+  ask.covers = known;
+</script>

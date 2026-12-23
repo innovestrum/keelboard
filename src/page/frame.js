@@ -1,9 +1,10 @@
 "use strict";
 
 // Stands before the template of an ask in its frame (ADR-0017): gives it `ask`, and talks to the owner's page.
-// The template could say all of this as well, so the page checks each word of it.
+// The template could say all of this as well, so the page checks each word of it. What is left over at the end
+// is for parts.js, which comes behind it.
 
-(() => {
+const frame = (() => {
   const NOT_NOW = "it counts only while the owner clicks or types in the template, so nothing was prepared";
   /** WebKit keeps the text of an error in such a frame to itself. */
   const MUTE = "an error, but this browser doesn't say which: open the ask in Chrome to see it";
@@ -14,15 +15,18 @@
   const PRESS_LASTS = 30_000;
 
   const source = document.getElementById("keelboard-given");
-  const { ask: given, files, limits } = JSON.parse(source.textContent);
+  const { ask: given, files, kinds, limits } = JSON.parse(source.textContent);
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();
 
   /** A template may have a `parent` of its own. */
   const page = window.parent;
+  /** What the parts need of this. They set `marked`, for a change of `current`, and `full`, for the page's word on that. */
+  const parts = { ask: given, kinds, marked: null, full: null };
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+  parts.tell = tell;
   /** The board keeps a file under one address, and the one here goes with this frame. */
   const outside = (data) => JSON.parse(JSON.stringify(data).replaceAll(files, "/_blob/"));
   const inside = (data) => JSON.parse(JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`));
@@ -90,6 +94,7 @@
     // What stands on marks for an older ask stays old until the owner has checked it.
     if ("words" in next && !next.words && !next.data) current.askVersion = given.version;
     Object.assign(current, next);
+    parts.marked?.();
     const sent = { ...next, ...(next.data && { data: outside(next.data) }) };
     if (document.hasFocus()) {
       tell({ answer: sent });
@@ -129,6 +134,7 @@
     const moved = marks(next) !== marks(current);
     if (!moved && next.choice === current.choice && next.askVersion === current.askVersion) return;
     Object.assign(current, next);
+    parts.marked?.();
     if (!given.onchange) {
       // It would go on showing what no longer counts. Loaded anew, it starts from what does.
       if (moved) tell({ deaf: true });
@@ -145,6 +151,7 @@
   addEventListener("message", ({ source: from, data }) => {
     if (from !== page || data?.keelboard !== 1) return;
     if (data.ping) tell({ pong: data.ping });
+    if (typeof data.full === "boolean") parts.full?.(data.full);
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
 
@@ -217,4 +224,5 @@
   });
   // The page then knows that the frame is there, and that a silence is the template's.
   tell({ begun: true });
+  return parts;
 })();

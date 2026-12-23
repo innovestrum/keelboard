@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::door::bearer;
-use super::{from_json, json_response, Api, Door, Refused, Shared};
+use super::{from_json, json_response, kind_of, Api, Door, Refused, Shared};
 use crate::access::files_key;
 use crate::blobs::{refs_in, BlobId};
 use crate::http::{inert, no_such_blob, stored_file, Board};
@@ -31,8 +31,17 @@ use crate::store::{Store, MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 
 /// Far more than one owner has open. The page asks for a new key whenever it opens an ask.
 const MAX_KEYS: usize = 256;
-const SCRIPT: &str = include_str!("../page/frame.js");
-const STYLE: &str = include_str!("../page/frame.css");
+/// In a function of their own, so that no name in them is in the way of a template's.
+const SCRIPT: &str = concat!(
+    "(() => {",
+    include_str!("../page/frame.js"),
+    include_str!("../page/parts.js"),
+    "})();"
+);
+const STYLE: &str = concat!(
+    include_str!("../page/frame.css"),
+    include_str!("../page/parts.css")
+);
 /// The fields of an ask that its template gets, beside `id`, `version` and `data`.
 const TEXTS: [&str; 4] = ["title", "question", "options", "recommended"];
 
@@ -42,6 +51,8 @@ struct Frame {
     ask: String,
     created_at: String,
     version: i64,
+    /// Shows the `files` of the ask, not its template.
+    files: bool,
     /// Of the sign-in that asked for it, and it ends with that.
     files_key: String,
     /// How the browser addresses this board: a proxy in front may have rewritten `Host`.
@@ -82,6 +93,8 @@ pub(super) struct FrameBody {
     #[serde(rename = "for")]
     for_created_at: String,
     ask_version: i64,
+    #[serde(default)]
+    files: bool,
 }
 
 /// `POST /api/asks/{id}/frame`, by the owner's page: the address for its `<iframe>`.
@@ -103,6 +116,7 @@ pub(super) async fn open(
         ask,
         created_at: body.for_created_at,
         version: body.ask_version,
+        files: body.files,
         files_key: files_key(sign_in).reveal().to_owned(),
         origin: origin.to_owned(),
     };
@@ -114,7 +128,12 @@ pub(super) async fn open(
 }
 
 fn framed<'a>(store: &'a Store, frame: &Frame) -> crate::Result<(Value, &'a str)> {
-    store.framed(&frame.ask, &frame.created_at, frame.version)
+    let (id, created, version) = (&frame.ask, &frame.created_at, frame.version);
+    if frame.files {
+        store.framed_files(id, created, version)
+    } else {
+        store.framed(id, created, version)
+    }
 }
 
 #[derive(Clone)]
@@ -157,6 +176,8 @@ async fn document(State(stage): State<Stage>, Path(key): Path<String>) -> Respon
         return (StatusCode::NOT_FOUND, common(), inert(), "no such frame\n").into_response();
     };
     let base = format!("{}/_frame/{key}/", frame.origin);
+    let mut given = given(&frame, &ask, &base);
+    given["kinds"] = kinds(&stage, ask, base.clone()).await;
     let headers = [
         (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
         (
@@ -170,7 +191,7 @@ async fn document(State(stage): State<Stage>, Path(key): Path<String>) -> Respon
         ("document-isolation-policy", "isolate-and-credentialless"),
         ("connection-allowlist", "(response-origin)"),
     ];
-    let page = page_of(&html, &given(&frame, &ask, &base));
+    let page = page_of(&html, &given);
     (common(), headers, apart, page).into_response()
 }
 
@@ -195,6 +216,21 @@ async fn file(
         .headers_mut()
         .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, anybody);
     (common(), inert(), response).into_response()
+}
+
+/// What each file in `data` is, by its address in the frame: a browser can't tell from the address, nor
+/// a missing file from one that it can't show. Without it a part goes by what loads.
+async fn kinds(stage: &Stage, ask: Value, base: String) -> Value {
+    let read = move |store: &mut Store| {
+        let mut files = HashSet::new();
+        refs_in(&ask["data"], &mut files);
+        let kinds = files
+            .into_iter()
+            .map(|id| Ok((format!("{base}{id}"), kind_of(store, id)?.into())));
+        kinds.collect::<crate::Result<Map<String, Value>>>()
+    };
+    let known = stage.board.call(read).await.ok().and_then(Result::ok);
+    known.unwrap_or_default().into()
 }
 
 async fn names(stage: &Stage, key: &str, id: BlobId) -> bool {

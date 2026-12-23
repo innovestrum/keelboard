@@ -221,10 +221,14 @@ function renderEntry(one) {
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;
   entry.stage?.stop();
-  entry.stage = null;
+  entry.gallery?.stop();
+  entry.stage = entry.gallery = null;
   const { root, part } = shown ? entryOf(shown) : {};
   entry.replaceChildren(...(root ? [root] : []));
-  if (shown?.ask.template) entry.stage = new Stage(part.stage, shown.ask, { marks: () => marksIn(shown) });
+  if (!shown) return;
+  const owner = { marks: () => marksIn(shown) };
+  if (shown.ask.template) entry.stage = new Stage(part.stage, shown.ask, owner);
+  if (hasShown(shown.ask)) entry.gallery = new Stage(part.gallery, shown.ask, owner, true);
 }
 
 /** What the template showed as marked. After a correction an option may stand for something else. */

@@ -381,13 +381,15 @@ fn name_file_kinds(store: &Store, ask: &mut Value) -> crate::Result<()> {
     let files = ask.get_mut("files").and_then(Value::as_array_mut);
     for file in files.into_iter().flatten().filter_map(Value::as_object_mut) {
         let id = file.get("url").and_then(Value::as_str);
-        let stored = match id.and_then(BlobId::from_url) {
-            Some(id) => store.blob_type(id)?,
-            None => None,
-        };
-        file.insert("kind".into(), kind(stored.as_deref()).into());
+        let id = id.and_then(BlobId::from_url);
+        let kind = id.map_or(Ok("missing"), |id| kind_of(store, id))?;
+        file.insert("kind".into(), kind.into());
     }
     Ok(())
+}
+
+fn kind_of(store: &Store, id: BlobId) -> crate::Result<&'static str> {
+    Ok(kind(store.blob_type(id)?.as_deref()))
 }
 
 /// What the page does with a file of this stored type; without one the blob is gone.

@@ -17,7 +17,7 @@ use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Upload, V
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
 use crate::model::{is_name_byte, Actor, Event, Exchange, OwnerAuth, Pushed, Role, Versioned};
-use crate::templates::Templates;
+use crate::templates::{Templates, GALLERY};
 
 mod agents;
 mod answers;
@@ -461,6 +461,38 @@ impl Store {
     /// frame. `created` and `version` name the ask the owner sees, as in an answer, so that marks made for
     /// one text never stand in another one. An ask that has ended still shows.
     pub fn framed(&self, id: &str, created: &str, version: i64) -> Result<(Value, &str)> {
+        let doc = self.seen_ask(id, created, version)?;
+        let Some(name) = str_field(&doc, "template") else {
+            return Err(Error::Invalid(format!("{id} has no template")));
+        };
+        // One that came in an archive from a board with other templates.
+        match self.templates.html(name) {
+            Some(html) => Ok((doc, html)),
+            None => Err(self.templates.unknown(id, name)),
+        }
+    }
+
+    /// The same for the `files` of the ask that a browser can show. Our `gallery` draws them, with them as its
+    /// `data` in place of the ask's own.
+    pub fn framed_files(&self, id: &str, created: &str, version: i64) -> Result<(Value, &str)> {
+        let mut doc = self.seen_ask(id, created, version)?;
+        let mut items = Vec::new();
+        for file in doc["files"].as_array().into_iter().flatten() {
+            let blob = str_field(file, "url").and_then(BlobId::from_url);
+            let stored = blob.map_or(Ok(None), |blob| self.blob_type(blob))?;
+            if stored.is_some_and(|stored| blobs::is_inline(&stored)) {
+                items.push(json!({ "file": file["url"], "caption": file["name"] }));
+            }
+        }
+        if items.is_empty() {
+            return Err(Error::Invalid(format!("{id} has no file to show")));
+        }
+        doc["data"] = json!({ "items": items });
+        let gallery = self.templates.html(GALLERY);
+        Ok((doc, gallery.expect("it is one of our own")))
+    }
+
+    fn seen_ask(&self, id: &str, created: &str, version: i64) -> Result<Value> {
         let ask = shown_ask(&self.conn, id)?;
         let live = str_field(&ask.doc, "createdAt").unwrap_or_default();
         if live != created {
@@ -478,14 +510,7 @@ impl Store {
                 given: version,
             });
         }
-        let Some(name) = str_field(&ask.doc, "template") else {
-            return Err(Error::Invalid(format!("{id} has no template")));
-        };
-        // One that came in an archive from a board with other templates.
-        match self.templates.html(name) {
-            Some(html) => Ok((ask.doc, html)),
-            None => Err(self.templates.unknown(id, name)),
-        }
+        Ok(ask.doc)
     }
 
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {

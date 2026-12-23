@@ -1,0 +1,80 @@
+
+/* The ready parts of parts.js. `--kb-tall` is how high a picture may stand in the ask; a template can set it. */
+:root { --kb-tall: 380px; }
+@media (max-width: 560px) { :root { --kb-tall: 320px; } }
+kb-media, kb-compare, kb-pick { display: block; min-width: 0; }
+.kb-stage { position: relative; z-index: 0; display: grid; align-items: start; width: 100%; min-height: 44px; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; }
+button.kb-stage { cursor: zoom-in; }
+kb-compare .kb-stage:not(.side) { cursor: pointer; }
+/* All on one spot. Each one is drawn, also while another one shows. */
+.kb-layer { position: relative; grid-area: 1 / 1; display: block; min-width: 0; opacity: 0; }
+.kb-layer.on { opacity: 1; }
+/* At the edge of the frame a ring around it would be cut off. */
+.kb-stage:focus-visible, .kb-stage video:focus-visible { outline-offset: -3px; }
+.kb-layer img { display: block; width: min(100%, var(--kb-most, 100%), var(--kb-tall) / var(--kb-ratio, 1)); height: auto; margin: 0 auto; }
+.kb-name { position: absolute; top: 6px; left: 6px; display: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; line-height: 20px; }
+.kb-stage.side { grid-auto-columns: minmax(0, 1fr); gap: 1px; background: var(--line); }
+.side > .kb-layer { grid-area: auto; grid-row: 1; height: 100%; background: var(--page); }
+.side .kb-name { display: block; }
+.kb-stage video { display: block; width: 100%; max-height: var(--kb-tall); background: #000; }
+.kb-stage.kb-sound { min-height: 0; border: 0; background: none; overflow: visible; }
+.kb-stage audio { display: block; width: 100%; height: 44px; }
+.kb-lost { display: block; padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
+.kb-lost b { display: block; color: var(--text); font-weight: 500; }
+
+.kb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 4px; }
+.kb-caption { flex: 1 1 4em; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.kb-note { flex-basis: 100%; color: var(--warn); font-size: 13px; }
+.kb-bar button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.kb-bar .kb-tool { display: grid; flex: none; place-items: center; width: 32px; padding: 0; border-color: transparent; background: none; color: var(--muted); }
+.kb-tool svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.kb-tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.kb-switch { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.kb-switch button { border: 0; border-radius: 0; background: none; color: var(--muted); white-space: nowrap; }
+.kb-switch button + button { box-shadow: inset 1px 0 var(--line); }
+.kb-switch button[aria-pressed="true"] { background: var(--soft); color: var(--accent); font-weight: 500; }
+.kb-switch :focus-visible { outline-offset: -3px; }
+kb-media > kb-pick, kb-compare > kb-pick { margin-top: 8px; }
+.kb-plain { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 8px 14px; }
+.kb-plain > b { grid-column: 1 / -1; font-weight: 500; }
+
+/* It says what an option of the page's own list says, and looks like one. */
+.kb-pick { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border-color: var(--line); text-align: left; line-height: 1.45; }
+.kb-pick::before { flex: none; width: 16px; height: 16px; margin-top: 3px; border: 1px solid var(--muted); border-radius: 50%; background: var(--card); content: ""; }
+.kb-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
+.kb-pick[aria-pressed="true"]::before { border: 5px solid var(--accent); }
+.kb-pick span { min-width: 0; }
+.kb-pick b { font-weight: 500; }
+.kb-pick small { display: block; color: var(--muted); font-size: 13px; }
+.kb-tag { display: inline-block; margin-left: 6px; padding: 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ok); color: var(--ok); font-size: 12px; }
+
+/* The full window: the frame is as large as it, and one part fills the frame. */
+:is(kb-media, kb-compare):popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: var(--page); color: var(--text); }
+:popover-open > .kb-stage { flex: 1; min-height: 0; border: 0; border-radius: 0; background: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* The keys go to the picture, and there is nothing else to tell it from. */
+:popover-open > .kb-stage:focus-visible { outline: none; }
+:popover-open .kb-layer { width: 100%; height: 100%; overflow: hidden; container-type: size; }
+:popover-open .kb-stage { grid-template-rows: minmax(0, 1fr); }
+:popover-open .kb-layer img { --wide: min(100cqw, 100cqh / var(--kb-ratio, 1)); width: var(--wide); max-width: none; margin-top: calc((100cqh - var(--wide) * var(--kb-ratio, 1)) / 2); transform: translate(var(--kb-x, 0), var(--kb-y, 0)) scale(var(--kb-zoom, 1)); transform-origin: 50% 0; }
+:popover-open .kb-stage.zoomed { cursor: grab; }
+:popover-open .kb-stage video { height: 100%; max-height: none; object-fit: contain; }
+:popover-open > .kb-bar { flex: none; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--card); }
+:popover-open > .kb-bar .kb-caption { flex-basis: 9em; color: var(--text); }
+:popover-open .kb-full { display: none; }
+:popover-open > kb-pick { flex: none; margin: 0; padding: 0 12px 10px; background: var(--card); }
+.kb-tools, .kb-steps { display: flex; align-items: center; gap: 4px; }
+.kb-count { min-width: 3.4em; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) {
+  .kb-bar button { min-height: 44px; }
+  .kb-bar .kb-tool { width: 44px; }
+}
+@media (max-width: 560px) {
+  /* Two that lie are too small beside each other. */
+  .kb-stage.side.flat { grid-auto-columns: auto; }
+  .side.flat > .kb-layer { grid-row: auto; }
+  :popover-open .kb-stage.side.flat { grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
+  :popover-open > .kb-bar { gap: 4px 8px; padding: 4px 8px; }
+  /* In a row of its own, for a thumb. */
+  .kb-switch { flex: 1 0 100%; order: 1; }
+  .kb-bar .kb-switch button { flex: 1 1 auto; padding: 4px 8px; line-height: 1.25; white-space: normal; }
+}

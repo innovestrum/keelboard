@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { httpsInFrontOf } from "./https.mjs";
+import { mediaChecks } from "./media.mjs";
 import { templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -453,11 +454,13 @@ const checks = {
     assert.deepEqual(thief.got, [], "the sign-in left the page");
     assert.equal(await page.get(`document.querySelector("h2 .tag").textContent`), `Answered: ${payload("label")}`);
     await page.get(`document.querySelector("h2 button").click()`);
-    const shown = await page.get("document.body.textContent");
+    const frame = await browser.frameIn(page);
+    await frame.until("the picture loads", "document.images[0]?.naturalWidth === 1");
+    assert.equal(await frame.get(`document.images.length + document.querySelectorAll("b").length`), 1, "only the picture itself");
+    const shown = (await page.get("document.body.textContent")) + (await frame.get("document.body.textContent"));
     assert(shown.includes("Data from the agent"));
     assert.equal(await page.get(`document.querySelectorAll("b, #list script, .card iframe").length`), 0);
-    assert.equal(await page.get(`document.images.length`), 1, "only the picture itself");
-    await page.until("the picture loads", "document.images[0].naturalWidth === 1");
+    assert.equal(await page.get(`document.images.length`), 0, "the page draws a file itself");
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     const all = shown + (await walkArchive(page));
     for (const field of HOSTILE) assert(all.includes(payload(field)), `${field} isn't shown as it was written`);
@@ -488,7 +491,8 @@ const checks = {
     assert.equal(all.filter((field) => field === "label").length, 2, "in the option and in the card's heading");
     await walkArchive(page);
     const ran = new Set(await page.get("window.ran"));
-    assert.deepEqual(HOSTILE.filter((field) => !ran.has(field)), [], "fields this test can't see");
+    // The name of a picture shows only in the frame of the gallery: tests/page/media.mjs.
+    assert.deepEqual(HOSTILE.filter((field) => !ran.has(field)), ["picture"], "fields this test can't see");
 
     await until("the sign-in is stolen", () => thief.got.includes(stolen));
     thief.got.length = 0;
@@ -551,17 +555,18 @@ const checks = {
     await page.load();
     await page.until("the ask shows", card("clip"));
     await open(page, "clip");
+    const frame = await browser.frameIn(page);
     for (const tag of ["audio", "video"]) {
-      const player = `${card("clip")}.querySelector("${tag}")`;
-      await page.until(`the ${tag} is there`, `${player}.readyState >= 1`);
-      assert.equal(await page.get(`Math.round(${player}.duration)`), 20);
+      const player = `document.querySelector("${tag}")`;
+      await frame.until(`the ${tag} is there`, `${player}?.readyState >= 1`);
+      assert.equal(await frame.get(`Math.round(${player}.duration)`), 20);
       // Without ranges the browser puts the player back to the start.
-      await page.get(`${player}.currentTime = 15`);
-      await page.until(`the ${tag} is at 15 s`, `!${player}.seeking && ${player}.currentTime === 15 && ${player}.readyState >= 2`);
+      await frame.get(`${player}.currentTime = 15`);
+      await frame.until(`the ${tag} is at 15 s`, `!${player}.seeking && ${player}.currentTime === 15 && ${player}.readyState >= 2`);
       // No browser plays sound that nobody has asked for.
-      await page.send("Runtime.evaluate", { expression: `void ${player}.play()`, userGesture: true });
-      await page.until(`the ${tag} plays on from there`, `${player}.currentTime > 15.2`);
-      await page.get(`${player}.pause()`);
+      await frame.send("Runtime.evaluate", { expression: `void ${player}.play()`, userGesture: true });
+      await frame.until(`the ${tag} plays on from there`, `${player}.currentTime > 15.2`);
+      await frame.get(`${player}.pause()`);
     }
     // The icons of the browser's own player; the policy lets the page itself load none.
     page.requests = page.requests.filter(({ url }) => !url.startsWith("data:image/svg+xml"));
@@ -746,15 +751,20 @@ const checks = {
     return page;
   },
 
-  async "a service on another port gets no sign-in, and a cookie it plants costs only a picture"() {
+  async "a service on another port gets no sign-in, and a cookie it plants costs only a file"() {
     base = await board("fresh");
     const url = await board("blob", { type: "image/png", bytes: [...Buffer.from(PNG, "base64")] });
     await push("one", { files: [{ name: "a picture", url }] });
     const page = await browser.open(base);
     await page.load();
     await signIn(page, await board("key"));
-    const loads = `document.images[0]?.naturalWidth === 1`;
-    await page.until("the picture loads", loads);
+    await page.until("the ask shows", card("one"));
+    // The page itself loads a file only for a download.
+    const status = async () => {
+      await page.get(`window.status = "", void fetch(${JSON.stringify(url)}, { cache: "no-store" }).then((r) => { window.status = String(r.status); })`);
+      return until("the board has replied", () => page.get("window.status"));
+    };
+    await until("the cookie opens the file", async () => (await status()) === "200");
     const { cookies } = await page.send("Network.getCookies", { urls: [`${base}/_blob/x`] });
     const [{ name, value }] = cookies;
     assert.match(name, /^keelboard_files_[0-9a-f]{16}$/);
@@ -770,11 +780,9 @@ const checks = {
     assert.equal(tried.status, 401, "the cookie opens the board");
 
     // It is the planted one now, until the page reads the board again.
-    const status = `fetch(${JSON.stringify(url)}, { cache: "no-store" }).then((r) => { window.status = String(r.status); })`;
-    await page.get(`void ${status}`);
-    await page.until("the planted cookie opens nothing", `window.status === "401"`);
+    assert.equal(await status(), "401", "the planted cookie opens something");
     await page.load();
-    await page.until("the next load brings the picture back", loads);
+    await until("the next load brings the file back", async () => (await status()) === "200");
     return page;
   },
 
@@ -815,7 +823,8 @@ const checks = {
     await noCodeLeft(device, link);
     await device.press("Enter");
     await device.until("the board shows", card("one"));
-    await device.until("the files cookie works", "document.images[0].naturalWidth === 1");
+    const frame = await browser.frameIn(device);
+    await frame.until("the picture is there", "document.images[0]?.naturalWidth === 1");
     await noCodeLeft(device, link);
     // Without `urlFragment`, which the browser reports here and sends to nobody.
     const carried = device.requests.filter((r) => JSON.stringify([r.url, r.headers, r.postData]).includes("kbd_"));
@@ -3161,6 +3170,8 @@ const checks = {
 };
 
 Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }));
+
+Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

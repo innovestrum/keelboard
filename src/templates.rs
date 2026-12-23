@@ -9,6 +9,8 @@ use serde_json::{Map, Value};
 use crate::blobs::{path_in, BlobId};
 use crate::error::{Error, Result};
 
+/// It also draws the `files` of an ask.
+pub(crate) const GALLERY: &str = "gallery";
 /// How many things that `data` lacks one reply names.
 const MAX_LACKS: usize = 10;
 
@@ -26,8 +28,16 @@ struct Template {
 impl Default for Templates {
     /// keelboard's own.
     fn default() -> Self {
-        Templates(BTreeMap::new())
-            .with("table", include_str!("templates/table.html"))
+        let ours = [
+            ("compare", include_str!("templates/compare.html")),
+            (GALLERY, include_str!("templates/gallery.html")),
+            ("table", include_str!("templates/table.html")),
+        ];
+        let none = Ok(Templates(BTreeMap::new()));
+        ours.into_iter()
+            .fold(none, |known: Result<Self>, (name, html)| {
+                known?.with(name, html)
+            })
             .expect("each of our own shows an example of its data")
     }
 }

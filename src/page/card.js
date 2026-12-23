@@ -114,6 +114,8 @@ class Card {
     this.armed = false;
     /** The template at work, while the card is open. */
     this.stage = null;
+    /** The same for the files of the ask. */
+    this.gallery = null;
     /** The last one that was: how high it was, and whether all options could be chosen in it. */
     this.before = null;
     /** The owner has the whole list in sight, and it stays until the card is folded. */
@@ -613,6 +615,22 @@ class Card {
     this.stage.sync();
   }
 
+  /** Our gallery shows them, and nothing can be marked in it. */
+  setGallery() {
+    const { ask, gallery } = this;
+    const runs = hasShown(ask) && this.expanded && !this.gone;
+    if (gallery && (!runs || gallery.ask.version !== ask.version)) {
+      gallery.stop();
+      this.gallery = null;
+    }
+    this.part.gallery.hidden = !runs;
+    if (!runs) return;
+    const marks = () => ({ ...this.marks(), words: "", data: null });
+    this.gallery ??= new Stage(this.part.gallery, ask, { marks }, true);
+    this.gallery.ask = ask;
+    this.gallery.sync();
+  }
+
   renderOutcome() {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
@@ -633,6 +651,7 @@ class Card {
     this.renderExtra();
     this.renderAge();
     this.setStage();
+    this.setGallery();
     this.foldOptions();
     const unchecked = this.old.length > 0;
     const { draft, undo } = this;
@@ -877,6 +896,7 @@ class Card {
     const near = this.root.nextElementSibling ?? this.root.previousElementSibling;
     const held = this.root.contains(document.activeElement);
     this.stage?.stop();
+    this.gallery?.stop();
     keepDraft(this.key, null);
     cards.delete(this.key);
     this.root.remove();

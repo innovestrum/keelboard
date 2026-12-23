@@ -228,6 +228,46 @@ fn a_key_opens_the_files_that_its_ask_names_in_data_and_nothing_else() {
 }
 
 #[test]
+fn a_key_for_the_files_of_an_ask_opens_those_that_a_browser_shows_and_nothing_else() {
+    let board = Served::new();
+    let [in_data, beside, _] = board.files.clone();
+    let (picture, csv) = board.store(move |s| {
+        let picture = s.put_blob(b"png", "image/png").unwrap().id.url();
+        let mut doc = ask(&in_data);
+        doc["files"] = json!([
+            { "name": "</script><b>now", "url": picture },
+            { "name": "prices", "url": beside },
+        ]);
+        s.push(&role(), "both", doc.clone(), None).unwrap();
+        doc.as_object_mut().unwrap().remove("template");
+        s.push(&role(), "plain", doc, None).unwrap();
+        (picture, beside)
+    });
+    let origin = format!("Origin: {ORIGIN}");
+    let mut files = seen(1);
+    files["files"] = json!(true);
+    for id in ["both", "plain"] {
+        let made = board.ask_for(id, &[&origin], &files);
+        let url = made.2["url"].as_str().unwrap().to_owned();
+        let (status, _, body) = board.get(&url, &[]);
+        assert_eq!(status, 200, "{id}");
+        let own = picture.replace("/_blob/", &format!("{ORIGIN}{url}"));
+        assert!(body.contains(&format!(r#""kinds":{{"{own}":"picture"}}"#)));
+        assert!(!body.contains("</script><b>"), "a name ends our script");
+        let opens = |file: &str| board.get(&file.replace("/_blob/", &url), &[]).0;
+        assert_eq!(opens(&picture), 200, "{id}");
+        assert_eq!(opens(&board.files[0]), 404, "{id}: a file of its data");
+        assert_eq!(opens(&csv), 404, "{id}: a file for a download");
+    }
+    // The template of the same ask has another key, and opens none of these.
+    let template = board.frame("both", 1);
+    let opened = board.get(&picture.replace("/_blob/", &template), &[]);
+    assert_eq!(opened.0, 404);
+    let nothing = board.ask_for("q", &[&origin], &files);
+    assert_refused(&nothing, 422, "invalid", "only a file for a download");
+}
+
+#[test]
 fn a_key_ends_with_its_sign_in_a_correction_a_deletion_and_a_restart() {
     let mut board = Served::new();
     let opens = |board: &Served, url: &str| {

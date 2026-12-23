@@ -179,6 +179,7 @@ function renderSending() {
   const words = sendWords(many);
   if (button.textContent !== words) button.textContent = words;
   renderNotice(unchecked);
+  renderWay();
   byId("send-auto").hidden = !wanted;
   byId("send-self-name").textContent = `Auto: send by itself, ${wanted ? "on" : "off"}`;
   byId("by-itself").checked = wanted;
@@ -413,6 +414,36 @@ byId("send-trouble").addEventListener("click", () => {
   shown = all[(all.indexOf(shown) + 1) % all.length] ?? null;
   if (shown) showCard(shown.key);
 });
+
+// ---- the way to the options, from what stands above them ----
+
+const answerIn = ({ part }) => [part.options, part.chosen, part.note].find((node) => !node.hidden);
+
+/** The card that the owner is reading, if its options are still below the screen. */
+function cardAbove() {
+  const end = innerHeight - byId("sending").offsetHeight;
+  return [...cards.values()].find((card) => card.expanded && !card.closed && !card.gone &&
+    card.root.getBoundingClientRect().top < end && answerIn(card).getBoundingClientRect().top > end - 44);
+}
+
+function renderWay() {
+  const way = byId("to-answer");
+  const card = byId("sending").hidden || !byId("send-trouble").hidden || place().archive ? null : cardAbove();
+  way.hidden = !card;
+  const words = card?.ask.options?.length ? "To the options" : "To your answer";
+  if (card && way.textContent !== words) way.textContent = words;
+}
+
+byId("to-answer").addEventListener("click", () => {
+  const card = cardAbove();
+  if (!card) return;
+  const answer = answerIn(card);
+  (answer.querySelector("input:checked, input, button") ?? answer).focus({ preventScroll: true });
+  answer.scrollIntoView({ block: "nearest" });
+});
+for (const sign of ["scroll", "resize"]) window.addEventListener(sign, renderWay, { passive: true });
+// A picture has come, or an ask was opened.
+new ResizeObserver(renderWay).observe(byId("list"));
 
 // ---- the option, behind the small button ----
 
