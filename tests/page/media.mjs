@@ -597,13 +597,14 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await page.get(`{ const { hold } = Stage.prototype; Stage.prototype.hold = function (what) {
         hold.call(this, what);
         clearTimeout(this.holding);
-        this.holding = setTimeout(() => this.hear(this.drop()), 800);
+        this.holding = setTimeout(() => this.release(), 800);
       }; }`);
       await press("#spot");
       await page.until("the first waits", `${cardOf("one")}.stage.waiting?.answer?.choice === "a"`);
       await page.until("the second is taken", `${held("one")} === "b"`);
       await seconds(1);
-      assert.deepEqual(await page.get(`(({ choice, words }) => [choice, words])(${cardOf("one")}.stage.owner.marks())`), ["b", "first"], "the one that waited comes on top");
+      const marked = `(({ held: { choice, extra } }) => [choice, extra.words, extra.wordsFor])(${cardOf("one")})`;
+      assert.deepEqual(await page.get(marked), ["b", "first", "a"], "the one that waited comes on top, or its words go with another option");
       return page;
     },
 

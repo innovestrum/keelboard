@@ -242,9 +242,13 @@ class Stage {
       this.fail(FLOODS, { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
       return;
     }
+    this.act(message, this.notePress(activation));
+  }
+
+  notePress(activation) {
     const isPressed = this.isPressed(activation);
     if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
-    this.act(message, isPressed);
+    return isPressed;
   }
 
   act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full }, isPressed) {
@@ -274,7 +278,7 @@ class Stage {
     if (full === true) this.enlarge(isPressed);
     if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
-    if (isObject(answer)) this.answer(answer, isPressed);
+    if (isObject(answer)) this.answer(partsOf(answer, this.ask), isPressed);
   }
 
   startOver() {
@@ -341,13 +345,12 @@ class Stage {
    * take the focus by itself, so with no press in it at all nothing counts.
    */
   answer(sent, isPressed) {
-    // What waits is older.
-    const all = { ...this.waiting?.answer, ...sent };
-    const parts = this.owner.take && this.isInside() ? partsOf(all, this.ask) : null;
+    // What waits is older. Its words stay with the option that they were made for.
+    const parts = this.owner.take && sent ? { ...this.waiting?.answer, ...sent } : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
-    if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (!TELLS && unclearUntil() > performance.now() && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
+    if (!parts || !this.isInside() || since === Infinity || (chooses && since > PRESS_LASTS)) {
+      if (parts && !TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
       else this.tell({ current: this.owner.marks() });
       return;
     }
@@ -366,7 +369,14 @@ class Stage {
   hold({ answer, full }) {
     const held = this.drop();
     this.waiting = { ...held, ...(answer && { answer: { ...held?.answer, ...answer } }), ...(full && { full }) };
-    this.holding = setTimeout(() => this.hear(this.drop()), unclearUntil() + 10 - performance.now());
+    this.holding = setTimeout(() => this.release(), unclearUntil() + 10 - performance.now());
+  }
+
+  release() {
+    const { answer, full } = this.drop();
+    const isPressed = this.notePress();
+    if (full) this.enlarge(isPressed);
+    if (answer) this.answer(answer, isPressed);
   }
 
   /** What was held, if anything. */
