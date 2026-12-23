@@ -9,6 +9,8 @@ let cursor = null;
 /** Where everything on the board but its asks stood when this page last read it. */
 let beside = null;
 let started = false;
+/** The last reading of the board has come through. */
+let connected = false;
 /** The owner has just come to the page: what has ended can leave the open asks, and new rows can come in. */
 let arrived = true;
 /** Ends the poll or the pause that is running. */
@@ -23,13 +25,29 @@ function add(ask) {
   return card;
 }
 
-/** Opens the next ask that waits and moves the focus there, or back to the one just answered. */
+const isUntouched = (card) => card.waiting && !card.draft;
+
+/** Opens the next ask that nothing is prepared for, after `from` and then from the top. Without one the focus goes to the button that sends. */
 function openNext(from) {
-  const next = [...cards.values()].find((card) => card.waiting);
-  next?.toggle(true);
-  (next ?? from).part.head.focus();
+  const all = [...cards.values()];
+  const at = all.indexOf(from);
+  const next = [...all.slice(at + 1), ...all.slice(0, at)].find(isUntouched);
+  if (!next) {
+    byId("send-all").focus();
+    return;
+  }
+  next.toggle(true);
+  next.part.head.focus();
+  next.root.scrollIntoView({ block: "nearest" });
 }
 
+/** Whether the owner is at something else than these cards: then the focus stays there. */
+function focusElsewhere(these) {
+  const { activeElement: focused, body } = document;
+  return focused !== body && !these.some(({ root }) => root.contains(focused));
+}
+
+/** After every change to what waits, is put off or is prepared. */
 function count() {
   const all = [...cards.values()];
   const waiting = all.filter((card) => card.waiting).length;
@@ -38,6 +56,9 @@ function count() {
   if (waiting === 0) text = "Nothing waits for you";
   if (waiting === 1) text = "1 ask waits for you";
   byId("count").textContent = later ? `${text} · ${later} for later` : text;
+  const untouched = all.filter(isUntouched);
+  for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? "Next ask" : "Done";
+  renderSending();
 }
 
 function showBoard(board) {
@@ -46,6 +67,8 @@ function showBoard(board) {
   byId("name").textContent = board.name ?? "Board";
   clockAhead = Date.parse(board.now) - Date.now();
   inPlace(() => showAsks(board), owner && focused);
+  if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
+  settleSending();
   started = true;
   showArchive(board);
   arrived = false;
@@ -75,9 +98,22 @@ function showAsks({ asks, answers, listening = {} }) {
     (known ?? add(ask)).show(ask, answer, heard);
   }
   dropGone(asks);
+  tellWhoListens();
   if (!started) openFirst(asks);
   else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
   if (arrived) tidy();
+}
+
+/** Of what has just been sent: whether an agent listens, once for all if they fare the same. */
+function tellWhoListens() {
+  const told = [...cards.values()].filter((card) => card.untold && card.heard && !card.sending);
+  if (!told.length) return;
+  const fates = new Set(told.map((card) => card.fate()));
+  const words = fates.size === 1 ? [...fates] : told.map((card) => `${card.ask.title}: ${card.fate()}`);
+  // Said a moment ago and not read out yet.
+  if (outcome) words.unshift(outcomeWords());
+  announce(words.join(" "));
+  for (const card of told) card.untold = false;
 }
 
 /** Takes away the cards of asks that have ended. Never by itself while the owner looks at them. */
@@ -103,8 +139,9 @@ function openFirst(asks) {
     if (!card.leave(ids.has(ask.id))) card.discard();
   }
   const all = [...cards.values()];
-  const drafted = all.filter((card) => card.draft);
-  const open = drafted.length ? drafted : all.filter((card) => card.waiting).slice(0, 1);
+  // What is prepared is folded, as the owner left it, and says so.
+  const unfinished = all.filter((card) => card.draft && !card.prepared);
+  const open = unfinished.length ? unfinished : all.filter(isUntouched).slice(0, 1);
   for (const card of open) card.toggle(true);
 }
 
@@ -120,9 +157,11 @@ function keepFocus(focused, owner) {
 // ---- live updates ----
 
 function link(problem) {
+  connected = !problem;
   byId("link").classList.toggle("lost", Boolean(problem));
   const text = problem || "Updates by itself";
   if (byId("link-text").textContent !== text) byId("link-text").textContent = text;
+  renderTime();
 }
 
 /** Reads the whole board now: after a write, a poll already on its way may carry the state before it. */
@@ -189,4 +228,5 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("online", () => round.abort());
 if (signIn) showDoor(false);
 else askForKey();
+watchOwner();
 watch();

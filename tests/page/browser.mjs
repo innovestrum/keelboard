@@ -103,6 +103,7 @@ export class Browser {
     if (phone) {
       const screen = { width: 375, height: 700, deviceScaleFactor: 2, mobile: true };
       await page.send("Emulation.setDeviceMetricsOverride", screen);
+      await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     }
     page.browserContextId = browserContextId;
     page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });
@@ -126,6 +127,8 @@ export class Page {
   /** What the page asked for, and what it wrote to the console, the browser's own errors included. */
   requests = [];
   problems = [];
+  /** What the browser asked before it left the page. The answer is always yes. */
+  asked = [];
   #answer = null;
 
   constructor(send) {
@@ -138,6 +141,10 @@ export class Page {
     if (method === "Runtime.consoleAPICalled") this.problems.push(params.args.map((arg) => arg.value).join(" "));
     if (method === "Runtime.exceptionThrown") this.problems.push(params.exceptionDetails.exception?.description);
     if (method === "Fetch.requestPaused") this.#reply(params);
+    if (method === "Page.javascriptDialogOpening") {
+      this.asked.push(params.type);
+      this.send("Page.handleJavaScriptDialog", { accept: true });
+    }
   }
 
   /** Comes back once the document is parsed, so that a check never looks at half of it. */

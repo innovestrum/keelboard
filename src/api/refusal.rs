@@ -48,14 +48,18 @@ impl Refused {
         self.more.insert(name.into(), value.into());
         self
     }
+
+    pub fn body(self) -> Value {
+        let mut body = self.more;
+        body.insert("code".into(), self.code.into());
+        body.insert("message".into(), self.message.into());
+        body.into()
+    }
 }
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let mut body = self.more;
-        body.insert("code".into(), self.code.into());
-        body.insert("message".into(), self.message.into());
-        (self.status, json_response(&body.into())).into_response()
+        (self.status, json_response(&self.body())).into_response()
     }
 }
 

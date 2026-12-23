@@ -41,6 +41,8 @@ struct Bench {
     project_name: Option<String>,
     owner: Owner,
     patience: Patience,
+    /// The shortest one that a setting takes is too long for a test.
+    auto_send: Duration,
 }
 
 /// So long after its start that the board knows whether somebody listens.
@@ -65,6 +67,7 @@ impl Bench {
             addr: "127.0.0.1:0".parse().unwrap(),
             project_name: None,
             owner: Owner::of(&temp_dir()),
+            auto_send: Config::default().auto_send,
         };
         bench.start();
         bench
@@ -74,6 +77,7 @@ impl Bench {
         let api = Api {
             project_name: self.project_name.clone(),
             door: Door::new(&self.owner.data_dir),
+            auto_send: self.auto_send,
             ..Api::from(&Config::default())
         };
         let policy = HostPolicy::new(&[HTTPS_NAME.into()]);
@@ -155,11 +159,12 @@ impl Bench {
             "fresh" => {
                 self.stop();
                 *self = Bench::new();
-                if step["name"].is_string() {
-                    self.stop();
-                    self.project_name = step["name"].as_str().map(Into::into);
-                    self.start();
+                self.stop();
+                self.project_name = step["name"].as_str().map(Into::into);
+                if let Some(secs) = step["autoSend"].as_u64() {
+                    self.auto_send = Duration::from_secs(secs);
                 }
+                self.start();
                 json!(format!("http://{}", self.addr))
             }
             // What a browser that signed in before has kept.

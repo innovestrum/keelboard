@@ -1,6 +1,6 @@
 //! What the board page calls (ADR-0009): signing in, the asks with their answers, a long-poll for
-//! changes, answering and removing. Reopening and deleting are in [`ended`], and what agents call is in
-//! [`agent`].
+//! changes, answering and removing. Several answers at once are in [`answers`], reopening and deleting in
+//! [`ended`], and what agents call is in [`agent`].
 //!
 //! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
 //! two checks that keep foreign pages out.
@@ -36,6 +36,7 @@ use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
 
 mod agent;
+mod answers;
 mod door;
 mod ended;
 mod refusal;
@@ -52,7 +53,7 @@ const POLL_WAIT: Duration = Duration::from_secs(25);
 /// An oversized body is read on and thrown away up to here, so that its client hears the refusal.
 const MAX_DISCARDED_BYTES: usize = 16 * MAX_DOC_BYTES;
 /// Room for an ask of [`MAX_DOC_BYTES`], so that the store judges its size: a client that writes every
-/// letter outside ASCII as `\uXXXX` sends three times what is stored.
+/// letter outside ASCII as `\uXXXX` sends three times what is stored. The same for the owner, who may send several answers at once.
 const MAX_AGENT_BYTES: usize = 4 * MAX_DOC_BYTES;
 
 #[derive(Clone)]
@@ -63,6 +64,8 @@ pub struct Api {
     /// Bytes the files of one push may take together.
     pub max_push: u64,
     pub poll_wait: Duration,
+    /// How long the owner has to be away before the page sends by itself, if they want that.
+    pub auto_send: Duration,
     pub door: Door,
 }
 
@@ -73,6 +76,7 @@ impl From<&Config> for Api {
             body_timeout: config.body_timeout,
             max_push: config.max_push,
             poll_wait: POLL_WAIT,
+            auto_send: config.auto_send,
             door: Door::new(&config.data_dir),
         }
     }
@@ -95,6 +99,7 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
     let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
     let owners = Router::new()
         .route("/board", get(read_board))
+        .route("/answers", post(answers::answer_all))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/problem", post(problem))
         .route("/asks/{id}/remove", post(remove))
@@ -137,7 +142,7 @@ pub(crate) enum Needs {
 impl Needs {
     fn max_body(self) -> usize {
         match self {
-            Needs::RoleToken | Needs::RoleTokenFirst => MAX_AGENT_BYTES,
+            Needs::SignIn | Needs::RoleToken | Needs::RoleTokenFirst => MAX_AGENT_BYTES,
             _ => MAX_DOC_BYTES,
         }
     }
@@ -270,6 +275,7 @@ async fn read_board(
     });
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
+    view["autoSendSecs"] = json!(api.auto_send.as_secs());
     Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 

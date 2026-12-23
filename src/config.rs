@@ -27,6 +27,7 @@ pub const BLOB_QUOTA_MIB: &str = "KEELBOARD_BLOB_QUOTA_MIB";
 pub const MAX_PUSH_MIB: &str = "KEELBOARD_MAX_PUSH_MIB";
 pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
 pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
+pub const AUTO_SEND_SECS: &str = "KEELBOARD_AUTO_SEND_SECS";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -37,6 +38,9 @@ const DEFAULT_HEADER_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_MAX_CONNECTIONS: usize = 256;
 const DEFAULT_WRITE_TIMEOUT_SECS: u32 = 30;
 const DEFAULT_BODY_TIMEOUT_SECS: u32 = 30;
+const DEFAULT_AUTO_SEND_SECS: u32 = 180;
+/// Below this an owner who only looks up for a moment would find their answers gone.
+const LEAST_AUTO_SEND_SECS: u64 = 10;
 pub(crate) const MIB: u64 = 1 << 20;
 const DEFAULT_BLOB_QUOTA_MIB: u64 = 1024;
 const DEFAULT_MAX_PUSH_MIB: u64 = 64;
@@ -75,6 +79,8 @@ pub struct Config {
     pub project_name: Option<String>,
     /// An existing directory for the backups; unset is one inside the data dir.
     pub backup_dir: Option<PathBuf>,
+    /// How long the owner has to be away before the page sends their answers by itself, if they want that.
+    pub auto_send: Duration,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -104,6 +110,8 @@ pub enum ConfigError {
     MaxPushMib(String),
     #[error("{BACKUP_DIR} is empty")]
     BackupDir,
+    #[error("{AUTO_SEND_SECS}={0:?} is not a whole number of seconds from {LEAST_AUTO_SEND_SECS}")]
+    AutoSendSecs(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -124,6 +132,7 @@ impl Default for Config {
             max_push: DEFAULT_MAX_PUSH_MIB * MIB,
             project_name: None,
             backup_dir: None,
+            auto_send: Duration::from_secs(DEFAULT_AUTO_SEND_SECS.into()),
         }
     }
 }
@@ -180,6 +189,10 @@ impl Config {
         if let Some(v) = vars.get(BODY_TIMEOUT_SECS) {
             config.body_timeout =
                 timeout_secs(v).ok_or_else(|| ConfigError::BodyTimeoutSecs(v.clone()))?;
+        }
+        if let Some(v) = vars.get(AUTO_SEND_SECS) {
+            let time = timeout_secs(v).filter(|t| t.as_secs() >= LEAST_AUTO_SEND_SECS);
+            config.auto_send = time.ok_or_else(|| ConfigError::AutoSendSecs(v.clone()))?;
         }
         config.project_name = vars
             .get(PROJECT_NAME)
@@ -276,6 +289,7 @@ mod tests {
         assert_eq!(c.blob_quota, 1 << 30);
         assert_eq!(c.project_name, None);
         assert_eq!(c.backup_dir, None);
+        assert_eq!(c.auto_send, Duration::from_secs(180));
     }
 
     #[test]
@@ -293,6 +307,7 @@ mod tests {
             (BLOB_QUOTA_MIB, "5"),
             (PROJECT_NAME, " Guest shop "),
             (BACKUP_DIR, "/backups"),
+            (AUTO_SEND_SECS, "10"),
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
@@ -308,8 +323,17 @@ mod tests {
         assert_eq!(c.blob_quota, 5 << 20);
         assert_eq!(c.project_name.as_deref(), Some("Guest shop"));
         assert_eq!(c.backup_dir, Some(PathBuf::from("/backups")));
+        assert_eq!(c.auto_send, Duration::from_secs(10));
         let blank = Config::from_vars([(PROJECT_NAME, " ")]).unwrap();
         assert_eq!(blank.project_name, None);
+    }
+
+    #[test]
+    fn the_time_to_send_by_itself_is_at_least_ten_seconds() {
+        for v in ["", "0", "9", "4294967296", "3m"] {
+            let bad = Config::from_vars([(AUTO_SEND_SECS, v)]).unwrap_err();
+            assert_eq!(bad, ConfigError::AutoSendSecs(v.into()));
+        }
     }
 
     #[test]

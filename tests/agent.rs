@@ -1398,6 +1398,40 @@ fn a_waiting_inbox_wakes_on_the_owner_and_on_nobody_else() {
     }
 }
 
+/// Were they saved one after the other, a wait would now and then end with the first one alone.
+#[test]
+fn answers_sent_together_end_a_wait_once_with_all_of_them() {
+    let board = Served::new();
+    for round in 0..10 {
+        let ids = [format!("first-{round}"), format!("second-{round}")];
+        for id in &ids {
+            assert_eq!(board.eng.push(id, ask()).0, 200);
+        }
+        let waiting = board.eng.waits(&board.eng.reads("inbox")["cursor"]);
+        let asks = board.page("")["asks"].clone();
+        let given = asks.as_array().unwrap().iter().filter_map(|ask| {
+            let id = ids.iter().find(|id| ask["id"] == **id)?;
+            let answer = json!({ "choice": "a", "for": ask["createdAt"], "askVersion": 1 });
+            Some((id.clone(), answer))
+        });
+        let body = json!({ "answers": given.collect::<serde_json::Map<_, _>>() }).to_string();
+        let headers = [&*board.owner.header(), JSON, &length(&body)];
+        let mut s = open(board.addr, "POST /api/answers", &headers);
+        s.write_all(body.as_bytes()).unwrap();
+        assert_eq!(reply(s).0, 200);
+        let woken = waiting.join().unwrap().2;
+        let there = woken["asks"].as_array().unwrap().iter();
+        assert_eq!(
+            Vec::from_iter(there.map(|ask| &ask["id"])),
+            Vec::from_iter(&ids)
+        );
+        for id in ids {
+            let settle = json!({ "id": id, "answerVersion": 1 });
+            assert_eq!(board.eng.post("settle", &settle).0, 200);
+        }
+    }
+}
+
 #[test]
 fn a_quiet_wait_ends_with_the_same_inbox() {
     let wait = Duration::from_millis(600);

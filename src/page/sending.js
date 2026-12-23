@@ -1,0 +1,471 @@
+"use strict";
+
+// Sending (ADR-0009): one button for all that is prepared, and, if the owner wants it, sending by itself
+// once they have been away for a while.
+
+/** Where this browser keeps whether to send by itself. */
+const BY_ITSELF = "keelboard.send-by-itself";
+const TICK = 1_000;
+/** A browser runs the timers of a hidden tab once a minute at worst. */
+const LONGEST_TICK = { shown: 10_000, hidden: 70_000 };
+/** So far the two clocks may part between two ticks before it means that the computer has slept. */
+const LONGEST_DRIFT = 2_000;
+
+/** How long the owner has to be away. The board says it with every reading. */
+let quietTime = 180_000;
+let wanted = storedWish();
+/** The last sign of the owner, by this device's clock, and what both of its clocks said at the last tick. */
+let quietSince = Date.now();
+let ticked = clocks();
+/** The time that is left has been said once. */
+let warned = false;
+/** "sending" while it is on its way, "reading" while the board is read before that. */
+let busy = "";
+/**
+ * What came of the last sending, until the owner goes on: `all` has a `{ card, saved }`, `{ card, why }` or
+ * `{ card, lost }` for each, and `at` the time if it went by itself.
+ */
+let outcome = null;
+/** The board's other tabs in this browser: the owner is there, or here. */
+const tabs = new BroadcastChannel("keelboard.owner-is-here");
+let toldTabs = 0;
+
+const preparedCards = () => [...cards.values()].filter((card) => card.prepared);
+const uncheckedCards = () => [...cards.values()].filter((card) => card.draft && card.old.length);
+
+// ---- together, with one call ----
+
+/** Sends what is prepared on these cards. Each one gets its own word from the board. */
+async function deliver(these, byItself = false) {
+  const letters = these.map((card) => card.leaveWith());
+  busy = "sending";
+  outcome = null;
+  renderSending();
+  const results = await sendTogether(letters);
+  busy = "";
+  const all = letters.map((letter, at) => ({ ...letter, ...results[at], before: letter.card.answer?.at }));
+  // The cards of a sign-in that has ended are no longer on the page. What was saved leaves the drafts all the same.
+  inPlace(() => {
+    for (const { card, ...result } of all) card.arrive(result);
+    if (!signIn) return;
+    if (!byItself) foldSent(all);
+    outcome = { all, at: byItself ? new Date() : null };
+    count();
+    showSent();
+  }, readingAt(byItself ? [] : these));
+  if (!signIn) return;
+  // By itself it moves nothing: the owner may be reading.
+  if (!byItself && !focusElsewhere(these.filter((card) => !card.expanded))) byId("send-all").focus({ preventScroll: true });
+  announce(outcomeWords());
+  readAgain();
+}
+
+/** One result for each letter, as `change` gives it. */
+async function sendTogether(letters) {
+  const answers = Object.fromEntries(letters.map(({ card, body }) => [card.ask.id, body]));
+  const taken = ({ status, data }) => status === 200 && data?.saved && data.refused && data;
+  const { saved: reply, ...failed } = await change("answers", { answers }, taken, "Your answer was not saved.");
+  if (reply) return letters.map((letter) => resultOf(letter, reply));
+  // One long text must not hold up the others.
+  if (failed.code !== "too_big" || letters.length === 1) return letters.map(() => failed);
+  const half = Math.ceil(letters.length / 2);
+  return [...(await sendTogether(letters.slice(0, half))), ...(await sendTogether(letters.slice(half)))];
+}
+
+function resultOf({ card, body }, { saved, refused }) {
+  const { id } = card.ask;
+  if (Object.hasOwn(saved, id) && saved[id].for === body.for) return { saved: saved[id] };
+  return refusal((Object.hasOwn(refused, id) && refused[id].code) || "unknown", "Your answer was not saved.");
+}
+
+/** What the owner is most likely reading, the first open text in sight. `folding` are about to go. */
+function readingAt(folding) {
+  const texts = [...cards.values()].filter((card) => !folding.includes(card)).map(({ expanded, part, root }) => (expanded ? part.body : root));
+  return texts.find((text) => text.getBoundingClientRect().bottom > 0);
+}
+
+/** What went is done with, and so is what has ended. One that the owner writes on already stays open. */
+function foldSent(all) {
+  for (const { card, saved } of all) if (saved && !card.draft) card.toggle(false);
+  tidy();
+}
+
+// ---- what came of it ----
+
+/** Without a reply nobody knows. Once the board has been read, the cards do. */
+function settleSending() {
+  if (!outcome?.all.some(({ lost }) => lost)) return;
+  outcome.all = outcome.all.map(({ card, form, before, ...result }) => {
+    if (!result.lost) return { card, ...result };
+    const { answer } = card;
+    const there = answer && answer.at !== before && answer.choice === form.choice && same(card.saved, form);
+    if (there && !card.draft && !outcome.at) card.toggle(false);
+    return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : "Not sent. Send it again." }) };
+  });
+  showSent();
+  announce(outcomeWords());
+}
+
+const isRefused = ({ saved, lost }) => !saved && !lost;
+
+/** All of it, for a screen reader. On the screen each card says that its answer went. */
+function outcomeWords() {
+  const { all } = outcome;
+  const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask.title);
+  const lost = all.filter((letter) => letter.lost).length;
+  return [
+    sent.length && `${answers(sent.length)} sent${outcome.at ? " without a press" : ""}: ${sent.join(", ")}.`,
+    lost && unconfirmed(lost),
+    ...all.filter(isRefused).map(({ card, why }) => `Not sent: ${card.ask.title}. ${why}`),
+  ].filter(Boolean).join(" ");
+}
+
+const unconfirmed = (many) => `${answers(many)} not confirmed. Checking…`;
+
+/** What the owner has to see: what no reply came for, and what was refused. */
+function showSent() {
+  const lost = outcome.all.filter((letter) => letter.lost).length;
+  const not = outcome.all.filter(isRefused);
+  byId("sent-text").textContent = lost ? unconfirmed(lost) : not.length ? "Not sent:" : "";
+  byId("sent-not").replaceChildren(...not.map(notSent));
+  renderSending();
+}
+
+/** Its title leads to the card, which keeps what was prepared and says the rest. */
+function notSent({ card, why }) {
+  const show = el("button", { type: "button" }, quoted(card.ask.title));
+  show.addEventListener("click", () => showCard(card.key));
+  return el("li", {}, show, el("span", { className: "muted", textContent: why }));
+}
+
+function showCard(key) {
+  const card = cards.get(key);
+  if (!card) return;
+  if (place().archive) goTo("");
+  card.toggle(true);
+  card.root.scrollIntoView({ block: "start" });
+  card.part.head.focus({ preventScroll: true });
+}
+
+/** This card has been `edited` or has left, so what was said of it is over. The rest stays until all of it is. */
+function goneOnWith(card, edited) {
+  if (!outcome || outcome.all.some(({ lost }) => lost)) return;
+  const rest = outcome.all.filter((letter) => letter.saved || letter.card !== card);
+  if (rest.length === outcome.all.length && !edited) return;
+  outcome.all = rest;
+  if (rest.every(({ saved }) => saved)) outcome = null;
+  else showSent();
+}
+
+// ---- the control ----
+
+const answers = (many) => (many === 1 ? "1 answer" : `${many} answers`);
+
+function renderSending() {
+  const many = preparedCards().length;
+  // One that has just been refused for it is named above already.
+  const unchecked = uncheckedCards().filter((card) => !outcome?.all.some((letter) => !letter.saved && letter.card === card));
+  const open = [...cards.values()].some((card) => !card.closed && !card.gone);
+  // In the archive it stands only for what is still to be sent.
+  const needed = many || busy === "sending" || outcome || (!place().archive && open);
+  byId("sending").hidden = !signIn || !needed;
+  if (byId("sending").hidden) openHow("");
+  byId("send-both").classList.toggle("idle", !many || busy === "sending");
+  byId("send-both").classList.toggle("fills", wanted);
+  const button = byId("send-all");
+  // Not `disabled`: that would throw the keyboard out of it.
+  button.ariaDisabled = String(!many || busy === "sending");
+  const words = sendWords(many);
+  if (button.textContent !== words) button.textContent = words;
+  renderNotice(unchecked);
+  byId("send-auto").hidden = !wanted;
+  byId("send-self-name").textContent = `Auto: send by itself, ${wanted ? "on" : "off"}`;
+  byId("by-itself").checked = wanted;
+  byId("by-itself-text").textContent = `Send by itself after ${timeWords(quietTime)} without activity`;
+  renderTime();
+}
+
+/** With nothing prepared it says what went last, until the owner goes on. */
+function sendWords(many) {
+  if (busy === "sending") return "Sending…";
+  if (many) return `Send ${answers(many)}`;
+  const sent = outcome?.all.filter(({ saved }) => saved).length;
+  if (!sent) return "Send";
+  const at = outcome.at?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return at ? `${sent} sent at ${at}` : `${answers(sent)} sent`;
+}
+
+/** Beside the button, and only while there is something to do or to know. */
+function renderNotice(unchecked) {
+  const told = Boolean(outcome?.all.some(({ saved }) => !saved));
+  byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
+  byId("send-unchecked").hidden = !unchecked.length;
+  byId("send-unchecked").textContent = `${unchecked.length} not counted: question changed, check it`;
+  byId("sent").hidden = !told && !unchecked.length;
+  renderTrouble(unchecked);
+}
+
+/** What keeps answers here, in words so short that they and the longest button share one row at 320 px. */
+function renderTrouble(unchecked) {
+  const all = outcome?.all ?? [];
+  const kinds = [
+    ["no reply", all.filter(({ lost }) => lost)],
+    ["not sent", all.filter(isRefused)],
+    ["to check", unchecked],
+  ].filter(([, some]) => some.length);
+  const many = kinds.reduce((sum, [, some]) => sum + some.length, 0);
+  byId("send-trouble").hidden = !many;
+  byId("send-trouble").textContent = `${many} ${kinds.length === 1 ? kinds[0][0] : "to check"}`;
+}
+
+/** These cards in the order of the page. */
+function troubled() {
+  const told = outcome?.all.filter(({ saved }) => !saved).map(({ card }) => card) ?? [];
+  const follows = (a, b) => (a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  return [...new Set([...told, ...uncheckedCards()])].sort(follows);
+}
+
+const timeWords = (ms) => {
+  const [many, unit] = ms % 60_000 ? [ms / 1_000, "second"] : [ms / 60_000, "minute"];
+  return `${many} ${unit}${many === 1 ? "" : "s"}`;
+};
+
+/** Quiet: by the minute, and in the last one by ten seconds. */
+const timeLeft = (ms) => (ms > 60_000 ? `${Math.ceil(ms / 60_000)} min` : `${Math.max(1, Math.ceil(ms / 10_000)) * 10} s`);
+
+function renderTime() {
+  const many = preparedCards().length;
+  const going = many ? goingByItself().length : 0;
+  const gone = Date.now() - quietSince;
+  let note = "";
+  if (!many && !busy) note = "Nothing is prepared yet.";
+  else if (wanted && many && !connected && !document.hidden) note = "Not by itself while there is no connection.";
+  else if (wanted && many && !going) note = "Not by itself: press the button.";
+  else if (wanted && going) note = `${going < many ? `Sends ${going} of ${many}` : "Sends"} in ${timeLeft(quietTime - gone)}`;
+  if (byId("send-note").textContent !== note) byId("send-note").textContent = note;
+  const filled = isCounting() ? Math.min(1, Math.max(0, gone / quietTime)) : 0;
+  byId("send-both").style.setProperty("--filled", filled.toFixed(4));
+}
+
+// ---- the time without activity ----
+
+function storedWish() {
+  try {
+    return localStorage.getItem(BY_ITSELF) === "yes";
+  } catch {
+    return false;
+  }
+}
+
+function wish(yes) {
+  wanted = yes;
+  try {
+    if (yes) localStorage.setItem(BY_ITSELF, "yes");
+    else localStorage.removeItem(BY_ITSELF);
+  } catch {
+    // Storage is off: it lasts until the page is reloaded.
+  }
+  startAgain();
+}
+
+const goingByItself = () => preparedCards().filter((card) => card.goesByItself);
+/** A hidden tab doesn't read the board, so it can't tell whether that is there: it tries when the time is over. */
+const isCounting = () => Boolean(wanted && signIn && busy !== "sending" && (connected || document.hidden) && goingByItself().length);
+
+function clocks() {
+  return { wall: Date.now(), steady: performance.now() };
+}
+
+/**
+ * The time since the last tick isn't the owner's quiet time: the computer slept, or its clock was set. On most
+ * systems the steady clock stands still in a sleep. Where it doesn't, the tick comes too late.
+ */
+function hasSlept(now) {
+  const passed = now.wall - ticked.wall;
+  const drift = Math.abs(passed - (now.steady - ticked.steady));
+  return drift > LONGEST_DRIFT || passed > LONGEST_TICK[document.hidden ? "hidden" : "shown"];
+}
+
+function startAgain() {
+  quietSince = Date.now();
+  warned = false;
+  renderSending();
+}
+
+function tick() {
+  if (busy === "reading") return;
+  const now = clocks();
+  const slept = hasSlept(now);
+  ticked = now;
+  if (slept || !isCounting()) {
+    quietSince = now.wall;
+    warned = false;
+  }
+  renderTime();
+  if (!isCounting()) return;
+  const left = quietTime - (now.wall - quietSince);
+  if (left <= 0) sendByItself();
+  else if (left <= quietTime / 6 && !warned) {
+    warned = true;
+    announce(`${answers(goingByItself().length)} will be sent in ${timeLeft(left)}. Press any key to wait.`);
+  }
+}
+
+/**
+ * One tab after the other: their times end together, and each has to see what the one before has sent. Over
+ * plain HTTP a browser offers this only on the board's own computer.
+ */
+function inTurn(run) {
+  if (!navigator.locks) return run();
+  return navigator.locks.request("keelboard.send-by-itself", { signal: AbortSignal.timeout(2 * SEND_LIMIT) }, run);
+}
+
+async function sendByItself() {
+  const [since, by] = [quietSince, signIn];
+  busy = "reading";
+  try {
+    // The owner has come back meanwhile, has pressed the button or signed out.
+    await inTurn(() => readAndSend(() => quietSince !== since || busy !== "reading" || signIn !== by || !wanted));
+  } catch (cause) {
+    if (!(cause instanceof Unreadable) && cause?.name !== "TimeoutError") console.error(cause);
+    // The time starts again, and so does the try.
+    if (busy === "reading") quietSince = Date.now();
+  } finally {
+    // The owner may have pressed the button meanwhile.
+    if (busy === "reading") busy = "";
+  }
+}
+
+/** The board is read before, for this tab may be hidden: what was corrected, ended or answered elsewhere stays here. */
+async function readAndSend(isOver) {
+  const board = await readBoard(AbortSignal.timeout(SEND_LIMIT), true);
+  if (hasSlept(clocks())) startAgain();
+  if (isOver()) return;
+  showBoard(board);
+  const these = goingByItself();
+  if (these.length) await deliver(these, true);
+}
+
+/** The owner is here, and the other tabs hear of it. */
+function isHere() {
+  const now = Date.now();
+  quietSince = now;
+  warned = false;
+  renderTime();
+  if (now - toldTabs < TICK && now >= toldTabs) return;
+  toldTabs = now;
+  tabs.postMessage(null);
+}
+
+/** Where the pointer was. A browser also reports a move when the page has moved under a pointer at rest. */
+let pointer = "";
+function hasMoved({ screenX, screenY }) {
+  const at = `${screenX} ${screenY}`;
+  if (at !== pointer) isHere();
+  pointer = at;
+}
+
+/** Once every script is there. */
+function watchOwner() {
+  // `click` alone comes from a voice or a screen reader. Not `scroll`: the page scrolls by itself too, to keep
+  // a text in its place.
+  for (const sign of ["pointerdown", "wheel", "touchstart", "touchmove", "keydown", "input", "click"]) {
+    window.addEventListener(sign, isHere, { capture: true, passive: true });
+  }
+  window.addEventListener("pointermove", hasMoved, { capture: true, passive: true });
+  document.addEventListener("visibilitychange", isHere);
+  tabs.addEventListener("message", startAgain);
+  window.addEventListener("storage", ({ key }) => {
+    if (key !== BY_ITSELF && key !== null) return;
+    wanted = storedWish();
+    startAgain();
+  });
+  setInterval(tick, TICK);
+}
+
+// ---- its controls ----
+
+byId("send-all").addEventListener("click", () => {
+  const these = preparedCards();
+  if (these.length && busy !== "sending") deliver(these);
+  else if (!busy) announce(byId("send-note").textContent);
+});
+byId("by-itself").addEventListener("change", ({ target }) => wish(target.checked));
+byId("send-unchecked").addEventListener("click", () => {
+  const [card] = uncheckedCards();
+  if (!card) return;
+  showCard(card.key);
+  (card.part.keep.hidden ? card.part.removeAll : card.part.keep).focus({ preventScroll: true });
+});
+byId("sent-close").addEventListener("click", () => {
+  outcome = null;
+  renderSending();
+  byId(byId("sending").hidden ? "name" : "send-all").focus({ preventScroll: true });
+});
+
+/** The card that was shown last, so that the next press leads to the next one. */
+let shown = null;
+byId("send-trouble").addEventListener("click", () => {
+  const all = troubled();
+  shown = all[(all.indexOf(shown) + 1) % all.length] ?? null;
+  if (shown) showCard(shown.key);
+});
+
+// ---- the option, behind the small button ----
+
+/** Long enough for the pointer to get from the button into what it has opened. */
+const LEAVING = 400;
+/** Why it is open: "pointer" and "focus" go with what brought them, "pressed" stays. Empty while it is closed. */
+let how = "";
+let leaving;
+
+function openHow(why) {
+  clearTimeout(leaving);
+  how = why;
+  byId("send-how").hidden = !why;
+  byId("send-self").ariaExpanded = String(Boolean(why));
+}
+
+const inHow = (node) => byId("send-how").contains(node) || byId("send-self").contains(node);
+
+byId("send-self").addEventListener("click", () => openHow(how === "pressed" ? "" : "pressed"));
+byId("send-self").addEventListener("focus", ({ target }) => {
+  if (!how && target.matches(":focus-visible")) openHow("focus");
+});
+// A finger also enters, and then presses.
+byId("send-self").addEventListener("pointerenter", ({ pointerType }) => {
+  if (!how && pointerType !== "touch") openHow("pointer");
+});
+// On its way from the small button the pointer may cross the other one.
+for (const part of [byId("send-both"), byId("send-how")]) {
+  part.addEventListener("pointerenter", () => clearTimeout(leaving));
+  part.addEventListener("pointerleave", () => {
+    if (how === "pointer") leaving = setTimeout(openHow, LEAVING, "");
+  });
+}
+for (const part of [byId("send-self"), byId("send-how")]) {
+  part.addEventListener("focusout", ({ relatedTarget }) => {
+    if (how !== "pointer" && relatedTarget && !inHow(relatedTarget)) openHow("");
+  });
+}
+document.addEventListener("pointerdown", ({ target }) => {
+  if (how && !inHow(target)) openHow("");
+});
+document.addEventListener("keydown", ({ key }) => {
+  if (key !== "Escape" || !how) return;
+  if (byId("send-how").contains(document.activeElement)) byId("send-self").focus();
+  openHow("");
+});
+
+/** After a sign-out nothing of it stays. What is prepared does, in `drafts`. */
+function clearSending() {
+  outcome = null;
+  byId("sent-text").textContent = "";
+  byId("sent-not").replaceChildren();
+  renderSending();
+}
+
+/** A tab that is closed takes its texts along. A reload doesn't, but no browser says which of the two it is. */
+window.addEventListener("beforeunload", (event) => {
+  if (busy === "sending" || [...drafts.values()].some((draft) => !isBlank(draft))) event.preventDefault();
+});
