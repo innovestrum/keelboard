@@ -1,6 +1,6 @@
 # 0005: Blobs on the volume, rotated under a quota
 
-- Status: Accepted (owner, 2026-12-21). *Parts and mp4* is Proposed (#56)
+- Status: Accepted (owner, 2026-12-21). *Parts and mp4* accepted (owner, 2026-12-23, [#56 decision](https://github.com/innovestrum/keelboard/issues/56#issuecomment-7977072905))
 - Issue: #10
 
 ## Context
@@ -20,8 +20,6 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 - **Not here:** how files come in over the network. A push brings them, with limits of its own, and a role reads a draft's files through a route of the agents' ([0014](0014-agent-calls.md#files)).
 
 ## Parts and mp4
-
-*Proposed, #56.*
 
 - **`GET /_blob/{id}` gives a part.** One `Range` of bytes is `206` with `Content-Range`. One that begins after the end is `416`. Several ranges, another unit or a malformed value get the whole file, as RFC 9110 allows. Without this Chrome plays a clip, but every jump goes back to the start.
 - **`If-Range` gets the whole file.** The board gives out no `ETag` and no date, so no value can match. It needs none: an id is never written twice, so two parts under one id are of one file.
