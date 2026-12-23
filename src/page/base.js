@@ -77,9 +77,10 @@ const post = (body) => ({
 /** Its message is for the owner. */
 class Unreadable extends Error {}
 
-async function readBoard(signal) {
+/** Waits until there is something new, or with `now` for nothing. */
+async function readBoard(signal, now = cursor === null) {
   const known = signInsMade === null ? "" : `&signIns=${signInsMade}&beside=${beside}`;
-  const query = cursor === null ? "" : `?since=${cursor}${known}`;
+  const query = now ? "" : `?since=${cursor}${known}`;
   const { status, data } = await request(`board${query}`, POLL_LIMIT, { signal }).catch(() => {
     throw new Unreadable("No connection. Trying again…");
   });
@@ -103,7 +104,11 @@ async function change(path, body, taken, notSaved, lost = NO_REPLY) {
   // Not any 2xx: a proxy or a guest network can answer 200 with a page of its own.
   const saved = taken(reply);
   if (saved) return { saved };
-  const code = reply.data?.code ?? "unknown";
+  return refusal(reply.data?.code ?? "unknown", notSaved);
+}
+
+/** What the owner reads for the board's `code`: what happened, that nothing was saved, what to do. */
+function refusal(code, notSaved) {
   // Another tab has signed in again already: no form comes up, and trying again is enough.
   if (code === "signed_out" && signIn) return { code, text: `${notSaved} Try again.` };
   const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;

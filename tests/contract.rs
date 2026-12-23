@@ -538,6 +538,120 @@ fn an_answer_to_the_same_text_is_taken_whatever_else_has_moved_the_ask() {
     ));
 }
 
+/// A reply can get lost, and two tabs can send the same. A new version would refuse the `settle` of an agent
+/// that has read the first one, and wake it for nothing.
+#[test]
+fn the_same_answer_again_succeeds_and_changes_nothing() {
+    let mut s = store();
+    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
+    let first = s
+        .answer_ask("q1-1", answer(Some("a"), "only small ones", T1))
+        .unwrap();
+    let cursor = s.cursor().unwrap();
+    let again = s
+        .answer_ask("q1-1", answer(Some("a"), " only small ones ", T1))
+        .unwrap();
+    assert_eq!(again, first);
+    assert_eq!(s.cursor().unwrap(), cursor);
+    // Another choice, another note, and the first one once more are three answers.
+    for (choice, note) in [
+        ("b", "only small ones"),
+        ("b", ""),
+        ("a", "only small ones"),
+    ] {
+        s.answer_ask("q1-1", answer(Some(choice), note, T1))
+            .unwrap();
+    }
+    assert_eq!(s.answer("q1-1").unwrap().unwrap().version, 4);
+    // The owner took it back in between, so it has to count anew.
+    s.settle(&ENG, "q1-1", Some(4), None).unwrap();
+    s.reopen("q1-1").unwrap();
+    let anew = s
+        .answer_ask("q1-1", answer(Some("a"), "only small ones", T1))
+        .unwrap();
+    assert_eq!(anew.version, 5);
+    assert_eq!(anew.doc.get("reopened"), None);
+    // To another text it is another answer.
+    let live = s.ask("q1-1").unwrap().unwrap().version;
+    s.push(
+        &ENG,
+        "q1-1",
+        with_text("question", "Another one?"),
+        Some(live),
+    )
+    .unwrap();
+    let kept = AnswerIn {
+        ask_version: live + 1,
+        ..answer(Some("a"), "only small ones", T1)
+    };
+    assert_eq!(s.answer_ask("q1-1", kept).unwrap().version, 6);
+}
+
+/// What the owner sends together: one that the board refuses holds up no other, and writes nothing.
+#[test]
+fn of_several_answers_each_is_saved_or_refused_by_itself() {
+    let mut s = store();
+    for id in ["one", "corrected", "settled", "removed", "two"] {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    s.push(&PROD, "three", ask(&PROD, T1), None).unwrap();
+    s.push(
+        &ENG,
+        "corrected",
+        with_text("question", "Another?"),
+        Some(1),
+    )
+    .unwrap();
+    s.answer_ask("settled", answer(Some("b"), "", T1)).unwrap();
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    s.remove("removed", None).unwrap();
+    let before = s.cursor().unwrap();
+    let ids = [
+        "one",
+        "corrected",
+        "settled",
+        "removed",
+        "gone",
+        "two",
+        "three",
+    ];
+    let sent = ids.map(|id| (id.to_owned(), answer(Some("a"), "", T1)));
+    let outcomes = s.answer_all(sent.to_vec()).unwrap();
+    let told: Vec<_> = outcomes
+        .iter()
+        .map(|(id, outcome)| match outcome {
+            Ok(saved) => (id.as_str(), saved.version.to_string()),
+            Err(Error::AskCorrected { .. }) => (id.as_str(), "corrected".into()),
+            Err(Error::NotOpen { .. }) => (id.as_str(), "closed".into()),
+            Err(Error::Removed(_)) => (id.as_str(), "removed".into()),
+            Err(Error::NotFound(_)) => (id.as_str(), "gone".into()),
+            Err(e) => panic!("{id}: {e}"),
+        })
+        .collect();
+    let expected = ["1", "corrected", "closed", "removed", "gone", "1", "1"];
+    assert_eq!(
+        told,
+        Vec::from_iter(ids.into_iter().zip(expected.map(String::from)))
+    );
+    // Each one is an event of its own, for its own role.
+    let events = s.events_since(before, 9).unwrap();
+    let events: Vec<_> = events
+        .iter()
+        .map(|e| (e.kind.as_str(), e.subject.as_deref(), e.role.as_deref()))
+        .collect();
+    let of = |id, role| ("ask.answered", Some(id), Some(role));
+    assert_eq!(
+        events,
+        [
+            of("one", ENG.as_str()),
+            of("two", ENG.as_str()),
+            of("three", PROD.as_str())
+        ]
+    );
+    assert!(s.answer("corrected").unwrap().is_none());
+    assert_eq!(s.answer("settled").unwrap().unwrap().doc["choice"], "b");
+}
+
 /// Two connections, as two processes have. If the answer comes first it was to the old text, and says so.
 #[test]
 fn an_answer_and_a_correction_at_the_same_moment_do_not_mix() {
@@ -1649,6 +1763,39 @@ fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
     conn.execute_batch("drop table child").unwrap();
     s.delete_now("settled").unwrap();
     assert!(s.blobs().unwrap().is_empty());
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The second of three answers can't be written, as on a full disk or when the process dies there. That says
+/// nothing about this one answer, so none may stay: the page then sends all of them again.
+#[test]
+fn answers_sent_together_are_all_there_or_none() {
+    let dir = blob_dir("together");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    let ids = ["one", "two", "three"];
+    for id in ids {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    let sent = ids.map(|id| (id.to_owned(), answer(Some("a"), "", T1)));
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    for (table, id) in [("answers", "id"), ("events", "subject")] {
+        let trigger = format!(
+            "create trigger t before insert on {table} when new.{id} = 'two'
+             begin select raise(abort, 'dies here'); end"
+        );
+        conn.execute_batch(&trigger).unwrap();
+        let before = raw(&db);
+        assert!(s.answer_all(sent.to_vec()).is_err(), "{table}");
+        assert_eq!(raw(&db), before, "{table}");
+        conn.execute_batch("drop trigger t").unwrap();
+    }
+    assert!(s
+        .answer_all(sent.to_vec())
+        .unwrap()
+        .iter()
+        .all(|(_, o)| o.is_ok()));
     drop((s, conn));
     std::fs::remove_dir_all(&dir).unwrap();
 }

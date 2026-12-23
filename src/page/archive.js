@@ -50,6 +50,7 @@ function showPlace() {
   byId("archive-back").href = id === null ? "#" : "#archive";
   refreshRows();
   renderArchive();
+  renderSending();
 }
 
 /** The owner has gone to another address: what has ended leaves the open asks, and the keyboard goes along. */

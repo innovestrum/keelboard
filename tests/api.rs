@@ -518,6 +518,111 @@ fn an_answer_is_refused_whole_if_what_a_template_made_does_not_fit() {
     stop(server);
 }
 
+/// The page sends all that is prepared with one call.
+#[test]
+fn several_answers_come_in_one_call_and_each_gets_its_own_reply() {
+    let (server, board) = board_with(|s| {
+        for id in [
+            "one",
+            "two",
+            "corrected",
+            "removed",
+            "empty",
+            "constructor",
+            "made",
+            "made-for-another",
+        ] {
+            push(s, id);
+        }
+        let mut doc = ask(T1);
+        doc["title"] = json!("Corrected");
+        s.push(&role(), "corrected", doc, Some(1)).unwrap();
+        s.remove("removed", None).unwrap();
+    });
+    let before = write(&board, |s| s.cursor().unwrap());
+    let given = |choice: &str| json!({ "choice": choice, "note": "x", "for": T1, "askVersion": 1 });
+    // What a template made goes along, under the same rules as with one answer.
+    let made = |choice: &str| {
+        let mut made = given(choice);
+        made["words"] = json!("Two rows.");
+        made["data"] = json!({ "rows": [1, 2] });
+        made["wordsFor"] = json!("a");
+        made["template"] = json!({ "name": "table" });
+        made
+    };
+    let mut sent = json!({ "answers": {
+        "made": made("a"), "made-for-another": made("b"),
+        "one": given("a"), "two": given("later"), "corrected": given("a"), "removed": given("a"),
+        "gone": given("a"), "constructor": given("z"),
+        "empty": { "choice": null, "note": " ", "for": T1, "askVersion": 1 },
+    }});
+    let (status, _, reply) = post(server.addr, "/api/answers", &sent);
+    assert_eq!(status, 200, "{reply}");
+    let saved = reply["saved"].as_object().unwrap();
+    assert_eq!(Vec::from_iter(saved.keys()), ["made", "one", "two"]);
+    assert_eq!(saved["made"]["words"], "Two rows.");
+    let stored = write(&board, |s| s.answer("made").unwrap()).unwrap().doc;
+    assert_eq!(stored["data"], json!({ "rows": [1, 2] }));
+    let one = &saved["one"];
+    assert_eq!(
+        [&one["choice"], &one["for"], &one["auth"], &one["hasData"]],
+        [&json!("a"), &json!(T1), &json!("owner-key"), &json!(false)]
+    );
+    let codes = reply["refused"].as_object().unwrap().iter();
+    let codes: Vec<_> = codes
+        .map(|(id, why)| (id.as_str(), why["code"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            ("constructor", "invalid"),
+            ("corrected", "ask_corrected"),
+            ("empty", "empty"),
+            ("gone", "not_found"),
+            ("made-for-another", "invalid"),
+            ("removed", "removed")
+        ]
+    );
+    assert_eq!(reply["refused"]["corrected"]["version"], 2);
+    assert_eq!(write(&board, |s| s.cursor().unwrap()), before + 3);
+
+    // The reply was lost, and the page sends it again: nothing new for the agent.
+    assert_eq!(post(server.addr, "/api/answers", &sent).2, reply);
+    assert_eq!(write(&board, |s| s.cursor().unwrap()), before + 3);
+
+    // One that can't be read refuses the whole call: which of them the owner meant is a guess.
+    for (field, value) in [("project", json!({ "x": 1 })), ("note", json!(1))] {
+        sent["answers"]["one"] = given("b");
+        sent["answers"]["two"][field] = value;
+        let refused = post(server.addr, "/api/answers", &sent);
+        assert_refused(&refused, 400, "malformed", field);
+        sent["answers"]["two"] = given("later");
+    }
+    assert_eq!(write(&board, |s| s.cursor().unwrap()), before + 3);
+    let none = post(server.addr, "/api/answers", &json!({ "answers": {} }));
+    assert_eq!(
+        (none.0, none.2),
+        (200, json!({ "saved": {}, "refused": {} }))
+    );
+    stop(server);
+}
+
+/// One long text among them is refused by itself, as long as the call as a whole isn't too long to read.
+#[test]
+fn several_long_answers_fit_into_one_call_and_one_that_is_too_long_holds_up_no_other() {
+    let (server, board) = board_with(|s| ["a", "b", "c"].into_iter().for_each(|id| push(s, id)));
+    let note = |len| json!({ "note": "x".repeat(len), "for": T1, "askVersion": 1 });
+    let sent = |c| json!({ "answers": { "a": note(60_000), "b": note(60_000), "c": note(c) } });
+    let (status, _, reply) = post(server.addr, "/api/answers", &sent(MAX_DOC_BYTES));
+    assert_eq!(status, 200, "{reply}");
+    assert_eq!(reply["saved"].as_object().unwrap().len(), 2);
+    assert_eq!(reply["refused"]["c"]["code"], "too_big");
+    let refused = post(server.addr, "/api/answers", &sent(3 * MAX_DOC_BYTES));
+    assert_refused(&refused, 413, "too_big", "the call as a whole");
+    assert!(write(&board, |s| s.answer("c").unwrap()).is_none());
+    stop(server);
+}
+
 #[test]
 fn a_removal_takes_the_ask_the_owner_saw_and_no_newer_one() {
     let (server, board) = board_with(|s| push(s, "q"));
@@ -820,7 +925,7 @@ fn an_oversized_body_is_refused_and_the_client_hears_why() {
         &[JSON, "Transfer-Encoding: chunked"],
     );
     let chunk = format!("{MAX_DOC_BYTES:x}\r\n{}\r\n", "x".repeat(MAX_DOC_BYTES));
-    let body = format!("{chunk}{chunk}0\r\n\r\n");
+    let body = format!("{}0\r\n\r\n", chunk.repeat(5));
     chunked.write_all(body.as_bytes()).unwrap();
     assert_refused(&reply(chunked), 413, "too_big", "no length given");
     assert!(write(&board, |s| s.answer("q").unwrap()).is_none());
@@ -859,6 +964,9 @@ fn a_call_that_comes_after_the_store_was_closed_says_so() {
     board.take().unwrap().shutdown().unwrap();
     let late = post_with(server.addr, "/api/asks/q/answer", &[JSON], VALID);
     assert_refused(&late, 503, "stopping", "answer");
+    let several = format!(r#"{{"answers":{{"q":{VALID}}}}}"#);
+    let late = post_with(server.addr, "/api/answers", &[JSON], &several);
+    assert_refused(&late, 503, "stopping", "answers");
     let read = get(server.addr, "/api/board");
     assert_refused(&read, 503, "stopping", "read");
     stop(server);

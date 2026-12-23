@@ -8,6 +8,7 @@
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
 - Changed by [0017](0017-templates.md) (proposed, #44): what an answer takes, the route for problems, `hasData` in place of `hasProject`
+- Changed by #102, **proposed**: `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -28,7 +29,8 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | Every ask but drafts, and the answers given to them. A removed one has `removedAt`, and also `settledAt` once its agent has seen that |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>&beside=<count>` after it: also as soon as there was another sign-in, or anything else beside the asks has changed: `backups`, `listening` or a `fetchedAt` |
-| `POST /api/asks/{id}/answer` | Body `{choice, note, for, askVersion}`, and `{words, data, wordsFor, template, madeFor}` if a template made something. The saved answer |
+| `POST /api/answers` | Body `{"answers": {"<id>": <as in the next line>}}`. `{"saved": {"<id>": <answer>}, "refused": {"<id>": {code, message}}}` (#102) |
+| `POST /api/asks/{id}/answer` | Body `{choice, note, for, askVersion}`, and `{words, data, wordsFor, template, madeFor}` if a template made something. The saved answer. The page uses it for "Later" |
 | `POST /api/asks/{id}/problem` | Body `{for, askVersion, problem: {what, line, when}}`: what went wrong in the ask's template, for its agent. `204`, also when it is known already or for an older version |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
 | `POST /api/asks/{id}/reopen` | Body `{endedAt}`: the `settledAt` the owner saw. `204`, also when the ask is open already |
@@ -60,6 +62,7 @@ The default page needs to read the board, learn about changes without a reload, 
   },
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
+  "autoSendSecs": 180,
   "signIns": {
     "count": 2,
     "latest": "2026-12-21T08:12:44.501Z",
@@ -86,6 +89,7 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
+- **`autoSendSecs`** is `KEELBOARD_AUTO_SEND_SECS`: how long the owner has to be away before the page sends by itself, if they want that (#102).
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
@@ -102,7 +106,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 Each saved answer is an `ask.answered` event with the ask's id and role, in the same transaction as the answer. "Later" is one too. That event is what agents wake on (#15, #23, #24).
 
-**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself. *(Moved by [0010](0010-tools-first.md): the board is to send one wake per role; each answer stays its own event.)*
+**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself. *(Moved by [0010](0010-tools-first.md): the board is to send one wake per role; each answer stays its own event.)* *(Proposed, #102: the page sends what is prepared with one call, saved in one write. A waiting `inbox` then ends once, with all of it. Each answer is still its own event.)*
 
 ### Who may call
 
@@ -111,7 +115,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 
 ### Limits
 
-- 64 KiB per body, the same as for a stored answer. A larger body is read on and thrown away up to 1 MiB, because closing on a client that is still sending resets the connection, and the client never hears why. For the same reason the body is read before any refusal is sent.
+- 64 KiB per body, the same as for a stored answer, and 256 KiB on the owner's own calls, for several answers at once (#102). A larger body is read on and thrown away up to 1 MiB, because closing on a client that is still sending resets the connection, and the client never hears why. For the same reason the body is read before any refusal is sent.
 - `KEELBOARD_BODY_TIMEOUT_SECS` (default 30) for the whole body.
 - A write that meets another process's lock on the database is tried again for 5 s, SQLite's own default wait. Between tries the store is free, so health checks and polls go on.
 
@@ -146,6 +150,8 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 503 | `stopping` | The board is stopping. Not saved, try again |
 | 507 | `disk_full` | The disk is full. Not saved |
 
+On `/api/answers` the refusals of one ask stand under its id, in a reply with `200`. Any other status means that none was saved.
+
 The Host and Origin refusals of 0004 come first and stay plain text.
 
 ### The page
@@ -171,15 +177,40 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 
 An agent may correct an open ask, and the letter the owner has picked may then stand for something else. Before this, such a pick went out with the new text.
 
-- **The page keeps the option and the note, each with the version it was made for,** over a reload too. If one is older than the ask, the card says "The question has changed since you marked this", names what is old, and what the option said when it was chosen. "Send answer" is off.
+- **The page keeps the option and the note, each with the version it was made for,** over a reload too. If one is older than the ask, the card says "The question has changed since you marked this", names what is old, and what the option said when it was chosen. It isn't sent.
 - **Two ways out:** "Checked, keep it" makes it an answer to the ask as it stands, and sends nothing by itself. "Remove all" empties the form, and "Undo" brings it back until the owner goes on or reloads.
 - **An option chosen now is new. The note stays old until it is checked,** also when the owner writes on: the correction may have come in the middle of a word.
 - **An option that is gone** can't be kept. The card names it by its old text and asks for another one. A note beside it can be kept alone.
 - **"Later" still works.** What is old isn't sent along and stays in the tab.
-- **An answer that was sent before the correction** stands, and the agent sees `corrected: true` as before (0014). The card says so, and doesn't send the same answer again before it is checked. This holds for a reopened ask too. That it was checked is forgotten at a reload if nothing else was changed: then the card asks once more.
+- **An answer that was sent before the correction** stands, and the agent sees `corrected: true` as before (0014). The card says so, and doesn't send the same answer again before it is checked. This holds for a reopened ask too. That it was checked outlives a reload (#102).
 - **With nothing prepared** the new text shows, and nothing is asked.
 - **A correction that meets an answer on its way** is caught by the board, with `ask_corrected`. The page reads the board again and shows the same as above.
 - **A page of an older build, open during an upgrade,** sends no `askVersion`. It gets `malformed` and says "Your answer was not saved. Reload the page and try again." The reload keeps its text, and the new page compares the ask it was written for with the one of now.
+
+### One button for all that is prepared (#102)
+
+*Proposed.* With "Send answer" on each card every press started an agent, on answers the owner might still change. The agent can wait for a quiet time (0015), but it can't tell reading from being done. The owner asked for one button in sight, and for sending by itself after 3 minutes away, if wanted.
+
+- **Prepared** is an option chosen, a note written, or both, for the ask as it stands and different from what the agent has. The card says "Ready to send". A changed answer counts; one that is the same as before doesn't, unless the owner says so: "Same answer again" on a reopened ask, "This is my answer" on a note that went with "Later", "Checked, keep it" after a correction. "Take back" goes back to nothing or to what was sent, and the same button puts it back.
+- **"Next ask"** folds the card and opens the next one with nothing prepared. With none left it says "Done" and leads to the button.
+- **The bar** sticks to the bottom of the screen and is the last thing in the page's own flow, so at the end nothing lies under it. What gets the focus or is written in is scrolled clear of it. With the phone's keyboard open only the button and the time are left, above the keyboard.
+- **What has to be checked isn't counted,** and the bar says so and leads there.
+- **"Later" and "Remove ask" act at once.** Neither is something an agent starts to work on.
+- **After sending** the bar names what went, and what didn't with the reason and a button to its card. What was refused stays as it was prepared; an option alone too, for example when the ask has ended. The focus goes to that message, unless the owner is writing somewhere. Without a reply the bar says that it doesn't know, and the next reading of the board tells.
+- **Whether an agent listens** stays with each ask, before and after.
+
+**By itself,** if the owner ticks the box. This browser remembers it.
+
+- **The time** counts from the last move of a pointer, touch, turn of the wheel or key in any tab of this board in this browser. It starts again when the tab is hidden or shown, and once a lost connection is back.
+- **A computer that slept** is no owner who was quiet. At each tick the page compares two clocks, one of which stands still in a sleep on most systems, and takes a tick that is much too late for a sleep as well. A phone stops the page when its screen goes dark, so there it sends by itself only while the page is in sight.
+- **Before it sends, it reads the board,** also in a hidden tab, which knows nothing of the last minutes. A tab therefore never overwrites by itself what another tab or device has sent since. If two tabs hold something for one ask, the one that is sent later wins, as between two devices.
+- **Not by itself:** a `sensitive` ask, what has to be checked, what was refused or got no reply at the last try, and what was answered elsewhere since it was prepared. These wait for a press, and the bar says so.
+- **A half-written note goes too.** The page can't tell it from a finished one, and a note is often the last thing before the owner leaves. Any key starts the time again, and the answer can be changed until the agent takes it on.
+- **It moves nothing:** no card folds and no focus changes, because the owner may be reading.
+- **The time is shown as text,** by the minute and at the end by ten seconds. The button fills slowly as well, but not for somebody who has asked for less motion. A screen reader hears it once, near the end. **Whoever reads with one without pressing a key** looks like somebody away, which is one reason why the box is off at first.
+- **The browser asks before it closes a tab** with something unsent. It asks at a reload too, though the text survives that: no browser tells the two apart. Safari on a phone never asks.
+
+**One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. Before, it became a new version, and an agent's `settle` of the first one was refused.
 
 ### What becomes of an answer (#70)
 
@@ -223,6 +254,10 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **Server-sent events.** An open stream holds a connection even for a hidden tab, needs keep-alive messages to notice a lost client, and needs its own end at a stop. A poll gets all of this from an ordinary request.
 - **Only the changes since the cursor.** Less data per change, but the page would have to apply events correctly. A board has dozens of asks, so the whole of it is small.
 - **Keeping `answers.submitted`.** See above.
+- **A button on each card beside the one for all** (#102). Two ways to send, and the count would then say less than what is going on.
+- **All or nothing for several answers** (#102). One ask that the agent has just withdrawn would hold up nine others.
+- **Leaving out the note that has the caret** when sending by itself (#102). Nobody moves the caret out before they leave, so the last answer would nearly always stay behind.
+- **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
 - **"Last seen 2 h ago" in place of listening or not** (#70). The owner wants to know whether to go to the chat, not when a program last called.
@@ -232,11 +267,11 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 ## Failure and abuse cases
 
-- A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
-- A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was corrected, replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
+- A crash or kill mid-operation: an answer, several sent together, or a removal is one transaction (0001). If the board fails in the middle of several, none is saved. A page whose reply was lost reads the board again and sees whether it was saved.
+- A concurrent or repeated call: the last answer wins, also between two devices. The same one again changes nothing. An answer to an ask that was corrected, replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
 - A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks, and the removed ones that no agent has seen; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `data` to the page changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `data` to the page changes this record.

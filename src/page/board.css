@@ -14,6 +14,9 @@
   --warning: #744a00;
   --warning-soft: #fbedcb;
   --danger: #b0231b;
+  /* The button that fills: its words have 4.5 : 1 on both. */
+  --track: #3f6fca;
+  --fill: #1c4590;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -32,6 +35,8 @@
     --warning: #f0cc80;
     --warning-soft: #3b2e11;
     --danger: #ff9d93;
+    --track: #7da7f2;
+    --fill: #bcd4ff;
   }
 }
 
@@ -84,9 +89,10 @@ button.armed { color: var(--danger); }
 .title { font-size: 16px; font-weight: 600; line-height: 1.4; }
 .tag { min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 8px; color: var(--muted); font-size: 12px; }
 /* Without a colour of its own it lines up with the text above it. */
-.card .tag:not(.success, .warning) { padding-inline: 0; }
+.card .tag:not(.success, .warning, .ready) { padding-inline: 0; }
 .tag.success { background: var(--success-soft); color: var(--success); }
 .tag.warning { background: var(--warning-soft); color: var(--warning); }
+.tag.ready { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
 
 /* Room for two lines at once, so that nothing below moves when the agent does something. */
 #list .fate { min-height: 3.2em; }
@@ -180,6 +186,25 @@ body:has(textarea:focus) #news-bar { display: none; }
 /* White also on a dark page: many readers can't read light on dark. */
 #device-qr svg { display: block; width: 260px; max-width: 100%; margin: 0 0 12px; border-radius: 8px; }
 
+/* In the page's own flow, so that at its end nothing lies under it, and otherwise at the bottom of the screen. */
+#sending { position: sticky; z-index: 1; bottom: var(--covered, 0px); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 16px; margin: 28px -8px 0; padding: 12px 16px; border: 1px solid var(--line); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--card); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.08); }
+body:has(> #sending:not([hidden])) { padding-bottom: 0; }
+#sent, #send-unchecked { grid-column: 1 / -1; }
+#sent { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 16px; max-height: min(40vh, 280px); margin: -4px -8px 8px; padding: 0 8px 8px; border-bottom: 1px solid var(--line); overflow: hidden auto; }
+#sent-text:focus { outline: none; }
+#sent-not { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; }
+#sent-not li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+#sent-not .muted { margin: -8px 0 8px; }
+#sent-not button { max-width: 100%; margin: 0 -8px; padding: 8px; border-color: transparent; color: var(--accent); font-weight: 500; text-align: left; text-decoration: underline; }
+#send-unchecked { justify-self: start; color: var(--warning); text-align: left; }
+#send-self { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; line-height: 1.4; cursor: pointer; }
+#send-self input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+/* As wide as its longest words, so that nothing beside it moves. */
+#send-all { position: relative; min-width: 200px; overflow: hidden; isolation: isolate; }
+#send-all[aria-disabled="true"] { border-color: var(--line); background: transparent; color: var(--muted); filter: none; cursor: default; }
+#send-all.fills:not([aria-disabled="true"]) { background: var(--track); }
+#send-all.fills:not([aria-disabled="true"])::before { position: absolute; z-index: -1; inset: 0 -72px 0 0; background: linear-gradient(90deg, var(--fill) calc(100% - 72px), transparent); content: ""; transform: translateX(calc((var(--filled, 0) - 1) * 100%)); transition: transform 1s linear; }
+
 .body { padding: 0 18px 18px; }
 .body p, .body figure, .body blockquote { margin: 0 0 12px; }
 .body .question { font-size: 16px; font-weight: 600; }
@@ -221,6 +246,16 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   td.pick { position: absolute; top: 0; left: 0; }
   .phone { display: inline; }
   [data-part="noRecord"] { display: none; }
+
+  #sending { grid-template-columns: 1fr auto; margin-inline: -12px; }
+  #send-all { grid-column: 1 / -1; }
+  #send-self { order: 1; }
+  #send-note { order: 2; }
+  #send-unchecked { order: 3; }
+  .idle #send-note { display: none; }
+  /* Half of the screen is the keyboard's then. */
+  body:has(textarea:focus) :is(#send-self, #send-unchecked, #sent) { display: none; }
+  body:has(textarea:focus) #send-all { grid-column: 1; }
 }
 
 @media (max-width: 480px) {
@@ -233,4 +268,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 
 @media (prefers-reduced-motion: reduce) {
   .head .icon { transition: none; }
+  /* The time beside it says the same. */
+  #send-all.fills:not([aria-disabled="true"]) { background: var(--accent); }
+  #send-all.fills::before { display: none; }
 }

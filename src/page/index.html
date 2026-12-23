@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Board</title>
 <link rel="stylesheet" href="/board.css">
 <script src="/base.js" defer></script>
@@ -13,6 +13,7 @@
 <script src="/card.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/archive.js" defer></script>
+<script src="/sending.js" defer></script>
 <script src="/board.js" defer></script>
 </head>
 <body>
@@ -137,6 +138,18 @@
     <button type="button" id="device-close">Close</button>
   </div>
 </section>
+<!-- The last thing on the page, so that at its end nothing lies under it. -->
+<section id="sending" aria-label="Send your answers" hidden>
+  <div id="sent" hidden>
+    <p id="sent-text" tabindex="-1"></p>
+    <button type="button" id="sent-close" class="quiet">Close</button>
+    <ul id="sent-not"></ul>
+  </div>
+  <button type="button" id="send-all" class="primary" aria-describedby="send-note"><span></span></button>
+  <p id="send-note" class="muted"></p>
+  <label id="send-self"><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
+  <button type="button" id="send-unchecked" class="quiet" hidden></button>
+</section>
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
 <p id="backups-spoken" class="unseen" role="status"></p>
@@ -184,8 +197,10 @@
       <p class="problem" role="alert" data-part="problem"></p>
       <blockquote data-part="unsent" hidden></blockquote>
       <div class="actions">
-        <button type="button" class="primary" data-part="send">Send answer</button>
+        <button type="button" data-part="again" hidden></button>
+        <button type="button" data-part="next">Next ask</button>
         <button type="button" data-part="later">Later</button>
+        <button type="button" data-part="back" hidden></button>
         <button type="button" data-part="dismiss" hidden>Dismiss</button>
         <button type="button" class="quiet" data-part="remove">Remove ask</button>
       </div>

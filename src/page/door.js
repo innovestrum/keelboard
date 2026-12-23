@@ -69,6 +69,7 @@ function clearBoard() {
   cards.clear();
   list.replaceChildren();
   clearArchive();
+  clearSending();
   cursor = null;
   arrived = true;
   started = false;

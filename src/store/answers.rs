@@ -1,4 +1,5 @@
-//! The owner's answer, with what the ask's template made for it (ADR-0017).
+//! The owner's answers, with what the asks' templates made for them (ADR-0017): one, or in one write all that
+//! the owner has prepared (ADR-0009).
 
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
@@ -17,7 +18,8 @@ pub const MAX_ANSWER_DATA_BYTES: usize = 16 * 1024;
 
 impl Store {
     /// The owner's answer from the page. It names the ask it was given to, by its `createdAt` and by the
-    /// version of its last push, so it never answers another ask or a text the owner hasn't seen.
+    /// version of its last push, so it never answers another ask or a text the owner hasn't seen. The same
+    /// answer again changes nothing and succeeds, so one whose reply was lost can be repeated.
     pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
@@ -25,9 +27,37 @@ impl Store {
         tx.commit()?;
         Ok(saved)
     }
+
+    /// Several of them in one write, each with its own outcome: a refused one holds up no other. The
+    /// outer error is a failure of the board, and then none is saved.
+    pub fn answer_all(
+        &mut self,
+        answers: Vec<(String, AnswerIn)>,
+    ) -> Result<Vec<(String, Result<Versioned>)>> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let mut outcomes = Vec::with_capacity(answers.len());
+        for (id, input) in answers {
+            let outcome = match save(&tx, &now, &id, input) {
+                Err(failed) if is_failure(&failed) => return Err(failed),
+                outcome => outcome,
+            };
+            outcomes.push((id, outcome));
+        }
+        tx.commit()?;
+        Ok(outcomes)
+    }
 }
 
-/// One answer and its event, in a transaction of the caller's.
+/// Not a word about this one answer: the database can take none now, and may be in the middle of one.
+fn is_failure(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::Db(_) | Error::Io(_) | Error::Json(_) | Error::DiskFull(_)
+    )
+}
+
+/// One answer and its event, in a transaction of the caller's. A refusal comes before the first write.
 fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versioned> {
     let live = shown_ask(tx, id)?;
     let pushed = check_seen(tx, &live, &input)?;
@@ -42,7 +72,11 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
         put_prepared(&mut doc, prepared, pushed);
     }
     let json = stored_json(id, &doc)?;
-    let version = read_answer(tx, id)?.map_or(1, |a| a.version + 1);
+    let before = read_answer(tx, id)?;
+    if let Some(same) = before.as_ref().filter(|b| is_repeated(&b.doc, &doc)) {
+        return Ok(same.clone());
+    }
+    let version = before.map_or(1, |a| a.version + 1);
     tx.execute(
         "insert into answers(id, version, doc) values(?1, ?2, ?3)
          on conflict(id) do update set version = ?2, doc = ?3",
@@ -174,4 +208,15 @@ fn put_prepared(doc: &mut Value, prepared: &Prepared, pushed: i64) {
     if let Some(version) = prepared.made_for.filter(|version| *version < pushed) {
         doc["madeFor"] = version.into();
     }
+}
+
+/// The same answer to the same text, whenever it was given. One that the owner has reopened is marked, so
+/// that is another one.
+fn is_repeated(before: &Value, now: &Value) -> bool {
+    let but_time = |doc: &Value| {
+        let mut fields = doc.as_object().cloned().unwrap_or_default();
+        fields.remove("at");
+        fields
+    };
+    but_time(before) == but_time(now)
 }
