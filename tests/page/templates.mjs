@@ -335,8 +335,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     },
 
     async "a mark that has to wait never comes over what the owner or another device has done since"() {
-      const script = `b.onclick = () => ask.answer({ choice: "b" }); w.onclick = () => ask.answer({ words: "only words" });`;
-      await fresh({ templates: { mine: file(script, `<button id="b">b</button><button id="w">words</button>`) } });
+      const script = `b.onclick = () => ask.answer({ choice: "b" }); w.onclick = () => ask.answer({ words: "only words" });
+        window.later = () => parent.postMessage({ keelboard: 1, answer: { choice: "b" } }, "*");`;
+      await fresh({ templates: { mine: file(script, `<button id="b">b</button><button id="w">words</button><p id="beside">Nothing to press</p>`) } });
       const page = await openTab();
       await tellNoPress(page);
       await page.load();
@@ -350,6 +351,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await pressAt(page, await at(part(id, "head")));
         await page.until("the template runs", isRunning(id));
         const frame = await browser.frameIn(page, id);
+        await frame.get("later()");
+        await seconds(0.1);
+        assert.equal(await page.get(`${cardOf(id)}.stage.waiting`), null, "something waits though the owner isn't in the template");
         await pressIn(page, frame, id, "#b");
         await page.until("it waits", `${cardOf(id)}.stage.waiting?.choice === "b"`);
         if (id === "one") {
@@ -372,6 +376,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           await pressAt(page, await at(part(id, "note")));
           await seconds(0.5);
           assert.equal(await frame.get("ask.current.choice"), null, "it goes on showing it");
+          // Another press in there doesn't bring it back.
+          await pressIn(page, frame, id, "#beside");
           await seconds(5.5);
           assert.equal(await page.get(`${cardOf(id)}.held.choice`), null, "it comes to the card all the same");
           await page.get(`${cardOf(id)}.pick("a")`);
