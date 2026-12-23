@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use axum::routing::post;
 use axum::Router;
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Api, Config, Door, Limits, Role, Stopped, Store};
+use keelboard::{Api, BlobId, Config, Door, Limits, Role, Stopped, Store};
 use serde_json::json;
 
 #[path = "common/owner.rs"]
@@ -445,11 +445,14 @@ fn a_stop_while_a_client_waits_for_a_slot_drains_at_once() {
 
 /// The head (lowercased) and the body of `GET path`, read to the close.
 fn fetch(addr: SocketAddr, path: &str) -> (String, Vec<u8>) {
+    fetch_with(addr, &format!("GET {path}"), &[&OWNER.header()])
+}
+
+fn fetch_with(addr: SocketAddr, line: &str, headers: &[&str]) -> (String, Vec<u8>) {
     let mut s = TcpStream::connect(addr).unwrap();
     s.set_read_timeout(Some(WAIT)).unwrap();
-    let auth = OWNER.header();
-    let req =
-        format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n{auth}\r\nConnection: close\r\n\r\n");
+    let headers: String = headers.iter().map(|h| format!("{h}\r\n")).collect();
+    let req = format!("{line} HTTP/1.1\r\nHost: localhost\r\n{headers}Connection: close\r\n\r\n");
     s.write_all(req.as_bytes()).unwrap();
     let mut out = Vec::new();
     s.read_to_end(&mut out).unwrap();
@@ -464,6 +467,10 @@ fn blob_app(blobs: &[(&[u8], &str)], limits: Limits) -> (Running, Vec<String>) {
         .iter()
         .map(|(bytes, ty)| store.put_blob(bytes, ty).unwrap().id.url())
         .collect();
+    (serve_blobs(store, limits), urls)
+}
+
+fn serve_blobs(store: Store, limits: Limits) -> Running {
     let board = Board::new(store);
     let app = router(
         board.clone(),
@@ -473,7 +480,19 @@ fn blob_app(blobs: &[(&[u8], &str)], limits: Limits) -> (Running, Vec<String>) {
             ..Api::from(&Config::default())
         },
     );
-    (start(app, board, limits), urls)
+    start(app, board, limits)
+}
+
+const INERT: [&str; 2] = [
+    "x-content-type-options: nosniff",
+    "content-security-policy: default-src 'none'; sandbox",
+];
+
+/// Nothing runs from such a reply, and each header is there once.
+fn assert_inert(head: &str, case: &str) {
+    for line in INERT {
+        assert_eq!(head.matches(line).count(), 1, "{case}: {line} in {head}");
+    }
 }
 
 #[test]
@@ -488,11 +507,11 @@ fn a_blob_is_served_with_a_type_that_cannot_run() {
     for line in [
         "content-type: image/png",
         "content-disposition: inline",
-        "x-content-type-options: nosniff",
-        "content-security-policy: default-src 'none'; sandbox",
+        "accept-ranges: bytes",
     ] {
         assert!(head.contains(line), "{line} missing from {head}");
     }
+    assert_inert(&head, "a picture");
     assert_eq!(body, b"\x89PNG");
 
     let (head, body) = fetch(server.addr, &urls[1]);
@@ -513,6 +532,121 @@ fn a_blob_is_served_with_a_type_that_cannot_run() {
         assert!(head.starts_with("http/1.1 404"), "{missing}: {head}");
     }
     stop(server);
+}
+
+/// The status, the `Content-Range` and the body.
+fn part_of(reply: &(String, Vec<u8>)) -> (&str, Option<&str>, &[u8]) {
+    let (head, body) = reply;
+    let place = head.lines().find_map(|l| l.strip_prefix("content-range: "));
+    (&head["http/1.1 ".len()..][..3], place, body)
+}
+
+#[test]
+fn a_player_gets_the_part_it_asks_for() {
+    let clip: Vec<u8> = (0..=249).collect();
+    let (server, urls) = blob_app(&[(&clip, "video/mp4"), (b"<p>", "text/html")], drain(WAIT));
+    let auth = OWNER.header();
+    let get = format!("GET {}", urls[0]);
+    let ask = |headers: &[&str]| fetch_with(server.addr, &get, &[&[&*auth], headers].concat());
+
+    for (range, place, bytes) in [
+        ("bytes=0-", "bytes 0-249/250", &clip[..]),
+        ("bytes=0-1", "bytes 0-1/250", &clip[..2]),
+        ("bytes=100-199", "bytes 100-199/250", &clip[100..200]),
+        ("bytes=240-9999", "bytes 240-249/250", &clip[240..]),
+        ("bytes=-10", "bytes 240-249/250", &clip[240..]),
+    ] {
+        let reply = ask(&[&format!("Range: {range}")]);
+        assert_eq!(part_of(&reply), ("206", Some(place), bytes), "{range}");
+        assert_inert(&reply.0, range);
+        for line in [
+            "content-type: video/mp4",
+            "content-disposition: inline",
+            "accept-ranges: bytes",
+            &format!("content-length: {}\r\n", bytes.len()),
+        ] {
+            assert!(reply.0.contains(line), "{range}: no {line} in {}", reply.0);
+        }
+    }
+    for range in ["bytes=250-", "bytes=900-901", "bytes=-0"] {
+        let reply = ask(&[&format!("Range: {range}")]);
+        let (status, place, body) = part_of(&reply);
+        assert_eq!((status, place), ("416", Some("bytes */250")), "{range}");
+        assert_eq!(body, b"the range is outside the file\n");
+        assert_inert(&reply.0, range);
+    }
+    let whole = ("200", None, &clip[..]);
+    for headers in [
+        &["Range: bytes=0-1,5-6"][..],
+        &["Range: bytes=0-1", "Range: bytes=5-6"],
+        &["Range: bytes=9-1"],
+        &["Range: seconds=1-2"],
+        &["Range: \u{e9}"],
+        // The board gives out no mark of a version, so none can match.
+        &["Range: bytes=0-1", "If-Range: \"abc\""],
+        &[
+            "Range: bytes=0-1",
+            "If-Range: Wed, 23 Dec 2026 00:00:00 GMT",
+        ],
+    ] {
+        let reply = ask(headers);
+        assert_eq!(part_of(&reply), whole, "{headers:?}");
+        assert_inert(&reply.0, headers[0]);
+    }
+
+    // Only `GET` knows ranges.
+    let head = fetch_with(
+        server.addr,
+        &format!("HEAD {}", urls[0]),
+        &[&auth, "Range: bytes=0-1"],
+    );
+    assert_eq!(part_of(&head), ("200", None, &b""[..]));
+    assert!(head.0.contains("content-length: 250"), "{}", head.0);
+    assert_inert(&head.0, "HEAD");
+
+    // A part of a file that could carry script is a part of a download.
+    let html = format!("GET {}", urls[1]);
+    let html = fetch_with(server.addr, &html, &[&auth, "Range: bytes=0-1"]);
+    assert_eq!(part_of(&html), ("206", Some("bytes 0-1/3"), &b"<p"[..]));
+    for line in ["application/octet-stream", "attachment"] {
+        assert!(html.0.contains(line), "no {line} in {}", html.0);
+    }
+    assert_inert(&html.0, "a part of a download");
+    stop(server);
+}
+
+#[test]
+fn a_refused_or_damaged_blob_is_no_part_and_runs_nothing_either() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut store = Store::open(dir.join("board.db")).unwrap();
+    let [short, long, lost] = [(); 3].map(|()| store.put_blob(&[7; 100], "video/mp4").unwrap().id);
+    let file = |id: BlobId| dir.join("blobs").join(id.to_string());
+    let server = serve_blobs(store, drain(WAIT));
+    std::fs::write(file(short), [8; 60]).unwrap();
+    std::fs::write(file(long), [8; 101]).unwrap();
+    std::fs::remove_file(file(lost)).unwrap();
+
+    let auth = OWNER.header();
+    let unknown = format!("/_blob/{}", "0".repeat(32));
+    for (path, auth, status) in [
+        (short.url(), &*auth, "500"),
+        (long.url(), &auth, "500"),
+        (lost.url(), &auth, "404"),
+        (unknown, &auth, "404"),
+        ("/_blob/%ff".into(), &auth, "400"),
+        (short.url(), "Accept: */*", "401"),
+    ] {
+        // The part itself is still there in the damaged files, but nobody knows of what.
+        for headers in [&[auth][..], &[auth, "Range: bytes=0-9"]] {
+            let reply = fetch_with(server.addr, &format!("GET {path}"), headers);
+            let (got, place, _) = part_of(&reply);
+            assert_eq!((got, place), (status, None), "{path} {headers:?}");
+            assert_inert(&reply.0, &path);
+        }
+    }
+    stop(server);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]

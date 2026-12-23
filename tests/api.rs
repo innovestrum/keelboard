@@ -194,7 +194,7 @@ fn the_board_names_each_files_kind_and_only_hints_at_project_data() {
     let types = [
         "image/png",
         "audio/ogg",
-        "video/webm",
+        "video/mp4",
         "image/svg+xml",
         "image/gif",
     ];

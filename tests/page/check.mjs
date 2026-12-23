@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
@@ -440,6 +441,34 @@ const checks = {
     await new Promise((done) => setTimeout(done, 2_500));
     const polls = page.requests.filter(({ url }) => url.includes("/api/board")).length;
     assert(polls <= 5, `${polls} polls in under 3 s`);
+    return page;
+  },
+
+  /** The clip: 20 s of one colour and of silence, made with ffmpeg. The board stores it as each type. */
+  async "a sound and a video in mp4 play, and the owner can jump in them"() {
+    const bytes = [...readFileSync(new URL("clip.mp4", import.meta.url))];
+    base = await board("fresh");
+    const files = [];
+    for (const type of ["audio/mp4", "video/mp4"]) files.push({ name: type, url: await board("blob", { type, bytes }) });
+    await push("clip", { files });
+    const page = await openTab();
+    await page.load();
+    await page.until("the ask shows", card("clip"));
+    await open(page, "clip");
+    for (const tag of ["audio", "video"]) {
+      const player = `${card("clip")}.querySelector("${tag}")`;
+      await page.until(`the ${tag} is there`, `${player}.readyState >= 1`);
+      assert.equal(await page.get(`Math.round(${player}.duration)`), 20);
+      // Without ranges the browser puts the player back to the start.
+      await page.get(`${player}.currentTime = 15`);
+      await page.until(`the ${tag} is at 15 s`, `!${player}.seeking && ${player}.currentTime === 15 && ${player}.readyState >= 2`);
+      // No browser plays sound that nobody has asked for.
+      await page.send("Runtime.evaluate", { expression: `void ${player}.play()`, userGesture: true });
+      await page.until(`the ${tag} plays on from there`, `${player}.currentTime > 15.2`);
+      await page.get(`${player}.pause()`);
+    }
+    // The icons of the browser's own player; the policy lets the page itself load none.
+    page.requests = page.requests.filter(({ url }) => !url.startsWith("data:image/svg+xml"));
     return page;
   },
 

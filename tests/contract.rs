@@ -860,6 +860,43 @@ fn blobs_keep_only_inline_safe_types() {
     assert_eq!(s.blob(html.id).unwrap().unwrap().meta.content_type, OPAQUE);
 }
 
+#[test]
+fn a_part_of_a_blob_is_that_of_the_stored_file_or_an_error() {
+    let dir = blob_dir("parts");
+    let bytes: Vec<u8> = (0..100).collect();
+    // The directory reads only the part; every other volume cuts it out of the whole file.
+    let on_disk = Store::open(dir.join("board.db")).unwrap();
+    for mut s in [on_disk, store()] {
+        let meta = s.put_blob(&bytes, "video/mp4").unwrap();
+        assert_eq!(meta.content_type, "video/mp4");
+        for part in [0..100, 0..1, 40..60, 99..100, 7..7] {
+            let found = s.blob_part(meta.clone(), part.clone()).unwrap().unwrap();
+            let there = part.start as usize..part.end as usize;
+            assert_eq!(found.bytes, bytes[there], "{part:?}");
+            assert_eq!(found.meta, meta);
+        }
+        #[allow(clippy::reversed_empty_ranges)] // on purpose: the caller's mistake
+        for part in [0..101, 100..101, 60..40, 0..u64::MAX] {
+            let got = s.blob_part(meta.clone(), part.clone());
+            assert!(matches!(got, Err(Error::Io(_))), "{part:?}: {got:?}");
+        }
+    }
+
+    let mut s = Store::open(dir.join("board.db")).unwrap();
+    let meta = s.put_blob(&bytes, "video/mp4").unwrap();
+    let file = dir.join("blobs").join(meta.id.to_string());
+    for len in [99, 101, 0] {
+        std::fs::write(&file, vec![9; len]).unwrap();
+        for got in [s.blob_part(meta.clone(), 0..10), s.blob(meta.id)] {
+            assert!(matches!(got, Err(Error::Io(_))), "{len} bytes: {got:?}");
+        }
+    }
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(s.blob_part(meta, 0..10).unwrap(), None);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn blob_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("keelboard-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

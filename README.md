@@ -294,7 +294,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
-| `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. Served as stored: png, jpeg, gif, webp, webm/ogg/mpeg/wav audio and webm video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. With `Range: bytes=…`, one part of it: `206`, or `416` outside the file; several ranges get the whole file. Served as stored: png, jpeg, gif, webp, webm/mp4/ogg/mpeg/wav audio and webm/mp4 video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)). |
 | `GET /`, `/board.css` and the scripts `index.html` names | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
 | `GET /api/sign-in` | Whether the board has an owner's key. Open to anybody. |
 | `POST /api/sign-in` | `{"key"}`, the owner's key, or `{"code"}`, a device code. Gives the browser its sign-in, and a cookie that opens files only. |
@@ -345,13 +345,13 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 ```
 
 - A push takes up to 100 files and 64 MiB together (`KEELBOARD_MAX_PUSH_MIB`). Files and ask are stored together or not at all, and the same push sent again stores no second copy.
-- The page shows png, jpeg, gif and webp pictures, webm, ogg, mpeg and wav sound, and webm video. **Any other type is kept as a download,** and the reply lists those files in `downloads`. The board goes by the type you send and doesn't look into the file.
+- The page shows png, jpeg, gif and webp pictures, webm, mp4, ogg, mpeg and wav sound, and webm and mp4 video. **Any other type is kept as a download,** and the reply lists those files in `downloads`. The board goes by the type you send and doesn't look into the file.
 
 ## Layout
 
 - `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name; `src/store/files.rs`: files that come with a push, stored with it or not at all.
-- `src/blobs.rs`: attachments as files beside the database, and which one rotation removes ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
+- `src/blobs.rs`: attachments as files beside the database, and which one rotation removes; `src/http/range.rs`: the part of one that a player asks for ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late; `src/backup/health.rs`: what the page is told of them ([ADR-0013](docs/decisions/0013-backups.md)).
 - `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server; `src/cli/agent.rs`: the agents' commands.

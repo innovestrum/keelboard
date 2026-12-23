@@ -14,15 +14,17 @@ use super::text::{holds_a_key, shown};
 use crate::blobs::{refs_in_ask, BlobId};
 use crate::config::{MIB, MOST_MAX_PUSH_MIB};
 
-/// What the page shows, by the end of the file's name. Sound in webm is `.weba`; `type` beside `path` says
-/// anything else.
-const TYPES: [(&str, &str); 14] = [
+/// What the page shows, by the end of the file's name. Sound in webm is `.weba`, in mp4 `.m4a`; `type`
+/// beside `path` says anything else.
+const TYPES: [(&str, &str); 16] = [
     ("png", "image/png"),
     ("jpg", "image/jpeg"),
     ("jpeg", "image/jpeg"),
     ("gif", "image/gif"),
     ("webp", "image/webp"),
     ("webm", "video/webm"),
+    ("mp4", "video/mp4"),
+    ("m4a", "audio/mp4"),
     ("weba", "audio/webm"),
     ("ogg", "audio/ogg"),
     ("oga", "audio/ogg"),

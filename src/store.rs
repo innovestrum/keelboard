@@ -5,6 +5,7 @@
 //! names one is the event (ADR-0005).
 
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -681,6 +682,22 @@ impl Store {
 
     /// The blob with its bytes; `None` for an id never stored or already rotated out.
     pub fn blob(&self, id: BlobId) -> Result<Option<Blob>> {
+        let Some(meta) = self.blob_info(id)? else {
+            return Ok(None);
+        };
+        let whole = 0..meta.size;
+        self.blob_part(meta, whole)
+    }
+
+    /// The blob `meta` with only `part` of its bytes. A file that hasn't the stored size is an error: it is
+    /// damaged, and what it holds isn't what the range means.
+    pub fn blob_part(&self, meta: BlobMeta, part: Range<u64>) -> Result<Option<Blob>> {
+        let bytes = self.volume.read_part(meta.id, meta.size, part)?;
+        Ok(bytes.map(|bytes| Blob { meta, bytes }))
+    }
+
+    /// What is known of a blob without its bytes; `None` as in [`Store::blob`].
+    pub fn blob_info(&self, id: BlobId) -> Result<Option<BlobMeta>> {
         let meta = self
             .conn
             .query_row(
@@ -689,9 +706,7 @@ impl Store {
                 blob_row,
             )
             .optional()?;
-        let Some(meta) = meta else { return Ok(None) };
-        let meta = blob_meta(meta)?;
-        Ok(self.volume.read(id)?.map(|bytes| Blob { meta, bytes }))
+        meta.map(blob_meta).transpose()
     }
 
     /// The type a blob is stored with; `None` as in [`Store::blob`].
