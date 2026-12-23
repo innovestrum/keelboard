@@ -19,7 +19,8 @@
   const ours = Number(source.dataset.lines);
   source.remove();
 
-  const tell = (message) => parent.postMessage({ keelboard: 1, ...message }, "*");
+  /** With each message Chrome says whether there was a press in here, which the template can't make up. */
+  const tell = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   /** The board keeps a file under one address, and the one here goes with this frame. */
   const outside = (data) => JSON.parse(JSON.stringify(data).replaceAll(files, "/_blob/"));
   const inside = (data) => JSON.parse(JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`));
@@ -148,8 +149,8 @@
   // ---- the owner in here ----
 
   let told = -Infinity;
-  function isHere() {
-    if (performance.now() - told < TOLD_EVERY) return;
+  function isHere(sign) {
+    if (sign !== "pointerdown" && performance.now() - told < TOLD_EVERY) return;
     told = performance.now();
     tell({ here: true });
   }
@@ -157,7 +158,7 @@
     addEventListener(sign, ({ isTrusted }) => {
       if (!isTrusted) return;
       if (!["pointermove", "wheel"].includes(sign)) touched = performance.now();
-      isHere();
+      isHere(sign);
     }, { capture: true, passive: true });
   }
   addEventListener("pointerdown", () => (down = true), true);
@@ -181,12 +182,18 @@
 
   // ---- height and errors ----
 
+  // One that changes a size makes a browser report "ResizeObserver loop", which harms nothing, and WebKit doesn't
+  // say that it is only this. A frame later there is no loop.
+  window.ResizeObserver = class extends ResizeObserver {
+    constructor(callback) {
+      super((...seen) => requestAnimationFrame(() => callback(...seen)));
+    }
+  };
   let ready = false;
   const lineOf = (number) => (number > ours ? number - ours : 0);
   const lineIn = (stack) => lineOf(Number(/\/_frame\/[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
   addEventListener("error", ({ message, lineno, error }) => {
-    // The second one only says that a size was measured twice.
-    if (!message || message.startsWith("ResizeObserver loop")) return;
+    if (!message) return;
     const text = /^Script error\.?$/.test(message) ? MUTE : message.replace(/^Uncaught /, "");
     tell({ error: text, line: lineOf(lineno) || lineIn(error?.stack), ready });
   });

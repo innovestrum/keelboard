@@ -313,11 +313,10 @@ class Card {
 
   /**
    * The owner has marked something in the template. What it adds to marks for an older text stays as old as
-   * they are. Unless the browser vouches for the press, it waits for the button. Gives back what takes that
-   * off, for a browser that vouches a little later.
+   * they are. Unless the browser vouches for the press, it waits for the button.
    */
   take({ choice, extra }, isSure) {
-    if (this.closed || this.gone) return () => {};
+    if (this.closed || this.gone) return;
     const { held, made, ask, old } = this;
     const next = { ...held, ...(choice !== undefined && { choice }), ...(extra !== undefined && { extra }) };
     const at = {
@@ -329,13 +328,6 @@ class Card {
     this.edited(next, at, again);
     if (!isSure) this.holdBack();
     this.fill(this.held);
-    const { draft } = this;
-    return () => {
-      if (!draft || draft !== this.draft) return;
-      draft.waits = false;
-      this.storeDraft();
-      renderSending();
-    };
   }
 
   /** What the template shows as marked. */

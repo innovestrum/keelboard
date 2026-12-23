@@ -267,9 +267,6 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 
 /* The template of an ask, in its frame, and what stands there when it can't run. */
 .stage { margin: 0 0 14px; }
-.stage iframe { display: block; width: 100%; height: 80px; border: 0; border-radius: 4px; }
-/* The frame holds the focus, and what has it in there shows it. */
-.stage iframe:focus-visible { outline: none; }
 .stage .problems p { margin: 8px 0 0; color: var(--danger); font-size: 13px; }
 .failed { padding: 12px 14px; border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
 .failed:focus { outline: none; }

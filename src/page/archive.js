@@ -170,7 +170,7 @@ function decisionOf(ask, answer) {
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
   if (removedAt) return settledAt ? "" : "No agent has seen this yet. Until one does, it stays here.";
   if (!settledAt) return withdrawReason ?? "";
-  return [answer?.words, answer?.note].filter(Boolean).join("\n");
+  return [answer?.words && inSight(answer.words), answer?.note].filter(Boolean).join("\n");
 }
 
 function renderArchive() {

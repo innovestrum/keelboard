@@ -5,9 +5,10 @@
 //! `<iframe>`), and without one it gets neither the page's storage nor the files cookie, and `/api` and
 //! `/_blob` refuse it. What it may read hangs on its address instead, a random key for one ask in one version
 //! and one sign-in, that opens this ask's document and files and nothing else. What it sends to the page is
-//! the page's to check. Not stopped: false text in its own frame. A browser that doesn't know
-//! `Connection-Allowlist` leaves four ways out: a call by WebRTC, `preconnect`, a name looked up by
-//! `dns-prefetch`, and the connection for an address that the frame then isn't let go to.
+//! the page's to check. Not stopped: false text in its own frame, and after a press in it a text on the owner's
+//! clipboard. A browser that doesn't know `Connection-Allowlist` leaves four ways out: a call by WebRTC,
+//! `preconnect`, a name looked up by `dns-prefetch`, and the connection for an address that the frame then
+//! isn't let go to.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};

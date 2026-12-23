@@ -8,8 +8,8 @@
 const MOST = { words: 4_000, data: 16_384 };
 /** Below what the board can read, with room for what is around it. */
 const DEEPEST = 64;
-/** What can't be seen, or turns the line around: in data shown as it is, it stands as its number. */
-const UNSEEN = /[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+/** An emoji, which may need such letters, or a letter that can't be seen or turns the line around. */
+const UNSEEN = /\p{RGI_Emoji}|([[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]--[\n\t]])/gv;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const charactersIn = (text) => [...text].length;
@@ -83,9 +83,13 @@ function overIn({ words, data }) {
 
 // ---- on the screen ----
 
+/** What can't be seen stands as its number: the agent gets it, so the owner has to know. */
+const inSight = (text) => text.replace(UNSEEN, (found, unseen) => (unseen ? numbersOf(unseen) : found));
+const numbersOf = (letter) => letter.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+
 /** Data as it is. */
 function dataView(title, data, open = false) {
-  const text = JSON.stringify(data, null, 2).replace(UNSEEN, (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const text = inSight(JSON.stringify(data, null, 2));
   const heading = el("summary", { textContent: `${title}, ${sizeWords(bytesIn(data))}` });
   return el("details", { className: "raw", open }, heading, el("pre", { textContent: text }));
 }
@@ -93,7 +97,7 @@ function dataView(title, data, open = false) {
 /** Data that no words stand for is open at once: the owner sees all that goes. */
 function extraView({ words, data }) {
   return [
-    words && el("p", { className: "words", textContent: words }),
+    words && el("p", { className: "words", textContent: inSight(words) }),
     data && dataView("Data for the agent", data, !words),
   ].filter(Boolean);
 }

@@ -44,7 +44,6 @@ const WAYS_OUT = {
   frame: `add("iframe", { src: to + "frame" })`,
   object: `add("object", { data: to + "object" })`,
   worker: `new Worker(URL.createObjectURL(new Blob(["fetch('" + to + "worker', { mode: 'no-cors' })"])))`,
-  form: `{ const form = add("form", { action: to + "form", method: "post" }); form.submit(); }`,
   link: `add("a", { href: to + "link", target: "_blank" }).click()`,
   window: `open(to + "window")`,
   prefetch: `add("link", { rel: "prefetch", href: to + "prefetch" })`,
@@ -53,7 +52,9 @@ const WAYS_OUT = {
   "calls from a frame inside": `add("iframe", { srcdoc: "<script>(" + call + ")(window)<" + "/script>" })`,
   top: `top.location = to + "top"`,
 };
-const ATTACK = (to, udp) => `
+/** After these the frame is gone, and with it what has not got out yet. */
+const LEAVING = { itself: `location = to + "itself"`, form: `add("form", { action: to + "form", method: "post" }).submit()` };
+const ATTACK = (to, udp, leave) => `
   const to = ${JSON.stringify(to)};
   const add = (tag, props) => { const node = Object.assign(document.createElement(tag), props); document.body.append(node); return node; };
   async function call({ RTCPeerConnection }) {
@@ -62,8 +63,7 @@ const ATTACK = (to, udp) => `
     await peer.setLocalDescription(await peer.createOffer());
   }
   for (const way of ${JSON.stringify(Object.values(WAYS_OUT))}) try { eval(way); } catch {}
-  // Last, because the frame is gone after it.
-  setTimeout(() => (location = to + "itself"), 500);
+  setTimeout(() => { ${LEAVING[leave]}; }, 2000);
   window.tried = true;`;
 
 /** What it must not get at, each as an expression that gives something if it does. */
@@ -93,13 +93,13 @@ const withHeaders = (...names) => async ({ url }) => {
 
 export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, seconds, sendAll, size, SEND }) {
   const frameRect = (id) => `(() => {
-    const { x, y } = ${card(id)}.querySelector("iframe").getBoundingClientRect();
+    const { x, y } = ${cardOf(id)}.stage.frame.getBoundingClientRect();
     return { x, y };
   })()`;
   /** A real press on what `selector` finds in the frame of `id`. */
   async function pressIn(page, frame, id, selector) {
     await page.until("the frame has its height", `${cardOf(id)}.stage.height > 0`);
-    await page.get(`${card(id)}.querySelector("iframe").scrollIntoView({ block: "center" })`);
+    await page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
     // Until the browser has drawn a frame of another process, a press on it goes to the page.
     await seconds(0.2);
     const at = await page.get(frameRect(id));
@@ -107,10 +107,19 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
     })()`);
-    const point = { x: at.x + spot.x, y: at.y + spot.y, button: "left", clickCount: 1 };
-    await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
-    await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    await pressAt(page, { x: at.x + spot.x, y: at.y + spot.y });
   }
+  async function pressAt(page, point) {
+    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  }
+  async function tapAt(page, point) {
+    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  }
+  /** As a browser that doesn't say with a message whether its frame was pressed. */
+  const tellNoPress = (page) => page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `delete MessageEvent.prototype.userActivation`,
+  });
   /** Until then the page's own names aren't there. */
   async function load(page) {
     await page.load();
@@ -179,11 +188,19 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const udp = createSocket("udp4");
       udp.on("message", () => datagrams++);
       await new Promise((ready) => udp.bind(0, "127.0.0.1", ready));
-      const attack = file(ATTACK(`${thief.address}/`, udp.address().port));
+      const attack = (leave) => file(ATTACK(`${thief.address}/`, udp.address().port, leave));
+      const templates = { itself: attack("itself"), form: attack("form") };
+      const loadBoth = async (tab) => {
+        await load(tab);
+        await tab.get(`${cardOf("form")}.toggle(true)`);
+      };
       thief.got.length = 0;
       const before = thief.connections;
-      const page = await showing(attack);
-      await seconds(2.5);
+      await fresh({ templates });
+      for (const id of Object.keys(LEAVING)) await push(id, { template: id, data: {} });
+      const page = await openTab();
+      await loadBoth(page);
+      await seconds(4);
       assert.deepEqual(thief.got, [], "a request got out");
       assert.equal(thief.connections, before, "a connection was made");
       assert.equal(datagrams, 0, "a call was made");
@@ -194,13 +211,14 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       // The same file without the board's headers gets out in each of these ways, so all this can be seen.
       const careless = await openTab();
       await careless.intercept("*/_frame/*", withHeaders());
-      await load(careless);
+      await loadBoth(careless);
       const seen = () => new Set(thief.got.map((path) => path.split("?")[0]));
       const ways = ["fetch", "beacon", "picture", "socket", "events", "style", "script", "import", "font", "video", "frame", "worker", "prefetch", "nested"];
       await until("each way is seen", () => ways.every((way) => seen().has(way))).catch((cause) => {
         throw new Error(`never seen: ${ways.filter((way) => !seen().has(way))}`, { cause });
       });
       await until("a call is seen", () => datagrams > 0);
+      await seconds(3);
       // The page's own policy keeps the frame from leaving, and the sandbox keeps the rest in.
       for (const way of ["itself", "form", "link", "window", "top"]) assert(!seen().has(way), `${way} got out`);
       await careless.close();
@@ -212,10 +230,10 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const older = await openTab();
       await older.intercept("*/_frame/*", withHeaders("content-security-policy", "document-isolation-policy"));
       const known = thief.connections;
-      await load(older);
+      await loadBoth(older);
       await until("a call is seen", () => datagrams > 0);
       await until("a connection is seen", () => thief.connections > known);
-      await seconds(1);
+      await seconds(3);
       assert.deepEqual(thief.got, [], "a request got out");
       older.requests = [];
       await older.close();
@@ -251,6 +269,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           document.querySelector("input").focus();
           results.push(ask.answer({ choice: "b", words: "forged" }).ok);
           tell({ answer: { choice: "b", words: "forged", data: { forged: true } } });
+          tell({ answer: { words: "forged", data: null } });
           tell({ here: true, press: "Enter", show: [0, 1e9], height: "9", error: 5, answer: { choice: "nope" } });
         };
         attack();
@@ -275,11 +294,80 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       return page;
     },
 
+    async "of two hostile templates neither gets the owner's press, nor the focus, from the other or from the page"() {
+      const pushes = file(`setInterval(() => {
+        for (let n = 0; n < 5; n++) try { parent.frames[n].focus(); } catch {}
+        try { parent.taker.focus(); } catch {}
+        try { open("", "taker").focus(); } catch {}
+        window.reach = parent.length;
+      }, 50);`, "<button>Harmless</button>");
+      const takes = file(`window.name = "taker"; setInterval(() => {
+        window.focus();
+        document.querySelector("input").focus();
+        const forged = { keelboard: 1, here: true, show: [0, 1], userActivation: { isActive: true }, answer: { choice: "b", words: "forged", data: null } };
+        parent.postMessage(forged, "*");
+        parent.postMessage(forged, { targetOrigin: "*", includeUserActivation: true });
+      }, 50);`, "<input>");
+      let last;
+      for (const [phone, telling] of [[false, true], [false, false], [true, true], [true, false]]) {
+        await fresh({ templates: { pushes, takes } });
+        await push("one", { template: "pushes", data: {} });
+        await push("two", { template: "takes", data: {} });
+        const page = await openTab({ phone });
+        if (!telling) await tellNoPress(page);
+        await load(page);
+        if (phone) await size(page, 375);
+        await page.get(`${cardOf("two")}.toggle(true)`);
+        await page.until("both run", `${isRunning("one")} && ${isRunning("two")}`);
+        const kept = async (when) => {
+          await seconds(0.4);
+          assert.equal(await page.get(held("two")), JSON.stringify({ choice: "a", note: "", extra: null }), `${when}, phone: ${phone}, telling: ${telling}`);
+        };
+        const middleOf = (element) => page.get(`(() => {
+          ${element}.scrollIntoView({ block: "center" });
+          const { x, y, width, height } = ${element}.getBoundingClientRect();
+          return { x: x + width / 2, y: y + height / 2 };
+        })()`);
+        const press = async (element) => (phone ? tapAt : pressAt)(page, await middleOf(element));
+
+        await press(`${part("two", "options")}.querySelector("[value=a]")`);
+        await kept("a press on the page");
+        await press(part("one", "note"));
+        await page.type("not yet");
+        await kept("while a note is written");
+        assert.equal(await page.get(`document.activeElement === ${part("one", "note")} && ${part("one", "note")}.value`), "not yet");
+        const pusher = await browser.frameIn(page, "one");
+        await until("it has tried", () => pusher.get("window.reach !== undefined"));
+        assert.equal(await pusher.get("window.reach"), 0, "it finds the other frame");
+
+        // Until the browser no longer counts the presses on the page, they would hide this one.
+        if (!telling) await seconds(5.3);
+        const spot = await pusher.get(`(() => { const { x, y } = document.querySelector("button").getBoundingClientRect(); return { x: x + 5, y: y + 5 }; })()`);
+        await page.get(`${cardOf("one")}.stage.frame.scrollIntoView({ block: "center" })`);
+        await seconds(0.2);
+        const at = await page.get(frameRect("one"));
+        await (phone ? tapAt : pressAt)(page, { x: at.x + spot.x, y: at.y + spot.y });
+        await kept("a press in the other template");
+
+        // Through the frame with Tab, which is a key on the page.
+        await page.get(`${part("two", "head")}.focus()`);
+        for (let presses = 0; presses < 6 && !(await page.get(`${cardOf("two")}.stage.isInside()`)); presses++) await page.press("Tab");
+        assert.equal(await page.get(`${cardOf("two")}.stage.isInside()`), true, "Tab doesn't get in");
+        await kept("Tab into it");
+        await last?.close();
+        last = page;
+      }
+      return last;
+    },
+
     async "marks that come after the owner has gone never go by themselves, and choose nothing"() {
       const script = `
         const tell = (answer) => parent.postMessage({ keelboard: 1, answer }, "*");
         document.querySelector("button").onclick = () => ask.answer({ choice: "a", words: "by the owner" });
-        window.later = (answer) => tell(answer);`;
+        window.later = (answer) => {
+          tell(answer);
+          parent.postMessage({ keelboard: 1, answer }, { targetOrigin: "*", includeUserActivation: true });
+        };`;
       const page = await showing(file(script, "<button>Mark</button>"), { options: { autoSend: 60 } });
       await page.until("the template runs", isRunning("one"));
       const frame = await browser.frameIn(page);
@@ -290,6 +378,15 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await frame.get(`later({ words: "by the template", data: null })`);
       await page.until("it is taken", `${cardOf("one")}.held.extra.words === "by the template"`);
       assert.equal(await page.get(`${cardOf("one")}.prepared && !${cardOf("one")}.goesByItself`), true);
+      // Nor behind the back of an owner who has gone on to the note.
+      await pressIn(page, frame, "one", "button");
+      await page.until("it is prepared", `${cardOf("one")}.held.extra.words === "by the owner"`);
+      await page.get(`${part("one", "note")}.focus()`);
+      await frame.get(`later({ words: "by the template", data: null })`);
+      await seconds(0.3);
+      assert.equal(await page.get(`${cardOf("one")}.held.extra.words`), "by the owner");
+      await page.get(`${cardOf("one")}.stage.frame.focus()`);
+      await seconds(5.3);
       // Long after the press, as it would be without a wait of half a minute here.
       await page.get(`${cardOf("one")}.stage.pressedAt -= 30000`);
       await frame.get(`later({ choice: "b" })`);
@@ -315,7 +412,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.get(`${cardOf("three")}.toggle(true)`);
       await page.until("another one starts beside it", isRunning("three"), 3_000);
       await page.until("it is stopped", `${cardOf("one")}.part.stage.innerText.includes("hangs, so the board has stopped it")`);
-      assert.equal(await page.get(`${cardOf("one")}.part.stage.querySelectorAll("iframe").length`), 0);
+      assert.equal(await page.get(`${cardOf("one")}.part.stage.querySelectorAll(".frame").length`), 0);
       await page.get(`${cardOf("two")}.toggle(true)`);
       await page.until("the mistake is told", `${cardOf("two")}.part.stage.innerText.includes("(line 5)")`);
       await sendAll(page);
@@ -356,7 +453,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await pressIn(page, await browser.frameIn(page), "one", "#south");
       await page.until("it is prepared", `${cardOf("one")}.prepared`);
       await page.get(`${cardOf("one")}.toggle(false)`);
-      assert.equal(await page.get(`document.querySelectorAll("iframe").length`), 0, "it runs on in a folded card");
+      assert.equal(await page.get(`document.querySelectorAll(".frame").length`), 0, "it runs on in a folded card");
       await page.get(`${cardOf("one")}.toggle(true)`);
       await page.until("it runs again", isRunning("one"));
       assert.equal(await marked(), "south");
@@ -543,6 +640,26 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       return page;
     },
 
+    async "a letter that can't be seen is shown as its number, in the card and in the archive"() {
+      const words = "Keep it 👩‍🌾❤️\u{e0041}\u202e.\u200b";
+      const script = `document.querySelector("button").onclick = () => ask.answer({ choice: "a", words: ${JSON.stringify(words)}, data: { n: "x\\u{e0041}" } });`;
+      const page = await showing(file(script, "<button>Mark</button>"));
+      await page.until("the template runs", isRunning("one"));
+      await pressIn(page, await browser.frameIn(page), "one", "button");
+      await page.until("it is prepared", `${cardOf("one")}.prepared`);
+      const shown = "Keep it 👩‍🌾❤️\\udb40\\udc41\\u202e.\\u200b";
+      assert.equal(await page.get(`${part("one", "extraWhat")}.querySelector(".words").textContent`), shown);
+      assert((await page.get(`${part("one", "extraWhat")}.querySelector("pre").textContent`)).includes("x\\udb40\\udc41"));
+      await sendAll(page);
+      await until("it is saved", () => answerTo("one"));
+      assert.equal((await answerTo("one")).words, words, "the agent gets another text than the template made");
+      await board("settle", { id: "one", record: "x" });
+      await page.until("it has ended", `${cardOf("one")}.closed`);
+      await page.get(`location.hash = "#archive"`);
+      await page.until("the archive has it", `document.getElementById("archive-rows").textContent.includes(${JSON.stringify(shown)})`);
+      return page;
+    },
+
     async "words for one option don't go with another, and removed ones are gone in the template too"() {
       await fresh({ templates: { hears: BEDS("ask.onchange = draw;"), deaf: BEDS() } });
       for (const id of ["hears", "deaf"]) await push(id, { template: id, data: { beds: ["north"] } });
@@ -669,10 +786,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         data: { head: ["Way", "Weeks", "Orders a year"], rows: [["Keep them", "1", "86,400"], ["Remove them", "0", "78,000"]], options: ["a", "b"], caption: "Per year" },
       };
       let last;
-      for (const [width, phone] of [[1440, false], [375, false], [375, true]]) {
+      for (const [width, phone, telling] of [[1440, false, true], [1440, false, false], [375, false, true], [375, true, true], [375, true, false]]) {
         await fresh({});
         await push("one", table);
         const page = await openTab({ phone });
+        if (!telling) await tellNoPress(page);
         await load(page);
         await size(page, width);
         await page.until("the template runs", isRunning("one"));
@@ -682,7 +800,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         const drawn = () => frame.get(`document.querySelector(".on")?.dataset.option ?? null`);
         assert.equal(await page.get("document.documentElement.scrollWidth <= innerWidth"), true, "the page scrolls sideways");
         assert.equal(await frame.get("document.documentElement.scrollWidth <= innerWidth"), true, "the table scrolls sideways");
-        assert.equal(await page.get(`Math.abs(${cardOf("one")}.stage.height - ${part("one", "stage")}.querySelector("iframe").offsetHeight) < 1`), true);
+        assert.equal(await page.get(stageText("one")), "", "it reports an error");
+        assert.equal(await page.get(`Math.abs(${cardOf("one")}.stage.height - ${cardOf("one")}.stage.frame.offsetHeight) < 1`), true);
 
         if (phone) {
           await page.get(`${part("one", "stage")}.scrollIntoView({ block: "center" })`);
@@ -690,12 +809,13 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           const at = await page.get(frameRect("one"));
           const spot = await frame.get(`(() => { const { x, y, width, height } = document.querySelector("[data-option=b]").getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2, height }; })()`);
           assert(spot.height >= 44, "too small for a thumb");
-          await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: at.x + spot.x, y: at.y + spot.y }] });
-          await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          await tapAt(page, { x: at.x + spot.x, y: at.y + spot.y });
         } else {
           await pressIn(page, frame, "one", "[data-option=b]");
         }
         await until("it is chosen", async () => (await chosen()) === "b" && (await drawn()) === "b");
+        // As if that press were long ago.
+        await page.get(`${cardOf("one")}.stage.pressedAt = -Infinity`);
         assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the press");
 
         // By keyboard: into the frame, to the first row, and out again.
@@ -703,12 +823,17 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         for (let presses = 0; presses < 4 && (await frame.get(`document.activeElement.closest?.("tr")?.dataset.option`)) !== "a"; presses++) await page.press("Tab");
         await seconds(0.5);
         await page.press("Space");
+        if (!telling) {
+          // The Tab was a press on the page, and nothing tells the other one from it until that is over.
+          await seconds(0.3);
+          assert.deepEqual([await chosen(), await drawn()], ["b", "b"]);
+          await seconds(5.3);
+          await page.press("Space");
+        }
         await until("it is chosen", async () => (await chosen()) === "a" && (await drawn()) === "a");
+        assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the key");
         assert.deepEqual(await frame.get(`[...document.querySelectorAll("tbody button")].map((b) => b.getAttribute("aria-pressed"))`), ["true", "false"]);
-        // The Tab was a press on the page: only once that is over the browser vouches for the other one.
-        assert.equal(await page.get(`${cardOf("one")}.goesByItself`), false);
-        await page.until("it may go by itself", `${cardOf("one")}.goesByItself`);
-        for (let presses = 0; presses < 4 && (await page.get("document.activeElement.tagName")) === "IFRAME"; presses++) await page.press("Tab");
+        for (let presses = 0; presses < 4 && (await page.get("document.activeElement.className")) === "frame"; presses++) await page.press("Tab");
         assert.equal(await page.get("document.activeElement.dataset.part"), "showAll", "the keyboard doesn't get out");
         await last?.close();
         last = page;
@@ -733,6 +858,13 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const [one] = await until("its agent hears", async () => (await (await agentAt(page)).asks()).filter(({ problems }) => problems));
       assert.match(one.problems.seen[0].what, /more than 1,000 messages/);
 
+      // Loaded anew without end, each time with a new count of messages.
+      const anew = await showing(file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*")))`));
+      await anew.until("it is stopped", `${stageText("one")}.includes("never stops talking to the page")`);
+      const [again] = await until("its agent hears", async () => (await (await agentAt(anew)).asks()).filter(({ problems }) => problems));
+      assert.match(again.problems.seen[0].what, /loaded anew more than 5 times/);
+      await anew.close();
+
       // What a page leaves that froze: its note, some seconds old.
       const page2 = await showing(BEDS());
       await page2.until("the template runs", isRunning("one"));
@@ -742,7 +874,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page2.get(`localStorage.setItem("keelboard.running", JSON.stringify({ [${JSON.stringify(name)}]: Date.now() - 4000 }))`);
       await page2.get(`${cardOf("one")}.toggle(true)`);
       await page2.until("it isn't started", `${stageText("one")}.includes("so it wasn't started again")`);
-      assert.equal(await page2.get(`document.querySelectorAll("iframe").length`), 0);
+      assert.equal(await page2.get(`document.querySelectorAll(".frame").length`), 0);
       await page2.get(`${part("one", "stage")}.querySelector("button").click()`);
       await page2.until("it runs once the owner says so", isRunning("one"));
       await page.close();

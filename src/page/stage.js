@@ -2,7 +2,7 @@
 
 // The page's side of a template (ADR-0017). It runs in a frame that has no origin (src/api/frame.rs), so all it
 // can do is send messages, and nothing in them is trusted: a message can mark an answer while the owner is in
-// the frame, and none can send one.
+// the frame, and none can send one. Whether the owner is there and has pressed something, the browser says.
 
 /** Only what the board gives as the address of a frame becomes one. */
 const FRAME_URL = /^\/_frame\/[0-9a-f]{32}\/$/;
@@ -18,38 +18,45 @@ const MOST_TOLD = 5;
 const PRESS_LASTS = 30_000;
 /** No browser counts a press as fresh for longer. */
 const FRESH = 5_200;
+/** So often in a row a template without `onchange` is loaded anew, with no sign of the owner in between. */
+const MOST_RESTARTS = 5;
 
 const stages = new Set();
 
-window.addEventListener("message", ({ source, data }) => {
+window.addEventListener("message", ({ source, data, userActivation }) => {
   if (data?.keelboard !== 1) return;
-  for (const stage of stages) if (stage.frame && stage.frame.contentWindow === source) stage.hear(data);
+  for (const stage of stages) if (stage.frame && stage.frame.contentWindow === source) stage.hear(data, userActivation);
 });
 
 // ---- whether a press was in a frame ----
 
+/** Chrome says with a message whether its frame was pressed. A template can leave that out, but not make it up. */
+const TELLS = "userActivation" in MessageEvent.prototype;
+
 /**
- * The browser tells the page that there was a press, in a frame too, but not where. `fresh` is on while the
- * last one on the page itself would explain that. `isTab`: that one can bring the focus into a frame.
+ * Another browser tells the page only that there was a press, here or in some frame. `fresh` is on while the
+ * last one on the page itself would explain that.
  */
-const ownPress = { at: -Infinity, isTab: false, fresh: false };
+const ownPress = { at: -Infinity, fresh: false };
+/** The stages that were in sight while the last press was fresh: a finger can only have been on one of them. */
+const suspects = new Set();
 
 for (const sign of ["pointerdown", "pointerup", "touchend", "keydown"]) {
-  window.addEventListener(sign, ({ isTrusted, key }) => {
-    if (isTrusted) Object.assign(ownPress, { at: performance.now(), isTab: key === "Tab", fresh: true });
+  window.addEventListener(sign, ({ isTrusted }) => {
+    if (isTrusted) Object.assign(ownPress, { at: performance.now(), fresh: true });
   }, { capture: true, passive: true });
 }
 
-function isPressFresh() {
+function isSomeFramePressed() {
   const active = navigator.userActivation.isActive;
   if (!active || performance.now() - ownPress.at > FRESH) ownPress.fresh = false;
-  return active;
+  if (!active) suspects.clear();
+  else for (const stage of stages) if (stage.isInSight()) suspects.add(stage);
+  return active && !ownPress.fresh;
 }
 
-/** Its end has to be seen, or the next press in a frame would pass for this one. */
-setInterval(() => {
-  if (ownPress.fresh) isPressFresh();
-}, 200);
+/** The end of a press has to be seen, or the next one would pass for it. */
+if (!TELLS) setInterval(isSomeFramePressed, 200);
 
 // ---- templates that froze the page ----
 
@@ -112,6 +119,7 @@ class Stage {
     this.name = `${keyOf(ask)} ${ask.version}`;
     this.told = new Set();
     this.pressedAt = -Infinity;
+    this.restarts = 0;
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
@@ -136,10 +144,14 @@ class Stage {
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     // Behind the `#`, so that they are there before its first line, and no server gets them.
     frame.src = `${got.saved}#${encodeURIComponent(marks)}`;
-    if (this.height) frame.style.height = `${this.height}px`;
+    Object.assign(frame.style, { display: "block", width: "100%", height: `${this.height || 80}px`, border: "0", borderRadius: "4px", outline: "none" });
     Object.assign(this, { frame, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
     this.lines = el("div", { className: "problems", role: "status" });
-    this.root.replaceChildren(frame, this.lines);
+    // Out of `parent.frames`: from there another template could move the focus into this one.
+    const place = el("div", { className: "frame" });
+    this.shadow = place.attachShadow({ mode: "closed" });
+    this.shadow.append(frame);
+    this.root.replaceChildren(place, this.lines);
     this.root.hidden = false;
     stages.add(this);
     running.note(this.name);
@@ -151,7 +163,7 @@ class Stage {
     clearInterval(this.timer);
     if (!stages.delete(this)) return;
     running.forget(this.name);
-    this.frame.remove();
+    this.shadow.host.remove();
     Object.assign(this, { frame: null, ready: false });
   }
 
@@ -189,20 +201,25 @@ class Stage {
     if (now === this.seen) return;
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
-    if (!this.taking) this.tell({ current });
+    if (this.taking) return;
+    this.restarts = 0;
+    this.tell({ current });
   }
 
   // ---- what comes out of it ----
 
-  hear(message) {
+  /** `activation`: whether there was a press in this very frame, in a browser that tells. */
+  hear(message, activation) {
     if (++this.heardNow > MOST_HEARD) {
       this.fail(FLOODS, { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
       return;
     }
-    this.act(message);
+    const isPressed = this.isPressed(activation);
+    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
+    this.act(message, isPressed);
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer, covers }) {
+  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer, covers }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) this.begun = true;
     if (ready) {
@@ -221,10 +238,15 @@ class Stage {
       this.report(refused, 0);
       if (lost) this.say(NOT_ADDED);
     }
-    if (deaf && this.ready) this.restart();
+    if (deaf && this.ready) this.startOver();
     if (here) isHere();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
-    if (isObject(answer)) this.answer(answer);
+    if (isObject(answer)) this.answer(answer, isPressed);
+  }
+
+  startOver() {
+    if (++this.restarts <= MOST_RESTARTS) this.restart();
+    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
   }
 
   settleCovers(covers) {
@@ -248,38 +270,43 @@ class Stage {
     else this.fail(`The template of this ask is broken: ${text}.`);
   }
 
-  /** The owner has put the focus there, which no template can do by itself. */
+  /** Whether the owner has just pressed something in here. A press on the page or in another frame isn't one. */
+  isPressed(activation) {
+    if (TELLS) return activation?.isActive === true;
+    if (!isSomeFramePressed()) return false;
+    // A finger gives a frame no focus in WebKit, so the page does, if it can only have been this one.
+    const isOnlyOne = suspects.size === 1 && suspects.has(this);
+    if (isOnlyOne && !this.isInside() && this.owner.take && matchMedia("(pointer: coarse)").matches) this.frame.focus();
+    return this.isInside();
+  }
+
+  isInSight() {
+    const { top, bottom } = this.frame.getBoundingClientRect();
+    return bottom > 0 && top < innerHeight;
+  }
+
+  /** The owner has put the focus there. */
   isInside() {
-    // A finger gives a frame no focus in WebKit. There was a press then, and not on the page.
-    const coarse = matchMedia("(pointer: coarse)").matches;
-    if (coarse && document.activeElement !== this.frame && isPressFresh() && !ownPress.fresh) this.frame.focus();
-    return document.activeElement === this.frame;
+    return this.shadow?.activeElement === this.frame;
   }
 
   /**
    * The focus stays in the frame when the owner goes away, and sending by itself comes later. So another option
-   * takes a press as well, and what came without a fresh one waits for the button.
+   * takes a press as well, and what came without a fresh one waits for the button. Some browsers let a frame
+   * take the focus by itself, so with no press in it at all nothing counts.
    */
-  answer(sent) {
-    const fresh = this.isInside() && isPressFresh();
-    if (fresh) this.pressedAt = performance.now();
+  answer(sent, isPressed) {
     const parts = this.owner.take && this.isInside() ? partsOf(sent, this.ask) : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
-    if (!parts || (chooses && performance.now() - this.pressedAt > PRESS_LASTS)) {
+    const since = performance.now() - this.pressedAt;
+    if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
       this.tell({ current: this.owner.marks() });
       return;
     }
-    // With Tab the focus comes in with a press on the page. Once that one is over, another one still tells.
-    const unclear = fresh && ownPress.fresh && ownPress.isTab;
     this.taking = true;
-    const vouch = this.owner.take(parts, fresh && !unclear);
+    this.owner.take(parts, isPressed);
     this.sync();
     this.taking = false;
-    if (!unclear) return;
-    const { at } = ownPress;
-    setTimeout(() => {
-      if (ownPress.at === at && navigator.userActivation.isActive) vouch();
-    }, at + FRESH - performance.now());
   }
 
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
@@ -311,7 +338,7 @@ class Stage {
   /** The question, the options and the note never depend on it. */
   fail(text, { again = false, what = "" } = {}) {
     if (what) this.report(what, 0);
-    const wasInside = this.frame && document.activeElement === this.frame;
+    const wasInside = this.frame && this.isInside();
     this.stop();
     const start = el("button", { type: "button", textContent: "Start it again" });
     start.addEventListener("click", () => {
