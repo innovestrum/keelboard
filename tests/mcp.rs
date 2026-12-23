@@ -878,6 +878,13 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
         .unwrap()
         .to_owned();
     assert!(guide.contains(r#"{"action": "save""#) && guide.contains("kb-compare"));
+    // As clients send it that leave no field out.
+    let empty = json!({ "action": "guide", "name": null, "version": null });
+    let same = client.request(
+        "tools/call",
+        json!({ "name": "template", "arguments": empty }),
+    );
+    assert_eq!(same["result"]["content"][0]["text"], guide);
     let more = json!({ "action": "guide", "name": "seats" });
     client.refused("template", more, "usage", "mend");
 

@@ -3530,12 +3530,43 @@ fn a_title_in_the_example_or_a_script_is_text() {
     s.push(&ENG, "q", ask.clone(), None).unwrap();
     assert_eq!(s.data_lacks(&ask).unwrap(), Vec::<String>::new());
     let listed = s.templates().unwrap().pop().unwrap();
-    assert_eq!((&*listed.about, listed.example), ("Icons", example));
+    assert_eq!((&*listed.about, listed.example), ("Icons", Some(example)));
     let kept = s.template("icons", None).unwrap().html;
     assert_eq!(
         kept.replace("<meta name=\"keelboard\" content=\"1\">", ""),
         html
     );
+}
+
+/// As a file that an earlier version took for one.
+#[test]
+fn a_template_that_cant_be_read_takes_no_other_out_of_the_list() {
+    let name = format!("keelboard-unreadable-{}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("board.db");
+    let mut s = Store::open(path.to_str().unwrap()).unwrap();
+    for name in ["bad", "good"] {
+        s.save_template(&ENG, name, &seats(name), None).unwrap();
+    }
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let broken = "update templates set html = '<title>x</title>' where name = 'bad'";
+    assert_eq!(conn.execute(broken, []).unwrap(), 1);
+    let listed = s.templates().unwrap();
+    assert_eq!(listed.len(), 5);
+    let about = |name: &str| {
+        let found = listed.iter().find(|listed| listed.name == name).unwrap();
+        found.about.clone()
+    };
+    assert!(about("bad").starts_with("Can't be read: "));
+    assert_eq!(about("good"), "good");
+
+    let mut ask = ask(&ENG, T1);
+    ask["template"] = json!("bad");
+    s.push(&ENG, "q", ask.clone(), None).unwrap();
+    assert_eq!(s.data_lacks(&ask).unwrap(), Vec::<String>::new());
+    drop((s, conn));
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]

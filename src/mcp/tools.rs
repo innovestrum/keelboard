@@ -41,8 +41,10 @@ type Result<T> = std::result::Result<T, Failed>;
 
 /// The text for the agent, and whether it is a refusal.
 pub fn call(tool: &str, arguments: Map<String, Value>) -> (String, bool) {
+    // Some clients send `null` for what they leave out.
+    let mut given = arguments.iter().filter(|(_, value)| !value.is_null());
     let is_guide = arguments.get("action") == Some(&"guide".into());
-    if tool == TEMPLATE && is_guide && arguments.len() == 1 {
+    if tool == TEMPLATE && is_guide && given.all(|(name, _)| name == "action") {
         return (guide(include_str!("template.txt")), false);
     }
     match reply(tool, Arguments(arguments)) {

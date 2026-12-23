@@ -230,10 +230,11 @@ pub struct TemplateInfo {
     pub name: String,
     /// 0 for one of keelboard's own.
     pub version: i64,
-    /// Its `<title>`.
+    /// Its `<title>`, up to 300 characters and then a "…".
     pub about: String,
-    /// Of the `data` it takes. A name in it that ends in `?` may be left out.
-    pub example: Value,
+    /// Of the `data` it takes. A name in it that ends in `?` may be left out. `None` if it is over 2 KiB.
+    pub example: Option<Value>,
+    pub example_bytes: usize,
     /// The version of the interface it was written for.
     pub interface: u32,
 }

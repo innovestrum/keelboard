@@ -17,6 +17,9 @@ use crate::templates::{data_lacks, Templates};
 pub(super) const VERSION_FIELD: &str = "templateVersion";
 /// The version of one that is built into the program.
 const OURS: i64 = 0;
+/// A list has all templates, and an agent pays for every word of it.
+const MAX_ABOUT_CHARS: usize = 300;
+const MAX_EXAMPLE_BYTES: usize = 2 * 1024;
 
 impl Store {
     /// The templates that a push can name now, keelboard's own first.
@@ -24,7 +27,7 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare("select name, version, html from templates where is_current order by name")?;
-        // One file at a time: together they may be larger than the memory there is.
+        // One file at a time, of which little is kept: together they may be larger than the memory there is.
         let saved = stmt.query_map([], |r| {
             Ok(info(r.get(0)?, r.get(1)?, r.get_ref(2)?.as_str()?))
         })?;
@@ -149,15 +152,21 @@ impl Store {
 
 /// One that can't be read says so in its place, so that it takes no other out of the list.
 fn info(name: String, version: i64, html: &str) -> TemplateInfo {
-    let (about, example, interface) = match Sheet::of(html) {
+    let (mut about, example, interface) = match Sheet::of(html) {
         Ok(sheet) => (sheet.about, sheet.example, sheet.interface),
         Err(e) => (format!("Can't be read: {e}"), json!({}), None),
     };
+    if let Some((end, _)) = about.char_indices().nth(MAX_ABOUT_CHARS) {
+        about.truncate(end);
+        about.push('…');
+    }
+    let example_bytes = example.to_string().len();
     TemplateInfo {
         name,
         version,
         about,
-        example,
+        example: (example_bytes <= MAX_EXAMPLE_BYTES).then_some(example),
+        example_bytes,
         interface: interface.unwrap_or(INTERFACE),
     }
 }

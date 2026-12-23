@@ -35,7 +35,7 @@ impl Sheet {
             .filter(|title| !title.is_empty());
         let Some(about) = about else {
             let why = "the template has no <title>: it says in one line what the template is for";
-            return Err(Error::Invalid(why.into()));
+            return invalid(html, why);
         };
         Ok(Sheet {
             about,
@@ -47,7 +47,6 @@ impl Sheet {
 
 /// From `<script type="application/json" id="example">`.
 pub(crate) fn example_in(html: &str) -> Result<Value> {
-    let invalid = |why: String| Err(Error::Invalid(why));
     let is_example = |tag: &Tag| {
         tag.attribute("id") == Some("example")
             && (tag.attribute("type")).is_some_and(|t| t.eq_ignore_ascii_case("application/json"))
@@ -56,16 +55,29 @@ pub(crate) fn example_in(html: &str) -> Result<Value> {
         .find(is_example)
         .and_then(|tag| tag.content(html))
     else {
-        return invalid(
-            r#"the template has no example of its data: <script type="application/json" id="example">{…}</script>"#
-                .into(),
-        );
+        let why = r#"the template has no example of its data: <script type="application/json" id="example">{…}</script>"#;
+        return invalid(html, why);
     };
     match serde_json::from_str(json) {
         Ok(example @ Value::Object(_)) => Ok(example),
-        Ok(_) => invalid("the example in the template is no JSON object, as `data` is".into()),
-        Err(e) => invalid(format!("the example in the template isn't JSON: {e}")),
+        Ok(_) => Err(Error::Invalid(
+            "the example in the template is no JSON object, as `data` is".into(),
+        )),
+        Err(e) => Err(Error::Invalid(format!(
+            "the example in the template isn't JSON: {e}"
+        ))),
     }
+}
+
+/// `why`, and the reason that can't be seen in the file: a browser is kinder to a drawing without an end.
+fn invalid<T>(html: &str, why: &str) -> Result<T> {
+    let mut tags = Tags::of(html);
+    tags.by_ref().for_each(drop);
+    let hint = match tags.drawings {
+        0 => "",
+        _ => ". An <svg> or <math> in it is never closed, and nothing behind that is read",
+    };
+    Err(Error::Invalid(format!("{why}{hint}")))
 }
 
 /// The number that the board has written into the file, or the author.
@@ -118,12 +130,7 @@ fn meta_in(html: &str) -> Option<Tag<'_>> {
 }
 
 fn named<'a>(html: &'a str, name: &'static str) -> impl Iterator<Item = Tag<'a>> {
-    let tags = Tags {
-        html,
-        at: 0,
-        drawings: 0,
-    };
-    tags.filter(move |tag| tag.name.eq_ignore_ascii_case(name))
+    Tags::of(html).filter(move |tag| tag.name.eq_ignore_ascii_case(name))
 }
 
 /// Each with its value.
@@ -189,6 +196,14 @@ impl<'a> Iterator for Tags<'a> {
 }
 
 impl<'a> Tags<'a> {
+    fn of(html: &'a str) -> Self {
+        Tags {
+            html,
+            at: 0,
+            drawings: 0,
+        }
+    }
+
     /// The tag that begins at `start`, or nothing for one in a drawing. `None` if the file ends in it.
     fn opened(&mut self, start: usize) -> Option<Option<Tag<'a>>> {
         let (name, attributes, end) = parts(self.html, start + 1)?;
@@ -335,7 +350,11 @@ mod tests {
                 .unwrap_err()
                 .to_string();
             assert!(told.contains("no <title>"), "{none}: {told}");
+            assert!(!told.contains("never closed"), "{told}");
         }
+        let endless = format!("<div><svg><path d='M0 0'/></div><title>x</title>{EXAMPLE}");
+        let told = Sheet::of(&endless).unwrap_err().to_string();
+        assert!(told.contains("never closed"), "{told}");
     }
 
     #[test]
