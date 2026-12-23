@@ -123,7 +123,10 @@ fn a_draft_is_not_on_the_page_and_wakes_no_poll() {
         (&before["asks"], &before["cursor"])
     );
     for (route, body) in [
-        ("answer", json!({ "choice": "a", "note": "", "for": T2 })),
+        (
+            "answer",
+            json!({ "choice": "a", "note": "", "for": T2, "askVersion": 1 }),
+        ),
         ("remove", json!({ "for": T2 })),
         ("remove", json!({ "for": T1 })),
     ] {
@@ -152,7 +155,7 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
         ..api()
     };
     let (server, _) = serve(store, api, Limits::from(&Config::default()));
-    let sent = json!({ "choice": "a", "note": " only small ones ", "for": T1 });
+    let sent = json!({ "choice": "a", "note": " only small ones ", "for": T1, "askVersion": 1 });
     let (status, _, saved) = post(server.addr, "/api/asks/open/answer", &sent);
     assert_eq!((status, &saved["note"]), (200, &json!("only small ones")));
 
@@ -352,6 +355,7 @@ fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
         let given = AnswerIn {
             choice: Some("b".into()),
             for_created_at: T1.into(),
+            ask_version: 1,
             ..AnswerIn::default()
         };
         s.answer_ask("settled", given).unwrap();
@@ -362,7 +366,7 @@ fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
         s.delete_now("gone").unwrap();
     });
     let before = write(&board, |s| s.cursor().unwrap());
-    let sent = json!({ "choice": "a", "note": "", "for": T1 });
+    let sent = json!({ "choice": "a", "note": "", "for": T1, "askVersion": 1 });
     for (id, status, code) in [
         ("replaced", 409, "stale"),
         ("settled", 409, "closed"),
@@ -380,8 +384,45 @@ fn an_answer_to_an_ask_that_is_no_longer_the_one_seen_is_refused() {
     stop(server);
 }
 
+/// The page is behind by a correction. The same body is good again after a settling and a reopening, which
+/// change nothing of what the owner saw.
 #[test]
-fn an_answer_takes_only_choice_note_and_for() {
+fn an_answer_to_a_text_that_was_corrected_since_is_refused_with_a_code_of_its_own() {
+    let (server, board) = board_with(|s| push(s, "q"));
+    let shown = |addr| get(addr, "/api/board").2["asks"][0]["version"].clone();
+    assert_eq!(shown(server.addr), 1);
+    let path = "/api/asks/q/answer";
+    let seen =
+        |version: i64| json!({ "choice": "a", "note": "x", "for": T1, "askVersion": version });
+    write(&board, |s| {
+        let mut doc = ask(T1);
+        doc["options"][0]["label"] = json!("Remove them all");
+        s.push(&role(), "q", doc, Some(1)).unwrap();
+    });
+    let before = write(&board, |s| s.cursor().unwrap());
+    // The option that is gone is no reason of its own: the whole text is another one.
+    for choice in ["a", "z", "later"] {
+        let mut sent = seen(1);
+        sent["choice"] = json!(choice);
+        let refused = post(server.addr, path, &sent);
+        assert_refused(&refused, 409, "ask_corrected", choice);
+        assert_eq!(refused.2["version"], 2);
+    }
+    assert_eq!(write(&board, |s| s.cursor().unwrap()), before);
+    assert_eq!(shown(server.addr), 2);
+    assert_eq!(post(server.addr, path, &seen(2)).0, 200);
+    write(&board, |s| {
+        s.settle(&role(), "q", Some(1), None).unwrap();
+        s.reopen("q").unwrap();
+        assert_eq!(s.ask("q").unwrap().unwrap().version, 4);
+    });
+    assert_eq!(shown(server.addr), 2);
+    assert_eq!(post(server.addr, path, &seen(2)).0, 200);
+    stop(server);
+}
+
+#[test]
+fn an_answer_takes_only_choice_note_and_the_ask_it_is_for() {
     let (server, board) = board_with(|s| push(s, "q"));
     let path = "/api/asks/q/answer";
     for (field, value) in [
@@ -389,7 +430,7 @@ fn an_answer_takes_only_choice_note_and_for() {
         ("marks", json!([])),
         ("auth", json!("passkey")),
     ] {
-        let mut sent = json!({ "choice": "a", "note": "", "for": T1 });
+        let mut sent = json!({ "choice": "a", "note": "", "for": T1, "askVersion": 1 });
         sent[field] = value;
         let refused = post(server.addr, path, &sent);
         assert_refused(&refused, 400, "malformed", field);
@@ -402,21 +443,30 @@ fn an_answer_takes_only_choice_note_and_for() {
         "[]",
         r#"{"choice":"a"}"#,
         r#"{"choice":1,"for":""}"#,
+        // A page of an older build, still open after an upgrade: it can't tell which text its owner saw.
+        r#"{"choice":"a","note":"","for":"2026-12-21T09:00:00Z"}"#,
+        r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":"1"}"#,
     ] {
         let refused = post_with(server.addr, path, &[JSON], body);
         assert_refused(&refused, 400, "malformed", body);
     }
     for (sent, code) in [
-        (json!({ "choice": "z", "for": T1 }), "invalid"),
-        (json!({ "choice": null, "note": " ", "for": T1 }), "empty"),
+        (
+            json!({ "choice": "z", "for": T1, "askVersion": 1 }),
+            "invalid",
+        ),
+        (
+            json!({ "choice": null, "note": " ", "for": T1, "askVersion": 1 }),
+            "empty",
+        ),
     ] {
         assert_refused(&post(server.addr, path, &sent), 422, code, code);
     }
     assert!(write(&board, |s| s.answer("q").unwrap()).is_none());
     // An answer in the owner's own words, then "later" over it.
     for sent in [
-        json!({ "note": "neither", "for": T1 }),
-        json!({ "choice": "later", "for": T1 }),
+        json!({ "note": "neither", "for": T1, "askVersion": 1 }),
+        json!({ "choice": "later", "for": T1, "askVersion": 1 }),
     ] {
         assert_eq!(post(server.addr, path, &sent).0, 200, "{sent}");
     }
@@ -458,6 +508,7 @@ fn settled(s: &mut Store, id: &str) {
     let given = AnswerIn {
         choice: Some("a".into()),
         for_created_at: T1.into(),
+        ask_version: 1,
         ..AnswerIn::default()
     };
     let answer = s.answer_ask(id, given).unwrap().version;
@@ -524,7 +575,7 @@ fn a_reopening_takes_the_end_the_owner_saw_and_no_later_one() {
     assert_eq!(events.len(), 1, "a second reopening changes nothing");
 
     // Answered and settled once more: a click on the page from before must not undo that.
-    let sent = json!({ "choice": "b", "note": "", "for": T1 });
+    let sent = json!({ "choice": "b", "note": "", "for": T1, "askVersion": 1 });
     assert_eq!(post(addr, "/api/asks/q/answer", &sent).0, 200);
     write(&board, |s| {
         s.settle(&role(), "q", Some(2), None).unwrap();
@@ -562,6 +613,7 @@ fn a_deletion_takes_exactly_what_the_owner_was_shown() {
         let given = AnswerIn {
             choice: Some("b".into()),
             for_created_at: T1.into(),
+            ask_version: 1,
             ..AnswerIn::default()
         };
         s.answer_ask("again", given).unwrap();
@@ -669,7 +721,7 @@ fn a_reopening_meets_a_deletion_and_a_settle_at_the_same_moment() {
 
 // ---- who may call ----
 
-const VALID: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z"}"#;
+const VALID: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}"#;
 
 #[test]
 fn a_request_from_another_page_is_refused_before_it_reads_or_writes() {
@@ -713,7 +765,7 @@ fn a_request_from_another_page_is_refused_before_it_reads_or_writes() {
 fn an_oversized_body_is_refused_and_the_client_hears_why() {
     let (server, board) = board_with(|s| push(s, "q"));
     let path = "/api/asks/q/answer";
-    let note = |len| json!({ "note": "x".repeat(len), "for": T1 }).to_string();
+    let note = |len| json!({ "note": "x".repeat(len), "for": T1, "askVersion": 1 }).to_string();
     let spare = MAX_DOC_BYTES - note(0).len();
     // The first fits as a request, but not as the stored answer, which also has its time.
     for len in [spare, spare + 1, 8 * MAX_DOC_BYTES] {

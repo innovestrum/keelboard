@@ -302,7 +302,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
 | `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
 | `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
-| `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
+| `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for", "askVersion"}`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
 | `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |

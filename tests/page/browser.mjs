@@ -24,7 +24,7 @@ export async function until(what, probe, patience = PATIENCE) {
 }
 
 const KEYS = {
-  Tab: [9], Enter: [13, "\r"], Space: [32, " "], Escape: [27], ArrowDown: [40], ArrowUp: [38],
+  Tab: [9], Enter: [13, "\r"], Space: [32, " "], Escape: [27], Backspace: [8], ArrowDown: [40], ArrowUp: [38],
 };
 
 export class Browser {

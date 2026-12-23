@@ -90,6 +90,16 @@ pub enum Error {
         given: String,
         live: String,
     },
+    /// Its role has corrected the ask since the owner saw it: an option may say something else now.
+    #[error(
+        "ask {id} was corrected, now at version {current}, and the answer is to version {given}"
+    )]
+    AskCorrected {
+        id: String,
+        /// Of the last push, see [`crate::Store::pushed_version`].
+        current: i64,
+        given: i64,
+    },
     #[error("a re-push of {0} must keep its createdAt")]
     CreatedAtChanged(String),
     /// The older ask is closed when the new one goes up, so a correction comes too late to name one.

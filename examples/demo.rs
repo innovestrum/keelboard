@@ -236,6 +236,7 @@ fn settle(
 ) -> Outcome<()> {
     let ask = store.ask(id)?.ok_or("the demo's own ask")?;
     let answer = AnswerIn {
+        ask_version: ask.version,
         choice: choice.map(Into::into),
         note: note.into(),
         for_created_at: ask.doc["createdAt"].as_str().unwrap_or_default().into(),

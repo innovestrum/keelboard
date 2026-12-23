@@ -359,6 +359,12 @@ impl Store {
         read_answer(&self.conn, id)
     }
 
+    /// The version that the last push gave the ask. From there to its own version it is the same text:
+    /// a settling and a reopening move that one too.
+    pub fn pushed_version(&self, ask: &Versioned) -> Result<i64> {
+        pushed_version(&self.conn, ask)
+    }
+
     /// Asks of one role (or all), optionally of one status, in the order they arrived.
     pub fn list(&self, role: Option<&Role>, status: Option<&str>) -> Result<Vec<Versioned>> {
         let mut stmt = self.conn.prepare(
@@ -538,8 +544,8 @@ impl Store {
 
     // ---- owner writes ----
 
-    /// The owner's answer from the page. It names the `createdAt` of the ask it was given to,
-    /// so a late write or a stale draft never answers a re-pushed ask.
+    /// The owner's answer from the page. It names the ask it was given to, by its `createdAt` and by the
+    /// version of its last push, so it never answers another ask or a text the owner hasn't seen.
     pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
@@ -555,6 +561,16 @@ impl Store {
                 id: id.into(),
                 given: input.for_created_at,
                 live: created.into(),
+            });
+        }
+        // Before the option: one that is gone is only a sign of this. A version still to come is from a
+        // board that was restored since.
+        let pushed = pushed_version(&tx, &live)?;
+        if !(pushed..=live.version).contains(&input.ask_version) {
+            return Err(Error::AskCorrected {
+                id: id.into(),
+                current: pushed,
+                given: input.ask_version,
             });
         }
         let note = input.note.trim().to_string();
@@ -857,6 +873,14 @@ fn refs_of(conn: &Connection, sql: &str, given: impl Params) -> Result<HashSet<B
 fn is_used(conn: &Connection, id: &str) -> Result<bool> {
     let sql = "select exists(select 1 from events where subject = ?1)";
     Ok(conn.query_row(sql, [id], |r| r.get(0))?)
+}
+
+/// See [`Store::pushed_version`]. The event log knows it: a publish is in it with the version of the draft.
+fn pushed_version(conn: &Connection, ask: &Versioned) -> Result<i64> {
+    let sql = "select payload ->> '$.version' from events
+               where subject = ?1 and kind = 'ask.pushed' order by seq desc limit 1";
+    let pushed = conn.query_row(sql, [&ask.id], |r| r.get(0)).optional()?;
+    Ok(pushed.unwrap_or(ask.version))
 }
 
 fn live_ask(conn: &Connection, id: &str) -> Result<Versioned> {

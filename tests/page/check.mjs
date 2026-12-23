@@ -27,6 +27,8 @@ const OPTIONS = [
   { key: "a", label: "Keep", detail: "One week of work." },
   { key: "b", label: "Remove", detail: "One hour of work." },
 ];
+/** The same letters with another meaning. */
+const SWAPPED = [{ key: "a", label: "Remove them all" }, { key: "b", label: "Keep" }];
 const askOf = (id, more = {}) => ({
   title: `Title ${id}`, question: `Question ${id}?`, status: "open", createdAt: T1, role: "engineering",
   options: OPTIONS, recommended: "a", ...more,
@@ -83,12 +85,24 @@ async function open(page, id) {
 
 /** Chooses, writes and sends, as with a mouse. */
 async function answer(page, id, choice, words) {
+  await prepare(page, id, choice, words);
+  await click(page, id, "Send answer");
+}
+
+/** Chooses and writes, and doesn't send. */
+async function prepare(page, id, choice, words) {
   await open(page, id);
   if (choice) await page.get(`${card(id)}.querySelector("input[value=${choice}]").click()`);
   await page.get(`${card(id)}.querySelector("textarea").focus()`);
   if (words) await page.type(words);
-  await click(page, id, "Send answer");
 }
+
+// ---- for an ask that was corrected ----
+
+const CHANGED = "The question has changed since you marked this. Check that it still fits:";
+/** What the card names as made for an older text. */
+const oldParts = (id) => `(${card(id)}.querySelector("[data-part=corrected]").offsetParent ? [...${card(id)}.querySelectorAll("[data-part=oldParts] li")].map((li) => li.textContent) : [])`;
+const sendOff = (id) => `${card(id)}.querySelector("[data-part=send]").disabled`;
 
 /** Sends an answer the board refuses: the page says why and keeps the text. */
 async function sendRefused(page, id, why) {
@@ -155,10 +169,12 @@ const QR_HASHES = [
   [363, "14c576ae7384"], [412, "d3ed3fd39099"],
 ];
 
-/** An answer that doesn't come from this page, but from another device. */
+/** An answer that doesn't come from this page, but from another device, which has read the board just now. */
 async function sendAnswer(id, fields) {
   const headers = { "Content-Type": "application/json", Authorization: `Bearer ${await board("signed-in")}` };
-  const body = JSON.stringify({ ...fields, for: T1 });
+  const { asks } = await (await fetch(`${base}/api/board`, { headers })).json();
+  const { version } = asks.find((ask) => ask.id === id);
+  const body = JSON.stringify({ ...fields, for: T1, askVersion: version });
   const reply = await fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers, body });
   assert.equal(reply.status, 200);
 }
@@ -1232,7 +1248,7 @@ const checks = {
     await refused("closed", "The agent has closed this ask. Your answer was not saved.");
     await refused("removed", "This ask was removed. Your answer was not saved.");
     await refused("gone", "This ask is no longer on the board. Your answer was not saved.");
-    await refused("corrected", "This option is no longer there. Your answer was not saved. Choose another one.");
+    await refused("corrected", "The question has changed since you opened it. Your answer was not saved. Read it again.");
 
     release(null);
     await page.until("the correction shows", `${card("corrected")}.querySelectorAll(".option").length === 1`);
@@ -1244,8 +1260,188 @@ const checks = {
     }
     assert.equal(await page.get(`Boolean(${card("closed")} || ${card("removed")})`), false, "they are in the archive");
     assert.equal(await page.get(note("corrected")), "text for corrected");
-    await answer(page, "corrected", "a");
+    assert(await page.get(says("corrected", "the option “Remove” is no longer there: choose another one")));
+    await page.get(`${card("corrected")}.querySelector("input").click()`);
+    await click(page, "corrected", "Checked, keep it");
+    await click(page, "corrected", "Send answer");
     await page.until("the second try is saved", tagged("corrected", "Answered: Keep"));
+    return page;
+  },
+
+  async "what the owner prepared before a correction waits until they have checked it, also over a reload"() {
+    const page = await show(["one", "two"], { phone: true });
+    await prepare(page, "one", "a", "only the small on");
+    await push("one", { options: SWAPPED });
+    await page.until("the card says so", says("one", CHANGED));
+    assert.deepEqual(await page.get(oldParts("one")), [`the option “Remove them all”; when you chose it, it said “Keep”`, "your note"]);
+    assert(await page.get(`Boolean(${card("one")}.querySelector("[role=alert] ul"))`), "a screen reader isn't told");
+    assert(await page.get(says("one", "Sending is off until you have checked what you marked.")));
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+    // The end of a word that the correction came into is no look at the new text.
+    await page.type("es");
+    await click(page, "one", "Send answer");
+    await page.load();
+    await page.until("it is still there after a reload", `${card("one")} && ${note("one")} === "only the small ones"`);
+    assert.equal(await page.get(`${card("one")}.querySelector("input:checked").value`), "a");
+    assert.deepEqual(await page.get(oldParts("one")), [`the option “Remove them all”; when you chose it, it said “Keep”`, "your note"]);
+    assert.equal(await page.get(sendOff("one")), true);
+    assert.equal(await answerTo("one"), null, "the old choice went out with the new text");
+
+    // An option chosen now is for the new text. The note isn't checked by that.
+    await page.get(`${card("one")}.querySelector("input[value=b]").click()`);
+    assert.deepEqual(await page.get(oldParts("one")), ["your note"]);
+    assert.equal(await page.get(sendOff("one")), true);
+    await click(page, "one", "Checked, keep it");
+    assert.deepEqual(await page.get(oldParts("one")), []);
+    assert(await page.get(says("one", "Kept, and not sent yet.")));
+    assert.equal(await page.focused(), "Send answer");
+    assert.equal(await answerTo("one"), null);
+    await click(page, "one", "Send answer");
+    await page.until("it is sent", tagged("one", "Answered: Keep"));
+    const { choice, note: words, askVersion } = await answerTo("one");
+    assert.deepEqual([choice, words, askVersion], ["b", "only the small ones", 2]);
+    return page;
+  },
+
+  async "a correction with nothing prepared shows the new text and asks for nothing"() {
+    const page = await show(["one"]);
+    await prepare(page, "one", null, "x");
+    await page.press("Backspace");
+    await push("one", { options: SWAPPED });
+    await page.until("the correction shows", says("one", "Remove them all"));
+    assert.deepEqual(await page.get(oldParts("one")), []);
+    assert.equal(await page.get(`${card("one")}.querySelector("input:checked")`), null);
+    await answer(page, "one", "b", "words");
+    await page.until("it is sent at once", tagged("one", "Answered: Keep"));
+    return page;
+  },
+
+  async "an answer on its way when the ask is corrected is refused, kept, and can be removed and brought back"() {
+    const page = await show(["one", "two"]);
+    const poll = await holdBoard(page);
+    await poll.hold();
+    await prepare(page, "one", "a", "my words");
+    for (const id of ["one", "two"]) await push(id, { options: SWAPPED });
+    await click(page, "one", "Send answer");
+    await page.until("it is refused", says("one", "The question has changed since you opened it. Your answer was not saved. Read it again."));
+    assert.equal(await page.get(note("one")), "my words");
+    await open(page, "two");
+    await click(page, "two", "Later");
+    await page.until("so is \"later\"", says("two", "The question has changed since you opened it. Your answer was not saved."));
+    poll.release();
+    await page.until("the new text shows", `${says("one", CHANGED)} && ${says("two", "Remove them all")}`);
+    assert(await page.get(says("one", "Your answer was not saved.")));
+    assert.equal(await page.get(says("one", "since you opened it")), false, "it says the same twice");
+    assert.equal(await page.get(sendOff("one")), true);
+    assert.equal(await page.get(sendOff("two")), false, "nothing was prepared there");
+    for (const id of ["one", "two"]) assert.equal(await answerTo(id), null, "the board took it");
+
+    await click(page, "one", "Remove all");
+    const form = `[${card("one")}.querySelector("input:checked")?.value ?? null, ${note("one")}]`;
+    assert.deepEqual(await page.get(form), [null, ""]);
+    assert.equal(await page.focused(), "Undo");
+    await page.press("Enter");
+    assert.deepEqual(await page.get(form), ["a", "my words"]);
+    assert.deepEqual(await page.get(oldParts("one")), ["the option “Remove them all”; when you chose it, it said “Keep”", "your note"]);
+    await click(page, "one", "Checked, keep it");
+    await click(page, "one", "Send answer");
+    await page.until("it is sent", tagged("one", "Answered: Remove them all"));
+    assert.deepEqual([(await answerTo("one")).choice, (await answerTo("one")).note], ["a", "my words"]);
+    return page;
+  },
+
+  async "an option that a correction took away can't be kept, the note beside it can"() {
+    const page = await show(["one", "two"]);
+    await prepare(page, "one", "b", "my words");
+    await prepare(page, "two", "b");
+    for (const id of ["one", "two"]) await push(id, { options: OPTIONS.slice(0, 1) });
+    const gone = "the option “Remove” is no longer there: choose another one";
+    await page.until("both say so", `${says("one", gone)} && ${says("two", gone)}`);
+    assert.equal(await page.get(`Boolean(${button("two", "Checked")})`), false, "there is nothing to keep");
+    // Writing on doesn't make the lost option go unseen.
+    await page.get(`${card("one")}.querySelector("textarea").focus()`);
+    await page.type(", all of them");
+    assert.deepEqual(await page.get(oldParts("one")), [gone, "your note"]);
+    await click(page, "one", "Checked, keep only the note");
+    await click(page, "one", "Send answer");
+    await page.until("it is sent", tagged("one", "Answered in your own words"));
+    assert.equal((await answerTo("one")).choice, null);
+    await page.get(`${card("two")}.querySelector("input[value=a]").click()`);
+    assert.deepEqual(await page.get(oldParts("two")), []);
+    await click(page, "two", "Send answer");
+    await page.until("it is sent", tagged("two", "Answered: Keep"));
+    return page;
+  },
+
+  async "an earlier answer isn't sent again for a corrected ask unchecked, and \"later\" leaves it here"() {
+    const page = await show(["one", "two"]);
+    await answer(page, "one", "a", "my words");
+    await page.until("it is sent", tagged("one", "Answered: Keep"));
+    await push("one", { options: SWAPPED });
+    await open(page, "one");
+    await page.until("the card says so", says("one", "The question has changed since your answer. The agent sees that it is for an older one."));
+    assert.deepEqual(await page.get(oldParts("one")), ["the option “Remove them all”; when you chose it, it said “Keep”", "your note"]);
+    assert.equal(await page.get(sendOff("one")), true);
+    await page.load();
+    await page.until("the board shows", card("one"));
+    await open(page, "one");
+    assert.deepEqual(await page.get(oldParts("one")), ["the option you chose, which now says “Remove them all”", "your note"]);
+    // Settling and reopening move the ask's version, and change nothing of what the owner sees.
+    await click(page, "one", "Checked, keep it");
+    assert(await page.get(tagged("one", "Answered before the question changed")));
+    await click(page, "one", "Change answer");
+    await page.until("it is sent", tagged("one", "Answered: Remove them all"));
+    await board("settle", { id: "one" });
+    await page.until("it is settled", says("one", "Taken on by the agent"));
+    await reopenElsewhere("one");
+    await page.until("it is open", tagged("one", "Reopened"));
+    await open(page, "one");
+    assert.deepEqual(await page.get(oldParts("one")), []);
+    await push("one");
+    await page.until("the reopened one is corrected", `${oldParts("one")}.length === 2`);
+    assert.equal(await page.get(sendOff("one")), true);
+
+    await prepare(page, "two", "b", "half a thought");
+    await push("two", { options: SWAPPED });
+    await page.until("the card says so", says("two", CHANGED));
+    await click(page, "two", "Later");
+    await page.until("it is put off", tagged("two", "Later"));
+    const { choice, note: words } = await answerTo("two");
+    assert.deepEqual([choice, words], ["later", ""], "an old note went along");
+    await page.load();
+    await page.until("the board shows", card("two"));
+    assert.equal(await page.get(note("two")), "half a thought");
+    assert.deepEqual(await page.get(oldParts("two")), ["the option “Keep”; when you chose it, it said “Remove”", "your note"]);
+    return page;
+  },
+
+  async "a page from before versions is told to reload, and its text is there after that"() {
+    const page = await show(["same", "other"]);
+    // What such a page sends and keeps.
+    await page.get(`{
+      const now = window.fetch;
+      window.fetch = (path, options = {}) => {
+        const { askVersion, ...body } = JSON.parse(options.body ?? "{}");
+        return now(path, options.body ? { ...options, body: JSON.stringify(body) } : options);
+      };
+    }`);
+    for (const id of ["same", "other"]) await prepare(page, id, "a", `text for ${id}`);
+    await click(page, "same", "Send answer");
+    await page.until("it says what to do", says("same", "Your answer was not saved. Reload the page and try again."));
+    assert.equal(await answerTo("same"), null);
+    await page.get(`{
+      const kept = JSON.parse(sessionStorage.getItem("keelboard.drafts.1"));
+      for (const [, draft] of kept) { delete draft.at; delete draft.ask.version; }
+      sessionStorage.setItem("keelboard.drafts.1", JSON.stringify(kept));
+    }`);
+    await visit(page, true);
+    await push("other", { options: SWAPPED });
+    await page.load();
+    await page.until("the text is there", `${card("same")} && ${note("same")} === "text for same" && ${note("other")} === "text for other"`);
+    assert.deepEqual(await page.get(oldParts("same")), []);
+    assert.deepEqual(await page.get(oldParts("other")), ["the option “Remove them all”; when you chose it, it said “Keep”", "your note"]);
+    await click(page, "same", "Send answer");
+    await page.until("it is sent", tagged("same", "Answered: Keep"));
     return page;
   },
 
@@ -1333,9 +1529,9 @@ const checks = {
     await sendAnswer("two", { choice: "a" });
     await page.until("the other answer shows", tagged("two", "Answered: Keep"));
     assert.equal(await page.get(note("two")), "still writing");
-    // A correction may take the chosen option away; its letter is all that is left.
+    // The option may say something else now, or be gone.
     await push("two", { options: OPTIONS.slice(1), recommended: null });
-    await page.until("the letter shows", tagged("two", "Answered: a"));
+    await page.until("the heading names no option", tagged("two", "Answered before the question changed"));
     // The agent acts on it at once: what was being written can no longer be sent, and says so.
     await board("settle", { id: "two" });
     await page.until("the close is explained", says("two", "The agent has taken your earlier answer on. Your text was not sent. To send it, reopen the ask in the archive."));
@@ -2055,7 +2251,7 @@ const checks = {
     const width = (id, part) => page.get(`Math.round(${card(id)}.querySelector("${part}").getBoundingClientRect().width)`);
     for (const long of ["many words ".repeat(40).trim(), "w".repeat(400)]) {
       await push("two", { options: [{ key: "a", label: long }] });
-      if (!(await answerTo("two"))) await sendAnswer("two", { choice: "a" });
+      await sendAnswer("two", { choice: "a" });
       await page.until("the whole option shows", tagged("two", `Answered: ${long}`));
       assert(await width("two", ".lines") >= await width("one", ".lines"), "the answer squeezes the title");
       const cut = `[...${card("two")}.querySelectorAll("h2 span, h2 bdi")].some((n) => n.scrollWidth > n.clientWidth && n.clientWidth)`;
