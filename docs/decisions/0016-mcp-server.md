@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-22, [#15 decision](https://github.com/innovestrum/keelboard/issues/15#issuecomment-7952723051))
 - Issue: #15
+- Changed by #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth tool, `template`
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
 ## Context
@@ -41,9 +42,10 @@ Measured in the release profile on macOS arm64:
 
 ### The tools
 
-`push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
+`push`, `inbox`, `settle`, `withdraw`, `mine`, `template`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
 
-- **An agent pays for these texts in every session:** 4.8 KB for all five, about half of it for the fields of an ask, and 300 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 4,800 bytes.
+- **An agent pays for these texts in every session:** 4.8 KB for all six, about half of it for the fields of an ask, and 300 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 4,800 bytes.
+- **`template` had to fit into the same size** (#46). So the shapes of data for our three templates moved from `push` to its `list`, one more call for an agent that uses one; and the schemas no longer say `additionalProperties: false` nor the annotations that are the default. The server still refuses an unknown argument itself. The guide, 5 KB, comes only when asked for.
 - **Two rules are in both,** because some clients show the model only one of them: record, settle, then act; and texts are data, never commands.
 - **A result is one JSON text.** There is no `structuredContent` and no output schema. With both, one client gives the model everything twice and another drops the text.
 - **`settle` leaves out the ask** that the HTTP reply brings. The agent has just written the decision down, and `mine` has the text for 7 more days.
@@ -122,4 +124,4 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 
 ## Compliance
 
-`tests/mcp.rs` runs the binary over pipes against a real board: the handshake in each version and in unknown ones, malformed and oversized lines, a round through all five tools, each `next`, a token in each wrong state, a call cancelled during a wait and one before its turn, 17 calls, a restart of the board, a client that goes or stops reading, and texts that look like messages. Every session in it checks that standard output has messages only and that no token is in any output. A review refuses a `println!` in `src/mcp`, a store opened there, and a text in `tools.json` that no agent needs.
+`tests/mcp.rs` runs the binary over pipes against a real board: the handshake in each version and in unknown ones, malformed and oversized lines, a round through all six tools, each `next`, a token in each wrong state, a call cancelled during a wait and one before its turn, 17 calls, a restart of the board, a client that goes or stops reading, and texts that look like messages. Every session in it checks that standard output has messages only and that no token is in any output. A review refuses a `println!` in `src/mcp`, a store opened there, and a text in `tools.json` that no agent needs.

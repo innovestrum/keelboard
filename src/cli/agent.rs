@@ -37,7 +37,7 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   mine <id>                  one ask with its texts: yours, or a draft of another role
        --files <dir>         save its files there
 
-  template list              the forms an ask can name, each with an example of its data
+  template list              the forms an ask can name, each with an example of its data (a name with ? may be left out)
   template guide             how to write one of your own for a question that needs it, 5 KB of text
   template try <file.html>   write a file that shows it in a browser, without a board
        --data <ask.json>     with this ask and its files; --out <file> names the file to write

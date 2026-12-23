@@ -1,8 +1,8 @@
 # 0017: Templates that agents write
 
-- Status: Accepted for what is built (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7977073243)); the page part of #44, as shown, accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)); the parts, `compare`, `gallery` and `files` drawn by `gallery`, as shown, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)). The rest is the plan; each part is shown to the owner before it is built in
+- Status: Accepted for what is built (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7977073243)); the page part of #44, as shown, accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)); the parts, `compare`, `gallery` and `files` drawn by `gallery`, as shown, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)); saving, trying and reusing templates (#46), with the [rules](#who-may-change-a-template-and-what-is-lost), accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)). The rest is the plan; each part is shown to the owner before it is built in
 - Issues: #94 (the design), #44, #66, #46, #67 (building it)
-- Built so far: [both parts of #44](#order-of-building): the format, the store and its migration, the routes, what agents read, the frame, `ask`, the answer on the card and our `table`; and #66: the ready parts, the full window, `compare`, `gallery`, and the `files` of every ask drawn by `gallery`. Still the plan, and marked with its issue where it stands beside what is built: saving, `try` and the interface's version (#46), keys for the page (#67)
+- Built so far: [both parts of #44](#order-of-building): the format, the store and its migration, the routes, what agents read, the frame, `ask`, the answer on the card and our `table`; and #66: the ready parts, the full window, `compare`, `gallery`, and the `files` of every ask drawn by `gallery`; and #46: the six commands, saved templates and their versions, and the interface's version. Still the plan, and marked with its issue where it stands beside what is built: keys for the page (#67)
 - Changes [0007](0007-universal-board.md), [0008](0008-ask-format.md), [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md), and a line each in 0004, 0005, 0011, 0014, 0015 and 0016: [what changes where](#what-changes-where)
 
 ## Context
@@ -20,7 +20,7 @@ What is built was tried in Chrome 159 on a Mac, wide and at 375 px, and its test
 ### A template
 
 - **One HTML file with its own CSS and JS, up to 1 MiB.** An ask names it and brings only `data`. Free code, no list of allowed elements.
-- **`<title>` says what it is for, and `<script type="application/json" id="example">` shows its `data`.** Both are required, because they are all that another session needs to use it; `list` returns them. The board checks nothing else in the file.
+- **`<title>` says what it is for, and `<script type="application/json" id="example">` shows its `data`.** Both are required, because they are all that another session sees before it uses it; `list` returns them, a title over 300 characters cut with a mark and in place of an example over 2 KiB its `exampleBytes`. Besides the interface's version the board checks nothing else in the file.
 - **The board writes the version of the interface into the file at `save`,** as `<meta name="keelboard" content="1">` behind the title, if there is none. See [below](#the-version-of-the-interface).
 - **`ask` is there before the first line runs:** `id`, `version`, `title`, `question`, `options`, `recommended`, `data`, `current`, `answer({choice, words, data})`, `onchange`, and `covers`, which [may be left out](#the-options-stand-once).
 - **Files:** `{"path": "a.png"}` anywhere in `data` sends the file, and the template gets its address as a text. A `type` may stand beside `path`, as in `files`. An object with any other field, `{"path": "M0 0", "colour": "red"}`, is data and stays. The stored value is a `/_blob/` address, so the rules for files (0005, 0014) hold as they are.
@@ -28,27 +28,44 @@ What is built was tried in Chrome 159 on a Mac, wide and at 375 px, and its test
 ### Commands
 
 ```
-keelboard template guide                             how to write one, 4.9 KB
-keelboard template list                              ours and saved ones: name, what for, example of data
+keelboard template guide                             how to write one, 5 KB
+keelboard template list                              ours and saved ones: name, version, what for, example of data
 keelboard template try seats.html [--data ask.json]  a file to open in any browser: a bar shows the answer and plays the owner
-keelboard template save seats seats.html             {"name":"seats","version":1}
-keelboard template read seats --out seats.html
+keelboard template save seats seats.html             {"name":"seats","version":1}; --version <n> to replace it
+keelboard template read seats --out seats.html       --version <n> for an older one
 keelboard template remove seats --version 1
 keelboard push hall-friday friday.json               "template": "seats", "data": {…} in the ask
 ```
 
-In MCP it is one more tool, `template`, with `action` and an absolute `path`. The guide comes only when asked for. The tools' texts grow from 4.6 to 6.1 KB.
+In MCP it is one more tool, `template`, with `action` and an absolute `path`. The guide comes only when asked for. The tools' texts stay under 4.8 KB ([0016](0016-mcp-server.md#the-tools)); the plan had expected 6.1.
 
 - **`push` and `template save` can both be sent again.** Another file under a used name is `version_required`, like an ask: two agents may pick one name by chance.
-- **Any role may replace or remove any template.** One project, one level of trust. The event log names the role.
+- **The same ask pushed again with its current `--version` takes a template mended since.** Without it an agent would have to change a word of the ask. If the template is the same, it changes nothing.
+- **`try` needs no board and no token.** It writes one file with the template, the ask and its files, in the same frame and behind the same script as on the page, and refuses the file and the ask as `save` and `push` would. A picture of the example that isn't there is drawn as a placeholder, and the reply names it. What it plays of the owner: another option, words and data taken away, the ask opened again, the full window, phone width. With a list of two asks as `--data` it plays the correction from the first to the second; with one ask only its version goes up. It doesn't check the ask's `files`, and has no other templates beside it.
+- **`try` and `read` write only a file whose name ends in `.html`,** and none over a file of somebody else's: the text may be another agent's, and must not become a program or a setting.
 - **`push` and `try` say in `dataLacks` what the example has and the data doesn't,** down into lists: `marks[].at: 3 of 12`. Only the top level isn't enough, because the items are what is usually wrong. A name that ends in `?` in the example may be left out. It isn't a refusal.
 - **An ask brings no HTML of its own.** A one-off costs one more command, and there is one way to do it. The next session finds it in the list.
 
+### Who may change a template, and what is lost
+
+Rules 1 to 4 were accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)).
+
+1. **Any role may replace any template, and remove any but our three.** One project, one level of trust. The page doesn't announce it; the event log names the role.
+2. **An ask keeps the version of its template until its agent corrects the ask.** Then it takes the current one, also if another role made that. A version that no ask and no answer on the board needs is deleted for good.
+3. **Our three are version 0 of their names.** An agent puts its own in the place of one by naming version 0, and removing its own brings ours back.
+4. **A push of the same ask at its current version takes a template mended since.** The owner sees "The question has changed" only if they had marked or answered something.
+
+- **Nothing here can be undone** except by saving the old file again: the board has no command that brings a replaced or removed template back, and once no ask or answer needs an old version, its file is gone. An agent that wants to keep one reads it first.
+- **The number of templates has no limit,** and the page doesn't show it. `list` gets longer with each.
+- **A version number never comes twice for a name,** not after a removal either: the event log knows the last one.
+- **What an agent saves under one of our names isn't ours** for the page: it waits for a press of the owner like any other.
+
 ### An ask keeps its look
 
-- An ask keeps the version that was current at its push. `template` stays the name the agent sent, so a push sent again compares equal; the version of a saved one goes into a field that only the board writes (#46). A correction of the ask takes the current one.
-- An older version stays for as long as an ask on the board uses it or an answer there was made with it, and goes with the last one. `read --version` gives it. The same after `remove`: only new pushes are refused (`unknown_template`).
-- Templates are a table in `board.db`, so an export and a backup carry them. An import has to copy the table.
+- `template` stays the name the agent sent, so a push sent again compares equal. The version of a saved one is in `templateVersion`, which only the board writes. `push`, `mine` and `settle` give it as `template: {name, version}` beside the ask, so an ask that was read can be pushed again.
+- `read --version` gives an older version while something needs it. After `remove` too, only new pushes are refused (`unknown_template`).
+- Templates are a table in `board.db`, so an export and a backup carry them, and an import takes only a table in which every template can be read.
+- **Known limit:** if the owner keeps marks through a correction, the answer names the version that made them. That one may be gone by then, and can't be read any more.
 - **Not covered:** a newer keelboard may draw its own templates and elements differently, as it may its page.
 
 ### In a sandboxed frame
@@ -74,7 +91,7 @@ The frame costs an agent nothing we found, and "only the owner answers" also hol
 - **A browser without such processes freezes with the template,** WebKit for as long as the loop runs. The tab has to be closed. The page therefore keeps a note of each one that runs, and doesn't start a frozen one by itself again.
 - **Height:** the frame reports that of its content. **Width:** its own, so `@media` is the strip.
 - **Full window** is the frame made as large as the window by our page, under a bar of ours with the choice and "Close". It works where a browser has no full screen for frames. Escape, "Close" and the browser's "Back" end it, and everything else on the page is out of reach meanwhile, also an ask that arrives. A template opens it with the ready parts, there is no call of its own for it yet.
-- **The full window takes a press in this very frame,** as an answer does, and a new one after "Close" or "Back". Safari and Firefox don't say whose press it was, so there an agent's template waits until the page's own last press is about 5 s old, and what it asked for goes if the owner does something on the page meanwhile. **Our own three don't wait:** they ask only when they were pressed. The board tells the page with `ours` in the reply to that `POST`. It goes by where the code comes from: a file that an agent saves under one of our names (#46) isn't ours.
+- **The full window takes a press in this very frame,** as an answer does, and a new one after "Close" or "Back". Safari and Firefox don't say whose press it was, so there an agent's template waits until the page's own last press is about 5 s old, and what it asked for goes if the owner does something on the page meanwhile. **Our own three don't wait:** they ask only when they were pressed. The board tells the page with `ours` in the reply to that `POST`. It goes by where the code comes from: a file that an agent saves under one of our names isn't ours.
 - **Broken:** if it throws while it loads, hangs, sends over 1,000 messages in a second and a half or has itself loaded anew again and again, a box with the reason and the raw data stands in its place. A later error is a line below. The question, the options and the note never depend on it.
 - **Nothing from the internet.** What an ask shows stays on the board, the page works offline and looks the same next week. A library goes into the file. A refused address shows as a line below the template.
 - **It runs only while its ask is open on the page.** The archive draws it too, with the marks of the answer, and nothing can be prepared there.
@@ -107,7 +124,7 @@ With the options in a table and again below it, a card on a phone was longer tha
 
 - **One call for both,** instead of `say` and a second call beside it: each call replaces words and data together, so they can't come from two different moments. `ask.current` holds the same three and `askVersion`, also after leaving the ask, a reload and a reopening. That is the template's memory.
 - **In the format** an answer gains `words` and `data`; `data` is today's `project` of an answer under the name it has on an ask. `note` stays what the owner typed, so an agent can tell the owner's words from the template's.
-- **Limits:** `words` 4,000 characters, `data` 16,384 bytes as JSON; the whole answer 64 KiB as today. **Nothing is cut.** Over a limit the card says by how much and "Too long" in place of "Ready", the answer isn't counted on the button, and the board refuses it too (`too_long`, `too_big`). `answer()` returns it, and the author will see it in `try` (#46). Half an emoji, which JSON can't carry, becomes a replacement character.
+- **Limits:** `words` 4,000 characters, `data` 16,384 bytes as JSON; the whole answer 64 KiB as today. **Nothing is cut.** Over a limit the card says by how much and "Too long" in place of "Ready", the answer isn't counted on the button, and the board refuses it too (`too_long`, `too_big`). `answer()` returns it, and the author sees it in `try`. Half an emoji, which JSON can't carry, becomes a replacement character.
 - **The owner sees all that goes:** the words in the card, and the data as it is under "Data for the agent, 6.1 KB". Without words the data is open at once. A letter that can't be seen, or that turns the line around, stands there as its number; the agent gets it as it is.
 - **Another name than these three is refused,** as is `data` that isn't an object or can't be JSON: `{word: "x"}` would otherwise be lost with an "ok". Nothing is prepared then, the owner sees a line, the agent gets a `problem`. So a name can be added later without breaking anything; the first may be `fits: ["b", "c"]`, words that go with several options.
 - **`answer(null)` takes all three back,** the option too. Two fresh agents and the first client's template all took it for that.
@@ -117,7 +134,7 @@ With the options in a table and again below it, a card on a phone was longer tha
 
 | | What an agent gets |
 |---|---|
-| beside `words` or `data`, everywhere | `askVersion`, the version of the ask the owner answered, and `template: {"name"}`, the one that made them; one that an agent has saved has its `version` there too (#46). The session that reads is often not the one that wrote it. `madeFor` if the marks are from an older version and the owner kept them |
+| beside `words` or `data`, everywhere | `askVersion`, the version of the ask the owner answered, and `template: {"name"}`, the one that made them; one that an agent has saved has its `version` there too. The session that reads is often not the one that wrote it. `madeFor` if the marks are from an older version and the owner kept them |
 | `inbox` | `words` whole; `data` up to 2 KiB, over that `dataBytes`. Ten maps with long notes would otherwise be 160 KB in one reply. A list never cut stays true: it says what isn't in it |
 | `mine <id>` | everything, whatever its size |
 | `mine` | with `later`, which is in no inbox: `words`, and `data` as in `inbox` |
@@ -141,12 +158,13 @@ What the owner marked belongs to the version of the ask it was made for. Under t
 
 ### The version of the interface
 
-The plan for #46. Saved files live long. Without a number `ask` could only grow.
+Saved files live long. Without a number `ask` could only grow.
 
 - **The board writes it, no author has to know it.** But into the file, not into a column beside it: a file that is read, edited and saved, or taken to another board, keeps the number it was written for. A column would give an old file today's number.
 - **It goes up only when something a template may use changes or goes:** a name, its meaning, an element. Something new needs no new number.
 - **An older template in a newer board** gets the interface of its number. The board keeps the older ones. To drop one takes a decision record, and `template list` shows each template's `interface`, so what would stop is known before.
-- **A newer template in an older board** is refused at `save` (`newer_interface`). If it came by an import, the box for a broken template says so.
+- **A newer template in an older board** is refused at `save` (`newer_interface`). If it came by an import, the box for a broken template says so, and the agent gets it as a `problem`.
+- **There is one number so far, 1,** so the board keeps no older interface yet.
 - The same file with the number and without it is the same template, so sending it again changes nothing.
 
 ### A template that breaks
@@ -157,12 +175,14 @@ The plan for #46. Saved files live long. Without a number `ask` could only grow.
 
 - **Migration 6** renames `project` to `data` in every ask and answer and leaves the content as it is, the marks of old answers included. An answer from before that has more than 16 KiB of it keeps it. The migration also makes the table `problems`. An older build refuses such a board and its archives, as before (0008).
 - **`data` without a `template` is allowed.** It is the free field that `project` was, and a client that keeps something there loses nothing. The page says that there is some.
-- **An ask that names a template this board doesn't have is refused** (`unknown_template`), with the names it has: `table`, until #46 brings an agent's own. A push sent again and an ask that came in an archive aren't refused.
+- **An ask that names a template this board doesn't have is refused** (`unknown_template`), with the names it has. A push sent again and an ask that came in an archive aren't refused.
 - **The board checks what comes with an answer,** although only the owner's page can send it: the two limits; that `wordsFor`, the option the words were made for, is the one chosen; that `madeFor` is a version the ask has had. "Later" goes with words for any option of the ask. `wordsFor` is stored, so the page still knows it after a reload; an agent doesn't get it, because it is always its `choice`.
 - **`askVersion` is what #96 stores:** the version the ask had when the answer came. Settling and reopening raise it, so after a reopening it can be above the version that a push returned, and never below: an answer with `askVersion` 3 or more was given to the text that was pushed as version 3, or to a later one. `madeFor` is the version of a push.
 - **An answer with a choice and with `words` or `data` is `choice_with_note`** for an agent, as with a note: whatever comes along can limit the choice.
 - **`dataLacks` is worked out for each reply,** so a push that is sent again gets the same.
 - **Problems are a table in `board.db`,** one row for an ask, and not kept in memory like who listens: an agent may come hours later, after a restart. The page tells them with `POST /api/asks/{id}/problem`. `when` is "while loading" or "in use". The log gets an `ask.problem` without the text. One that is told twice, a sixth one, and one for an older version, for an ask that has ended or for one without a template change nothing.
+- **Migration 7** (#46) adds the table `templates` and changes no ask. Asks from before it name ours, which need no version. An older build refuses such a board and its archives.
+- **The log has `template.saved` and `template.removed`,** with name, version and role, and `ask.pushed` names the saved template it took. They wake no agent and don't reach the owner's page.
 - **Files that only `data` names are listed in `downloads` too** if a browser wouldn't show them: a template can fetch such a file, but not put it into a picture.
 
 ### Ready parts, for a template to use or leave
@@ -185,7 +205,7 @@ A picture is at most 380 px high in the ask, 320 px on a phone, and the full win
 | `gallery` | "which one?" among pictures, clips or sounds, each tied to an option if it names one; and sets of 25, with one stop for Tab and the arrow keys |
 | `table` | a decision by numbers; a row can stand for an option. Too narrow for its columns, each row is a block |
 
-They are files like any other: `read` one to start from it (#46). **The `files` of an ask** are shown by `gallery` in a frame of its own, with a template or without, open and in the archive. Nothing can be chosen there. So asks from before templates look right, and the page itself loads no picture, clip or sound; its policy allows none. A file of any other type stays a download on the page, and one that is no longer on the board a line that says so.
+They are files like any other: `read` one to start from it. **The `files` of an ask** are shown by `gallery` in a frame of its own, with a template or without, open and in the archive. Nothing can be chosen there. So asks from before templates look right, and the page itself loads no picture, clip or sound; its policy allows none. A file of any other type stays a download on the page, and one that is no longer on the board a line that says so.
 
 **Known limits:**
 
@@ -199,12 +219,12 @@ They are files like any other: `read` one to start from it (#46). **The `files` 
 |---|---|
 | 0007 | Point 1 stays; its confirm step is the answer block. Point 3: asks stay data, and templates join project pages in holding code. Point 4: they come now. "HTML in asks" stays rejected for its reason, code in front of the owner in the page itself |
 | 0008 | New: `template` and `data`, both optional. `data` is `project` under a name that says what it is for, by a migration; there aren't two such fields. An answer gains `words`, and its `project` becomes `data` too. `before` and `look` (#66) aren't built |
-| 0001 | `unknown_template`, and the limits of what comes with an answer |
+| 0001 | `unknown_template`, and the limits of what comes with an answer. The rules for saved templates (#46) |
 | 0009 | What an answer takes, and the route for problems. The page reads `data` itself, in place of `hasProject`. `frame-src 'self'`, and the route that gives a frame its key, with `files` and `ours`. No pictures and media in the page's policy (#66) |
 | 0010 | Point 1: the rich parts are in our templates. Point 5: no confirm step on a project page |
 | 0004, 0011 | `Origin: null` on the frame's route. The key of a frame |
 | 0005 | A second route serves files, by that key |
-| 0014, 0015, 0016 | `path` inside `data`, `dataLacks`, and `words`, `data`, `dataBytes`, `askVersion`, `template`, `madeFor` and `problems` in the replies. With part 2 `template` in the texts of `push`. With #46 the sixth call and its refusals |
+| 0014, 0015, 0016 | `path` inside `data`, `dataLacks`, and `words`, `data`, `dataBytes`, `askVersion`, `template`, `madeFor` and `problems` in the replies. With part 2 `template` in the texts of `push`. The sixth call and its refusals (#46) |
 
 **From step 5 comes forward:** #44 (the frame, choosing without sending, hostile tests, export; "other websites" is settled here), #46 (saving through MCP), and the elements and JavaScript interface of #45. **Its windows and forms aren't needed.** #73, marks with an answer each, is a template now: a map with 12 marks and long notes arrives whole. **What stays:** a page of a project's own over all its asks, until somebody needs one.
 
@@ -217,7 +237,7 @@ They are files like any other: `read` one to start from it (#46). **The `files` 
 | 3 | One button that sends all prepared answers (#102, done) | that button |
 | 4 | #44, second part (done): the frame, its route and key, `ask`, the answer on the card, our `table` | a decision by numbers, on today's page |
 | 5 | The parts, `compare` and `gallery`, `files` drawn by `gallery` (#66, done) | before and after, sets, clips |
-| 6 | `template` with its six actions, the guide, the interface's version, MCP (#46) | what agents make |
+| 6 | `template` with its six actions, the guide, the interface's version, MCP (#46, done) | what agents make |
 | 7 | The wide page: list, frame, answer column, strip, keys for the whole page (#67, #68) | the page of the prototype |
 
 7 touches other files than 6 and can run beside it. #56 (ranges, `mp4`) came before 5, for clips on an iPhone.
@@ -242,9 +262,9 @@ They are files like any other: `read` one to start from it (#46). **The `files` 
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: saving is one transaction. So are the migration with its number, an answer with its event, and a problem with its event. A key is lost with a restart, and the page asks for a new one.
-- A concurrent or repeated call: the same file again changes nothing. Of two different ones, the second gets `version_required`.
+- A concurrent or repeated call: the same file again changes nothing, and neither does a removal sent again. Of two different new ones, the second gets `version_required`; of two that replace the same version, `version_moved`. An ask pushed while its template is removed either has it or is refused.
 - A hostile or malformed input: a template can show false text and pictures, in its frame, with the page's own answer below it. It can stop the owner's browser for seconds. In a browser without processes for frames it can freeze the tab until it is closed. Without `Connection-Allowlist` it can send out what it shows, by the four ways above. It can hold up the sending by itself. With a press in it a template can put a text on the owner's clipboard, and no header forbids that: look at what you paste. Chromium 156 still lets a frame take the focus by itself, Chrome 159 only after a press in it, which the page ends; WebKit and Firefox weren't tried for it. Where it can, a hostile template can take the focus while the owner writes a note: what they type then lands in it and counts as a key pressed there. They see that the note has stopped, and what it chose stands on the card. Texts in `data` are data to the template too, and the guide says so. A hostile template can choose something else than what was pressed in it, and with "auto" on that goes by itself later; the owner sees it on the card before.
-- A resource exhausted: 16 KiB of data and 4,000 characters of words per answer, five problems of 300 characters per ask. 1 MiB per template, and versions go with their asks. The number of templates has no limit. A loop costs a processor for up to 6 s.
+- A resource exhausted: 16 KiB of data and 4,000 characters of words per answer, five problems of 300 characters per ask. 1 MiB per template, and versions go with their asks. The number of templates has no limit, so a role that saves without end fills the disk until `disk_full`, like one that pushes asks. A loop costs a processor for up to 6 s.
 
 ## Compliance
 
@@ -262,7 +282,9 @@ The parts, in Chrome (`tests/page/media.mjs`): the flip without a blank frame, s
 
 `tests/frame.rs` has what a key opens, what ends it, whose template is `ours`, and the headers; `tests/door.rs` the new route with every kind of key.
 
-The parts after it:
+Saved templates:
 
-- `tests/contract.rs`: an open and an answered ask keep their version through a change and a removal; an export carries both versions.
+- `tests/contract.rs`: an open and an answered ask keep their version through a change and a removal; two that save at once, and a removal while an ask uses the template; what sweeps a version; ours replaced and back; each refusal; and the migration of a board that the last build before it wrote (`tests/fixtures/schema-6.sql`). `tests/archive.rs`: an export carries every version, and an import refuses a table it can't read.
+- `tests/agent.rs`, `tests/door.rs`, `tests/cli.rs` and `tests/mcp.rs` drive the calls, with every kind of key and in every way they can fail. The guide has at most 5 KB in both forms.
+- `tests/try.rs` opens what `try` writes in Chrome, from the disk, wide and at 375 px: marking, choosing outside, opened again, a corrected ask with other options and data, words taken away, the full window, an error with its line, and that nothing leaves the file.
 - A review refuses `allow-same-origin` on the frame, a message of the frame that sends an answer, and a second way to draw media on the page.

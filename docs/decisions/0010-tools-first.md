@@ -14,7 +14,7 @@ This record sets the direction, and nothing in it is built yet. Exact fields, li
 ## Decision
 
 1. **The default page carries the rich parts:** before and after, side by side, picture sets, keyboard, sound, links to an ask, roles, language. A project's own page comes later, from the same parts.
-2. **Agents get five calls,** in the CLI and in a local MCP server, both in the `keelboard` binary. They replace the concept's six tools.
+2. **Agents get five calls** (six since #46, [0017](0017-templates.md#commands)), in the CLI and in a local MCP server, both in the `keelboard` binary. They replace the concept's six tools.
 
    | Call | What it does |
    |---|---|

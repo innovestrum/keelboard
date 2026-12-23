@@ -1,0 +1,8 @@
+<title>It asks for more than there is</title>
+<script type="application/json" id="example">{"a": 1}</script>
+<img src="https://example.com/x.png" alt="">
+<script>
+fetch("https://example.com/").catch(() => {});
+ask.answer({ word: "x" });
+setTimeout(() => ask.answer({ choice: "a" }), 100);
+</script>

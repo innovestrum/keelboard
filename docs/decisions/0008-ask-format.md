@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#42 decision](https://github.com/innovestrum/keelboard/issues/42#issuecomment-7909856586))
 - Issue: #42
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
-- Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer
+- Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer. With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): `templateVersion` on an ask, and `version` in the `template` of an answer
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -93,6 +93,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 | none | `sensitive` | optional; `true` is refused until the passkey exists (#71) |
 | none | `data` | optional JSON object. It was `project` until 0017 |
 | none | `template` | optional name of a template that shows `data`, one the board has (`UnknownTemplate`) |
+| none | `templateVersion` | the version of a saved template that the ask keeps. Only the board writes it, and a push that has it is refused. Without it the template is keelboard's own ([0017](0017-templates.md#an-ask-keeps-its-look)) |
 | `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `replacedBy`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
 | answer `marks` | answer `data` | optional JSON object; alone it is an answer, unless it is empty |
 
@@ -134,7 +135,7 @@ Migration 3 is SQL. It renames the fields and moves the ones that left the core 
 
 Migration 5 changes no data. It raises the schema number, so that an older build, which doesn't know drafts and would show them to the owner, refuses the database.
 
-Migration 6 renames `project` to `data` in asks and answers ([0017](0017-templates.md)).
+Migration 6 renames `project` to `data` in asks and answers, and migration 7 adds the table of saved templates and changes no ask ([0017](0017-templates.md)).
 
 An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `data`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
 

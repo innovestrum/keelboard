@@ -1168,8 +1168,55 @@ fn the_guide_and_try_need_no_board() {
     let over_itself = ["template", "try", "seats.html", "--out", "seats.html"];
     refused(&done(run(&over_itself)), 2, "bad_file");
 
+    // Nor anything that a program could read as its own.
+    for file in ["profile", ".zshrc", "run.sh"] {
+        let there = ["template", "try", "seats.html", "--out", file];
+        refused(&done(run(&there)), 2, "bad_file");
+        assert!(!dir.join(file).exists(), "{file}");
+    }
+
     // The rest does need a token.
     refused(&done(run(&["template", "list"])), 5, "bad_token");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn try_takes_an_ask_and_the_same_one_corrected() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
+    write("seats.html", seats("Seats").as_bytes());
+    write("plan.png", PNG);
+    write("new.png", &[PNG, b"new"].concat());
+    let with = |plan: &str, rows: Value| {
+        let mut ask = ask();
+        ask["data"] = json!({ "plan": { "path": plan }, "rows": rows });
+        ask
+    };
+    let first = with("plan.png", json!([{ "name": "1" }]));
+    let second = with("new.png", json!([{}]));
+    let run = |asks: Value| {
+        write("asks.json", asks.to_string().as_bytes());
+        let args = ["template", "try", "seats.html", "--data", "asks.json"];
+        done(keelboard(&dir, &args).output().unwrap())
+    };
+    let tried = run(json!([first, second]));
+    let want = json!({ "open": "seats.try.html", "dataLacks": ["corrected: rows[].name"] });
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
+    // Each has its own picture.
+    for id in ["0", "1"] {
+        let address = format!("\"plan\":\"/_blob/{id:0>32}\"");
+        assert!(page.contains(&address), "{address}");
+    }
+
+    assert_eq!(run(json!([first])).code, 0);
+    let refusals = [json!([]), json!([first, first, first]), json!([first, 1])];
+    for asks in refusals {
+        refused(&run(asks), 2, "bad_ask");
+    }
+    let missing = with("no.png", json!([]));
+    refused(&run(json!([first, missing])), 2, "bad_file");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1193,19 +1240,23 @@ fn try_refuses_what_saving_or_a_push_would() {
     ] {
         refused(&done(run(&["template", "try", file])), 2, code);
     }
-    let mut own = ask();
-    own["data"] = json!({ "plan": { "path": "no.png" } });
-    write("ask.json", &own.to_string());
+    let with = |field: &str, value: Value| {
+        let mut own = ask();
+        own[field] = value;
+        write("ask.json", &own.to_string());
+        let args = ["template", "try", "seats.html", "--data", "ask.json"];
+        done(run(&args))
+    };
+    let missing = json!({ "plan": { "path": "no.png" } });
+    refused(&with("data", missing), 2, "bad_file");
+    let named = json!([{ "key": "wood", "label": "Wood" }]);
+    refused(&with("options", named), 2, "invalid");
+    refused(&with("question", json!("?".repeat(2_001))), 2, "too_long");
     refused(
-        &done(run(&[
-            "template",
-            "try",
-            "seats.html",
-            "--data",
-            "ask.json",
-        ])),
+        &with("data", json!({ "x": "y".repeat(1 << 16) })),
         2,
-        "bad_file",
+        "too_big",
     );
+    refused(&with("answer", json!("a")), 2, "invalid");
     fs::remove_dir_all(&dir).unwrap();
 }

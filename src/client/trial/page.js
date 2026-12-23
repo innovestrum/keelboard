@@ -4,7 +4,7 @@
 // The template runs in the same sandboxed frame, behind the same script. What becomes of an answer follows
 // src/page/card.js and src/page/made.js: words belong to an option, and what was made before a correction is old.
 
-const { given, before, after } = JSON.parse(document.getElementById("trial").textContent);
+const { given, corrected, before, after } = JSON.parse(document.getElementById("trial").textContent);
 const { ask, limits } = given;
 const part = (id) => document.getElementById(id);
 const stage = part("stage");
@@ -24,7 +24,8 @@ const bytesIn = (data) => new TextEncoder().encode(JSON.stringify(data)).length;
 // ---- the answer ----
 
 function marks() {
-  const { choice, extra } = held;
+  const { extra } = held;
+  const choice = labelOf(held.choice) === null ? null : held.choice;
   return { choice, words: extra?.words ?? "", data: extra?.data ?? null, askVersion: extra ? made.extra : ask.version };
 }
 
@@ -169,16 +170,25 @@ function dropWords() {
 }
 
 function check() {
+  if (labelOf(held.choice) === null) held.choice = null;
   made = { choice: ask.version, extra: ask.version };
   sync();
 }
 
+/** The second ask of the file takes the place of the first. Without one the text stays, and only the version moves. */
 function correct() {
-  ask.version += 1;
+  const version = ask.version + 1;
+  if (corrected) {
+    for (const name of Object.keys(ask)) delete ask[name];
+    Object.assign(ask, corrected);
+  }
+  ask.version = version;
   open();
 }
 
 function draw() {
+  part("title").textContent = ask.title ?? "";
+  part("question").textContent = ask.question ?? "";
   const isSome = held.choice !== null || held.extra !== null;
   const why = isSome ? whyNot() : "";
   fill("options", ask.options.map(({ key, label }) => [`${key}: ${label}`, () => choose(held.choice === key ? null : key), held.choice === key]));
@@ -201,8 +211,6 @@ function draw() {
   part("note").textContent = notes.filter(Boolean).join(" ");
 }
 
-part("title").textContent = ask.title ?? "";
-part("question").textContent = ask.question ?? "";
 part("full").firstElementChild.textContent = "The full window";
 part("full").lastElementChild.addEventListener("click", close);
 addEventListener("keydown", ({ key }) => key === "Escape" && close());

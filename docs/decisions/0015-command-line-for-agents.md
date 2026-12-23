@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#17 decision](https://github.com/innovestrum/keelboard/issues/17#issuecomment-7947868701))
 - Issue: #17
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`--quiet`](#--quiet-time-95), a wait for the end of a sitting
+- Changed by #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): [`template`](#template-46)
 - Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
 
 ## Context
@@ -24,6 +25,16 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 - **`settle` needs `--answer <n>` or `--removed`.** In the HTTP call a missing `answerVersion` acknowledges a removal. On a command line that would be a typo away.
 - **`mine <id> --files <dir>`** saves the ask's files, so that a reviewer can look at a draft's pictures. The reply says in `saved` which file is where. The names are the ids of the files with an ending from our own list.
 - **Options are refused if unknown, given twice or left over.** The refusal repeats no argument, since one may be a token pasted by mistake.
+
+### `template` (#46)
+
+`template guide | list | try | save | read | remove` ([0017](0017-templates.md#commands)).
+
+- **`guide` and `try` need no token and no board.** `guide` is the only command of an agent that prints no JSON.
+- **`save` and `remove` name the version** in `--version`, as a correction does.
+- **`read` without `--out`** prints the file inside the JSON; with it, the reply says where the file is.
+- **`--out` ends in `.html`,** and a file that is there with something else in it stays (`bad_file`).
+- **`try` refuses with the board's own codes** what `save` would refuse of the file and `push` of the ask, but for the ask's `files` and the name of its template, which only a board knows.
 
 ### Output
 

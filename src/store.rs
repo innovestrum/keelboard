@@ -232,6 +232,22 @@ fn check_id(id: &str) -> Result<()> {
     ))
 }
 
+/// What a push would say of `ask`, for one that no board has seen. The board fills in the three fields here, and
+/// `files` are left out, because only a push gives them their addresses.
+pub(crate) fn check_unpushed(mut ask: serde_json::Map<String, Value>) -> Result<()> {
+    ask.remove("files");
+    for (field, filled) in [
+        ("role", "engineering"),
+        ("status", "open"),
+        ("createdAt", "2026-01-01T00:00:00Z"),
+    ] {
+        ask.entry(field).or_insert_with(|| filled.into());
+    }
+    let role = ask["role"].as_str().unwrap_or_default();
+    let role = Role::new(role)?;
+    check_pushed(&role, "try", &ask.into()).map(drop)
+}
+
 /// What `role` may push: an open ask or a draft of its own, in the format. The size comes first, so no
 /// error quotes input of unbounded length.
 fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {

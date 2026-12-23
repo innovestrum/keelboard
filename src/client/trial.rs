@@ -2,8 +2,9 @@
 //! template, the ask and its files, and a script of its own plays the page and the owner. The template runs in the
 //! same frame and behind the same script as on the board.
 
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
@@ -13,6 +14,7 @@ use super::text::shown;
 use super::{ClientError, Result};
 use crate::api;
 use crate::blobs::{path_in, stored_type};
+use crate::store::check_unpushed;
 use crate::templates::document::{embedded, given, Document};
 use crate::templates::file::Sheet;
 use crate::templates::{as_data, data_lacks};
@@ -27,24 +29,40 @@ const FILES: &str = "/_blob/";
 const FIRST_MISSING: usize = 1 << 16;
 
 /// Writes the file for `template` to `out`, or beside the template, and says where it is. The ask in the file `ask`
-/// is one as for a push. Without it the template draws its own example.
+/// is one as for a push, or a list of two: the second is the first one corrected. Without it the template draws its
+/// own example.
 pub fn try_template(template: &Path, ask: Option<&Path>, out: Option<&Path>) -> Result<Value> {
     let html = files::read_template(template)?;
     let name = template.file_stem().unwrap_or_default().to_string_lossy();
     crate::store::templates::check_html(&name, &html).map_err(ClientError::refused)?;
     let example = Sheet::of(&html).map_err(ClientError::refused)?.example;
     let mut carried = Carried::default();
-    let (ask, data) = match ask {
+    let is_own = ask.is_some();
+    let asks = match ask {
         Some(ask) => asked(ask)?,
-        None => (tried(), carried.stand_in(as_data(&example))),
+        None => vec![(tried(), carried.stand_in(as_data(&example)))],
     };
-    let lacks = data_lacks(&example, Some(&data));
-    let data = carried.take(data)?;
-    let mut given = given("try", 1, &ask.into(), data, FILES);
+    let (mut lacks, mut shown) = (Vec::new(), Vec::new());
+    for (ask, data) in asks {
+        let which = if shown.is_empty() { "" } else { "corrected: " };
+        let missing = data_lacks(&example, Some(&data)).into_iter();
+        lacks.extend(missing.map(|lack| format!("{which}{lack}")));
+        let data = carried.take(data)?;
+        if is_own {
+            let mut whole = ask.clone();
+            whole.insert("data".into(), data.clone());
+            check_unpushed(whole).map_err(ClientError::refused)?;
+        }
+        shown.push(given("try", 1, &ask.into(), data, FILES));
+    }
+    let corrected = shown.get_mut(1).map(|second| second["ask"].take());
+    let mut given = shown.swap_remove(0);
     given["kinds"] = carried.kinds.into();
     given["carried"] = carried.files.into();
     let Document { before, after } = Document::of(&html);
-    let trial = json!({ "given": given, "before": before, "after": after });
+    let trial = json!({
+        "given": given, "corrected": corrected, "before": before, "after": after
+    });
     let page = [
         ("{{colours}}", include_str!("../page/frame.css")),
         ("{{script}}", SCRIPT),
@@ -69,27 +87,41 @@ pub fn try_template(template: &Path, ask: Option<&Path>, out: Option<&Path>) -> 
 /// Each file that the ask in the file `path` names in its data, with its field. An ask that can't be read names
 /// none: [`try_template`] says why.
 pub(crate) fn ask_paths(path: &Path) -> Vec<(String, String)> {
-    let Ok((_, data)) = asked(path) else {
-        return Vec::new();
+    let mut found = Vec::new();
+    for (_, data) in asked(path).unwrap_or_default() {
+        let ask = Map::from_iter([("data".to_owned(), data)]);
+        let paths = files::paths_in(&ask).into_iter();
+        found.extend(paths.map(|(field, path)| (field, path.to_owned())));
+    }
+    found
+}
+
+/// An ask without its data, and that.
+type Parts = (Map<String, Value>, Value);
+
+/// The ask in the file `path`, or both.
+fn asked(path: &Path) -> Result<Vec<Parts>> {
+    let bad = |why: &str| ClientError::Ask(format!("{}: {why}", shown(path)));
+    let text = files::read_whole(path)?;
+    let asks = match serde_json::from_slice(&text).map_err(|e| bad(&e.to_string()))? {
+        Value::Array(asks) if (1..=2).contains(&asks.len()) => asks,
+        Value::Array(_) => return Err(bad("a list has an ask and the same one corrected")),
+        ask => vec![ask],
     };
-    let ask = Map::from_iter([("data".to_owned(), data)]);
-    let paths = files::paths_in(&ask).into_iter();
-    paths
-        .map(|(field, path)| (field, path.to_owned()))
+    asks.into_iter()
+        .map(|ask| parts_of(ask).map_err(bad))
         .collect()
 }
 
-/// The ask in the file `path` without its data, and that. A file that has only the data will do too.
-fn asked(path: &Path) -> Result<(Map<String, Value>, Value)> {
-    let bad = |why: String| ClientError::Ask(format!("{}: {why}", shown(path)));
-    let text = files::read_whole(path)?;
-    let ask: Value = serde_json::from_slice(&text).map_err(|e| bad(e.to_string()))?;
+/// One that has only the data will do too.
+fn parts_of(ask: Value) -> std::result::Result<Parts, &'static str> {
     let Value::Object(mut ask) = ask else {
-        return Err(bad("an ask is a JSON object".into()));
+        return Err("an ask is a JSON object");
     };
     match ask.remove("data") {
+        Some(data @ Value::Object(_)) if ask.is_empty() => Ok((tried(), data)),
         Some(data @ Value::Object(_)) => Ok((ask, data)),
-        Some(_) => Err(bad("data is a JSON object".into())),
+        Some(_) => Err("data is a JSON object"),
         None if ask.contains_key("question") => Ok((ask, json!({}))),
         None => Ok((tried(), ask.into())),
     }
@@ -111,6 +143,8 @@ struct Carried {
     files: Map<String, Value>,
     /// By address, as the board says it.
     kinds: Map<String, Value>,
+    /// How many were read, which is the number of the next one.
+    read: usize,
     /// Those of the example that aren't on this computer.
     missing: Vec<String>,
 }
@@ -144,15 +178,17 @@ impl Carried {
     fn take(&mut self, data: Value) -> Result<Value> {
         let mut ask = Map::from_iter([("data".to_owned(), data)]);
         let outgoing = Outgoing::take(&mut ask)?;
-        for (n, (content_type, bytes)) in outgoing.contents().enumerate() {
+        let first = self.read;
+        for (content_type, bytes) in outgoing.contents() {
             let stored = stored_type(content_type);
-            let id = id_of(n);
+            let id = id_of(self.read);
+            self.read += 1;
             self.carry(&id, stored, bytes);
             let kind = api::kind(Some(stored));
             self.kinds.insert(address(&id), kind.into());
         }
         let data = ask.remove("data").unwrap_or_default();
-        Ok(addressed(data, outgoing.len()))
+        Ok(addressed(data, first..first + outgoing.len()))
     }
 
     fn carry(&mut self, id: &str, content_type: &str, bytes: &[u8]) {
@@ -169,24 +205,25 @@ fn address(id: &str) -> String {
     format!("{FILES}{id}")
 }
 
-/// `upload:<n>` becomes the address of that file, if it is one of the first `count`.
-fn addressed(data: Value, count: usize) -> Value {
+/// `upload:<n>` becomes the address of that file, if there is one: theirs are the numbers `read`.
+fn addressed(data: Value, read: Range<usize>) -> Value {
     match data {
         Value::String(text) => {
-            let n = text.strip_prefix("upload:").and_then(|n| n.parse().ok());
-            match n.filter(|n| *n < count) {
-                Some(n) => address(&id_of(n)).into(),
+            let n = text.strip_prefix("upload:");
+            let n = n.and_then(|n| n.parse::<usize>().ok());
+            match n.filter(|n| *n < read.len()) {
+                Some(n) => address(&id_of(read.start + n)).into(),
                 None => text.into(),
             }
         }
-        Value::Array(items) => items.into_iter().map(|v| addressed(v, count)).collect(),
+        Value::Array(items) => {
+            let items = items.into_iter();
+            items.map(|item| addressed(item, read.clone())).collect()
+        }
         Value::Object(fields) => {
             let fields = fields.into_iter();
-            Value::Object(
-                fields
-                    .map(|(name, v)| (name, addressed(v, count)))
-                    .collect(),
-            )
+            let fields = fields.map(|(name, value)| (name, addressed(value, read.clone())));
+            Value::Object(fields.collect())
         }
         other => other,
     }
@@ -216,17 +253,46 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 fn write(out: &Path, page: &str) -> Result<()> {
-    if out.exists() && !is_made_by_us(out) {
-        let why = "there is another file, which `try` didn't make: name a new one with out";
-        return Err(ClientError::File {
-            path: shown(out),
-            why: why.into(),
-        });
+    check_name(out)?;
+    if is_made_by_us(out) {
+        return fs::write(out, page).map_err(|source| not_saved(out, source));
     }
-    fs::write(out, page).map_err(|source| ClientError::Save {
-        path: shown(out),
+    let taken = "there is another file, which `try` didn't make: name a new one with out";
+    create(out, page, taken)
+}
+
+/// The text may be another agent's, so it must not become a program or a setting.
+fn check_name(out: &Path) -> Result<()> {
+    if out
+        .extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case("html"))
+    {
+        return Ok(());
+    }
+    Err(unusable(out, "the name of the file to write ends in .html"))
+}
+
+/// Writes a new file; `taken` says why one that is there stays.
+fn create(out: &Path, text: &str, taken: &str) -> Result<()> {
+    let file = OpenOptions::new().write(true).create_new(true).open(out);
+    match file.and_then(|mut file| file.write_all(text.as_bytes())) {
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => Err(unusable(out, taken)),
+        written => written.map_err(|source| not_saved(out, source)),
+    }
+}
+
+fn unusable(path: &Path, why: &str) -> ClientError {
+    ClientError::File {
+        path: shown(path),
+        why: why.into(),
+    }
+}
+
+fn not_saved(path: &Path, source: std::io::Error) -> ClientError {
+    ClientError::Save {
+        path: shown(path),
         source,
-    })
+    }
 }
 
 fn is_made_by_us(path: &Path) -> bool {
@@ -241,20 +307,11 @@ fn is_made_by_us(path: &Path) -> bool {
 /// Where `read --out` puts the file of a template. One with something else in it stays: an agent may have begun
 /// to change it.
 pub(super) fn save(out: &Path, html: &str) -> Result<PathBuf> {
-    match fs::read(out) {
-        Ok(there) if there == html.as_bytes() => return Ok(out.into()),
-        Ok(_) => {
-            return Err(ClientError::File {
-                path: shown(out),
-                why: "there is another file already: name a new one".into(),
-            })
-        }
-        Err(_) => {}
+    check_name(out)?;
+    if fs::read(out).is_ok_and(|there| there == html.as_bytes()) {
+        return Ok(out.into());
     }
-    fs::write(out, html).map_err(|source| ClientError::Save {
-        path: shown(out),
-        source,
-    })?;
+    create(out, html, "there is another file already: name a new one")?;
     Ok(out.into())
 }
 
