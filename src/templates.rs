@@ -9,6 +9,8 @@ use serde_json::{Map, Value};
 use crate::blobs::{path_in, BlobId};
 use crate::error::{Error, Result};
 
+/// It also draws the `files` of an ask.
+pub(crate) const GALLERY: &str = "gallery";
 /// How many things that `data` lacks one reply names.
 const MAX_LACKS: usize = 10;
 
@@ -19,6 +21,8 @@ pub struct Templates(BTreeMap<String, Template>);
 #[derive(Debug, Clone)]
 struct Template {
     html: String,
+    /// Built into this binary, so the page can take its word for what nobody else could prove.
+    ours: bool,
     /// Of its `data`. A name in it that ends in `?` may be left out.
     example: Value,
 }
@@ -26,8 +30,16 @@ struct Template {
 impl Default for Templates {
     /// keelboard's own.
     fn default() -> Self {
-        Templates(BTreeMap::new())
-            .with("table", include_str!("templates/table.html"))
+        let ours = [
+            ("compare", include_str!("templates/compare.html")),
+            (GALLERY, include_str!("templates/gallery.html")),
+            ("table", include_str!("templates/table.html")),
+        ];
+        let none = Ok(Templates(BTreeMap::new()));
+        ours.into_iter()
+            .fold(none, |known: Result<Self>, (name, html)| {
+                known?.add(name, html, true)
+            })
             .expect("each of our own shows an example of its data")
     }
 }
@@ -35,16 +47,29 @@ impl Default for Templates {
 impl Templates {
     /// `html` is the whole file. It shows an example of its `data` in
     /// `<script type="application/json" id="example">`.
-    pub fn with(mut self, name: &str, html: &str) -> Result<Self> {
+    pub fn with(self, name: &str, html: &str) -> Result<Self> {
+        self.add(name, html, false)
+    }
+
+    fn add(mut self, name: &str, html: &str, ours: bool) -> Result<Self> {
         let example = example_in(html)
             .ok_or_else(|| Error::Invalid(format!("template {name} has no example of its data")))?;
         let html = html.to_owned();
-        self.0.insert(name.into(), Template { html, example });
+        let template = Template {
+            html,
+            ours,
+            example,
+        };
+        self.0.insert(name.into(), template);
         Ok(self)
     }
 
     pub(crate) fn html(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(|template| template.html.as_str())
+    }
+
+    pub(crate) fn is_ours(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|template| template.ours)
     }
 
     /// For an ask that names one this board doesn't have.
@@ -173,6 +198,14 @@ mod tests {
         ] {
             assert!(Templates::default().with("x", html).is_err(), "{html}");
         }
+    }
+
+    #[test]
+    fn one_that_takes_the_name_of_ours_is_none_of_ours() {
+        assert!(Templates::default().is_ours(GALLERY));
+        let replaced = one(GALLERY, &json!({}));
+        assert!(!replaced.is_ours(GALLERY));
+        assert!(replaced.is_ours("compare") && !replaced.is_ours("nobody"));
     }
 
     #[test]

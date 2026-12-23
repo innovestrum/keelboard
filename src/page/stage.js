@@ -67,6 +67,22 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden) forgetRunning();
 });
 
+// ---- the full window of one ----
+
+const fullStage = () => [...stages].find((stage) => stage.giveBack);
+window.addEventListener("popstate", () => {
+  const stage = fullStage();
+  if (!stage) return;
+  // The page sees no press for it, and the last one in the frame may still count.
+  leaveStages();
+  stage.shrink();
+});
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !fullStage()) return;
+  event.preventDefault();
+  fullStage().bar.lastChild.click();
+});
+
 // ---- one frame ----
 
 const WITHOUT = "You can answer without it.";
@@ -76,13 +92,43 @@ const FROZE = "The last time, this page stopped while the template of this ask w
 const NOT_THERE = "The template of this ask didn't load.";
 const NOT_ADDED = "What you have just marked was not added to your answer: there is a mistake in the template. The agent is told.";
 
-/** The template of `ask` in the element `root`. `owner` has `marks()`, and `take(parts, sure)` where it can be answered. */
+/** What the full window hides is out of reach for a keyboard and a screen reader too. */
+function hideAround(node) {
+  const hidden = [];
+  for (let inner = node; inner !== document.body && inner.parentElement; inner = inner.parentElement) {
+    hidden.push(...[...inner.parentElement.children].filter((other) => other !== inner && !other.inert));
+  }
+  for (const other of hidden) other.inert = true;
+  // An ask can arrive meanwhile.
+  const arrivals = new MutationObserver((changes) => {
+    for (const other of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (!(other instanceof HTMLElement) || other.contains(node) || other.inert) continue;
+      other.inert = true;
+      hidden.push(other);
+    }
+  });
+  for (let outer = node.parentElement; outer; outer = outer.parentElement) arrivals.observe(outer, { childList: true });
+  return () => {
+    arrivals.disconnect();
+    hidden.forEach((other) => (other.inert = false));
+  };
+}
+
+/**
+ * The template of `ask` in the element `root`, or with `files` its files, drawn by our gallery. `owner` has
+ * `marks()`, and `take(parts, sure)` where it can be answered.
+ */
 class Stage {
-  constructor(root, ask, owner) {
+  constructor(root, ask, owner, files = false) {
     this.root = root;
     this.ask = ask;
     this.owner = owner;
-    this.name = `${keyOf(ask)} ${ask.version}`;
+    this.files = files;
+    this.name = `${keyOf(ask)} ${ask.version}${files ? " files" : ""}`;
+    /** Gives the page back, while this one has the whole window. */
+    this.giveBack = null;
+    /** Its code is keelboard's own, and asks for the window only when the owner has pressed something in it. */
+    this.ours = false;
     this.told = new Set();
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
@@ -95,31 +141,40 @@ class Stage {
     else this.start();
   }
 
+  /** Shows the files of its ask by code of keelboard's own, so its word on a press can be taken. */
+  get isOurGallery() {
+    return this.files && this.ours;
+  }
+
   /** `turn` tells this start from one after it. */
   async start() {
     const turn = (this.turn = {});
     const { id, createdAt, version, title } = this.ask;
-    const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data.url;
+    const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data;
     const path = `asks/${encodeURIComponent(id)}/frame`;
-    const got = await change(path, { for: createdAt, askVersion: version }, taken, "The template can't be shown.", "No reply from the board, so the template can't be shown.");
+    const what = this.files ? "files" : "template";
+    const body = { for: createdAt, askVersion: version, ...(this.files && { files: true }) };
+    const got = await change(path, body, taken, `The ${what} can't be shown.`, `No reply from the board, so the ${what} can't be shown.`);
     if (this.turn !== turn) return;
     if (!got.saved) {
       this.fail(got.text, { again: true });
       return;
     }
     const marks = JSON.stringify(this.owner.marks());
-    const frame = el("iframe", { title: `Shown by the agent: ${title}` });
+    const frame = el("iframe", { title: `${this.files ? "Files from" : "Shown by"} the agent: ${title}` });
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     // Behind the `#`, so that they are there before its first line, and no server gets them.
-    frame.src = `${got.saved}#${encodeURIComponent(marks)}`;
+    frame.src = `${got.saved.url}#${encodeURIComponent(marks)}`;
     Object.assign(frame.style, { display: "block", width: "100%", height: `${this.height || 80}px`, border: "0", borderRadius: "4px", outline: "none" });
-    Object.assign(this, { frame, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
+    Object.assign(this, { frame, ours: got.saved.ours === true, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
     this.lines = el("div", { className: "problems", role: "status" });
     // Out of `parent.frames`: from there another template could move the focus into this one.
     const place = el("div", { className: "frame" });
     this.shadow = place.attachShadow({ mode: "closed" });
     this.shadow.append(frame);
-    this.root.replaceChildren(place, this.lines);
+    this.bar = this.barOf();
+    this.window = el("div", { className: "window" }, this.bar, place);
+    this.root.replaceChildren(this.window, this.lines);
     this.root.hidden = false;
     stages.add(this);
     running.note(this.name);
@@ -132,6 +187,7 @@ class Stage {
     clearInterval(this.timer);
     suspects.delete(this);
     if (!stages.delete(this)) return;
+    this.shrink();
     running.forget(this.name);
     this.shadow.host.remove();
     Object.assign(this, { frame: null, ready: false });
@@ -165,6 +221,7 @@ class Stage {
 
   /** Something was changed on the page, and the template has to show it. */
   sync() {
+    if (this.giveBack) this.renderBar();
     if (!this.ready) return;
     const current = this.owner.marks();
     const now = JSON.stringify(current);
@@ -172,7 +229,7 @@ class Stage {
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
     if (this.taking) return;
-    this.drop();
+    if (this.drop()?.full) this.tell({ full: false });
     this.restarts = 0;
     this.tell({ current });
   }
@@ -185,12 +242,16 @@ class Stage {
       this.fail(FLOODS, { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
       return;
     }
-    const isPressed = this.isPressed(activation);
-    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
-    this.act(message, isPressed);
+    this.act(message, this.notePress(activation));
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer, covers }, isPressed) {
+  notePress(activation) {
+    const isPressed = this.isPressed(activation);
+    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
+    return isPressed;
+  }
+
+  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) this.begun = true;
     if (ready) {
@@ -213,8 +274,11 @@ class Stage {
     // Stopped by now, so the rest comes from nobody.
     if (!this.frame) return;
     if (here) isHere();
+    if (pressed && this.isOurGallery) leaveStages(this);
+    if (full === true) this.enlarge(isPressed);
+    if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
-    if (isObject(answer)) this.answer(answer, isPressed);
+    if (isObject(answer)) this.answer([answer], isPressed);
   }
 
   startOver() {
@@ -233,6 +297,8 @@ class Stage {
   /** What the owner is writing below stays where it is. */
   grow(height) {
     this.height = Math.min(height, TALLEST);
+    // Then it is as high as the window.
+    if (this.giveBack) return;
     inPlace(() => (this.frame.style.height = `${this.height}px`));
   }
 
@@ -251,7 +317,8 @@ class Stage {
     if (this.isByFinger()) {
       // A finger moves no focus in WebKit, so the page does, if it can only have been on this one.
       if (suspects.size !== 1 || !suspects.has(this)) return false;
-      if (!this.isInside() && this.owner.take) this.frame.focus();
+      if (!this.owner.take) return true;
+      if (!this.isInside()) this.frame.focus();
     }
     return this.isInside();
   }
@@ -261,6 +328,8 @@ class Stage {
   }
 
   isInSight() {
+    const full = fullStage();
+    if (full) return full === this;
     const { top, bottom } = this.frame.getBoundingClientRect();
     return bottom > 0 && top < innerHeight;
   }
@@ -276,32 +345,43 @@ class Stage {
    * take the focus by itself, so with no press in it at all nothing counts.
    */
   answer(sent, isPressed) {
-    const parts = this.owner.take && this.isInside() ? partsOf(sent, this.ask) : null;
+    const parts = this.owner.take && this.isInside() ? this.partsIn([...(this.waiting?.answers ?? []), ...sent]) : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (!TELLS && ownPress.fresh && this.owner.take && (this.isInside() || this.isByFinger())) this.hold(sent);
+      if (!TELLS && unclearUntil() > performance.now() && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answers: sent });
       else this.tell({ current: this.owner.marks() });
       return;
     }
+    if (this.waiting?.full) delete this.waiting.answers;
+    else this.drop();
     this.taking = true;
     this.owner.take(parts, isPressed);
     this.sync();
     this.taking = false;
   }
 
+  /** Each by itself, in order: words stay with the option that they came with. One that is no answer spoils no other. */
+  partsIn(sent) {
+    const all = sent.map((one) => partsOf(one, this.ask)).filter(Boolean);
+    return all.length ? Object.assign({}, ...all) : null;
+  }
+
   /**
    * The press on the page that opened the ask, or a Tab into the frame, can hide the one that made this. If the
    * browser still counts a press when that one must be over, there was another.
    */
-  hold(sent) {
-    const answer = { ...this.waiting, ...sent };
-    this.drop();
-    this.waiting = answer;
-    this.holding = setTimeout(() => {
-      this.drop();
-      this.hear({ answer });
-    }, ownPress.at + FRESH + 10 - performance.now());
+  hold({ answers, full }) {
+    const held = this.drop();
+    this.waiting = { ...held, ...(answers && { answers: answers.reduce(withNext, held?.answers ?? []) }), ...(full && { full }) };
+    this.holding = setTimeout(() => this.release(), unclearUntil() + 10 - performance.now());
+  }
+
+  release() {
+    const { answers, full } = this.drop();
+    const isPressed = this.notePress();
+    if (full) this.enlarge(isPressed);
+    if (answers) this.answer(answers, isPressed);
   }
 
   /** What was held, if anything. */
@@ -314,15 +394,80 @@ class Stage {
 
   /** The owner has gone on on the page, and what they do there counts. */
   letGo() {
-    if (this.drop()) this.tell({ current: this.owner.marks() });
+    const held = this.drop();
+    if (held?.answers) this.tell({ current: this.owner.marks() });
+    if (held?.full) this.tell({ full: false });
   }
 
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
   scrollTo([top, bottom]) {
+    if (this.giveBack) return;
     const from = this.frame.getBoundingClientRect().top;
     const end = innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0);
     if (from + top < 0) scrollBy(0, from + top - 12);
     else if (from + bottom > end) scrollBy(0, Math.min(from + bottom - end + 12, from + top));
+  }
+
+  // ---- the full window ----
+
+  barOf() {
+    const close = el("button", { type: "button", textContent: "Close" });
+    close.addEventListener("click", () => {
+      this.shrink();
+      // Later than a template could take the focus by itself, see press.js.
+      setTimeout(() => document.activeElement === document.body && this.frame?.focus(), 2 * ON_ITS_WAY);
+    });
+    return el("div", { className: "window-bar", hidden: true }, el("p"), close);
+  }
+
+  /** The page's own words: no template can draw or hide them. */
+  renderBar() {
+    const { options, title, status } = this.ask;
+    const label = labelOf(this.ask, this.owner.marks().choice);
+    const none = status === "open" && options?.length ? "Nothing chosen yet" : quoted(title);
+    this.bar.firstChild.replaceChildren(...(label === null ? [none] : ["Chosen: ", quoted(label)]));
+  }
+
+  /**
+   * As large as the window, below a bar of the page, after a press in this very frame. A browser that doesn't say
+   * whose press it was lets an agent's template wait, as with an answer, until it can't have been one on the page:
+   * "Close", say.
+   */
+  enlarge(isPressed) {
+    if (this.giveBack) return;
+    // What is pressed in the files uses up the word of the browser for them too.
+    if (!isPressed && (TELLS ? !this.isOurGallery : !this.ours)) {
+      if (!TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ full: true });
+      else this.tell({ full: false });
+      return;
+    }
+    // The page behind it keeps its place.
+    this.root.style.height = `${this.root.offsetHeight}px`;
+    this.window.classList.add("full");
+    this.bar.hidden = false;
+    this.frame.style.height = "100%";
+    document.documentElement.classList.add("behind");
+    const uncover = hideAround(this.window);
+    this.giveBack = () => {
+      uncover();
+      document.documentElement.classList.remove("behind");
+      this.bar.hidden = true;
+      this.window.classList.remove("full");
+      this.root.style.height = "";
+      this.frame.style.height = `${this.height}px`;
+    };
+    this.renderBar();
+    history.pushState({ full: true }, "");
+    this.tell({ full: true });
+  }
+
+  shrink() {
+    if (!this.giveBack) return;
+    this.giveBack();
+    this.giveBack = null;
+    this.tell({ full: false });
+    // "Back" on a phone has done this already.
+    if (history.state?.full) history.back();
   }
 
   // ---- what went wrong ----
@@ -330,6 +475,8 @@ class Stage {
   /** For its agent, who can mend it. An ask that has ended helps nobody. */
   report(what, line) {
     const { id, createdAt, version, status } = this.ask;
+    // Our own gallery: no agent can mend it.
+    if (this.files) return;
     if (status !== "open" || this.told.has(what) || this.told.size >= MOST_TOLD) return;
     this.told.add(what);
     const problem = { what: what.slice(0, 1_000).toWellFormed(), when: this.ready ? "in use" : "while loading", ...(line > 0 && { line: Math.floor(line) }) };
@@ -355,7 +502,7 @@ class Stage {
     });
     const box = el("div", { className: "failed", role: "status", tabIndex: -1 }, el("p", { textContent: `${text} ${this.owner.take ? WITHOUT : ""}`.trim() }));
     if (again) box.append(start);
-    if (isObject(this.ask.data)) box.append(dataView("What the agent wanted to show", this.ask.data));
+    if (isObject(this.ask.data) && !this.files) box.append(dataView("What the agent wanted to show", this.ask.data));
     inPlace(() => this.root.replaceChildren(box));
     this.root.hidden = false;
     this.covers = [];

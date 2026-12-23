@@ -1,8 +1,8 @@
 # 0017: Templates that agents write
 
-- Status: Accepted for what is built (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7977073243)); the page part of #44, as shown, accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)). The rest is the plan; each part is shown to the owner before it is built in
+- Status: Accepted for what is built (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7977073243)); the page part of #44, as shown, accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)); the parts, `compare`, `gallery` and `files` drawn by `gallery`, as shown, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)). The rest is the plan; each part is shown to the owner before it is built in
 - Issues: #94 (the design), #44, #66, #46, #67 (building it)
-- Built so far: [both parts of #44](#order-of-building): the format, the store and its migration, the routes, what agents read, the frame, `ask`, the answer on the card and our `table`. Still the plan, and marked with its issue where it stands beside what is built: the ready parts, `compare`, `gallery` and the full window (#66), saving, `try` and the interface's version (#46), keys for the page (#67)
+- Built so far: [both parts of #44](#order-of-building): the format, the store and its migration, the routes, what agents read, the frame, `ask`, the answer on the card and our `table`; and #66: the ready parts, the full window, `compare`, `gallery`, and the `files` of every ask drawn by `gallery`. Still the plan, and marked with its issue where it stands beside what is built: saving, `try` and the interface's version (#46), keys for the page (#67)
 - Changes [0007](0007-universal-board.md), [0008](0008-ask-format.md), [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md), and a line each in 0004, 0005, 0011, 0014, 0015 and 0016: [what changes where](#what-changes-where)
 
 ## Context
@@ -13,7 +13,7 @@ What stays: the answer block is fixed, everything works wide and as a strip, and
 
 **Built in part 1, and where it differs from the prototype,** is under [What the board stores and replies](#what-the-board-stores-and-replies).
 
-What is built was tried in Chrome 159 on a Mac, wide and at 375 px, and its tests run there. In the WebKit build of Playwright a table, a small template and a broken one were tried by hand. Everything else said here about WebKit comes from the prototype. Safari itself, Firefox and a real phone weren't tried.
+What is built was tried in Chrome 159 on a Mac, wide and at 375 px, and its tests run there. In the WebKit build of Playwright these were tried by hand: a table, a small template, a broken one, the flip, the full window, a set of 25 and a clip. Everything else said here about WebKit comes from the prototype. Safari itself, Firefox, a real phone, a screen reader in a template and pinching in WebKit weren't tried.
 
 ## Decision
 
@@ -67,13 +67,14 @@ In MCP it is one more tool, `template`, with `action` and an absolute `path`. Th
 
 The frame costs an agent nothing we found, and "only the owner answers" also holds against a mistake.
 
-- **The key** is random, for one ask in one version and one sign-in, in memory, and opens that ask's document and the files that its `data` names. The page gets it with `POST /api/asks/{id}/frame`. The frame has no origin, so the files cookie doesn't reach it and `/_blob/` refuses it. Its route takes foreign requests and `Origin: null`, for reading only. The key ends with the sign-in, with a correction, with the ask and with a restart. Of more than 256 the oldest goes, and the page asks for a new one when it opens the ask again. A frame that is open meanwhile goes on, but can't load another file.
+- **The key** is random, for one ask in one version and one sign-in, in memory, and opens that ask's document and the files that its `data` names. The page gets it with `POST /api/asks/{id}/frame`; with `files: true` it is for our `gallery` with the ask's `files`. The frame has no origin, so the files cookie doesn't reach it and `/_blob/` refuses it. Its route takes foreign requests and `Origin: null`, for reading only. The key ends with the sign-in, with a correction, with the ask and with a restart. Of more than 256 the oldest goes, and the page asks for a new one when it opens the ask again. A frame that is open meanwhile goes on, but can't load another file.
 - **Its headers:** a policy with scripts from the file itself, media and `fetch` only from its own key, and `sandbox` once more, so that the address opened by itself is harmless too. The addresses in it come from the `Origin` of that `POST`: a proxy may have rewritten `Host`.
 - **`Connection-Allowlist: (response-origin)`** closes what the policy leaves open in Chrome. **In a browser that doesn't know this header four ways out stay open:** a call by WebRTC; `preconnect`; the lookup of a name, by `dns-prefetch`; and the connection, with its lookup, for an address that the frame then isn't let go to. None of them is a request, but a name that is looked up, or a call, can carry what the template shows.
 - **`Document-Isolation-Policy: isolate-and-credentialless`** gives each frame a process of its own in Chrome. Without it one template that hung kept every later one from starting, even in a new tab.
 - **A browser without such processes freezes with the template,** WebKit for as long as the loop runs. The tab has to be closed. The page therefore keeps a note of each one that runs, and doesn't start a frozen one by itself again.
 - **Height:** the frame reports that of its content. **Width:** its own, so `@media` is the strip.
-- **Full window** (plan, #66) is the frame made as large as the window by our page, under a bar of ours with the choice and "Close". It works where a browser has no full screen for frames.
+- **Full window** is the frame made as large as the window by our page, under a bar of ours with the choice and "Close". It works where a browser has no full screen for frames. Escape, "Close" and the browser's "Back" end it, and everything else on the page is out of reach meanwhile, also an ask that arrives. A template opens it with the ready parts, there is no call of its own for it yet.
+- **The full window takes a press in this very frame,** as an answer does, and a new one after "Close" or "Back". Safari and Firefox don't say whose press it was, so there an agent's template waits until the page's own last press is about 5 s old, and what it asked for goes if the owner does something on the page meanwhile. **Our own three don't wait:** they ask only when they were pressed. The board tells the page with `ours` in the reply to that `POST`. It goes by where the code comes from: a file that an agent saves under one of our names (#46) isn't ours.
 - **Broken:** if it throws while it loads, hangs, sends over 1,000 messages in a second and a half or has itself loaded anew again and again, a box with the reason and the raw data stands in its place. A later error is a line below. The question, the options and the note never depend on it.
 - **Nothing from the internet.** What an ask shows stays on the board, the page works offline and looks the same next week. A library goes into the file. A refused address shows as a line below the template.
 - **It runs only while its ask is open on the page.** The archive draws it too, with the marks of the answer, and nothing can be prepared there.
@@ -87,7 +88,7 @@ The frame costs an agent nothing we found, and "only the owner answers" also hol
 - **One template can't reach another:** each frame stands in a closed shadow root, outside `parent.frames`. Otherwise one could move the focus into the other.
 - **With "auto" on, what was prepared goes by itself like any other answer,** words and data included. What a template adds without a fresh press or key, about 5 s in Chrome and in Playwright's WebKit, waits for the button. So does an answer over a limit or with words for another option, until it is put right.
 - **Doing something in the frame starts the time to sending again,** as on the page. A template could make that up, and then only holds up the sending by itself.
-- **Fingers.** A finger that drags a slider gives the frame no focus until it is lifted, and in WebKit not even then. What was prepared waits for that moment. In Safari and Firefox, where the pointer is coarse and the browser reports a press that wasn't on the page, the page gives the focus itself, if only one template is in sight. With two in sight a tap in one, or a key, counts for neither, and the options on the page still work.
+- **Fingers.** A finger that drags a slider gives the frame no focus until it is lifted, and in WebKit not even then. What was prepared waits for that moment. In Safari and Firefox, where the pointer is coarse and the browser reports a press that wasn't on the page, the page gives the focus itself, if only one template is in sight. With two in sight a tap in one, or a key, counts for neither, and the options on the page still work. The `files` of an ask are no such second one: their gallery is ours and says when it was pressed, and the page takes that, in every browser, for a press on itself. Where the browser doesn't say whose press it was, a template beside them waits 0.1 s for that word.
 - **Scrolling.** The page scrolls, not the frame. What gets the focus by keyboard is scrolled to, clear of the zone with the button. A `scrollIntoView()` of the template's own isn't carried out of the frame in WebKit.
 - **Keys of the page** (plan, #67): there are none yet, so the frame passes none on. A template could send such a message itself, so Enter from a frame may only move the focus to the button, and the next Enter is the page's own.
 
@@ -166,25 +167,31 @@ The plan for #46. Saved files live long. Without a number `ask` could only grow.
 
 ### Ready parts, for a template to use or leave
 
-The plan for #66; the colours and plain styles are there.
-
 | | Why not the agent |
 |---|---|
-| `kb-media`: picture with full window and magnifier, video, sound, "missing" and "can't be shown" | long to write, and easy to get wrong for touch and for broken files |
-| `kb-compare`: flip on the same spot, side by side, one magnifier for all. One picture alone is just that picture; sounds and videos stand side by side as players | the same |
-| `kb-pick`: a button with an option's own label | must say what the answer block says |
+| `<kb-media src caption>`: picture with full window and magnifier, video, sound, "no longer on the board" and "can't show this file". `player` is the video or the sound, for a script that follows its clock | long to write, and easy to get wrong for touch and for broken files |
+| `<kb-compare caption>` around two or more `kb-media`: flip on the same spot by click or Space, side by side, one magnifier for all. One picture alone is just that picture; sounds and videos stand side by side as players | the same |
+| `<kb-pick option>`: a button with an option's own label. Inside a `kb-media` it is in the full window too | must say what the answer block says |
 
 Plus the board's colours for light and dark as variables, and plain styles for bare HTML. No row, table, window or form: HTML has them.
+
+A picture is at most 380 px high in the ask, 320 px on a phone, and the full window shows it large (owner, #66: large everywhere, over a small picture that opens). On a phone "To the options" stands in the zone at the bottom while they are below the screen.
 
 ### Our own templates
 
 | | For |
 |---|---|
-| `compare` | "does the change go live?": before and after. Without a `before` it shows the one picture as "new" |
-| `gallery` | "which one?" among pictures, clips or sounds, each tied to an option; and sets of 25 |
-| `table` (built) | a decision by numbers; a row can stand for an option. Too narrow for its columns, each row is a block |
+| `compare` | "does the change go live?": before and after. Several pairs may be there. Without a `before` it shows the one picture as "New". `options` gets a button for each below the pictures |
+| `gallery` | "which one?" among pictures, clips or sounds, each tied to an option if it names one; and sets of 25, with one stop for Tab and the arrow keys |
+| `table` | a decision by numbers; a row can stand for an option. Too narrow for its columns, each row is a block |
 
-They are files like any other: `read` one to start from it (#46). **An ask without a template** will show its `context` as text and its `files` with `gallery` (#66), so old asks look right and the page itself draws no media. Until then the page draws the `files` of every ask, with a template or without.
+They are files like any other: `read` one to start from it (#46). **The `files` of an ask** are shown by `gallery` in a frame of its own, with a template or without, open and in the archive. Nothing can be chosen there. So asks from before templates look right, and the page itself loads no picture, clip or sound; its policy allows none. A file of any other type stays a download on the page, and one that is no longer on the board a line that says so.
+
+**Known limits:**
+
+- In Safari and Firefox a picture in an agent's own template opens up to 5 s late, after a press on the page.
+- There, with two templates in sight and a mouse, the one that wasn't pressed can take the focus and then the window for up to 5 s, as with an answer. By finger neither gets it.
+- A clip or a sound that only `data` names has no download: the frame allows none. One in `files` has its link on the page.
 
 ### What changes where
 
@@ -193,7 +200,7 @@ They are files like any other: `read` one to start from it (#46). **An ask witho
 | 0007 | Point 1 stays; its confirm step is the answer block. Point 3: asks stay data, and templates join project pages in holding code. Point 4: they come now. "HTML in asks" stays rejected for its reason, code in front of the owner in the page itself |
 | 0008 | New: `template` and `data`, both optional. `data` is `project` under a name that says what it is for, by a migration; there aren't two such fields. An answer gains `words`, and its `project` becomes `data` too. `before` and `look` (#66) aren't built |
 | 0001 | `unknown_template`, and the limits of what comes with an answer |
-| 0009 | What an answer takes, and the route for problems. The page reads `data` itself, in place of `hasProject`. `frame-src 'self'`, and the route that gives a frame its key |
+| 0009 | What an answer takes, and the route for problems. The page reads `data` itself, in place of `hasProject`. `frame-src 'self'`, and the route that gives a frame its key, with `files` and `ours`. No pictures and media in the page's policy (#66) |
 | 0010 | Point 1: the rich parts are in our templates. Point 5: no confirm step on a project page |
 | 0004, 0011 | `Origin: null` on the frame's route. The key of a frame |
 | 0005 | A second route serves files, by that key |
@@ -209,11 +216,11 @@ They are files like any other: `read` one to start from it (#46). **An ask witho
 | 2 | #44, first part (done): `template` and `data` in `push`, words and data in the answer route, `problems`, the replies, the migration | nothing new |
 | 3 | One button that sends all prepared answers (#102, done) | that button |
 | 4 | #44, second part (done): the frame, its route and key, `ask`, the answer on the card, our `table` | a decision by numbers, on today's page |
-| 5 | The parts, `compare` and `gallery`, `files` drawn by `gallery` (#66) | before and after, sets, clips |
+| 5 | The parts, `compare` and `gallery`, `files` drawn by `gallery` (#66, done) | before and after, sets, clips |
 | 6 | `template` with its six actions, the guide, the interface's version, MCP (#46) | what agents make |
 | 7 | The wide page: list, frame, answer column, strip, keys for the whole page (#67, #68) | the page of the prototype |
 
-7 touches other files than 6 and can run beside it. #56 (ranges, `mp4`) belongs before 5, for clips on an iPhone.
+7 touches other files than 6 and can run beside it. #56 (ranges, `mp4`) came before 5, for clips on an iPhone.
 
 ## Rejected
 
@@ -251,7 +258,9 @@ Part 2, in Chrome (`tests/page/templates.mjs`):
 - An ask corrected while something is marked, by a real push: with the page open, through a load, and while the answer is on its way; with a template that has `onchange` and with one that has none. An ask without a template is in `tests/page/check.mjs` (#96).
 - `{word: "x"}` prepares nothing and is seen by the owner and the agent. Both limits to the character and the byte. Words for another option. Removed words. Marks after leaving, a reload, a reopening and in the archive. `covers` that is incomplete or false. `table` by keyboard, mouse and finger, wide and at 375 px.
 
-`tests/frame.rs` has what a key opens, what ends it, and the headers; `tests/door.rs` the new route with every kind of key.
+The parts, in Chrome (`tests/page/media.mjs`): the flip without a blank frame, sizes that differ, a file that is lost or can't be played, a set of 25 by keyboard, two fingers, and `files` in the ask and in the archive. The full window: only by a press in the frame, also in a browser that doesn't say whose it was; a hostile template can't keep it or take it back; "Back"; and an ask corrected or taken back, another that arrives, and a sign-in that ends meanwhile. A press on the `files` counts for no template beside them.
+
+`tests/frame.rs` has what a key opens, what ends it, whose template is `ours`, and the headers; `tests/door.rs` the new route with every kind of key.
 
 The parts after it:
 

@@ -66,6 +66,8 @@ function useSignIn(value, why) {
 
 /** Unsent text stays in `drafts`, and `openFirst` brings it back after the next sign-in. */
 function clearBoard() {
+  // One of them may have the whole window.
+  for (const stage of [...stages]) stage.stop();
   cards.clear();
   list.replaceChildren();
   clearArchive();

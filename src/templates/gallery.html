@@ -1,0 +1,77 @@
+<title>Pictures, clips and sounds: one for each option, or a set to go through</title>
+<script type="application/json" id="example">{"items": [{"file": {"path": "a.png"}, "caption?": "With a photo", "option?": "a"}]}</script>
+<style>
+  main { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; --kb-tall: 260px; }
+  main.few { --kb-tall: 380px; }
+  main > * { flex: 0 1 max(140px, var(--kb-tall) / var(--kb-ratio, 1)); }
+  main > [data-kind="missing"], main > [data-kind="download"] { flex-basis: 260px; }
+  main > [data-kind="sound"] { flex: 1 0 100%; }
+  main > [data-kind="video"] { flex-basis: 300px; flex-grow: 1; }
+  main.few > :only-child { flex-grow: 1; }
+  main.tied { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+  p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+  /* Small ones to find one, and the full window to look at it. */
+  main.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; --kb-tall: 84px; }
+  .many > [data-kind="sound"] { grid-column: 1 / -1; }
+  .many .kb-stage:not(.kb-sound) { height: 86px; align-items: center; }
+  .many > :not([data-kind="sound"]) .kb-bar { padding-top: 2px; }
+  .many :not(:popover-open) > .kb-bar .kb-full { display: none; }
+  .many :not(:popover-open) > .kb-bar .kb-caption { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* A strip to swipe: what is below it stays near. */
+  @media (max-width: 560px) {
+    main.strip { display: flex; flex-wrap: nowrap; padding-bottom: 6px; overflow: auto hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+    main.strip > * { flex: 0 0 clamp(120px, var(--kb-tall) / var(--kb-ratio, 1), 86%); scroll-snap-align: start; }
+    main.strip.few { --kb-tall: 280px; }
+    main.strip.tied { --kb-tall: 220px; }
+    main.strip.tied > * { flex-basis: 78%; }
+    main.strip.many { --kb-tall: 150px; }
+    main.strip.many > * { flex-basis: clamp(84px, var(--kb-tall) / var(--kb-ratio, 1), 86%); }
+    main.strip.many .kb-stage { height: auto; }
+  }
+</style>
+<main></main>
+<script>
+  const { items } = ask.data;
+  const MANY = 7;
+  const main = document.querySelector("main");
+  const part = (tag, attributes, ...children) => {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value ?? "");
+    node.append(...children);
+    return node;
+  };
+
+  const known = items.map(({ option }) => ask.options.find(({ key }) => key === option)?.key);
+  const parts = items.map(({ file, caption }, at) =>
+    part("kb-media", { src: file, caption }, ...(known[at] ? [part("kb-pick", { option: known[at] })] : [])));
+  main.append(...parts);
+  ask.covers = known.filter(Boolean);
+
+  addEventListener("DOMContentLoaded", () => {
+    const seen = parts.filter((media) => media.dataset.kind !== "sound");
+    const isMany = seen.length >= MANY && !known.some(Boolean);
+    main.classList.toggle("few", seen.length <= 2 && !known.some(Boolean));
+    main.classList.toggle("tied", known.some(Boolean));
+    main.classList.toggle("strip", seen.length > 1);
+    main.classList.toggle("many", isMany);
+    if (isMany) goByArrows(seen);
+  });
+
+  /** One stop for Tab, and the arrows between them: the options are never 25 presses away. */
+  function goByArrows(all) {
+    main.after(part("p", {}, `${all.length} files. Press one to see it large.`));
+    const stops = all.map((media) => media.player ?? media.querySelector("button")).filter(Boolean);
+    const only = (stop) => stops.forEach((other) => (other.tabIndex = other === stop ? 0 : -1));
+    if (stops.length) only(stops[0]);
+    main.addEventListener("focusin", ({ target }) => stops.includes(target) && only(target));
+    main.addEventListener("keydown", (event) => {
+      const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+      const at = stops.indexOf(event.target);
+      if (!by || at < 0 || document.querySelector(":popover-open")) return;
+      event.preventDefault();
+      stops[(at + by + stops.length) % stops.length].focus();
+    });
+  }
+</script>

@@ -17,15 +17,28 @@ const ON_ITS_WAY = 100;
  * while the last one on the page itself would explain that.
  */
 const ownPress = { at: -Infinity, fresh: false };
+/** When the page first saw the last press that counts now. */
+let activeAt = -Infinity;
+let wasActive = false;
 /** The stages that were in sight while the last press was fresh: a finger can only have been on one of them. */
 const suspects = new Set();
 
 function isSomeFramePressed() {
   const active = navigator.userActivation.isActive;
   if (!active || performance.now() - ownPress.at > FRESH) ownPress.fresh = false;
+  if (active && !wasActive) activeAt = performance.now();
+  wasActive = active;
   if (!active) suspects.clear();
-  else for (const stage of stages) if (stage.isInSight()) suspects.add(stage);
-  return active && !ownPress.fresh;
+  // The files of an ask say themselves when they were pressed.
+  else for (const stage of stages) if (!stage.isOurGallery && stage.isInSight()) suspects.add(stage);
+  return active && performance.now() > unclearUntil();
+}
+
+/** Until then a press may have been on the page, or on the files of an ask, whose word for it is on its way. */
+function unclearUntil() {
+  if (ownPress.fresh) return ownPress.at + FRESH;
+  const isOnFiles = [...stages].some((stage) => stage.isOurGallery && stage.isInSight());
+  return isOnFiles ? activeAt + ON_ITS_WAY : -Infinity;
 }
 
 /** The end of a press has to be seen, or the next one would pass for it. */
@@ -40,14 +53,15 @@ let tabbedAt = -Infinity;
 
 /**
  * For some seconds after a press in it a template could still take the focus to itself and choose. So every press
- * on the page ends that for all of them.
+ * on the page ends that for all of them. So does one on the files of an ask, which are keelboard's own: `pressed`.
  */
-function leaveStages() {
+function leaveStages(pressed = null) {
   const now = performance.now();
   // With no template running too: the press that opens an ask is still fresh when its template is there.
   Object.assign(ownPress, { at: now, fresh: true });
   if (!stages.size) return;
   for (const stage of stages) {
+    if (stage === pressed) continue;
     Object.assign(stage, { pressedAt: -Infinity, leftAt: acting ? Infinity : now });
     stage.letGo();
   }

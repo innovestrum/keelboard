@@ -91,18 +91,53 @@ const withHeaders = (...names) => async ({ url }) => {
   return { type: "text/html; charset=utf-8", body: await reply.text(), headers };
 };
 
+// ---- for every check with a frame ----
+
+export const cardOf = (id) => `[...cards.values()].find((card) => card.ask.id === "${id}")`;
+export const part = (id, name) => `${cardOf(id)}.part.${name}`;
+
+/** Scrolls to the frame of `id`, `which` as in `frameIn`. Out of sight it isn't drawn, so on a slow computer it may tell its height only here. */
+export async function bringIntoSight(page, id, which = "stage") {
+  const scroll = () => page.get(`${cardOf(id)}.${which}.frame.scrollIntoView({ block: "center" })`);
+  await scroll();
+  await page.until("the frame has its height", `${cardOf(id)}.${which}.height > 0`);
+  await scroll();
+}
+
+export async function pressAt(page, point) {
+  for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+}
+export async function tapAt(page, point) {
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
+/**
+ * One Tab, and then until the focus is where that brings it. A frame is a process of its own, so into it and out
+ * of it the focus comes later than the key, and another Tab before that goes past it.
+ */
+export async function tab(page, where, isThere) {
+  await page.press("Tab");
+  await until(`one Tab brings the focus ${where}`, isThere);
+}
+/** To the head of `id`, out of `frame`. Before the frame has lost the focus it would still get the next key. */
+export async function focusHead(page, id, frame) {
+  await page.get(`${part(id, "head")}.focus()`);
+  await until("the focus has left the frame", () => frame.get("!document.hasFocus()"));
+}
+
+/** As a browser that doesn't say with a message whether its frame was pressed, nor lets the page use that up. */
+export const tellNoPress = (page, delegates = false) => page.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `delete MessageEvent.prototype.userActivation;
+    { const real = window.postMessage;
+      window.postMessage = (...sent) => { if (${delegates} || !sent[1]?.delegate) real.apply(window, sent); }; }`,
+});
+
 export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }) {
   const frameRect = (id) => `(() => {
     const { x, y } = ${cardOf(id)}.stage.frame.getBoundingClientRect();
     return { x, y };
   })()`;
-  /** Scrolls to the frame of `id`. Out of sight it isn't drawn, so on a slow computer it may tell its height only here. */
-  async function bringIntoSight(page, id) {
-    const scroll = () => page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
-    await scroll();
-    await page.until("the frame has its height", `${cardOf(id)}.stage.height > 0`);
-    await scroll();
-  }
   /** A real press on what `selector` finds in the frame of `id`. */
   async function pressIn(page, frame, id, selector, press = pressAt) {
     await bringIntoSight(page, id);
@@ -115,38 +150,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     })()`);
     await press(page, { x: at.x + spot.x, y: at.y + spot.y });
   }
-  async function pressAt(page, point) {
-    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
-  }
-  async function tapAt(page, point) {
-    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  }
-  /**
-   * One Tab, and then until the focus is where that brings it. A frame is a process of its own, so into it and out
-   * of it the focus comes later than the key, and another Tab before that goes past it.
-   */
-  async function tab(page, where, isThere) {
-    await page.press("Tab");
-    await until(`one Tab brings the focus ${where}`, isThere);
-  }
-  /** To the head of `id`, out of `frame`. Before the frame has lost the focus it would still get the next key. */
-  async function focusHead(page, id, frame) {
-    await page.get(`${part(id, "head")}.focus()`);
-    await until("the focus has left the frame", () => frame.get("!document.hasFocus()"));
-  }
-  /** As a browser that doesn't say with a message whether its frame was pressed, nor lets the page use that up. */
-  const tellNoPress = (page, delegates = false) => page.send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `delete MessageEvent.prototype.userActivation;
-      { const real = window.postMessage;
-        window.postMessage = (...sent) => { if (${delegates} || !sent[1]?.delegate) real.apply(window, sent); }; }`,
-  });
   /** Until then the page's own names aren't there. */
   async function load(page) {
     await page.load();
     await page.until("the asks show", `document.querySelectorAll(".card").length > 0`);
   }
-  const cardOf = (id) => `[...cards.values()].find((card) => card.ask.id === "${id}")`;
   const held = (id) => `JSON.stringify(${cardOf(id)}.held)`;
 
   /** A board with this template on the ask "one", and the tab of an owner who has just come to it. */
@@ -173,7 +181,6 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       asks: async () => (await (await fetch(`${at}inbox`, { headers })).json()).asks,
     };
   }
-  const part = (id, name) => `${cardOf(id)}.part.${name}`;
   const stageText = (id) => `${part(id, "stage")}.innerText`;
   const isRunning = (id) => `${cardOf(id)}?.stage?.ready === true`;
 
@@ -374,7 +381,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await seconds(0.1);
         assert.equal(await page.get(`${cardOf(id)}.stage.waiting`), null, "something waits though the owner isn't in the template");
         await pressIn(page, frame, id, "#b");
-        await page.until("it waits", `${cardOf(id)}.stage.waiting?.choice === "b"`);
+        await page.until("it waits", `${cardOf(id)}.stage.waiting?.answers?.at(-1).choice === "b"`);
         if (id === "one") {
           await pressAt(page, await at(`${part(id, "options")}.querySelector("[value=a]")`));
           await until("the template has it back", () => frame.get(`ask.current.choice === "a"`));
@@ -545,7 +552,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     },
 
     async "a press in a template takes nothing from the links and buttons of the page"() {
-      const opened = async () => (await browser.send("Target.getTargets")).targetInfos.filter(({ type, url }) => type === "page" && url.includes("example.invalid"));
+      // Not by its address: that changes once the browser finds no such host.
+      const tabs = async () => (await browser.send("Target.getTargets")).targetInfos.filter(({ type }) => type === "page").map(({ targetId }) => targetId);
       const link = `${card("two")}.querySelector("a[target=_blank]")`;
       let last;
       for (const how of ["a press", "Enter"]) {
@@ -561,15 +569,16 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await page.get(`${cardOf("two")}.toggle(true)`);
         await pressIn(page, await browser.frameIn(page), "one", "button");
         await seconds(0.3);
+        const before = await tabs();
         if (how === "Enter") {
           await page.get(`${link}.focus()`);
           await page.press("Enter");
         } else {
           await pressAt(page, await page.get(`(() => { ${link}.scrollIntoView({ block: "center" }); const { x, y } = ${link}.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
         }
-        const [tab] = await until(`the link opens with ${how}`, async () => ((await opened()).length ? opened() : null));
-        await browser.send("Target.closeTarget", { targetId: tab.targetId });
-        await until("its tab is closed", async () => !(await opened()).length);
+        const opened = await until(`the link opens with ${how}`, async () => (await tabs()).find((id) => !before.includes(id)));
+        await browser.send("Target.closeTarget", { targetId: opened });
+        await until("its tab is closed", async () => !(await tabs()).includes(opened));
         await last?.close();
         last = page;
       }

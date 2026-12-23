@@ -3130,7 +3130,8 @@ fn a_push_names_a_template_the_board_has_and_an_ask_that_is_up_keeps_its_own() {
     let mut s = store();
     match s.push(&ENG, "q", beds_ask(), None) {
         Err(Error::UnknownTemplate { name, known, .. }) => {
-            assert_eq!((&*name, known), ("beds", vec!["table".to_owned()]));
+            assert_eq!(name, "beds");
+            assert_eq!(known, ["compare", "gallery", "table"]);
         }
         other => panic!("{other:?}"),
     }

@@ -31,7 +31,7 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
   - **It plays:** H.264 and AAC, with jumps, in both. Safari and an iPhone haven't been tried. Firefox leaves H.264 to the system, and a Chromium without the licensed codecs has none. The download link beside each player stays for them.
   - **Sniffing changes nothing.** Both players go by the bytes, not by the type: an mp4 sent as `video/webm` plays too, so mp4 could reach them before this.
   - **An mp4 can name another file for its picture,** by an `http` or a `file` address. No request left either browser, and no picture of the local file showed.
-  - **A playlist (HLS) sent as mp4** makes Chrome ask for the addresses in it, and the page's `media-src 'self'` refuses those off the board. An address on the board it would allow, with the owner's files cookie: that opens files only, and nothing of them gets back to the agent. WebKit doesn't play it. It is the same when it is sent as webm.
+  - **A playlist (HLS) sent as mp4** makes Chrome ask for the addresses in it, and the policy refuses them. A clip plays in a frame since #66, whose policy allows only the files that the frame's own key opens, and the page itself may load no media at all. WebKit doesn't play it. It is the same when it is sent as webm.
   - **mp4 files from before stay downloads.** The type is set when a file is stored. So the same push, sent again after the upgrade, isn't the same any more: it is refused with `version_required`, and with a version it corrects the ask.
 
 ## Rejected

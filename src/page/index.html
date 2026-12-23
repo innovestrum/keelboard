@@ -155,6 +155,8 @@
   </div>
   <!-- The same in a few words, for the zone. -->
   <button type="button" id="send-trouble" hidden></button>
+  <!-- While a picture or a long text keeps them below the screen. -->
+  <button type="button" id="to-answer" hidden></button>
   <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
   <div id="send-both">
     <button type="button" id="send-all" aria-describedby="send-note"></button>
@@ -257,7 +259,8 @@
   <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
   <div data-part="context"></div>
   <div class="stage" data-part="stage" hidden></div>
-  <div data-part="files"></div>
+  <div class="stage" data-part="gallery" hidden></div>
+  <div class="files" data-part="files"></div>
   <div data-part="data"></div>
 </template>
 
