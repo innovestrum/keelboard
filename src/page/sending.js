@@ -266,25 +266,39 @@ function tick() {
   }
 }
 
-/** The board is read before, for this tab may be hidden: what was corrected, ended or answered elsewhere stays here. */
+/**
+ * One tab after the other: their times end together, and each has to see what the one before has sent. Over
+ * plain HTTP a browser offers this only on the board's own computer.
+ */
+function inTurn(run) {
+  if (!navigator.locks) return run();
+  return navigator.locks.request("keelboard.send-by-itself", { signal: AbortSignal.timeout(2 * SEND_LIMIT) }, run);
+}
+
 async function sendByItself() {
-  const since = quietSince;
+  const [since, by] = [quietSince, signIn];
   busy = "reading";
   try {
-    showBoard(await readBoard(AbortSignal.timeout(SEND_LIMIT), true));
+    // The owner has come back meanwhile, has pressed the button or signed out.
+    await inTurn(() => readAndSend(() => quietSince !== since || busy !== "reading" || signIn !== by || !wanted));
   } catch (cause) {
-    if (!(cause instanceof Unreadable)) console.error(cause);
+    if (!(cause instanceof Unreadable) && cause?.name !== "TimeoutError") console.error(cause);
     // The time starts again, and so does the try.
     if (busy === "reading") quietSince = Date.now();
-    return;
   } finally {
     // The owner may have pressed the button meanwhile.
     if (busy === "reading") busy = "";
   }
+}
+
+/** The board is read before, for this tab may be hidden: what was corrected, ended or answered elsewhere stays here. */
+async function readAndSend(isOver) {
+  const board = await readBoard(AbortSignal.timeout(SEND_LIMIT), true);
   if (hasSlept(clocks())) startAgain();
+  if (isOver()) return;
+  showBoard(board);
   const these = goingByItself();
-  // The owner has come back meanwhile, or the computer has slept.
-  if (quietSince === since && !busy && signIn && wanted && these.length) await deliver(these, true);
+  if (these.length) await deliver(these, true);
 }
 
 /** The owner is here, and the other tabs hear of it. */
@@ -308,8 +322,9 @@ function hasMoved({ screenX, screenY }) {
 
 /** Once every script is there. */
 function watchOwner() {
-  // Not `scroll`: the page scrolls by itself too, to keep a text in its place.
-  for (const sign of ["pointerdown", "wheel", "touchstart", "touchmove", "keydown", "input"]) {
+  // `click` alone comes from a voice or a screen reader. Not `scroll`: the page scrolls by itself too, to keep
+  // a text in its place.
+  for (const sign of ["pointerdown", "wheel", "touchstart", "touchmove", "keydown", "input", "click"]) {
     window.addEventListener(sign, isHere, { capture: true, passive: true });
   }
   window.addEventListener("pointermove", hasMoved, { capture: true, passive: true });

@@ -1585,7 +1585,7 @@ const checks = {
   },
 
   async "it never sends by itself what the owner has to look at first"() {
-    const page = await show(["sensitive", "unchecked", "refused", "elsewhere"], { autoSend: SHORT });
+    const page = await show(["sensitive", "unchecked", "refused", "put-off", "elsewhere", "upgraded"], { autoSend: SHORT });
     let refuse = true;
     // No push takes a sensitive ask yet, so the page is told that this one is.
     await page.before(`{
@@ -1598,19 +1598,35 @@ const checks = {
         return new Response(JSON.stringify(board));
       };
     }`);
-    await page.intercept(`${base}/api/answers`, () => (refuse ? { status: 503, body: `{"code":"busy"}` } : null));
+    const busy = { status: 503, body: `{"code":"busy"}` };
+    await page.intercept(`${base}/api/a*`, ({ url }) => (refuse && !url.includes("/api/asks/upgraded") ? busy : null));
+    await sendAnswer("upgraded", { choice: "a" });
     await page.load();
-    await page.until("the asks show", card("elsewhere"));
+    await page.until("the asks show", `${card("upgraded")} && ${tagged("upgraded", "Answered: Keep")}`);
     await prepare(page, "refused", "a");
     await sendAll(page);
     await page.until("it is refused", says("refused", "The board is busy."));
+    await prepare(page, "put-off", "a");
+    await click(page, "put-off", "Later");
+    await page.until("so is \"later\"", says("put-off", "The board is busy."));
     refuse = false;
+    // A page of an older build didn't keep which answer this was begun after.
+    await prepare(page, "upgraded", "b");
+    await page.get(`{
+      const kept = JSON.parse(sessionStorage.getItem("keelboard.drafts.1"));
+      for (const [key, draft] of kept) if (key.startsWith("upgraded")) delete draft.over;
+      sessionStorage.setItem("keelboard.drafts.1", JSON.stringify(kept));
+    }`);
+    // That they were refused outlives a reload.
+    await page.load();
+    await page.until("the asks show", `${card("upgraded")} && ${tagged("upgraded", "Ready: Remove")}`);
+    assert(await page.get(says("upgraded", "Not sent yet. Until then your earlier answer counts.")));
     for (const id of ["sensitive", "unchecked", "elsewhere"]) await prepare(page, id, "a");
     await push("unchecked", { options: SWAPPED });
     await sendAnswer("elsewhere", { choice: "b" });
     await page.until("both have come", `${tagged("unchecked", "Check it first")} && ${says("elsewhere", "You have answered this somewhere else meanwhile")}`);
     await byItself(page);
-    assert.equal(await page.get(SEND), "Send 3 answers");
+    assert.equal(await page.get(SEND), "Send 5 answers");
     assert.equal(await page.get(NOTE), "Not by itself: press the button.");
     await seconds(SHORT + 1.5);
     assert.equal(sendings(page), 1);
@@ -1620,12 +1636,45 @@ const checks = {
     await push("fine");
     await page.until("it shows", card("fine"));
     await prepare(page, "fine", "a");
-    assert.match(await page.get(NOTE), /^1 of 4 by itself in/);
+    assert.match(await page.get(NOTE), /^1 of 6 by itself in/);
     await page.until("it goes alone", tagged("fine", "Ready to send") + " === false");
     await page.until("it is sent", `${SENT}.includes(": Title fine.")`);
-    for (const id of ["sensitive", "unchecked", "refused"]) assert.equal(await answerTo(id), null, id);
+    for (const id of ["sensitive", "unchecked", "refused", "put-off"]) assert.equal(await answerTo(id), null, id);
+    assert.equal((await answerTo("upgraded")).choice, "a");
     assert.equal((await answerTo("elsewhere")).choice, "b", "the newer answer is overwritten");
     return page;
+  },
+
+  async "of two tabs whose time ends together one sends, and the other sees it"() {
+    const first = await show(["one"], { autoSend: 60 });
+    const second = await openTab({ beside: first });
+    await second.load();
+    await second.until("the board shows", card("one"));
+    await byItself(first);
+    for (const [page, choice] of [[first, "a"], [second, "b"]]) await prepare(page, "one", choice);
+    // The first one's answer is slow on its way: without a turn the second one would pass it.
+    await first.intercept(`${base}/api/answers`, async () => (await seconds(0.7), null));
+    await first.get("void sendByItself()");
+    await until("the first one is on its way", () => sendings(first));
+    await second.get("void sendByItself()");
+    await first.until("it is sent", `${SENT}.startsWith("Sent by itself")`);
+    await second.until("the second one waits", `!busy && ${says("one", "You have answered this somewhere else meanwhile")}`);
+    assert.equal(sendings(second), 0);
+    assert.equal((await answerTo("one")).choice, "a");
+    assert.equal(await second.get(NOTE), "Not by itself: press the button.");
+
+    // What the owner does while it waits or reads ends it.
+    const poll = await holdBoard(second);
+    await second.get(`${card("one")}.querySelector("textarea").focus()`);
+    await click(second, "one", "Take back");
+    await prepare(second, "one", "b");
+    await poll.hold();
+    await second.get("void sendByItself()");
+    await second.get(`${card("one")}.querySelector("h2 button").click()`);
+    poll.release();
+    await second.until("it has read the board", "!busy");
+    assert.equal(sendings(second), 0, "a click is no sign of the owner");
+    return first;
   },
 
   async "it doesn't send by itself right after a sleep, a lost connection, or what another tab has done"() {
@@ -2455,6 +2504,13 @@ const checks = {
     await open(page, "one");
     assert.equal(await page.get(SEND), "Nothing to send yet", "it went by itself into the next sending");
     await click(page, "one", "Same answer again");
+    await page.get(`${card("one")}.querySelector("textarea").focus()`);
+    await page.type("x");
+    await page.press("Backspace");
+    assert.equal(await page.get(SEND), "Send 1 answer", "a letter that is gone again takes it back");
+    await click(page, "one", "Take back");
+    for (const choice of ["b", "a"]) await page.get(`${card("one")}.querySelector("input[value=${choice}]").click()`);
+    assert.equal(await page.get(SEND), "Send 1 answer", "the old option, chosen again, isn't an answer");
     await sendAll(page);
     await page.until("the same answer again counts", `${tagged("one", "Answered: Keep")} && ${says("one", "Sent.")}`);
     assert.equal((await answerTo("one")).reopened, undefined);

@@ -3,7 +3,7 @@
 // The archive (ADR-0009): the asks that have ended, in a table and one by one, to be read, reopened and
 // deleted.
 
-/** The board takes 64 KiB at once, and an id with its time takes at most 100 bytes of that. */
+/** Far under what the board takes at once: an id with its time takes at most 100 bytes. */
 const MOST_AT_ONCE = 500;
 /** So many titles are named in a question or a message; the rest is a number. */
 const MOST_NAMED = 5;

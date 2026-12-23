@@ -222,7 +222,7 @@ class Card {
 
   /** The owner needn't look at it once more, so it may go while they are away. */
   get goesByItself() {
-    return this.prepared && !this.crossed && !this.told && !this.ask.sensitive;
+    return this.prepared && !this.crossed && !this.draft.waits && !this.ask.sensitive;
   }
 
   /** What the owner prepared and can no longer send from here: the option as they saw it, then the note. */
@@ -244,24 +244,40 @@ class Card {
     if (this.part.note.value !== note) this.part.note.value = note;
   }
 
+  /**
+   * From a write until the owner goes on: what the board didn't take, or didn't say so, waits for a press.
+   * That holds over a reload.
+   */
+  holdBack() {
+    if (!this.draft) return;
+    this.draft.waits = true;
+    this.storeDraft();
+  }
+
+  storeDraft() {
+    keepDraft(this.key, this.draft && { ask: this.ask, ...this.draft, at: this.at });
+  }
+
   /** `again`: it goes out although the board has the same already. `over`: the answer it was begun after. */
   setDraft(form, at = form && this.made, again = false) {
     const over = this.draft ? this.draft.over : (this.answer?.at ?? null);
     this.draft = form && (again || !same(form, this.saved)) ? { ...form, again, over } : null;
     this.at = at;
-    keepDraft(this.key, this.draft && { ask: this.ask, ...this.draft, at });
+    this.storeDraft();
   }
 
   /** An option chosen now is for the ask as it stands. The note stays as old as it was. */
   choose(choice) {
     const { held, made, ask } = this;
-    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note });
+    // Chosen on a reopened ask it is an answer, also if it is the old one.
+    const again = this.draft?.again || (this.reopened && choice !== null);
+    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note }, again);
   }
 
   /** Writing on doesn't mean that the owner has seen a change: it may have come in the middle of a word. */
   type(note) {
     const { held, made, ask } = this;
-    this.edited({ ...held, note }, { ...made, note: held.note.trim() ? made.note : ask.version });
+    this.edited({ ...held, note }, { ...made, note: held.note.trim() ? made.note : ask.version }, this.draft?.again);
   }
 
   /** The owner has checked it: from now on it is for the ask as it stands. */
@@ -358,6 +374,11 @@ class Card {
     if (answered && (!this.draft || (same(this.draft, this.saved) && this.draft.over !== answer?.at))) {
       this.setDraft(null);
       if (["answer", "corrected", "lost"].includes(this.told)) this.tell("");
+    }
+    // Left by a page of an older build, which didn't note the answer it was begun after: nobody knows now.
+    if (heard && this.draft && this.draft.over === undefined) {
+      this.draft.over = answer?.at ?? null;
+      this.holdBack();
     }
     if (this.told === "lost") this.tell(answered ? "" : NOT_SENT, answered ? "" : "answer");
     if (this.closed && !wasClosed) this.freeze();
@@ -632,6 +653,7 @@ class Card {
 
   begin(action) {
     this.sending = action;
+    this.holdBack();
     this.tell("");
     this.refusal = "";
     this.render();
@@ -642,6 +664,7 @@ class Card {
     if (!lost) this.letter = null;
     if (FINAL.has(code)) this.refusal = text;
     if (!text) return;
+    this.holdBack();
     if (lost && action === "answer") this.tell(text, "lost");
     else this.tell(text, code === "ask_corrected" ? "corrected" : action);
   }

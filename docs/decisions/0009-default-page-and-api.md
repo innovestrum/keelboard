@@ -140,7 +140,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 409 | `ask_corrected` | The agent has corrected the ask since the version in `askVersion`. `version` has the one of now. It comes before `invalid`: an option that is gone is a sign of the same |
 | 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
-| 413 | `too_big` | The body, or the answer as stored, is over 64 KiB, or its `data` over 16 KiB |
+| 413 | `too_big` | The body is over its limit, or the answer as stored over 64 KiB, or its `data` over 16 KiB |
 | 415 | `not_json` | The body isn't `application/json` |
 | 422 | `empty` | Neither a choice nor a note, words or data |
 | 422 | `invalid` | The ask has no such option, or the words were made for another one |
@@ -203,14 +203,14 @@ An agent may correct an open ask, and the letter the owner has picked may then s
 
 - **The time** counts from the last move of a pointer, touch, turn of the wheel or key in any tab of this board in this browser. It starts again when the tab is hidden or shown, and once a lost connection is back.
 - **A computer that slept** is no owner who was quiet. At each tick the page compares two clocks, one of which stands still in a sleep on most systems, and takes a tick that is much too late for a sleep as well. A phone stops the page when its screen goes dark, so there it sends by itself only while the page is in sight.
-- **Before it sends, it reads the board,** also in a hidden tab, which knows nothing of the last minutes. A tab therefore never overwrites by itself what another tab or device has sent since. If two tabs hold something for one ask, the one that is sent later wins, as between two devices.
-- **Not by itself:** a `sensitive` ask, what has to be checked, what was refused or got no reply at the last try, and what was answered elsewhere since it was prepared. These wait for a press, and the bar says so.
+- **Before it sends, it reads the board,** also in a hidden tab, which knows nothing of the last minutes. A tab therefore doesn't overwrite by itself what another tab or device has sent since. The time ends in all tabs at once, so they go one after the other: if two hold something for one ask, the first one is sent, and the other waits for a press. Over plain HTTP to another computer a browser offers no such turn, and two tabs that are ready within the same moment can still both send; then the later one wins, as between two devices.
+- **Not by itself:** a `sensitive` ask, what has to be checked, what was refused or got no reply at the last try (also after a reload, and also if that try was "Later" or a removal), and what was answered elsewhere since it was prepared. These wait for a press, and the bar says so.
 - **A half-written note goes too.** The page can't tell it from a finished one, and a note is often the last thing before the owner leaves. Any key starts the time again, and the answer can be changed until the agent takes it on.
 - **It moves nothing:** no card folds and no focus changes, because the owner may be reading.
 - **The time is shown as text,** by the minute and at the end by ten seconds. The button fills slowly as well, but not for somebody who has asked for less motion. A screen reader hears it once, near the end. **Whoever reads with one without pressing a key** looks like somebody away, which is one reason why the box is off at first.
 - **The browser asks before it closes a tab** with something unsent. It asks at a reload too, though the text survives that: no browser tells the two apart. Safari on a phone never asks.
 
-**One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. Before, it became a new version, and an agent's `settle` of the first one was refused.
+**One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. The one exception to one write: if everything together is over 256 KiB, the page sends it in halves, so a waiting agent can be woken with the first of them. Before, it became a new version, and an agent's `settle` of the first one was refused.
 
 ### What becomes of an answer (#70)
 
