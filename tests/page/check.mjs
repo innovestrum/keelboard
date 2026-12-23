@@ -113,6 +113,9 @@ const seconds = (many) => new Promise((done) => setTimeout(done, many * 1_000));
 /** How much of the button is full, from 0 to 1. */
 const FILLED = `Number(document.getElementById("send-all").style.getPropertyValue("--filled"))`;
 const byItself = (page) => press(page, "by-itself");
+/** So long that a slow machine doesn't get there, and what brings it on: the owner has been away for `many` more seconds. */
+const LONG = 60;
+const away = (page, many) => page.get(`quietSince -= ${many * 1_000}; renderTime()`);
 
 /** Signs of the owner as the browser reports them, beside the asks: nothing there takes a click. */
 const BESIDE = { x: 5 };
@@ -1536,31 +1539,30 @@ const checks = {
   },
 
   async "it sends by itself once the owner is away, starts again at each sign of them, and moves nothing"() {
-    const page = await show(["one", "two", "three"], { autoSend: SHORT });
+    const page = await show(["one", "two", "three"], { autoSend: LONG });
     assert.equal(await page.get(`document.getElementById("by-itself").checked`), false, "it is on already");
     await prepare(page, "one", "a");
     await prepare(page, "two", null, "half a sent");
-    await seconds(SHORT + 1.5);
+    await away(page, LONG);
+    await seconds(1.5);
     assert.equal(sendings(page), 0, "it went without being asked to");
     assert.equal(await page.get(NOTE), "");
     await byItself(page);
-    assert.equal(await page.get(`document.getElementById("by-itself-text").textContent`), "Send by itself after 2 seconds without activity");
-    assert.equal(await page.get(NOTE), "By itself in 10 s");
+    assert.equal(await page.get(`document.getElementById("by-itself-text").textContent`), "Send by itself after 1 minute without activity");
+    assert.equal(await page.get(NOTE), "By itself in 60 s");
     for (const [name, sign] of Object.entries(SIGNS)) {
-      await page.until("the button fills", `${FILLED} > 0.4`);
+      await away(page, LONG / 2);
+      assert(await page.get(`${FILLED} >= 0.5`), "the button doesn't fill");
+      assert.match(await page.get(NOTE), /^By itself in [23]0 s$/);
       await sign(page);
-      await page.until(`${name} empties it`, `${FILLED} < 0.3`, 500);
-      assert.equal(sendings(page), 0, `${name} is no sign of the owner`);
+      await page.until(`${name} starts the time again`, `${FILLED} < 0.4`);
     }
+    assert.equal(sendings(page), 0);
     // The page moves by itself, and a browser reports that as a move of a pointer at rest.
-    await page.until("the button fills", `${FILLED} > 0.4`);
-    await page.get(`{
-      const rest = { bubbles: true, screenX: 7, screenY: 7 };
-      window.dispatchEvent(new PointerEvent("pointermove", rest));
-      quietSince -= 1000;
-      window.dispatchEvent(new PointerEvent("pointermove", rest));
-    }`);
-    assert(await page.get(`${FILLED} > 0.4 || Date.now() - quietSince >= 1000`), "the page's own move counts as the owner's");
+    await page.get(`window.dispatchEvent(new PointerEvent("pointermove", { screenX: 7, screenY: 7 }))`);
+    await away(page, LONG / 2);
+    await page.get(`window.dispatchEvent(new PointerEvent("pointermove", { screenX: 7, screenY: 7 }))`);
+    assert(await page.get(`Date.now() - quietSince >= ${LONG * 500}`), "the page's own move counts as the owner's");
     // The first one folded, so that its words after the sending take more room above what is being read.
     await click(page, "one", "Title");
     await page.get(`${card("two")}.querySelector("h2 button").focus({ preventScroll: true }); ${card("two")}.querySelector("textarea").scrollIntoView()`);
@@ -1568,6 +1570,7 @@ const checks = {
     // Chrome keeps a text in its place by itself. Not every browser does.
     await page.get(`document.documentElement.style.overflowAnchor = "none"`);
     const before = await page.get(reading);
+    await away(page, LONG);
     await page.until("both are sent", `${tagged("two", "Answered in your own words")} && ${SENT}.includes("Title one, Title two.")`);
     assert.match(await page.get(SENT), /^Sent by itself at \d\d:\d\d: Title one, Title two\. Close$/);
     assert.equal(sendings(page), 1);
@@ -1579,7 +1582,8 @@ const checks = {
     await page.load();
     await page.until("the board shows", card("three"));
     assert.equal(await page.get(`document.getElementById("by-itself").checked`), true);
-    await seconds(SHORT + 1.5);
+    await away(page, LONG);
+    await seconds(1.5);
     assert.equal(sendings(page), 1);
     return page;
   },
@@ -1646,7 +1650,7 @@ const checks = {
   },
 
   async "of two tabs whose time ends together one sends, and the other sees it"() {
-    const first = await show(["one"], { autoSend: 60 });
+    const first = await show(["one"], { autoSend: LONG });
     const second = await openTab({ beside: first });
     await second.load();
     await second.until("the board shows", card("one"));
@@ -1678,32 +1682,38 @@ const checks = {
   },
 
   async "it doesn't send by itself right after a sleep, a lost connection, or what another tab has done"() {
-    const page = await show(["one"], { autoSend: SHORT });
+    const page = await show(["one"], { autoSend: LONG });
     await byItself(page);
     await prepare(page, "one", "a");
     // The device's clock goes on during a sleep, the page's steady one doesn't. A short nap is enough.
+    await away(page, LONG - 6);
     await page.get(`{ const now = Date.now.bind(Date); Date.now = () => now() + 8_000; }`);
-    await seconds(1.3);
+    await page.until("the time starts again", "Date.now() - quietSince < 20_000");
     assert.equal(sendings(page), 0, "it went on waking up");
-    await page.until("the time starts again", `${tagged("one", "Answered: Keep")}`);
+    await away(page, LONG);
+    await page.until("it goes after that", tagged("one", "Answered: Keep"));
 
     // A clock that goes on through a sleep: then the tick is late.
     await page.get(`${card("one")}.querySelector("input[value=b]").click()`);
     await page.get(`ticked.wall -= 60_000; ticked.steady -= 60_000; quietSince -= 60_000; tick()`);
-    assert(await page.get("Date.now() - quietSince < 1000"), "it takes the sleep for a quiet time");
+    assert(await page.get("Date.now() - quietSince < 20_000"), "it takes the sleep for a quiet time");
     // A hidden tab's timer is that late every time.
     await visit(page, true);
-    await page.get(`ticked.wall -= 60_000; ticked.steady -= 60_000; quietSince -= 1_500; tick()`);
-    assert(await page.get("Date.now() - quietSince >= 1500"), "a hidden tab never gets there");
+    await page.get(`ticked.wall -= 60_000; ticked.steady -= 60_000; quietSince -= 30_000; tick()`);
+    assert(await page.get("Date.now() - quietSince >= 30_000"), "a hidden tab never gets there");
     await visit(page, false);
 
     await board("stop");
     await page.until("the connection is lost", shows("No connection."));
     assert.equal(await page.get(NOTE), "Not by itself while there is no connection.");
-    await seconds(SHORT + 1);
+    await away(page, LONG);
+    assert.equal(await page.get(FILLED), 0, "it fills although it won't send");
+    await seconds(1.5);
     assert.equal(sendings(page), 1);
     await board("start");
     await page.until("it starts again", `${shows("Updates by itself")} && ${NOTE}.startsWith("By itself in")`);
+    assert(await page.get("Date.now() - quietSince < 20_000"), "the time without a connection counts");
+    await away(page, LONG);
     await page.until("it goes", tagged("one", "Answered: Remove"));
 
     // The owner works in another tab, and this one is hidden: it keeps still, and overwrites nothing.
@@ -1712,15 +1722,16 @@ const checks = {
     await other.until("the wish is this browser's", `${card("one")} && document.getElementById("by-itself").checked`);
     await page.get(`${card("one")}.querySelector("input[value=a]").click()`);
     await visit(page, true);
-    for (let i = 0; i < 4; i++) {
-      await seconds(0.9);
-      await SIGNS.mouse(other);
-    }
-    assert.equal(sendings(page), 2, "it went while the owner was in the other tab");
+    await away(page, LONG / 2);
+    // Told at most once a second.
+    await seconds(1.1);
+    await SIGNS.mouse(other);
+    await page.until("the hidden one hears of the owner", "Date.now() - quietSince < 20_000");
     await prepare(other, "one", null, "newer");
     await sendAll(other);
     await other.until("the other tab's is sent", `${SENT}.includes("Title one")`);
-    await seconds(SHORT + 2);
+    await away(page, LONG);
+    await page.until("it has looked at the board", `!busy && ${says("one", "You have answered this somewhere else meanwhile")}`);
     assert.equal(sendings(page), 2);
     assert.equal((await answerTo("one")).note, "newer", "the hidden tab has overwritten it");
     assert.equal(await page.get(SEND), "Send 1 answer", "what was prepared here is lost");
