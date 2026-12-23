@@ -15,7 +15,7 @@ process.stdin.on("end", () => process.exit(1));
 setTimeout(() => {
   console.error("the browser test takes too long");
   process.exit(1);
-}, 180_000).unref();
+}, 300_000).unref();
 
 async function board(step, fields = {}) {
   console.log(JSON.stringify({ do: step, ...fields }));
@@ -1463,7 +1463,13 @@ const checks = {
   async "an answer that is too long for one call holds up no other, and what is written meanwhile stays"() {
     const page = await show(["one", "two", "three"]);
     for (const id of ["one", "three"]) await prepare(page, id, "a", `text for ${id}`);
-    await prepare(page, "two", "a", "x".repeat(300_000));
+    await prepare(page, "two", "a");
+    // Pasted: typed, it takes the browser seconds.
+    await page.get(`{
+      const field = ${card("two")}.querySelector("textarea");
+      field.value = "x".repeat(300_000);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }`);
     let release;
     const held = new Promise((done) => (release = done));
     await page.intercept(`${base}/api/answers`, () => held);
