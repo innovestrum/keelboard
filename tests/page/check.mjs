@@ -3150,7 +3150,7 @@ const checks = {
   },
 };
 
-Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, seconds, sendAll, size, SEND }));
+Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

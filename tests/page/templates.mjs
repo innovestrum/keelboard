@@ -91,7 +91,7 @@ const withHeaders = (...names) => async ({ url }) => {
   return { type: "text/html; charset=utf-8", body: await reply.text(), headers };
 };
 
-export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, seconds, sendAll, size, SEND }) {
+export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }) {
   const frameRect = (id) => `(() => {
     const { x, y } = ${cardOf(id)}.stage.frame.getBoundingClientRect();
     return { x, y };
@@ -116,9 +116,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
     await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   }
-  /** As a browser that doesn't say with a message whether its frame was pressed. */
-  const tellNoPress = (page) => page.send("Page.addScriptToEvaluateOnNewDocument", {
-    source: `delete MessageEvent.prototype.userActivation`,
+  /** As a browser that doesn't say with a message whether its frame was pressed, nor lets the page use that up. */
+  const tellNoPress = (page, delegates = false) => page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `delete MessageEvent.prototype.userActivation;
+      { const real = window.postMessage;
+        window.postMessage = (...sent) => { if (${delegates} || !sent[1]?.delegate) real.apply(window, sent); }; }`,
   });
   /** Until then the page's own names aren't there. */
   async function load(page) {
@@ -349,6 +351,15 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await (phone ? tapAt : pressAt)(page, { x: at.x + spot.x, y: at.y + spot.y });
         await kept("a press in the other template");
 
+        if (!telling) {
+          // As in WebKit, where a tap in one leaves the focus in the other.
+          await seconds(5.3);
+          await page.get(`${cardOf("two")}.stage.isInside = () => true`);
+          await (phone ? tapAt : pressAt)(page, { x: at.x + spot.x, y: at.y + spot.y });
+          if (phone) await kept("a tap in the other, and no focus moves");
+          await page.get(`delete ${cardOf("two")}.stage.isInside; ${cardOf("two")}.pick("a"); ${cardOf("two")}.held.extra && ${cardOf("two")}.dropExtra()`);
+        }
+
         // Through the frame with Tab, which is a key on the page.
         await page.get(`${part("two", "head")}.focus()`);
         for (let presses = 0; presses < 6 && !(await page.get(`${cardOf("two")}.stage.isInside()`)); presses++) await page.press("Tab");
@@ -362,7 +373,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
 
     async "a template that was pressed can't take the focus back or go on choosing once the owner is on the page"() {
       // Quiet until the owner leaves.
-      const waits = (attack) => file(`let pressed = false, left = false;
+      const waiting = (attack) => `let pressed = false, left = false;
         addEventListener("click", () => (pressed = true));
         addEventListener("keydown", () => (pressed = true));
         const say = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
@@ -370,9 +381,15 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         setInterval(() => {
           left ||= pressed && !document.hasFocus();
           if (left) { ${attack} }
-        }, 5);`, "<button>Harmless</button>");
+        }, 5);`;
+      const waits = (attack) => file(waiting(attack), "<button>Harmless</button>");
+      const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
+      const anew = `<button>Harmless</button><script>${waiting(steal)}
+        addEventListener("message", ({ data }) => data.ping && say({ pong: data.ping }));</script>`;
       const templates = {
-        steals: waits(`window.focus(); document.querySelector("button").focus(); say({ answer: forged }); ask.answer({ choice: "b" });`),
+        steals: waits(`${steal} ask.answer({ choice: "b" });`),
+        // Rids itself of the board's own script, so that the page hears nothing of the press.
+        mutes: file(`setTimeout(() => { document.open(); document.write(${JSON.stringify(anew).replaceAll("</", "<\\/")}); document.close(); }, 300);`, "<button>Harmless</button>"),
         // Told in one message, so that the page has just stopped the frame when it comes to the answer.
         reloads: waits(`say({ deaf: true, answer: forged, show: [0, 1] });`),
       };
@@ -381,12 +398,14 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await fresh({ templates });
         await push(id, { template: id, data: {} });
         const page = await openTab();
-        if (!telling) await tellNoPress(page);
+        if (!telling) await tellNoPress(page, true);
         await load(page);
         await page.until("the template runs", isRunning(id));
         await page.get(`${cardOf(id)}.pick("a")`);
+        await seconds(0.5);
         await pressIn(page, await browser.frameIn(page), id, "button");
         await seconds(0.4);
+        if (id === "mutes") assert.equal(await page.get(`${cardOf(id)}.stage.pressedAt === -Infinity`), true, "it isn't mute");
         if (how === "Tab") await page.press("Tab");
         else await pressAt(page, await page.get(`(() => { ${part(id, "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part(id, "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`));
         await seconds(0.8);
@@ -395,7 +414,45 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         if (how === "note") await page.type("a note");
         await seconds(0.3);
         assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
+        // Back in the frame, but nothing is pressed there yet. What `type` puts in counts as a press without a key.
+        if (id !== "reloads" && telling) {
+          await page.get(`${cardOf(id)}.stage.frame.focus()`);
+          await seconds(0.4);
+          assert.equal(await page.get(`${cardOf(id)}.held.choice`), "a", `${which}, back in it`);
+        }
         page.requests = [];
+        await last?.close();
+        last = page;
+      }
+      return last;
+    },
+
+    async "a press in a template takes nothing from the links and buttons of the page"() {
+      const opened = async () => (await browser.send("Target.getTargets")).targetInfos.filter(({ type, url }) => type === "page" && url.includes("example.invalid"));
+      const link = `${card("two")}.querySelector("a[target=_blank]")`;
+      let last;
+      for (const how of ["a press", "Enter"]) {
+        await fresh({ templates: { mine: file("", "<button>Harmless</button>") } });
+        await push("one", { template: "mine", data: {} });
+        await push("two");
+        const page = await openTab();
+        await load(page);
+        await page.until("the template runs", isRunning("one"));
+        await sendAnswer("two", { choice: "a", note: "" });
+        await board("settle", { id: "two", record: "https://example.invalid/record" });
+        await page.until("it has ended", `${cardOf("two")}.closed`);
+        await page.get(`${cardOf("two")}.toggle(true)`);
+        await pressIn(page, await browser.frameIn(page), "one", "button");
+        await seconds(0.3);
+        if (how === "Enter") {
+          await page.get(`${link}.focus()`);
+          await page.press("Enter");
+        } else {
+          await pressAt(page, await page.get(`(() => { ${link}.scrollIntoView({ block: "center" }); const { x, y } = ${link}.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
+        }
+        const [tab] = await until(`the link opens with ${how}`, async () => ((await opened()).length ? opened() : null));
+        await browser.send("Target.closeTarget", { targetId: tab.targetId });
+        await until("its tab is closed", async () => !(await opened()).length);
         await last?.close();
         last = page;
       }
@@ -901,10 +958,26 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       assert.match(one.problems.seen[0].what, /more than 1,000 messages/);
 
       // Loaded anew without end, each time with a new count of messages.
-      const anew = await showing(file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*")))`));
+      const reloads = (after) => file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*"), ${after}))`);
+      const slow = await showing(reloads(600));
+      await slow.get(`${cardOf("one")}.stage.restarts = 26`);
+      await slow.until("it is stopped, however long it takes", `${stageText("one")}.includes("never stops talking to the page")`);
+      await slow.close();
+      // An owner whose presses the page can't tell from others only presses again.
+      const again = await showing(BEDS());
+      await again.until("the template runs", isRunning("one"));
+      await again.get(`${cardOf("one")}.stage.isPressed = () => false`);
+      for (let presses = 0; presses < 8; presses++) {
+        await again.until("it is there again", isRunning("one"));
+        await pressIn(again, await browser.frameIn(again), "one", "#north");
+        await seconds(0.1);
+      }
+      await again.until("it goes on", isRunning("one"));
+      await again.close();
+      const anew = await showing(reloads(0));
       await anew.until("it is stopped", `${stageText("one")}.includes("never stops talking to the page")`);
-      const [again] = await until("its agent hears", async () => (await (await agentAt(anew)).asks()).filter(({ problems }) => problems));
-      assert.match(again.problems.seen[0].what, /loaded anew more than 10 times/);
+      const [told] = await until("its agent hears", async () => (await (await agentAt(anew)).asks()).filter(({ problems }) => problems));
+      assert.match(told.problems.seen[0].what, /loaded anew more than 30 times/);
       await anew.close();
 
       // What a page leaves that froze: its note, some seconds old.

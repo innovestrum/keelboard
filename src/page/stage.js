@@ -2,7 +2,7 @@
 
 // The page's side of a template (ADR-0017). It runs in a frame that has no origin (src/api/frame.rs), so all it
 // can do is send messages, and nothing in them is trusted: a message can mark an answer while the owner is in
-// the frame, and none can send one. Whether the owner is there and has pressed something, the browser says.
+// the frame, and none can send one. Whether the owner has pressed something there, the browser says (press.js).
 
 /** Only what the board gives as the address of a frame becomes one. */
 const FRAME_URL = /^\/_frame\/[0-9a-f]{32}\/$/;
@@ -16,80 +16,13 @@ const MOST_HEARD = 1_000;
 const MOST_TOLD = 5;
 /** So long after a press in the frame another option can still be chosen there, as with a long drag. */
 const PRESS_LASTS = 30_000;
-/** No browser counts a press as fresh for longer. */
-const FRESH = 5_200;
-/** So often in 5 s a template without `onchange` is loaded anew. An owner who presses again and again is slower. */
-const MOST_RESTARTS = 10;
-/** What a frame sent before it heard that the owner had left. */
-const ON_ITS_WAY = 300;
-
-const stages = new Set();
+/** So often a template without `onchange` is loaded anew with no press that counts in between. */
+const MOST_RESTARTS = 30;
 
 window.addEventListener("message", ({ source, data, userActivation }) => {
   if (data?.keelboard !== 1) return;
   for (const stage of stages) if (stage.frame && stage.frame.contentWindow === source) stage.hear(data, userActivation);
 });
-
-// ---- whether a press was in a frame ----
-
-/** Chrome says with a message whether its frame was pressed. A template can leave that out, but not make it up. */
-const TELLS = "userActivation" in MessageEvent.prototype;
-
-/**
- * Another browser tells the page only that there was a press, here or in some frame. `fresh` is on while the
- * last one on the page itself would explain that.
- */
-const ownPress = { at: -Infinity, fresh: false };
-/** The stages that were in sight while the last press was fresh: a finger can only have been on one of them. */
-const suspects = new Set();
-
-for (const sign of ["pointerdown", "pointerup", "touchend", "keydown"]) {
-  window.addEventListener(sign, ({ isTrusted }) => {
-    if (!isTrusted) return;
-    Object.assign(ownPress, { at: performance.now(), fresh: true });
-    leaveStages();
-  }, { capture: true, passive: true });
-}
-// Out of a frame by Tab the page sees no key.
-let lastFocused = null;
-window.addEventListener("focusin", ({ target }) => {
-  if (target.matches(".stage .frame")) return;
-  lastFocused = target;
-  leaveStages();
-});
-// A template that took the focus back before it heard that the owner had left.
-window.addEventListener("blur", () => setTimeout(() => {
-  const isTaken = ({ leftAt }) => ownPress.at <= leftAt && performance.now() - leftAt < ON_ITS_WAY;
-  if ([...stages].some((stage) => stage.isInside() && isTaken(stage))) lastFocused?.focus({ preventScroll: true });
-}));
-
-/**
- * The owner is back on the page. For some seconds after a press in it a template could still take the focus to
- * itself and choose. To hand a right over uses that up in every frame, and nobody takes the right.
- */
-function leaveStages() {
-  const pressed = [...stages].filter(({ pressedAt }) => pressedAt > -Infinity);
-  if (!pressed.length) return;
-  const now = performance.now();
-  for (const stage of pressed) Object.assign(stage, { pressedAt: -Infinity, leftAt: now });
-  Object.assign(ownPress, { at: now, fresh: true });
-  try {
-    window.postMessage(null, { targetOrigin: location.origin, delegate: "fullscreen" });
-  } catch {
-    // Nothing is left to use up.
-  }
-}
-
-function isSomeFramePressed() {
-  const active = navigator.userActivation.isActive;
-  if (!active || performance.now() - ownPress.at > FRESH) ownPress.fresh = false;
-  if (!active) suspects.clear();
-  else for (const stage of stages) if (stage.isInSight()) suspects.add(stage);
-  return active && !ownPress.fresh;
-}
-
-/** The end of a press has to be seen, or the next one would pass for it. */
-if (!TELLS) setInterval(isSomeFramePressed, 200);
 
 // ---- templates that froze the page ----
 
@@ -153,7 +86,7 @@ class Stage {
     this.told = new Set();
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
-    this.restarts = [];
+    this.restarts = 0;
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
@@ -248,7 +181,7 @@ class Stage {
       return;
     }
     const isPressed = this.isPressed(activation);
-    if (isPressed) this.pressedAt = performance.now();
+    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
     this.act(message, isPressed);
   }
 
@@ -280,10 +213,8 @@ class Stage {
   }
 
   startOver() {
-    const now = performance.now();
-    this.restarts = [...this.restarts.filter((at) => now - at < 5_000), now];
-    if (this.restarts.length <= MOST_RESTARTS) this.restart();
-    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in 5 s, and was stopped` });
+    if (++this.restarts <= MOST_RESTARTS) this.restart();
+    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
   }
 
   settleCovers(covers) {

@@ -15,13 +15,14 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; i
     frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
 /// In the order in which `index.html` loads them.
-const SCRIPTS: [(&str, &str); 12] = [
+const SCRIPTS: [(&str, &str); 13] = [
     ("/base.js", include_str!("page/base.js")),
     ("/qr.js", include_str!("page/qr.js")),
     ("/door.js", include_str!("page/door.js")),
     ("/notices.js", include_str!("page/notices.js")),
     ("/texts.js", include_str!("page/texts.js")),
     ("/made.js", include_str!("page/made.js")),
+    ("/press.js", include_str!("page/press.js")),
     ("/stage.js", include_str!("page/stage.js")),
     ("/card.js", include_str!("page/card.js")),
     ("/question.js", include_str!("page/question.js")),

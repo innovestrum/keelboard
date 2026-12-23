@@ -19,8 +19,10 @@
   const ours = Number(source.dataset.lines);
   source.remove();
 
+  /** A template may have a `parent` of its own. */
+  const page = window.parent;
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
-  const tell = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+  const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   /** The board keeps a file under one address, and the one here goes with this frame. */
   const outside = (data) => JSON.parse(JSON.stringify(data).replaceAll(files, "/_blob/"));
   const inside = (data) => JSON.parse(JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`));
@@ -141,7 +143,7 @@
   }
 
   addEventListener("message", ({ source: from, data }) => {
-    if (from !== parent || data?.keelboard !== 1) return;
+    if (from !== page || data?.keelboard !== 1) return;
     if (data.ping) tell({ pong: data.ping });
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
