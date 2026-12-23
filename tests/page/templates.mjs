@@ -96,13 +96,16 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     const { x, y } = ${cardOf(id)}.stage.frame.getBoundingClientRect();
     return { x, y };
   })()`;
-  /** A real press on what `selector` finds in the frame of `id`. */
-  async function pressIn(page, frame, id, selector, press = pressAt) {
+  /** Scrolls to the frame of `id`. Out of sight it isn't drawn, so on a slow computer it may tell its height only here. */
+  async function bringIntoSight(page, id) {
     const scroll = () => page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
-    // Out of sight a frame isn't drawn, so on a slow computer it may tell its height only once it is in sight.
     await scroll();
     await page.until("the frame has its height", `${cardOf(id)}.stage.height > 0`);
     await scroll();
+  }
+  /** A real press on what `selector` finds in the frame of `id`. */
+  async function pressIn(page, frame, id, selector, press = pressAt) {
+    await bringIntoSight(page, id);
     // Until the browser has drawn a frame of another process, a press on it goes to the page.
     await seconds(0.2);
     const at = await page.get(frameRect(id));
@@ -719,6 +722,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const drawn = await frame.get("document.body.innerText");
       for (const only of ["Recommended", "One week of work.", "One hour of work."]) assert(drawn.includes(only), `${only} is lost`);
       const at = () => page.get(`${part("one", "note")}.getBoundingClientRect().top + scrollY`);
+      await bringIntoSight(page, "one");
       const before = await at();
       await pressIn(page, frame, "one", "[data-option=b] button");
       await page.until("the line has it", `${line("one")} === "Chosen: Remove"`);
