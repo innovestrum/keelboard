@@ -238,6 +238,54 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     },
 
+    async "a finger goes through the pictures, and two of them enlarge one"() {
+      await fresh();
+      const items = [];
+      for (const colour of [RED, GREEN, BLUE]) items.push({ file: await picture(300, 500, colour) });
+      const { page, frame, press } = await shown({ template: "gallery", data: { items } }, { phone: true });
+      await press(".kb-stage");
+      await frame.until("the first is open", `${COUNT} === "1 / 3"`);
+      const drag = async (...tracks) => {
+        const at = (step) => tracks.map(([from, to], id) => ({ id, x: from + ((to - from) * step) / 5, y: 300 }));
+        await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+        for (let step = 1; step <= 5; step++) await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step) });
+        await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await seconds(0.2);
+      };
+      await drag([300, 100]);
+      assert.equal(await frame.get(COUNT), "2 / 3");
+      await drag([100, 300]);
+      assert.equal(await frame.get(COUNT), "1 / 3");
+      await drag([170, 100], [200, 270]);
+      const zoom = () => frame.get(`Number(document.querySelector(":popover-open .kb-stage").style.getPropertyValue("--kb-zoom"))`);
+      const enlarged = await zoom();
+      assert(enlarged > 2, `two fingers give ${enlarged}`);
+      await drag([200, 100]);
+      assert.deepEqual([await zoom(), await frame.get(COUNT)], [enlarged, "1 / 3"], "a drag on an enlarged picture leaves it");
+      return page;
+    },
+
+    async "an ask that is corrected or taken back while a picture has the window gives the page back"() {
+      await fresh();
+      const ask = { template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } };
+      const { page, press } = await shown(ask);
+      const isBack = `!${FULL} && !document.querySelector("[inert], .behind") && !history.state?.full`;
+      await press(".kb-stage");
+      await page.until("it has the window", FULL);
+      await push("one", { ...ask, question: "Which now?" });
+      await page.until("the page is back", isBack);
+      await page.until("the template runs again", `${cardOf("one")}.stage?.ready`);
+      const frame = await browser.frameIn(page, "one");
+      await frame.until("its picture is there", "document.images[0]?.naturalWidth > 0");
+      await pressIn(page, frame, "stage", ".kb-stage");
+      await page.until("it has the window again", FULL);
+      await board("withdraw", { id: "one" });
+      await page.until("the ask has ended", `${cardOf("one")}?.closed !== false`);
+      await page.press("Escape");
+      await page.until("the page is back", isBack);
+      return page;
+    },
+
     async "a template gets the window only by a press in it, below the page's bar, and gives it back"() {
       const spam = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
         <script>setInterval(() => { focus(); parent.postMessage({ keelboard: 1, full: true, height: 9000 }, { targetOrigin: "*", includeUserActivation: true }); }, 20);</script>`;
@@ -288,7 +336,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const items = [{ file: await picture(400, 300, RED), option: "a" }, { file: await picture(400, 300, BLUE), option: "b" }];
       const { page, frame, press } = await shown({ template: "gallery", data: { items }, options, recommended: "a" });
       await page.until("the list is folded", `${cardOf("one")}.part.options.hidden && !${cardOf("one")}.part.chosen.hidden`);
-      assert.deepEqual(await frame.get(`[...document.querySelectorAll("kb-pick")].map((pick) => pick.textContent)`), ["RedRecommendedCosts more.", HOSTILE]);
+      assert.deepEqual(await frame.get(`[...document.querySelectorAll("kb-pick")].map((pick) => pick.textContent)`), ["Red RecommendedCosts more.", HOSTILE]);
       await press("kb-media:last-child .kb-pick");
       await page.until("it is chosen", `${held("one")} === "b"`);
       await press(".kb-stage");

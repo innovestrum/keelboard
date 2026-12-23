@@ -27,7 +27,7 @@ process.stdin.on("end", () => {
 setTimeout(() => {
   console.error("the browser test takes too long");
   process.exit(1);
-}, 300_000).unref();
+}, 420_000).unref();
 
 async function board(step, fields = {}) {
   console.log(JSON.stringify({ do: step, ...fields }));

@@ -73,7 +73,8 @@
     player.addEventListener("play", () => {
       for (const other of document.querySelectorAll("video, audio")) if (other !== player) other.pause();
     });
-    player.src = src;
+    // WebKit loads the first picture of a clip only if it is asked to go there.
+    player.src = kind === "video" ? `${src}#t=0.001` : src;
     return player;
   }
 
@@ -243,7 +244,7 @@
       this.hidden = !option;
       if (!option) return;
       const { key, label, detail } = option;
-      const text = el("span", "", el("b", "", label), key === ask.recommended && el("span", "kb-tag", "Recommended"), detail && el("small", "", detail));
+      const text = el("span", "", el("b", "", label), ...(key === ask.recommended ? [" ", el("span", "kb-tag", "Recommended")] : []), detail && el("small", "", detail));
       this.replaceChildren(button("kb-pick", () => ask.answer({ choice: key }), text));
       this.mark();
     }
