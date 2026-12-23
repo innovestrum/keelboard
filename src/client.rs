@@ -36,6 +36,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const FIRST_PAUSE: Duration = Duration::from_millis(500);
 /// Between two tries of a wait whose board is away.
 const LONGEST_PAUSE: Duration = Duration::from_secs(5);
+/// How long a wait whose time is over still tries to read the inbox, if it hasn't yet.
+const LAST_READING: Duration = Duration::from_secs(3);
 /// A wait that ends sooner than this was none, such as at a board that is stopping.
 const SHORTEST_WAIT: Duration = Duration::from_secs(1);
 
@@ -207,18 +209,22 @@ impl Client {
                 Stop::Back => {}
                 // Away for longer than the quiet time.
                 Stop::Over if watch.away.is_some() && Instant::now() < until => {}
-                Stop::Over => {
+                Stop::Over if Instant::now() < until => {
                     let left = until.saturating_duration_since(Instant::now());
-                    let limit = left.clamp(SHORTEST_WAIT, REPLY_WITHIN);
-                    match self.once(&get("inbox".into()), limit) {
-                        Ok(inbox) if news => return Ok(Waited::New(inbox)),
-                        Ok(inbox) => return self.waited(inbox, watch.cursor),
+                    match self.once(&get("inbox".into()), left.min(REPLY_WITHIN)) {
+                        Ok(inbox) => return Ok(Waited::New(inbox)),
                         Err(Failed::ForGood(error)) => return Err(error),
-                        Err(Failed::Passing { error, .. }) if Instant::now() >= until => {
-                            return Err(watch.away.unwrap_or(error))
-                        }
                         Err(Failed::Passing { error, .. }) => self.lost(&mut watch, error),
                     }
+                }
+                Stop::Over => {
+                    let last = Instant::now() + LAST_READING;
+                    let last = self.patiently(&get("inbox".into()), Some(last))?;
+                    let inbox = self.json_of(&last)?;
+                    return match news {
+                        true => Ok(Waited::New(inbox)),
+                        false => self.waited(inbox, watch.cursor),
+                    };
                 }
             }
         }

@@ -83,7 +83,7 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 
 `GET /api/agent/inbox/peek`, with `?since=<cursor>` too, waits exactly as `inbox` does and replies `{"cursor":7,"toSettle":2}`: how many entries of the inbox can be settled, so without the reopened ones, and nothing of what the owner said.
 
-- **It is for a client that waits on for the end of a sitting** ([0015](0015-command-line-for-agents.md#--quiet-time-95)) and has given its agent nothing yet. Its reply counts no answer as fetched, and the client counts as listening for 10 s after each reply, because it calls again.
+- **It is for a client that waits on for the end of a sitting** ([0015](0015-command-line-for-agents.md#--quiet-time-95)) and has given its agent nothing yet. Its reply counts no answer as fetched. After a reply it had to wait for, the client counts as listening for 10 s more, also when something new had come: it calls again. So one that is killed in that moment still counts for up to 10 s.
 - **It isn't a sixth call for agents:** no command and no tool has its name, and an agent never needs it.
 - **It has a path of its own,** not a parameter of `inbox`. So an older board says `unknown_call`, which already means that the board has to be newer. For a parameter it would say `bad_cursor`, and the agent would try to mend a command that is right.
 

@@ -258,7 +258,7 @@ pub(crate) struct Listener {
 }
 
 impl Listener {
-    /// The wait is over with nothing new.
+    /// The listener calls again at once: nothing new came, or it only peeked.
     pub fn end_quietly(mut self) {
         self.how = End::Quiet;
     }

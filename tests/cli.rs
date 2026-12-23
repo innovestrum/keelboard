@@ -8,6 +8,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::{Child, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use keelboard::{Access, Role};
@@ -740,18 +741,21 @@ fn a_last_reading_that_is_lost_is_made_again() {
     let board = Served::new();
     board.has("q");
     board.answer("q", "a", "");
-    let cut = std::sync::atomic::AtomicBool::new(false);
-    let cuts = Proxy::new(board.addr, move |_, request| {
-        let last = request.starts_with("GET /api/agent/inbox ");
-        match last && !cut.swap(true, std::sync::atomic::Ordering::Relaxed) {
-            true => Act::Cut(100),
-            false => Act::Pass,
-        }
-    });
-    let news = board.via(&cuts, &["inbox", "--wait", "1m", "--quiet", "1s"]);
-    assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
-    let readings = calls(&cuts).iter().filter(|call| *call == "inbox").count();
-    assert_eq!(readings, 2);
+    // After the quiet time, and after the whole time.
+    for (limit, quiet) in [("1m", "1s"), ("1s", "1m")] {
+        let cut = AtomicBool::new(false);
+        let cuts = Proxy::new(board.addr, move |_, request| {
+            let last = request.starts_with("GET /api/agent/inbox ");
+            match last && !cut.swap(true, Ordering::Relaxed) {
+                true => Act::Cut(100),
+                false => Act::Pass,
+            }
+        });
+        let news = board.via(&cuts, &["inbox", "--wait", limit, "--quiet", quiet]);
+        assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
+        let readings = calls(&cuts).iter().filter(|call| *call == "inbox").count();
+        assert_eq!(readings, 2);
+    }
 }
 
 /// Without `peek` the page would call answers fetched that no agent has.
