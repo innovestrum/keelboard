@@ -19,6 +19,10 @@ use keelboard::server::serve;
 use keelboard::{Access, AnswerIn, Api, Config, Limits, Role, Store};
 use serde_json::{json, Value};
 
+#[path = "demo/sketch.rs"]
+mod sketch;
+use sketch::{Sketch, BUTTON, INK, LEAF, PALE};
+
 const LATE: Duration = Duration::from_secs(10);
 const CHART: &[u8] = include_bytes!("demo/checkout-errors.png");
 const PRICES: &[u8] =
@@ -179,8 +183,85 @@ fn seed(db: &Path) -> Outcome<Store> {
     push(&mut store, "guest-orders", 12, guests)?;
     push(&mut store, "large-plants", 60, delivery)?;
     push(&mut store, "second-provider", 26 * 60, payment)?;
+    seed_pictures(&mut store)?;
     seed_archive(&mut store)?;
     Ok(store)
+}
+
+/// One ask for each of the two templates that show pictures.
+fn seed_pictures(store: &mut Store) -> Outcome<()> {
+    let mut sketch = |sketch: Sketch| -> Outcome<Value> {
+        Ok(json!(store.put_blob(&sketch.png(), "image/png")?.id.url()))
+    };
+    let basket = json!({
+        "title": "The basket on a phone",
+        "question": "Does the new basket go live?",
+        "role": "engineering",
+        "why": "Four of ten buyers don't get as far as paying.",
+        "context": ["The button to pay stands above the list now, not below it."],
+        "template": "compare",
+        "data": {
+            "pairs": [{ "caption": "The basket", "before": sketch(basket(600))?, "after": sketch(basket(90))? }],
+            "options": ["b", "a"]
+        },
+        "options": [
+            { "key": "a", "label": "Put it live", "detail": "Today, for everybody." },
+            { "key": "b", "label": "Keep the old one", "detail": "Nothing changes." }
+        ],
+        "recommended": "a"
+    });
+    let plant = json!({
+        "title": "The page of a plant",
+        "question": "Which layout do we build?",
+        "role": "product",
+        "template": "gallery",
+        "data": { "items": [
+            { "file": sketch(plant_page([20, 70, 600, 210], [20, 300, 600, 10]))?, "caption": "One wide photo", "option": "a" },
+            { "file": sketch(plant_page([20, 70, 290, 310], [330, 70, 290, 10]))?, "caption": "Photo on the left", "option": "b" },
+            { "file": sketch(plant_page([330, 70, 290, 310], [20, 70, 290, 10]))?, "caption": "Photo on the right", "option": "c" }
+        ] },
+        "options": [
+            { "key": "a", "label": "Wide photo", "detail": "The plant is seen first, the price below it." },
+            { "key": "b", "label": "Photo left", "detail": "Photo and price at one glance." },
+            { "key": "c", "label": "Photo right", "detail": "The text is read first." }
+        ],
+        "recommended": "b"
+    });
+    push(store, "basket", 5, basket)?;
+    push(store, "plant-page", 34, plant)
+}
+
+/// A phone's screen: three things in the basket, and the button to pay at `pay`.
+fn basket(pay: usize) -> Sketch {
+    let screen = Sketch::new(360, 660).draw([0, 0, 360, 60], LEAF);
+    let list = if pay < 200 { 170 } else { 90 };
+    (0..3)
+        .map(|i| list + i * 150)
+        .fold(screen, |screen, y| {
+            screen
+                .draw([20, y, 110, 120], PALE)
+                .draw([45, y + 25, 60, 70], LEAF)
+                .draw([150, y + 10, 170, 12], INK)
+                .draw([150, y + 38, 120, 10], PALE)
+                .draw([150, y + 90, 60, 12], INK)
+        })
+        .draw([20, pay, 320, 46], BUTTON)
+}
+
+/// A wide page: the photo in one box, and lines of text that start with another.
+fn plant_page(photo: [usize; 4], [x, y, width, line]: [usize; 4]) -> Sketch {
+    let [left, top, wide, high] = photo;
+    Sketch::new(640, 400)
+        .draw([0, 0, 640, 50], INK)
+        .draw(photo, PALE)
+        .draw(
+            [left + wide / 4, top + high / 5, wide / 2, high * 3 / 5],
+            LEAF,
+        )
+        .draw([x, y, width / 2, line + 4], INK)
+        .draw([x, y + 28, width, line], PALE)
+        .draw([x, y + 48, width * 3 / 4, line], PALE)
+        .draw([x, y + 66, 130, 24], BUTTON)
 }
 
 /// One ask for each way to end.
