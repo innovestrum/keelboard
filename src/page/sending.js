@@ -281,8 +281,9 @@ async function sendByItself() {
     // The owner may have pressed the button meanwhile.
     if (busy === "reading") busy = "";
   }
+  if (hasSlept(clocks())) startAgain();
   const these = goingByItself();
-  // The owner has come back meanwhile.
+  // The owner has come back meanwhile, or the computer has slept.
   if (quietSince === since && !busy && signIn && wanted && these.length) await deliver(these, true);
 }
 
