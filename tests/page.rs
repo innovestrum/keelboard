@@ -5,7 +5,10 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread::Builder;
 use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
@@ -292,29 +295,88 @@ fn set_read_only(folder: &Path, read_only: bool) {
     std::fs::set_permissions(folder, permissions).unwrap();
 }
 
+/// So many runs of `check.mjs` beside each other, each with a board and a Chrome of its own.
+const BROWSERS: usize = 2;
+
+/// Hands out the checks by their number. All runs have the same ones in the same order; the run that
+/// is free takes the next, so nobody has to balance them.
+struct Checks(&'static AtomicUsize);
+
+impl Checks {
+    fn next(&self) -> usize {
+        self.0.fetch_add(1, Ordering::Relaxed)
+    }
+}
+
+/// A run ends when no check is left, or by a failure. Then the others get no more either: one alone
+/// could need longer than its limit, and would tell of a second fault that is none.
+impl Drop for Checks {
+    fn drop(&mut self) {
+        self.0.store(usize::MAX / 2, Ordering::Relaxed);
+    }
+}
+
+/// Does what one run asks for until it ends.
+fn serve_run(name: &str, steps: ChildStdout, mut replies: ChildStdin, checks: &Checks) {
+    let mut bench = Bench::new();
+    for line in BufReader::new(steps).lines() {
+        let line = line.unwrap();
+        let Ok(step) = serde_json::from_str::<Value>(&line) else {
+            println!("{name}: {line}");
+            continue;
+        };
+        let reply = match step["do"].as_str() {
+            Some("next") => json!(checks.next()),
+            _ => bench.act(&step),
+        };
+        writeln!(replies, "{reply}").unwrap();
+    }
+    bench.stop();
+}
+
 /// Needs Node 22 or newer and Chrome, so it is ignored where they may be missing; CI's `page` job
 /// runs it, and there a missing one is a failure. `CHROME` names another browser binary.
 #[test]
 #[ignore = "drives Chrome: cargo test --test page -- --ignored"]
 fn the_page_in_a_real_browser() {
-    let mut script = Command::new("node")
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page/check.mjs"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("node runs");
-    let mut replies = script.stdin.take().unwrap();
-    let mut bench = Bench::new();
-    for line in BufReader::new(script.stdout.take().unwrap()).lines() {
-        let line = line.unwrap();
-        match serde_json::from_str::<Value>(&line) {
-            Ok(step) => writeln!(replies, "{}", bench.act(&step)).unwrap(),
-            Err(_) => println!("{line}"),
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let start = |number| {
+        let name = format!("browser {number}");
+        let mut script = Command::new("node")
+            .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/page/check.mjs"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("node runs");
+        let (steps, replies) = (script.stdout.take().unwrap(), script.stdin.take().unwrap());
+        let (done, served) = mpsc::channel();
+        let serve = {
+            let name = name.clone();
+            move || {
+                serve_run(&name, steps, replies, &Checks(&NEXT));
+                let _ = done.send(());
+            }
+        };
+        // The name is in the message of a panic too.
+        Builder::new().name(name.clone()).spawn(serve).unwrap();
+        (name, script, served)
+    };
+    let runs: Vec<_> = (1..=BROWSERS).map(start).collect();
+    // What went wrong comes after all have ended, a block for each, and last in the log.
+    let mut failed = Vec::new();
+    for (name, script, served) in runs {
+        let ended = script.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&ended.stderr);
+        // Not for longer: the board may be what hangs.
+        let served = served.recv_timeout(WAIT).is_ok();
+        if !ended.status.success() || !served {
+            failed.push(format!("{name}, {}:\n{said}", ended.status));
+        } else if !said.is_empty() {
+            println!("{name}:\n{said}");
         }
     }
-    let status = script.wait().unwrap();
-    bench.stop();
-    assert!(status.success(), "check.mjs: {status}");
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
 }
 
 fn get(addr: SocketAddr, path: &str, host: &str) -> (String, String) {
