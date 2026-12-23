@@ -97,7 +97,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     return { x, y };
   })()`;
   /** A real press on what `selector` finds in the frame of `id`. */
-  async function pressIn(page, frame, id, selector) {
+  async function pressIn(page, frame, id, selector, press = pressAt) {
     await page.until("the frame has its height", `${cardOf(id)}.stage.height > 0`);
     await page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
     // Until the browser has drawn a frame of another process, a press on it goes to the page.
@@ -107,7 +107,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
       return { x: x + width / 2, y: y + height / 2 };
     })()`);
-    await pressAt(page, { x: at.x + spot.x, y: at.y + spot.y });
+    await press(page, { x: at.x + spot.x, y: at.y + spot.y });
   }
   async function pressAt(page, point) {
     for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
@@ -303,22 +303,31 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       }, 20);`;
       let last;
       for (const [phone, telling] of [[true, false], [false, false], [true, true], [false, true]]) {
-        await fresh({ templates: { mine: file(script) } });
+        await fresh({ templates: { mine: file(script), beds: BEDS("ask.onchange = draw;") } });
         await push("one");
         await push("two", { template: "mine", data: {} });
+        await push("three", { template: "beds", data: { beds: ["north"] } });
         const page = await openTab({ phone });
         if (!telling) await tellNoPress(page);
         await load(page);
         if (phone) await size(page, 375);
         await page.get(`for (const card of cards.values()) card.toggle(false)`);
         await seconds(0.3);
-        const head = await page.get(`(() => { const { x, y } = ${part("two", "head")}.getBoundingClientRect(); return { x: x + 40, y: y + 15 }; })()`);
-        await (phone ? tapAt : pressAt)(page, head);
+        const press = phone ? tapAt : pressAt;
+        const opens = async (id) => press(page, await page.get(`(() => { const { x, y } = ${part(id, "head")}.getBoundingClientRect(); return { x: x + 40, y: y + 15 }; })()`));
+        await opens("two");
         await page.until("the template runs", isRunning("two"));
         await seconds(1);
         const which = `phone: ${phone}, telling: ${telling}`;
         assert.equal(await page.get(held("two")), JSON.stringify({ choice: null, note: "", extra: null }), which);
         assert.equal(await page.get(`${cardOf("two")}.stage.isInside()`), false, `${which}: the focus went in by itself`);
+
+        // What the owner marks themselves right after opening an ask isn't lost, only later in one of these.
+        await page.get(`${cardOf("two")}.toggle(false)`);
+        await opens("three");
+        await page.until("the template runs", isRunning("three"));
+        await pressIn(page, await browser.frameIn(page, "three"), "three", "#north", press);
+        await page.until(`it is prepared, ${which}`, `${cardOf("three")}.goesByItself && ${cardOf("three")}.held.extra.words === "Beds: north"`);
         await last?.close();
         last = page;
       }
@@ -954,9 +963,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         if (!telling) {
           // The Tab was a press on the page, and nothing tells the other one from it until that is over.
           await seconds(0.3);
-          assert.deepEqual([await chosen(), await drawn()], ["b", "b"]);
-          await seconds(5.3);
-          await page.press("Space");
+          assert.deepEqual([await chosen(), await drawn()], ["b", "a"]);
         }
         await until("it is chosen", async () => (await chosen()) === "a" && (await drawn()) === "a");
         assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the key");

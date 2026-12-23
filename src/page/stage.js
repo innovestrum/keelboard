@@ -127,7 +127,10 @@ class Stage {
 
   stop() {
     this.turn = null;
+    this.waiting = null;
     clearInterval(this.timer);
+    clearTimeout(this.holding);
+    suspects.delete(this);
     if (!stages.delete(this)) return;
     running.forget(this.name);
     this.shadow.host.remove();
@@ -272,13 +275,30 @@ class Stage {
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      this.tell({ current: this.owner.marks() });
+      if (!TELLS && ownPress.fresh && this.owner.take) this.hold(sent);
+      else this.tell({ current: this.owner.marks() });
       return;
     }
     this.taking = true;
     this.owner.take(parts, isPressed);
     this.sync();
     this.taking = false;
+  }
+
+  /**
+   * The press on the page that opened the ask, or a Tab into the frame, can hide the one that made this. If the
+   * browser still counts a press when that one must be over, there was another.
+   */
+  hold(sent) {
+    clearTimeout(this.holding);
+    this.waiting = { ...this.waiting, ...sent };
+    const { at } = ownPress;
+    this.holding = setTimeout(() => {
+      const answer = this.waiting;
+      this.waiting = null;
+      if (ownPress.at === at) this.hear({ answer });
+      else this.tell({ current: this.owner.marks() });
+    }, at + FRESH + 10 - performance.now());
   }
 
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
