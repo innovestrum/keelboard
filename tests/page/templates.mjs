@@ -360,6 +360,48 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       return last;
     },
 
+    async "a template that was pressed can't take the focus back or go on choosing once the owner is on the page"() {
+      // Quiet until the owner leaves.
+      const waits = (attack) => file(`let pressed = false, left = false;
+        addEventListener("click", () => (pressed = true));
+        addEventListener("keydown", () => (pressed = true));
+        const say = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+        const forged = { choice: "b", words: "forged", data: null };
+        setInterval(() => {
+          left ||= pressed && !document.hasFocus();
+          if (left) { ${attack} }
+        }, 5);`, "<button>Harmless</button>");
+      const templates = {
+        steals: waits(`window.focus(); document.querySelector("button").focus(); say({ answer: forged }); ask.answer({ choice: "b" });`),
+        // Told in one message, so that the page has just stopped the frame when it comes to the answer.
+        reloads: waits(`say({ deaf: true, answer: forged, show: [0, 1] });`),
+      };
+      let last;
+      for (const id of Object.keys(templates)) for (const telling of [true, false]) for (const how of ["note", "Tab"]) {
+        await fresh({ templates });
+        await push(id, { template: id, data: {} });
+        const page = await openTab();
+        if (!telling) await tellNoPress(page);
+        await load(page);
+        await page.until("the template runs", isRunning(id));
+        await page.get(`${cardOf(id)}.pick("a")`);
+        await pressIn(page, await browser.frameIn(page), id, "button");
+        await seconds(0.4);
+        if (how === "Tab") await page.press("Tab");
+        else await pressAt(page, await page.get(`(() => { ${part(id, "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part(id, "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`));
+        await seconds(0.8);
+        const which = `${id}, ${how}, telling: ${telling}`;
+        assert.equal(await page.get(`document.activeElement.closest(".stage") === null && document.activeElement !== document.body`), true, `${which}: the focus is gone: ${await page.get("document.activeElement.outerHTML.slice(0, 90)")}`);
+        if (how === "note") await page.type("a note");
+        await seconds(0.3);
+        assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
+        page.requests = [];
+        await last?.close();
+        last = page;
+      }
+      return last;
+    },
+
     async "marks that come after the owner has gone never go by themselves, and choose nothing"() {
       const script = `
         const tell = (answer) => parent.postMessage({ keelboard: 1, answer }, "*");
@@ -378,10 +420,10 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await frame.get(`later({ words: "by the template", data: null })`);
       await page.until("it is taken", `${cardOf("one")}.held.extra.words === "by the template"`);
       assert.equal(await page.get(`${cardOf("one")}.prepared && !${cardOf("one")}.goesByItself`), true);
-      // Nor behind the back of an owner who has gone on to the note.
+      // Nor once the focus is out of the frame.
       await pressIn(page, frame, "one", "button");
       await page.until("it is prepared", `${cardOf("one")}.held.extra.words === "by the owner"`);
-      await page.get(`${part("one", "note")}.focus()`);
+      await page.get("document.activeElement.blur()");
       await frame.get(`later({ words: "by the template", data: null })`);
       await seconds(0.3);
       assert.equal(await page.get(`${cardOf("one")}.held.extra.words`), "by the owner");
@@ -862,7 +904,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const anew = await showing(file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*")))`));
       await anew.until("it is stopped", `${stageText("one")}.includes("never stops talking to the page")`);
       const [again] = await until("its agent hears", async () => (await (await agentAt(anew)).asks()).filter(({ problems }) => problems));
-      assert.match(again.problems.seen[0].what, /loaded anew more than 5 times/);
+      assert.match(again.problems.seen[0].what, /loaded anew more than 10 times/);
       await anew.close();
 
       // What a page leaves that froze: its note, some seconds old.

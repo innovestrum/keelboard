@@ -260,7 +260,7 @@ class Card {
     if (!this.draft || !(this.gone || this.closed)) return "";
     const { choice, note, extra } = this.held;
     const label = choice === null ? "" : (this.made.label ?? labelOf(this.ask, choice) ?? "");
-    const added = extra && (extra.words || JSON.stringify(extra.data));
+    const added = extra && inSight(extra.words || JSON.stringify(extra.data));
     return [label, added, note.trim()].filter(Boolean).join("\n");
   }
 

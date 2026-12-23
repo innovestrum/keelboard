@@ -18,8 +18,10 @@ const MOST_TOLD = 5;
 const PRESS_LASTS = 30_000;
 /** No browser counts a press as fresh for longer. */
 const FRESH = 5_200;
-/** So often in a row a template without `onchange` is loaded anew, with no sign of the owner in between. */
-const MOST_RESTARTS = 5;
+/** So often in 5 s a template without `onchange` is loaded anew. An owner who presses again and again is slower. */
+const MOST_RESTARTS = 10;
+/** What a frame sent before it heard that the owner had left. */
+const ON_ITS_WAY = 300;
 
 const stages = new Set();
 
@@ -43,8 +45,39 @@ const suspects = new Set();
 
 for (const sign of ["pointerdown", "pointerup", "touchend", "keydown"]) {
   window.addEventListener(sign, ({ isTrusted }) => {
-    if (isTrusted) Object.assign(ownPress, { at: performance.now(), fresh: true });
+    if (!isTrusted) return;
+    Object.assign(ownPress, { at: performance.now(), fresh: true });
+    leaveStages();
   }, { capture: true, passive: true });
+}
+// Out of a frame by Tab the page sees no key.
+let lastFocused = null;
+window.addEventListener("focusin", ({ target }) => {
+  if (target.matches(".stage .frame")) return;
+  lastFocused = target;
+  leaveStages();
+});
+// A template that took the focus back before it heard that the owner had left.
+window.addEventListener("blur", () => setTimeout(() => {
+  const isTaken = ({ leftAt }) => ownPress.at <= leftAt && performance.now() - leftAt < ON_ITS_WAY;
+  if ([...stages].some((stage) => stage.isInside() && isTaken(stage))) lastFocused?.focus({ preventScroll: true });
+}));
+
+/**
+ * The owner is back on the page. For some seconds after a press in it a template could still take the focus to
+ * itself and choose. To hand a right over uses that up in every frame, and nobody takes the right.
+ */
+function leaveStages() {
+  const pressed = [...stages].filter(({ pressedAt }) => pressedAt > -Infinity);
+  if (!pressed.length) return;
+  const now = performance.now();
+  for (const stage of pressed) Object.assign(stage, { pressedAt: -Infinity, leftAt: now });
+  Object.assign(ownPress, { at: now, fresh: true });
+  try {
+    window.postMessage(null, { targetOrigin: location.origin, delegate: "fullscreen" });
+  } catch {
+    // Nothing is left to use up.
+  }
 }
 
 function isSomeFramePressed() {
@@ -119,7 +152,8 @@ class Stage {
     this.name = `${keyOf(ask)} ${ask.version}`;
     this.told = new Set();
     this.pressedAt = -Infinity;
-    this.restarts = 0;
+    this.leftAt = -Infinity;
+    this.restarts = [];
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
@@ -202,7 +236,6 @@ class Stage {
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
     if (this.taking) return;
-    this.restarts = 0;
     this.tell({ current });
   }
 
@@ -215,7 +248,7 @@ class Stage {
       return;
     }
     const isPressed = this.isPressed(activation);
-    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
+    if (isPressed) this.pressedAt = performance.now();
     this.act(message, isPressed);
   }
 
@@ -239,14 +272,18 @@ class Stage {
       if (lost) this.say(NOT_ADDED);
     }
     if (deaf && this.ready) this.startOver();
+    // Stopped by now, so the rest comes from nobody.
+    if (!this.frame) return;
     if (here) isHere();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
     if (isObject(answer)) this.answer(answer, isPressed);
   }
 
   startOver() {
-    if (++this.restarts <= MOST_RESTARTS) this.restart();
-    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
+    const now = performance.now();
+    this.restarts = [...this.restarts.filter((at) => now - at < 5_000), now];
+    if (this.restarts.length <= MOST_RESTARTS) this.restart();
+    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in 5 s, and was stopped` });
   }
 
   settleCovers(covers) {
@@ -272,11 +309,14 @@ class Stage {
 
   /** Whether the owner has just pressed something in here. A press on the page or in another frame isn't one. */
   isPressed(activation) {
+    if (performance.now() - this.leftAt < ON_ITS_WAY) return false;
     if (TELLS) return activation?.isActive === true;
     if (!isSomeFramePressed()) return false;
-    // A finger gives a frame no focus in WebKit, so the page does, if it can only have been this one.
-    const isOnlyOne = suspects.size === 1 && suspects.has(this);
-    if (isOnlyOne && !this.isInside() && this.owner.take && matchMedia("(pointer: coarse)").matches) this.frame.focus();
+    if (matchMedia("(pointer: coarse)").matches) {
+      // A finger moves no focus in WebKit, so the page does, if it can only have been on this one.
+      if (suspects.size !== 1 || !suspects.has(this)) return false;
+      if (!this.isInside() && this.owner.take) this.frame.focus();
+    }
     return this.isInside();
   }
 
@@ -287,7 +327,7 @@ class Stage {
 
   /** The owner has put the focus there. */
   isInside() {
-    return this.shadow?.activeElement === this.frame;
+    return Boolean(this.frame) && this.shadow.activeElement === this.frame;
   }
 
   /**
