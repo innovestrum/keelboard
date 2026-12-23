@@ -157,8 +157,8 @@ fn info(name: String, version: i64, html: &str) -> TemplateInfo {
         Err(e) => (format!("Can't be read: {e}"), json!({}), None),
     };
     if let Some((end, _)) = about.char_indices().nth(MAX_ABOUT_CHARS) {
-        about.truncate(end);
-        about.push('…');
+        // A new text: a cut one would keep the room of the whole title.
+        about = format!("{}…", &about[..end]);
     }
     let example_bytes = example.to_string().len();
     TemplateInfo {

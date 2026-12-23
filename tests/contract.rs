@@ -3527,8 +3527,8 @@ fn a_title_in_the_example_or_a_script_is_text() {
     let mut ask = ask(&ENG, T1);
     ask["template"] = json!("icons");
     ask["data"] = json!({ "icon": "x" });
-    s.push(&ENG, "q", ask.clone(), None).unwrap();
-    assert_eq!(s.data_lacks(&ask).unwrap(), Vec::<String>::new());
+    let pushed = s.push(&ENG, "q", ask, None).unwrap().ask.doc;
+    assert_eq!(s.data_lacks(&pushed).unwrap(), ["note"]);
     let listed = s.templates().unwrap().pop().unwrap();
     assert_eq!((&*listed.about, listed.example), ("Icons", Some(example)));
     let kept = s.template("icons", None).unwrap().html;
@@ -3536,6 +3536,18 @@ fn a_title_in_the_example_or_a_script_is_text() {
         kept.replace("<meta name=\"keelboard\" content=\"1\">", ""),
         html
     );
+}
+
+#[test]
+fn a_list_keeps_little_of_a_long_title_and_a_large_example() {
+    let mut s = store();
+    let example = json!({ "rows": "x".repeat(3_000) });
+    let html = template_file(&"ї".repeat(100_000), &example);
+    s.save_template(&ENG, "long", &html, None).unwrap();
+    let listed = s.templates().unwrap().pop().unwrap();
+    assert_eq!(listed.about, "ї".repeat(300) + "…");
+    assert!(listed.about.capacity() < 2_000);
+    assert_eq!((listed.example, listed.example_bytes), (None, 3_011));
 }
 
 /// As a file that an earlier version took for one.
@@ -3563,8 +3575,8 @@ fn a_template_that_cant_be_read_takes_no_other_out_of_the_list() {
 
     let mut ask = ask(&ENG, T1);
     ask["template"] = json!("bad");
-    s.push(&ENG, "q", ask.clone(), None).unwrap();
-    assert_eq!(s.data_lacks(&ask).unwrap(), Vec::<String>::new());
+    let pushed = s.push(&ENG, "q", ask, None).unwrap().ask.doc;
+    assert_eq!(s.data_lacks(&pushed).unwrap(), Vec::<String>::new());
     drop((s, conn));
     std::fs::remove_dir_all(dir).unwrap();
 }
