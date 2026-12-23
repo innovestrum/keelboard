@@ -186,24 +186,49 @@ body:has(textarea:focus) #news-bar { display: none; }
 /* White also on a dark page: many readers can't read light on dark. */
 #device-qr svg { display: block; width: 260px; max-width: 100%; margin: 0 0 12px; border-radius: 8px; }
 
-/* In the page's own flow, so that at its end nothing lies under it, and otherwise at the bottom of the screen. */
-#sending { position: sticky; z-index: 1; bottom: var(--covered, 0px); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 16px; margin: 28px -8px 0; padding: 12px 16px; border: 1px solid var(--line); border-bottom: 0; border-radius: 14px 14px 0 0; background: var(--card); box-shadow: 0 -8px 24px rgb(0 0 0 / 0.08); }
-body:has(> #sending:not([hidden])) { padding-bottom: 0; }
-#sent, #send-unchecked { grid-column: 1 / -1; }
-#sent { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 16px; max-height: min(40vh, 280px); margin: -4px -8px 8px; padding: 0 8px 8px; border-bottom: 1px solid var(--line); overflow: hidden auto; }
-#sent-text:focus { outline: none; }
-#sent-not { grid-column: 1 / -1; margin: 0; padding: 0; list-style: none; }
-#sent-not li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
-#sent-not .muted { margin: -8px 0 8px; }
-#sent-not button { max-width: 100%; margin: 0 -8px; padding: 8px; border-color: transparent; color: var(--accent); font-weight: 500; text-align: left; text-decoration: underline; }
-#send-unchecked { justify-self: start; color: var(--warning); text-align: left; }
-#send-self { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; line-height: 1.4; cursor: pointer; }
-#send-self input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
-/* As wide as its longest words, so that nothing beside it moves. */
-#send-all { position: relative; min-width: 200px; overflow: hidden; isolation: isolate; }
-#send-all[aria-disabled="true"] { border-color: var(--line); background: transparent; color: var(--muted); filter: none; cursor: default; }
-#send-all.fills:not([aria-disabled="true"]) { background: var(--track); }
-#send-all.fills:not([aria-disabled="true"])::before { position: absolute; z-index: -1; inset: 0 -72px 0 0; background: linear-gradient(90deg, var(--fill) calc(100% - 72px), transparent); content: ""; transform: translateX(calc((var(--filled, 0) - 1) * 100%)); transition: transform 1s linear; }
+/* In the page's own flow, so that at its end nothing lies under it, and otherwise at the bottom of the screen.
+   Only its parts take a click: beside them the page is free. */
+#sending { position: sticky; z-index: 1; bottom: calc(16px + var(--covered, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: fit-content; max-width: 340px; margin: calc(16px + var(--room, 0px)) 0 0 auto; pointer-events: none; }
+#sending > * { pointer-events: auto; }
+body:has(> #sending:not([hidden])) { padding-bottom: 16px; }
+/* Room beside the cards: there it never lies over one. */
+@media (min-width: 1260px) {
+  #sending { align-items: flex-start; width: max-content; max-width: min(340px, calc((100vw - 760px) / 2 - 32px)); margin-left: calc(100% + 32px); }
+}
+
+/* One shape, in which the filling runs behind both buttons. */
+#send-both { position: relative; order: 3; display: flex; overflow: hidden; border: 1px solid transparent; border-radius: 23px; background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); isolation: isolate; }
+#send-both button { min-height: 44px; border: 0; border-radius: 0; font-size: 14px; font-weight: 500; white-space: nowrap; }
+#send-both button:hover { background: rgb(255 255 255 / 0.14); }
+#send-both :focus-visible { border-radius: 20px; outline-color: currentColor; outline-offset: -5px; outline-width: 2px; }
+#send-all { padding: 0 12px 0 18px; }
+#send-self { display: flex; align-items: center; gap: 5px; min-width: 44px; padding: 0 14px 0 11px; box-shadow: inset 1px 0 rgb(255 255 255 / 0.3); }
+#send-both.idle { border-color: var(--line); background: var(--card); color: var(--muted); }
+#send-both.idle button:hover { background: var(--page); }
+#send-both.idle #send-all { cursor: default; }
+#send-both.idle #send-all:hover { background: transparent; }
+#send-both.idle #send-self { box-shadow: inset 1px 0 var(--line); }
+/* On, its clock is a full disc and the word stands beside it: not only another colour. */
+#send-both.fills circle { fill: currentColor; }
+#send-both.fills #send-self path { stroke: var(--track); }
+#send-both.fills.idle #send-self path { stroke: var(--card); }
+#send-both.fills:not(.idle) { background: var(--track); }
+#send-both.fills:not(.idle)::before { position: absolute; z-index: -1; inset: 0 -72px 0 0; background: linear-gradient(90deg, var(--fill) calc(100% - 72px), transparent); content: ""; transform: translateX(calc((var(--filled, 0) - 1) * 100%)); transition: transform 1s linear; }
+
+#send-how, #sent { width: min(280px, 100%); border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: 0 4px 16px rgb(0 0 0 / 0.16); font-size: 13px; line-height: 1.45; }
+#send-how { order: 2; width: 280px; max-width: 100%; padding: 4px 14px; }
+#send-how label { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+#send-how input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+#send-how p { padding: 0 0 8px 28px; }
+#send-how p:empty { display: none; }
+#sent { order: 1; display: flex; align-items: flex-start; border-color: var(--warning); max-height: 40vh; overflow: hidden auto; }
+#sent-what { flex: 1; min-width: 0; padding: 8px 0 8px 14px; }
+#sent-close { flex: none; min-width: 44px; padding: 0 13px; border: 0; color: var(--muted); }
+#sent-not { margin: 0; padding: 0; list-style: none; }
+#sent-not li { padding-bottom: 4px; }
+#sent-not .muted { display: block; }
+#sent-not button, #send-unchecked { display: block; max-width: 100%; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; color: var(--accent); font-weight: 500; text-align: left; text-decoration: underline; }
+#send-unchecked { color: var(--warning); }
 
 .body { padding: 0 18px 18px; }
 .body p, .body figure, .body blockquote { margin: 0 0 12px; }
@@ -226,12 +251,23 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 .option .label { font-weight: 500; }
 .option .tag { display: inline-block; font-weight: 400; }
 
-label[data-part="noteLabel"] { display: block; margin: 12px 0 6px; }
+.note-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin: 12px 0 6px; }
+/* A thumb gets 44 px of it, the line no more than its words. */
+.note-line button { margin-block: -12px; font-size: 13px; }
 textarea, #key { display: block; width: 100%; padding: 10px 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; }
 textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .body .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .actions [data-part="remove"] { margin-left: auto; }
+#list .problem:empty { min-height: 0; margin: 12px 0 0; }
+.tight button { padding: 6px 12px; font-size: 14px; }
+.tight .quiet { margin: 0; padding-inline: 8px; }
+.tight [data-part="remove"] { margin: 0 -8px 0 auto; }
+@media (hover: hover) and (pointer: fine) {
+  .tight button { min-height: 36px; }
+  #send-both button { min-height: 38px; }
+  #sent-not button, #send-unchecked { min-height: 0; }
+}
 
 /* A table is too wide here: each row is a block of its own. */
 @media (max-width: 640px) {
@@ -245,17 +281,12 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   td { padding: 0 0 2px; border: 0; }
   td.pick { position: absolute; top: 0; left: 0; }
   .phone { display: inline; }
+  /* All four in one row at 375 px. */
+  #list .tight { column-gap: 6px; }
+  .tight button { padding-inline: 9px; }
+  .tight .quiet { padding-inline: 5px; }
+  .tight [data-part="remove"] { margin-right: -5px; }
   [data-part="noRecord"] { display: none; }
-
-  #sending { grid-template-columns: 1fr auto; margin-inline: -12px; }
-  #send-all { grid-column: 1 / -1; }
-  #send-self { order: 1; }
-  #send-note { order: 2; }
-  #send-unchecked { order: 3; }
-  .idle #send-note { display: none; }
-  /* Half of the screen is the keyboard's then. */
-  body:has(textarea:focus) :is(#send-self, #send-unchecked, #sent) { display: none; }
-  body:has(textarea:focus) #send-all { grid-column: 1; }
 }
 
 @media (max-width: 480px) {
@@ -269,6 +300,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 @media (prefers-reduced-motion: reduce) {
   .head .icon { transition: none; }
   /* The time beside it says the same. */
-  #send-all.fills:not([aria-disabled="true"]) { background: var(--accent); }
-  #send-all.fills::before { display: none; }
+  #send-both.fills:not(.idle) { background: var(--accent); }
+  #send-both.fills #send-self path { stroke: var(--accent); }
+  #send-both.fills::before { display: none; }
 }

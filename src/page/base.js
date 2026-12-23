@@ -110,9 +110,9 @@ async function change(path, body, taken, notSaved, lost = NO_REPLY) {
 /** What the owner reads for the board's `code`: what happened, that nothing was saved, what to do. */
 function refusal(code, notSaved) {
   // Another tab has signed in again already: no form comes up, and trying again is enough.
-  if (code === "signed_out" && signIn) return { code, text: `${notSaved} Try again.` };
+  if (code === "signed_out" && signIn) return { code, text: `${notSaved} Try again.`, why: "Try again." };
   const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
-  return { code, text: `${happened} ${notSaved} ${next}`.trim() };
+  return { code, text: `${happened} ${notSaved} ${next}`.trim(), why: happened };
 }
 
 const isDone = ({ status }) => status === 204;
@@ -126,8 +126,26 @@ const isDone = ({ status }) => status === 204;
 function inPlace(change, anchor = document.activeElement?.closest("textarea")) {
   const before = anchor?.getBoundingClientRect().top;
   change();
-  if (anchor?.offsetParent) scrollBy(0, anchor.getBoundingClientRect().top - before);
+  if (!anchor?.offsetParent) return;
+  const moved = () => anchor.getBoundingClientRect().top - before;
+  scrollBy(0, moved());
+  if (moved() < 1) return;
+  // The page ends too early to scroll that far.
+  setRoom(room + Math.ceil(moved()));
+  scrollBy(0, moved());
 }
+
+/** Kept free at the page's end until the owner has scrolled up from it. */
+let room = 0;
+
+function setRoom(pixels) {
+  room = pixels;
+  byId("sending").style.setProperty("--room", `${pixels}px`);
+}
+
+window.addEventListener("scroll", () => {
+  if (room && scrollY + innerHeight <= document.documentElement.scrollHeight - room) setRoom(0);
+}, { passive: true });
 
 /** The board's clock minus this device's. */
 let clockAhead = 0;

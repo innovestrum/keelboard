@@ -141,14 +141,28 @@
 <!-- The last thing on the page, so that at its end nothing lies under it. -->
 <section id="sending" aria-label="Send your answers" hidden>
   <div id="sent" hidden>
-    <p id="sent-text" tabindex="-1"></p>
-    <button type="button" id="sent-close" class="quiet">Close</button>
-    <ul id="sent-not"></ul>
+    <div id="sent-what">
+      <p id="sent-text"></p>
+      <ul id="sent-not"></ul>
+      <button type="button" id="send-unchecked"></button>
+    </div>
+    <button type="button" id="sent-close" aria-label="Close">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
   </div>
-  <button type="button" id="send-all" class="primary" aria-describedby="send-note"><span></span></button>
-  <p id="send-note" class="muted"></p>
-  <label id="send-self"><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
-  <button type="button" id="send-unchecked" class="quiet" hidden></button>
+  <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
+  <div id="send-both">
+    <button type="button" id="send-all" aria-describedby="send-note"></button>
+    <button type="button" id="send-self" aria-expanded="false" aria-controls="send-how">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+      <span id="send-auto" aria-hidden="true" hidden>auto</span>
+      <span id="send-self-name" class="unseen"></span>
+    </button>
+  </div>
+  <div id="send-how" role="group" aria-label="Send by itself" hidden>
+    <label><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
+    <p id="send-note" class="muted"></p>
+  </div>
 </section>
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
@@ -190,17 +204,19 @@
         </div>
         <p class="corrected" data-part="undone" hidden>What you had marked is removed. <button type="button" data-part="undo">Undo</button></p>
         <div role="radiogroup" data-part="options"></div>
-        <button type="button" class="quiet" data-part="clear">Clear choice</button>
-        <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>
+        <div class="note-line">
+          <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>
+          <button type="button" class="quiet" data-part="clear">Clear choice</button>
+        </div>
         <textarea rows="2" data-part="note"></textarea>
       </div>
       <p class="problem" role="alert" data-part="problem"></p>
       <blockquote data-part="unsent" hidden></blockquote>
-      <div class="actions">
+      <div class="actions tight">
         <button type="button" data-part="again" hidden></button>
         <button type="button" data-part="next">Next ask</button>
         <button type="button" data-part="later">Later</button>
-        <button type="button" data-part="back" hidden></button>
+        <button type="button" class="quiet" data-part="back" hidden></button>
         <button type="button" data-part="dismiss" hidden>Dismiss</button>
         <button type="button" class="quiet" data-part="remove">Remove ask</button>
       </div>

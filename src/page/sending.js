@@ -22,7 +22,7 @@ let warned = false;
 /** "sending" while it is on its way, "reading" while the board is read before that. */
 let busy = "";
 /**
- * What came of the last sending, until the owner goes on: `all` has a `{ card, saved }`, `{ card, text }` or
+ * What came of the last sending, until the owner goes on: `all` has a `{ card, saved }`, `{ card, why }` or
  * `{ card, lost }` for each, and `at` the time if it went by itself.
  */
 let outcome = null;
@@ -55,10 +55,8 @@ async function deliver(these, byItself = false) {
   }, readingAt(byItself ? [] : these));
   if (!signIn) return;
   // By itself it moves nothing: the owner may be reading.
-  const folded = these.filter((card) => !card.expanded);
-  const stays = byItself || focusElsewhere([...folded, { root: byId("sending") }]);
-  if (stays) announce(byId("sent-text").textContent);
-  else byId("sent-text").focus({ preventScroll: true });
+  if (!byItself && !focusElsewhere(these.filter((card) => !card.expanded))) byId("send-all").focus({ preventScroll: true });
+  announce(outcomeWords());
   readAgain();
 }
 
@@ -102,32 +100,42 @@ function settleSending() {
     const { answer } = card;
     const there = answer && answer.at !== before && answer.choice === form.choice && same(card.saved, form);
     if (there && !card.draft && !outcome.at) card.toggle(false);
-    return { card, ...(there ? { saved: answer } : { text: card.part.problem.textContent || NOT_SENT }) };
+    return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : "Not sent. Send it again." }) };
   });
   showSent();
-  announce(byId("sent-text").textContent);
+  announce(outcomeWords());
 }
 
+const isRefused = ({ saved, lost }) => !saved && !lost;
+
+/** All of it, for a screen reader. On the screen each card says that its answer went. */
+function outcomeWords() {
+  const { all } = outcome;
+  const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask.title);
+  const lost = all.filter((letter) => letter.lost).length;
+  return [
+    sent.length && `${answers(sent.length)} sent${outcome.at ? " without a press" : ""}: ${sent.join(", ")}.`,
+    lost && unconfirmed(lost),
+    ...all.filter(isRefused).map(({ card, why }) => `Not sent: ${card.ask.title}. ${why}`),
+  ].filter(Boolean).join(" ");
+}
+
+const unconfirmed = (many) => `${answers(many)} not confirmed. Checking…`;
+
+/** What the owner has to see: what no reply came for, and what was refused. */
 function showSent() {
-  const { all, at } = outcome;
-  const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask);
-  const not = all.filter(({ saved, lost }) => !saved && !lost);
-  const time = at?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const parts = [];
-  if (sent.length) parts.push(at ? `Sent by itself at ${time}: ` : `${answers(sent.length)} sent: `, ...named(sent), ". ");
-  if (all.some(({ lost }) => lost)) parts.push(`${NO_REPLY} `);
-  if (not.length) parts.push("Not sent:");
-  byId("sent-text").replaceChildren(...parts);
+  const lost = outcome.all.filter((letter) => letter.lost).length;
+  const not = outcome.all.filter(isRefused);
+  byId("sent-text").textContent = lost ? unconfirmed(lost) : not.length ? "Not sent:" : "";
   byId("sent-not").replaceChildren(...not.map(notSent));
-  byId("sent-not").hidden = !not.length;
   renderSending();
 }
 
-/** Its title leads to the card, which keeps what was prepared. */
-function notSent({ card, text }) {
+/** Its title leads to the card, which keeps what was prepared and says the rest. */
+function notSent({ card, why }) {
   const show = el("button", { type: "button" }, quoted(card.ask.title));
   show.addEventListener("click", () => showCard(card.key));
-  return el("li", {}, show, el("span", { className: "muted", textContent: text }));
+  return el("li", {}, show, el("span", { className: "muted", textContent: why }));
 }
 
 function showCard(key) {
@@ -149,7 +157,7 @@ function goneOnWith(card, edited) {
   else showSent();
 }
 
-// ---- the bar ----
+// ---- the control ----
 
 const answers = (many) => (many === 1 ? "1 answer" : `${many} answers`);
 
@@ -161,23 +169,39 @@ function renderSending() {
   // In the archive it stands only for what is still to be sent.
   const needed = many || busy === "sending" || outcome || (!place().archive && open);
   byId("sending").hidden = !signIn || !needed;
-  byId("sending").classList.toggle("idle", !many);
-  byId("sent").hidden = !outcome;
+  if (byId("sending").hidden) openHow("");
+  byId("send-both").classList.toggle("idle", !many || busy === "sending");
+  byId("send-both").classList.toggle("fills", wanted);
   const button = byId("send-all");
   // Not `disabled`: that would throw the keyboard out of it.
   button.ariaDisabled = String(!many || busy === "sending");
-  button.classList.toggle("fills", wanted);
-  let words = many ? `Send ${answers(many)}` : "Nothing to send yet";
-  if (busy === "sending") words = "Sending…";
-  if (button.firstElementChild.textContent !== words) button.firstElementChild.textContent = words;
-  const more = many ? " more" : "";
-  byId("send-unchecked").hidden = !unchecked.length;
-  byId("send-unchecked").textContent = unchecked.length > 1
-    ? `${unchecked.length}${more} aren't counted: the questions have changed. Check them first`
-    : `1${more} isn't counted: the question has changed. Check it first`;
+  const words = sendWords(many);
+  if (button.textContent !== words) button.textContent = words;
+  renderNotice(unchecked);
+  byId("send-auto").hidden = !wanted;
+  byId("send-self-name").textContent = `Auto: send by itself, ${wanted ? "on" : "off"}`;
   byId("by-itself").checked = wanted;
   byId("by-itself-text").textContent = `Send by itself after ${timeWords(quietTime)} without activity`;
   renderTime();
+}
+
+/** With nothing prepared it says what went last, until the owner goes on. */
+function sendWords(many) {
+  if (busy === "sending") return "Sending…";
+  if (many) return `Send ${answers(many)}`;
+  const sent = outcome?.all.filter(({ saved }) => saved).length;
+  if (!sent) return "Send";
+  const at = outcome.at?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  return at ? `${sent} sent at ${at}` : `${answers(sent)} sent`;
+}
+
+/** Above the control, and only while there is something to do or to know. */
+function renderNotice(unchecked) {
+  const told = Boolean(outcome?.all.some(({ saved }) => !saved));
+  byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
+  byId("send-unchecked").hidden = !unchecked.length;
+  byId("send-unchecked").textContent = `${unchecked.length} not counted: question changed, check it`;
+  byId("sent").hidden = !told && !unchecked.length;
 }
 
 const timeWords = (ms) => {
@@ -193,13 +217,13 @@ function renderTime() {
   const going = many ? goingByItself().length : 0;
   const gone = Date.now() - quietSince;
   let note = "";
-  if (!many && !busy) note = "Choose or write an answer";
+  if (!many && !busy) note = "Nothing is prepared yet.";
   else if (wanted && many && !connected && !document.hidden) note = "Not by itself while there is no connection.";
   else if (wanted && many && !going) note = "Not by itself: press the button.";
-  else if (wanted && going) note = `${going < many ? `${going} of ${many} by itself` : "By itself"} in ${timeLeft(quietTime - gone)}`;
+  else if (wanted && going) note = `${going < many ? `Sends ${going} of ${many}` : "Sends"} in ${timeLeft(quietTime - gone)}`;
   if (byId("send-note").textContent !== note) byId("send-note").textContent = note;
   const filled = isCounting() ? Math.min(1, Math.max(0, gone / quietTime)) : 0;
-  byId("send-all").style.setProperty("--filled", filled.toFixed(4));
+  byId("send-both").style.setProperty("--filled", filled.toFixed(4));
 }
 
 // ---- the time without activity ----
@@ -358,10 +382,56 @@ byId("sent-close").addEventListener("click", () => {
   byId(byId("sending").hidden ? "name" : "send-all").focus({ preventScroll: true });
 });
 
+// ---- the option, behind the small button ----
+
+/** Long enough for the pointer to get from the button into what it has opened. */
+const LEAVING = 400;
+/** Why it is open: "pointer" and "focus" go with what brought them, "pressed" stays. Empty while it is closed. */
+let how = "";
+let leaving;
+
+function openHow(why) {
+  clearTimeout(leaving);
+  how = why;
+  byId("send-how").hidden = !why;
+  byId("send-self").ariaExpanded = String(Boolean(why));
+}
+
+const inHow = (node) => byId("send-how").contains(node) || byId("send-self").contains(node);
+
+byId("send-self").addEventListener("click", () => openHow(how === "pressed" ? "" : "pressed"));
+byId("send-self").addEventListener("focus", ({ target }) => {
+  if (!how && target.matches(":focus-visible")) openHow("focus");
+});
+// A finger also enters, and then presses.
+byId("send-self").addEventListener("pointerenter", ({ pointerType }) => {
+  if (!how && pointerType !== "touch") openHow("pointer");
+});
+// On its way from the small button the pointer may cross the other one.
+for (const part of [byId("send-both"), byId("send-how")]) {
+  part.addEventListener("pointerenter", () => clearTimeout(leaving));
+  part.addEventListener("pointerleave", () => {
+    if (how === "pointer") leaving = setTimeout(openHow, LEAVING, "");
+  });
+}
+for (const part of [byId("send-self"), byId("send-how")]) {
+  part.addEventListener("focusout", ({ relatedTarget }) => {
+    if (how !== "pointer" && relatedTarget && !inHow(relatedTarget)) openHow("");
+  });
+}
+document.addEventListener("pointerdown", ({ target }) => {
+  if (how && !inHow(target)) openHow("");
+});
+document.addEventListener("keydown", ({ key }) => {
+  if (key !== "Escape" || !how) return;
+  if (byId("send-how").contains(document.activeElement)) byId("send-self").focus();
+  openHow("");
+});
+
 /** After a sign-out nothing of it stays. What is prepared does, in `drafts`. */
 function clearSending() {
   outcome = null;
-  byId("sent-text").replaceChildren();
+  byId("sent-text").textContent = "";
   byId("sent-not").replaceChildren();
   renderSending();
 }
@@ -377,6 +447,35 @@ window.addEventListener("beforeunload", (event) => {
 new ResizeObserver(() => {
   document.documentElement.style.scrollPaddingBottom = `${byId("sending").offsetHeight + 12}px`;
 }).observe(byId("sending"));
+
+/** Where the page stood when it last came to rest. */
+let restedAt = 0;
+let coming;
+
+/**
+ * The control must not come to rest over buttons: the page goes on by the few pixels it takes, the way it was
+ * going. Only right after a sign of the owner, and never under a text that is being written.
+ */
+function stepClear() {
+  const down = scrollY >= restedAt;
+  restedAt = scrollY;
+  if (Date.now() - quietSince > 1_500 || document.activeElement?.matches("textarea")) return;
+  const control = byId("send-both").getBoundingClientRect();
+  for (const row of document.querySelectorAll("#list .actions, #session")) {
+    const { top, bottom, right } = row.getBoundingClientRect();
+    if (!row.offsetParent || right <= control.left || bottom <= control.top || top >= control.bottom) continue;
+    const way = down ? bottom + 8 - control.top : top - innerHeight;
+    scrollBy({ top: way, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+    return;
+  }
+}
+
+for (const sign of ["scroll", "click"]) {
+  window.addEventListener(sign, () => {
+    clearTimeout(coming);
+    coming = setTimeout(stepClear, 160);
+  }, { passive: true });
+}
 
 /** iOS lays its keyboard over the page without making it shorter, so the bar goes up by that. */
 function aboveKeyboard() {

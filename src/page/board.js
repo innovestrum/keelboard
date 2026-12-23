@@ -110,9 +110,8 @@ function tellWhoListens() {
   if (!told.length) return;
   const fates = new Set(told.map((card) => card.fate()));
   const words = fates.size === 1 ? [...fates] : told.map((card) => `${card.ask.title}: ${card.fate()}`);
-  // Said a moment ago and not read out yet, unless the focus is on it.
-  const { textContent: sent } = byId("sent-text");
-  if (outcome && document.activeElement !== byId("sent-text")) words.unshift(sent.trim());
+  // Said a moment ago and not read out yet.
+  if (outcome) words.unshift(outcomeWords());
   announce(words.join(" "));
   for (const card of told) card.untold = false;
 }

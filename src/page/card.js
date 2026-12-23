@@ -461,7 +461,9 @@ class Card {
     const { draft, undo } = this;
     for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
     part.form.hidden = gone;
-    part.clear.hidden = frozen || this.form().choice === null;
+    // On an ask without a note or an earlier answer "Take back" does the same.
+    const more = this.held.note.trim() || this.saved.choice !== null;
+    part.clear.hidden = frozen || this.form().choice === null || !more;
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
     part.problem.hidden = frozen && !part.problem.textContent;
