@@ -361,10 +361,10 @@ class Stage {
     this.taking = false;
   }
 
-  /** Each by itself, in order: words stay with the option that they came with. */
+  /** Each by itself, in order: words stay with the option that they came with. One that is no answer spoils no other. */
   partsIn(sent) {
-    const all = sent.map((one) => partsOf(one, this.ask));
-    return all.every(Boolean) ? Object.assign({}, ...all) : null;
+    const all = sent.map((one) => partsOf(one, this.ask)).filter(Boolean);
+    return all.length ? Object.assign({}, ...all) : null;
   }
 
   /**

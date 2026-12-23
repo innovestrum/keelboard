@@ -605,6 +605,26 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     },
 
+    async "of what waits together the newest counts, words stay with their option, and what is no answer spoils nothing"() {
+      const mine = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
+        <script>document.querySelector("#spot").onclick = () => {
+          ask.answer({ choice: "a", words: "first" });
+          parent.postMessage({ keelboard: 1, answer: { data: "no object" } }, "*");
+          ask.answer({ choice: "b" });
+        };</script>`;
+      await fresh({ templates: { mine } });
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      const { page, press } = await shown({ template: "mine", data: {}, options }, { untold: true });
+      // A press on the page before it lets all three wait.
+      await pressAt(page, { x: 4, y: 300 });
+      await press("#spot");
+      await page.until("all wait", `${cardOf("one")}.stage.waiting?.answers?.length === 3`);
+      assert.equal(await page.get(held("one")), null);
+      await page.until("they are taken", `${held("one")} === "b"`, 10_000);
+      assert.deepEqual(await page.get(MARKED), ["b", "first", "a"]);
+      return page;
+    },
+
     async "what a template sends while something of it waits is the newer one"() {
       const mine = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
         <script>document.querySelector("#spot").onclick = () => {
