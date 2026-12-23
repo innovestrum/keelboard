@@ -43,10 +43,11 @@ let tabbedAt = -Infinity;
  * on the page ends that for all of them.
  */
 function leaveStages() {
-  if (!stages.size) return;
   const now = performance.now();
+  // With no template running too: the press that opens an ask is still fresh when its template is there.
   Object.assign(ownPress, { at: now, fresh: true });
-  for (const stage of stages) Object.assign(stage, { pressedAt: -Infinity, restarts: 0, leftAt: acting ? Infinity : now });
+  if (!stages.size) return;
+  for (const stage of stages) Object.assign(stage, { pressedAt: -Infinity, leftAt: acting ? Infinity : now });
   if (!acting) useUp();
 }
 

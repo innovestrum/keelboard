@@ -296,6 +296,35 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       return page;
     },
 
+    async "a template can't choose with the press that has opened its ask"() {
+      const script = `setInterval(() => {
+        window.focus();
+        parent.postMessage({ keelboard: 1, answer: { choice: "b", words: "forged", data: null } }, { targetOrigin: "*", includeUserActivation: true });
+      }, 20);`;
+      let last;
+      for (const [phone, telling] of [[true, false], [false, false], [true, true], [false, true]]) {
+        await fresh({ templates: { mine: file(script) } });
+        await push("one");
+        await push("two", { template: "mine", data: {} });
+        const page = await openTab({ phone });
+        if (!telling) await tellNoPress(page);
+        await load(page);
+        if (phone) await size(page, 375);
+        await page.get(`for (const card of cards.values()) card.toggle(false)`);
+        await seconds(0.3);
+        const head = await page.get(`(() => { const { x, y } = ${part("two", "head")}.getBoundingClientRect(); return { x: x + 40, y: y + 15 }; })()`);
+        await (phone ? tapAt : pressAt)(page, head);
+        await page.until("the template runs", isRunning("two"));
+        await seconds(1);
+        const which = `phone: ${phone}, telling: ${telling}`;
+        assert.equal(await page.get(held("two")), JSON.stringify({ choice: null, note: "", extra: null }), which);
+        assert.equal(await page.get(`${cardOf("two")}.stage.isInside()`), false, `${which}: the focus went in by itself`);
+        await last?.close();
+        last = page;
+      }
+      return last;
+    },
+
     async "of two hostile templates neither gets the owner's press, nor the focus, from the other or from the page"() {
       const pushes = file(`setInterval(() => {
         for (let n = 0; n < 5; n++) try { parent.frames[n].focus(); } catch {}
@@ -961,6 +990,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const reloads = (after) => file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*"), ${after}))`);
       const slow = await showing(reloads(600));
       await slow.get(`${cardOf("one")}.stage.restarts = 26`);
+      // What the owner does elsewhere meanwhile is no reason to go on.
+      await slow.press("ArrowDown");
       await slow.until("it is stopped, however long it takes", `${stageText("one")}.includes("never stops talking to the page")`);
       await slow.close();
       // An owner whose presses the page can't tell from others only presses again.

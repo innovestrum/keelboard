@@ -16,7 +16,7 @@ const MOST_HEARD = 1_000;
 const MOST_TOLD = 5;
 /** So long after a press in the frame another option can still be chosen there, as with a long drag. */
 const PRESS_LASTS = 30_000;
-/** So often a template without `onchange` is loaded anew with no press that counts in between. */
+/** So often a template without `onchange` is loaded anew, with no press in it and no change of the marks on the page in between. */
 const MOST_RESTARTS = 30;
 
 window.addEventListener("message", ({ source, data, userActivation }) => {
@@ -169,6 +169,7 @@ class Stage {
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
     if (this.taking) return;
+    this.restarts = 0;
     this.tell({ current });
   }
 
