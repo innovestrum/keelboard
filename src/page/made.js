@@ -1,0 +1,99 @@
+"use strict";
+
+// What the template of an ask adds to the owner's answer (ADR-0017): words for the owner and data for the
+// agent, which belong together. It comes out of a frame, so all of it is checked here, and the owner sees all
+// of it before it goes. The page calls it `extra`: `{ words, data, wordsFor, madeFor, template }`, or null.
+
+/** What the board takes; `the_page_knows_the_limits_of_an_answer` in src/page.rs holds them together. */
+const MOST = { words: 4_000, data: 16_384 };
+/** Below what the board can read, with room for what is around it. */
+const DEEPEST = 64;
+/** What can't be seen, or turns the line around: in data shown as it is, it stands as its number. */
+const UNSEEN = /[\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const charactersIn = (text) => [...text].length;
+const bytesIn = (data) => new TextEncoder().encode(JSON.stringify(data)).length;
+const sizeWords = (bytes) => (bytes < 1_024 ? `${bytes} bytes` : `${(bytes / 1_024).toFixed(1)} KB`);
+const thousands = (many) => many.toLocaleString("en-GB");
+
+/** The one that an answer has, or that a page has sent. */
+function extraOf({ words = "", data = null, wordsFor = null, madeFor = null, askVersion, template = null }) {
+  const some = isObject(data) && Object.keys(data).length > 0;
+  if (!words && !some) return null;
+  return { words, data: some ? data : null, wordsFor, madeFor: madeFor ?? askVersion, template: template?.name ?? null };
+}
+
+/** As a call to the board has it. Settling and reopening move the version of an answer past that of its ask. */
+function sentAs(extra, { version }) {
+  if (!extra) return {};
+  const { words, data, wordsFor, madeFor, template } = extra;
+  return { words, data, wordsFor, madeFor: Math.min(madeFor, version), template: template && { name: template } };
+}
+
+/** The board gives the fields of `data` back in another order. */
+function inOrder(value) {
+  if (Array.isArray(value)) return value.map(inOrder);
+  if (!isObject(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map((name) => [name, inOrder(value[name])]));
+}
+
+function sameExtra(a, b) {
+  const seen = (extra) => extra && JSON.stringify([extra.words, extra.wordsFor, inOrder(extra.data)]);
+  return seen(a) === seen(b);
+}
+
+/** Half an emoji is JSON that the board can't read, and it would spoil the call for every other answer. */
+function storable(value, levels = DEEPEST) {
+  if (typeof value === "string") return value.toWellFormed();
+  if (value === null || typeof value !== "object") return value;
+  if (!levels) throw new RangeError("nested too deep");
+  if (Array.isArray(value)) return value.map((item) => storable(item, levels - 1));
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name.toWellFormed(), storable(item, levels - 1)]));
+}
+
+/**
+ * What a frame has sent as an answer to `ask`: `{ choice, extra }` with the parts that it names, or null if it
+ * is none.
+ */
+function partsOf(sent, ask) {
+  const { choice, words, data } = sent;
+  const parts = {};
+  if (choice !== undefined) {
+    if (choice !== null && labelOf(ask, choice) === null) return null;
+    parts.choice = choice;
+  }
+  if (words === undefined && data === undefined) return parts;
+  if (typeof words !== "string" || !(data === null || isObject(data))) return null;
+  try {
+    const made = { words: words.toWellFormed().trim(), data: data && storable(JSON.parse(JSON.stringify(data))) };
+    parts.extra = extraOf({ ...made, wordsFor: choice ?? null, madeFor: ask.version, template: { name: ask.template } });
+    return parts;
+  } catch {
+    return null;
+  }
+}
+
+/** By how much it is over what the board takes, or nothing. */
+function overIn({ words, data }) {
+  const [letters, bytes] = [charactersIn(words), data ? bytesIn(data) : 0];
+  if (letters > MOST.words) return `its words have ${thousands(letters)} characters, and at most ${thousands(MOST.words)} go`;
+  return bytes > MOST.data ? `its data takes ${sizeWords(bytes)}, and at most ${sizeWords(MOST.data)} go` : "";
+}
+
+// ---- on the screen ----
+
+/** Data as it is. */
+function dataView(title, data, open = false) {
+  const text = JSON.stringify(data, null, 2).replace(UNSEEN, (letter) => `\\u${letter.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  const heading = el("summary", { textContent: `${title}, ${sizeWords(bytesIn(data))}` });
+  return el("details", { className: "raw", open }, heading, el("pre", { textContent: text }));
+}
+
+/** Data that no words stand for is open at once: the owner sees all that goes. */
+function extraView({ words, data }) {
+  return [
+    words && el("p", { className: "words", textContent: words }),
+    data && dataView("Data for the agent", data, !words),
+  ].filter(Boolean);
+}

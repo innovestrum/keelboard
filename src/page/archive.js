@@ -163,13 +163,14 @@ function renderRow(row) {
 function decisionOf(ask, answer) {
   if (ask.removedAt) return "Removed by you";
   if (!ask.settledAt) return ask.replacedBy ? "Replaced by the agent" : "Withdrawn by the agent";
-  if (!answer?.choice) return "In your own words";
+  if (!answer?.choice) return answer && !answer.note ? "In the template" : "In your own words";
   return isOlder(answer, ask) ? ANSWERED_BEFORE : chosenText(ask, answer.choice);
 }
 
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
   if (removedAt) return settledAt ? "" : "No agent has seen this yet. Until one does, it stays here.";
-  return (settledAt ? answer?.note : withdrawReason) ?? "";
+  if (!settledAt) return withdrawReason ?? "";
+  return [answer?.words, answer?.note].filter(Boolean).join("\n");
 }
 
 function renderArchive() {
@@ -219,7 +220,18 @@ function renderEntry(one) {
   // Drawn once: a new reading of the board must not stop a sound or a video.
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;
-  entry.replaceChildren(...(shown ? [entryOf(shown)] : []));
+  entry.stage?.stop();
+  entry.stage = null;
+  const { root, part } = shown ? entryOf(shown) : {};
+  entry.replaceChildren(...(root ? [root] : []));
+  if (shown?.ask.template) entry.stage = new Stage(part.stage, shown.ask, { marks: () => marksIn(shown) });
+}
+
+/** What the template showed as marked. After a correction an option may stand for something else. */
+function marksIn({ ask, answer }) {
+  const extra = extraOf(answer ?? {});
+  const choice = isOlder(answer, ask) || labelOf(ask, answer?.choice) === null ? null : answer.choice;
+  return { choice, words: extra?.words ?? "", data: extra?.data ?? null, askVersion: answer?.askVersion ?? ask.version };
 }
 
 function entryOf({ ask, answer }) {
@@ -238,7 +250,10 @@ function entryOf({ ask, answer }) {
   }
   part.note.hidden = !answer?.note;
   part.noteText.textContent = answer?.note ?? "";
-  return root;
+  const extra = extraOf(answer ?? {});
+  part.extra.hidden = !extra;
+  part.extraWhat.replaceChildren(...(extra ? extraView(extra) : []));
+  return { root, part };
 }
 
 // ---- reopening and deleting ----

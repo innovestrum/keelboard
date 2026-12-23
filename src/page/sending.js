@@ -31,7 +31,8 @@ const tabs = new BroadcastChannel("keelboard.owner-is-here");
 let toldTabs = 0;
 
 const preparedCards = () => [...cards.values()].filter((card) => card.prepared);
-const uncheckedCards = () => [...cards.values()].filter((card) => card.draft && card.old.length);
+/** What is prepared and stays here: the question has changed, or what the template added can't go like this. */
+const uncheckedCards = () => [...cards.values()].filter((card) => card.draft && (card.old.length || card.blocked));
 
 // ---- together, with one call ----
 
@@ -200,7 +201,8 @@ function renderNotice(unchecked) {
   const told = Boolean(outcome?.all.some(({ saved }) => !saved));
   byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
   byId("send-unchecked").hidden = !unchecked.length;
-  byId("send-unchecked").textContent = `${unchecked.length} not counted: question changed, check it`;
+  const why = unchecked.every((card) => card.old.length) ? "question changed, check it" : "check it";
+  byId("send-unchecked").textContent = `${unchecked.length} not counted: ${why}`;
   byId("sent").hidden = !told && !unchecked.length;
   renderTrouble(unchecked);
 }
@@ -395,7 +397,8 @@ byId("send-unchecked").addEventListener("click", () => {
   const [card] = uncheckedCards();
   if (!card) return;
   showCard(card.key);
-  (card.part.keep.hidden ? card.part.removeAll : card.part.keep).focus({ preventScroll: true });
+  const { keep, removeAll, extraDrop } = card.part;
+  [...(card.old.length ? [keep, removeAll] : []), extraDrop].find((button) => !button.hidden).focus({ preventScroll: true });
 });
 byId("sent-close").addEventListener("click", () => {
   outcome = null;

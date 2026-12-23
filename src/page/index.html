@@ -10,6 +10,8 @@
 <script src="/door.js" defer></script>
 <script src="/notices.js" defer></script>
 <script src="/texts.js" defer></script>
+<script src="/made.js" defer></script>
+<script src="/stage.js" defer></script>
 <script src="/card.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/archive.js" defer></script>
@@ -206,6 +208,23 @@
         </div>
         <p class="corrected" data-part="undone" hidden>What you had marked is removed. <button type="button" data-part="undo">Undo</button></p>
         <div role="radiogroup" data-part="options"></div>
+        <div class="extra" data-part="extra" hidden>
+          <div data-part="extraWhy" hidden>
+            <p data-part="extraWhyText"></p>
+            <div class="actions">
+              <button type="button" data-part="extraBack"></button>
+              <button type="button" data-part="extraDrop">Remove what the template adds</button>
+            </div>
+          </div>
+          <div class="extra-top">
+            <p class="muted" data-part="extraTitle"></p>
+            <button type="button" class="quiet" data-part="extraRemove" aria-label="Remove what the template adds">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div data-part="extraWhat"></div>
+        </div>
+        <p class="extra" data-part="extraGone" hidden>What the template added is removed. <button type="button" data-part="extraUndo">Bring it back</button></p>
         <div class="note-line">
           <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>
           <button type="button" class="quiet" data-part="clear">Clear choice</button>
@@ -232,8 +251,9 @@
   <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
   <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
   <div data-part="context"></div>
+  <div class="stage" data-part="stage" hidden></div>
   <div data-part="files"></div>
-  <p class="muted" data-part="data">This ask has data that this page doesn't show.</p>
+  <div data-part="data"></div>
 </template>
 
 <template id="row">
@@ -256,6 +276,10 @@
     </div>
     <div data-slot="texts"></div>
     <div role="radiogroup" aria-label="Options" data-part="options"></div>
+    <div class="extra" data-part="extra" hidden>
+      <p class="muted">Went with your answer:</p>
+      <div data-part="extraWhat"></div>
+    </div>
     <div data-part="note" hidden>
       <p class="muted">Your note</p>
       <blockquote data-part="noteText"></blockquote>

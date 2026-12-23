@@ -88,11 +88,10 @@ export class Browser {
 
   /**
    * A new tab. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
-   * `beside` names one.
+   * `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
    */
-  async open(url, { phone = false, beside = null } = {}) {
-    const { browserContextId } =
-      beside ?? (await this.send("Target.createBrowserContext"));
+  async open(url, { phone = false, beside = null, ordinary = false } = {}) {
+    const { browserContextId } = ordinary ? {} : (beside ?? (await this.send("Target.createBrowserContext")));
     const { targetId } = await this.send("Target.createTarget", {
       url: "about:blank", browserContextId, newWindow: true, // in one window only the last tab is visible
     });
@@ -106,9 +105,25 @@ export class Browser {
       await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     }
     page.browserContextId = browserContextId;
-    page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });
+    page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;
     return page;
+  }
+
+  /** The frame of a template in `page`, which is a process of its own, once its document is there. */
+  async frameIn(page, at = 0) {
+    const target = await until("the frame is there", async () => {
+      const { targetInfos } = await this.send("Target.getTargets");
+      return targetInfos.filter(({ type, url, browserContextId }) =>
+        type === "iframe" && url.includes("/_frame/") && browserContextId === page.browserContextId)[at];
+    });
+    const { sessionId } = await this.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+    const frame = new Page((call, params) => this.send(call, params, sessionId));
+    this.#pages.set(sessionId, frame);
+    for (const domain of ["Runtime", "Log"]) await frame.send(`${domain}.enable`);
+    frame.url = target.url;
+    await until("its document is parsed", () => frame.get(`document.readyState === "complete"`));
+    return frame;
   }
 
   async stop() {

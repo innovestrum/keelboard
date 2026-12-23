@@ -1,5 +1,5 @@
-//! The templates an ask can name, as far as the store needs them (ADR-0017): which there are, and what
-//! each one takes as `data`.
+//! The templates an ask can name (ADR-0017): the file of each one, and what it takes as `data`. The file runs
+//! in the owner's browser, in the frame of [`crate::api`], and never here.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -12,27 +12,54 @@ use crate::error::{Error, Result};
 /// How many things that `data` lacks one reply names.
 const MAX_LACKS: usize = 10;
 
-/// By name, each with an example of its `data`. A name in the example that ends in `?` may be left out.
-///
-/// TODO(#44): the page draws templates → `Default` has our own. Until then the board knows none, so an ask
-/// that names one is refused. Those an agent saves (#46) have a version beside the name.
-#[derive(Debug, Clone, Default)]
-pub struct Templates(BTreeMap<String, Value>);
+/// By name. Those an agent saves (#46) have a version beside the name.
+#[derive(Debug, Clone)]
+pub struct Templates(BTreeMap<String, Template>);
+
+#[derive(Debug, Clone)]
+struct Template {
+    html: String,
+    /// Of its `data`. A name in it that ends in `?` may be left out.
+    example: Value,
+}
+
+impl Default for Templates {
+    /// keelboard's own.
+    fn default() -> Self {
+        Templates(BTreeMap::new())
+            .with("table", include_str!("templates/table.html"))
+            .expect("each of our own shows an example of its data")
+    }
+}
 
 impl Templates {
-    pub fn with(mut self, name: &str, example: Value) -> Self {
-        self.0.insert(name.into(), example);
-        self
+    /// `html` is the whole file. It shows an example of its `data` in
+    /// `<script type="application/json" id="example">`.
+    pub fn with(mut self, name: &str, html: &str) -> Result<Self> {
+        let example = example_in(html)
+            .ok_or_else(|| Error::Invalid(format!("template {name} has no example of its data")))?;
+        let html = html.to_owned();
+        self.0.insert(name.into(), Template { html, example });
+        Ok(self)
+    }
+
+    pub(crate) fn html(&self, name: &str) -> Option<&str> {
+        self.0.get(name).map(|template| template.html.as_str())
+    }
+
+    /// For an ask that names one this board doesn't have.
+    pub(crate) fn unknown(&self, id: &str, name: &str) -> Error {
+        Error::UnknownTemplate {
+            id: id.into(),
+            name: name.into(),
+            known: self.0.keys().cloned().collect(),
+        }
     }
 
     /// The template that `ask` names is one of these. Asked of a new push only: an ask that is up stays.
     pub(crate) fn check(&self, id: &str, ask: &Value) -> Result<()> {
         match ask.get("template").and_then(Value::as_str) {
-            Some(name) if !self.0.contains_key(name) => Err(Error::UnknownTemplate {
-                id: id.into(),
-                name: name.into(),
-                known: self.0.keys().cloned().collect(),
-            }),
+            Some(name) if !self.0.contains_key(name) => Err(self.unknown(id, name)),
             _ => Ok(()),
         }
     }
@@ -40,13 +67,20 @@ impl Templates {
     /// What the example of `name` has and `data` doesn't, down into lists: `marks[].at: 3 of 12`.
     pub(crate) fn lacks(&self, name: &str, data: Option<&Value>) -> Vec<String> {
         let nothing = Value::Object(Map::new());
-        let Some(example) = self.0.get(name) else {
+        let Some(template) = self.0.get(name) else {
             return Vec::new();
         };
-        let mut lacks = lacks(example, data.unwrap_or(&nothing), "");
+        let mut lacks = lacks(&template.example, data.unwrap_or(&nothing), "");
         lacks.truncate(MAX_LACKS);
         lacks.iter().map(Lack::to_string).collect()
     }
+}
+
+fn example_in(html: &str) -> Option<Value> {
+    let (_, rest) = html.split_once(r#"id="example">"#)?;
+    let (json, _) = rest.split_once("</script>")?;
+    let example = serde_json::from_str(json).ok()?;
+    Some(example).filter(Value::is_object)
 }
 
 /// One thing that is missing, and in how many entries of the list around it.
@@ -125,6 +159,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    fn one(name: &str, example: &Value) -> Templates {
+        let html = format!(r#"<script type="application/json" id="example">{example}</script>"#);
+        Templates::default().with(name, &html).unwrap()
+    }
+
+    #[test]
+    fn a_file_without_an_example_is_no_template() {
+        for html in [
+            "<p>x</p>",
+            r#"<script id="example">[1]</script>"#,
+            r#"<script id="example">{</script>"#,
+        ] {
+            assert!(Templates::default().with("x", html).is_err(), "{html}");
+        }
+    }
+
     #[test]
     fn what_is_missing_is_named_down_into_lists() {
         let example = json!({
@@ -132,7 +182,7 @@ mod tests {
             "place": { "city": "Lviv", "street?": "Zelena" },
             "marks": [{ "at": [1, 2], "name": "bed", "tags": [{ "id": 1 }], "colour?": "red" }],
         });
-        let templates = Templates::default().with("map", example.clone());
+        let templates = one("map", &example);
         let lacks = |data: Value| templates.lacks("map", Some(&data));
         assert!(lacks(example.clone()).is_empty());
         let file = format!("/_blob/{}", "0a".repeat(16));
@@ -167,7 +217,7 @@ mod tests {
     #[test]
     fn a_reply_names_ten_things_at_most() {
         let example: Map<String, Value> = (0..30).map(|n| (format!("f{n}"), n.into())).collect();
-        let templates = Templates::default().with("wide", example.into());
+        let templates = one("wide", &example.into());
         assert_eq!(templates.lacks("wide", None).len(), MAX_LACKS);
     }
 }

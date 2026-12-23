@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use keelboard::{Access, Role};
-use keelboard::{Problem, ProblemWhen, Store, Templates};
+use keelboard::{Problem, ProblemWhen, Store};
 use serde_json::{json, Value};
 
 #[path = "common/agents.rs"]
@@ -25,6 +25,9 @@ use proxy::{says, Act, Proxy};
 mod serving;
 #[path = "common/temp.rs"]
 mod temp;
+#[path = "common/template.rs"]
+mod template;
+use template::one_template;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really\0\xff";
 
@@ -217,7 +220,7 @@ fn a_wait_ends_for_a_problem_the_agent_has_not_had_and_not_for_one_it_has() {
     let board = Served::new();
     board.store(|s| {
         let old = std::mem::replace(s, Store::open_in_memory().unwrap());
-        *s = old.with_templates(Templates::default().with("beds", json!({})));
+        *s = old.with_templates(one_template("beds", &json!({})));
     });
     let mut broken = ask();
     broken["template"] = json!("beds");

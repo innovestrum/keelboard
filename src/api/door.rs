@@ -136,6 +136,11 @@ impl Door {
         }
     }
 
+    /// Whether the sign-in that `key` belongs to hasn't ended: for a frame, which can send neither.
+    pub(super) async fn opens_files(&self, key: String) -> Result<bool, Refused> {
+        self.ask(move |access| access.opens_files(&key)).await
+    }
+
     /// Checks the caller again and says what goes with the board.
     pub(super) async fn session(&self, headers: &HeaderMap) -> Result<Session, Refused> {
         self.owner(headers).await?;

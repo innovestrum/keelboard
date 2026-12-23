@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
-use keelboard::{Access, Api, Backups, Config, Door, Limits, Role, Store};
-use serde_json::{json, Value};
+use keelboard::{Access, Api, Backups, Config, Door, Limits, Role, Store, Templates};
+use serde_json::{json, Map, Value};
 
 #[path = "common/lost.rs"]
 mod lost;
@@ -101,6 +101,16 @@ impl Bench {
         self.board = Board::new(store).with_patience(self.patience);
     }
 
+    /// Templates of an agent's own, by name, each as its file.
+    fn know_templates(&mut self, files: Option<&Map<String, Value>>) {
+        let templates = files.into_iter().flatten();
+        let templates = templates.fold(Templates::default(), |known, (name, html)| {
+            known.with(name, html.as_str().unwrap()).unwrap()
+        });
+        let store = self.board.take().unwrap();
+        self.hold(store.with_templates(templates));
+    }
+
     fn lose(&mut self, url: &str) {
         self.stop();
         let store = self.board.take().unwrap();
@@ -161,6 +171,7 @@ impl Bench {
                 *self = Bench::new();
                 self.stop();
                 self.project_name = step["name"].as_str().map(Into::into);
+                self.know_templates(step["templates"].as_object());
                 if let Some(secs) = step["autoSend"].as_u64() {
                     self.auto_send = Duration::from_secs(secs);
                 }

@@ -245,6 +245,7 @@ html:has(> body > #sending:not([hidden])) { scroll-padding-bottom: calc(var(--zo
 #send-how p:empty { display: none; }
 #sent { order: 1; align-items: flex-start; border-color: var(--warning); max-height: 40vh; overflow: hidden auto; }
 #sent-what { flex: 1; min-width: 0; padding: 8px 0 8px 14px; }
+#sent-what:has(+ [hidden]) { padding-right: 14px; }
 #sent-close { flex: none; min-width: 44px; padding: 0 13px; border: 0; color: var(--muted); }
 #sent-not { margin: 0; padding: 0; list-style: none; }
 #sent-not li { padding-bottom: 4px; }
@@ -263,6 +264,32 @@ figure audio { display: block; width: 100%; }
 a { color: var(--accent); }
 .file { display: inline-block; padding: 10px 0; }
 blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
+
+/* The template of an ask, in its frame, and what stands there when it can't run. */
+.stage { margin: 0 0 14px; }
+.stage iframe { display: block; width: 100%; height: 80px; border: 0; border-radius: 4px; }
+/* The frame holds the focus, and what has it in there shows it. */
+.stage iframe:focus-visible { outline: none; }
+.stage .problems p { margin: 8px 0 0; color: var(--danger); font-size: 13px; }
+.failed { padding: 12px 14px; border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
+.failed:focus { outline: none; }
+.failed button { background: var(--card); }
+.raw pre { max-height: 40vh; margin: 0; padding: 10px 12px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.raw summary { font-size: 13px; }
+[data-part="data"]:not(:empty) { margin-bottom: 12px; }
+
+/* What the template adds to the answer. */
+.extra { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--page); }
+.extra.wrong { border-color: var(--warning); background: var(--warning-soft); }
+.extra-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.extra-top button { display: flex; flex: none; align-items: center; justify-content: center; width: 44px; margin: -6px -8px -6px 0; padding: 0; }
+.body .extra .words { margin: 0; white-space: pre-line; }
+.body .extra .extra-top p { margin: 0; }
+.body .extra [data-part="extraWhyText"] { margin: 0 0 10px; }
+.extra .actions { margin-bottom: 12px; }
+.extra .actions button, .extra [data-part="extraUndo"] { background: var(--card); }
+.extra [data-part="extraUndo"] { display: block; margin-top: 10px; }
+.extra summary { min-height: 0; padding: 8px 0 4px; }
 
 .option { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .option:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }

@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { httpsInFrontOf } from "./https.mjs";
+import { templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 /** Without its Rust side there is nothing left to test, and Chrome must not stay behind. */
@@ -41,7 +42,7 @@ const browser = await Browser.start();
 let base;
 
 /** Another service on this computer: what a stolen sign-in would go to. */
-const thief = { got: [], cookies: [] };
+const thief = { got: [], cookies: [], connections: 0 };
 const service = createServer((request, reply) => {
   thief.got.push(request.url.slice(1));
   thief.cookies.push(request.headers.cookie ?? "");
@@ -49,6 +50,7 @@ const service = createServer((request, reply) => {
   if (thief.plants) reply.setHeader("Set-Cookie", thief.plants);
   reply.end("<!doctype html><title>Another service</title>");
 });
+service.on("connection", () => thief.connections++);
 await new Promise((ready) => service.listen(0, "127.0.0.1", ready));
 service.unref();
 thief.address = `http://127.0.0.1:${service.address().port}`;
@@ -58,6 +60,12 @@ async function openTab(options) {
   const page = await browser.open(base, options);
   await page.before(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await board("signed-in"))})`);
   return page;
+}
+
+/** A new board, and what it is to know beside the asks. */
+async function fresh(fields) {
+  base = await board("fresh", fields);
+  return base;
 }
 
 /** A new board with these asks, and a tab that shows them. */
@@ -436,7 +444,7 @@ const checks = {
     assert.equal(await page.get(`document.querySelector("h2 .tag").textContent`), `Answered: ${payload("label")}`);
     await page.get(`document.querySelector("h2 button").click()`);
     const shown = await page.get("document.body.textContent");
-    assert(shown.includes("This ask has data that this page doesn't show."));
+    assert(shown.includes("Data from the agent"));
     assert.equal(await page.get(`document.querySelectorAll("b, #list script, .card iframe").length`), 0);
     assert.equal(await page.get(`document.images.length`), 1, "only the picture itself");
     await page.until("the picture loads", "document.images[0].naturalWidth === 1");
@@ -495,7 +503,7 @@ const checks = {
       document.getElementById("out").submit();
       try { new WebSocket(to.replace("http", "ws")); } catch {}
     })()`);
-    await until("the policy refuses each", () => ["connect-src", "img-src", "style-src", "form-action", "default-src"]
+    await until("the policy refuses each", () => ["connect-src", "img-src", "style-src", "form-action", "frame-src"]
       .every((rule) => guarded.problems.some((problem) => problem?.includes(rule))));
     await new Promise((done) => setTimeout(done, 300));
     assert.deepEqual(thief.got, [], "the sign-in left the page");
@@ -3141,6 +3149,8 @@ const checks = {
     return page;
   },
 };
+
+Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, seconds, sendAll, SEND }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

@@ -1,6 +1,6 @@
 //! What the board page calls (ADR-0009): signing in, the asks with their answers, a long-poll for
 //! changes, answering and removing. Several answers at once are in [`answers`], reopening and deleting in
-//! [`ended`], and what agents call is in [`agent`].
+//! [`ended`], the frame of a template is in [`frame`], and what agents call is in [`agent`].
 //!
 //! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
 //! two checks that keep foreign pages out.
@@ -39,12 +39,14 @@ mod agent;
 mod answers;
 mod door;
 mod ended;
+mod frame;
 mod refusal;
 mod sign_in;
 mod upload;
 
 pub use door::Door;
 use door::Session;
+pub(crate) use frame::{routes as frame_routes, Frames};
 use refusal::Refused;
 pub(crate) use upload::CONTENT_TYPE as PUSH_TYPE;
 
@@ -88,13 +90,15 @@ struct Shared {
     api: Api,
     /// One for each push whose files may be in memory at once.
     pushes: Arc<Semaphore>,
+    frames: Frames,
 }
 
-pub(crate) fn routes(board: Board, api: Api) -> Router {
+pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
     let shared = Shared {
         board,
         api,
         pushes: Arc::new(Semaphore::new(upload::MAX_AT_ONCE)),
+        frames,
     };
     let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
     let owners = Router::new()
@@ -102,6 +106,7 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/answers", post(answers::answer_all))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/problem", post(problem))
+        .route("/asks/{id}/frame", post(frame::open))
         .route("/asks/{id}/remove", post(remove))
         .route("/asks/{id}/reopen", post(ended::reopen))
         .route("/asks/delete", post(ended::delete))
@@ -346,20 +351,20 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         let role = Role::new(doc["role"].as_str().unwrap_or_default())?;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
-                let mut shown = without_data(answer.doc);
+                let mut shown = answer.doc;
                 if let Some(at) = agents.fetched_at(&role, &id, answer.version) {
-                    shown.insert("fetchedAt".into(), at.into());
+                    shown["fetchedAt"] = at.into();
                 }
-                answers.insert(id.clone(), shown.into());
+                answers.insert(id.clone(), shown);
             }
         }
         if doc["status"] == "open" {
             listening.insert(role.to_string(), json!(agents.heard(&role)));
         }
-        let mut ask = without_data(doc);
+        let mut ask = doc;
         name_file_kinds(store, &mut ask)?;
-        ask.insert("id".into(), id.into());
-        ask.insert("version".into(), version.into());
+        ask["id"] = id.into();
+        ask["version"] = version.into();
         asks.push(ask);
     }
     Ok(json!({
@@ -372,19 +377,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
     }))
 }
 
-/// The page can't show data, so it only learns that there is some. TODO(#44): the page draws templates →
-/// it gets `data`, and this goes.
-fn without_data(doc: Value) -> Map<String, Value> {
-    let Value::Object(mut fields) = doc else {
-        return Map::new();
-    };
-    let data = fields.remove("data");
-    let has_data = data.is_some_and(|d| d.as_object().is_some_and(|d| !d.is_empty()));
-    fields.insert("hasData".into(), has_data.into());
-    fields
-}
-
-fn name_file_kinds(store: &Store, ask: &mut Map<String, Value>) -> crate::Result<()> {
+fn name_file_kinds(store: &Store, ask: &mut Value) -> crate::Result<()> {
     let files = ask.get_mut("files").and_then(Value::as_array_mut);
     for file in files.into_iter().flatten().filter_map(Value::as_object_mut) {
         let id = file.get("url").and_then(Value::as_str);
@@ -481,7 +474,7 @@ async fn answer(
     let saved = board
         .call(move |store| store.answer_ask(&id, input.clone()))
         .await??;
-    Ok(json_response(&without_data(saved.doc).into()))
+    Ok(json_response(&saved.doc))
 }
 
 /// What went wrong in a template, in the ask that the page showed.

@@ -17,6 +17,9 @@ use keelboard::{
 use serde_json::{json, Value};
 
 mod common;
+#[path = "common/template.rs"]
+mod template;
+use template::one_template;
 
 static ENG: LazyLock<Role> = LazyLock::new(|| Role::new("engineering").unwrap());
 static PROD: LazyLock<Role> = LazyLock::new(|| Role::new("product").unwrap());
@@ -3094,7 +3097,7 @@ fn a_push_without_files_goes_up_on_a_board_over_its_quota() {
 fn store_with_beds() -> Store {
     let example =
         json!({ "beds": [{ "name": "North", "bulbs": 40, "photo?": { "path": "a.png" } }] });
-    store().with_templates(Templates::default().with("beds", example))
+    store().with_templates(one_template("beds", &example))
 }
 
 fn beds_ask() -> Value {
@@ -3127,7 +3130,7 @@ fn a_push_names_a_template_the_board_has_and_an_ask_that_is_up_keeps_its_own() {
     let mut s = store();
     match s.push(&ENG, "q", beds_ask(), None) {
         Err(Error::UnknownTemplate { name, known, .. }) => {
-            assert_eq!((&*name, known.len()), ("beds", 0));
+            assert_eq!((&*name, known), ("beds", vec!["table".to_owned()]));
         }
         other => panic!("{other:?}"),
     }

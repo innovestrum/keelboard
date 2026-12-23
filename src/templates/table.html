@@ -1,0 +1,101 @@
+<title>Numbers in rows and columns; a row can stand for an option</title>
+<script type="application/json" id="example">{"head": ["Who pays", "Orders a year", "Left for us"], "rows": [["The customer", "96", "86,400"], ["The shop", "140", "78,000"]], "options?": ["a", "b"], "caption?": "Per year", "note?": "Counted in autumn"}</script>
+<style>
+  table { width: 100%; border: 1px solid var(--line); border-radius: 8px; border-spacing: 0; font-size: 14px; line-height: 1.45; }
+  caption { padding: 0 0 8px; font-size: 15px; font-weight: 600; text-align: left; }
+  th, td { padding: 9px 12px; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: normal; }
+  thead th { border-top: 0; color: var(--muted); font-size: 13px; vertical-align: bottom; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  p { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+
+  tbody th { font-weight: 500; }
+  tbody th button { display: flex; align-items: flex-start; gap: 10px; min-height: 0; padding: 0; border: 0; background: none; font-weight: 500; text-align: left; }
+  button::before { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--muted); border-radius: 50%; background: var(--card); content: ""; }
+  tr.on button::before { border: 5px solid var(--accent); }
+  tr.can { cursor: pointer; }
+  tr.on > * { background: var(--soft); }
+  tr.on > :first-child { box-shadow: inset 3px 0 var(--accent); }
+  @media (hover: hover) { tr.can:hover > * { background: var(--soft); } }
+  tr:last-child > :first-child { border-bottom-left-radius: 7px; }
+  tr:last-child > :last-child { border-bottom-right-radius: 7px; }
+
+  /* Too narrow for its columns: each row is a block, and each number has its heading beside it. */
+  .blocks { border: 0; }
+  .blocks tbody { border: 1px solid var(--line); border-radius: 8px; }
+  .blocks tr.on > :first-child { box-shadow: none; }
+  .blocks, .blocks caption, .blocks tbody, .blocks tr, .blocks tbody :is(th, td) { display: block; }
+  .blocks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .blocks tr { padding: 10px 12px; border-top: 1px solid var(--line); }
+  .blocks tbody tr:first-child { border-top: 0; }
+  .blocks tbody :is(th, td) { padding: 2px 0; border: 0; border-radius: 0; box-shadow: none; }
+  .blocks tbody td { display: grid; grid-template-columns: 1fr 1.2fr; gap: 10px; text-align: right; white-space: normal; }
+  .blocks td::before { content: attr(data-head); color: var(--muted); text-align: left; }
+  .blocks tbody button { min-height: 32px; }
+  .blocks tr.on { background: var(--soft); box-shadow: inset 3px 0 var(--accent); }
+</style>
+<div><table role="table"><thead role="rowgroup"></thead><tbody role="rowgroup"></tbody></table></div>
+<script>
+  const { head, rows, options = [], caption, note } = ask.data;
+  const table = document.querySelector("table");
+  const box = table.parentNode;
+
+  // The roles say again what the elements are: as blocks some browsers forget it.
+  const make = (tag, role, ...children) => {
+    const node = document.createElement(tag);
+    if (role) node.setAttribute("role", role);
+    node.append(...children);
+    return node;
+  };
+  const text = (cell) => String(cell ?? "");
+  /** A number, with a sign, a currency or a short unit. */
+  const isNumber = (cell) => /\d/.test(cell) && /^[\s\d.,'+\-−–×~≈<>%$€£₴/]*(\s?\p{L}{1,4}\.?)?$/u.test(cell);
+  const isEmpty = (cell) => /^[\s—–-]*$/.test(cell);
+  /** A column of numbers stands on the right, where they can be compared. */
+  const numbers = head.map((_, at) => at > 0 && rows.every((row) => isNumber(text(row[at])) || isEmpty(text(row[at]))));
+
+  function cell(tag, role, content, at) {
+    const node = make(tag, role, content);
+    if (numbers[at]) node.className = "number";
+    if (at) node.dataset.head = text(head[at]);
+    return node;
+  }
+
+  function row(cells, option) {
+    const [first, ...rest] = cells.map(text);
+    const tr = make("tr", "row", cell("th", "rowheader", first, 0), ...rest.map((content, at) => cell("td", "cell", content, at + 1)));
+    if (!option) return tr;
+    const button = make("button", null, first);
+    button.type = "button";
+    // The option can say more than the row does.
+    button.setAttribute("aria-label", option.label.includes(first) ? option.label : `${first}: ${option.label}`);
+    tr.cells[0].replaceChildren(button);
+    tr.classList.add("can");
+    tr.dataset.option = option.key;
+    tr.addEventListener("click", () => {
+      ask.answer({ choice: option.key });
+      draw();
+    });
+    return tr;
+  }
+
+  function draw() {
+    for (const tr of table.querySelectorAll("tr.can")) {
+      const on = tr.dataset.option === ask.current.choice;
+      tr.classList.toggle("on", on);
+      tr.querySelector("button").setAttribute("aria-pressed", on);
+    }
+  }
+
+  table.tHead.append(make("tr", "row", ...head.map((title, at) => cell("th", "columnheader", text(title), at))));
+  table.tBodies[0].append(...rows.map((cells, at) => row(cells, ask.options.find(({ key }) => key === options[at]))));
+  if (caption) table.createCaption().textContent = caption;
+  if (note) box.after(make("p", null, note));
+  ask.onchange = draw;
+  draw();
+
+  let needs = 0;
+  new ResizeObserver(() => {
+    if (!table.className) needs = table.scrollWidth;
+    table.className = needs > box.clientWidth ? "blocks" : "";
+  }).observe(box);
+</script>
