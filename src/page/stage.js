@@ -248,12 +248,16 @@ class Stage {
     if (performance.now() - this.leftAt < ON_ITS_WAY) return false;
     if (TELLS) return activation?.isActive === true;
     if (!isSomeFramePressed()) return false;
-    if (matchMedia("(pointer: coarse)").matches) {
+    if (this.isByFinger()) {
       // A finger moves no focus in WebKit, so the page does, if it can only have been on this one.
       if (suspects.size !== 1 || !suspects.has(this)) return false;
       if (!this.isInside() && this.owner.take) this.frame.focus();
     }
     return this.isInside();
+  }
+
+  isByFinger() {
+    return matchMedia("(pointer: coarse)").matches;
   }
 
   isInSight() {
@@ -276,7 +280,7 @@ class Stage {
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (!TELLS && ownPress.fresh && this.owner.take) this.hold(sent);
+      if (!TELLS && ownPress.fresh && this.owner.take && (this.isInside() || this.isByFinger())) this.hold(sent);
       else this.tell({ current: this.owner.marks() });
       return;
     }

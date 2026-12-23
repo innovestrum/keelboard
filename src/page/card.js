@@ -443,6 +443,8 @@ class Card {
     this.ask = ask;
     this.answer = answer;
     this.heard = heard;
+    // From another device: a mark that still waits was made before it.
+    if (answered) this.stage?.letGo();
     // It was about the lock, and that is off.
     if (wasClosed && !this.closed && ["late", "answer"].includes(this.told)) {
       this.refusal = "";

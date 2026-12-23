@@ -340,7 +340,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const page = await openTab();
       await tellNoPress(page);
       await page.load();
-      for (const id of ["one", "two", "three"]) {
+      await page.until("its scripts have run", `document.getElementById("count").textContent === "Nothing waits for you"`);
+      for (const id of ["one", "two", "three", "four"]) {
         await push(id, { template: "mine", data: {} });
         await page.until("it is there", `Boolean(${cardOf(id)})`);
         await page.get(`for (const card of cards.values()) card.toggle(false)`);
@@ -357,6 +358,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           await seconds(0.2);
           await pressIn(page, frame, id, "#w");
           await page.until("the words are there", `${cardOf(id)}.held.extra?.words === "only words"`);
+        } else if (id === "four") {
+          // One that changes nothing that is marked.
+          await sendAnswer(id, { choice: null, note: "not yet" });
+          await page.until("the card has it", `${cardOf(id)}.answer?.note === "not yet"`);
+          await seconds(5.5);
         } else if (id === "two") {
           await sendAnswer(id, { choice: "a", note: "" });
           await until("the template has it", () => frame.get(`ask.current.choice === "a"`));
@@ -366,9 +372,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           await pressAt(page, await at(part(id, "note")));
           await seconds(0.5);
           assert.equal(await frame.get("ask.current.choice"), null, "it goes on showing it");
+          await seconds(5.5);
+          assert.equal(await page.get(`${cardOf(id)}.held.choice`), null, "it comes to the card all the same");
           await page.get(`${cardOf(id)}.pick("a")`);
         }
-        assert.equal(await page.get(`${cardOf(id)}.held.choice`), "a", id);
+        assert.equal(await page.get(`${cardOf(id)}.held.choice`), id === "four" ? null : "a", id);
       }
       return page;
     },
