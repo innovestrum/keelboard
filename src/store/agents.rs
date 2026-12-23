@@ -44,9 +44,11 @@ impl Store {
     }
 
     /// The `seq` of the last thing the owner did to one of `role`'s asks: it moves whenever
-    /// [`Store::unsettled`] gains something, and never for another role.
+    /// [`Store::unsettled`] gains something, and never for another role. Deleting an ask that has ended
+    /// doesn't count: it would wake every agent that waits, with nothing for it to do.
     pub fn owner_cursor(&self, role: &Role) -> Result<i64> {
-        let sql = "select coalesce((select seq from events where role = ?1 and actor = ?2
+        let sql = "select coalesce((select seq from events
+                                    where role = ?1 and actor = ?2 and kind <> 'ask.deleted'
                                     order by seq desc limit 1), 0)";
         let asked = params![role.as_str(), Actor::Owner.as_str()];
         Ok(self.conn.query_row(sql, asked, |r| r.get(0))?)

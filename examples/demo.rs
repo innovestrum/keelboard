@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::server::serve;
-use keelboard::{Access, Api, Config, Limits, Role, Store};
+use keelboard::{Access, AnswerIn, Api, Config, Limits, Role, Store};
 use serde_json::{json, Value};
 
 const LATE: Duration = Duration::from_secs(10);
@@ -172,7 +172,78 @@ fn seed(db: &Path) -> Outcome<Store> {
     push(&mut store, "guest-orders", 12, guests)?;
     push(&mut store, "large-plants", 60, delivery)?;
     push(&mut store, "second-provider", 26 * 60, payment)?;
+    seed_archive(&mut store)?;
     Ok(store)
+}
+
+/// One ask for each way to end.
+fn seed_archive(store: &mut Store) -> Outcome<()> {
+    let role = Role::new("engineering")?;
+    for (id, title, question, options) in [
+        (
+            "order-numbers",
+            "Order numbers",
+            "Do order numbers start again each year?",
+            ["Start again", "Go on counting"],
+        ),
+        (
+            "photo-size",
+            "Photos of plants",
+            "How large may a photo on the page be?",
+            ["Up to 1 MB", "Up to 3 MB"],
+        ),
+        (
+            "newsletter",
+            "Newsletter on Mondays",
+            "Do we move the newsletter to Mondays?",
+            ["Move it", "Leave it on Fridays"],
+        ),
+        (
+            "gift-cards",
+            "Gift cards for Christmas",
+            "Do we sell gift cards this year?",
+            ["Yes", "Not this year"],
+        ),
+    ] {
+        let [a, b] = options.map(|label| json!(label));
+        let options = json!([{ "key": "a", "label": a }, { "key": "b", "label": b }]);
+        let ask = json!({ "title": title, "question": question, "role": "engineering", "options": options });
+        push(store, id, 180, ask)?;
+    }
+    let link = "https://example.org/garden-shop/issues/41";
+    settle(store, "order-numbers", Some("b"), "", link)?;
+    let own_words = "As small as it goes without looking blurred on a phone.";
+    settle(
+        store,
+        "photo-size",
+        None,
+        own_words,
+        "docs/decisions/12-photos.md",
+    )?;
+    let reason = "The newsletter tool can't send on Mondays, so there is nothing to choose.";
+    store.withdraw(&role, "newsletter", 1, reason)?;
+    store.remove("gift-cards", None)?;
+    Ok(())
+}
+
+/// Answers as the owner would, and settles as the agent.
+fn settle(
+    store: &mut Store,
+    id: &str,
+    choice: Option<&str>,
+    note: &str,
+    record: &str,
+) -> Outcome<()> {
+    let ask = store.ask(id)?.ok_or("the demo's own ask")?;
+    let answer = AnswerIn {
+        choice: choice.map(Into::into),
+        note: note.into(),
+        for_created_at: ask.doc["createdAt"].as_str().unwrap_or_default().into(),
+        ..AnswerIn::default()
+    };
+    let version = store.answer_ask(id, answer)?.version;
+    store.settle(&Role::new("engineering")?, id, Some(version), Some(record))?;
+    Ok(())
 }
 
 /// Puts up an open ask as if it had come `minutes` ago, under the role it names.

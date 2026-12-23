@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, and takes answers and removals. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same five calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). An MCP server offers them to AI agents as tools ([decision record 0016](decisions/0016-mcp-server.md)). Every rule below is in the code. **What is not built:** waking an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23)).
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, takes answers and removals, says whether an agent is listening, and reopens and deletes asks that have ended. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same five calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). An MCP server offers them to AI agents as tools ([decision record 0016](decisions/0016-mcp-server.md)). Every rule below is in the code. **What is not built:** waking an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23)).
 
 ## The path of an ask
 
@@ -49,8 +49,8 @@ stateDiagram-v2
     Open --> Withdrawn: agent withdraws
     Open --> Removed: owner removes
     Removed --> Settled: agent acknowledges
-    Settled --> Gone: 7 days
-    Withdrawn --> Gone: 7 days
+    Settled --> Gone: 7 days, or owner deletes
+    Withdrawn --> Gone: 7 days, or owner deletes
   }
   classDef built fill:#d6ece6,stroke:#2f6b53,color:#0b1f16,stroke-width:2px
   class Draft,Open,Settled,Withdrawn,Removed,Gone built
@@ -69,7 +69,7 @@ The answer **later** means "not now". The ask stays open, and the agent can stil
 
 When the owner **reopens** a settled ask, it waits for a new answer. The old one stays visible, but the agent can't settle it again. Reopening doesn't undo what the agent has already done.
 
-The owner's page doesn't offer reopening and deleting yet ([#70](https://github.com/innovestrum/keelboard/issues/70)).
+**What the owner sees of it.** The page says whether an agent of the ask's role is listening, then that one has fetched the answer, and after `settle` that the agent has taken it on. It doesn't say when the work is done, because no agent tells the board. Asks that have ended leave the open ones for the archive, a table of what was decided, when, and where it was written down. There the owner reopens one or deletes one, several or all, after a question that says what can't be undone ([decision record 0009](decisions/0009-default-page-and-api.md#the-archive-70)).
 
 ## What the board refuses
 
@@ -89,6 +89,7 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | An agent puts up an ask under an id that was used before. | An old answer or link could be taken for the new one. |
 | An agent settles an answer that changed after the agent read it. | The new answer would be lost. The refusal contains it. |
 | A second session settles an answer that is already settled. | Both would act on it. |
+| An old page reopens an ask that was reopened, answered and settled once more since. | The newer answer would be undone. When an old page deletes, that ask is left out. |
 | An agent withdraws an ask the owner has answered, or replaces it with a new one. | The answer would be lost. |
 | An agent publishes a draft that changed after it was reviewed. | The owner would get a text that nobody checked. |
 | A text is more than ten times as long as reads well on a phone. | Nobody would read it to the end. A text that is only a bit long is accepted, and the agent gets a warning. |

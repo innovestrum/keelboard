@@ -1,5 +1,6 @@
 //! What the board page calls (ADR-0009): signing in, the asks with their answers, a long-poll for
-//! changes, answering and removing. What agents call is in [`agent`].
+//! changes, answering and removing. Reopening and deleting are in [`ended`], and what agents call is in
+//! [`agent`].
 //!
 //! On top of `http`'s Host/Origin guard, which ignores ports, every request here, one for a file included, passes
 //! two checks that keep foreign pages out.
@@ -31,11 +32,12 @@ use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
-use crate::model::{AnswerIn, OwnerAuth, Versioned};
+use crate::model::{AnswerIn, OwnerAuth, Role, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
 
 mod agent;
 mod door;
+mod ended;
 mod refusal;
 mod sign_in;
 mod upload;
@@ -95,6 +97,8 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/remove", post(remove))
+        .route("/asks/{id}/reopen", post(ended::reopen))
+        .route("/asks/delete", post(ended::delete))
         .route("/sign-out", post(sign_in::sign_out))
         .route("/device-code", post(sign_in::device_code))
         .route("/sign-ins/seen", post(sign_in::seen));
@@ -223,18 +227,19 @@ fn is_same_origin(headers: &HeaderMap) -> bool {
 }
 
 /// `GET /board`, at once; with `?since=<cursor>`, once the board has moved from it, somebody has signed
-/// in, the backups have stopped or work again, or the wait is over. `&signIns=<made>` after it says which sign-ins the page knows of.
+/// in, the backups have stopped or work again, an agent has begun or stopped to listen, or the wait is
+/// over. What the page knew of all that but the cursor comes after it.
 async fn read_board(
     State(Shared { board, api, .. }): State<Shared>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
-    if let Some((cursor, known)) = page_since(query.as_deref())? {
+    if let Some(known) = page_since(query.as_deref())? {
         // Read before the count, so that a sign-in made right after that still ends the wait.
-        let beside = board.beside();
+        let beside = known.beside.unwrap_or_else(|| board.beside());
         let made = api.door.ask(|access| access.sign_ins_made()).await?;
-        if known.is_none_or(|known| known == made) {
-            let moved = board.moved_or_changed_beside(cursor, beside, api.poll_wait);
+        if known.sign_ins.is_none_or(|known| known == made) {
+            let moved = board.moved_or_changed_beside(known.cursor, beside, api.poll_wait);
             moved.await;
         }
     }
@@ -244,9 +249,12 @@ async fn read_board(
         news,
         cookie,
     } = api.door.session(&headers).await?;
+    // Read first: what changes while the board is read ends the next wait at once.
+    let beside = board.beside();
     let backups = board.backups();
+    let agents = board.clone();
     let mut view = board
-        .call(move |store| view(store, api.project_name.as_deref()))
+        .call(move |store| view(store, &agents, api.project_name.as_deref()))
         .await??;
     let code = news
         .code
@@ -260,6 +268,7 @@ async fn read_board(
         "code": code,
     });
     view["backups"] = json!(backups);
+    view["beside"] = json!(beside);
     Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 
@@ -283,36 +292,61 @@ fn number(digits: &str) -> Option<i64> {
     plain.then(|| digits.parse().ok()).flatten()
 }
 
-/// The page's `since=<cursor>&signIns=<made>`; without the second it knows of no sign-ins, as the page of
-/// an older build.
-fn page_since(query: Option<&str>) -> Result<Option<(i64, Option<i64>)>, Refused> {
-    let both = query.and_then(|q| q.rsplit_once("&signIns="));
-    let (query, known) = match both.map(|(rest, made)| (rest, number(made))) {
-        // Left as it is, a number that is none is refused with the cursor.
-        Some((rest, Some(made))) if !rest.is_empty() => (Some(rest), Some(made)),
-        _ => (query, None),
-    };
-    let cursor = since(query).map_err(|refused| Refused {
-        message: "the only parameters are since=<cursor>, a cursor this board gave, and after it signIns=<made>"
-            .into(),
-        ..refused
-    })?;
-    Ok(cursor.map(|cursor| (cursor, known)))
+/// What the page knew when it asked.
+struct Known {
+    cursor: i64,
+    sign_ins: Option<i64>,
+    beside: Option<i64>,
 }
 
-/// The board as the page shows it: open and closed asks in the order they arrived, and the answers
-/// by ask id. One store call, so the cursor is the one these asks and answers stand at.
-fn view(store: &Store, name: Option<&str>) -> crate::Result<Value> {
+/// The page's `since=<cursor>&signIns=<made>&beside=<count>`, in this order. A page of an older build, still
+/// open after an upgrade, leaves out the last ones.
+fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
+    let Some(query) = query.filter(|q| !q.is_empty()) else {
+        return Ok(None);
+    };
+    let parts: Vec<&str> = query.split('&').collect();
+    let names = ["since=", "signIns=", "beside="];
+    let numbers = parts.iter().zip(names);
+    let numbers = numbers.map(|(part, name)| part.strip_prefix(name).and_then(number));
+    let numbers = numbers.collect::<Option<Vec<i64>>>();
+    match numbers.as_deref() {
+        Some([cursor, rest @ ..]) if parts.len() <= names.len() => Ok(Some(Known {
+            cursor: *cursor,
+            sign_ins: rest.first().copied(),
+            beside: rest.get(1).copied(),
+        })),
+        _ => Err(Refused::new(
+            StatusCode::BAD_REQUEST,
+            "bad_cursor",
+            "the only parameters are since=<cursor>, a cursor this board gave, and after it signIns=<made> and beside=<count>",
+        )),
+    }
+}
+
+/// The board as the page shows it: open and ended asks in the order they arrived, and the answers
+/// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
+/// what is known of the agents they wait for.
+fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
+    let mut listening = Map::new();
     for ask in store.list(None, None)? {
-        if ask.is_draft() || ask.doc.get("removedAt").is_some() {
+        if ask.is_draft() {
             continue;
         }
         let Versioned { id, doc, .. } = ask;
+        let role = Role::new(doc["role"].as_str().unwrap_or_default())?;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
-                answers.insert(id.clone(), without_project(answer.doc).into());
+                let mut shown = without_project(answer.doc);
+                if let Some(at) = agents.fetched_at(&role, &id, answer.version) {
+                    shown.insert("fetchedAt".into(), at.into());
+                }
+                answers.insert(id.clone(), shown.into());
             }
+        }
+        if doc["status"] == "open" {
+            listening.insert(role.to_string(), json!(agents.heard(&role)));
         }
         let mut ask = without_project(doc);
         name_file_kinds(store, &mut ask)?;
@@ -325,6 +359,7 @@ fn view(store: &Store, name: Option<&str>) -> crate::Result<Value> {
         "cursor": store.page_cursor()?,
         "asks": asks,
         "answers": answers,
+        "listening": listening,
     }))
 }
 

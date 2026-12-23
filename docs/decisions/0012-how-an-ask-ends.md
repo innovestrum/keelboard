@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#61 decision](https://github.com/innovestrum/keelboard/issues/61#issuecomment-7931054818))
 - Issue: #61
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): [replacing](#replacing) and [drafts](#drafts)
+- Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): [what the owner names](#what-the-owner-names-70) to reopen or delete, and what a deletion tells an agent
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -47,6 +48,14 @@ Every other move is refused, and a refused move changes nothing. A second remova
 - **"Delete now" is refused for an open or freshly removed ask** (`NotEnded`): its role would never learn how it ended.
 
 **The text `settle` returns** is the ask as it stands when it is locked, and it can't change after that. If the role corrected the ask after the answer, that is the corrected text. The answer's `askVersion` says which version was live when the answer arrived.
+
+### What the owner names (#70)
+
+- **The end they saw,** its `settledAt` or `withdrawnAt`. A page can be old: another browser of the owner's has reopened the ask, given a new answer, and the agent has settled that. A click on the old page must not undo it, nor delete it. Reopening is refused then (`EndMoved`), and a deletion leaves that ask alone and says so.
+- **Many asks are deleted in one write.** Those that no longer have the end the owner saw stay, and are named. One that is gone already is what the owner wanted.
+- **A removed ask can be deleted once its role has seen the removal,** which is the rule above. The page shows it until then, and says why it stays.
+- **If the agent settles in the same moment** as the owner reopens, its call is refused, before (`AlreadySettled`) or after (`NotAnswered`). If it comes before the owner's changed answer, that answer is refused, and the page keeps the text and offers to reopen.
+- **An agent learns of a reopening through `inbox`.** It isn't told of a deletion, because nothing is left for it to do: `mine` no longer has the ask, and its id stays used. So a deletion doesn't move its cursor ([0014](0014-agent-calls.md#inbox)).
 
 ### Replacing
 
@@ -124,10 +133,10 @@ Migration 4 changes data only.
 ## Failure and abuse cases
 
 - A crash or kill mid-operation: each move, and each round of clearing, is one transaction. Files are deleted after it. A file left behind can't be loaded any more and goes at the next start.
-- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing. When a decision and a replacement arrive together, the first one wins and the other is refused.
-- A hostile or malformed input: the record link and the reason are 1 to 500 characters and only data, like all text on the board. A role reaches only its own asks. "Delete now" and "Reopen" are for the owner; the routes for them come with #70, behind the sign-in of #16.
+- A concurrent or repeated call: `settle` names an answer and `withdraw` a version, so neither overwrites what it hasn't read. A repeated push changes nothing. When a decision and a replacement arrive together, the first one wins and the other is refused. So it is with a reopening and a deletion.
+- A hostile or malformed input: the record link and the reason are 1 to 500 characters and only data, like all text on the board. A role reaches only its own asks. "Delete now" and "Reopen" are for the owner, behind the sign-in ([0009](0009-default-page-and-api.md)).
 - A resource exhausted: ended asks take space for a week. When the file quota is full, their files make room for new ones (0005); their texts stay. The log grows by a few short lines per ask, as before.
 
 ## Compliance
 
-`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. For replacing and drafts: an answer and a correction that land at the same moment, and a failure between the two asks. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.
+`tests/contract.rs` has a test for each rule above, among them: two sessions settling one answer, a write that fails at its last step and at the commit, a kill before the files are deleted, an end the owner hasn't seen, two deletions of which one fails, a clock set ahead and back, a search of every file on disk for the text of a deleted ask, and a migration from `tests/fixtures/schema-3.sql` that fails halfway. For replacing and drafts: an answer and a correction that land at the same moment, and a failure between the two asks. An export that meets an expiry is in `src/archive/export.rs`, the start and the hourly round in `tests/server.rs` and `src/server.rs`. A new move or state changes the table and adds a test.

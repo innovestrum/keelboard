@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
+use std::collections::HashMap;
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, Mutex};
@@ -1450,6 +1451,8 @@ fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
     decided(&mut s, "answered", ask(&ENG, T1));
     decided(&mut s, "settled", ask_showing(&shown));
     s.settle(&ENG, "settled", Some(1), None).unwrap();
+    decided(&mut s, "earlier", ask(&ENG, T1));
+    s.settle(&ENG, "earlier", Some(1), None).unwrap();
     let conn = rusqlite::Connection::open(&db).unwrap();
     // Only the files' rows come after the event.
     for (table, when) in [("events", "insert"), ("blobs", "delete")] {
@@ -1464,6 +1467,9 @@ fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
             assert!(s.reopen("settled").is_err());
         }
         assert!(s.delete_now("settled").is_err());
+        // Two at once: the first is no more gone than the second.
+        let ends = ["earlier", "settled"].map(|id| (id.to_owned(), ended_at(&s, id)));
+        assert!(s.delete_seen(&ends.into()).is_err());
         assert_eq!(raw(&db), before, "{table}");
         assert_eq!(s.blob(shown.id).unwrap().unwrap().bytes, b"shown");
         conn.execute_batch("drop trigger t").unwrap();
@@ -1564,6 +1570,46 @@ fn an_open_ask_is_not_deleted_answered_or_not() {
         assert!(s.ask(id).unwrap().is_some());
     }
     assert!(s.answer("answered").unwrap().is_some());
+}
+
+/// What the owner's page says of its end.
+fn ended_at(s: &Store, id: &str) -> String {
+    let doc = s.ask(id).unwrap().unwrap().doc;
+    let end = doc.get("settledAt").or(doc.get("withdrawnAt"));
+    end.unwrap().as_str().unwrap().into()
+}
+
+/// The owner reopened it in another browser, answered anew, and the agent settled that: the page from
+/// before names an end that is no more.
+#[test]
+fn an_end_the_owner_has_not_seen_is_neither_reopened_nor_deleted() {
+    let (mut s, set) = store_at(DAY_0);
+    decided(&mut s, "q", ask(&ENG, T1));
+    s.settle(&ENG, "q", Some(1), None).unwrap();
+    s.push(&ENG, "moot", ask(&ENG, T1), None).unwrap();
+    s.withdraw(&ENG, "moot", 1, "moot").unwrap();
+    let ends: HashMap<_, _> = ["q", "moot"]
+        .map(|id| (id.to_owned(), ended_at(&s, id)))
+        .into();
+    s.reopen_seen("q", &ends["q"]).unwrap();
+    assert_eq!(s.delete_seen(&ends).unwrap(), ["q"], "an open one");
+    assert!(s.ask("moot").unwrap().is_none());
+    set("2026-12-02T10:00:00.000Z");
+    s.answer_ask("q", answer(Some("b"), "", T1)).unwrap();
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+    assert!(matches!(
+        s.reopen_seen("q", &ends["q"]),
+        Err(Error::EndMoved { given, .. }) if given == ends["q"]
+    ));
+    assert_eq!(s.delete_seen(&ends).unwrap(), ["q"]);
+    let left = s.answer("q").unwrap().unwrap().doc;
+    assert_eq!(left["choice"], "b");
+    let now = HashMap::from([("q".to_owned(), ended_at(&s, "q"))]);
+    assert!(s.delete_seen(&now).unwrap().is_empty());
+    assert!(matches!(
+        s.push(&ENG, "q", ask(&ENG, T1), None),
+        Err(Error::IdUsed(_))
+    ));
 }
 
 /// One upload for two asks: neither the repeated push of the first nor a correction may take it away
@@ -2433,7 +2479,13 @@ fn a_roles_cursor_moves_with_what_the_owner_does_to_its_asks_and_with_nothing_el
     assert!(!moved(&s), "its own settle");
     s.reopen("q").unwrap();
     assert!(moved(&s), "a reopening");
-    s.remove("q", None).unwrap();
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    assert!(moved(&s), "a new answer");
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+    s.delete_now("q").unwrap();
+    assert!(!moved(&s), "a deletion, which leaves nothing to do");
+    s.push(&ENG, "r", ask(&ENG, T1), None).unwrap();
+    s.remove("r", None).unwrap();
     assert!(moved(&s), "a removal");
 }
 

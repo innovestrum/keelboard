@@ -12,6 +12,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use keelboard::http::{router, Board, HostPolicy};
+use keelboard::listening::Patience;
 use keelboard::store::MAX_DOC_BYTES;
 use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Role, Stopped, Store};
 use serde_json::{json, Value};
@@ -36,6 +37,12 @@ const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 const SOON: Duration = Duration::from_secs(3);
 /// Long enough for a request to have got to its wait.
 const SETTLED: Duration = Duration::from_millis(300);
+
+/// So long after its start that the board knows whether somebody listens.
+const LONG_UP: Patience = Patience {
+    between_waits: Duration::from_millis(1500),
+    after_start: Duration::ZERO,
+};
 
 /// A served board, its signed-in owner and the agents `engineering` and `product`.
 struct Served {
@@ -148,7 +155,7 @@ impl Served {
         let mut access = Access::open(&owner.data_dir).unwrap();
         let mut token = |role: &Role| bearer(access.new_role_token(role).unwrap().reveal());
         let headers = [token(&eng()), token(&prod())];
-        let board = Board::new(open(&owner.data_dir));
+        let board = Board::new(open(&owner.data_dir)).with_patience(LONG_UP);
         let config = Config::default();
         let mut api = Api {
             door: Door::new(&owner.data_dir),
@@ -187,6 +194,29 @@ impl Served {
         s.write_all(body.as_bytes()).unwrap();
         let (status, _, out) = reply(s);
         assert_eq!(status, 200, "{out}");
+    }
+
+    /// The owner's page, as it reads the board.
+    fn page(&self, query: &str) -> Value {
+        let line = format!("GET /api/board{query}");
+        let (status, _, page) = reply(open(self.addr, &line, &[&self.owner.header()]));
+        assert_eq!(status, 200, "{page}");
+        page
+    }
+
+    /// Whether the page says that an agent of `role` listens.
+    fn heard(&self, role: &str) -> Value {
+        self.page("")["listening"][role].clone()
+    }
+
+    /// The next page after `seen`, and that it came because something was new.
+    fn next_page(&self, seen: &Value) -> Value {
+        let (cursor, made) = (&seen["cursor"], &seen["signIns"]["made"]);
+        let beside = &seen["beside"];
+        let t0 = Instant::now();
+        let page = self.page(&format!("?since={cursor}&signIns={made}&beside={beside}"));
+        assert!(t0.elapsed() < SOON, "the page slept through it");
+        page
     }
 
     fn reads_created(&self, id: &str) -> Value {
@@ -1188,6 +1218,164 @@ fn a_token_revoked_during_a_wait_gets_no_inbox() {
         assert_refused(&ended, 401, "no_token", "revoked");
         assert!(!ended.2.to_string().contains("secret"), "{ended:?}");
     }
+}
+
+// ---- what the owner's page learns of the agents ----
+
+#[test]
+fn the_page_hears_who_listens_until_they_hang_up() {
+    let board = Served::new();
+    let quiet = board.page("");
+    assert_eq!(quiet["listening"], json!({}), "nobody is waited for");
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    assert_eq!(board.prod.push("theirs", ask()).0, 200);
+    let nobody = json!({ "engineering": "no", "product": "no" });
+    let seen = board.page("");
+    assert_eq!(seen["listening"], nobody);
+    // Reading the inbox isn't waiting for the owner.
+    board.eng.reads("inbox");
+    assert_eq!(board.heard("engineering"), "no");
+
+    let line = "GET /api/agent/inbox?since=0";
+    let [one, two] = [(); 2].map(|()| open(board.addr, line, &[&board.eng.header]));
+    let seen = board.next_page(&seen);
+    let one_listens = json!({ "engineering": "yes", "product": "no" });
+    assert_eq!(seen["listening"], one_listens);
+    std::thread::sleep(SETTLED);
+    drop(one);
+    std::thread::sleep(SETTLED);
+    assert_eq!(board.heard("engineering"), "yes", "the second one listens");
+    // As when its process is killed: nothing is said, the connection just ends.
+    let seen = board.page("");
+    drop(two);
+    std::thread::sleep(SETTLED);
+    assert_eq!(board.page("")["listening"], nobody);
+    // It happened between two polls, and the next one doesn't wait.
+    assert_eq!(board.next_page(&seen)["listening"], nobody);
+}
+
+/// A listener asks again and again. Between two calls it is no less there, and once it stays away an open
+/// page hears of it by itself.
+#[test]
+fn the_page_does_not_flicker_between_two_waits() {
+    let board = Served::with(|api| api.poll_wait = SETTLED);
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    let cursor = json!(0);
+    let mut beside = None;
+    for _ in 0..4 {
+        assert_eq!(board.eng.waits(&cursor).join().unwrap().0, 200);
+        let page = board.page("");
+        assert_eq!(page["listening"]["engineering"], "yes");
+        let known = beside.replace(page["beside"].clone());
+        assert!(known.is_none_or(|known| known == page["beside"]), "a wake");
+    }
+    let t0 = Instant::now();
+    let mut seen = board.page("");
+    while seen["listening"]["engineering"] == "yes" {
+        assert!(t0.elapsed() < SOON, "still there");
+        let query = format!(
+            "?since={}&signIns=1&beside={}",
+            seen["cursor"], seen["beside"]
+        );
+        seen = board.page(&query);
+    }
+    assert_eq!(seen["listening"]["engineering"], "no");
+}
+
+#[test]
+fn an_answer_is_shown_as_fetched_once_an_inbox_held_it() {
+    let board = Served::new();
+    for id in ["q", "later"] {
+        assert_eq!(board.eng.push(id, ask()).0, 200);
+    }
+    let fetched = |page: &Value| page["answers"]["q"]["fetchedAt"].clone();
+    let waiting = board.eng.waits(&json!(0));
+    std::thread::sleep(SETTLED);
+    let seen = board.page("");
+    board.answer("q", Some("a"), "");
+    assert_eq!(waiting.join().unwrap().2["asks"][0]["id"], "q");
+    let first = board.next_page(&seen);
+    let at = fetched(&first);
+    assert!(at.is_string(), "{first}");
+    assert_eq!(first["listening"]["engineering"], "no", "it was woken");
+    // It looks once more: that is no news, and the first time counts.
+    board.eng.reads("inbox");
+    assert_eq!(fetched(&board.page("")), at);
+    assert_eq!(board.page("")["beside"], first["beside"]);
+    // The owner has changed it: that one nobody has yet.
+    board.answer("q", Some("b"), "");
+    board.prod.reads("inbox");
+    assert_eq!(fetched(&board.page("")), Value::Null);
+    board.answer("later", Some("later"), "");
+    board.eng.reads("inbox");
+    let page = board.page("");
+    assert!(fetched(&page).is_string());
+    assert_eq!(page["answers"]["later"]["fetchedAt"], Value::Null);
+}
+
+/// It gets nothing, so the owner must not read that it did.
+#[test]
+fn a_listener_whose_token_was_revoked_fetches_nothing() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    let waiting = board.eng.waits(&json!(0));
+    std::thread::sleep(SETTLED);
+    let mut access = Access::open(&board.owner.data_dir).unwrap();
+    access.revoke(&eng()).unwrap();
+    board.answer("q", Some("a"), "");
+    assert_refused(&waiting.join().unwrap(), 401, "no_token", "revoked");
+    let page = board.page("");
+    assert_eq!(page["listening"]["engineering"], "no");
+    assert_eq!(page["answers"]["q"]["fetchedAt"], Value::Null);
+}
+
+#[test]
+fn a_board_that_has_just_started_does_not_know_who_listens() {
+    let store = Store::open_in_memory().unwrap();
+    let patience = Patience {
+        after_start: Duration::from_secs(1),
+        ..LONG_UP
+    };
+    let mut board = Served::on(|_| store, |_| {});
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    let _ = board.stop();
+    let store = board.board.take().unwrap();
+    board.board = Board::new(store).with_patience(patience);
+    let api = Api {
+        door: Door::new(&board.owner.data_dir),
+        ..Api::from(&Config::default())
+    };
+    let app = router(board.board.clone(), HostPolicy::new(&[]), api);
+    let server = start(app, board.board.clone(), Limits::from(&Config::default()));
+    board.addr = server.addr;
+    board.server = Some(server);
+    let seen = board.page("");
+    assert_eq!(seen["listening"]["engineering"], "unknown");
+    assert_eq!(board.next_page(&seen)["listening"]["engineering"], "no");
+}
+
+/// Deleting gives an agent nothing to do: a wait that ended for it would wake the agent for nothing.
+#[test]
+fn a_deletion_wakes_no_agent_and_a_reopening_does() {
+    let board = Served::new();
+    for id in ["q", "old"] {
+        assert_eq!(board.eng.push(id, ask()).0, 200);
+        board.answer(id, Some("a"), "");
+        board
+            .eng
+            .does("settle", json!({ "id": id, "answerVersion": 1 }));
+    }
+    let cursor = board.eng.reads("inbox")["cursor"].clone();
+    let waiting = board.eng.waits(&cursor);
+    std::thread::sleep(SETTLED);
+    board.store(|s| s.delete_now("old").unwrap());
+    std::thread::sleep(SETTLED);
+    assert!(!waiting.is_finished(), "woken for nothing");
+    let gone = board.eng.get("mine?id=old");
+    assert_refused(&gone, 404, "not_found", "a deleted ask");
+    board.reopen("q");
+    let woken = waiting.join().unwrap().2;
+    assert_eq!(woken["asks"][0]["kind"], "reopened");
 }
 
 // ---- the body ----

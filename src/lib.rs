@@ -15,6 +15,7 @@ pub mod config;
 mod data_dir;
 pub mod error;
 pub mod http;
+pub mod listening;
 pub mod mcp;
 pub mod model;
 mod page;

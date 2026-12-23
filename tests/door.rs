@@ -102,6 +102,14 @@ impl Served {
         let posts = [
             ("/api/asks/q/answer", ANSWER),
             ("/api/asks/q/remove", r#"{"for":"2026-12-21T09:00:00Z"}"#),
+            (
+                "/api/asks/q/reopen",
+                r#"{"endedAt":"2026-12-21T09:00:00Z"}"#,
+            ),
+            (
+                "/api/asks/delete",
+                r#"{"asks":{"q":"2026-12-21T09:00:00Z"}}"#,
+            ),
             ("/api/device-code", "{}"),
             ("/api/sign-ins/seen", r#"{"made":2}"#),
             ("/api/sign-out", r#"{"everywhere":true}"#),
@@ -928,6 +936,7 @@ fn only_the_signed_in_owner_hears_that_the_backups_have_stopped_and_an_open_page
     for (call, (_, head, body)) in others {
         let said = format!("{head}{body}").to_lowercase();
         assert!(!said.contains("backup"), "{call}: {said}");
+        assert!(!said.contains("listening"), "{call}: {said}");
     }
     assert_eq!(served.get("/healthz", &[]).0, 200);
 }

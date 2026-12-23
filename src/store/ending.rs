@@ -1,14 +1,14 @@
 //! How an ask ends (ADR-0012): its role settles the answer or withdraws the ask, the owner may reopen
 //! a settled one, and after [`MEMORY_DAYS`], or at once if the owner says so, it leaves the board.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
 use super::{
     append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
-    refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
+    read_ask, refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
 };
 use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
@@ -91,6 +91,27 @@ impl Store {
     /// or an agent that polls would lock the ask before the owner has changed anything. An open ask
     /// stays as it is.
     pub fn reopen(&mut self, id: &str) -> Result<Versioned> {
+        self.reopen_if(id, |_| Ok(()))
+    }
+
+    /// The same for the end that the owner saw, its `settledAt`. Reopened, answered and settled once more
+    /// since, the ask has another one, and a click on an old page must not undo that.
+    pub fn reopen_seen(&mut self, id: &str, ended_at: &str) -> Result<Versioned> {
+        self.reopen_if(id, |live| match when_ended(&live.doc) {
+            Some(live) if live != ended_at => Err(Error::EndMoved {
+                id: id.into(),
+                given: ended_at.into(),
+                live: live.into(),
+            }),
+            _ => Ok(()),
+        })
+    }
+
+    fn reopen_if(
+        &mut self,
+        id: &str,
+        is_meant: impl FnOnce(&Versioned) -> Result<()>,
+    ) -> Result<Versioned> {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let mut live = shown_ask(&tx, id)?;
@@ -98,6 +119,7 @@ impl Store {
             check_open(&live)?;
             return Ok(live);
         }
+        is_meant(&live)?;
         if let Some(mut answer) = read_answer(&tx, id)? {
             merge(&mut answer.doc, json!({ "reopened": true }));
             mark_answer(&tx, &answer)?;
@@ -127,6 +149,29 @@ impl Store {
             }
         })
         .map(drop)
+    }
+
+    /// [`Store::delete_now`] for each of `asks` that still has the end the owner saw, all in one write.
+    /// Returns the others that are on the board: reopened since, or ended once more. One that is gone
+    /// already is what the owner wants.
+    pub fn delete_seen(&mut self, asks: &HashMap<String, String>) -> Result<Vec<String>> {
+        let mut kept = Vec::new();
+        self.take_off(Actor::Owner, "deleted", |tx, _| {
+            let mut gone = Vec::new();
+            for (id, seen) in asks {
+                // A draft doesn't exist for the owner.
+                let Some(live) = read_ask(tx, id)?.filter(|ask| !ask.is_draft()) else {
+                    continue;
+                };
+                if when_ended(&live.doc) == Some(seen) {
+                    gone.push(live);
+                } else {
+                    kept.push(live.id);
+                }
+            }
+            Ok((gone, HashSet::new()))
+        })?;
+        Ok(kept)
     }
 
     /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago and the drafts last changed as
@@ -227,6 +272,15 @@ fn drop_unnamed(tx: &Transaction, mut files: HashSet<BlobId>) -> Result<HashSet<
         tx.execute("delete from blobs where id = ?1", [file.to_string()])?;
     }
     Ok(files)
+}
+
+/// `None` while its role still has to do something about the ask.
+fn when_ended(doc: &Value) -> Option<&str> {
+    match str_field(doc, "status")? {
+        "settled" => str_field(doc, "settledAt"),
+        "withdrawn" => str_field(doc, "withdrawnAt"),
+        _ => None,
+    }
 }
 
 fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64>) -> Result<()> {
