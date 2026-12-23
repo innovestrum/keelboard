@@ -110,12 +110,13 @@ export class Browser {
     return page;
   }
 
-  /** The frame of a template in `page`, which is a process of its own, once its document is there. */
-  async frameIn(page, at = 0) {
+  /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others. */
+  async frameIn(page, ask = null) {
+    const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).stage.frame.src`));
     const target = await until("the frame is there", async () => {
       const { targetInfos } = await this.send("Target.getTargets");
-      return targetInfos.filter(({ type, url, browserContextId }) =>
-        type === "iframe" && url.includes("/_frame/") && browserContextId === page.browserContextId)[at];
+      return targetInfos.find(({ type, url, browserContextId }) => browserContextId === page.browserContextId &&
+        type === "iframe" && (address ? url === address : url.includes("/_frame/")));
     });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
     const frame = new Page((call, params) => this.send(call, params, sessionId));

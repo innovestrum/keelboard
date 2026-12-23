@@ -300,6 +300,17 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 .option .label { font-weight: 500; }
 .option .tag { display: inline-block; font-weight: 400; }
 
+/* The list of options in one line, when all of them can be chosen in the template. */
+.chosen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 12px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; }
+.chosen.some { border-color: var(--accent); background: var(--accent-soft); }
+.chosen p { display: grid; align-items: center; flex: 1 1 140px; margin: 0; padding: 10px 0 10px 30px; position: relative; color: var(--muted); }
+.chosen p::before { position: absolute; box-sizing: border-box; top: calc(50% - 9px); left: 0; width: 18px; height: 18px; border: 1px solid var(--field); border-radius: 50%; background: var(--card); content: ""; }
+.chosen.some p { color: inherit; font-weight: 500; }
+.chosen.some p::before { border: 5px solid var(--accent); }
+.chosen p > span { grid-area: 1 / 1; visibility: hidden; }
+.chosen p > .on { visibility: visible; }
+.chosen button { flex: none; font-size: 13px; color: var(--accent); }
+
 .note-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 16px; margin: 12px 0 6px; }
 /* A thumb gets 44 px of it, the line no more than its words. */
 .note-line button { margin-block: -12px; font-size: 13px; }

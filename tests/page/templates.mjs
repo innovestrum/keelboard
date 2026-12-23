@@ -346,5 +346,73 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       assert.deepEqual((await answerTo("one")).data, { beds: ["south"] });
       return page;
     },
+
+    async "the page's own list folds to a line of its own while a template offers every option"() {
+      const table = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
+      const says = file(`ask.covers = ["a", "b"]; if (ask.data.breaks) ask.data.none.at;`);
+      await fresh({ templates: { says, some: file(`ask.covers = ["a", 5, "z"]`), beds: BEDS("ask.covers = ['a', 'b'];") } });
+      for (const id of ["one", "slow", "changes"]) await push(id, table);
+      await push("some", { template: "some", data: {} });
+      await push("breaks", { template: "says", data: { breaks: 1 } });
+      await push("beds", { template: "beds", data: { beds: ["north"] } });
+      const page = await openTab();
+      let release = () => {};
+      await page.intercept("*/api/asks/slow/frame", () => new Promise((done) => (release = () => done(null))));
+      await load(page);
+      const part = (id, name) => `${cardOf(id)}.part.${name}`;
+      const isFolded = (id) => `!${part(id, "chosen")}.hidden && ${part(id, "options")}.hidden`;
+      const isWhole = (id) => `${part(id, "chosen")}.hidden && !${part(id, "options")}.hidden`;
+      const line = (id) => `${part(id, "chosen")}.querySelector(".on").textContent`;
+      const show = async (id, state) => {
+        await page.get(`${cardOf(id)}.toggle(true)`);
+        await page.until(`${id} is there`, `${isRunning(id)} && ${state(id)}`);
+      };
+      await show("one", isFolded);
+      assert.equal(await page.get(line("one")), "Nothing chosen yet");
+      const frame = await browser.frameIn(page, "one");
+      const drawn = await frame.get("document.body.innerText");
+      for (const only of ["Recommended", "One week of work.", "One hour of work."]) assert(drawn.includes(only), `${only} is lost`);
+      const at = () => page.get(`${part("one", "note")}.getBoundingClientRect().top + scrollY`);
+      const before = await at();
+      await pressIn(page, frame, "one", "[data-option=b] button");
+      await page.until("the line has it", `${line("one")} === "Chosen: Remove"`);
+      assert.equal(await at(), before, "the page jumps");
+      await page.get(`${part("one", "showAll")}.click()`);
+      assert.equal(await page.get(`${isWhole("one")} && document.activeElement.value`), "b");
+      // Sorted out by hand, it doesn't fold again under it.
+      await page.get(`${part("one", "options")}.querySelector("[value=a]").click()`);
+      assert.equal(await page.get(isWhole("one")), true);
+      // As a press does it, the focus goes along.
+      await page.get(`${part("one", "head")}.focus(); ${part("one", "head")}.click()`);
+      await show("one", isFolded);
+      assert.equal(await page.get(line("one")), "Chosen: Keep");
+
+      await show("some", isWhole);
+      await page.get(`${cardOf("breaks")}.toggle(true)`);
+      await page.until("it is broken", `${part("breaks", "stage")}.innerText.includes("is broken") && ${isWhole("breaks")}`);
+
+      // Answered before the template is drawn.
+      await page.get(`${cardOf("slow")}.toggle(true)`);
+      assert.equal(await page.get(isWhole("slow")), true);
+      await page.get(`${part("slow", "options")}.querySelector("[value=a]").click()`);
+      await seconds(0.3);
+      release();
+      await page.until("it is drawn", isRunning("slow"));
+      assert.equal(await page.get(isWhole("slow")), true, "it folds under the owner's hand");
+
+      await show("changes", isFolded);
+      await page.get(`${cardOf("changes")}.pick("a")`);
+      await push("changes", { ...table, options: [{ key: "a", label: "Remove them all" }, { key: "b", label: "Keep" }] });
+      await page.until("it has to be checked", `${cardOf("changes")}.old.length > 0`);
+      await page.until("the whole list is there", `${isRunning("changes")} && ${isWhole("changes")}`);
+
+      await show("beds", isFolded);
+      const beds = await browser.frameIn(page, "beds");
+      await pressIn(page, beds, "beds", "#north");
+      await page.until("it is prepared", `${cardOf("beds")}.prepared`);
+      await page.get(`${cardOf("beds")}.pick("b")`);
+      assert.equal(await page.get(isWhole("beds")), true, "words for another option");
+      return page;
+    },
   };
 }

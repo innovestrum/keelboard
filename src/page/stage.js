@@ -112,6 +112,9 @@ class Stage {
     this.name = `${keyOf(ask)} ${ask.version}`;
     this.told = new Set();
     this.pressedAt = -Infinity;
+    /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
+    this.covers = [];
+    this.coversAll = false;
     if (running.froze(this.name)) this.fail(FROZE, { again: true });
     else this.start();
   }
@@ -199,13 +202,15 @@ class Stage {
     this.act(message);
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer }) {
+  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer, covers }) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) this.begun = true;
     if (ready) {
       this.ready = true;
       this.sync();
     }
+    if (Array.isArray(covers)) this.covers = covers;
+    if (this.ready) this.settleCovers(this.covers);
     if (height > 0) this.grow(height);
     if (typeof error === "string") this.broke(error, line);
     if (typeof blocked === "string") {
@@ -220,6 +225,14 @@ class Stage {
     if (here) isHere();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
     if (isObject(answer)) this.answer(answer);
+  }
+
+  settleCovers(covers) {
+    const { options } = this.ask;
+    const all = Boolean(options?.length) && options.every(({ key }) => covers.includes(key));
+    if (all === this.coversAll) return;
+    this.coversAll = all;
+    this.owner.hasChanged?.();
   }
 
   /** What the owner is writing below stays where it is. */
@@ -310,6 +323,8 @@ class Stage {
     if (isObject(this.ask.data)) box.append(dataView("What the agent wanted to show", this.ask.data));
     inPlace(() => this.root.replaceChildren(box));
     this.root.hidden = false;
+    this.covers = [];
+    this.settleCovers([]);
     if (wasInside) box.focus();
   }
 }

@@ -114,6 +114,10 @@ class Card {
     this.armed = false;
     /** The template at work, while the card is open. */
     this.stage = null;
+    /** The last one that was: how high it was, and whether all options could be chosen in it. */
+    this.before = null;
+    /** The owner has the whole list in sight, and it stays until the card is folded. */
+    this.unfolded = false;
     Object.assign(this, copyOf("card"));
     this.name = `ask-${++Card.count}`;
     this.nameParts();
@@ -135,16 +139,24 @@ class Card {
 
   listen() {
     const { head, options, clear, note, again, next, back, later, dismiss, remove, keep, removeAll, undo } = this.part;
-    const { extraBack, extraDrop, extraRemove, extraUndo } = this.part;
+    const { extraBack, extraDrop, extraRemove, extraUndo, showAll } = this.part;
     head.addEventListener("click", () => this.toggle(!this.expanded));
-    options.addEventListener("change", () => this.choose(this.form().choice));
+    options.addEventListener("change", () => {
+      this.unfolded = true;
+      this.choose(this.form().choice);
+    });
+    showAll.addEventListener("click", () => {
+      this.unfolded = true;
+      this.render();
+      (options.querySelector("input:checked") ?? options.querySelector("input")).focus();
+    });
     note.addEventListener("input", () => this.type(note.value));
     keep.addEventListener("click", () => this.keep());
     removeAll.addEventListener("click", () => this.removeAll());
     undo.addEventListener("click", () => this.bringBack());
     clear.addEventListener("click", () => {
       this.pick(null);
-      options.querySelector("input")?.focus();
+      (options.hidden ? showAll : options.querySelector("input"))?.focus();
     });
     extraBack.addEventListener("click", () => {
       this.pick(this.held.extra.wordsFor);
@@ -549,6 +561,32 @@ class Card {
     extraWhat.replaceChildren(...extraView(held.extra));
   }
 
+  /**
+   * The page's own list, or one line of it with what is chosen, when all of it can be chosen in the template.
+   * The line is the page's too: no template can draw or hide it.
+   */
+  foldOptions() {
+    const { options, chosen, chosenTexts, showAll } = this.part;
+    const all = this.ask.options ?? [];
+    const covered = Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
+    // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
+    if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
+    const folds = covered && !this.unfolded;
+    options.hidden = !all.length || folds;
+    chosen.hidden = !folds;
+    if (!folds) return;
+    const { choice } = this.held;
+    chosen.classList.toggle("some", choice !== null);
+    showAll.textContent = all.length === 1 ? "Show the option" : `Show all ${all.length} options`;
+    // Each of them takes its room, so that the line is as high with any.
+    const texts = [{ key: null, label: "Nothing chosen yet" }, ...all];
+    chosenTexts.replaceChildren(...texts.map(({ key, label }) => {
+      const text = el("span", {}, ...(key === null ? [label] : [el("span", { className: "unseen", textContent: "Chosen: " }), quoted(label)]));
+      text.classList.toggle("on", key === choice);
+      return text;
+    }));
+  }
+
   whyBlocked() {
     const { choice, extra } = this.held;
     if (this.blocked === "long") return `The template's answer doesn't fit: ${overIn(extra)}. Shorten it in the template, or remove it. Nothing is cut.`;
@@ -563,14 +601,19 @@ class Card {
     const runs = Boolean(ask.template) && this.expanded && !this.gone;
     if (stage && (!runs || stage.ask.version !== ask.version)) {
       stage.stop();
+      this.before = stage;
       this.stage = null;
     }
     this.part.stage.hidden = !runs;
     if (!runs) return;
     if (!this.stage) {
-      this.stage = new Stage(this.part.stage, ask, { marks: () => this.marks(), take: (parts, isSure) => this.take(parts, isSure) });
-      // Of the text before: what stands below then moves less.
-      this.stage.height = stage?.height;
+      this.stage = new Stage(this.part.stage, ask, {
+        marks: () => this.marks(),
+        take: (parts, isSure) => this.take(parts, isSure),
+        hasChanged: () => inPlace(() => this.render()),
+      });
+      // As it was the last time, until the new one says: what stands below then moves less.
+      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
     }
     this.stage.ask = ask;
     this.stage.sync();
@@ -596,6 +639,7 @@ class Card {
     this.renderExtra();
     this.renderAge();
     this.setStage();
+    this.foldOptions();
     const unchecked = this.old.length > 0;
     const { draft, undo } = this;
     for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
@@ -690,7 +734,10 @@ class Card {
   toggle(open) {
     this.part.body.hidden = !open;
     this.part.head.setAttribute("aria-expanded", String(open));
-    if (!open) this.arm(false);
+    if (!open) {
+      this.arm(false);
+      this.unfolded = false;
+    }
     this.render();
   }
 

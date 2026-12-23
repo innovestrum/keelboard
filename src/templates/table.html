@@ -12,6 +12,8 @@
   tbody th button { display: flex; align-items: flex-start; gap: 10px; min-height: 0; padding: 0; border: 0; background: none; font-weight: 500; text-align: left; }
   button::before { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1px solid var(--muted); border-radius: 50%; background: var(--card); content: ""; }
   tr.on button::before { border: 5px solid var(--accent); }
+  small { display: block; margin-top: 2px; color: var(--muted); font-size: 13px; font-weight: 400; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--ok); color: var(--ok); font-size: 12px; font-weight: 400; white-space: nowrap; }
   tr.can { cursor: pointer; }
   tr.on > * { background: var(--soft); }
   tr.on > :first-child { box-shadow: inset 3px 0 var(--accent); }
@@ -64,10 +66,13 @@
     const [first, ...rest] = cells.map(text);
     const tr = make("tr", "row", cell("th", "rowheader", first, 0), ...rest.map((content, at) => cell("td", "cell", content, at + 1)));
     if (!option) return tr;
-    const button = make("button", null, first);
+    // What the list of the page would say, because that folds: another label, "Recommended" and the detail.
+    const says = make("span", null, first);
+    if (option.key === ask.recommended) says.append(" ", Object.assign(make("span", null, "Recommended"), { className: "tag" }));
+    if (option.label !== first) says.append(make("small", null, option.label));
+    if (option.detail) says.append(make("small", null, option.detail));
+    const button = make("button", null, says);
     button.type = "button";
-    // The option can say more than the row does.
-    button.setAttribute("aria-label", option.label.includes(first) ? option.label : `${first}: ${option.label}`);
     tr.cells[0].replaceChildren(button);
     tr.classList.add("can");
     tr.dataset.option = option.key;
@@ -90,6 +95,7 @@
   table.tBodies[0].append(...rows.map((cells, at) => row(cells, ask.options.find(({ key }) => key === options[at]))));
   if (caption) table.createCaption().textContent = caption;
   if (note) box.after(make("p", null, note));
+  ask.covers = options;
   ask.onchange = draw;
   draw();
 

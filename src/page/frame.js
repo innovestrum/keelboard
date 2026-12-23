@@ -117,6 +117,8 @@
   }
 
   window.ask = Object.assign(given, { current, answer, onchange: null });
+  /** The options that can be chosen in here. With all of them the page folds its own list. May be left out. */
+  Object.defineProperty(given, "covers", { set: (keys) => tell({ covers: keys }) });
 
   /** The owner has chosen, removed or brought something back on the page. */
   function change(next) {
