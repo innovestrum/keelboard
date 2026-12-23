@@ -57,6 +57,14 @@ impl Refused {
     }
 }
 
+/// The same for a program that finds out by itself what the board would refuse.
+pub(crate) fn refusal_of(e: Error) -> (u16, Map<String, Value>) {
+    let refused = Refused::from(e);
+    let status = refused.status.as_u16();
+    let body = refused.body();
+    (status, body.as_object().cloned().unwrap_or_default())
+}
+
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
         (self.status, json_response(&self.body())).into_response()
@@ -102,12 +110,13 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
         Error::TooLong { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "too_long"),
         Error::UnknownFile { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_file"),
         Error::UnknownTemplate { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_template"),
-        Error::TooBig { .. } | Error::AnswerDataTooBig { .. } => {
+        Error::NewerInterface { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "newer_interface"),
+        Error::TooBig { .. } | Error::AnswerDataTooBig { .. } | Error::TemplateTooBig { .. } => {
             (StatusCode::PAYLOAD_TOO_LARGE, "too_big")
         }
         Error::NeedsPasskey(_) => (StatusCode::FORBIDDEN, "needs_passkey"),
         Error::WrongRole { .. } => (StatusCode::FORBIDDEN, "wrong_role"),
-        Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
+        Error::NotFound(_) | Error::NoTemplate { .. } => (StatusCode::NOT_FOUND, "not_found"),
         Error::Removed(_) => (StatusCode::GONE, "removed"),
         Error::StaleAnswer { .. } => (StatusCode::CONFLICT, "stale"),
         Error::AskCorrected { .. } => (StatusCode::CONFLICT, "ask_corrected"),
@@ -117,8 +126,12 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
         Error::NotEnded { .. } => (StatusCode::CONFLICT, "not_ended"),
         Error::EndMoved { .. } => (StatusCode::CONFLICT, "end_moved"),
         Error::IdUsed(_) => (StatusCode::CONFLICT, "id_used"),
-        Error::VersionRequired { .. } => (StatusCode::CONFLICT, "version_required"),
-        Error::Conflict { .. } => (StatusCode::CONFLICT, "version_moved"),
+        Error::VersionRequired { .. } | Error::TemplateExists { .. } => {
+            (StatusCode::CONFLICT, "version_required")
+        }
+        Error::Conflict { .. } | Error::TemplateMoved { .. } => {
+            (StatusCode::CONFLICT, "version_moved")
+        }
         Error::CreatedAtChanged(_) => (StatusCode::CONFLICT, "created_at_changed"),
         Error::ReplacesChanged(_) => (StatusCode::CONFLICT, "replaces_changed"),
         Error::AnswerMoved { .. } => (StatusCode::CONFLICT, "answer_moved"),
@@ -136,6 +149,8 @@ fn next_step(e: Error) -> Vec<(&'static str, Value)> {
     match e {
         Error::VersionRequired { current, .. }
         | Error::Conflict { current, .. }
+        | Error::TemplateExists { current, .. }
+        | Error::TemplateMoved { current, .. }
         | Error::AskCorrected { current, .. } => vec![("version", current.into())],
         Error::TooLong { texts, .. } => vec![("texts", json!(texts))],
         Error::UnknownFile { field, .. } => vec![("field", field.into())],

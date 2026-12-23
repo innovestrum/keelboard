@@ -1,4 +1,5 @@
-//! The agents' five calls (ADR-0014): `push`, `inbox`, `settle`, `withdraw` and `mine`. The role is the
+//! Five of the agents' calls (ADR-0014): `push`, `inbox`, `settle`, `withdraw` and `mine`; the sixth is in
+//! [`super::template`]. The role is the
 //! one the token was made for, never something a caller says. An agent reads the owner's answer in one
 //! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
 
@@ -21,6 +22,7 @@ use crate::error::Error;
 use crate::http::{blob_response, Listener};
 use crate::listening::{Fetched, ToldProblems};
 use crate::model::{is_name_byte, Exchange, Problems, Role, Versioned};
+use crate::store::templates::{as_pushed, named_in};
 use crate::store::Store;
 
 /// The most data of a template that an inbox carries for one answer: ten of 16 KiB would fill much of an
@@ -47,7 +49,7 @@ pub(super) fn unknown_routes() -> Router {
     Router::new().route("/agent/{*call}", any(unknown_call))
 }
 
-async fn unknown_call() -> Refused {
+pub(super) async fn unknown_call() -> Refused {
     let version = env!("CARGO_PKG_VERSION");
     Refused::new(
         StatusCode::NOT_FOUND,
@@ -223,7 +225,10 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
         "state": state(&pushed.ask, answer.as_ref()),
         "long": pushed.long,
     });
-    let lacks = store.data_lacks(&pushed.ask.doc);
+    if let Some(template) = saved_in(&pushed.ask) {
+        reply["template"] = template;
+    }
+    let lacks = store.data_lacks(&pushed.ask.doc)?;
     if !lacks.is_empty() {
         reply["dataLacks"] = lacks.into();
     }
@@ -536,10 +541,19 @@ fn whole(Exchange { ask, answer }: &Exchange) -> Value {
         "id": ask.id,
         "version": ask.version,
         "state": state(ask, answer.as_ref()),
-        "ask": ask.doc,
+        // As it can be pushed again.
+        "ask": as_pushed(&ask.doc),
     });
+    if let Some(template) = saved_in(ask) {
+        reply["template"] = template;
+    }
     put_answer(&mut reply, ask, answer.as_ref());
     reply
+}
+
+/// Name and version of the ask's template, if an agent has saved it: the ask itself has only the name.
+fn saved_in(ask: &Versioned) -> Option<Value> {
+    named_in(&ask.doc).filter(|template| template.get("version").is_some())
 }
 
 fn put_answer(reply: &mut Value, ask: &Versioned, answer: Option<&Versioned>) {
@@ -551,9 +565,8 @@ fn put_answer(reply: &mut Value, ask: &Versioned, answer: Option<&Versioned>) {
 /// What the owner's page has told of the ask's template.
 fn put_problems(reply: &mut Value, ask: &Versioned, problems: Option<&Problems>) {
     if let Some(Problems { ask_version, seen }) = problems {
-        let template = json!({ "name": ask.doc["template"] });
         reply["problems"] =
-            json!({ "askVersion": ask_version, "template": template, "seen": seen });
+            json!({ "askVersion": ask_version, "template": named_in(&ask.doc), "seen": seen });
     }
 }
 
@@ -700,7 +713,7 @@ fn or_answer<T>(store: &Store, out: crate::Result<T>) -> crate::Result<Result<T,
     Ok(out.map_err(|e| Refused::from(e).with("answer", answer)))
 }
 
-fn bad_query(message: &str) -> Refused {
+pub(super) fn bad_query(message: &str) -> Refused {
     Refused::new(StatusCode::BAD_REQUEST, "bad_query", message)
 }
 

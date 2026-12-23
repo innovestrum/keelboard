@@ -1,6 +1,5 @@
-//! The command line. For agents, the five calls to a running board ([`agent`]), and `mcp`, which offers them
-//! as tools. For the board itself, where
-//! it runs: no arguments serve it, `export` and `import` move one, `backups` lists the ones the board made
+//! The command line. For agents, the calls to a running board ([`agent`]), and `mcp`, which offers them as
+//! tools. For the board itself, where it runs: no arguments serve it, `export` and `import` move one, `backups` lists the ones the board made
 //! by itself, the rest make and end the keys to it.
 
 use std::ffi::OsString;
@@ -20,6 +19,7 @@ use crate::model::Role;
 use crate::server::{self, ServerError};
 
 mod agent;
+mod template;
 
 use agent::{AgentCommand, Arguments};
 

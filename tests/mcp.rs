@@ -254,7 +254,7 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         let names = tools["result"]["tools"].as_array().unwrap().iter();
         assert_eq!(
             names.map(|tool| &tool["name"]).collect::<Vec<_>>(),
-            ["push", "inbox", "settle", "withdraw", "mine"]
+            ["push", "inbox", "settle", "withdraw", "mine", "template"]
         );
         assert_eq!(tools["result"].get("resultType"), None, "{asked}");
         assert_eq!(client.done("mine", json!({})), json!({ "asks": [] }));
@@ -651,7 +651,7 @@ fn a_server_without_a_usable_token_starts_and_says_so() {
         let mut client = Session::start(&board, command);
         client.request("initialize", json!({ "protocolVersion": "2025-11-25" }));
         let tools = client.request("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
         let refusal = client.refused("inbox", json!({}), code, "a person");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains(hint), "{message}");
@@ -860,4 +860,66 @@ fn a_text_that_looks_like_a_message_stays_a_text() {
     let settle = json!({ "id": "q", "answerVersion": 9 });
     let moved = client.refused("settle", settle, "answer_moved", "read code");
     assert_eq!(moved["answer"]["note"], nasty);
+}
+
+// ---- templates (ADR-0017) ----
+
+#[test]
+fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
+    let board = Served::new();
+    let mut client = Session::of(&board, "engineering");
+    let at = |name: &str| board.dir.join(name).to_str().unwrap().to_owned();
+    let guide = client.request(
+        "tools/call",
+        json!({ "name": "template", "arguments": { "action": "guide" } }),
+    );
+    let guide = guide["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(guide.contains(r#"{"action": "save""#) && guide.contains("kb-compare"));
+
+    let html = "<title>Seats</title><script type=\"application/json\" id=\"example\">{\"rows\": []}</script>";
+    fs::write(at("seats.html"), html).unwrap();
+    fs::write(at("rows.csv"), "a").unwrap();
+    let mut showing = ask();
+    showing["data"] = json!({ "rows": [], "file": { "path": "rows.csv" } });
+    board.write("ask.json", &showing);
+    let trial = json!({ "action": "try", "path": at("seats.html"), "ask": at("ask.json") });
+    // The server may stand in another directory than the agent, so a relative path means another file.
+    client.refused("template", trial.clone(), "usage", "mend");
+    showing["data"]["file"]["path"] = json!(at("rows.csv"));
+    board.write("ask.json", &showing);
+    let tried = client.done("template", trial);
+    assert_eq!(tried, json!({ "open": at("seats.try.html") }));
+    assert!(fs::exists(at("seats.try.html")).unwrap());
+
+    let save = json!({ "action": "save", "name": "seats", "path": at("seats.html") });
+    assert_eq!(client.done("template", save.clone())["version"], 1);
+    assert_eq!(
+        client.done("template", json!({ "action": "list" }))["templates"][3]["name"],
+        "seats"
+    );
+    showing["template"] = json!("seats");
+    let up = client.done("push", json!({ "id": "q", "ask": showing }));
+    assert_eq!(up["template"], json!({ "name": "seats", "version": 1 }));
+    let read = json!({ "action": "read", "name": "seats", "path": at("copy.html") });
+    assert_eq!(client.done("template", read)["saved"], at("copy.html"));
+    fs::write(at("seats.html"), format!("{html}<p>")).unwrap();
+    client.refused("template", save, "version_required", "read code");
+    let gone = json!({ "action": "remove", "name": "seats", "version": 1 });
+    assert_eq!(client.done("template", gone)["state"], "removed");
+
+    for wrong in [
+        json!({}),
+        json!({ "action": "publish" }),
+        json!({ "action": "list", "name": "seats" }),
+        json!({ "action": "try", "path": "seats.html" }),
+        json!({ "action": "save", "name": "seats" }),
+        json!({ "action": "save", "name": "seats", "path": "seats.html" }),
+        json!({ "action": "remove", "name": "seats" }),
+        json!({ "action": "read", "name": "seats", "ask": at("ask.json") }),
+    ] {
+        client.refused("template", wrong, "usage", "mend");
+    }
 }

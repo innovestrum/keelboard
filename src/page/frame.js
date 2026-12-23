@@ -15,7 +15,7 @@ const frame = (() => {
   const PRESS_LASTS = 30_000;
 
   const source = document.getElementById("keelboard-given");
-  const { ask: given, files, kinds, limits } = JSON.parse(source.textContent);
+  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks } = JSON.parse(source.textContent);
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();
@@ -27,13 +27,26 @@ const frame = (() => {
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   parts.tell = tell;
+  /** Files that came in this document: that is how `keelboard template try` works without a board. */
+  const own = Object.entries(carried).map(([id, { type, base64 }]) => {
+    const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
+    return [`/_blob/${id}`, URL.createObjectURL(new Blob([bytes], { type }))];
+  });
   /** The board keeps a file under one address, and the one here goes with this frame. */
-  const outside = (data) => JSON.parse(JSON.stringify(data).replaceAll(files, "/_blob/"));
-  const inside = (data) => JSON.parse(JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`));
+  const outside = (data) => {
+    const text = JSON.stringify(data).replaceAll(files, "/_blob/");
+    return JSON.parse(own.reduce((text, [kept, here]) => text.replaceAll(here, kept), text));
+  };
+  const inside = (data) => {
+    const text = JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`);
+    return JSON.parse(own.reduce((text, [kept, here]) => text.replaceAll(`"${kept}"`, `"${here}"`), text));
+  };
+  given.data = inside(given.data);
+  for (const [kept, here] of own) kinds[here] = kinds[kept];
 
   // ---- what the owner has marked ----
 
-  const current = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+  const current = marks ?? JSON.parse(decodeURIComponent(location.hash.slice(1)));
   current.data = inside(current.data);
   /** The page has changed `current`, and the template is hearing of it. */
   let changing = false;
@@ -204,7 +217,7 @@ const frame = (() => {
   };
   let ready = false;
   const lineOf = (number) => (number > ours ? number - ours : 0);
-  const lineIn = (stack) => lineOf(Number(/\/_frame\/[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
+  const lineIn = (stack) => lineOf(Number(/(?:\/_frame\/|about:srcdoc)[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
   addEventListener("error", ({ message, lineno, error }) => {
     if (!message) return;
     const text = /^Script error\.?$/.test(message) ? MUTE : message.replace(/^Uncaught /, "");
@@ -228,5 +241,6 @@ const frame = (() => {
   });
   // The page then knows that the frame is there, and that a silence is the template's.
   tell({ begun: true });
+  if (tooNew) tell({ error: `it was written for a newer keelboard than this one (interface ${tooNew})` });
   return parts;
 })();

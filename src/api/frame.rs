@@ -27,24 +27,11 @@ use super::{from_json, json_response, kind_of, Api, Door, Refused, Shared};
 use crate::access::files_key;
 use crate::blobs::{refs_in, BlobId};
 use crate::http::{inert, no_such_blob, stored_file, Board};
-use crate::store::{Store, MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
+use crate::store::Store;
+use crate::templates::document::{self, Document};
 
 /// Far more than one owner has open. The page asks for a new key whenever it opens an ask.
 const MAX_KEYS: usize = 256;
-/// In a function of their own, so that no name in them is in the way of a template's.
-const SCRIPT: &str = concat!(
-    "(() => {",
-    include_str!("../page/frame.js"),
-    include_str!("../page/parts.js"),
-    "})();"
-);
-const STYLE: &str = concat!(
-    include_str!("../page/frame.css"),
-    include_str!("../page/parts.css")
-);
-/// The fields of an ask that its template gets, beside `id`, `version` and `data`.
-const TEXTS: [&str; 4] = ["title", "question", "options", "recommended"];
-
 /// What a key opens.
 #[derive(Clone, PartialEq)]
 struct Frame {
@@ -133,7 +120,7 @@ pub(super) async fn open(
     ))
 }
 
-fn framed<'a>(store: &'a Store, frame: &Frame) -> crate::Result<(Value, &'a str)> {
+fn framed(store: &Store, frame: &Frame) -> crate::Result<(Value, String)> {
     let (id, created, version) = (&frame.ask, &frame.created_at, frame.version);
     if frame.files {
         store.framed_files(id, created, version)
@@ -154,9 +141,7 @@ impl Stage {
     async fn enter(&self, key: &str) -> Option<(Frame, Value, String)> {
         let frame = self.open(key).await?;
         let wanted = frame.clone();
-        let read = move |store: &mut Store| {
-            framed(store, &wanted).map(|(ask, html)| (ask, html.to_owned()))
-        };
+        let read = move |store: &mut Store| framed(store, &wanted);
         let (ask, html) = self.board.call(read).await.ok()?.ok()?;
         Some((frame, ask, html))
     }
@@ -175,10 +160,7 @@ impl Stage {
             if frame.files {
                 return store.is_framed_file(ask, created, version, id);
             }
-            let (ask, _) = store.framed(ask, created, version)?;
-            let mut files = HashSet::new();
-            refs_in(&ask["data"], &mut files);
-            Ok(files.contains(&id))
+            store.is_framed_data(ask, created, version, id)
         };
         self.board.call(read).await.ok()?.ok()
     }
@@ -187,7 +169,7 @@ impl Stage {
 /// For the frame itself, which has no origin: any page may ask, but only with the key.
 pub(crate) fn routes(board: Board, api: &Api, frames: Frames) -> Router {
     Router::new()
-        .route("/_frame/{key}/", get(document))
+        .route("/_frame/{key}/", get(serve))
         .route("/_frame/{key}/{file}", get(file))
         .with_state(Stage {
             board,
@@ -196,12 +178,22 @@ pub(crate) fn routes(board: Board, api: &Api, frames: Frames) -> Router {
         })
 }
 
-async fn document(State(stage): State<Stage>, Path(key): Path<String>) -> Response {
+async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response {
     let Some((frame, ask, html)) = stage.enter(&key).await else {
         return (StatusCode::NOT_FOUND, common(), inert(), "no such frame\n").into_response();
     };
     let base = format!("{}/_frame/{key}/", frame.origin);
-    let mut given = given(&frame, &ask, &base);
+    let data = ask.get("data");
+    let data = data.map_or_else(|| json!({}), |data| at_base(data, &base));
+    let mut given = document::given(&frame.ask, frame.version, &ask, data, &base);
+    let html = match document::too_new(&html) {
+        // It could use something that isn't here. The page then says why it shows nothing.
+        Some(interface) => {
+            given["tooNew"] = interface.into();
+            String::new()
+        }
+        None => html,
+    };
     given["kinds"] = kinds(&stage, ask, base.clone()).await;
     let headers = [
         (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
@@ -216,7 +208,7 @@ async fn document(State(stage): State<Stage>, Path(key): Path<String>) -> Respon
         ("document-isolation-policy", "isolate-and-credentialless"),
         ("connection-allowlist", "(response-origin)"),
     ];
-    let page = page_of(&html, &given);
+    let page = Document::of(&html).with(&given);
     (common(), headers, apart, page).into_response()
 }
 
@@ -277,26 +269,6 @@ fn policy(origin: &str, base: &str) -> String {
     )
 }
 
-/// What stands ready for the template before its first line: the ask, with addresses that work in the frame.
-fn given(frame: &Frame, ask: &Value, base: &str) -> Value {
-    let mut shown: Map<String, Value> = TEXTS
-        .iter()
-        .filter_map(|&name| Some((name.to_owned(), ask.get(name)?.clone())))
-        .collect();
-    shown.insert("id".into(), frame.ask.as_str().into());
-    shown.insert("version".into(), frame.version.into());
-    shown.entry("options").or_insert_with(|| json!([]));
-    let data = ask
-        .get("data")
-        .map_or_else(|| json!({}), |data| at_base(data, base));
-    shown.insert("data".into(), data);
-    json!({
-        "ask": shown,
-        "files": base,
-        "limits": { "words": MAX_WORDS_CHARS, "data": MAX_ANSWER_DATA_BYTES },
-    })
-}
-
 /// `/_blob/<id>` becomes the address of the same file in the frame.
 fn at_base(data: &Value, base: &str) -> Value {
     match data {
@@ -312,22 +284,4 @@ fn at_base(data: &Value, base: &str) -> Value {
         }
         _ => data.clone(),
     }
-}
-
-/// The template's file behind what is ours. `data-lines` counts our lines, so that an error can name the one
-/// in the author's own file.
-fn page_of(html: &str, given: &Value) -> String {
-    let before = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\">\
-         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <style>{STYLE}</style>"
-    );
-    let after = format!("<script>{SCRIPT}</script></head><body>\n");
-    let lines = before.matches('\n').count() + after.matches('\n').count();
-    // `</script>` in a text of the ask would end it.
-    let given = given.to_string().replace('<', "\\u003c");
-    format!(
-        "{before}<script type=\"application/json\" id=\"keelboard-given\" data-lines=\"{lines}\">\
-         {given}</script>{after}{html}"
-    )
 }

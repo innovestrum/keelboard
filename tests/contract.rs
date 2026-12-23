@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
 use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
-use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_WORDS_CHARS};
+use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_TEMPLATE_BYTES, MAX_WORDS_CHARS};
 use keelboard::{
     AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Role,
     Store, Templates, Upload, Volume,
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 mod common;
 #[path = "common/template.rs"]
 mod template;
-use template::one_template;
+use template::{one_template, template_file};
 
 static ENG: LazyLock<Role> = LazyLock::new(|| Role::new("engineering").unwrap());
 static PROD: LazyLock<Role> = LazyLock::new(|| Role::new("product").unwrap());
@@ -1287,7 +1287,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 6);
+    assert_eq!(v, 7);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2691,7 +2691,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
         [&long],
     )
     .unwrap();
-    conn.execute_batch("drop table problems; pragma user_version = 4;")
+    conn.execute_batch("drop table problems; drop table templates; pragma user_version = 4;")
         .unwrap();
     drop(conn);
     let mut s = Store::open(&db).unwrap();
@@ -2714,7 +2714,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 6, "an older build would open it");
+    assert_eq!(version, 7, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -3147,7 +3147,7 @@ fn a_push_names_a_template_the_board_has_and_an_ask_that_is_up_keeps_its_own() {
     }
     let up = s.push(&ENG, "q", beds_ask(), None).unwrap().ask;
     assert_eq!(up.doc, beds_ask());
-    assert_eq!(s.data_lacks(&up.doc), ["beds[].bulbs: 1 of 2"]);
+    assert_eq!(s.data_lacks(&up.doc).unwrap(), ["beds[].bulbs: 1 of 2"]);
 
     // The template is gone. The ask stays, a push that is sent again still succeeds, and the owner answers.
     let mut s = s.with_templates(Templates::default());
@@ -3427,5 +3427,487 @@ fn a_schema_5_migration_that_fails_midway_changes_nothing() {
     let s = Store::open(&db).unwrap();
     assert!(s.ask("open").unwrap().unwrap().doc.get("project").is_none());
     drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- templates that agents save (ADR-0017) ----
+
+/// The file of the template `seats`, another one for each `title`.
+fn seats(title: &str) -> String {
+    template_file(title, &json!({ "rows": [{ "name": "Row 1" }] }))
+}
+
+/// An ask that names `seats`.
+fn seats_ask(question: &str) -> Value {
+    let mut doc = ask(&ENG, T1);
+    doc["question"] = json!(question);
+    doc["template"] = json!("seats");
+    doc["data"] = json!({ "rows": [{ "name": "Row 1" }, {}] });
+    doc
+}
+
+/// The owner's answer with what `seats` made, for the ask at `version`.
+fn seats_answer(version: i64, made_for: Option<i64>) -> AnswerIn {
+    let prepared = Prepared {
+        template: Some("seats".into()),
+        made_for,
+        ..made()
+    };
+    AnswerIn {
+        ask_version: version,
+        ..made_answer(Some("b"), prepared)
+    }
+}
+
+fn versions(s: &Store, name: &str) -> Vec<i64> {
+    let known = (1..20).filter(|n| s.template(name, Some(*n)).is_ok());
+    known.collect()
+}
+
+fn kept(s: &Store, id: &str) -> Value {
+    s.ask(id).unwrap().unwrap().doc["templateVersion"].clone()
+}
+
+#[test]
+fn a_template_that_nobody_could_use_is_refused_in_its_own_words() {
+    let mut s = store();
+    let words =
+        |s: &mut Store, name: &str, html: &str| match s.save_template(&ENG, name, html, None) {
+            Err(Error::Invalid(words)) => words,
+            other => panic!("{name}: {other:?}"),
+        };
+    for name in ["", "Seats", "-a", "a b", "../a", &"a".repeat(65)] {
+        assert!(words(&mut s, name, &seats("x")).contains("name"), "{name}");
+    }
+    let whole = seats("x");
+    let untitled = whole.replace("title>", "b>");
+    assert!(words(&mut s, "seats", &untitled).contains("no <title>"));
+    let plain = whole.replace("id=\"example\"", "id=\"sample\"");
+    assert!(words(&mut s, "seats", &plain).contains("no example"));
+
+    let room = MAX_TEMPLATE_BYTES - whole.len();
+    let most = whole.clone() + &" ".repeat(room);
+    match s.save_template(&ENG, "seats", &(most.clone() + " "), None) {
+        Err(Error::TemplateTooBig { size, limit, .. }) => {
+            assert_eq!((size, limit), (MAX_TEMPLATE_BYTES + 1, MAX_TEMPLATE_BYTES));
+        }
+        other => panic!("{other:?}"),
+    }
+    let newer = whole.replace(
+        "</title>",
+        "</title><meta name=\"keelboard\" content=\"2\">",
+    );
+    assert!(matches!(
+        s.save_template(&ENG, "seats", &newer, None),
+        Err(Error::NewerInterface {
+            wanted: 2,
+            known: 1,
+            ..
+        })
+    ));
+    assert_eq!(s.cursor().unwrap(), 0);
+    assert_eq!(s.save_template(&ENG, "seats", &most, None).unwrap(), 1);
+}
+
+#[test]
+fn the_same_template_again_changes_nothing() {
+    let mut s = store();
+    assert_eq!(
+        s.save_template(&ENG, "seats", &seats("A"), None).unwrap(),
+        1
+    );
+    let read = s.template("seats", None).unwrap();
+    assert!(read
+        .html
+        .contains("</title><meta name=\"keelboard\" content=\"1\">\n"));
+    // As it was sent and as it was read, whoever sends it and whatever version they name.
+    for (html, version) in [
+        (&seats("A"), None),
+        (&read.html, None),
+        (&read.html, Some(7)),
+    ] {
+        assert_eq!(s.save_template(&PROD, "seats", html, version).unwrap(), 1);
+    }
+    assert_eq!(s.cursor().unwrap(), 1);
+}
+
+#[test]
+fn another_template_under_a_used_name_names_the_version() {
+    let mut s = store();
+    s.save_template(&ENG, "seats", &seats("A"), None).unwrap();
+    assert!(matches!(
+        s.save_template(&PROD, "seats", &seats("B"), None),
+        Err(Error::TemplateExists { current: 1, .. })
+    ));
+    assert!(matches!(
+        s.save_template(&PROD, "seats", &seats("B"), Some(2)),
+        Err(Error::TemplateMoved {
+            current: 1,
+            given: 2,
+            ..
+        })
+    ));
+    assert!(matches!(
+        s.save_template(&PROD, "saets", &seats("B"), Some(1)),
+        Err(Error::NoTemplate { .. })
+    ));
+    // Any role may, and a reply that was lost can be asked for again.
+    for _ in 0..2 {
+        assert_eq!(
+            s.save_template(&PROD, "seats", &seats("B"), Some(1))
+                .unwrap(),
+            2
+        );
+    }
+    assert!(s.template("seats", None).unwrap().html.contains("<title>B"));
+    assert!(matches!(
+        s.template("seats", Some(1)),
+        Err(Error::NoTemplate {
+            version: Some(1),
+            ..
+        })
+    ));
+}
+
+/// Two agents pick one name by chance, at the same moment and through connections of their own.
+#[test]
+fn of_two_agents_that_save_one_name_at_once_one_is_told() {
+    let dir = blob_dir("two-save");
+    let db = dir.join("board.db");
+    drop(Store::open(&db).unwrap());
+    for (round, version) in [(1, None), (2, Some(1)), (3, Some(2))] {
+        let start = Barrier::new(4);
+        let save = |n: i32| {
+            let mut s = Store::open(&db).unwrap();
+            start.wait();
+            s.save_template(&ENG, "seats", &seats(&format!("{round}-{n}")), version)
+        };
+        let saved: Vec<_> = std::thread::scope(|threads| {
+            let agents: Vec<_> = (0..4).map(|n| threads.spawn(move || save(n))).collect();
+            agents
+                .into_iter()
+                .map(|agent| agent.join().unwrap())
+                .collect()
+        });
+        let done: Vec<_> = saved.iter().filter_map(|one| one.as_ref().ok()).collect();
+        assert_eq!(done, [&i64::from(round)], "{saved:?}");
+        for refused in saved.iter().filter_map(|one| one.as_ref().err()) {
+            match (refused, version) {
+                (Error::TemplateExists { current, .. }, None)
+                | (Error::TemplateMoved { current, .. }, Some(_)) => {
+                    assert_eq!(*current, i64::from(round));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_ask_keeps_its_template_through_a_change_and_a_removal() {
+    let mut s = store();
+    s.save_template(&ENG, "seats", &seats("A"), None).unwrap();
+    for id in ["open", "answered", "corrected"] {
+        let up = s.push(&ENG, id, seats_ask("One?"), None).unwrap().ask;
+        assert_eq!(up.doc["templateVersion"], 1);
+    }
+    s.answer_ask("answered", seats_answer(1, None)).unwrap();
+    s.save_template(&PROD, "seats", &seats("B"), Some(1))
+        .unwrap();
+    s.push(&ENG, "corrected", seats_ask("Two?"), Some(1))
+        .unwrap();
+    s.push(&ENG, "new", seats_ask("One?"), None).unwrap();
+    // One more that nobody ever used.
+    s.save_template(&PROD, "seats", &seats("C"), Some(2))
+        .unwrap();
+    s.remove_template(&PROD, "seats", 3).unwrap();
+
+    let held = ["open", "answered", "corrected", "new"].map(|id| kept(&s, id));
+    assert_eq!(held, [1, 1, 2, 2]);
+    assert_eq!(versions(&s, "seats"), [1, 2]);
+    let shows = |id: &str, version, title: &str| {
+        let (_, html) = s.framed(id, T1, version).unwrap();
+        assert!(html.contains(&format!("<title>{title}</title>")), "{id}");
+    };
+    shows("open", 1, "A");
+    shows("answered", 1, "A");
+    shows("corrected", 2, "B");
+    let up = s.ask("open").unwrap().unwrap().doc;
+    assert_eq!(s.data_lacks(&up).unwrap(), ["rows[].name: 1 of 2"]);
+
+    // A push that is sent again finds its ask, and a new one finds no template.
+    assert_eq!(
+        s.push(&ENG, "open", seats_ask("One?"), None)
+            .unwrap()
+            .ask
+            .version,
+        1
+    );
+    for (id, version) in [("another", None), ("open", Some(1))] {
+        match s.push(&ENG, id, seats_ask("Three?"), version) {
+            Err(Error::UnknownTemplate { known, .. }) => {
+                assert_eq!(known, ["compare", "gallery", "table"]);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(matches!(
+        s.template("seats", None),
+        Err(Error::NoTemplate { .. })
+    ));
+}
+
+#[test]
+fn an_older_version_goes_with_the_last_that_needs_it() {
+    let mut s = store();
+    let replaced = |s: &mut Store, title: &str| {
+        let current = s.template("seats", None).unwrap().version;
+        s.save_template(&ENG, "seats", &seats(title), Some(current))
+            .unwrap();
+    };
+    s.save_template(&ENG, "seats", &seats("1"), None).unwrap();
+    s.push(&ENG, "q", seats_ask("One?"), None).unwrap();
+    s.answer_ask("q", seats_answer(1, None)).unwrap();
+    replaced(&mut s, "2");
+    // The ask moves on, and the answer is still from version 1.
+    s.push(&ENG, "q", seats_ask("Two?"), Some(1)).unwrap();
+    assert_eq!(versions(&s, "seats"), [1, 2]);
+    let template = |s: &Store| s.answer("q").unwrap().unwrap().doc["template"].clone();
+    assert_eq!(template(&s), json!({ "name": "seats", "version": 1 }));
+    // Kept through the correction, it is still the one that made it.
+    s.answer_ask("q", seats_answer(2, Some(1))).unwrap();
+    assert_eq!(template(&s), json!({ "name": "seats", "version": 1 }));
+    s.answer_ask("q", seats_answer(2, Some(2))).unwrap();
+    assert_eq!(template(&s), json!({ "name": "seats", "version": 2 }));
+    assert_eq!(versions(&s, "seats"), [2]);
+
+    replaced(&mut s, "3");
+    s.settle(&ENG, "q", Some(3), None).unwrap();
+    assert_eq!(versions(&s, "seats"), [2, 3]);
+    s.delete_now("q").unwrap();
+    assert_eq!(versions(&s, "seats"), [3]);
+
+    // The owner removes one, and that ask stays until its role has seen it.
+    s.push(&ENG, "gone", seats_ask("One?"), None).unwrap();
+    replaced(&mut s, "4");
+    s.remove("gone", None).unwrap();
+    assert_eq!(versions(&s, "seats"), [3, 4]);
+    let mut draft = seats_ask("Draft?");
+    draft["status"] = json!("draft");
+    s.push(&ENG, "draft", draft, None).unwrap();
+    replaced(&mut s, "5");
+    // What was reviewed goes up, the template too.
+    s.publish(&ENG, "draft", 1).unwrap();
+    assert_eq!(kept(&s, "draft"), 4);
+    s.answer_ask("draft", seats_answer(1, None)).unwrap();
+    assert_eq!(
+        s.answer("draft").unwrap().unwrap().doc["template"]["version"],
+        4
+    );
+    let mut s = s.with_clock(|| "2027-12-08T10:00:00.000Z".into());
+    s.settle(&ENG, "draft", Some(1), None).unwrap();
+    s.settle(&ENG, "gone", None, None).unwrap();
+    let mut s = s.with_clock(|| "2027-12-16T10:00:00.000Z".into());
+    assert_eq!(s.expire().unwrap().len(), 2);
+    assert_eq!(versions(&s, "seats"), [5]);
+}
+
+/// Its agent has mended the template of an ask that is up, and has nothing to change in the ask.
+#[test]
+fn the_same_ask_at_its_version_takes_the_mended_template() {
+    let mut s = store();
+    s.save_template(&ENG, "seats", &seats("Broken"), None)
+        .unwrap();
+    s.push(&ENG, "q", seats_ask("One?"), None).unwrap();
+    s.note_problem("q", T1, 1, problem("x is not a function"))
+        .unwrap();
+    s.save_template(&ENG, "seats", &seats("Mended"), Some(1))
+        .unwrap();
+    // Without a version it is the first push, sent again.
+    assert_eq!(
+        s.push(&ENG, "q", seats_ask("One?"), None)
+            .unwrap()
+            .ask
+            .version,
+        1
+    );
+    // The reply may get lost.
+    for _ in 0..2 {
+        let up = s.push(&ENG, "q", seats_ask("One?"), Some(1)).unwrap().ask;
+        assert_eq!((up.version, &up.doc["templateVersion"]), (2, &json!(2)));
+    }
+    assert!(s.problems("q").unwrap().is_none());
+    // With the current one there is nothing to take.
+    assert_eq!(
+        s.push(&ENG, "q", seats_ask("One?"), Some(2))
+            .unwrap()
+            .ask
+            .version,
+        2
+    );
+    let mut forged = seats_ask("Forged?");
+    forged["templateVersion"] = json!(1);
+    let refused = s.push(&ENG, "q", forged, Some(2)).unwrap_err().to_string();
+    assert!(
+        refused.contains("only the board writes templateVersion"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_removal_names_the_version_and_a_number_never_comes_twice() {
+    let mut s = store();
+    s.save_template(&ENG, "seats", &seats("A"), None).unwrap();
+    assert!(matches!(
+        s.remove_template(&ENG, "seats", 2),
+        Err(Error::TemplateMoved {
+            current: 1,
+            given: 2,
+            ..
+        })
+    ));
+    for _ in 0..2 {
+        s.remove_template(&PROD, "seats", 1).unwrap();
+    }
+    assert!(matches!(
+        s.remove_template(&ENG, "seats", 2),
+        Err(Error::NoTemplate { .. })
+    ));
+    assert!(matches!(
+        s.remove_template(&ENG, "saets", 1),
+        Err(Error::NoTemplate { .. })
+    ));
+    // The file is the one of version 1, which is gone.
+    assert_eq!(
+        s.save_template(&ENG, "seats", &seats("A"), None).unwrap(),
+        2
+    );
+    assert!(matches!(
+        s.remove_template(&ENG, "seats", 1),
+        Err(Error::TemplateMoved { current: 2, .. })
+    ));
+    let log = s.events_since(0, 10).unwrap().into_iter();
+    let log: Vec<_> = log
+        .map(|e| (e.actor, e.kind, e.subject, e.payload))
+        .collect();
+    let line = |actor: &Role, kind: &str, version| {
+        let payload = json!({ "template": "seats", "version": version });
+        (actor.to_string(), kind.to_owned(), None, payload)
+    };
+    let want = [
+        line(&ENG, "template.saved", 1),
+        line(&PROD, "template.removed", 1),
+        line(&ENG, "template.saved", 2),
+    ];
+    assert_eq!(log, want);
+    // It wakes neither the page nor an agent, and takes no ask its id.
+    assert_eq!(
+        (s.page_cursor().unwrap(), s.owner_cursor(&ENG).unwrap()),
+        (0, 0)
+    );
+    s.push(&ENG, "seats", seats_ask("One?"), None).unwrap();
+}
+
+#[test]
+fn a_file_under_one_of_our_names_is_not_ours_and_goes_again() {
+    let mut s = store();
+    let mut doc = seats_ask("One?");
+    doc["template"] = json!("table");
+    s.push(&ENG, "before", doc.clone(), None).unwrap();
+    let own = s.template("table", None).unwrap();
+    assert_eq!(own.version, 0);
+    // To start from ours it is read, and sent back as it is it stays ours.
+    assert_eq!(s.save_template(&ENG, "table", &own.html, None).unwrap(), 0);
+    assert!(matches!(
+        s.save_template(&ENG, "table", &seats("T"), None),
+        Err(Error::TemplateExists { current: 0, .. })
+    ));
+    assert_eq!(
+        s.save_template(&ENG, "table", &seats("T"), Some(0))
+            .unwrap(),
+        1
+    );
+    s.push(&ENG, "after", doc.clone(), None).unwrap();
+    let is_ours = |s: &Store, id: &str| {
+        let (ask, _) = s.framed(id, T1, 1).unwrap();
+        s.is_framed_by_ours(&ask, false)
+    };
+    assert_eq!((is_ours(&s, "before"), is_ours(&s, "after")), (true, false));
+    assert_eq!(
+        (kept(&s, "before"), kept(&s, "after")),
+        (Value::Null, json!(1))
+    );
+    let listed = |s: &Store| -> Vec<_> {
+        let all = s.templates().unwrap().into_iter();
+        all.map(|one| (one.name, one.version)).collect()
+    };
+    let named = |name: &str, version| (name.to_owned(), version);
+    assert_eq!(
+        listed(&s),
+        [named("compare", 0), named("gallery", 0), named("table", 1)]
+    );
+
+    s.remove_template(&ENG, "table", 1).unwrap();
+    assert_eq!(s.template("table", None).unwrap(), own);
+    assert!(!is_ours(&s, "after"));
+    s.push(&ENG, "again", doc, None).unwrap();
+    assert!(is_ours(&s, "again"));
+    // The removal is done; ours can't go.
+    s.remove_template(&ENG, "table", 1).unwrap();
+    for (name, version) in [("table", 0), ("gallery", 0)] {
+        let refused = s.remove_template(&ENG, name, version);
+        assert!(
+            matches!(refused, Err(Error::Invalid(_))),
+            "{name}: {refused:?}"
+        );
+    }
+}
+
+/// Every ask keeps the template of ours that it named, and agents can save theirs from now on.
+#[test]
+fn a_schema_6_database_gains_templates_and_changes_nothing_else() {
+    let dir = blob_dir("v6");
+    common::schema_6_board(&dir);
+    let db = dir.join("board.db");
+    let rows = |db: &std::path::Path| {
+        let rows = raw(db).into_iter().skip(1);
+        let is_row = |row: &Vec<rusqlite::types::Value>| !matches!(&row[0], rusqlite::types::Value::Text(kind) if kind == "table" || kind == "index");
+        rows.filter(is_row).collect::<Vec<_>>()
+    };
+    let before = rows(&db);
+    let mut s = Store::open(&db).unwrap();
+    assert_eq!(rows(&db), before);
+    let t = "2026-12-23T09:00:00Z";
+    let (ask, _) = s.framed("open", t, 1).unwrap();
+    assert!(s.is_framed_by_ours(&ask, false));
+    let again = s.ask("open").unwrap().unwrap().doc;
+    assert_eq!(s.push(&ENG, "open", again, None).unwrap().ask.version, 1);
+    let answer = s.answer("answered").unwrap().unwrap().doc;
+    assert_eq!(answer["template"], json!({ "name": "table" }));
+    // `seats` is an ask there.
+    assert_eq!(
+        s.save_template(&ENG, "seats", &seats("A"), None).unwrap(),
+        1
+    );
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_schema_6_migration_that_fails_midway_changes_nothing() {
+    let dir = blob_dir("v6-fails");
+    common::schema_6_board(&dir);
+    let db = dir.join("board.db");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    // In the way of the last statement, after the table is made.
+    conn.execute_batch("create table templates_current(x)")
+        .unwrap();
+    let before = raw(&db);
+    assert!(matches!(Store::open(&db), Err(Error::Db(_))));
+    assert_eq!(raw(&db), before);
+    conn.execute_batch("drop table templates_current").unwrap();
+    drop(conn);
+    drop(Store::open(&db).unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
 }

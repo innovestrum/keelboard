@@ -17,6 +17,7 @@ use super::{ArchiveError, Result, Summary, APPLICATION_ID, BYTES_TABLE};
 use crate::blobs::{stored_type, BlobId, BlobMeta, DirVolume, Volume};
 use crate::config::DB_FILE;
 use crate::data_dir::{self, DirLock, STAGING_DIR};
+use crate::store::templates::check_saved;
 use crate::store::{list_blobs, migrate_between, Store, BLOBS_DIR, SCHEMA_VERSION};
 
 /// The one entry an empty volume may have: `mkfs` puts it on a fresh ext filesystem.
@@ -349,6 +350,9 @@ fn check_docs(db: &Connection) -> Result<()> {
     for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
         let doc = doc.map_err(|e| rejected(e.into()))?;
         serde_json::from_str::<serde_json::Value>(&doc).map_err(|e| rejected(e.into()))?;
+    }
+    if db.table_exists(None, "templates")? {
+        check_saved(db).map_err(rejected)?;
     }
     Ok(())
 }

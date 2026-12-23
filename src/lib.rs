@@ -33,7 +33,7 @@ pub use config::{ClientConfig, Config, ConfigError};
 pub use error::{Error, Result};
 pub use model::{
     Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Prepared, Problem, ProblemWhen,
-    Problems, Pushed, Role, Versioned,
+    Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned,
 };
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;

@@ -1,4 +1,4 @@
-//! The agents' five calls as MCP tools (ADR-0016). The agent's client starts `keelboard mcp` and talks to
+//! The agents' calls as MCP tools (ADR-0016). The agent's client starts `keelboard mcp` and talks to
 //! it over standard input and output, one message a line. Nothing else may reach standard output.
 //!
 //! The server keeps nothing between two messages but the calls that are running. Each has a thread, since

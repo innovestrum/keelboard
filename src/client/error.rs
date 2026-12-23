@@ -80,6 +80,14 @@ impl Refusal {
 }
 
 impl ClientError {
+    /// What the board would refuse, found out before it is asked.
+    pub(super) fn refused(error: crate::Error) -> Self {
+        let (status, body) = crate::api::refusal_of(error);
+        let code = body.get("code").and_then(Value::as_str);
+        let code = code.unwrap_or_default().to_owned();
+        ClientError::Refused(Refusal { status, code, body })
+    }
+
     pub fn class(&self) -> Class {
         match self {
             ClientError::Refused(refusal) => refusal.class(),
@@ -136,7 +144,11 @@ mod tests {
             ),
             (410, "removed", Class::Refused),
             (413, "too_big uploads_too_big", Class::Mend),
-            (422, "invalid too_long unknown_file from_later", Class::Mend),
+            (
+                422,
+                "invalid too_long unknown_file unknown_template newer_interface from_later",
+                Class::Mend,
+            ),
             (500, "internal", Class::Failed),
             (503, "busy stopping", Class::Away),
             (507, "quota_full", Class::Refused),

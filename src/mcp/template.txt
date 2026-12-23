@@ -1,0 +1,9 @@
+With the tool `template`; every path is absolute:
+  {"action": "try", "path": "/…/my.html", "ask": "/…/ask.json"}
+      writes /…/my.try.html: use it in a browser, wide and at 375 px. Its bar shows what would be sent, and does what
+      the owner may do outside the template. `ask` may be left out
+  {"action": "save", "name": "seats", "path": "/…/my.html"}
+      a name in use: add "version". Asks that are up keep theirs
+  {"action": "list"} | {"action": "read", "name": "seats", "path": "/…/new.html"}
+  {"action": "remove", "name": "seats", "version": 1}
+`push` with `version` corrects an ask, or shows it with a mended template

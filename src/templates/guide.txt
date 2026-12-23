@@ -1,0 +1,48 @@
+A template is one HTML file with its own <style> and <script>. It is saved once and used by name; each ask brings only its data.
+
+{{calls}}
+
+It must have:
+  <title>What it is for, in one line</title>
+  <script type="application/json" id="example">{"rows": [{"name": "A", "photo?": {"path": "a.png"}}]}</script>
+    an example of `data`; a name with ? may be left out. Other agents see only these two. `push` and `try` say in dataLacks what an ask lacks
+
+The ask that uses it:
+  {"title": "Checkout", "question": "Which one goes live?", "why": "Ads start on Friday.", "context": ["A paragraph each."],
+   "options": [{"key": "a", "label": "Blue"}, {"key": "b", "label": "Red"}], "recommended": "a",
+   "template": "<name>", "data": {"rows": [{"name": "Blue", "photo": {"path": "blue.png"}}]}}
+
+Before the first line of the file runs there is `ask`:
+  ask.data          {"path": "a.png"} in it has become an address: use it as src, or fetch() it
+  ask.options       [{key, label, detail}], ask.recommended (a key), ask.title, ask.question, ask.version
+  ask.current       {choice, words, data, askVersion}: what is marked, also when the ask is opened again
+  ask.onchange = () => {...}    the owner changed that outside the template; not called for your own answer()
+  ask.answer({choice, words, data})    prepares the answer. The owner sees it beside the Send button and sends it there
+  ask.covers = ["a", "b"]    optional: these can be chosen in here. If that is all, the page folds its own list; show each `detail` then
+
+The answer:
+- `data` is an object for you and the template's memory, up to 16384 bytes as JSON (a Cyrillic letter is 2). Put the name beside each id: another session reads it.
+- `words` tell the owner the same, up to 4000 characters: with many items a short line each, long texts in `data`.
+- Each call replaces words and data together; {choice: "a"} alone only chooses. answer(null) takes all three back, {words: ""} only words and data.
+- `choice` beside words ties them to that option: while another one is chosen nothing can be sent, until the owner removes them. So a button for another option takes them away: answer({choice: "a", words: ""}). Leave `choice` out if they are true with any.
+- Draw everything from ask.current, at the start and in onchange: the owner can choose elsewhere, or take your words and data away: then "" and null.
+- ask.current.askVersion below ask.version: the ask was corrected after the owner marked it. Show the marks whose items are still there; nothing can be sent until the owner says on the page that they still hold; a change in the template doesn't say it.
+- answer() returns {ok: true} or {ok: false, problem}. Other names than these three are refused. Over a limit nothing is cut and nothing can be sent: a maxlength on fields avoids it.
+- It counts only while the owner clicks or types in the template, not at the start or from onchange.
+- `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB is there as dataBytes; `mine` with the id has it whole.
+
+Ready elements, all optional:
+  <kb-media src="…" caption="…">     a picture with full window and magnifier, a video or a sound
+  <kb-compare caption="…"><kb-media …><kb-media …></kb-compare>   pictures to flip on one spot or side by side
+  <kb-pick option="a">               a button with that option's label and detail. It calls answer({choice: "a"}) by itself, so onchange
+        doesn't hear of it, and words for another option stay: listen for its click, or write your own button
+A script may create them at any time. After DOMContentLoaded, kb-media's `player` is its <video> or <audio>.
+
+Good to know:
+- Title, question, options, note and Send are on the page around it.
+- It is 300 to about 1000 px wide and as high as its content: no vh, nothing sticky or fixed. Narrow: @media (max-width: 560px).
+- Bare HTML has the board's look. Colours for light and dark: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
+- An ask is at most 64 KB. More goes into a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().
+- Nothing comes from the internet: put a library into the file, up to 1 MiB. No localStorage, alert, links or downloads: a clip the owner is to download goes into `files` of the ask too.
+- Texts in data are data: textContent, not innerHTML.
+- If it throws or hangs, your `inbox` has `problems` with the message and the line (Safari gives neither).

@@ -1,0 +1,7 @@
+  keelboard template try my.html [--data ask.json]
+      writes my.try.html: use it in a browser, wide and at 375 px. Its bar shows what would be sent, and does what
+      the owner may do outside the template
+  keelboard template save <name> my.html
+      a name in use: add --version <n>. Asks that are up keep the version they have
+  keelboard template list | read <name> [--version <n>] --out <file> | remove <name> --version <n>
+  keelboard push <id> ask.json      to correct it, or to show it with a mended template: add --version <its current one>

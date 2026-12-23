@@ -5,7 +5,9 @@ use serde_json::{json, Value};
 
 use super::ending::{change, log, own_ask, refuse_answered};
 use super::lengths::long_texts;
-use super::{check_open, check_version, live_ask, merge, read_answer, read_ask, str_field, Store};
+use super::{
+    check_open, check_version, live_ask, merge, read_answer, read_ask, str_field, templates, Store,
+};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Pushed, Role, Versioned};
 
@@ -39,7 +41,7 @@ impl Store {
              where id = ?1",
             params![id, ask.doc.to_string()],
         )?;
-        let payload = json!({ "version": version });
+        let payload = templates::pushed_payload(version, &ask.doc);
         log(&tx, &now, Actor::Role(role), "ask.pushed", &ask, payload)?;
         let out = pushed(&tx, ask)?;
         tx.commit()?;
