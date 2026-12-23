@@ -132,7 +132,7 @@ pub enum Error {
         known: Vec<String>,
     },
     /// Not saved here, removed, or an older version that no ask and no answer on the board needs any more.
-    #[error("no template {name}{}", version.map(|v| format!(" at version {v}: an older one stays while an ask or an answer on the board needs it")).unwrap_or_default())]
+    #[error("no template {name}{}", version.map(|v| format!(" at version {v}: an older one goes with the last ask and the last answer made with it")).unwrap_or_default())]
     NoTemplate { name: String, version: Option<i64> },
     /// Two agents may have thought of one name.
     #[error("there is another template {name}, at version {current}: name that version to replace it for every ask to come, or take another name")]

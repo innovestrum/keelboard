@@ -878,6 +878,8 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
         .unwrap()
         .to_owned();
     assert!(guide.contains(r#"{"action": "save""#) && guide.contains("kb-compare"));
+    let more = json!({ "action": "guide", "name": "seats" });
+    client.refused("template", more, "usage", "mend");
 
     let html = "<title>Seats</title><script type=\"application/json\" id=\"example\">{\"rows\": []}</script>";
     fs::write(at("seats.html"), html).unwrap();

@@ -24,24 +24,15 @@ impl Store {
         let mut stmt = self
             .conn
             .prepare("select name, version, html from templates where is_current order by name")?;
-        let saved = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        let saved = saved.collect::<rusqlite::Result<Vec<(String, i64, String)>>>()?;
-        let is_replaced = |name: &str| saved.iter().any(|(saved, ..)| saved == name);
-        let own = self.templates.names().filter(|name| !is_replaced(name));
-        let own =
-            own.filter_map(|name| Some((name.into(), OURS, self.templates.html(name)?.into())));
-        let all = own.chain(saved.iter().cloned());
-        all.map(|(name, version, html): (String, i64, String)| {
-            let sheet = Sheet::of(&html)?;
-            Ok(TemplateInfo {
-                name,
-                version,
-                about: sheet.about,
-                example: sheet.example,
-                interface: sheet.interface.unwrap_or(INTERFACE),
-            })
-        })
-        .collect()
+        // One file at a time: together they may be larger than the memory there is.
+        let saved = stmt.query_map([], |r| {
+            Ok(info(r.get(0)?, r.get(1)?, r.get_ref(2)?.as_str()?))
+        })?;
+        let saved = saved.collect::<rusqlite::Result<Vec<_>>>()?;
+        let is_saved = |name: &str| saved.iter().any(|saved| saved.name == name);
+        let own = self.templates.names().filter(|name| !is_saved(name));
+        let own = own.filter_map(|name| Some(info(name.into(), OURS, self.templates.html(name)?)));
+        Ok(own.collect::<Vec<_>>().into_iter().chain(saved).collect())
     }
 
     /// The file of `name`: the current one, or an older `version` while something on the board needs it.
@@ -70,7 +61,7 @@ impl Store {
         html: &str,
         if_version: Option<i64>,
     ) -> Result<i64> {
-        check_file(name, html)?;
+        let kept = check_file(name, html)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
         match (current_version(&tx, &self.templates, name)?, if_version) {
@@ -92,7 +83,7 @@ impl Store {
         )?;
         tx.execute(
             "insert into templates(name, version, is_current, html) values(?1, ?2, 1, ?3)",
-            params![name, version, stamped(html)],
+            params![name, version, kept],
         )?;
         log(&tx, &now, role, "template.saved", name, version)?;
         sweep(&tx)?;
@@ -135,7 +126,7 @@ impl Store {
             return Ok(self.templates.example(name).map(lacks).unwrap_or_default());
         }
         let html = file_of(&self.conn, &self.templates, name, version_in(ask))?;
-        let sheet = html.map(|html| Sheet::of(&html)).transpose()?;
+        let sheet = html.and_then(|html| Sheet::of(&html).ok());
         Ok(sheet.map(|sheet| lacks(&sheet.example)).unwrap_or_default())
     }
 
@@ -153,6 +144,21 @@ impl Store {
     pub(super) fn is_kept_from_us(&self, ask: &Value) -> bool {
         let name = str_field(ask, "template");
         version_in(ask) == OURS && name.is_some_and(|name| self.templates.is_ours(name))
+    }
+}
+
+/// One that can't be read says so in its place, so that it takes no other out of the list.
+fn info(name: String, version: i64, html: &str) -> TemplateInfo {
+    let (about, example, interface) = match Sheet::of(html) {
+        Ok(sheet) => (sheet.about, sheet.example, sheet.interface),
+        Err(e) => (format!("Can't be read: {e}"), json!({}), None),
+    };
+    TemplateInfo {
+        name,
+        version,
+        about,
+        example,
+        interface: interface.unwrap_or(INTERFACE),
     }
 }
 
@@ -263,8 +269,8 @@ pub(crate) fn check_saved(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The rules for what an agent saves, in the order in which it can mend them.
-fn check_file(name: &str, html: &str) -> Result<()> {
+/// The rules for what an agent saves, in the order in which it can mend them. Returns the file as it is kept.
+fn check_file(name: &str, html: &str) -> Result<String> {
     if !is_id(name) {
         return Err(Error::Invalid(
             "the name of a template is up to 64 lower-case letters, digits and -, not starting with -"
@@ -275,22 +281,29 @@ fn check_file(name: &str, html: &str) -> Result<()> {
 }
 
 /// The same for the file alone, which `template try` checks before there is a board.
-pub(crate) fn check_html(name: &str, html: &str) -> Result<()> {
-    if html.len() > MAX_TEMPLATE_BYTES {
-        return Err(Error::TemplateTooBig {
+pub(crate) fn check_html(name: &str, html: &str) -> Result<String> {
+    let fits = |html: &str| match html.len() {
+        size if size > MAX_TEMPLATE_BYTES => Err(Error::TemplateTooBig {
             name: name.into(),
-            size: html.len(),
+            size,
             limit: MAX_TEMPLATE_BYTES,
-        });
-    }
-    match Sheet::of(html)?.interface {
-        Some(wanted) if wanted > INTERFACE => Err(Error::NewerInterface {
+        }),
+        _ => Ok(()),
+    };
+    fits(html)?;
+    let written_for = Sheet::of(html)?.interface;
+    if let Some(wanted) = written_for.filter(|wanted| *wanted > INTERFACE) {
+        return Err(Error::NewerInterface {
             name: name.into(),
             wanted,
             known: INTERFACE,
-        }),
-        _ => Ok(()),
+        });
     }
+    // With the board's own line too: what `read` gives can be saved again.
+    let kept = stamped(html);
+    fits(&kept)?;
+    Sheet::of(&kept)?;
+    Ok(kept)
 }
 
 fn check_version(name: &str, current: i64, given: Option<i64>) -> Result<()> {

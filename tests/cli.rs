@@ -1109,9 +1109,9 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     );
 }
 
-/// Neither asks for a token, an address or a board: a template is written before there is one.
+/// Nor does it ask for a token or an address: a template is written before there is one.
 #[test]
-fn the_guide_and_try_need_no_board() {
+fn the_guide_needs_no_board() {
     let dir = temp::temp_dir();
     fs::create_dir_all(&dir).unwrap();
     let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
@@ -1128,7 +1128,16 @@ fn the_guide_and_try_need_no_board() {
     ] {
         assert!(text.contains(part), "{part}");
     }
+    // The rest does need a token.
+    refused(&done(run(&["template", "list"])), 5, "bad_token");
+    fs::remove_dir_all(&dir).unwrap();
+}
 
+#[test]
+fn try_needs_no_board_and_writes_over_nothing_of_others() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
     let write = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
     write("seats.html", seats("Seats").as_bytes());
     let tried = done(run(&["template", "try", "seats.html"]));
@@ -1137,7 +1146,14 @@ fn the_guide_and_try_need_no_board() {
     let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
     assert!(page.contains("connect-src data: blob:;") && page.contains("Trying a template"));
 
+    // The example may be another agent's: what it names is never read.
     write("plan.png", PNG);
+    fs::remove_file(dir.join("seats.try.html")).unwrap();
+    let tried = done(run(&["template", "try", "seats.html"]));
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
+    assert!(!page.contains("iVBORw0KGgpub3QgcmVhbGx5AP8="));
+
     let mut own = ask();
     own["title"] = json!("</script><b>Friday");
     own["data"] = json!({ "plan": { "path": "plan.png" }, "rows": [{}, { "name": "2" }] });
@@ -1174,9 +1190,6 @@ fn the_guide_and_try_need_no_board() {
         refused(&done(run(&there)), 2, "bad_file");
         assert!(!dir.join(file).exists(), "{file}");
     }
-
-    // The rest does need a token.
-    refused(&done(run(&["template", "list"])), 5, "bad_token");
     fs::remove_dir_all(&dir).unwrap();
 }
 

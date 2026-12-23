@@ -52,9 +52,9 @@ pub(crate) fn example_in(html: &str) -> Result<Value> {
         tag.attribute("id") == Some("example")
             && (tag.attribute("type")).is_some_and(|t| t.eq_ignore_ascii_case("application/json"))
     };
-    let Some(json) = tags(html, "script")
+    let Some(json) = named(html, "script")
         .find(is_example)
-        .and_then(|tag| tag.content())
+        .and_then(|tag| tag.content(html))
     else {
         return invalid(
             r#"the template has no example of its data: <script type="application/json" id="example">{…}</script>"#
@@ -88,7 +88,7 @@ pub(crate) fn stamped(html: &str) -> String {
     if meta_in(html).is_some() {
         return html.into();
     }
-    let Some(end) = tags(html, "title").next().and_then(|tag| tag.close()) else {
+    let Some(end) = named(html, "title").next().and_then(|tag| tag.close) else {
         return html.into();
     };
     let (before, after) = html.split_at(end.end);
@@ -110,97 +110,174 @@ fn bare(html: &str) -> String {
 }
 
 fn title_in(html: &str) -> Option<&str> {
-    tags(html, "title").next()?.content()
+    named(html, "title").next()?.content(html)
 }
 
 fn meta_in(html: &str) -> Option<Tag<'_>> {
-    tags(html, "meta").find(|tag| tag.attribute("name") == Some(META))
+    named(html, "meta").find(|tag| tag.attribute("name") == Some(META))
 }
+
+fn named<'a>(html: &'a str, name: &'static str) -> impl Iterator<Item = Tag<'a>> {
+    let tags = Tags {
+        html,
+        at: 0,
+        drawings: 0,
+    };
+    tags.filter(move |tag| tag.name.eq_ignore_ascii_case(name))
+}
+
+/// Each with its value.
+type Attributes<'a> = Vec<(&'a str, &'a str)>;
 
 /// One opening tag.
 struct Tag<'a> {
-    html: &'a str,
-    name: &'static str,
+    name: &'a str,
+    attributes: Attributes<'a>,
     /// From `<` to behind `>`.
     range: Range<usize>,
+    /// The closing tag, for an element with nothing but text in it.
+    close: Option<Range<usize>>,
 }
 
 impl<'a> Tag<'a> {
+    /// The first of that name counts, as in a browser.
     fn attribute(&self, wanted: &str) -> Option<&'a str> {
-        let mut rest = &self.html[self.range.start + 1 + self.name.len()..self.range.end - 1];
+        let mut attributes = self.attributes.iter();
+        let found = attributes.find(|(name, _)| name.eq_ignore_ascii_case(wanted));
+        found.map(|(_, value)| *value)
+    }
+
+    fn content(&self, html: &'a str) -> Option<&'a str> {
+        Some(&html[self.range.end..self.close.as_ref()?.start])
+    }
+}
+
+/// The opening tags as a browser finds them: none in a comment, in the text of a script, or inside a drawing, whose
+/// `<title>` is its own. It doesn't know a script that has `<!--` and then `<script` in it.
+struct Tags<'a> {
+    html: &'a str,
+    at: usize,
+    /// How many `<svg>` and `<math>` are open.
+    drawings: usize,
+}
+
+impl<'a> Iterator for Tags<'a> {
+    type Item = Tag<'a>;
+
+    fn next(&mut self) -> Option<Tag<'a>> {
         loop {
-            rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
-            let end = rest.find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')?;
-            let name = &rest[..end];
-            rest = rest[end..].trim_start();
-            let Some(value) = rest.strip_prefix('=').map(str::trim_start) else {
-                continue;
-            };
-            let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''));
-            let (value, after) = match quote {
-                Some(quote) => value[1..].split_once(quote)?,
-                None => value.split_at(
-                    value
-                        .find(|c: char| c.is_ascii_whitespace())
-                        .unwrap_or(value.len()),
-                ),
-            };
-            if name.eq_ignore_ascii_case(wanted) {
-                return Some(value);
+            let start = self.at + self.html[self.at..].find('<')?;
+            let rest = &self.html[start + 1..];
+            let is_letter = |byte: Option<&u8>| byte.is_some_and(u8::is_ascii_alphabetic);
+            if rest.starts_with("!--") {
+                self.at = start + 2 + self.html[start + 2..].find("-->")? + 3;
+            } else if is_letter(rest.as_bytes().first()) {
+                if let Some(tag) = self.opened(start)? {
+                    return Some(tag);
+                }
+            } else if rest.starts_with('/') && is_letter(rest.as_bytes().get(1)) {
+                let (name, _, end) = parts(self.html, start + 2)?;
+                self.at = end;
+                if is_drawing(name) {
+                    self.drawings = self.drawings.saturating_sub(1);
+                }
+            } else {
+                self.at = start + 1;
             }
-            rest = after;
         }
-    }
-
-    fn content(&self) -> Option<&'a str> {
-        Some(&self.html[self.range.end..self.close()?.start])
-    }
-
-    /// The next closing tag of the same name.
-    fn close(&self) -> Option<Range<usize>> {
-        let start = find(self.html, "</", self.name, self.range.end)?;
-        let end = start + self.html[start..].find('>')? + 1;
-        Some(start..end)
     }
 }
 
-fn tags<'a>(html: &'a str, name: &'static str) -> impl Iterator<Item = Tag<'a>> {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let start = find(html, "<", name, from)?;
-        let mut quote = None;
-        let end = html[start..].bytes().position(|b| {
-            match (quote, b) {
-                (None, b'>') => return true,
-                (None, b'"' | b'\'') => quote = Some(b),
-                (Some(open), b) if open == b => quote = None,
-                _ => {}
-            }
-            false
+impl<'a> Tags<'a> {
+    /// The tag that begins at `start`, or nothing for one in a drawing. `None` if the file ends in it.
+    fn opened(&mut self, start: usize) -> Option<Option<Tag<'a>>> {
+        let (name, attributes, end) = parts(self.html, start + 1)?;
+        self.at = end;
+        if is_drawing(name) && !self.html[..end].ends_with("/>") {
+            self.drawings += 1;
+        }
+        if self.drawings > 0 {
+            return Some(None);
+        }
+        let mut close = None;
+        if TEXT_ONLY.iter().any(|only| name.eq_ignore_ascii_case(only)) {
+            close = closing(self.html, name, end);
+            self.at = close.as_ref().map_or(self.html.len(), |close| close.end);
+        }
+        Some(Some(Tag {
+            name,
+            attributes,
+            range: start..end,
+            close,
+        }))
+    }
+}
+
+/// What stands in these is text, whatever it looks like.
+const TEXT_ONLY: [&str; 8] = [
+    "title", "script", "style", "textarea", "xmp", "iframe", "noembed", "noframes",
+];
+
+fn is_drawing(name: &str) -> bool {
+    name.eq_ignore_ascii_case("svg") || name.eq_ignore_ascii_case("math")
+}
+
+/// The name and the attributes of the tag whose name begins at `from`, and where it ends. A quote opens a value only
+/// behind `=`.
+fn parts(html: &str, from: usize) -> Option<(&str, Attributes<'_>, usize)> {
+    let until = |from: usize, ends: fn(u8) -> bool| {
+        let found = html.as_bytes()[from..].iter().position(|b| ends(*b))?;
+        Some(from + found)
+    };
+    let mut at = until(from, |b| {
+        b.is_ascii_whitespace() || matches!(b, b'/' | b'>')
+    })?;
+    let name = &html[from..at];
+    let mut attributes = Vec::new();
+    loop {
+        at = until(at, |b| !b.is_ascii_whitespace() && b != b'/')?;
+        if html.as_bytes()[at] == b'>' {
+            return Some((name, attributes, at + 1));
+        }
+        // An `=` at the start belongs to the name.
+        let end = until(at + html[at..].chars().next()?.len_utf8(), |b| {
+            b.is_ascii_whitespace() || matches!(b, b'/' | b'>' | b'=')
         })?;
-        from = start + end + 1;
-        let range = start..from;
-        Some(Tag { html, name, range })
-    })
+        let key = &html[at..end];
+        at = until(end, |b| !b.is_ascii_whitespace())?;
+        let mut value = "";
+        if html.as_bytes()[at] == b'=' {
+            at = until(at + 1, |b| !b.is_ascii_whitespace())?;
+            (value, at) = match html.as_bytes()[at] {
+                quote @ (b'"' | b'\'') => {
+                    let length = html[at + 1..].find(char::from(quote))?;
+                    (&html[at + 1..at + 1 + length], at + length + 2)
+                }
+                _ => {
+                    let end = until(at, |b| b.is_ascii_whitespace() || b == b'>')?;
+                    (&html[at..end], end)
+                }
+            };
+        }
+        attributes.push((key, value));
+    }
 }
 
-/// Where `open` and then `name` stand, in letters of either case, and not a longer name.
-fn find(html: &str, open: &str, name: &str, from: usize) -> Option<usize> {
+/// The next closing tag of `name`, and not of a longer name.
+fn closing(html: &str, name: &str, from: usize) -> Option<Range<usize>> {
     let bytes = html.as_bytes();
-    let length = open.len() + name.len();
     let mut at = from;
-    while let Some(next) = html.get(at..)?.find(open) {
-        at += next;
-        let word = bytes.get(at + open.len()..at + length)?;
+    loop {
+        at += html[at..].find("</")?;
+        let end = at + 2 + name.len();
         let ends = bytes
-            .get(at + length)
+            .get(end)
             .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'));
-        if ends && word.eq_ignore_ascii_case(name.as_bytes()) {
-            return Some(at);
+        if ends && bytes[at + 2..end].eq_ignore_ascii_case(name.as_bytes()) {
+            return Some(at..end + html[end..].find('>')? + 1);
         }
-        at += open.len();
+        at += 2;
     }
-    None
 }
 
 #[cfg(test)]
@@ -222,6 +299,42 @@ mod tests {
             let sheet = Sheet::of(&html).unwrap_or_else(|e| panic!("{e}: {html}"));
             assert_eq!((&*sheet.about, sheet.example), ("Seats", json!({ "a": 1 })), "{html}");
             assert_eq!(sheet.interface, None);
+        }
+    }
+
+    /// Each of these looks like a tag and is none, and the board's own line must not land in it.
+    #[test]
+    fn a_tag_is_only_what_a_browser_takes_for_one() {
+        let example =
+            |json: &str| format!(r#"<script type="application/json" id="example">{json}</script>"#);
+        let titled = r#"{"svg": "<title>a</title><meta name=keelboard content=9>"}"#;
+        for before in [
+            &example(titled)[..],
+            "<!-- <title>a</title> <script it's -->",
+            "<!--><!-- <meta name=keelboard content=9> -->",
+            "<script>x = '<title>' + n + '</title>'; if (a <b) c = \"</p>\"</script>",
+            "<style>/* <title>a</title> */</style><textarea><title>a</title></textarea>",
+            "<svg><title>a</title><g/></svg><svg viewBox='0 0 1 1'/>",
+            "<p it's title='<title>a</title>' x=\">\">1 < 2 </ 3 <",
+        ] {
+            let html = format!("{before}\n<title>Seats</title>\n{}", example(titled));
+            let sheet = Sheet::of(&html).unwrap_or_else(|e| panic!("{e}: {html}"));
+            assert_eq!((&*sheet.about, sheet.interface), ("Seats", None), "{html}");
+            let saved = stamped(&html);
+            let line = "\n<title>Seats</title><meta name=\"keelboard\" content=\"1\">\n";
+            assert!(saved.contains(line), "{saved}");
+            let again = Sheet::of(&saved).unwrap();
+            assert_eq!((again.example, again.interface), (sheet.example, Some(1)));
+        }
+        for none in [
+            "<script>x = '<title>a</title>'</script>",
+            "<!-- <title>a</title>",
+            "<svg><title>a</title></svg>",
+        ] {
+            let told = Sheet::of(&format!("{EXAMPLE}{none}"))
+                .unwrap_err()
+                .to_string();
+            assert!(told.contains("no <title>"), "{none}: {told}");
         }
     }
 

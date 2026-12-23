@@ -26,7 +26,7 @@ const SCRIPT: &str = include_str!("trial/page.js");
 /// Every address in `data` begins with it, as on the board.
 const FILES: &str = "/_blob/";
 /// The first number of a file that isn't there, behind any that are.
-const FIRST_MISSING: usize = 1 << 16;
+const FIRST_PLACEHOLDER: usize = 1 << 16;
 
 /// Writes the file for `template` to `out`, or beside the template, and says where it is. The ask in the file `ask`
 /// is one as for a push, or a list of two: the second is the first one corrected. Without it the template draws its
@@ -78,8 +78,8 @@ pub fn try_template(template: &Path, ask: Option<&Path>, out: Option<&Path>) -> 
     if !lacks.is_empty() {
         reply["dataLacks"] = lacks.into();
     }
-    if !carried.missing.is_empty() {
-        reply["placeholders"] = carried.missing.into();
+    if !carried.placeholders.is_empty() {
+        reply["placeholders"] = carried.placeholders.into();
     }
     Ok(reply)
 }
@@ -145,22 +145,23 @@ struct Carried {
     kinds: Map<String, Value>,
     /// How many were read, which is the number of the next one.
     read: usize,
-    /// Those of the example that aren't on this computer.
-    missing: Vec<String>,
+    /// Those that the example names.
+    placeholders: Vec<String>,
 }
 
 impl Carried {
-    /// Puts a picture with its name in the place of every picture of the example that isn't there.
+    /// Puts a picture with its name in the place of every picture of the example. None is read, also if it is there:
+    /// the template may be another agent's, and could name any file of this computer.
     fn stand_in(&mut self, data: Value) -> Value {
-        if let Some(path) = path_in(&data).filter(|path| !Path::new(path).is_file()) {
-            let id = id_of(FIRST_MISSING + self.missing.len());
+        if let Some(path) = path_in(&data) {
+            let id = id_of(FIRST_PLACEHOLDER + self.placeholders.len());
             let kind = api::kind(Some(stored_type(files::type_of(path))));
             let kind = if kind == "picture" { kind } else { "missing" };
             if kind == "picture" {
                 self.carry(&id, "image/svg+xml", placeholder(path).as_bytes());
             }
             self.kinds.insert(address(&id), kind.into());
-            self.missing.push(path.into());
+            self.placeholders.push(path.into());
             return address(&id).into();
         }
         match data {

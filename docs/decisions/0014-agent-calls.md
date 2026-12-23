@@ -108,7 +108,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-lost). Guide and `try` are the client's own and make no call.
 
 - **Every role reads, saves and removes all templates.** The page has no route for it.
-- **The list** has `name`, `version`, `about`, `example` and `interface` of each, and `ours` for keelboard's own. An `about` over 300 characters is cut with "…", and in place of an example over 2 KiB stands `exampleBytes`.
+- **The list** has `name`, `version`, `about`, `example` and `interface` of each, and `ours` for keelboard's own. An `about` over 300 characters is cut with "…", and in place of an example over 2 KiB stands `exampleBytes`. A file that this version can't read says so in `about` and takes no other out of the list.
 - **Saving the same file again,** or removing the same version again, succeeds and changes nothing. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
 - **Where an ask of a saved template is named,** in `push`, `mine`, `settle` and beside an answer, stands `template: {"name", "version"}`. It isn't a field of the ask itself.
 - **A body for saving may be 4 MiB,** so that the board judges the 1 MiB of the file. The token is checked before the body is read, and once more after it.

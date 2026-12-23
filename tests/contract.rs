@@ -3485,7 +3485,9 @@ fn a_template_that_nobody_could_use_is_refused_in_its_own_words() {
     let plain = whole.replace("id=\"example\"", "id=\"sample\"");
     assert!(words(&mut s, "seats", &plain).contains("no example"));
 
-    let room = MAX_TEMPLATE_BYTES - whole.len();
+    // With the line that the board writes, so that the file it gives back can be saved again.
+    let line = "<meta name=\"keelboard\" content=\"1\">";
+    let room = MAX_TEMPLATE_BYTES - whole.len() - line.len();
     let most = whole.clone() + &" ".repeat(room);
     match s.save_template(&ENG, "seats", &(most.clone() + " "), None) {
         Err(Error::TemplateTooBig { size, limit, .. }) => {
@@ -3507,6 +3509,33 @@ fn a_template_that_nobody_could_use_is_refused_in_its_own_words() {
     ));
     assert_eq!(s.cursor().unwrap(), 0);
     assert_eq!(s.save_template(&ENG, "seats", &most, None).unwrap(), 1);
+    let kept = s.template("seats", None).unwrap().html;
+    assert_eq!(kept.len(), MAX_TEMPLATE_BYTES);
+    assert_eq!(s.save_template(&ENG, "seats", &kept, None).unwrap(), 1);
+}
+
+/// The board's line would have gone into the example, and no list or import could have read it again.
+#[test]
+fn a_title_in_the_example_or_a_script_is_text() {
+    let mut s = store();
+    let example = json!({ "icon": "<title>a</title>", "note": "</p><!--" });
+    let html = format!(
+        "<script type=\"application/json\" id=\"example\">{example}</script>\n\
+         <script>document.body.innerHTML = '<title>' + 1 + '</title>';</script>\n<title>Icons</title>"
+    );
+    s.save_template(&ENG, "icons", &html, None).unwrap();
+    let mut ask = ask(&ENG, T1);
+    ask["template"] = json!("icons");
+    ask["data"] = json!({ "icon": "x" });
+    s.push(&ENG, "q", ask.clone(), None).unwrap();
+    assert_eq!(s.data_lacks(&ask).unwrap(), Vec::<String>::new());
+    let listed = s.templates().unwrap().pop().unwrap();
+    assert_eq!((&*listed.about, listed.example), ("Icons", example));
+    let kept = s.template("icons", None).unwrap().html;
+    assert_eq!(
+        kept.replace("<meta name=\"keelboard\" content=\"1\">", ""),
+        html
+    );
 }
 
 #[test]
