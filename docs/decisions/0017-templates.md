@@ -1,6 +1,6 @@
 # 0017: Templates that agents write
 
-- Status: Proposed
+- Status: Accepted for what is built (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7977073243)). The rest is the plan; each part is shown to the owner before it is built in
 - Issues: #94 (the design), #44, #66, #46, #67 (building it)
 - Built so far: [the first part of #44](#order-of-building): the format, the store and its migration, the route for an answer, what agents read. Everything else here is the plan for the parts after it, and each of them checks it again
 - Changes [0007](0007-universal-board.md), [0008](0008-ask-format.md), [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md), and a line each in 0004, 0005, 0011, 0014, 0015 and 0016: [what changes where](#what-changes-where)
