@@ -101,7 +101,9 @@
 
   let needs = 0;
   new ResizeObserver(() => {
-    if (!table.className) needs = table.scrollWidth;
-    table.className = needs > box.clientWidth ? "blocks" : "";
+    // To the fraction of a pixel: over by less than one it would still scroll sideways.
+    const width = (node) => node.getBoundingClientRect().width;
+    if (!table.className) needs = width(table);
+    table.className = needs > width(box) ? "blocks" : "";
   }).observe(box);
 </script>

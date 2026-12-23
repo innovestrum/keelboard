@@ -152,7 +152,7 @@ class Stage {
     if (!stages.delete(this)) return;
     running.forget(this.name);
     this.frame.remove();
-    this.frame = null;
+    Object.assign(this, { frame: null, ready: false });
   }
 
   restart() {
