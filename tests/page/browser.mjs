@@ -185,13 +185,13 @@ export class Page {
 
   async #reply({ requestId, request }) {
     const reply = await this.#answer(request);
-    const { status = 200, type = "application/json", body = "" } = reply ?? {};
+    const { status = 200, type = "application/json", body = "", headers = {} } = reply ?? {};
     const [call, params] =
       reply === null ? ["continueRequest"]
       : reply === "lost" ? ["failRequest", { errorReason: "ConnectionReset" }]
       : ["fulfillRequest", {
           responseCode: status,
-          responseHeaders: [{ name: "Content-Type", value: type }],
+          responseHeaders: Object.entries({ "Content-Type": type, ...headers }).map(([name, value]) => ({ name, value })),
           body: Buffer.from(body).toString("base64"),
         }];
     // The page may have given the request up meanwhile.
