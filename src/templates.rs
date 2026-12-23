@@ -1,0 +1,173 @@
+//! The templates an ask can name, as far as the store needs them (ADR-0017): which there are, and what
+//! each one takes as `data`.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde_json::{Map, Value};
+
+use crate::blobs::{path_in, BlobId};
+use crate::error::{Error, Result};
+
+/// How many things that `data` lacks one reply names.
+const MAX_LACKS: usize = 10;
+
+/// By name, each with an example of its `data`. A name in the example that ends in `?` may be left out.
+///
+/// TODO(#44): the page draws templates → `Default` has our own. Until then the board knows none, so an ask
+/// that names one is refused. Those an agent saves (#46) have a version beside the name.
+#[derive(Debug, Clone, Default)]
+pub struct Templates(BTreeMap<String, Value>);
+
+impl Templates {
+    pub fn with(mut self, name: &str, example: Value) -> Self {
+        self.0.insert(name.into(), example);
+        self
+    }
+
+    /// The template that `ask` names is one of these. Asked of a new push only: an ask that is up stays.
+    pub(crate) fn check(&self, id: &str, ask: &Value) -> Result<()> {
+        match ask.get("template").and_then(Value::as_str) {
+            Some(name) if !self.0.contains_key(name) => Err(Error::UnknownTemplate {
+                id: id.into(),
+                name: name.into(),
+                known: self.0.keys().cloned().collect(),
+            }),
+            _ => Ok(()),
+        }
+    }
+
+    /// What the example of `name` has and `data` doesn't, down into lists: `marks[].at: 3 of 12`.
+    pub(crate) fn lacks(&self, name: &str, data: Option<&Value>) -> Vec<String> {
+        let nothing = Value::Object(Map::new());
+        let Some(example) = self.0.get(name) else {
+            return Vec::new();
+        };
+        let mut lacks = lacks(example, data.unwrap_or(&nothing), "");
+        lacks.truncate(MAX_LACKS);
+        lacks.iter().map(Lack::to_string).collect()
+    }
+}
+
+/// One thing that is missing, and in how many entries of the list around it.
+struct Lack {
+    what: String,
+    count: Option<(usize, usize)>,
+}
+
+impl Lack {
+    fn one(what: String) -> Vec<Self> {
+        vec![Lack { what, count: None }]
+    }
+}
+
+impl fmt::Display for Lack {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.count {
+            Some((lacking, all)) if all > 1 => write!(f, "{}: {lacking} of {all}", self.what),
+            _ => f.write_str(&self.what),
+        }
+    }
+}
+
+/// `at` comes from the example, so no text of an ask gets into it.
+fn lacks(example: &Value, data: &Value, at: &str) -> Vec<Lack> {
+    // A file may stand for anything: a template can fetch its rows.
+    let is_file = data.as_str().and_then(BlobId::from_url).is_some();
+    if is_file || path_in(example).is_some() {
+        return Vec::new();
+    }
+    match (example, data) {
+        (Value::Array(examples), Value::Array(items)) => match examples.first() {
+            Some(example) => in_list(example, items, &format!("{at}[]")),
+            None => Vec::new(),
+        },
+        (Value::Array(_), _) => Lack::one(format!("{at} isn't a list")),
+        (Value::Object(example), Value::Object(data)) => example
+            .iter()
+            .flat_map(|(name, example)| {
+                let field = name.strip_suffix('?').unwrap_or(name);
+                let at = match at {
+                    "" => field.to_owned(),
+                    at => format!("{at}.{field}"),
+                };
+                match data.get(field).filter(|value| !value.is_null()) {
+                    Some(value) => lacks(example, value, &at),
+                    None if name.ends_with('?') => Vec::new(),
+                    None => Lack::one(at),
+                }
+            })
+            .collect(),
+        (Value::Object(_), _) => Lack::one(format!("{at} isn't an object")),
+        _ => Vec::new(),
+    }
+}
+
+/// The same thing missing in several entries is told once. In a list within a list, the entries of the outer
+/// one are counted.
+fn in_list(example: &Value, items: &[Value], at: &str) -> Vec<Lack> {
+    let mut found: Vec<(String, usize)> = Vec::new();
+    for lack in items.iter().flat_map(|item| lacks(example, item, at)) {
+        match found.iter_mut().find(|(what, _)| *what == lack.what) {
+            Some((_, count)) => *count += 1,
+            None => found.push((lack.what, 1)),
+        }
+    }
+    let told = |(what, count)| Lack {
+        what,
+        count: Some((count, items.len())),
+    };
+    found.into_iter().map(told).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn what_is_missing_is_named_down_into_lists() {
+        let example = json!({
+            "title": "Spring", "note?": "optional", "photo": { "path": "a.png" },
+            "place": { "city": "Lviv", "street?": "Zelena" },
+            "marks": [{ "at": [1, 2], "name": "bed", "tags": [{ "id": 1 }], "colour?": "red" }],
+        });
+        let templates = Templates::default().with("map", example.clone());
+        let lacks = |data: Value| templates.lacks("map", Some(&data));
+        assert!(lacks(example.clone()).is_empty());
+        let file = format!("/_blob/{}", "0a".repeat(16));
+        // What an ask has more than the example is its own.
+        let whole = json!({ "title": 1, "photo": file, "place": { "city": "Kyiv" }, "marks": file, "x": 1 });
+        assert!(lacks(whole).is_empty());
+        assert_eq!(
+            templates.lacks("map", None),
+            ["marks", "photo", "place", "title"]
+        );
+        let items = json!([
+            { "at": [], "name": "a", "tags": [{}, {}] },
+            { "name": null, "tags": [] },
+            "a text",
+        ]);
+        let wrong = json!({ "title": "", "photo": file, "place": "Kyiv", "marks": items });
+        assert_eq!(
+            lacks(wrong),
+            [
+                "marks[].tags[].id: 1 of 3",
+                "marks[].at: 1 of 3",
+                "marks[].name: 1 of 3",
+                "marks[] isn't an object: 1 of 3",
+                "place isn't an object"
+            ]
+        );
+        let one = json!({ "title": "", "photo": file, "place": { "city": "" }, "marks": [{}] });
+        assert_eq!(lacks(one), ["marks[].at", "marks[].name", "marks[].tags"]);
+        assert!(templates.lacks("other", None).is_empty());
+    }
+
+    #[test]
+    fn a_reply_names_ten_things_at_most() {
+        let example: Map<String, Value> = (0..30).map(|n| (format!("f{n}"), n.into())).collect();
+        let templates = Templates::default().with("wide", example.into());
+        assert_eq!(templates.lacks("wide", None).len(), MAX_LACKS);
+    }
+}

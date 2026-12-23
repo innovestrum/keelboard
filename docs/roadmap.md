@@ -15,6 +15,8 @@ The steps started from the concept doc's plan. Each is a GitHub milestone, worke
 
 The order from step 3 on is [ADR-0010](decisions/0010-tools-first.md) (owner, 2026-12-21). Older texts use other numbers: project pages were 3b, wake was 5.
 
+Templates that agents write ([ADR-0017](decisions/0017-templates.md), proposed) come in step 3b, not with the project pages of step 5 (owner, 2026-12-23, #94). Step 3b's exit stays as it is.
+
 Step 3 adds the owner's call that keelboard becomes its own first client before cruiso moves (2026-12-08).
 
 Step 3c starts with a throwaway test against a live session that is busy, idle and closed. Nothing is built on waking before its result is on the issue; if one of the three can't be woken, this step's exit changes first.

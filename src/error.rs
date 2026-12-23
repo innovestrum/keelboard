@@ -17,6 +17,14 @@ pub enum Error {
         size: usize,
         limit: usize,
     },
+    /// The data a template put into an answer is over [`crate::store::MAX_ANSWER_DATA_BYTES`]. Nothing is cut:
+    /// half of an answer looks like an answer.
+    #[error("{id}: /data takes {size} bytes of JSON, the limit in an answer is {limit}")]
+    AnswerDataTooBig {
+        id: String,
+        size: usize,
+        limit: usize,
+    },
     /// Texts no owner would read to the end; what is merely long is accepted with a warning.
     #[error("{id}: {}", list(texts))]
     TooLong { id: String, texts: Vec<LongText> },
@@ -113,6 +121,16 @@ pub enum Error {
         /// A JSON pointer, as in [`LongText`].
         field: String,
     },
+    /// The ask would show nothing: this board has no template under that name.
+    #[error(
+        "{id}: /template: this board has no template {name}; it has {}",
+        names(known)
+    )]
+    UnknownTemplate {
+        id: String,
+        name: String,
+        known: Vec<String>,
+    },
     /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for the new ones;
     /// rotation never removes what one of them shows.
     #[error("{size} bytes of files do not fit: the files of open asks and drafts leave {room} bytes of the quota")]
@@ -139,6 +157,13 @@ impl Error {
 fn list(texts: &[LongText]) -> String {
     let texts: Vec<_> = texts.iter().map(LongText::to_string).collect();
     texts.join("; ")
+}
+
+fn names(known: &[String]) -> String {
+    match known {
+        [] => "none yet".into(),
+        _ => known.join(", "),
+    }
 }
 
 impl From<rusqlite::Error> for Error {

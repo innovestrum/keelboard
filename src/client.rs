@@ -23,6 +23,7 @@ pub mod text;
 mod token;
 
 pub use error::{Class, ClientError, Refusal};
+pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
 pub use token::{Token, TokenError};
@@ -115,8 +116,8 @@ impl Client {
         self
     }
 
-    /// Puts up `ask`, a draft if its `status` says so, or corrects the one that has `version`. An entry in
-    /// its `files` may have a `path`: that file goes along.
+    /// Puts up `ask`, a draft if its `status` says so, or corrects the one that has `version`. Files that an
+    /// entry of its `files` or a value in its `data` names by `path` go along.
     pub fn push(
         &self,
         id: &str,
@@ -519,8 +520,10 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
     }
 }
 
-/// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again.
+/// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again,
+/// and one whose template has a problem until it is corrected: neither may end every later wait at once.
 fn has_work(inbox: &Value) -> bool {
     let asks = inbox.get("asks").and_then(Value::as_array);
-    asks.is_some_and(|asks| asks.iter().any(|ask| ask["kind"] != "reopened"))
+    let is_work = |ask: &Value| ask["kind"] != "reopened" && ask["kind"] != "problem";
+    asks.is_some_and(|asks| asks.iter().any(is_work))
 }

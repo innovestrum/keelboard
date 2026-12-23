@@ -339,9 +339,13 @@ fn read_header(path: &Path) -> Result<i64> {
 /// Before a migration rewrites the docs in SQL. There a broken one is a database error, or worse, none:
 /// SQLite also reads JSON5 and its own binary JSON, and would turn them into something that parses.
 fn check_docs(db: &Connection) -> Result<()> {
-    let mut stmt = db.prepare(
-        "select doc from asks union all select doc from answers union all select payload from events",
-    )?;
+    let mut docs =
+        "select doc from asks union all select doc from answers union all select payload from events"
+            .to_owned();
+    if db.table_exists(None, "problems")? {
+        docs += " union all select seen from problems";
+    }
+    let mut stmt = db.prepare(&docs)?;
     for doc in stmt.query_map([], |r| r.get::<_, String>(0))? {
         let doc = doc.map_err(|e| rejected(e.into()))?;
         serde_json::from_str::<serde_json::Value>(&doc).map_err(|e| rejected(e.into()))?;

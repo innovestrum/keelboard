@@ -1,0 +1,177 @@
+//! The owner's answer, with what the ask's template made for it (ADR-0017).
+
+use rusqlite::{params, Transaction};
+use serde_json::{json, Value};
+
+use super::{
+    append, check_open, is_id, is_sensitive, name_auth, option_keys, pushed_version, read_answer,
+    shown_ask, stored_json, str_field, Store,
+};
+use crate::error::{Error, Result};
+use crate::model::{Actor, AnswerIn, LongText, Prepared, Versioned};
+
+/// The words of a template that go with one answer: the owner has to read them before sending.
+pub const MAX_WORDS_CHARS: usize = 4000;
+/// Its data, as JSON in bytes: marks on a dozen pictures with a long text each fit.
+pub const MAX_ANSWER_DATA_BYTES: usize = 16 * 1024;
+
+impl Store {
+    /// The owner's answer from the page. It names the ask it was given to, by its `createdAt` and by the
+    /// version of its last push, so it never answers another ask or a text the owner hasn't seen.
+    pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let saved = save(&tx, &now, id, input)?;
+        tx.commit()?;
+        Ok(saved)
+    }
+}
+
+/// One answer and its event, in a transaction of the caller's.
+fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versioned> {
+    let live = shown_ask(tx, id)?;
+    let pushed = check_seen(tx, &live, &input)?;
+    let note = input.note.trim();
+    check_choice(&live, &input, note)?;
+    let mut doc = json!({
+        "choice": input.choice, "note": note, "at": now, "for": input.for_created_at, "askVersion": live.version
+    });
+    name_auth(&mut doc, input.auth);
+    if let Some(prepared) = &input.prepared {
+        check_prepared(&live, &input, prepared)?;
+        put_prepared(&mut doc, prepared, pushed);
+    }
+    let json = stored_json(id, &doc)?;
+    let version = read_answer(tx, id)?.map_or(1, |a| a.version + 1);
+    tx.execute(
+        "insert into answers(id, version, doc) values(?1, ?2, ?3)
+         on conflict(id) do update set version = ?2, doc = ?3",
+        params![id, version, json],
+    )?;
+    let mut payload = json!({ "version": version });
+    name_auth(&mut payload, input.auth);
+    let role = str_field(&live.doc, "role");
+    let (kind, subject) = ("ask.answered", Some(id));
+    append(tx, now, Actor::Owner, kind, subject, role, payload)?;
+    Ok(Versioned {
+        id: id.into(),
+        version,
+        doc,
+    })
+}
+
+/// The ask takes an answer, and is the one the owner saw. Returns the version of its last push.
+fn check_seen(tx: &Transaction, live: &Versioned, input: &AnswerIn) -> Result<i64> {
+    check_open(live)?;
+    // None can be pushed; one could still come in an archive.
+    if is_sensitive(&live.doc) {
+        return Err(Error::NeedsPasskey(live.id.clone()));
+    }
+    let created = str_field(&live.doc, "createdAt").unwrap_or_default();
+    if input.for_created_at != created {
+        return Err(Error::StaleAnswer {
+            id: live.id.clone(),
+            given: input.for_created_at.clone(),
+            live: created.into(),
+        });
+    }
+    // Before the option: one that is gone is only a sign of this. A version still to come is from a
+    // board that was restored since.
+    let pushed = pushed_version(tx, live)?;
+    if !(pushed..=live.version).contains(&input.ask_version) {
+        return Err(Error::AskCorrected {
+            id: live.id.clone(),
+            current: pushed,
+            given: input.ask_version,
+        });
+    }
+    Ok(pushed)
+}
+
+fn check_choice(live: &Versioned, input: &AnswerIn, note: &str) -> Result<()> {
+    match input.choice.as_deref() {
+        None if note.is_empty() && !input.prepared.as_ref().is_some_and(is_something) => Err(
+            Error::Invalid("an answer without a choice carries a note, words or data".into()),
+        ),
+        Some(c) if c != "later" && !option_keys(&live.doc).any(|k| k == c) => {
+            Err(Error::Invalid(format!("{} has no option {c}", live.id)))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn is_something(prepared: &Prepared) -> bool {
+    !prepared.words.trim().is_empty() || !prepared.data.is_empty()
+}
+
+/// Nothing is cut and nothing is dropped, so whatever can't be stored as it is refuses the whole answer.
+fn check_prepared(live: &Versioned, input: &AnswerIn, prepared: &Prepared) -> Result<()> {
+    let Prepared {
+        words,
+        data,
+        words_for,
+        template,
+        made_for,
+    } = prepared;
+    let id = &live.id;
+    let length = words.trim().chars().count();
+    if length > MAX_WORDS_CHARS {
+        let text = LongText {
+            field: "/words".into(),
+            length,
+            limit: MAX_WORDS_CHARS,
+        };
+        return Err(Error::TooLong {
+            id: id.clone(),
+            texts: vec![text],
+        });
+    }
+    let size = json!(data).to_string().len();
+    if size > MAX_ANSWER_DATA_BYTES {
+        return Err(Error::AnswerDataTooBig {
+            id: id.clone(),
+            size,
+            limit: MAX_ANSWER_DATA_BYTES,
+        });
+    }
+    let invalid = |what: &str| Err(Error::Invalid(format!("{id}: {what}")));
+    let has_more = words_for.is_some() || template.is_some() || made_for.is_some();
+    if has_more && !is_something(prepared) {
+        return invalid("wordsFor, template and madeFor go with words or data");
+    }
+    // With "later" they are kept for when the owner comes back and chooses that option.
+    let goes_with = |key: &str| match input.choice.as_deref() {
+        Some("later") => option_keys(&live.doc).any(|k| k == key),
+        choice => choice == Some(key),
+    };
+    if words_for.as_deref().is_some_and(|key| !goes_with(key)) {
+        return invalid("the words and data were made for another option than this answer has");
+    }
+    if template.as_deref().is_some_and(|name| !is_id(name)) {
+        return invalid("template is no name of a template");
+    }
+    if made_for.is_some_and(|version| !(1..=input.ask_version).contains(&version)) {
+        return invalid("madeFor is no version that the ask has had");
+    }
+    Ok(())
+}
+
+/// `pushed` is the version of the ask's last push: what was made for that one needs no mark.
+fn put_prepared(doc: &mut Value, prepared: &Prepared, pushed: i64) {
+    if !prepared.words.trim().is_empty() {
+        doc["words"] = prepared.words.trim().into();
+    }
+    if !prepared.data.is_empty() {
+        doc["data"] = prepared.data.clone().into();
+    }
+    if let Some(key) = &prepared.words_for {
+        doc["wordsFor"] = key.as_str().into();
+    }
+    if let Some(name) = &prepared.template {
+        // An object, because one that an agent has saved will have a version too (#46).
+        doc["template"] = json!({ "name": name });
+    }
+    if let Some(version) = prepared.made_for.filter(|version| *version < pushed) {
+        doc["madeFor"] = version.into();
+    }
+}

@@ -1,5 +1,6 @@
 //! The files of an ask, on the agent's disk: read whole before anything is sent, and saved for a reviewer
-//! under names of our own. An ask names a file to send with `path`, in place of the `url` the board gives it.
+//! under names of our own. An ask names a file to send with `path`, in place of the `url` the board gives it;
+//! in its `data`, `{"path": "a.png"}` stands where the address is to be (ADR-0017).
 
 use std::collections::HashSet;
 use std::fs::{self, File, Metadata};
@@ -11,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use super::error::ClientError;
 use super::text::{holds_a_key, shown};
-use crate::blobs::{refs_in_ask, BlobId};
+use crate::blobs::{path_in, refs_in_ask, BlobId};
 use crate::config::{MIB, MOST_MAX_PUSH_MIB};
 
 /// What the page shows, by the end of the file's name. Sound in webm is `.weba`, in mp4 `.m4a`; `type`
@@ -75,12 +76,10 @@ impl Outgoing {
                 Some(_) => return wrong("type is a content type, such as audio/webm"),
             };
             let file = Named { path, content_type };
-            let n = files.iter().position(|known| *known == file);
-            let n = n.unwrap_or_else(|| {
-                files.push(file);
-                files.len() - 1
-            });
-            entry.insert("url".into(), format!("upload:{n}").into());
+            entry.insert("url".into(), upload_of(file, &mut files).into());
+        }
+        if let Some(data) = ask.get_mut("data") {
+            take_from_data(data, &mut files)?;
         }
         let bytes = read_all(&files)?;
         Ok(Outgoing { files, bytes })
@@ -109,6 +108,57 @@ impl Outgoing {
             }
         }
     }
+}
+
+/// How the ask names `file`. Named twice, it goes up once.
+fn upload_of(file: Named, files: &mut Vec<Named>) -> String {
+    let n = files.iter().position(|known| *known == file);
+    let n = n.unwrap_or_else(|| {
+        files.push(file);
+        files.len() - 1
+    });
+    format!("upload:{n}")
+}
+
+fn take_from_data(value: &mut Value, files: &mut Vec<Named>) -> Result<(), ClientError> {
+    if let Some(path) = path_in(value).map(str::to_owned) {
+        let content_type = match value.get("type") {
+            None => type_of(&path).to_owned(),
+            Some(Value::String(given)) => given.clone(),
+            Some(_) => {
+                let what = "/data: type is a content type, such as audio/webm";
+                return Err(ClientError::Ask(what.into()));
+            }
+        };
+        *value = upload_of(Named { path, content_type }, files).into();
+        return Ok(());
+    }
+    match value {
+        Value::Array(items) => items.iter_mut().try_for_each(|v| take_from_data(v, files)),
+        Value::Object(fields) => fields
+            .values_mut()
+            .try_for_each(|v| take_from_data(v, files)),
+        _ => Ok(()),
+    }
+}
+
+/// Each file `ask` asks to send, with its field.
+pub(crate) fn paths_in(ask: &Map<String, Value>) -> Vec<(String, &str)> {
+    let entries = ask.get("files").and_then(Value::as_array);
+    let entries = entries.into_iter().flatten().enumerate();
+    let mut found: Vec<_> = entries
+        .filter_map(|(n, file)| Some((format!("/files/{n}/path"), file.get("path")?.as_str()?)))
+        .collect();
+    let mut left: Vec<&Value> = ask.get("data").into_iter().collect();
+    while let Some(value) = left.pop() {
+        match (path_in(value), value) {
+            (Some(path), _) => found.push(("/data".into(), path)),
+            (None, Value::Array(items)) => left.extend(items),
+            (None, Value::Object(fields)) => left.extend(fields.values()),
+            _ => {}
+        }
+    }
+    found
 }
 
 fn type_of(path: &str) -> &'static str {
@@ -191,7 +241,7 @@ fn unusable(path: &Path, why: &dyn std::fmt::Display) -> ClientError {
     }
 }
 
-/// Every file `ask` names, each once: those in `files` as they come there, then the ones only `project` has.
+/// Every file `ask` names, each once: those in `files` as they come there, then the ones only `data` has.
 pub(super) fn named_in(ask: &Value) -> Vec<BlobId> {
     let mut left = HashSet::new();
     refs_in_ask(ask, &mut left);

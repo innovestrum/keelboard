@@ -31,6 +31,8 @@ const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
 const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}"#;
+const PROBLEM: &str =
+    r#"{"for":"2026-12-21T09:00:00Z","askVersion":1,"problem":{"what":"x","when":"in use"}}"#;
 /// Long enough for a request to have got to its wait.
 const SETTLED: Duration = Duration::from_millis(300);
 /// Far below a poll's wait, far above what a reply that doesn't wait takes.
@@ -101,6 +103,7 @@ impl Served {
         let gets = ["/api/board", "/api/board?since=0", &self.file];
         let posts = [
             ("/api/asks/q/answer", ANSWER),
+            ("/api/asks/q/problem", PROBLEM),
             ("/api/asks/q/remove", r#"{"for":"2026-12-21T09:00:00Z"}"#),
             (
                 "/api/asks/q/reopen",

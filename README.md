@@ -233,7 +233,7 @@ echo "The new button goes live." >> decisions.md
 keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
-- **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. The ask and its files go up together or not at all.
+- **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
 - **A draft** is `push … --draft`. Another role reads it with `mine checkout-look --files review/`, which saves the pictures there, and `push checkout-look --publish --version 1` puts it before the owner.
 - **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
 - **`--quiet 60s`** beside it, `inbox --wait 8h --quiet 60s`, lets the owner finish: the wait then ends once something is there and the owner has done nothing new for 60 s. Several answers in a row are one wake, and an answer that was changed meanwhile comes as it is at the end. `--wait` stays the limit. Until the end the page doesn't say that an agent has fetched the answers. Without `--quiet` the first answer ends the wait. It needs a board of the same version or newer.
@@ -303,7 +303,8 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
 | `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
 | `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
-| `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for", "askVersion"}`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. |
+| `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for", "askVersion"}`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. What a template made goes along as `words`, `data`, `wordsFor`, `template` and `madeFor`; the page has no templates yet ([ADR-0017](docs/decisions/0017-templates.md)). |
+| `POST /api/asks/{id}/problem` | Tells the ask's agent what went wrong in its template, `{"for", "askVersion", "problem": {"what", "line", "when"}}`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
 | `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |
@@ -351,8 +352,9 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 
 ## Layout
 
-- `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `project` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
-- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name; `src/store/files.rs`: files that come with a push, stored with it or not at all.
+- `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `data` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
+- `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name; `src/store/files.rs`: files that come with a push, stored with it or not at all; `src/store/answers.rs`: one answer, with what a template made for it; `src/store/problems.rs`: what went wrong in templates.
+- `src/templates.rs`: the templates an ask can name, none yet, and what an ask's `data` lacks for one ([ADR-0017](docs/decisions/0017-templates.md)).
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes; `src/http/range.rs`: the part of one that a player asks for ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late; `src/backup/health.rs`: what the page is told of them ([ADR-0013](docs/decisions/0013-backups.md)).

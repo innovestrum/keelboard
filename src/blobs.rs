@@ -52,7 +52,7 @@ impl fmt::Display for BlobId {
     }
 }
 
-/// Every blob a value names: any string in it that is exactly a `/_blob/` URL, in `project` too.
+/// Every blob a value names: any string in it that is exactly a `/_blob/` URL, in `data` too.
 /// That is the only thing the board reads there (ADR-0008).
 pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
     match doc {
@@ -61,6 +61,14 @@ pub(crate) fn refs_in(doc: &Value, out: &mut HashSet<BlobId>) {
         Value::Object(fields) => fields.values().for_each(|v| refs_in(v, out)),
         _ => {}
     }
+}
+
+/// The path in `{"path": "a.png"}`: how `data` names a file that its client is to send (ADR-0017). A `type`
+/// may stand beside it. With any other field it is data of the project's own.
+pub(crate) fn path_in(value: &Value) -> Option<&str> {
+    let fields = value.as_object()?;
+    let is_file = fields.keys().all(|name| name == "path" || name == "type");
+    fields.get("path").filter(|_| is_file)?.as_str()
 }
 
 /// Every blob an ask names. Not the reason for its withdrawal: that comes after the push, so nobody has
@@ -400,7 +408,7 @@ mod tests {
         let [a, b, c, unread] = [(); 4].map(|()| BlobId::random().unwrap());
         let doc = json!({
             "files": [{ "name": "x", "url": a.url() }],
-            "project": { "images": [{ "before": b.url() }], "map": { "base": c.url() }, unread.url(): 1 },
+            "data": { "images": [{ "before": b.url() }], "map": { "base": c.url() }, unread.url(): 1 },
             "context": ["/_blob/not-hex", unread.to_string(), format!("see {}", unread.url())],
         });
         let mut found = HashSet::new();

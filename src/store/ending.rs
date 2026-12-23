@@ -7,8 +7,8 @@ use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
 use super::{
-    append, check_open, check_owner, check_version, is_decision, live_ask, merge, read_answer,
-    read_ask, refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
+    append, check_open, check_owner, check_version, is_decision, live_ask, merge, problems,
+    read_answer, read_ask, refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
 };
 use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
@@ -222,6 +222,7 @@ fn clear(
 ) -> Result<HashSet<BlobId>> {
     for ask in gone {
         tx.execute("delete from answers where id = ?1", [&ask.id])?;
+        problems::forget(tx, &ask.id)?;
         tx.execute("delete from asks where id = ?1", [&ask.id])?;
         let what = if ask.is_draft() { "draft" } else { "ask" };
         log(tx, now, actor, &format!("{what}.{how}"), ask, json!({}))?;

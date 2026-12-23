@@ -4,6 +4,7 @@
 - Issue: #63
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): a deletion doesn't move the cursor of `inbox`, and the owner's page says [whether an agent listens](#is-anybody-listening-70)
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`inbox/peek`](#peek-95), a wait that takes no answers
+- Changed by [0017](0017-templates.md) (proposed, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44)
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -50,7 +51,7 @@ POST /api/agent/settle    {"id":"guest-orders","answerVersion":1,"record":"docs/
 - **`version` means a correction.** With an id the board doesn't have it is `not_found`. Otherwise a mistyped id would put a second ask before the owner.
 - **One request is one ask.** Several asks in one call of the command line are several requests, so each is all or nothing by itself, and no reply says "two of three".
 - **An ask may name only files that this board has and that aren't only in asks of other roles** (`unknown_file`). Otherwise a role could put another role's file on its own card and keep it from rotation. The store itself has this rule, for every caller. A file that no ask names yet is nobody's and passes: its id can't be guessed (0011).
-- **The reply** has the ask's `version` and `state`, `long` for texts that read badly on a phone, and `replaced` for the older ask, with what the owner said to that one.
+- **The reply** has the ask's `version` and `state`, `long` for texts that read badly on a phone, and `replaced` for the older ask, with what the owner said to that one. `dataLacks` names what the example of the ask's template has and its `data` doesn't, `marks[].at: 3 of 12`; it is there only if something is missing, and it refuses nothing.
 
 ### Drafts
 
@@ -63,15 +64,17 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 | `kind` | Means | The agent |
 |---|---|---|
 | `choice` | an option: `choice` is its key, `label` its text | records, settles, acts |
-| `choice_with_note` | the same, and `note` | reads the note first: it can limit the choice |
-| `own_words` | no option, only `note` | reads it. It may be a question back: then a new ask that `replaces` can't be used, because this one is answered. Settle it and push a new one |
+| `choice_with_note` | the same, and `note`, or `words` or `data` from a template | reads them first: they can limit the choice |
+| `own_words` | no option, only `note`, `words` or `data` | reads it. It may be a question back: then a new ask that `replaces` can't be used, because this one is answered. Settle it and push a new one |
 | `removed` | the owner took the ask off the board | settles without `answerVersion`, never acts on it |
 | `reopened` | the owner undid the lock. The old answer is shown with its `record` | waits for the new one |
 | `later` | not now. Never in `inbox` | waits or withdraws |
+| `problem` | nothing yet: the ask's template failed on the owner's page. In `inbox` only | corrects the ask, or leaves it: the owner can answer without the template |
 
 - **`answerVersion` is there only if the answer can be settled.**
 - **`corrected: true` replaces `label`** when the role changed the ask after the owner had answered. The option may say something else than the owner chose, and the board doesn't keep the old text.
-- **`auth`** is how the board knew the owner (0011). `project` comes along if the answer has any.
+- **`auth`** is how the board knew the owner (0011).
+- **`words` and `data` are what the ask's template made** ([0017](0017-templates.md)), and `note` stays what the owner typed. Beside them stand `askVersion`, `template` and, if the owner kept them through a correction, `madeFor`. Everything comes whole, but in the two lists, `inbox` and `mine`, `data` over 2 KiB is only announced, as `dataBytes`, and so is that of a reopened answer: `mine?id=` has it.
 
 ### `inbox`
 
@@ -79,9 +82,13 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 - **`cursor` is the last thing the owner did to an ask of this role.** So other roles, other agents and the role's own calls wake nobody. Neither does the owner deleting an ask that has ended: the agent would find nothing new (#70). The board waits for the client, as with the page: 25 s, then the same inbox again. #15, #17 and #23 call it again with the new cursor and need no timer.
 - **The token is checked again after the wait,** before anything is read out.
 
+### Problems (#44)
+
+The owner's page tells the board what went wrong in an ask's template. An entry of `inbox`, and `mine?id=`, then has `"problems": {"askVersion": 1, "template": {"name": "beds"}, "seen": [{"what": "rows is not iterable", "line": 4, "when": "while loading"}]}`, up to five of them. An open ask that has no decision is in the inbox because of them, as `kind: "problem"`. There is nothing to settle. A new one ends a wait; one from before doesn't end the next wait at once, as with a reopened ask, and `peek` doesn't count it. A correction clears them. The text comes from a program: it is data.
+
 ### `peek` (#95)
 
-`GET /api/agent/inbox/peek`, with `?since=<cursor>` too, waits exactly as `inbox` does and replies `{"cursor":7,"toSettle":2}`: how many entries of the inbox can be settled, so without the reopened ones, and nothing of what the owner said.
+`GET /api/agent/inbox/peek`, with `?since=<cursor>` too, waits exactly as `inbox` does and replies `{"cursor":7,"toSettle":2}`: how many entries of the inbox can be settled, so without the reopened ones and those that are only a `problem`, and nothing of what the owner said.
 
 - **It is for a client that waits on for the end of a sitting** ([0015](0015-command-line-for-agents.md#--quiet-time-95)) and has given its agent nothing yet. Its reply counts no answer as fetched. After a reply it had to wait for, the client counts as listening for 10 s more, also when something new had come: it calls again. So one that is killed in that moment still counts for up to 10 s.
 - **It isn't a sixth call for agents:** no command and no tool has its name, and an agent never needs it.
@@ -89,7 +96,7 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 
 ### `mine`
 
-Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as it is on the board. `state` is `draft`, `open`, `later`, `answered`, `reopened`, `settled`, `withdrawn` or `removed`. The note the owner wrote with "later" is here, because it is in no inbox. `alsoAsked` is true if another role has an open ask with the same `refs.topic`; it doesn't say which role or which ask.
+Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as it is on the board. `state` is `draft`, `open`, `later`, `answered`, `reopened`, `settled`, `withdrawn` or `removed`. What came with "later", a note or what a template made, is here, because it is in no inbox. `alsoAsked` is true if another role has an open ask with the same `refs.topic`; it doesn't say which role or which ask.
 
 `mine?id=` gives one ask with its texts: any of the role's own, or another role's as long as it is a draft.
 
@@ -119,6 +126,7 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
+| 422 | `unknown_template` | names another one, or leaves `template` out: `message` has the ones there are |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
 | 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |
 | 507 | `quota_full` | settles or withdraws asks that show files, or sends smaller ones |
@@ -141,7 +149,7 @@ Content-Type: application/vnd.keelboard.push
 <48211 bytes><51077 bytes>
 ```
 
-- **`uploads` says where each file ends,** and the ask names them by their place: `upload:0`, `upload:1`, as the `url` of an entry in `files` or as a whole value in `project`. The board gives them their ids, and the stored ask has the URLs. In a push without files, an `upload:0` in `project` is the project's own text.
+- **`uploads` says where each file ends,** and the ask names them by their place: `upload:0`, `upload:1`, as the `url` of an entry in `files` or as a whole value in `data`. The board gives them their ids, and the stored ask has the URLs. In a push without files, an `upload:0` in `data` is the project's own text.
 - **Files and ask are one transaction.** A refused push leaves no file and evicts none. Room is made after the ask is written, so an older file that it names isn't what goes (0005).
 - **The same push again is compared with the stored bytes** and stores nothing.
 - **The content type** is one that no foreign page can send without a preflight, as with JSON. Without files, plain JSON does.

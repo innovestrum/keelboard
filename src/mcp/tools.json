@@ -43,7 +43,7 @@
             "refs": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Labels that come back with the answer. Asks with one `topic` belong together"},
             "replaces": {"type": "string", "description": "Id of your unanswered ask that this one takes the place of"},
             "status": {"enum": ["open", "draft"], "description": "draft: only other agents see it, to review"},
-            "project": {"type": "object", "description": "Your own data"}
+            "data": {"type": "object", "description": "Your own data. {\"path\": \"<absolute>\"} in it sends that file"}
           },
           "required": ["title", "question"]
         },

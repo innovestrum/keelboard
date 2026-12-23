@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use keelboard::{Access, Role};
+use keelboard::{Problem, ProblemWhen, Store, Templates};
 use serde_json::{json, Value};
 
 #[path = "common/agents.rs"]
@@ -159,6 +160,88 @@ fn an_ask_with_two_files_goes_up_is_waited_for_and_settled() {
     assert!(!board.dir.join("data").exists(), "a command opened a store");
 }
 
+/// `data` names a file by its path wherever an address is to stand, and keeps what only looks like one.
+#[test]
+fn data_names_files_by_their_path() {
+    let board = Served::new();
+    fs::write(board.dir.join("north.png"), PNG).unwrap();
+    fs::write(board.dir.join("rows.json"), b"[1]").unwrap();
+    let mut ask = showing(json!([{ "name": "North", "path": "north.png" }]));
+    let route = json!({ "path": "M0 0L9 9", "colour": "red" });
+    ask["data"] = json!({
+        "beds": [{ "photo": { "path": "north.png" } }, { "photo": null }],
+        "rows": { "path": "rows.json" }, "sound": { "path": "north.png", "type": "audio/webm" },
+        "route": route, "nested": { "path": { "path": "north.png" } }
+    });
+    board.write("data.json", &ask);
+    let up = board.eng(&["push", "q", "data.json"]);
+    assert_eq!(
+        (up.code, &up.out["downloads"]),
+        (0, &json!(["rows.json"])),
+        "{up:?}"
+    );
+    let read = board.eng(&["mine", "q", "--files", "saved"]).out;
+    let (data, north) = (&read["ask"]["data"], &read["ask"]["files"][0]["url"]);
+    assert_eq!(
+        [&data["beds"][0]["photo"], &data["nested"]["path"]],
+        [north, north]
+    );
+    assert_eq!(data["route"], route);
+    let saved = read["saved"].as_array().unwrap();
+    assert_eq!(saved.len(), 3, "{read}");
+    let rows = saved
+        .iter()
+        .find(|file| file["url"] == data["rows"])
+        .unwrap();
+    let rows = board.dir.join(rows["path"].as_str().unwrap());
+    assert_eq!(fs::read(rows).unwrap(), b"[1]");
+
+    ask["data"]["rows"] = json!({ "path": "no.json" });
+    board.write("data.json", &ask);
+    let missing = board.eng(&["push", "other", "data.json"]);
+    assert_eq!(
+        (missing.code, &missing.out["code"]),
+        (2, &json!("bad_file")),
+        "{missing:?}"
+    );
+    ask["data"]["rows"] = json!({ "path": "rows.json", "type": 1 });
+    board.write("data.json", &ask);
+    let wrong = board.eng(&["push", "other", "data.json"]);
+    assert!(wrong.out.to_string().contains("/data: type"), "{wrong:?}");
+}
+
+/// Otherwise an agent that waits in a loop would spin until it has corrected the ask.
+#[test]
+fn a_wait_does_not_end_at_once_for_a_problem_from_before() {
+    let board = Served::new();
+    board.store(|s| {
+        let old = std::mem::replace(s, Store::open_in_memory().unwrap());
+        *s = old.with_templates(Templates::default().with("beds", json!({})));
+    });
+    let mut broken = ask();
+    broken["template"] = json!("beds");
+    board.write("broken.json", &broken);
+    assert_eq!(board.eng(&["push", "q", "broken.json"]).code, 0);
+    let waiting = board.waiting(&["inbox", "--wait", "1m"]);
+    board.store(|s| {
+        let ask = s.ask("q").unwrap().unwrap();
+        let created = ask.doc["createdAt"].as_str().unwrap();
+        let problem = Problem {
+            what: "x is not defined".into(),
+            line: Some(2),
+            when: ProblemWhen::InUse,
+        };
+        s.note_problem("q", created, 1, problem).unwrap();
+    });
+    let news = ended(waiting);
+    assert_eq!(
+        (news.code, &news.out["asks"][0]["kind"]),
+        (0, &json!("problem"))
+    );
+    let again = board.eng(&["inbox", "--wait", "1s"]);
+    assert_eq!((again.code, &again.out), (6, &news.out));
+}
+
 #[test]
 fn a_draft_is_read_with_its_files_by_another_role_and_published() {
     let board = Served::new();
@@ -171,7 +254,7 @@ fn a_draft_is_read_with_its_files_by_another_role_and_published() {
         { "name": "Shot again", "path": "shot.png" },
         { "name": "Sound", "path": "shot.png", "type": "audio/webm" },
     ]));
-    ask["project"] = json!({ "map": "upload:1" });
+    ask["data"] = json!({ "map": "upload:1" });
     let mut push = board.command("engineering", &["push", "q", "-", "--draft"]);
     let mut push = push.stdin(Stdio::piped()).spawn().unwrap();
     let mut stdin = push.stdin.take().unwrap();
@@ -187,7 +270,7 @@ fn a_draft_is_read_with_its_files_by_another_role_and_published() {
     assert_eq!(read.code, 0, "{read:?}");
     let files = &read.out["ask"]["files"];
     assert_eq!(files[0]["url"], files[2]["url"]);
-    assert_eq!(read.out["ask"]["project"]["map"], files[1]["url"]);
+    assert_eq!(read.out["ask"]["data"]["map"], files[1]["url"]);
     let saved = read.out["saved"].as_array().unwrap();
     assert_eq!(saved.len(), 3);
     // In the order of the ask, each once.
@@ -867,7 +950,7 @@ fn text_from_the_board_never_reaches_a_terminal_raw() {
     ask["title"] = json!(nasty);
     ask["options"][0]["label"] = json!(nasty);
     ask["refs"] = json!({ "topic": nasty });
-    ask["project"] = json!({ nasty: nasty });
+    ask["data"] = json!({ nasty: nasty });
     board.write("ask.json", &ask);
     assert_eq!(board.eng(&["push", "q", "ask.json"]).code, 0);
     board.answer("q", "a", "\u{1b}[31mred\u{202e}\u{9b}");

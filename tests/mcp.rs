@@ -475,6 +475,12 @@ fn a_path_is_absolute_or_it_is_refused() {
         let refusal = client.refused("push", json!({ "id": "q", "ask": ask }), "usage", "mend");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains("/files/1/path"), "{message}");
+        let mut inside = showing(json!([]));
+        inside["data"] = json!({ "beds": [{ "photo": { "path": path } }] });
+        let push = json!({ "id": "q", "ask": inside });
+        let refusal = client.refused("push", push, "usage", "mend");
+        let message = refusal["message"].as_str().unwrap();
+        assert!(message.contains("/data"), "{message}");
         let read = json!({ "id": "q", "dir": path });
         client.refused("mine", read, "usage", "mend");
     }
@@ -840,14 +846,14 @@ fn a_text_that_looks_like_a_message_stays_a_text() {
     let mut hostile = ask();
     hostile["title"] = json!(nasty);
     hostile["options"][0]["label"] = json!(nasty);
-    hostile["project"] = json!({ &*nasty: nasty });
+    hostile["data"] = json!({ &*nasty: nasty });
     hostile["refs"] = json!({ "topic": nasty });
     client.done("push", json!({ "id": "q", "ask": hostile }));
     let note: &'static str = Box::leak(nasty.clone().into_boxed_str());
     board.answer("q", "a", note);
     let read = client.done("mine", json!({ "id": "q" }));
     assert_eq!(read["ask"]["title"], nasty);
-    assert_eq!(read["ask"]["project"][&*nasty], nasty);
+    assert_eq!(read["ask"]["data"][&*nasty], nasty);
     let inbox = client.done("inbox", json!({}));
     assert_eq!(inbox["asks"][0]["note"], nasty);
     assert_eq!(inbox["asks"][0]["label"], nasty);

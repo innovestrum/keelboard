@@ -7,7 +7,7 @@
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 
 /** Fills the parts of the template `texts` and the options; `name` groups the options of one ask. */
-function showTexts({ question, why, blocks, context, files, project, options }, ask, name) {
+function showTexts({ question, why, blocks, context, files, data, options }, ask, name) {
   question.textContent = ask.question;
   for (const [node, text] of [[why, ask.why], [blocks, ask.blocks]]) {
     node.hidden = !text;
@@ -15,7 +15,7 @@ function showTexts({ question, why, blocks, context, files, project, options }, 
   }
   context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text })));
   files.replaceChildren(...(ask.files ?? []).map(fileView));
-  project.hidden = !ask.hasProject;
+  data.hidden = !ask.hasData;
   options.hidden = !ask.options?.length;
   options.replaceChildren(...(ask.options ?? []).map((option) => optionView(option, option.key === ask.recommended, name)));
 }

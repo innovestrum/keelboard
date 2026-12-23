@@ -311,7 +311,7 @@ async function hostileBoard() {
       { name: payload("download"), url: download },
       { name: payload("missing"), url: missing },
     ],
-    project: { hidden: true },
+    data: { hidden: true },
   };
   await push("hostile", ask);
   await settled("recorded", { ...ask, record: payload("record"), note: payload("note") });
@@ -358,7 +358,7 @@ const checks = {
     assert.equal(await page.get(`document.querySelector("h2 .tag").textContent`), `Answered: ${payload("label")}`);
     await page.get(`document.querySelector("h2 button").click()`);
     const shown = await page.get("document.body.textContent");
-    assert(shown.includes("This ask has project data that this page doesn't show."));
+    assert(shown.includes("This ask has data that this page doesn't show."));
     assert.equal(await page.get(`document.querySelectorAll("b, #list script, .card iframe").length`), 0);
     assert.equal(await page.get(`document.images.length`), 1, "only the picture itself");
     await page.until("the picture loads", "document.images[0].naturalWidth === 1");

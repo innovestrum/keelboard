@@ -20,8 +20,12 @@ use crate::blobs::BlobId;
 use crate::error::Error;
 use crate::http::{blob_response, Listener};
 use crate::listening::Fetched;
-use crate::model::{is_name_byte, Exchange, Role, Versioned};
+use crate::model::{is_name_byte, Exchange, Problems, Role, Versioned};
 use crate::store::Store;
+
+/// The most data of a template that an inbox carries for one answer: ten of 16 KiB would fill much of an
+/// agent's context.
+const INLINE_DATA_BYTES: usize = 2 * 1024;
 
 /// Behind the check for a role's token.
 pub(super) fn routes() -> Router<Shared> {
@@ -219,6 +223,10 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
         "state": state(&pushed.ask, answer.as_ref()),
         "long": pushed.long,
     });
+    let lacks = store.data_lacks(&pushed.ask.doc);
+    if !lacks.is_empty() {
+        reply["dataLacks"] = lacks.into();
+    }
     if let Some(Exchange { ask, answer }) = pushed.replaced {
         reply["replaced"] = json!({ "id": ask.id });
         put_answer(&mut reply["replaced"], &ask, answer.as_ref());
@@ -237,7 +245,8 @@ async fn inbox(
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
     let inbox = next_inbox(&shared, &role, query.as_deref(), &headers).await?;
-    let answers = inbox.asks.iter().filter_map(|ask| fetched(ask, &inbox.now));
+    let answers = inbox.asks.iter();
+    let answers = answers.filter_map(|(ask, _)| fetched(ask, &inbox.now));
     // Before the listener goes, so that no page sees the one without the other.
     shared.board.fetched(&role, answers.collect());
     if let Some(listener) = inbox.listener.filter(|_| inbox.waited_out) {
@@ -261,16 +270,17 @@ async fn peek(
     if let Some(listener) = inbox.listener {
         listener.end_quietly();
     }
-    let to_settle = inbox.asks.iter().filter(|ask| can_be_settled(ask)).count();
+    let to_settle = inbox.asks.iter().filter(|(ask, _)| can_be_settled(ask));
     Ok(json_response(
-        &json!({ "cursor": inbox.cursor, "toSettle": to_settle }),
+        &json!({ "cursor": inbox.cursor, "toSettle": to_settle.count() }),
     ))
 }
 
 /// A role's inbox, and how the wait for it went.
 struct Inbox {
     cursor: i64,
-    asks: Vec<Exchange>,
+    /// Each with what is known to be wrong in its template.
+    asks: Vec<(Exchange, Option<Problems>)>,
     now: String,
     /// The caller among the listeners, if it had to wait.
     listener: Option<Listener>,
@@ -295,7 +305,12 @@ async fn next_inbox(
             if since == Some(cursor) && !waited_out {
                 return Ok(Err(s.page_cursor()?));
             }
-            Ok(Ok((cursor, s.unsettled(&asked)?, s.now())))
+            let mut asks = Vec::new();
+            for ask in s.unsettled(&asked)? {
+                let problems = s.problems(&ask.ask.id)?;
+                asks.push((ask, problems));
+            }
+            Ok(Ok((cursor, asks, s.now())))
         };
         let board_at = match board.call(read).await?? {
             Ok((cursor, asks, now)) => {
@@ -318,9 +333,17 @@ async fn next_inbox(
     }
 }
 
-/// A reopened ask is in the inbox and waits for the owner.
-fn can_be_settled(Exchange { answer, .. }: &Exchange) -> bool {
-    answer.as_ref().is_none_or(|a| kind(a) != "reopened")
+/// A reopened ask is in the inbox and waits for the owner. So does one that is there only because of its
+/// template.
+fn can_be_settled(Exchange { ask, answer }: &Exchange) -> bool {
+    match answer {
+        Some(answer) => kind(answer) != "reopened",
+        None => is_removed(ask),
+    }
+}
+
+fn is_removed(ask: &Versioned) -> bool {
+    ask.doc.get("removedAt").is_some()
 }
 
 /// What the owner's page says of an answer once its role has got it. A removal has none.
@@ -333,12 +356,14 @@ fn fetched(Exchange { ask, answer }: &Exchange, now: &str) -> Option<Fetched> {
     })
 }
 
-fn inbox_entry(Exchange { ask, answer }: &Exchange) -> Value {
+fn inbox_entry((Exchange { ask, answer }, problems): &(Exchange, Option<Problems>)) -> Value {
     let mut entry = match answer {
-        Some(answer) => said(ask, answer),
-        None => json!({ "kind": "removed", "at": ask.doc["removedAt"] }),
+        Some(answer) => said(ask, answer, Detail::Brief),
+        None if is_removed(ask) => json!({ "kind": "removed", "at": ask.doc["removedAt"] }),
+        None => json!({ "kind": "problem" }),
     };
     entry["id"] = ask.id.clone().into();
+    put_problems(&mut entry, ask, problems.as_ref());
     if let Some(refs) = ask.doc.get("refs") {
         entry["refs"] = refs.clone();
     }
@@ -427,7 +452,12 @@ async fn mine(
         });
     }
     let read = move |s: &mut Store| match &id {
-        Some(id) => Ok(whole(&s.readable(&role, id)?)),
+        Some(id) => {
+            let exchange = s.readable(&role, id)?;
+            let mut reply = whole(&exchange);
+            put_problems(&mut reply, &exchange.ask, s.problems(id)?.as_ref());
+            Ok(reply)
+        }
         None => list(s, &role),
     };
     Ok(json_response(&board.call(read).await??))
@@ -462,8 +492,11 @@ fn list(store: &Store, role: &Role) -> crate::Result<Value> {
             entry["refs"] = refs.clone();
         }
         // "Later" is in no inbox, so what the owner wrote with it would reach nobody.
-        if let Some(note) = answer.as_ref().filter(|_| state == "later").and_then(note) {
-            entry["note"] = note.into();
+        if let Some(later) = answer.as_ref().filter(|_| state == "later") {
+            if let Some(note) = note(later) {
+                entry["note"] = note.into();
+            }
+            put_prepared(&mut entry, later, Detail::Brief);
         }
         asks.push(entry);
     }
@@ -486,20 +519,67 @@ fn whole(Exchange { ask, answer }: &Exchange) -> Value {
 
 fn put_answer(reply: &mut Value, ask: &Versioned, answer: Option<&Versioned>) {
     if let Some(answer) = answer {
-        reply["answer"] = said(ask, answer);
+        reply["answer"] = said(ask, answer, Detail::Whole);
+    }
+}
+
+/// What the owner's page has told of the ask's template.
+fn put_problems(reply: &mut Value, ask: &Versioned, problems: Option<&Problems>) {
+    if let Some(Problems { ask_version, seen }) = problems {
+        let template = json!({ "name": ask.doc["template"] });
+        reply["problems"] =
+            json!({ "askVersion": ask_version, "template": template, "seen": seen });
+    }
+}
+
+/// How much of a template's data goes into a reply.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Detail {
+    /// A list that is never cut says how big it is, and `mine` with the ask's id has it.
+    Brief,
+    Whole,
+}
+
+/// What a template made for this answer, and for which ask: the session that reads it is often not the
+/// one that wrote the ask.
+fn put_prepared(out: &mut Value, answer: &Versioned, detail: Detail) {
+    let doc = &answer.doc;
+    let words = text(doc, "words");
+    // A migrated one can be empty.
+    let data = doc.get("data").filter(|data| **data != json!({}));
+    if words.is_none() && data.is_none() {
+        return;
+    }
+    if let Some(words) = words {
+        out["words"] = words.into();
+    }
+    if let Some(data) = data {
+        let size = data.to_string().len();
+        // An answer that no longer counts is only looked up.
+        let is_small = size <= INLINE_DATA_BYTES && doc.get("reopened").is_none();
+        if is_small || detail == Detail::Whole {
+            out["data"] = data.clone();
+        } else {
+            out["dataBytes"] = size.into();
+        }
+    }
+    for field in ["askVersion", "template", "madeFor"] {
+        if let Some(value) = doc.get(field) {
+            out[field] = value.clone();
+        }
     }
 }
 
 /// What the owner said. A field that would be empty is left out, and so is `answerVersion` when there
 /// is nothing to settle.
-fn said(ask: &Versioned, answer: &Versioned) -> Value {
+fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
     let doc = &answer.doc;
     let kind = kind(answer);
     let mut out = json!({ "kind": kind });
     if !matches!(kind, "later" | "reopened") {
         out["answerVersion"] = answer.version.into();
     }
-    for field in ["choice", "at", "auth", "record", "project"] {
+    for field in ["choice", "at", "auth", "record"] {
         if let Some(value) = doc.get(field).filter(|v| !v.is_null()) {
             out[field] = value.clone();
         }
@@ -507,6 +587,7 @@ fn said(ask: &Versioned, answer: &Versioned) -> Value {
     if let Some(note) = note(answer) {
         out["note"] = note.into();
     }
+    put_prepared(&mut out, answer, detail);
     if kind != "later" && corrected_since(ask, answer) {
         out["corrected"] = true.into();
     } else if let Some(label) = label(ask, doc) {
@@ -519,11 +600,15 @@ fn kind(answer: &Versioned) -> &'static str {
     if answer.doc.get("reopened").is_some() {
         return "reopened";
     }
-    match (text(&answer.doc, "choice"), note(answer)) {
-        (Some("later"), _) => "later",
-        (Some(_), Some(_)) => "choice_with_note",
-        (Some(_), None) => "choice",
-        (None, _) => "own_words",
+    let has_more = note(answer).is_some()
+        || answer.doc.get("words").is_some()
+        || answer.doc.get("data").is_some();
+    match text(&answer.doc, "choice") {
+        Some("later") => "later",
+        // Whatever comes with a choice can limit it.
+        Some(_) if has_more => "choice_with_note",
+        Some(_) => "choice",
+        None => "own_words",
     }
 }
 
@@ -582,7 +667,7 @@ fn or_answer<T>(store: &Store, out: crate::Result<T>) -> crate::Result<Result<T,
         Err(e) => return Err(e),
     };
     let ask = store.ask(&answer.id)?;
-    let answer = ask.map(|ask| said(&ask, &answer));
+    let answer = ask.map(|ask| said(&ask, &answer, Detail::Whole));
     Ok(out.map_err(|e| Refused::from(e).with("answer", answer)))
 }
 

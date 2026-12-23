@@ -9,8 +9,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
 use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
-use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{AnswerIn, BlobId, BlobMeta, Error, LongText, Pushed, Role, Store, Upload, Volume};
+use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_WORDS_CHARS};
+use keelboard::{
+    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Role,
+    Store, Templates, Upload, Volume,
+};
 use serde_json::{json, Value};
 
 mod common;
@@ -46,9 +49,17 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         note: note.into(),
         for_created_at: created.into(),
         ask_version: 1,
-        project: None,
+        prepared: None,
         auth: None,
     }
+}
+
+/// What a template adds to an answer, for tests in which only its data matters.
+fn with_data(data: Value) -> Option<Prepared> {
+    Some(Prepared {
+        data: data.as_object().unwrap().clone(),
+        ..Prepared::default()
+    })
 }
 
 fn with_text(field: &str, text: &str) -> Value {
@@ -236,7 +247,7 @@ fn an_ask_must_match_the_schema_and_its_id() {
             "files",
             json!([{ "name": "s", "url": "https://example.com/x.png" }]),
         ),
-        with("project", json!("not an object")),
+        with("data", json!("not an object")),
         with("issue", json!(7)),
         with("createdAt", json!("soonZ")),
         with("createdAt", json!("2026-12-08T09:00:00+02:00")),
@@ -284,7 +295,7 @@ fn an_ask_must_match_the_schema_and_its_id() {
 }
 
 /// Data that looks like the board's own fields, markup or a program is still only data.
-fn project_data() -> Value {
+fn free_data() -> Value {
     json!({
         "issue": 118, "status": "removed", "removedAt": T1, "role": "product", "": [],
         "floats": [0.1 + 0.2, 1.0, -0.0, 5e-324, 1.797_693_134_862_315_7e308, 52.520_008_123_456_78],
@@ -294,14 +305,14 @@ fn project_data() -> Value {
 }
 
 #[test]
-fn project_data_comes_back_equal_and_means_nothing_to_the_board() {
+fn free_data_comes_back_equal_and_means_nothing_to_the_board() {
     let mut s = store();
     let mut doc = ask(&ENG, T1);
-    doc["project"] = project_data();
+    doc["data"] = free_data();
     s.push(&ENG, "q1-1", doc.clone(), None).unwrap();
     assert_eq!(s.ask("q1-1").unwrap().unwrap().doc, doc);
     let given = AnswerIn {
-        project: project_data().as_object().cloned(),
+        prepared: with_data(free_data()),
         ..answer(None, "", T1)
     };
     s.answer_ask("q1-1", given).unwrap();
@@ -309,20 +320,20 @@ fn project_data_comes_back_equal_and_means_nothing_to_the_board() {
     assert_eq!(s.push(&ENG, "q1-1", doc, None).unwrap().ask.version, 1);
     let taken = s.settle(&ENG, "q1-1", Some(1), None).unwrap();
     let given = taken.answer.unwrap().doc;
-    assert_eq!(given["project"], project_data());
+    assert_eq!(given["data"], free_data());
     assert_eq!(given["choice"], Value::Null);
-    assert_eq!(taken.ask.doc["project"], project_data());
+    assert_eq!(taken.ask.doc["data"], free_data());
     s.reopen("q1-1").unwrap();
     let removed = s.remove("q1-1", None).unwrap();
     assert_eq!(s.ask("q1-1").unwrap().unwrap().doc, removed.doc);
-    assert_eq!(removed.doc["project"], project_data());
+    assert_eq!(removed.doc["data"], free_data());
 }
 
-/// `doc` with its project data padded until the whole takes `size` bytes.
+/// `doc` with its data padded until the whole takes `size` bytes.
 fn padded(mut doc: Value, size: usize) -> Value {
-    doc["project"] = json!({ "pad": "" });
+    doc["data"] = json!({ "pad": "" });
     let pad = size - doc.to_string().len();
-    doc["project"]["pad"] = json!("x".repeat(pad));
+    doc["data"]["pad"] = json!("x".repeat(pad));
     doc
 }
 
@@ -390,14 +401,14 @@ fn an_ask_or_answer_too_deep_to_read_back_is_refused() {
     let mut s = store();
     let deep = (0..200).fold(json!({}), |inner, _| json!({ "in": inner }));
     let mut doc = ask(&ENG, T1);
-    doc["project"] = deep.clone();
+    doc["data"] = deep.clone();
     assert!(matches!(
         s.push(&ENG, "q1-1", doc, None),
         Err(Error::Invalid(_))
     ));
     s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
     let given = AnswerIn {
-        project: deep.as_object().cloned(),
+        prepared: with_data(deep),
         ..answer(Some("a"), "", T1)
     };
     assert!(matches!(
@@ -424,12 +435,12 @@ fn an_answer_belongs_to_the_ask_it_was_given_to() {
         s.answer_ask("q1-1", answer(None, "  ", T1)),
         Err(Error::Invalid(_))
     ));
-    let empty_project = AnswerIn {
-        project: Some(serde_json::Map::new()),
+    let empty_data = AnswerIn {
+        prepared: with_data(json!({})),
         ..answer(None, "", T1)
     };
     assert!(matches!(
-        s.answer_ask("q1-1", empty_project),
+        s.answer_ask("q1-1", empty_data),
         Err(Error::Invalid(_))
     ));
     let a = s
@@ -757,11 +768,11 @@ fn a_file_waiting_for_its_push_outlasts_those_of_ended_asks() {
 }
 
 #[test]
-fn a_blob_named_only_in_project_data_stays_while_the_ask_is_open() {
+fn a_blob_named_only_in_data_stays_while_the_ask_is_open() {
     let mut s = store().with_blob_quota(100);
     let [base, keyed, quoted] = [1, 2, 3].map(|b| s.put_blob(&[b; 30], "image/png").unwrap().id);
     let mut doc = ask(&ENG, T1);
-    doc["project"] = json!({
+    doc["data"] = json!({
         "maps": [{ "base": base.url() }], keyed.url(): "a key", "text": format!("see {}", quoted.url())
     });
     s.push(&ENG, "q1-1", doc, None).unwrap();
@@ -976,7 +987,7 @@ fn migrated_ask() -> Value {
         "context": ["Two styles are ready."],
         "options": [{ "key": "a", "label": "Light", "detail": "One day." }, { "key": "b", "label": "Dark" }],
         "recommended": "a",
-        "project": {
+        "data": {
             "issue": 7, "pr": 12, "from": "issue-implementer",
             "images": [{
                 "name": "shot", "look": "top left",
@@ -1014,7 +1025,7 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             1,
             json!({
                 "title": "Name it", "question": "Which name?", "status": "open", "createdAt": T2, "role": "product",
-                "recommended": null, "project": { "issue": 7, "pr": null }
+                "recommended": null, "data": { "issue": 7, "pr": null }
             }),
         ),
         (
@@ -1022,7 +1033,7 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             2,
             json!({
                 "title": "Close me", "question": "Which?", "status": "open", "createdAt": T1, "role": "engineering",
-                "options": options, "project": { "issue": 8 }
+                "options": options, "data": { "issue": 8 }
             }),
         ),
         (
@@ -1031,7 +1042,7 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             json!({
                 "title": "Remove me", "question": "Which?", "status": "removed", "createdAt": T1, "role": "engineering",
                 "options": options, "removedAt": "2026-12-08T10:00:16.000Z",
-                "project": { "issue": 8 }
+                "data": { "issue": 8 }
             }),
         ),
     ];
@@ -1046,7 +1057,7 @@ fn a_schema_2_database_keeps_every_ask_and_answer() {
             2,
             json!({
                 "choice": "b", "note": "so said the owner", "at": "2026-12-08T10:00:11.000Z", "for": T1,
-                "project": { "marks": { "m1": { "choice": "a", "note": "too hard" } } }
+                "data": { "marks": { "m1": { "choice": "a", "note": "too hard" } } }
             }),
         )),
         Some((
@@ -1159,7 +1170,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 5);
+    assert_eq!(v, 6);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1446,7 +1457,7 @@ fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
     let mut s = store();
     let one = s.put_blob(b"picture", "image/png").unwrap();
     let mut doc = ask_showing(&one);
-    doc["project"] = json!({ "map": one.id.url(), "ratio": 0.1 });
+    doc["data"] = json!({ "map": one.id.url(), "ratio": 0.1 });
     let pushed = s.push(&ENG, "q", doc.clone(), None).unwrap();
     s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
     let events = s.cursor().unwrap();
@@ -1454,7 +1465,7 @@ fn the_same_content_under_a_live_id_succeeds_and_changes_nothing() {
         let url = s.put_blob(bytes, ty).unwrap().id.url();
         let mut again = doc.clone();
         again["files"][0]["url"] = json!(url);
-        again["project"]["map"] = json!(url);
+        again["data"]["map"] = json!(url);
         s.push(&ENG, "q", again, None)
     };
     for version in [None, Some(1), Some(7)] {
@@ -1773,7 +1784,7 @@ fn a_push_never_deletes_a_file_the_next_one_may_name() {
     let [before, again, moved] =
         [b"one", b"one", b"two"].map(|b| s.put_blob(b, "image/png").unwrap());
     let mut doc = ask_showing(&before);
-    doc["project"] = json!({ "map": moved.id.url() });
+    doc["data"] = json!({ "map": moved.id.url() });
     s.push(&ENG, "q", doc.clone(), None).unwrap();
     doc["files"][0]["url"] = json!(again.id.url());
     assert_eq!(s.push(&ENG, "q", doc, None).unwrap().ask.version, 1);
@@ -1821,7 +1832,7 @@ fn a_deleted_ask_leaves_no_text_in_any_file() {
     let long = format!("{SECRET} ").repeat(500);
     doc["title"] = json!(SECRET);
     doc["context"] = json!([long, long]);
-    doc["project"] = json!({ "secret": SECRET });
+    doc["data"] = json!({ "secret": SECRET });
     for id in ["settled", "withdrawn"] {
         s.push(&ENG, id, doc.clone(), None).unwrap();
         s.answer_ask(id, answer(Some("later"), &long, T1)).unwrap();
@@ -1903,7 +1914,7 @@ fn a_schema_3_database_keeps_every_ask_and_opens_the_closed_ones() {
             ask.doc["question"],
             "Which \"style\" ships? \u{0} \\ \u{1F5FA} так"
         );
-        assert_eq!(ask.doc["project"], json!({ "issue": 7, "ratio": 0.1 }));
+        assert_eq!(ask.doc["data"], json!({ "issue": 7, "ratio": 0.1 }));
     }
     let left: Vec<_> = s
         .unsettled(&ENG)
@@ -2530,7 +2541,8 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
         [&long],
     )
     .unwrap();
-    conn.pragma_update(None, "user_version", 4).unwrap();
+    conn.execute_batch("drop table problems; pragma user_version = 4;")
+        .unwrap();
     drop(conn);
     let mut s = Store::open(&db).unwrap();
     s.settle(&ENG, "q", Some(1), None).unwrap();
@@ -2552,7 +2564,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 5, "an older build would open it");
+    assert_eq!(version, 6, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2581,10 +2593,10 @@ fn an_ask_names_only_files_the_board_has_and_none_of_another_roles() {
         assert_eq!(refused(&mut s, "q", doc.clone(), None), "/files/1/url");
         assert_eq!(refused(&mut s, "mine", doc, Some(1)), "/files/1/url");
         let mut doc = ask_showing(&fresh);
-        doc["project"] = json!({ "deep": [{ "map": url }] });
-        assert_eq!(refused(&mut s, "q", doc.clone(), None), "/project");
+        doc["data"] = json!({ "deep": [{ "map": url }] });
+        assert_eq!(refused(&mut s, "q", doc.clone(), None), "/data");
         doc["status"] = json!("draft");
-        assert_eq!(refused(&mut s, "q", doc, None), "/project");
+        assert_eq!(refused(&mut s, "q", doc, None), "/data");
     }
     assert_eq!(s.cursor().unwrap(), events);
     // One of its own asks may be the only one that has it, and a file no ask names yet is nobody's.
@@ -2660,15 +2672,15 @@ fn bringing(n: usize) -> Value {
 fn a_push_names_every_file_it_brings_and_none_that_did_not_come() {
     let mut s = store();
     let one = [upload(1, 9)];
-    let in_project = |value: &str| {
+    let in_data = |value: &str| {
         let mut doc = bringing(1);
-        doc["project"] = json!({ "map": value });
+        doc["data"] = json!({ "map": value });
         doc
     };
     for (doc, field) in [
         (bringing(2), "/files/1/url"),
-        (in_project("upload:1"), "/project"),
-        (in_project("upload:99999999999999999999999"), "/project"),
+        (in_data("upload:1"), "/data"),
+        (in_data("upload:99999999999999999999999"), "/data"),
     ] {
         match s.push_with_files(&ENG, "q", doc, None, &one) {
             Err(Error::UnknownFile { field: named, .. }) => assert_eq!(named, field),
@@ -2676,14 +2688,14 @@ fn a_push_names_every_file_it_brings_and_none_that_did_not_come() {
         }
     }
     let two = [upload(1, 9), upload(2, 9)];
-    match s.push_with_files(&ENG, "q", in_project("see upload:1"), None, &two) {
+    match s.push_with_files(&ENG, "q", in_data("see upload:1"), None, &two) {
         Err(Error::Invalid(told)) => assert!(told.contains("upload:1"), "{told}"),
         other => panic!("{other:?}"),
     }
     assert_eq!((s.cursor().unwrap(), ids(&s).len()), (0, 0));
-    // A push that brings none has nothing to put there: in `project` it is the project's own text.
+    // A push that brings none has nothing to put there: in `data` it is the project's own text.
     let mut own = ask(&ENG, T1);
-    own["project"] = json!({ "slot": "upload:3" });
+    own["data"] = json!({ "slot": "upload:3" });
     let pushed = s.push(&ENG, "own", own.clone(), None).unwrap();
     assert_eq!(pushed.ask.doc, own);
     assert!(matches!(
@@ -2893,7 +2905,7 @@ fn a_push_makes_room_for_its_files_but_never_at_the_cost_of_one_it_names() {
     };
     // The first would go first, but the new ask shows it again.
     let mut doc = bringing(1);
-    doc["project"] = json!({ "before": first.url() });
+    doc["data"] = json!({ "before": first.url() });
     s.push_with_files(&ENG, "q", doc, None, &[upload(3, 60)])
         .unwrap();
     assert!(s.blob(first).unwrap().is_some());
@@ -2927,4 +2939,337 @@ fn a_push_without_files_goes_up_on_a_board_over_its_quota() {
     let mut s = s.with_blob_quota(50);
     s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
     assert_eq!(ids(&s), held);
+}
+
+// ---- templates and what they add to an answer (ADR-0017) ----
+
+/// A store that has the template `beds`.
+fn store_with_beds() -> Store {
+    let example =
+        json!({ "beds": [{ "name": "North", "bulbs": 40, "photo?": { "path": "a.png" } }] });
+    store().with_templates(Templates::default().with("beds", example))
+}
+
+fn beds_ask() -> Value {
+    let mut doc = ask(&ENG, T1);
+    doc["template"] = json!("beds");
+    doc["data"] = json!({ "beds": [{ "name": "North" }, { "name": "South", "bulbs": 12 }] });
+    doc
+}
+
+/// What the template made for option `b`.
+fn made() -> Prepared {
+    Prepared {
+        words: "Daffodils in the south bed.".into(),
+        data: json!({ "south": "daffodils" }).as_object().unwrap().clone(),
+        words_for: Some("b".into()),
+        template: Some("beds".into()),
+        made_for: None,
+    }
+}
+
+fn made_answer(choice: Option<&str>, prepared: Prepared) -> AnswerIn {
+    AnswerIn {
+        prepared: Some(prepared),
+        ..answer(choice, "", T1)
+    }
+}
+
+#[test]
+fn a_push_names_a_template_the_board_has_and_an_ask_that_is_up_keeps_its_own() {
+    let mut s = store();
+    match s.push(&ENG, "q", beds_ask(), None) {
+        Err(Error::UnknownTemplate { name, known, .. }) => {
+            assert_eq!((&*name, known.len()), ("beds", 0));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(s.cursor().unwrap(), 0);
+    let mut s = store_with_beds();
+    for name in ["", "Beds", "../beds", &"b".repeat(65)] {
+        let mut doc = beds_ask();
+        doc["template"] = json!(name);
+        assert!(matches!(
+            s.push(&ENG, "q", doc, None),
+            Err(Error::Invalid(_))
+        ));
+    }
+    let up = s.push(&ENG, "q", beds_ask(), None).unwrap().ask;
+    assert_eq!(up.doc, beds_ask());
+    assert_eq!(s.data_lacks(&up.doc), ["beds[].bulbs: 1 of 2"]);
+
+    // The template is gone. The ask stays, a push that is sent again still succeeds, and the owner answers.
+    let mut s = s.with_templates(Templates::default());
+    assert_eq!(s.push(&ENG, "q", beds_ask(), None).unwrap().ask.version, 1);
+    let mut corrected = beds_ask();
+    corrected["question"] = json!("Which bulbs?");
+    assert!(matches!(
+        s.push(&ENG, "q", corrected, Some(1)),
+        Err(Error::UnknownTemplate { .. })
+    ));
+    s.answer_ask("q", made_answer(Some("b"), made())).unwrap();
+}
+
+#[test]
+fn an_answer_keeps_what_the_template_made_and_whom_it_was_for() {
+    let mut s = store_with_beds();
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    let saved = s.answer_ask("q", made_answer(Some("b"), made())).unwrap();
+    let want = json!({
+        "choice": "b", "note": "", "at": saved.doc["at"], "for": T1, "askVersion": 1,
+        "words": "Daffodils in the south bed.", "data": { "south": "daffodils" }, "wordsFor": "b",
+        "template": { "name": "beds" }
+    });
+    assert_eq!(saved.doc, want);
+    assert_eq!(s.answer("q").unwrap().unwrap(), saved);
+
+    // The next answer replaces words and data together, also with none.
+    let plain = s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    for field in ["words", "data", "wordsFor", "template", "madeFor"] {
+        assert!(plain.doc.get(field).is_none(), "{field}");
+    }
+    // With "later" they wait for their option. Alone, words or data are an answer.
+    let later = s.answer_ask("q", made_answer(Some("later"), made()));
+    assert_eq!(later.unwrap().doc["wordsFor"], "b");
+    for (words, data) in [("Only words.", json!({})), (" ", json!({ "x": 1 }))] {
+        let alone = Prepared {
+            words: words.into(),
+            data: data.as_object().unwrap().clone(),
+            ..Prepared::default()
+        };
+        s.answer_ask("q", made_answer(None, alone)).unwrap();
+    }
+
+    // Kept through a correction: the agent learns for which version it was made.
+    let mut corrected = beds_ask();
+    corrected["question"] = json!("Which bulbs?");
+    s.push(&ENG, "q", corrected, Some(1)).unwrap();
+    for (made_for, kept) in [(1, json!(1)), (2, Value::Null)] {
+        let prepared = Prepared {
+            made_for: Some(made_for),
+            ..made()
+        };
+        let given = AnswerIn {
+            ask_version: 2,
+            ..made_answer(Some("b"), prepared)
+        };
+        assert_eq!(s.answer_ask("q", given).unwrap().doc["madeFor"], kept);
+    }
+}
+
+#[test]
+fn an_answer_over_a_limit_or_with_words_for_another_option_is_refused_whole() {
+    let mut s = store_with_beds();
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    // In characters and in bytes: a Cyrillic letter takes two of these.
+    let words = |n| Prepared {
+        words: "я".repeat(n),
+        ..made()
+    };
+    let data = |n: usize| Prepared {
+        data: json!({ "x": "y".repeat(n - 8) })
+            .as_object()
+            .unwrap()
+            .clone(),
+        ..made()
+    };
+    let most = Prepared {
+        data: data(MAX_ANSWER_DATA_BYTES).data,
+        ..words(MAX_WORDS_CHARS)
+    };
+    let full = s.answer_ask("q", made_answer(Some("b"), most)).unwrap();
+    assert_eq!(full.doc["data"].to_string().len(), MAX_ANSWER_DATA_BYTES);
+
+    let long = s.answer_ask("q", made_answer(Some("b"), words(MAX_WORDS_CHARS + 1)));
+    match long {
+        Err(Error::TooLong { texts, .. }) => assert_eq!(
+            (&*texts[0].field, texts[0].length, texts[0].limit),
+            ("/words", MAX_WORDS_CHARS + 1, MAX_WORDS_CHARS)
+        ),
+        other => panic!("{other:?}"),
+    }
+    let big = s.answer_ask("q", made_answer(Some("b"), data(MAX_ANSWER_DATA_BYTES + 1)));
+    assert!(
+        matches!(big, Err(Error::AnswerDataTooBig { size, .. }) if size == MAX_ANSWER_DATA_BYTES + 1)
+    );
+
+    let with = |change: fn(&mut Prepared)| {
+        let mut prepared = made();
+        change(&mut prepared);
+        prepared
+    };
+    for (choice, prepared) in [
+        (Some("a"), made()),
+        (None, made()),
+        (Some("later"), with(|p| p.words_for = Some("z".into()))),
+        (Some("b"), with(|p| p.template = Some("Not a name".into()))),
+        (Some("b"), with(|p| p.made_for = Some(0))),
+        (Some("b"), with(|p| p.made_for = Some(2))),
+        (
+            Some("b"),
+            with(|p| (p.words, p.data) = (" ".into(), serde_json::Map::new())),
+        ),
+    ] {
+        let case = format!("{choice:?} {prepared:?}");
+        let refused = s.answer_ask("q", made_answer(choice, prepared));
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{case}");
+    }
+    assert_eq!(s.answer("q").unwrap().unwrap(), full);
+    assert_eq!(s.cursor().unwrap(), 2);
+}
+
+fn problem(what: &str) -> Problem {
+    Problem {
+        what: what.into(),
+        line: Some(4),
+        when: ProblemWhen::Loading,
+    }
+}
+
+#[test]
+fn a_problem_counts_only_for_the_ask_as_it_stands() {
+    let mut s = store_with_beds();
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    s.push(&ENG, "plain", ask(&ENG, T1), None).unwrap();
+    let quiet = s.owner_cursor(&ENG).unwrap();
+    // The ask of the page is another one by now, or has no template.
+    s.note_problem("q", T2, 1, problem("x")).unwrap();
+    s.note_problem("q", T1, 2, problem("x")).unwrap();
+    s.note_problem("plain", T1, 1, problem("x")).unwrap();
+    assert!(matches!(
+        s.note_problem("gone", T1, 1, problem("x")),
+        Err(Error::NotFound(_))
+    ));
+    assert!(matches!(
+        s.note_problem("q", T1, 1, problem(" ")),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(s.owner_cursor(&ENG).unwrap(), quiet);
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
+}
+
+#[test]
+fn a_problem_told_twice_is_one_and_a_loop_of_them_ends() {
+    let mut s = store_with_beds();
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    let quiet = s.owner_cursor(&ENG).unwrap();
+    s.note_problem("q", T1, 1, problem(&"ї".repeat(400)))
+        .unwrap();
+    let woken = s.owner_cursor(&ENG).unwrap();
+    assert!(woken > quiet);
+    s.note_problem("q", T1, 1, problem(&"ї".repeat(400)))
+        .unwrap();
+    assert_eq!(s.owner_cursor(&ENG).unwrap(), woken);
+    for n in 0..20 {
+        s.note_problem("q", T1, 1, problem(&format!("no. {n}")))
+            .unwrap();
+    }
+    let known = s.problems("q").unwrap().unwrap();
+    assert_eq!((known.ask_version, known.seen.len()), (1, 5));
+    assert_eq!(known.seen[0], problem(&"ї".repeat(300)));
+    assert_eq!(s.cursor().unwrap(), 1 + 5);
+    let told = s.unsettled(&ENG).unwrap().remove(0);
+    assert_eq!((&*told.ask.id, told.answer), ("q", None));
+    let log = s.events_since(0, 100).unwrap();
+    assert!(log.iter().all(|e| !e.payload.to_string().contains("no.")));
+}
+
+#[test]
+fn a_problem_goes_with_its_version_and_with_its_ask() {
+    let mut s = store_with_beds();
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    s.note_problem("q", T1, 1, problem("x")).unwrap();
+    // The same push again is no new version. A correction is one.
+    s.push(&ENG, "q", beds_ask(), None).unwrap();
+    assert!(s.problems("q").unwrap().is_some());
+    let mut corrected = beds_ask();
+    corrected["question"] = json!("Which bulbs?");
+    s.push(&ENG, "q", corrected, Some(1)).unwrap();
+    assert!(s.problems("q").unwrap().is_none());
+    s.note_problem("q", T1, 2, problem("again")).unwrap();
+    // The owner's removal is all there is to say then.
+    s.remove("q", None).unwrap();
+    assert!(s.problems("q").unwrap().is_none());
+
+    s.push(&ENG, "settled", beds_ask(), None).unwrap();
+    s.note_problem("settled", T1, 1, problem("x")).unwrap();
+    s.answer_ask("settled", answer(Some("a"), "", T1)).unwrap();
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    s.note_problem("settled", T1, 1, problem("too late"))
+        .unwrap();
+    assert_eq!(s.problems("settled").unwrap().unwrap().seen.len(), 1);
+    s.delete_now("settled").unwrap();
+    assert!(s.problems("settled").unwrap().is_none());
+}
+
+/// `project` becomes `data`, and nothing else moves.
+#[test]
+fn a_schema_5_database_keeps_every_ask_and_answer_with_its_data() {
+    let dir = blob_dir("v5");
+    common::schema_5_board(&dir);
+    let db = dir.join("board.db");
+    let docs = |table: &str| -> Vec<(String, i64, Value)> {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let sql = format!("select id, version, doc from {table} order by rowid");
+        let mut stmt = conn.prepare(&sql).unwrap();
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, String>(2)?)));
+        rows.unwrap()
+            .map(|row| row.unwrap())
+            .map(|(id, version, doc)| (id, version, serde_json::from_str(&doc).unwrap()))
+            .collect()
+    };
+    let renamed = |table: &str| -> Vec<_> {
+        let mut rows = docs(table);
+        for (_, _, doc) in &mut rows {
+            let fields = doc.as_object_mut().unwrap();
+            if let Some(project) = fields.remove("project") {
+                assert!(fields.insert("data".into(), project).is_none());
+            }
+        }
+        rows
+    };
+    let (asks, answers) = (renamed("asks"), renamed("answers"));
+    let with_data = |rows: &[(String, i64, Value)]| {
+        let rows = rows.iter().filter(|(_, _, doc)| doc.get("data").is_some());
+        rows.count()
+    };
+    assert_eq!((asks.len(), with_data(&asks)), (9, 8));
+    assert_eq!((answers.len(), with_data(&answers)), (5, 4));
+
+    let mut s = Store::open(&db).unwrap();
+    assert_eq!((docs("asks"), docs("answers")), (asks, answers));
+    assert_eq!(s.cursor().unwrap(), 19);
+    let marks =
+        json!({ "marks": { "m1": { "choice": "a", "note": "too близько" } }, "project": 2 });
+    let taken = s.settle(&ENG, "answered", Some(1), None).unwrap();
+    assert_eq!(taken.answer.unwrap().doc["data"], marks);
+    // A file that only the data names stays with its ask.
+    let open = s.ask("open").unwrap().unwrap().doc;
+    let map = BlobId::from_url(open["data"]["map"].as_str().unwrap()).unwrap();
+    assert!(s.blob(map).unwrap().is_some());
+    // The client's push, sent again after the upgrade under the new name, is the same one.
+    assert_eq!(s.push(&ENG, "open", open, None).unwrap().ask.version, 1);
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The asks are rewritten before the migration meets the broken answer.
+#[test]
+fn a_schema_5_migration_that_fails_midway_changes_nothing() {
+    let dir = blob_dir("v5-fails");
+    common::schema_5_board(&dir);
+    let db = dir.join("board.db");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch("update answers set doc = '{' || doc where id = 'plain'")
+        .unwrap();
+    let before = raw(&db);
+    assert!(matches!(Store::open(&db), Err(Error::Db(_))));
+    assert_eq!(raw(&db), before);
+    conn.execute_batch("update answers set doc = substr(doc, 2) where id = 'plain'")
+        .unwrap();
+    drop(conn);
+    let s = Store::open(&db).unwrap();
+    assert!(s.ask("open").unwrap().unwrap().doc.get("project").is_none());
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
