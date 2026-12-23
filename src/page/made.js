@@ -74,6 +74,12 @@ function partsOf(sent, ask) {
   }
 }
 
+/** `next` behind those that wait, without the ones of which nothing would be left. */
+function withNext(waiting, { choice, words, data }) {
+  const next = Object.fromEntries(Object.entries({ choice, words, data }).filter(([, part]) => part !== undefined));
+  return [...waiting.filter((one) => !Object.keys(one).every((name) => name in next)), next];
+}
+
 /** By how much it is over what the board takes, or nothing. */
 function overIn({ words, data }) {
   const [letters, bytes] = [charactersIn(words), data ? bytesIn(data) : 0];

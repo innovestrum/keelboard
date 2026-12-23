@@ -381,7 +381,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await seconds(0.1);
         assert.equal(await page.get(`${cardOf(id)}.stage.waiting`), null, "something waits though the owner isn't in the template");
         await pressIn(page, frame, id, "#b");
-        await page.until("it waits", `${cardOf(id)}.stage.waiting?.answer?.choice === "b"`);
+        await page.until("it waits", `${cardOf(id)}.stage.waiting?.answers?.at(-1).choice === "b"`);
         if (id === "one") {
           await pressAt(page, await at(`${part(id, "options")}.querySelector("[value=a]")`));
           await until("the template has it back", () => frame.get(`ask.current.choice === "a"`));

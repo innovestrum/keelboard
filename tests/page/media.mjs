@@ -137,6 +137,8 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
   const FULL = `Boolean(document.querySelector(".window.full"))`;
   const PART = `document.querySelector(":popover-open")`;
   const COUNT = `document.querySelector(".kb-count")?.textContent`;
+  /** The choice, the words, and the option they were made for. */
+  const MARKED = `(({ held: { choice, extra } }) => [choice, extra?.words, extra?.wordsFor])(${cardOf("one")})`;
   const BAR = `document.querySelector(".window.full .window-bar p")?.textContent`;
   const wide = (page, width) => page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 0, mobile: false });
   const middleOf = (page, node) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
@@ -568,6 +570,10 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         await pressIn(page, gallery, ".kb-caption", { which: "gallery", press: phone ? tapAt : pressAt });
         assert.equal(await page.get(`[...stages].every((stage) => stage.isInSight())`), true, "only one of them is in sight");
       };
+      // To take one apart can cost the page a lot, so it does that only while the owner is in the template.
+      await page.get(`{ const real = partsOf; window.taken = 0; window.partsOf = (...sent) => (window.taken++, real(...sent)); }`);
+      await seconds(0.3);
+      assert.deepEqual(await page.get(`[${cardOf("one")}.stage.isInside(), window.taken]`), [false, 0], "it is taken apart with nobody there");
       await onFiles();
       await seconds(0.5);
       assert.equal(await page.get(held("one")), null, "the template takes a press on the files for its own");
@@ -581,6 +587,23 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       assert.equal(await page.get(held("one")), "b", "the template goes on after the owner has left it for the files");
       return page;
     }])),
+
+    async "words stay with the option they came with, when a finger marks two things before the template has the focus"() {
+      const mine = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
+        <script>document.querySelector("#spot").onpointerdown = () => {
+          ask.answer({ choice: "a", words: "first" });
+          ask.answer({ choice: "b" });
+          window.focused = document.hasFocus();
+        };</script>`;
+      await fresh({ templates: { mine } });
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      const { page, frame, press } = await shown({ template: "mine", data: {}, options }, { phone: true });
+      await press("#spot");
+      await page.until("the second is taken", `${held("one")} === "b"`);
+      assert.equal(await frame.get("window.focused"), false, "it had the focus, so nothing was held");
+      assert.deepEqual(await page.get(MARKED), ["b", "first", "a"]);
+      return page;
+    },
 
     async "what a template sends while something of it waits is the newer one"() {
       const mine = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
@@ -600,11 +623,10 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         this.holding = setTimeout(() => this.release(), 800);
       }; }`);
       await press("#spot");
-      await page.until("the first waits", `${cardOf("one")}.stage.waiting?.answer?.choice === "a"`);
+      await page.until("the first waits", `${cardOf("one")}.stage.waiting?.answers?.at(-1).choice === "a"`);
       await page.until("the second is taken", `${held("one")} === "b"`);
       await seconds(1);
-      const marked = `(({ held: { choice, extra } }) => [choice, extra.words, extra.wordsFor])(${cardOf("one")})`;
-      assert.deepEqual(await page.get(marked), ["b", "first", "a"], "the one that waited comes on top, or its words go with another option");
+      assert.deepEqual(await page.get(MARKED), ["b", "first", "a"], "the one that waited comes on top, or its words go with another option");
       return page;
     },
 

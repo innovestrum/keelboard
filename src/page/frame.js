@@ -41,7 +41,7 @@ const frame = (() => {
   let touched = -Infinity;
   let down = false;
   /** Prepared by a finger before the page could see that the owner is in here. */
-  let held = null;
+  let held = [];
 
   /** What is wrong with what the template gave to `answer`, or nothing. */
   function wrongIn(part) {
@@ -100,7 +100,8 @@ const frame = (() => {
       tell({ answer: sent });
       return;
     }
-    held = { ...held, ...sent };
+    // Each by itself, without the ones of which nothing would be left: words stay with the option they came with.
+    held = [...held.filter((one) => !Object.keys(one).every((name) => name in sent)), sent];
     setTimeout(flush, 60);
   }
 
@@ -120,8 +121,8 @@ const frame = (() => {
 
   function flush() {
     if (down) return;
-    if (held) tell({ answer: held });
-    held = null;
+    for (const one of held) tell({ answer: one });
+    held = [];
   }
 
   window.ask = Object.assign(given, { current, answer, onchange: null });

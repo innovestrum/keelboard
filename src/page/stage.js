@@ -278,7 +278,7 @@ class Stage {
     if (full === true) this.enlarge(isPressed);
     if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
-    if (isObject(answer)) this.answer(partsOf(answer, this.ask), isPressed);
+    if (isObject(answer)) this.answer([answer], isPressed);
   }
 
   startOver() {
@@ -345,16 +345,15 @@ class Stage {
    * take the focus by itself, so with no press in it at all nothing counts.
    */
   answer(sent, isPressed) {
-    // What waits is older. Its words stay with the option that they were made for.
-    const parts = this.owner.take && sent ? { ...this.waiting?.answer, ...sent } : null;
+    const parts = this.owner.take && this.isInside() ? this.partsIn([...(this.waiting?.answers ?? []), ...sent]) : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
-    if (!parts || !this.isInside() || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (parts && !TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
+    if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
+      if (!TELLS && unclearUntil() > performance.now() && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answers: sent });
       else this.tell({ current: this.owner.marks() });
       return;
     }
-    if (this.waiting?.full) delete this.waiting.answer;
+    if (this.waiting?.full) delete this.waiting.answers;
     else this.drop();
     this.taking = true;
     this.owner.take(parts, isPressed);
@@ -362,21 +361,27 @@ class Stage {
     this.taking = false;
   }
 
+  /** Each by itself, in order: words stay with the option that they came with. */
+  partsIn(sent) {
+    const all = sent.map((one) => partsOf(one, this.ask));
+    return all.every(Boolean) ? Object.assign({}, ...all) : null;
+  }
+
   /**
    * The press on the page that opened the ask, or a Tab into the frame, can hide the one that made this. If the
    * browser still counts a press when that one must be over, there was another.
    */
-  hold({ answer, full }) {
+  hold({ answers, full }) {
     const held = this.drop();
-    this.waiting = { ...held, ...(answer && { answer: { ...held?.answer, ...answer } }), ...(full && { full }) };
+    this.waiting = { ...held, ...(answers && { answers: answers.reduce(withNext, held?.answers ?? []) }), ...(full && { full }) };
     this.holding = setTimeout(() => this.release(), unclearUntil() + 10 - performance.now());
   }
 
   release() {
-    const { answer, full } = this.drop();
+    const { answers, full } = this.drop();
     const isPressed = this.notePress();
     if (full) this.enlarge(isPressed);
-    if (answer) this.answer(answer, isPressed);
+    if (answers) this.answer(answers, isPressed);
   }
 
   /** What was held, if anything. */
@@ -390,7 +395,7 @@ class Stage {
   /** The owner has gone on on the page, and what they do there counts. */
   letGo() {
     const held = this.drop();
-    if (held?.answer) this.tell({ current: this.owner.marks() });
+    if (held?.answers) this.tell({ current: this.owner.marks() });
     if (held?.full) this.tell({ full: false });
   }
 
