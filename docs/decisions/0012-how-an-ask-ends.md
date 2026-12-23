@@ -53,6 +53,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 
 - **The end they saw,** its `settledAt` or `withdrawnAt`. A page can be old: another browser of the owner's has reopened the ask, given a new answer, and the agent has settled that. A click on the old page must not undo it, nor delete it. Reopening is refused then (`EndMoved`), and a deletion leaves that ask alone and says so.
 - **Many asks are deleted in one write.** Those that no longer have the end the owner saw stay, and are named. One that is gone already is what the owner wanted.
+- **A removed ask can be deleted once its role has seen the removal,** which is the rule above. The page shows it until then, and says why it stays.
 - **If the agent settles in the same moment** as the owner reopens, its call is refused, before (`AlreadySettled`) or after (`NotAnswered`). If it comes before the owner's changed answer, that answer is refused, and the page keeps the text and offers to reopen.
 - **An agent learns of a reopening through `inbox`.** It isn't told of a deletion, because nothing is left for it to do: `mine` no longer has the ask, and its id stays used. So a deletion doesn't move its cursor ([0014](0014-agent-calls.md#inbox)).
 

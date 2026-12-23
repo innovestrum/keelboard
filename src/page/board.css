@@ -95,20 +95,48 @@ button.armed { color: var(--danger); }
 .hint { min-height: 1.6em; }
 .body .hint { margin: 10px 0 0; }
 
-#fold { margin-top: 20px; }
-#fold-head { min-height: 44px; padding: 8px 18px; font-size: 15px; font-weight: 600; }
+#archive-link { margin-left: auto; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; font-size: 14px; text-decoration: none; }
 .count { background: var(--line); color: var(--text); }
-#fold-body { padding-top: 4px; }
-.fold-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; margin: 0 0 12px; padding: 0 18px; }
-#fold-question:not(:empty) { margin-bottom: 12px; }
-#fold-problem { margin: 0 18px 12px; color: var(--danger); font-size: 14px; }
-#fold-problem:empty { display: none; }
-#fold .title { font-weight: 500; }
-.confirm { padding: 14px 16px; border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
-.confirm:focus { outline: none; }
-.confirm p { margin: 0 0 12px; }
-.confirm .question { margin-bottom: 4px; font-size: 16px; font-weight: 600; }
-.confirm button:not(.primary) { background: var(--card); }
+.back { display: inline-block; padding: 10px 0; }
+.archive-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+#archive-title { font-size: 20px; font-weight: 600; line-height: 1.4; }
+#archive-title:focus { outline: none; }
+#archive-view > .actions { margin: 14px 0 8px; }
+/* Room for its longest text, so that selecting moves nothing. */
+#archive-state { min-height: 1.6em; }
+#archive-said:not(:empty) { margin: 8px 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.delete { border-color: var(--danger); color: var(--danger); }
+button:disabled { opacity: 0.55; cursor: default; }
+#archive-entry { margin-top: 14px; }
+#archive-entry .body { padding-top: 18px; }
+#archive-empty { margin-top: 14px; }
+
+table { width: 100%; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; border-spacing: 0; background: var(--card); }
+th { padding: 4px 12px; color: var(--muted); font-size: 13px; font-weight: 400; text-align: left; }
+td { padding: 12px; border-top: 1px solid var(--line); vertical-align: top; }
+td.pick, th.pick { width: 48px; padding: 0; }
+th:nth-child(2) { width: 26%; }
+/* The whole cell is the box's: a finger needs 44 px. */
+.pick label { display: flex; align-items: center; justify-content: center; min-height: 48px; cursor: pointer; }
+.pick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.pick input:disabled { opacity: 0.4; cursor: default; }
+th.pick span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+td .title { font-size: inherit; text-decoration: none; }
+td .title:hover { text-decoration: underline; }
+td bdi { display: block; white-space: pre-line; }
+td time { line-height: 24px; white-space: nowrap; }
+tr.picked { background: var(--accent-soft); }
+tr:last-child td:first-child { border-bottom-left-radius: 11px; }
+tr:last-child td:last-child { border-bottom-right-radius: 11px; }
+tr.gone { color: var(--muted); }
+.phone { display: none; }
+
+dialog { max-width: min(520px, calc(100vw - 24px)); padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: inherit; }
+dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+dialog h2 { font-size: 18px; font-weight: 600; }
+dialog ul { margin: 10px 0 0; padding-left: 20px; }
+dialog p { margin: 10px 0 18px; }
+dialog .actions { justify-content: flex-end; }
 
 #door { padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 #door h2 { margin-bottom: 8px; font-size: 16px; font-weight: 600; }
@@ -173,15 +201,28 @@ textarea, #key { display: block; width: 100%; padding: 10px 12px; border: 1px so
 textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .body .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: 6px 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions [data-part="remove"], .actions [data-part="delete"] { margin-left: auto; }
+.actions [data-part="remove"] { margin-left: auto; }
+
+/* A table is too wide here: each row is a block of its own. */
+@media (max-width: 640px) {
+  #archive-table, tbody, tr, td { display: block; }
+  thead tr { display: flex; }
+  thead th:not(.pick) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  th.pick { width: auto; }
+  th.pick label { gap: 12px; padding: 0 15px; }
+  th.pick span { position: static; width: auto; height: auto; clip-path: none; }
+  tbody tr { position: relative; padding: 12px 14px 12px 48px; border-top: 1px solid var(--line); }
+  td { padding: 0 0 2px; border: 0; }
+  td.pick { position: absolute; top: 0; left: 0; }
+  .phone { display: inline; }
+  [data-part="noRecord"] { display: none; }
+}
 
 @media (max-width: 480px) {
   body { padding: 16px 12px 40px; }
   .head { gap: 10px; padding: 12px 14px; }
   .body { padding: 0 14px 14px; }
   .hint { min-height: 3.2em; }
-  #fold-head { padding: 8px 14px; }
-  .fold-top { padding: 0 14px; }
   #signed-in { flex-basis: 100%; }
 }
 

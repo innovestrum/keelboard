@@ -9,7 +9,7 @@ let cursor = null;
 /** Where everything on the board but its asks stood when this page last read it. */
 let beside = null;
 let started = false;
-/** The owner has just come to this list or changed it: what has ended can move out of the way. */
+/** The owner has just come to the page: what has ended can leave the open asks, and new rows can come in. */
 let arrived = true;
 /** Ends the poll or the pause that is running. */
 let round = new AbortController();
@@ -19,8 +19,7 @@ let round = new AbortController();
 function add(ask) {
   const card = new Card(ask);
   cards.set(card.key, card);
-  if (card.canFold) fold(card);
-  else list.append(card.root);
+  list.append(card.root);
   return card;
 }
 
@@ -44,9 +43,12 @@ function count() {
 function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.root.contains(focused));
-  document.title = byId("name").textContent = board.name ?? "Board";
+  byId("name").textContent = board.name ?? "Board";
   clockAhead = Date.parse(board.now) - Date.now();
   inPlace(() => showAsks(board), owner && focused);
+  started = true;
+  showArchive(board);
+  arrived = false;
   count();
   if (board.signIns) {
     showSignIns(board.signIns);
@@ -64,6 +66,8 @@ function showAsks({ asks, answers, listening = {} }) {
     const known = cards.get(keyOf(ask));
     // Its own reply says more than this board, which may be older than the answer.
     if (known?.sending) continue;
+    // What ended before is in the archive, unless text for it wasn't sent.
+    if (!known && ask.status !== "open" && !drafts.has(keyOf(ask))) continue;
     if (!known && ask.status === "open") fresh.push(ask.title);
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
@@ -74,10 +78,11 @@ function showAsks({ asks, answers, listening = {} }) {
   if (!started) openFirst(asks);
   else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
   if (arrived) tidy();
-  else showEnded();
-  settleDoubt();
-  arrived = false;
-  started = true;
+}
+
+/** Takes away the cards of asks that have ended. Never by itself while the owner looks at them. */
+function tidy() {
+  for (const card of [...cards.values()]) if (card.done) card.discard();
 }
 
 function dropGone(asks) {
@@ -107,8 +112,6 @@ function openFirst(asks) {
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
-  // Folded meanwhile, and the focus has gone on from there.
-  if (owner.root.closest("[hidden]")) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
   (option || owner.part.head).focus();

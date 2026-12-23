@@ -69,7 +69,7 @@ The answer **later** means "not now". The ask stays open, and the agent can stil
 
 When the owner **reopens** a settled ask, it waits for a new answer. The old one stays visible, but the agent can't settle it again. Reopening doesn't undo what the agent has already done.
 
-**What the owner sees of it.** The page says whether an agent of the ask's role is listening, then that one has fetched the answer, and after `settle` that the agent has taken it on. It doesn't say when the work is done, because no agent tells the board. Asks that have ended are folded together under the open ones. There the owner reopens or deletes them, one or all at once, after a question that says what can't be undone ([decision record 0009](decisions/0009-default-page-and-api.md#what-becomes-of-an-answer-70)).
+**What the owner sees of it.** The page says whether an agent of the ask's role is listening, then that one has fetched the answer, and after `settle` that the agent has taken it on. It doesn't say when the work is done, because no agent tells the board. Asks that have ended leave the open ones for the archive, a table of what was decided, when, and where it was written down. There the owner reopens one or deletes one, several or all, after a question that says what can't be undone ([decision record 0009](decisions/0009-default-page-and-api.md#the-archive-70)).
 
 ## What the board refuses
 

@@ -68,7 +68,7 @@ function useSignIn(value, why) {
 function clearBoard() {
   cards.clear();
   list.replaceChildren();
-  clearEnded();
+  clearArchive();
   cursor = null;
   arrived = true;
   started = false;
@@ -86,7 +86,8 @@ function clearBoard() {
 
 function showDoor(shut) {
   byId("door").hidden = !shut;
-  for (const id of ["count", "link", "list", "session"]) byId(id).hidden = shut;
+  for (const id of ["count", "link", "session"]) byId(id).hidden = shut;
+  showPlace();
 }
 
 function enter() {

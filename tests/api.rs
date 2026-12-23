@@ -162,10 +162,25 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
     assert!(head.contains("cache-control: no-store"), "{head}");
     assert_eq!(board["name"], "Guest shop");
     assert_eq!(board["cursor"], 9);
-    let shown = |n: usize| (&board["asks"][n]["id"], &board["asks"][n]["status"]);
-    assert_eq!(shown(0), (&json!("open"), &json!("open")));
-    assert_eq!(shown(1), (&json!("withdrawn"), &json!("withdrawn")));
-    assert_eq!(board["asks"].as_array().unwrap().len(), 2);
+    // By `removedAt` and `settledAt` the page tells whether the agent has seen a removal.
+    let has = |ask: &Value| ["withdrawnAt", "removedAt", "settledAt"].map(|at| ask[at].is_string());
+    let asks = board["asks"].as_array().unwrap().iter();
+    let shown: Vec<_> = asks
+        .map(|a| {
+            (
+                a["id"].as_str().unwrap(),
+                a["status"].as_str().unwrap(),
+                has(a),
+            )
+        })
+        .collect();
+    let expected = [
+        ("open", "open", [false; 3]),
+        ("withdrawn", "withdrawn", [true, false, false]),
+        ("removed", "removed", [false, true, false]),
+        ("acknowledged", "settled", [false, true, true]),
+    ];
+    assert_eq!(shown, expected);
     assert_eq!(board["answers"], json!({ "open": saved }));
     stop(server);
 }
@@ -426,7 +441,8 @@ fn a_removal_takes_the_ask_the_owner_saw_and_no_newer_one() {
         let removed = post(server.addr, path, &json!({ "for": T1 }));
         assert_eq!(removed.0, 204, "again: {again}");
     }
-    assert_eq!(get(server.addr, "/api/board").2["asks"], json!([]));
+    let shown = &get(server.addr, "/api/board").2["asks"][0];
+    assert_eq!(shown["status"], "removed");
     let events = write(&board, |s| s.events_since(1, 9).unwrap());
     assert_eq!(events.len(), 1, "a second removal changes nothing");
     let gone = post(server.addr, "/api/asks/none/remove", &json!({ "for": T1 }));
@@ -570,12 +586,15 @@ fn a_deletion_takes_exactly_what_the_owner_was_shown() {
         let asks = board["asks"].as_array().unwrap().clone();
         asks.iter().map(|ask| ask["id"].clone()).collect::<Vec<_>>()
     };
-    assert_eq!(left(addr).len(), 7, "a refused one deleted something");
+    assert_eq!(left(addr).len(), 8, "a refused one deleted something");
     for again in [false, true] {
         let (status, _, out) = post(addr, "/api/asks/delete", &body);
         let kept = json!({ "kept": ["again", "open", "taken", "waiting"] });
         assert_eq!((status, &out), (200, &kept), "again: {again}");
-        assert_eq!(left(addr), ["again", "open", "unlisted", "waiting"]);
+        assert_eq!(
+            left(addr),
+            ["again", "open", "unlisted", "waiting", "taken"]
+        );
     }
     let draft = write(&board, |s| s.ask("draft").unwrap());
     assert!(draft.is_some(), "a draft was deleted");

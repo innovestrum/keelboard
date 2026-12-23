@@ -5,7 +5,7 @@
 - Changed by #16: the sign-in ([0011](0011-keys-and-sign-in.md))
 - Changed by #83: two routes, `signIns` and a poll that wakes on a sign-in ([0011](0011-keys-and-sign-in.md#adding-a-device-and-the-notice-83))
 - Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
-- Changed by #70, **Proposed**: `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, and [what the page says of an answer](#what-becomes-of-an-answer-70)
+- Changed by #70, **Proposed**: `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -24,7 +24,7 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/sign-out` | Body `{everywhere}`. `204` |
 | `POST /api/device-code` | Body `{}`. `{"code": "kbd_…", "expiresAt": "…"}`, for one other device |
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
-| `GET /api/board` | The open, settled and withdrawn asks, and the answers given to them |
+| `GET /api/board` | Every ask but drafts, and the answers given to them. A removed one has `removedAt`, and also `settledAt` once its agent has seen that |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>&beside=<count>` after it: also as soon as there was another sign-in, or anything else beside the asks has changed: `backups`, `listening` or a `fetchedAt` |
 | `POST /api/asks/{id}/answer` | Body `{choice, note, for}`. The saved answer |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
@@ -179,13 +179,20 @@ In their trial the owner answered on a board that no agent listened to, and the 
 - **"In work" was the name in the plan.** The page doesn't use it: seven days later it would still say so, and the board can't know.
 - **The `record`** is text from an agent. It becomes a link only if all of it is one `https` address, without a user name in it and not to this board, some of whose links do something. The link shows the whole address as the browser reads it, so a letter that only looks like another one shows. It opens in a new tab.
 
-**Ended asks are folded together** under the open ones, with their number, the last one first. The fold is closed on each load.
+### The archive (#70)
 
-- **Answered but not settled asks stay above:** the owner can still change the answer.
-- **An ask that ends while the page is open stays in its place,** as open or closed as it was, until the owner sends an answer, reopens an ask, dismisses a text or comes back to the tab. So nothing jumps under their finger. The line that says what became of an answer always has room for two lines, for the same reason.
-- **One with text that wasn't sent stays above** until the owner dismisses it, or reopens the ask: then the text is in its field again.
+The owner's trial had four ended asks take up half the page. A first version folded them together under the open ones, with "Reopen" and "Delete" on each card. The owner turned that down: deleting was glued to an element made for something else. So ended asks have a view of their own.
 
-**Reopening and deleting ask once more first,** in the page itself, with what can't be undone. The question takes the focus, not its button, so pressing Enter twice confirms nothing, and neither does a double click. "Delete all" deletes the asks that were listed when the question came up. One that ends meanwhile stays, and so does one that another browser has reopened; the page says so.
+- **`#archive` is a table:** the ask, the decision with its note, when, and where the agent wrote it down. Settled, withdrawn, replaced and removed asks are in it, the last one first. On a narrow screen each row is a block; its roles in the markup keep it a table for a screen reader. **`#archive/<id>`** is one ask with all its texts. Both are addresses, so back, reload and a link work. The open page has one entry with the number.
+- **Answered but not settled asks stay with the open ones:** the owner can still change the answer.
+- **An ask that ends while the page is open stays in its place,** as open or closed as it was, until the owner sends an answer, dismisses a text, opens the archive or comes back to the tab. It says how it ended and links to the archive. So nothing jumps under their finger. The line that says what became of an answer always has room for two lines, for the same reason.
+- **One with text that wasn't sent stays there** until the owner dismisses it, or reopens the ask: then the text is in its field again.
+- **The open table changes only on a click** as well. New rows wait behind "Show 1 more". A row whose ask was reopened or deleted elsewhere stays, says so and can't be selected any more.
+- **One, several or all are selected, then deleted or reopened.** Only one settled ask at a time can be reopened, and a line beside the buttons says why "Reopen" is off. A removed ask that no agent has seen yet can't be selected (0012), and its row says so.
+
+**Reopening and deleting ask once more first,** in a dialog of the page, with the titles, how many, and what can't be undone. The focus starts on "Cancel", so pressing Enter twice confirms nothing, and neither does a double click. What was selected when the question came up is deleted, nothing that ended since.
+
+**Several are deleted with one call,** as one write; past 500, with one call per 500. What another browser has reopened meanwhile stays, and the page names it. All or nothing would make the owner select everything again because of one ask. If no reply comes, the page says that it doesn't know, reads the board, and then names what is still there.
 
 ## Rejected
 
@@ -199,6 +206,7 @@ In their trial the owner answered on a board that no agent listened to, and the 
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
 - **"Last seen 2 h ago" in place of listening or not** (#70). The owner wants to know whether to go to the chat, not when a program last called.
 - **Moving an ask that has ended after a pause** without a click. The owner may be reading, and a pause doesn't say.
+- **Ended asks folded together on the open page** (#70), with buttons on each card. Turned down by the owner, see above.
 - **A route of its own for "all"** without a list. It would delete what the owner hasn't seen.
 
 ## Failure and abuse cases
@@ -206,8 +214,8 @@ In their trial the owner answered on a board that no agent listened to, and the 
 - A crash or kill mid-operation: an answer or a removal is one transaction (0001). A page whose reply was lost reads the board again and sees whether it was saved.
 - A concurrent or repeated call: the last answer wins, also between two devices. An answer to an ask that was replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
-- A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
+- A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks, and the removed ones that no agent has seen; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.

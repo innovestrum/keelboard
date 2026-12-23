@@ -28,7 +28,7 @@ The page's browser test needs Node 22 or newer and Chrome, so `cargo test` leave
 
 ```sh
 cargo test --test page -- --include-ignored
-PAGE_CHECK=reopened cargo test --test page -- --ignored   # only the checks with this in their name
+PAGE_CHECK=archive cargo test --test page -- --ignored   # only the checks with this in their name
 ```
 
 The demo keeps its board in a temporary directory and deletes it at the end; `KEELBOARD_PORT` moves it off a taken port.
@@ -301,7 +301,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
 | `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
 | `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
-| `GET /api/board` | The open asks, and for 7 days the settled and withdrawn ones ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
+| `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
 | `POST /api/asks/{id}/answer` | Saves the owner's answer, `{"choice", "note", "for"}`; `for` is the ask's `createdAt`. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
@@ -358,7 +358,7 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 - `src/client.rs`: the agents' calls from the agent's side, for the commands and the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
 - `src/mcp.rs`: the MCP server: its loop and the calls that are running; `src/mcp/protocol.rs`: messages and versions; `src/mcp/tools.rs`, `src/mcp/tools.json`: the five tools and their texts ([ADR-0016](docs/decisions/0016-mcp-server.md)).
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file; `src/access/devices.rs`: the code for another device, and what the notice counts ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
-- `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/qr.js`: the QR code.
+- `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/board.js`: the open asks, `card.js`: one of them, `archive.js`: those that have ended, `texts.js`: how texts of agents are shown, `qr.js`: the QR code.
 - `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
 - `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies; `tests/mcp.rs`: the MCP server over pipes, in the same way.

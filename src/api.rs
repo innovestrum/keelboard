@@ -324,14 +324,14 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
     }
 }
 
-/// The board as the page shows it: open and closed asks in the order they arrived, and the answers
+/// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
 /// what is known of the agents they wait for.
 fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
     for ask in store.list(None, None)? {
-        if ask.is_draft() || ask.doc.get("removedAt").is_some() {
+        if ask.is_draft() {
             continue;
         }
         let Versioned { id, doc, .. } = ask;

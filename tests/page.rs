@@ -232,9 +232,9 @@ impl Bench {
             "settle" => {
                 let record = step["record"].as_str().map(str::to_owned);
                 self.store(move |s| {
-                    let answer = s.answer(&id).unwrap().unwrap().version;
-                    let record = record.as_deref();
-                    s.settle(&role(), &id, Some(answer), record).unwrap();
+                    // None on a removed ask: its agent has seen the removal.
+                    let answer = s.answer(&id).unwrap().map(|a| a.version);
+                    s.settle(&role(), &id, answer, record.as_deref()).unwrap();
                 });
                 Value::Null
             }

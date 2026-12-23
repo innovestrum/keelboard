@@ -107,6 +107,8 @@ async function change(path, body, taken, notSaved, lost = NO_REPLY) {
   return { code, text: `${happened} ${notSaved} ${next}`.trim() };
 }
 
+const isDone = ({ status }) => status === 204;
+
 // ---- on the screen ----
 
 /**
@@ -132,4 +134,13 @@ function ago(createdAt) {
   // Rounded, because a day with a clock change is 23 or 25 hours long.
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
   return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+/** "today, 09:12", "yesterday, 18:40", "20 December". */
+function dayAndTime(at) {
+  const then = new Date(at);
+  const now = new Date(Date.now() + clockAhead);
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (days > 1) return then.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return `${days === 1 ? "yesterday" : "today"}, ${then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }

@@ -9,8 +9,10 @@
 <script src="/qr.js" defer></script>
 <script src="/door.js" defer></script>
 <script src="/notices.js" defer></script>
+<script src="/texts.js" defer></script>
 <script src="/card.js" defer></script>
-<script src="/ended.js" defer></script>
+<script src="/question.js" defer></script>
+<script src="/archive.js" defer></script>
 <script src="/board.js" defer></script>
 </head>
 <body>
@@ -20,6 +22,7 @@
     <h1 id="name" tabindex="-1">Board</h1>
     <p id="count" class="muted">Loading…</p>
   </div>
+  <a id="archive-link" href="#archive" hidden>Archive <span id="archive-count" class="tag count"></span></a>
   <p id="link" class="muted">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
     <span id="link-text" role="status">Updates by itself</span>
@@ -81,24 +84,35 @@
     </form>
   </section>
   <div id="list"></div>
-  <section id="fold" aria-labelledby="fold-head" hidden>
-    <h2>
-      <button type="button" id="fold-head" class="head" aria-expanded="false" aria-controls="fold-body">
-        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-        <span>Ended asks</span> <span id="fold-count" class="tag count"></span>
-      </button>
-    </h2>
-    <div id="fold-body" hidden>
-      <div class="fold-top">
-        <p class="muted">Each one leaves the board by itself 7 days after it ended.</p>
-        <button type="button" id="fold-delete"></button>
-      </div>
-      <div id="fold-question"></div>
-      <div id="fold-list"></div>
+  <section id="archive-view" aria-labelledby="archive-title" hidden>
+    <a id="archive-back" class="back"></a>
+    <div class="archive-top">
+      <h2 id="archive-title" tabindex="-1"></h2>
+      <button type="button" id="archive-more" hidden></button>
     </div>
+    <p id="archive-about" class="muted">Asks that have ended. Each one leaves the board by itself 7 days later. One whose answer the agent has taken on can be reopened.</p>
+    <div id="archive-actions" class="actions" role="group" aria-label="What to do with it">
+      <button type="button" id="archive-reopen" aria-describedby="archive-state">Reopen</button>
+      <button type="button" id="archive-delete" class="delete" aria-describedby="archive-state"></button>
+    </div>
+    <p id="archive-state" class="muted" role="status"></p>
+    <p id="archive-said" role="status"></p>
+    <!-- The roles say again what the elements are: on a phone the rows are blocks, and some browsers then forget it. -->
+    <table id="archive-table" role="table" aria-labelledby="archive-title">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" class="pick"><label><input type="checkbox" id="archive-all"><span>Select all</span></label></th>
+          <th role="columnheader">Ask</th>
+          <th role="columnheader">Decision</th>
+          <th role="columnheader">When</th>
+          <th role="columnheader">Written down in</th>
+        </tr>
+      </thead>
+      <tbody id="archive-rows" role="rowgroup"></tbody>
+    </table>
+    <p id="archive-empty" class="muted">Nothing here. An ask comes here once it has ended.</p>
+    <div id="archive-entry"></div>
   </section>
-  <!-- Beside it: what it says can be why the fold has gone. -->
-  <p id="fold-problem" class="problem" role="alert"></p>
 </main>
 <footer id="session" class="muted" hidden>
   <span id="signed-in"></span>
@@ -147,13 +161,9 @@
       <div class="outcome" data-part="outcome" hidden>
         <p data-part="ending"></p>
         <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+        <p><a data-part="toArchive">See it in the archive</a></p>
       </div>
-      <p class="question" data-part="question"></p>
-      <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
-      <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
-      <div data-part="context"></div>
-      <div data-part="files"></div>
-      <p class="muted" data-part="project">This ask has project data that this page doesn't show.</p>
+      <div data-slot="texts"></div>
       <div data-part="form">
         <div role="radiogroup" data-part="options"></div>
         <button type="button" class="quiet" data-part="clear">Clear choice</button>
@@ -162,29 +172,61 @@
       </div>
       <p class="problem" role="alert" data-part="problem"></p>
       <blockquote data-part="unsent" hidden></blockquote>
-      <div data-part="confirm"></div>
-      <div class="actions" data-part="actions">
+      <div class="actions">
         <button type="button" class="primary" data-part="send">Send answer</button>
         <button type="button" data-part="later">Later</button>
-        <button type="button" data-part="reopen" hidden>Reopen</button>
         <button type="button" data-part="dismiss" hidden>Dismiss</button>
         <button type="button" class="quiet" data-part="remove">Remove ask</button>
-        <button type="button" class="quiet" data-part="delete" hidden>Delete now</button>
       </div>
       <p class="muted hint" data-part="hint"></p>
     </div>
   </section>
 </template>
 
-<template id="question">
-  <div class="confirm" role="group" tabindex="-1">
-    <p class="question" data-question="title"></p>
-    <p data-question="text"></p>
-    <div class="actions">
-      <button type="button" class="primary" data-question="yes"></button>
-      <button type="button" data-question="no">Cancel</button>
+<template id="texts">
+  <p class="question" data-part="question"></p>
+  <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
+  <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
+  <div data-part="context"></div>
+  <div data-part="files"></div>
+  <p class="muted" data-part="project">This ask has project data that this page doesn't show.</p>
+</template>
+
+<template id="row">
+  <tr role="row">
+    <td role="cell" class="pick"><label><input type="checkbox" data-part="pick"></label></td>
+    <td role="cell"><a class="title" data-part="title"></a></td>
+    <td role="cell"><bdi data-part="decision"></bdi><bdi class="muted" data-part="note"></bdi></td>
+    <td role="cell" class="muted"><time data-part="when"></time></td>
+    <td role="cell"><span data-part="record"><span class="muted phone">Written down in:</span> <span data-part="recordText"></span></span><span class="muted" data-part="noRecord">—</span></td>
+  </tr>
+</template>
+
+<template id="entry">
+  <div class="card body">
+    <div class="outcome">
+      <p data-part="ending"></p>
+      <p data-part="reason" hidden><span class="muted">The agent's reason:</span> <bdi data-part="reasonText"></bdi></p>
+      <p data-part="decision" hidden><span class="muted">Your answer:</span> <span data-part="decisionText"></span></p>
+      <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+    </div>
+    <div data-slot="texts"></div>
+    <div role="radiogroup" aria-label="Options" data-part="options"></div>
+    <div data-part="note" hidden>
+      <p class="muted">Your note</p>
+      <blockquote data-part="noteText"></blockquote>
     </div>
   </div>
 </template>
+
+<dialog id="question" aria-labelledby="question-title" aria-describedby="question-items question-text">
+  <h2 id="question-title"></h2>
+  <ul id="question-items"></ul>
+  <p id="question-text"></p>
+  <div class="actions">
+    <button type="button" id="question-no">Cancel</button>
+    <button type="button" id="question-yes" class="primary"></button>
+  </div>
+</dialog>
 </body>
 </html>
