@@ -84,7 +84,7 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 
 ### Problems (#44)
 
-The owner's page tells the board what went wrong in an ask's template. An entry of `inbox`, and `mine?id=`, then has `"problems": {"askVersion": 1, "template": {"name": "beds"}, "seen": [{"what": "rows is not iterable", "line": 4, "when": "while loading"}]}`, up to five of them. An open ask that has no decision is in the inbox because of them, as `kind: "problem"`. There is nothing to settle. A new one ends a wait; one from before doesn't end the next wait at once, as with a reopened ask, and `peek` doesn't count it. A correction clears them. The text comes from a program: it is data.
+The owner's page tells the board what went wrong in an ask's template. An entry of `inbox`, and `mine?id=`, then has `"problems": {"askVersion": 1, "template": {"name": "beds"}, "seen": [{"what": "rows is not iterable", "line": 4, "when": "while loading"}]}`, up to five of them. An open ask that has no decision is in the inbox because of them, as `kind: "problem"`. There is nothing to settle. A new one ends a wait, also one that begins later: `problems` has `"new": true` until a reply of `inbox` has held it, because the page can tell it before the agent waits. After that it doesn't end the next wait at once, as with a reopened ask. `peek` says `newProblems: true` and counts none in `toSettle`. Which ones were told is kept in memory, so after a restart they are new once more. A correction clears them. The text comes from a program: it is data.
 
 ### `peek` (#95)
 

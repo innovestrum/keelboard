@@ -3185,8 +3185,13 @@ fn a_problem_goes_with_its_version_and_with_its_ask() {
     let mut corrected = beds_ask();
     corrected["question"] = json!("Which bulbs?");
     s.push(&ENG, "q", corrected, Some(1)).unwrap();
+    // The page still shows version 1: that problem is the old text's.
+    let cursor = s.owner_cursor(&ENG).unwrap();
+    s.note_problem("q", T1, 1, problem("late")).unwrap();
+    assert_eq!(s.owner_cursor(&ENG).unwrap(), cursor);
     assert!(s.problems("q").unwrap().is_none());
     s.note_problem("q", T1, 2, problem("again")).unwrap();
+    assert_eq!(s.problems("q").unwrap().unwrap().ask_version, 2);
     // The owner's removal is all there is to say then.
     s.remove("q", None).unwrap();
     assert!(s.problems("q").unwrap().is_none());

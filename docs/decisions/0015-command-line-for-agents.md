@@ -50,7 +50,7 @@ An agent does something else for each class, and within one it needs `code`, oft
 This is what a harness runs in the background to be told of an answer (#23, #72).
 
 - **It ends with 0** when the owner has done something to an ask of this role, and prints the inbox. "Later" counts too: the inbox then may be empty, and `mine` has it.
-- **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again, and neither does one that is there only for a `problem` (0014).
+- **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again, and neither does a template's `problem` that an inbox has shown before (0014).
 - **With `--since <cursor>`** only the cursor counts: it ends when the board's is another one. That is for an agent that leaves something in its inbox on purpose.
 - **It ends with 6** when the time is over, and prints the inbox as well.
 - **The first reading has to reach the board,** so a wrong address shows within 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.

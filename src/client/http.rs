@@ -81,6 +81,8 @@ pub(super) struct Reply {
     pub status: u16,
     pub content_type: String,
     pub body: Vec<u8>,
+    /// The board may have given one before it, which got lost.
+    pub resent: bool,
 }
 
 /// Why there is no reply.
@@ -193,6 +195,7 @@ fn head_of(read: &[u8]) -> Result<Option<(Reply, u64, usize)>, Broken> {
         status,
         content_type: header("content-type").unwrap_or_default().to_owned(),
         body: Vec::new(),
+        resent: false,
     };
     Ok(Some((reply, length, end)))
 }

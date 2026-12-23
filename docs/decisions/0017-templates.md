@@ -134,7 +134,7 @@ Saved files live long. Without a number `ask` could only grow.
 
 ### A template that breaks
 
-`inbox` has `problems` for its ask, with `askVersion` and `template`, and up to five in `seen`: `{"what": "TypeError: … (reading 'toFixed')", "line": 4, "when": "while loading"}`. It names the line of the author's own file. The same for a hang, a blocked address, and an answer that was refused. The page sends it, 300 characters each at most, and to the agent it is data. A new version of the ask clears it. `inbox --wait` ends when one comes, but doesn't end at once for one that was there before, as with a reopened ask. WebKit gives neither text nor line (`Script error.`): then it says to look in `try`.
+`inbox` has `problems` for its ask, with `askVersion` and `template`, and up to five in `seen`: `{"what": "TypeError: … (reading 'toFixed')", "line": 4, "when": "while loading"}`. It names the line of the author's own file. The same for a hang, a blocked address, and an answer that was refused. The page sends it, 300 characters each at most, and to the agent it is data. A new version of the ask clears it. `inbox --wait` ends when one comes, and at once for one that no inbox has held yet: the page may tell it before the agent begins to wait. One that the agent has had doesn't end the next wait, as with a reopened ask. WebKit gives neither text nor line (`Script error.`): then it says to look in `try`.
 
 ### What the board stores and replies
 

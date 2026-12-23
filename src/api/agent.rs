@@ -19,7 +19,7 @@ use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::blobs::BlobId;
 use crate::error::Error;
 use crate::http::{blob_response, Listener};
-use crate::listening::Fetched;
+use crate::listening::{Fetched, ToldProblems};
 use crate::model::{is_name_byte, Exchange, Problems, Role, Versioned};
 use crate::store::Store;
 
@@ -252,7 +252,19 @@ async fn inbox(
     if let Some(listener) = inbox.listener.filter(|_| inbox.waited_out) {
         listener.end_quietly();
     }
-    let asks: Vec<_> = inbox.asks.iter().map(inbox_entry).collect();
+    let mut told = Vec::new();
+    let mut asks = Vec::new();
+    for (exchange, problems) in &inbox.asks {
+        let mut entry = inbox_entry(exchange, problems.as_ref());
+        if let Some(problems) = told_problems(&exchange.ask, problems.as_ref()) {
+            if shared.board.are_new(&role, &problems) {
+                entry["problems"]["new"] = true.into();
+            }
+            told.push(problems);
+        }
+        asks.push(entry);
+    }
+    shared.board.told_problems(&role, told);
     Ok(json_response(
         &json!({ "cursor": inbox.cursor, "asks": asks }),
     ))
@@ -271,9 +283,22 @@ async fn peek(
         listener.end_quietly();
     }
     let to_settle = inbox.asks.iter().filter(|(ask, _)| can_be_settled(ask));
-    Ok(json_response(
-        &json!({ "cursor": inbox.cursor, "toSettle": to_settle.count() }),
-    ))
+    let mut reply = json!({ "cursor": inbox.cursor, "toSettle": to_settle.count() });
+    let told = inbox.asks.iter();
+    let told = told.filter_map(|(ask, problems)| told_problems(&ask.ask, problems.as_ref()));
+    if told.into_iter().any(|p| shared.board.are_new(&role, &p)) {
+        reply["newProblems"] = true.into();
+    }
+    Ok(json_response(&reply))
+}
+
+fn told_problems(ask: &Versioned, problems: Option<&Problems>) -> Option<ToldProblems> {
+    let Problems { ask_version, seen } = problems?;
+    Some(ToldProblems {
+        ask: ask.id.clone(),
+        ask_version: *ask_version,
+        count: seen.len(),
+    })
 }
 
 /// A role's inbox, and how the wait for it went.
@@ -356,14 +381,14 @@ fn fetched(Exchange { ask, answer }: &Exchange, now: &str) -> Option<Fetched> {
     })
 }
 
-fn inbox_entry((Exchange { ask, answer }, problems): &(Exchange, Option<Problems>)) -> Value {
+fn inbox_entry(Exchange { ask, answer }: &Exchange, problems: Option<&Problems>) -> Value {
     let mut entry = match answer {
         Some(answer) => said(ask, answer, Detail::Brief),
         None if is_removed(ask) => json!({ "kind": "removed", "at": ask.doc["removedAt"] }),
         None => json!({ "kind": "problem" }),
     };
     entry["id"] = ask.id.clone().into();
-    put_problems(&mut entry, ask, problems.as_ref());
+    put_problems(&mut entry, ask, problems);
     if let Some(refs) = ask.doc.get("refs") {
         entry["refs"] = refs.clone();
     }
@@ -545,8 +570,7 @@ enum Detail {
 fn put_prepared(out: &mut Value, answer: &Versioned, detail: Detail) {
     let doc = &answer.doc;
     let words = text(doc, "words");
-    // A migrated one can be empty.
-    let data = doc.get("data").filter(|data| **data != json!({}));
+    let data = data(answer);
     if words.is_none() && data.is_none() {
         return;
     }
@@ -600,9 +624,8 @@ fn kind(answer: &Versioned) -> &'static str {
     if answer.doc.get("reopened").is_some() {
         return "reopened";
     }
-    let has_more = note(answer).is_some()
-        || answer.doc.get("words").is_some()
-        || answer.doc.get("data").is_some();
+    let has_more =
+        note(answer).is_some() || answer.doc.get("words").is_some() || data(answer).is_some();
     match text(&answer.doc, "choice") {
         Some("later") => "later",
         // Whatever comes with a choice can limit it.
@@ -646,6 +669,12 @@ fn label<'a>(ask: &'a Versioned, answer: &Value) -> Option<&'a Value> {
 
 fn note(answer: &Versioned) -> Option<&str> {
     text(&answer.doc, "note").filter(|note| !note.is_empty())
+}
+
+/// A migrated one can be empty, and is none.
+fn data(answer: &Versioned) -> Option<&Value> {
+    let data = answer.doc.get("data");
+    data.filter(|data| data.as_object().is_some_and(|fields| !fields.is_empty()))
 }
 
 fn text<'a>(doc: &'a Value, field: &str) -> Option<&'a str> {

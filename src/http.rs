@@ -25,7 +25,7 @@ use tokio::time::{sleep, timeout, Instant};
 use crate::api::{self, Api, Needs};
 use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
-use crate::listening::{End, Fetched, Heard, Listening, Patience};
+use crate::listening::{End, Fetched, Heard, Listening, Patience, ToldProblems};
 use crate::model::Role;
 use crate::page;
 use crate::store::Store;
@@ -201,6 +201,18 @@ impl Board {
 
     pub(crate) fn fetched(&self, role: &Role, answers: Vec<Fetched>) {
         self.listeners(|listening| listening.fetched(role, answers));
+    }
+
+    /// Notes what an inbox reply holds. No page shows it, so none is woken.
+    pub(crate) fn told_problems(&self, role: &Role, problems: Vec<ToldProblems>) {
+        self.listeners(|listening| {
+            listening.told_problems(role, problems);
+            false
+        });
+    }
+
+    pub(crate) fn are_new(&self, role: &Role, problems: &ToldProblems) -> bool {
+        self.signals.borrow().listening.are_new(role, problems)
     }
 
     pub(crate) fn heard(&self, role: &Role) -> Heard {

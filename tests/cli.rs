@@ -210,9 +210,10 @@ fn data_names_files_by_their_path() {
     assert!(wrong.out.to_string().contains("/data: type"), "{wrong:?}");
 }
 
-/// Otherwise an agent that waits in a loop would spin until it has corrected the ask.
+/// The page may tell it before the agent begins to wait. Told once, it must not end every later wait, or an
+/// agent that waits in a loop would spin until it has corrected the ask.
 #[test]
-fn a_wait_does_not_end_at_once_for_a_problem_from_before() {
+fn a_wait_ends_for_a_problem_the_agent_has_not_had_and_not_for_one_it_has() {
     let board = Served::new();
     board.store(|s| {
         let old = std::mem::replace(s, Store::open_in_memory().unwrap());
@@ -222,24 +223,46 @@ fn a_wait_does_not_end_at_once_for_a_problem_from_before() {
     broken["template"] = json!("beds");
     board.write("broken.json", &broken);
     assert_eq!(board.eng(&["push", "q", "broken.json"]).code, 0);
-    let waiting = board.waiting(&["inbox", "--wait", "1m"]);
-    board.store(|s| {
-        let ask = s.ask("q").unwrap().unwrap();
-        let created = ask.doc["createdAt"].as_str().unwrap();
-        let problem = Problem {
-            what: "x is not defined".into(),
-            line: Some(2),
-            when: ProblemWhen::InUse,
-        };
-        s.note_problem("q", created, 1, problem).unwrap();
+    let tell = |what: &'static str| {
+        board.store(move |s| {
+            let ask = s.ask("q").unwrap().unwrap();
+            let created = ask.doc["createdAt"].as_str().unwrap();
+            let problem = Problem {
+                what: what.into(),
+                line: Some(2),
+                when: ProblemWhen::InUse,
+            };
+            s.note_problem("q", created, 1, problem).unwrap();
+        });
+    };
+    let seen = |done: &Done| {
+        let ask = &done.out["asks"][0];
+        assert_eq!(ask["kind"], "problem", "{done:?}");
+        (done.code, ask["problems"]["seen"].as_array().unwrap().len())
+    };
+    let waits: [&[&str]; 2] = [
+        &["inbox", "--wait", "1m"],
+        &["inbox", "--wait", "1m", "--quiet", "1s"],
+    ];
+    // Before the wait, and during it.
+    tell("before a wait");
+    assert_eq!(seen(&board.eng(waits[0])), (0, 1));
+    tell("before a wait for quiet");
+    assert_eq!(seen(&board.eng(waits[1])), (0, 2));
+    let waiting = board.waiting(waits[0]);
+    tell("during a wait");
+    assert_eq!(seen(&ended(waiting)), (0, 3));
+    // The board gave it out, and the reply got lost on the way.
+    tell("in a lost reply");
+    let cut = Proxy::new(board.addr, |n, _| match n {
+        0 => Act::Cut(40),
+        _ => Act::Pass,
     });
-    let news = ended(waiting);
-    assert_eq!(
-        (news.code, &news.out["asks"][0]["kind"]),
-        (0, &json!("problem"))
-    );
-    let again = board.eng(&["inbox", "--wait", "1s"]);
-    assert_eq!((again.code, &again.out), (6, &news.out));
+    assert_eq!(seen(&board.via(&cut, waits[0])), (0, 4));
+    for quiet in [&[][..], &["--quiet", "1s"]] {
+        let again = [&["inbox", "--wait", "1s"], quiet].concat();
+        assert_eq!(seen(&board.eng(&again)), (6, 4));
+    }
 }
 
 #[test]

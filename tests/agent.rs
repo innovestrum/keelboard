@@ -603,7 +603,9 @@ fn a_problem_in_a_template_wakes_its_role_once_and_stays_in_the_inbox() {
         "askVersion": 1, "template": { "name": "beds" },
         "seen": [{ "what": "beds is not iterable", "line": 4, "when": "while loading" }]
     });
-    let entry = json!({ "id": "q", "kind": "problem", "problems": problems });
+    let mut new = problems.clone();
+    new["new"] = json!(true);
+    let entry = json!({ "id": "q", "kind": "problem", "problems": new });
     assert_eq!(woken["asks"], json!([entry]));
     tell("beds is not iterable");
     assert_eq!(
@@ -619,8 +621,20 @@ fn a_problem_in_a_template_wakes_its_role_once_and_stays_in_the_inbox() {
         (&json!("open"), &problems)
     );
     let peeked = |to_settle: u8| assert_eq!(board.eng.reads("inbox/peek")["toSettle"], to_settle);
-    // News to whoever waits, and no work left over for a later wait.
+    // No work left over for a later wait. The next one is news, and to look isn't to be told.
     peeked(0);
+    assert!(board.eng.reads("inbox/peek").get("newProblems").is_none());
+    tell("another one");
+    for _ in 0..2 {
+        assert_eq!(board.eng.reads("inbox/peek")["newProblems"], true);
+    }
+    let problems = board.eng.reads("inbox")["asks"][0]["problems"].clone();
+    assert_eq!(
+        (&problems["new"], problems["seen"].as_array().unwrap().len()),
+        (&json!(true), 2)
+    );
+    let problems = board.eng.reads("inbox")["asks"][0]["problems"].clone();
+    assert!(problems.get("new").is_none(), "{problems}");
     // The answer comes in its place, with the problems beside it.
     board.answer("q", Some("a"), "");
     let entry = board.eng.reads("inbox")["asks"][0].clone();

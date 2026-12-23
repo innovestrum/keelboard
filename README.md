@@ -317,9 +317,9 @@ With a role token, `Authorization: Bearer kbr_…`. The token says which role it
 
 | Route | Answer |
 |---|---|
-| `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. Files come [in the same request](#an-ask-with-pictures). |
-| `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
-| `GET /api/agent/inbox/peek` | The same wait, for a client that lets the owner finish first: only the `cursor` and how much there is `toSettle`. The page doesn't count an answer as fetched for it. |
+| `POST /api/agent/push` | `{"id", "ask"}` puts up an ask, or with `"status": "draft"` in it a draft; with `"version"` it corrects one. `{"id", "version", "publish": true}` puts a draft up. The board fills in `role`, `status` and `createdAt`. `dataLacks` in the reply names what the ask's template needs and `data` doesn't have. Files come [in the same request](#an-ask-with-pictures). |
+| `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. An ask whose template failed on the owner's page has `problems`; without an answer its `kind` is `problem`, and there is nothing to settle. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
+| `GET /api/agent/inbox/peek` | The same wait, for a client that lets the owner finish first: only the `cursor`, how much there is `toSettle` and whether there are `newProblems`. The page doesn't count an answer as fetched for it. |
 | `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
 | `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
 | `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. With `&file=<the 32 digits of its url>` after that, a file which that ask names. |
