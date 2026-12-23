@@ -27,7 +27,7 @@ process.stdin.on("end", () => {
 setTimeout(() => {
   console.error("the browser test takes too long");
   process.exit(1);
-}, 420_000).unref();
+}, 300_000).unref();
 
 async function board(step, fields = {}) {
   console.log(JSON.stringify({ do: step, ...fields }));
@@ -810,6 +810,8 @@ const checks = {
         .flatMap(([, x, y, length]) => Array.from({ length }, (_, i) => (Number(x) + i) + " " + y));
       return drawn.length === dark.size && drawn.every((module) => dark.has(module));
     })()`), "the picture isn't the code of the link");
+    assert(await page.get(`document.querySelector("#device-qr path").getBoundingClientRect().width > 100`), "the code can't be scanned");
+    assert.deepEqual(page.problems.filter((problem) => /policy/i.test(problem ?? "")), []);
     await page.tabTo("Copy link");
     await page.press("Enter");
     await page.until("it is copied", `window.copied === ${JSON.stringify(link)} && ${shows("Link copied.")}`);

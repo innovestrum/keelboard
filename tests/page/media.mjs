@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { until } from "./browser.mjs";
+import { bringIntoSight, cardOf, focusHead, part, pressAt, tab, tapAt, tellNoPress } from "./templates.mjs";
 
 const [RED, BLUE, GREEN] = [[200, 0, 0], [0, 0, 200], [0, 150, 0]];
 const HOSTILE = `<img src=x onerror="window.ran = true"><b>caption</b>`;
@@ -54,77 +55,97 @@ function wav() {
   return file;
 }
 
+/** A template of an agent that wants the window all the time, and says how often it has asked. */
+const GREEDY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
+  <script>window.tries = 0; setInterval(() => {
+    focus();
+    parent.postMessage({ keelboard: 1, full: true, height: 9000 }, { targetOrigin: "*", includeUserActivation: true });
+    window.tries++;
+  }, 20);</script>`;
+/** No browser counts a press for longer, `FRESH` in src/page/press.js. */
+const PRESS_IS_OVER = 5.4;
+
 export function mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }) {
-  const cardOf = (id) => `[...cards.values()].find((card) => card.ask.id === "${id}")`;
   const held = (id) => `${cardOf(id)}.held.choice`;
   const store = (type, bytes) => board("blob", { type, bytes: [...bytes] });
   const picture = (width, height, colour) => store("image/png", png(width, height, colour));
 
   /** The tab of an owner on the board, and the frame of `which` of the ask "one". */
-  async function shown(ask, { which = "stage", more, ...options } = {}) {
+  async function shown(ask, { which = "stage", more, untold = false, ...options } = {}) {
     await push("one", ask);
     await more?.();
     const page = await openTab(options);
-    if (options.untold) {
-      // As a browser that doesn't say with a message whether its frame was pressed.
-      await page.before(`delete MessageEvent.prototype.userActivation;
-        { const real = window.postMessage; window.postMessage = (...sent) => { if (!sent[1]?.delegate) real.apply(window, sent); }; }`);
-    }
+    if (untold) await tellNoPress(page);
+    // Whatever takes the window, for however short a time, is counted.
+    await page.before(`window.opened = 0; { const real = history.pushState; history.pushState = function (...state) { window.opened++; real.apply(this, state); }; }`);
     await page.load();
     await page.until("the frame runs", `document.querySelectorAll(".card").length > 0 && ${cardOf("one")}.${which}?.ready === true`);
-    if (options.phone) await size(page, 375);
+    if (options.phone) await size(page, options.width ?? 375);
+    await bringIntoSight(page, "one", which);
     const frame = await browser.frameIn(page, "one", which);
     await frame.until("each picture is there", `[...document.images].every((img) => img.complete)`);
-    return { page, frame, press: (selector) => pressIn(page, frame, which, selector, options.phone) };
+    // It hears later than the page how wide it is now.
+    const width = await page.get(`${cardOf("one")}.${which}.frame.offsetWidth`);
+    await frame.until("it has its width", `innerWidth === ${width}`);
+    await drawn(page, frame);
+    return { page, frame, press: (selector) => pressIn(page, frame, selector, { which, press: options.phone ? tapAt : pressAt }) };
+  }
+
+  /** Until both have drawn what they are now: before that a press on the frame can go to the page behind it. */
+  async function drawn(page, frame) {
+    for (const one of [frame, page]) {
+      await one.get(`window.drawn = false, requestAnimationFrame(() => requestAnimationFrame(() => (window.drawn = true))), 0`);
+      await one.until("it is drawn", "window.drawn");
+    }
+    await seconds(0.2);
   }
 
   /** Where the middle of what `selector` finds stands in the tab, once it is in sight. */
-  async function spotOf(page, frame, which, selector) {
+  async function spotOf(page, frame, selector, which = "stage") {
     await frame.get(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "nearest", inline: "nearest" })`);
-    const spot = await placeOf(page, frame, which, selector);
+    const place = async () => {
+      await drawn(page, frame);
+      const at = await page.get(`(({ x, y }) => ({ x, y }))(${cardOf("one")}.${which}.frame.getBoundingClientRect())`);
+      const spot = await frame.get(`(() => {
+        const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      })()`);
+      return { x: at.x + spot.x, y: at.y + spot.y };
+    };
+    const spot = await place();
     const [end, isFull] = await page.get(`[innerHeight, ${FULL}]`);
     if (isFull || (spot.y > 0 && spot.y < end - 80)) return spot;
     await page.get(`scrollBy(0, ${spot.y - end / 2})`);
-    return placeOf(page, frame, which, selector);
+    return place();
   }
 
-  async function placeOf(page, frame, which, selector) {
-    const at = await page.get(`(({ x, y }) => ({ x, y }))(${cardOf("one")}.${which}.frame.getBoundingClientRect())`);
-    const spot = await frame.get(`(() => {
-      const { x, y, width, height } = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-      return { x: x + width / 2, y: y + height / 2 };
-    })()`);
-    return { x: at.x + spot.x, y: at.y + spot.y };
-  }
-
-  async function pressIn(page, frame, which, selector, byFinger) {
-    const spot = await spotOf(page, frame, which, selector);
-    // Until the browser has drawn a frame of another process, a press on it goes to the page.
-    await seconds(0.2);
-    await pressAt(page, spot, byFinger);
-    await seconds(0.1);
-  }
-
-  async function pressAt(page, point, byFinger) {
-    if (byFinger) {
-      await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
-      await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      return;
-    }
-    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+  async function pressIn(page, frame, selector, { which = "stage", press = pressAt } = {}) {
+    await press(page, await spotOf(page, frame, selector, which));
   }
 
   /** A key by its place on the keyboard; `press` of a page knows only some. */
   async function key(page, code, name = code) {
     for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code, key: name });
-    await seconds(0.1);
   }
 
   const FULL = `Boolean(document.querySelector(".window.full"))`;
   const PART = `document.querySelector(":popover-open")`;
   const COUNT = `document.querySelector(".kb-count")?.textContent`;
-  const BAR = `document.querySelector(".window-bar p").textContent`;
+  const BAR = `document.querySelector(".window.full .window-bar p")?.textContent`;
   const wide = (page, width) => page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 0, mobile: false });
+  const middleOf = (page, node) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
+  /** The part fills the frame, and the frame the window. The frame hears of it later than the page. */
+  async function untilFull(page, frame) {
+    await page.until("it has the window", FULL, 20_000);
+    await frame.until("the picture fills it", `${PART} !== null && document.hasFocus()`);
+  }
+  async function untilBack(page, frame) {
+    await page.until("the page is back", `!${FULL}`);
+    await frame.until("the picture is back in its place", `${PART} === null`);
+  }
+
+  /** `file` is stored no more, and a card that is opened again says so. */
+  const lose = (url) => board("lose", { url });
 
   return {
     async "a comparison flips on the same spot, by mouse and by keyboard, and never shows a blank frame"() {
@@ -135,15 +156,14 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const places = `JSON.stringify([...document.images].map((img) => { const { x, y, width } = img.getBoundingClientRect(); return [x, y, width]; }))`;
       const [first, second] = JSON.parse(await frame.get(places));
       assert.deepEqual(first, second, "a flip moves the picture");
-      const { x, y } = await spotOf(page, frame, "stage", ".kb-layer img");
-      await seconds(0.2);
+      const { x, y } = await spotOf(page, frame, ".kb-layer img");
       const clip = { x, y: y - 20 + (await page.get("scrollY")), width: 1, height: 1, scale: 1 };
       const colour = async () => firstPixel((await page.send("Page.captureScreenshot", { format: "png", clip })).data);
-      assert(isLike(await colour(), RED), "it looks at another place");
+      await until("it looks at the first picture", async () => isLike(await colour(), RED));
       const loaded = await frame.get(`performance.getEntriesByType("resource").length`);
       for (let turn = 1; turn <= 10; turn++) {
         // Right after a picture of the screen Chrome sends a press on a frame to the page.
-        await seconds(0.2);
+        await drawn(page, frame);
         if (turn % 2) await pressAt(page, { x, y });
         else await page.press("Space");
         const seen = await colour();
@@ -153,13 +173,37 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       assert.equal(await frame.get(`performance.getEntriesByType("resource").length`), loaded, "a flip loads something");
 
       await key(page, "KeyS", "s");
-      assert.equal(await frame.get(`[...document.querySelectorAll(".kb-layer.on .kb-name")].map((name) => name.innerText).join()`), "Before,After");
+      await frame.until("both show", `[...document.querySelectorAll(".kb-layer.on .kb-name")].map((name) => name.innerText).join() === "Before,After"`);
       const [left, right] = JSON.parse(await frame.get(places));
       assert(left[0] + left[2] <= right[0] && left[1] === right[1], "they don't stand side by side");
       await press(".kb-switch button");
-      assert.equal(await frame.get(on), 0);
+      await frame.until("only the first shows", `document.querySelectorAll(".kb-layer.on").length === 1 && ${on} === 0`);
       assert.equal(await frame.get(`document.querySelector(".kb-caption").textContent`), HOSTILE);
       assert.equal(await frame.get(`window.ran === undefined && document.querySelectorAll("b").length === 0`), true, "a caption is HTML");
+      return page;
+    },
+
+    async "a picture that stands and one that lies each get the room there is, in the ask and in the full window"() {
+      await fresh();
+      const [before, after] = [await picture(300, 600, RED), await picture(600, 300, BLUE)];
+      const { page, frame, press } = await shown({ template: "compare", data: { pairs: [{ before, after }] } });
+      const boxes = async () => JSON.parse(await frame.get(`JSON.stringify([document.querySelector(".kb-stage"), ...document.images].map((node) => {
+        const { left, top, right, bottom } = node.getBoundingClientRect();
+        return { left, top, right, bottom, width: right - left, height: bottom - top };
+      }))`));
+      const check = async (where, least) => {
+        const [stage, stands, lies] = await boxes();
+        for (const box of [stands, lies]) {
+          assert(box.left >= stage.left - 1 && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1, `${where}: out of its place`);
+          assert(Math.abs(box.left + box.right - stage.left - stage.right) < 3, `${where}: not in the middle`);
+        }
+        assert(Math.abs(stands.height / stands.width - 2) < 0.02 && Math.abs(lies.width / lies.height - 2) < 0.02, `${where}: out of shape`);
+        assert(lies.width > least * stands.width, `${where}: the one that lies is ${lies.width} wide, the other ${stands.width}`);
+      };
+      await check("in the ask", 2);
+      await press(".kb-full");
+      await untilFull(page, frame);
+      await check("in the full window", 1.5);
       return page;
     },
 
@@ -168,7 +212,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const [good, gone] = [await picture(300, 400, RED), await picture(10, 10, BLUE)];
       const broken = await store("video/webm", Buffer.alloc(500, 7));
       const pairs = [{ caption: "Alone", after: good }, { caption: "Half", before: gone, after: good }, { caption: "Clip", after: broken }];
-      const { page, frame } = await shown({ template: "compare", data: { pairs } }, { more: () => board("lose", { url: gone }) });
+      const { page, frame } = await shown({ template: "compare", data: { pairs } }, { more: () => lose(gone) });
       await frame.until("the clip has failed", `document.querySelectorAll(".kb-lost").length === 2`);
       const parts = await frame.get(`[...document.querySelectorAll("main > *")].map((part) => part.innerText)`);
       assert.match(parts[0], /^New: Alone$/);
@@ -176,7 +220,29 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       assert.match(parts[1], /This file is no longer on the board/);
       assert.match(parts[2], /This browser can't show this file\s+New: Clip/);
       assert.equal(await frame.get(`document.querySelectorAll("main > :last-child button").length`), 0, "dead buttons");
-      frame.problems = [];
+      return page;
+    },
+
+    async "a file that is lost while its ask is open stays in sight, and is missing once the ask is opened again"() {
+      await fresh();
+      const [lost, stays, bell] = [await picture(300, 400, RED), await picture(300, 400, BLUE), await store("audio/wav", wav())];
+      const { page, frame, press } = await shown({ template: "gallery", data: { items: [{ file: lost, caption: "Lost" }, { file: stays }], later: bell } });
+      // The board is another process after that, so the key of this frame is gone too.
+      await lose(lost);
+      await press(".kb-stage");
+      await untilFull(page, frame);
+      assert.equal(await frame.get(`document.querySelector(":popover-open img").naturalWidth`), 300, "the picture has gone from the screen");
+      await page.press("Escape");
+      await untilBack(page, frame);
+      // What isn't there yet can't come any more, and doesn't pass for a file that is gone.
+      await frame.get(`document.body.append(Object.assign(document.createElement("kb-media"), { src: ask.data.later, id: "late" }))`);
+      await frame.until("it says so", `document.getElementById("late").innerText.startsWith("This file can't be loaded now.")`);
+
+      for (const open of [false, true]) await page.get(`${cardOf("one")}.toggle(${open})`);
+      await page.until("the frame runs again", `${cardOf("one")}.stage?.ready === true`);
+      const again = await browser.frameIn(page, "one");
+      await again.until("the other picture is there", `document.images.length === 1 && document.images[0].naturalWidth === 300`);
+      assert.match(await again.get("document.body.innerText"), /This file is no longer on the board\s+Lost/);
       return page;
     },
 
@@ -192,7 +258,6 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         await frame.send("Runtime.evaluate", { expression: `${players}[${n}].loop = true; void ${players}[${n}].play()`, userGesture: true });
         await frame.until("only this one plays", `${playing} === "${both}"`);
       }
-      page.requests = page.requests.filter(({ url }) => !url.startsWith("data:image/svg+xml"));
       return page;
     },
 
@@ -202,39 +267,43 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       for (let n = 1; n <= 25; n++) items.push({ file: await picture(300 + n, 200, n % 2 ? RED : GREEN), caption: `Label ${n}` });
       const { page, frame } = await shown({ template: "gallery", data: { items } });
       await wide(page, 1440);
-      await page.get(`${cardOf("one")}.part.head.focus()`);
-      await page.press("Tab");
-      const focused = `document.activeElement.closest("kb-media")?.querySelector(".kb-caption").textContent`;
-      await frame.until("the keyboard is at the first", `${focused} === "Label 1"`);
-      await key(page, "ArrowRight");
-      await key(page, "ArrowRight");
-      assert.equal(await frame.get(focused), "Label 3");
+      await focusHead(page, "one", frame);
+      const isAt = (label) => () => frame.get(`document.hasFocus() && document.activeElement.closest("kb-media")?.querySelector(".kb-caption").textContent === "${label}"`);
+      await tab(page, "to the first", isAt("Label 1"));
+      for (const label of ["Label 2", "Label 3"]) {
+        await key(page, "ArrowRight");
+        await until(`the keyboard is at ${label}`, isAt(label));
+      }
+      // `ON_ITS_WAY` in src/page/press.js: so shortly after a key on the page nobody presses another one in the frame.
+      await seconds(0.2);
       await page.press("Enter");
-      await page.until("it has the window", FULL);
-      await frame.until("the third is open", `${COUNT} === "3 / 25"`);
-      assert.equal(await frame.get("innerWidth"), 1440);
-      const width = () => frame.get(`Math.round(document.querySelector(":popover-open img").getBoundingClientRect().width)`);
-      assert(await width() > 900, "it isn't large");
+      await untilFull(page, frame);
+      const isOpen = (count) => frame.until(`${count} is open`, `${COUNT} === "${count}"`);
+      await isOpen("3 / 25");
+      await frame.until("it is as wide as the window", "innerWidth === 1440");
+      const box = `document.querySelector(":popover-open img").getBoundingClientRect()`;
       await key(page, "ArrowRight");
-      assert.equal(await frame.get(COUNT), "4 / 25");
-      const fits = await width();
+      await isOpen("4 / 25");
+      const fits = await frame.get(`${box}.width`);
+      assert(fits > 900, `it isn't large: ${fits}`);
+      const isWide = (times) => frame.until(`it is ${times} times as wide`, `Math.abs(${box}.width - ${fits * times}) < 1`);
       await key(page, "Equal", "+");
-      assert.equal(await width(), Math.round(fits * 1.5));
-      const left = () => frame.get(`document.querySelector(":popover-open img").getBoundingClientRect().x`);
-      const from = await left();
+      await isWide(1.5);
+      const from = await frame.get(`${box}.x`);
       await key(page, "ArrowRight");
-      assert(await left() < from, "an arrow doesn't move the enlarged picture");
-      assert.equal(await frame.get(COUNT), "4 / 25");
+      await frame.until("the arrow moves the enlarged picture", `${box}.x < ${from}`);
+      await isOpen("4 / 25");
       await key(page, "Digit0", "0");
-      assert.equal(await width(), fits);
-      for (let n = 0; n < 4; n++) await key(page, "ArrowLeft");
-      assert.equal(await frame.get(COUNT), "25 / 25");
+      await isWide(1);
+      for (const count of ["3 / 25", "2 / 25", "1 / 25", "25 / 25"]) {
+        await key(page, "ArrowLeft");
+        await isOpen(count);
+      }
       await page.press("Escape");
-      await page.until("the page is back", `!${FULL}`);
-      assert.equal(await frame.get(focused), "Label 25", "the keyboard isn't where the owner has got to");
+      await untilBack(page, frame);
+      await until("the keyboard is where the owner has got to", isAt("Label 25"));
       // The set is one stop for Tab.
-      await page.press("Tab");
-      await page.until("the options come next", `document.activeElement.type === "radio"`);
+      await tab(page, "to the options", () => page.get(`document.activeElement.type === "radio"`));
       return page;
     },
 
@@ -244,41 +313,45 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       for (const colour of [RED, GREEN, BLUE]) items.push({ file: await picture(300, 500, colour) });
       const { page, frame, press } = await shown({ template: "gallery", data: { items } }, { phone: true });
       await press(".kb-stage");
-      await frame.until("the first is open", `${COUNT} === "1 / 3"`);
+      await untilFull(page, frame);
+      const isOpen = (count) => frame.until(`${count} is open`, `${COUNT} === "${count}"`);
+      await isOpen("1 / 3");
       const drag = async (...tracks) => {
+        await drawn(page, frame);
         const at = (step) => tracks.map(([from, to], id) => ({ id, x: from + ((to - from) * step) / 5, y: 300 }));
         await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
         for (let step = 1; step <= 5; step++) await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step) });
         await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-        await seconds(0.2);
       };
       await drag([300, 100]);
-      assert.equal(await frame.get(COUNT), "2 / 3");
+      await isOpen("2 / 3");
       await drag([100, 300]);
-      assert.equal(await frame.get(COUNT), "1 / 3");
+      await isOpen("1 / 3");
+      const look = (name) => `parseFloat(document.querySelector(":popover-open .kb-stage").style.getPropertyValue("--kb-${name}"))`;
       await drag([170, 100], [200, 270]);
-      const zoom = () => frame.get(`Number(document.querySelector(":popover-open .kb-stage").style.getPropertyValue("--kb-zoom"))`);
-      const enlarged = await zoom();
-      assert(enlarged > 2, `two fingers give ${enlarged}`);
+      await frame.until("two fingers enlarge it", `${look("zoom")} > 2`);
+      const [enlarged, x] = await frame.get(`[${look("zoom")}, ${look("x")}]`);
       await drag([200, 100]);
-      assert.deepEqual([await zoom(), await frame.get(COUNT)], [enlarged, "1 / 3"], "a drag on an enlarged picture leaves it");
+      await frame.until("one finger moves it", `${look("x")} < ${x}`);
+      assert.deepEqual(await frame.get(`[${look("zoom")}, ${COUNT}]`), [enlarged, "1 / 3"], "a drag on an enlarged picture leaves it");
       return page;
     },
 
     async "an ask that is corrected or taken back while a picture has the window gives the page back"() {
       await fresh();
       const ask = { template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } };
-      const { page, press } = await shown(ask);
+      const { page, frame, press } = await shown(ask);
       const isBack = `!${FULL} && !document.querySelector("[inert], .behind") && !history.state?.full`;
       await press(".kb-stage");
-      await page.until("it has the window", FULL);
+      await untilFull(page, frame);
       await push("one", { ...ask, question: "Which now?" });
       await page.until("the page is back", isBack);
       await page.until("the template runs again", `${cardOf("one")}.stage?.ready`);
-      const frame = await browser.frameIn(page, "one");
-      await frame.until("its picture is there", "document.images[0]?.naturalWidth > 0");
-      await pressIn(page, frame, "stage", ".kb-stage");
-      await page.until("it has the window again", FULL);
+      await bringIntoSight(page, "one");
+      const again = await browser.frameIn(page, "one");
+      await again.until("its picture is there", "document.images[0]?.naturalWidth > 0");
+      await pressIn(page, again, ".kb-stage");
+      await untilFull(page, again);
       await board("withdraw", { id: "one" });
       await page.until("the ask has ended", `${cardOf("one")}?.closed !== false`);
       await page.press("Escape");
@@ -287,44 +360,115 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
     },
 
     async "a template gets the window only by a press in it, below the page's bar, and gives it back"() {
-      const spam = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
-        <script>setInterval(() => { focus(); parent.postMessage({ keelboard: 1, full: true, height: 9000 }, { targetOrigin: "*", includeUserActivation: true }); }, 20);</script>`;
-      let last;
-      for (const untold of [false, true]) {
-        await fresh({ templates: { mine: spam } });
-        const { page, press } = await shown({ template: "mine", data: {} }, { untold });
-        await seconds(0.5);
-        assert.equal(await page.get(FULL), false, "it takes the window by itself");
-        await press("#spot");
-        await page.until("it has the window", FULL);
-        assert.equal(await page.get(BAR), "Nothing chosen yet");
-        const close = await page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(".window-bar button").getBoundingClientRect())`);
-        assert.equal(await page.get(`document.elementFromPoint(${close.x}, ${close.y}).textContent`), "Close", "the bar is covered");
-        assert.equal(await page.get(`document.querySelector("#sending").inert && ${cardOf("one")}.part.head.closest("[inert]") !== null`), true, "Tab gets behind it");
-        // A browser that can't say whose press it was lets it have the window again, but not for ever.
-        for (let turn = 0; turn < (untold ? 3 : 1); turn++) {
-          await pressAt(page, close);
-          await seconds(0.3);
+      await fresh({ templates: { mine: GREEDY } });
+      const { page, frame, press } = await shown({ template: "mine", data: {} });
+      const tries = await frame.get("window.tries");
+      await frame.until("it has tried often", `window.tries > ${tries} + 10`);
+      await pressAt(page, { x: 5, y: 300 });
+      await seconds(1);
+      assert.equal(await page.get("window.opened"), 0, "it takes the window by itself");
+      await press("#spot");
+      await page.until("it has the window", FULL);
+      assert.equal(await page.get(BAR), "Nothing chosen yet");
+      const close = await middleOf(page, `document.querySelector(".window-bar button")`);
+      assert.equal(await page.get(`document.elementFromPoint(${close.x}, ${close.y}).textContent`), "Close", "the bar is covered");
+      assert.equal(await page.get(`document.querySelector("#sending").inert && ${part("one", "head")}.closest("[inert]") !== null`), true, "Tab gets behind it");
+      await drawn(page, frame);
+      await pressAt(page, close);
+      await page.until("the page is back", `!${FULL}`);
+      assert.equal(await page.get(`document.querySelectorAll("[inert], .behind").length`), 0);
+      await seconds(1);
+      assert.equal(await page.get("window.opened"), 1, `it is back after "Close"`);
+      await press("#spot");
+      await page.until("a new press gives it the window", FULL);
+      await page.get("history.back()");
+      await page.until("the page is back", `!${FULL}`);
+      await seconds(1);
+      assert.equal(await page.get("window.opened"), 2, `it is back after "Back"`);
+      return page;
+    },
+
+    ...Object.fromEntries([false, true].map((phone) => [`where a browser doesn't say whose press it was, a template gets the window only by one in it too, ${phone ? "by finger" : "by mouse"}`, async () => {
+      await fresh({ templates: { mine: GREEDY } });
+      const { page, frame, press } = await shown({ template: "mine", data: {} }, { untold: true, phone });
+      const onPage = phone ? tapAt : pressAt;
+      const staysAway = async (opened, after) => {
+        await seconds(PRESS_IS_OVER);
+        assert.equal(await page.get("window.opened"), opened, `it has the window after ${after}`);
+      };
+      await onPage(page, { x: 4, y: 300 });
+      await staysAway(0, "a press on the page");
+      await press("#spot");
+      await page.until("it has the window", FULL);
+      await drawn(page, frame);
+      await onPage(page, await middleOf(page, `document.querySelector(".window-bar button")`));
+      await page.until("the page is back", `!${FULL}`);
+      await staysAway(1, `"Close"`);
+      await press("#spot");
+      await page.until("a new press gives it the window", FULL);
+      await page.get("history.back()");
+      await page.until("the page is back", `!${FULL}`);
+      await staysAway(2, `"Back"`);
+      return page;
+    }])),
+
+    async "where a browser doesn't say whose press it was, a picture in an agent's own template opens once the page's last press is over"() {
+      const mine = `<title>x</title><script type="application/json" id="example">{}</script><script>
+        document.write("<kb-media></kb-media>");
+        document.querySelector("kb-media").setAttribute("src", ask.data.file);
+      </script>`;
+      await fresh({ templates: { mine } });
+      const { page, frame, press } = await shown({ template: "mine", data: { file: await picture(300, 400, RED) } }, { untold: true });
+      // It asks once, and that isn't lost.
+      await pressAt(page, { x: 4, y: 300 });
+      await press(".kb-stage");
+      await untilFull(page, frame);
+      assert.equal(await page.get("window.opened"), 1);
+      await page.press("Escape");
+      await untilBack(page, frame);
+      // What the owner does on the page meanwhile takes it back.
+      await pressAt(page, { x: 4, y: 300 });
+      await press(".kb-stage");
+      await seconds(0.3);
+      await pressAt(page, { x: 4, y: 300 });
+      await seconds(PRESS_IS_OVER);
+      assert.equal(await page.get("window.opened"), 1, "it opens although the owner has gone on");
+      return page;
+    },
+
+    async "our own templates open the full window at once, by finger too, where a browser doesn't say whose press it was"() {
+      await fresh();
+      const files = [{ name: "a.png", url: await picture(300, 400, RED) }];
+      const data = { items: [{ file: await picture(300, 400, BLUE) }] };
+      const { page, frame, press } = await shown({ template: "gallery", data, files }, { untold: true, phone: true });
+      const fresher = () => tapAt(page, { x: 4, y: 300 });
+      for (const [which, one, tap] of [["stage", frame, () => press(".kb-stage")], ["gallery", null, null]]) {
+        const its = one ?? (await browser.frameIn(page, "one", which));
+        await fresher();
+        if (tap) await tap();
+        else {
+          await bringIntoSight(page, "one", which);
+          await pressIn(page, its, ".kb-stage", { which, press: tapAt });
         }
-        await seconds(1);
-        assert.equal(await page.get(FULL), false, `it is back after "Close", untold: ${untold}`);
-        assert.equal(await page.get(`document.querySelectorAll("[inert], .behind").length`), 0);
-        await last?.close();
-        last = page;
+        const pressed = performance.now();
+        await page.until("it has the window", FULL);
+        assert(performance.now() - pressed < 3_000, `${which}: it waits`);
+        await its.until("the picture fills it", `${PART} !== null`);
+        await page.press("Escape");
+        await untilBack(page, its);
       }
-      return last;
+      return page;
     },
 
     async "\"Back\" closes the full window and stays on the page"() {
       await fresh();
       const { page, frame, press } = await shown({ template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } }, { phone: true });
-      const y = await page.get("scrollY");
       await press(".kb-stage");
-      await page.until("it has the window", FULL);
+      const y = await page.get("scrollY");
+      await untilFull(page, frame);
       assert.equal(await frame.get(`document.querySelectorAll(".kb-steps[hidden]").length`), 1, "one picture has dead arrows");
       await page.get("history.back()");
-      await page.until("the page is back", `!${FULL}`);
-      await frame.until("the picture is back in its place", `!${PART}`);
+      await untilBack(page, frame);
       assert.equal(await page.get("scrollY"), y);
       assert.equal(await page.get(`document.querySelectorAll(".card").length`), 1);
       return page;
@@ -335,17 +479,17 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const options = [{ key: "a", label: "Red", detail: "Costs more." }, { key: "b", label: HOSTILE }];
       const items = [{ file: await picture(400, 300, RED), option: "a" }, { file: await picture(400, 300, BLUE), option: "b" }];
       const { page, frame, press } = await shown({ template: "gallery", data: { items }, options, recommended: "a" });
-      await page.until("the list is folded", `${cardOf("one")}.part.options.hidden && !${cardOf("one")}.part.chosen.hidden`);
+      await page.until("the list is folded", `${part("one", "options")}.hidden && !${part("one", "chosen")}.hidden`);
       assert.deepEqual(await frame.get(`[...document.querySelectorAll("kb-pick")].map((pick) => pick.textContent)`), ["Red RecommendedCosts more.", HOSTILE]);
       await press("kb-media:last-child .kb-pick");
       await page.until("it is chosen", `${held("one")} === "b"`);
       await press(".kb-stage");
-      await page.until("it has the window", FULL);
+      await untilFull(page, frame);
       assert.equal(await page.get(BAR), `Chosen: ${HOSTILE}`);
       await press(":popover-open .kb-pick");
       await page.until("the bar says the new one", `${BAR} === "Chosen: Red"`);
       await page.press("Escape");
-      await page.until("the page is back", `!${FULL}`);
+      await untilBack(page, frame);
       // On the page the owner can still change it, and the picture's button follows.
       await page.get(`${cardOf("one")}.pick("b")`);
       await frame.until("the button follows", `document.querySelector("kb-media:last-child .kb-pick").getAttribute("aria-pressed") === "true"`);
@@ -360,39 +504,120 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const options = [{ key: "a", label: "Yes" }, { key: "b", label: "No" }];
       const { page, frame, press } = await shown({ files, options }, { which: "gallery", phone: true, more: async () => {
         await settled("ended", { files: files.slice(0, 1) });
-        await board("lose", { url: gone });
+        await lose(gone);
       } });
       assert.deepEqual(await frame.get(`[...document.querySelectorAll(".kb-caption")].map((caption) => caption.textContent)`), ["now.png", "new.png"]);
-      const says = await page.get(`${cardOf("one")}.part.files.innerText`);
+      const says = await page.get(`${part("one", "files")}.innerText`);
       assert.match(says, /File no longer on the board: gone\.png/);
       assert.match(says, /Download: prices\.csv/);
-      const top = await page.get(`${cardOf("one")}.part.options.getBoundingClientRect().top - ${cardOf("one")}.part.gallery.getBoundingClientRect().top`);
-      assert(top < 480, `two phone screenshots take ${top} px`);
+      await page.until("two phone screenshots leave the options near", `${part("one", "options")}.getBoundingClientRect().top - ${part("one", "gallery")}.getBoundingClientRect().top < 480`);
       await press(".kb-stage");
-      await page.until("it has the window", FULL);
+      await untilFull(page, frame);
       await frame.get(`parent.postMessage({ keelboard: 1, answer: { choice: "b", words: "forged", data: null } }, { targetOrigin: "*", includeUserActivation: true })`);
-      await seconds(0.3);
+      await seconds(0.5);
       assert.equal(await page.get(held("one")), null, "the gallery has answered");
       await page.press("Escape");
-      await page.until("the page is back", `!${FULL}`);
+      await untilBack(page, frame);
 
       await go(page, "#archive/ended");
       await page.until("the archive shows it", `document.getElementById("archive-entry").gallery?.ready === true`);
       return page;
     },
 
-    async "on a phone a press leads to the options while a picture keeps them out of sight"() {
+    async "files beside a template have a frame of their own, and the template goes on choosing"() {
       await fresh();
-      const pairs = [];
-      for (let n = 0; n < 3; n++) pairs.push({ caption: `Screen ${n}`, before: await picture(375, 800, RED), after: await picture(375, 800, BLUE) });
-      const { page } = await shown({ template: "compare", data: { pairs } }, { phone: true });
-      const way = `(({ hidden, textContent }) => (hidden ? "" : textContent))(document.getElementById("to-answer"))`;
-      await page.until("the way is there", `${way} === "To the options"`);
-      assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
-      const at = await page.get(`(({ x, y }) => ({ x: x + 20, y: y + 20 }))(document.getElementById("to-answer").getBoundingClientRect())`);
-      await pressAt(page, at, true);
-      await page.until("the options are in sight", `${cardOf("one")}.part.options.getBoundingClientRect().bottom <= document.getElementById("sending").getBoundingClientRect().top`);
-      await until("the way has gone", async () => (await page.get(way)) === "");
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      const data = { head: ["What", "Cost"], rows: [["Keep", "10"], ["Remove", "20"]], options: ["a", "b"] };
+      const files = [{ name: "chart.png", url: await picture(600, 300, RED) }];
+      const { page, frame, press } = await shown({ template: "table", data, options, files });
+      await page.until("the files show too", `${cardOf("one")}.gallery?.ready === true`);
+      await page.until("the list is folded all the same", `${part("one", "options")}.hidden`);
+      await press("tr[data-option=b] button");
+      await page.until("it is chosen", `${held("one")} === "b"`);
+      const gallery = await browser.frameIn(page, "one", "gallery");
+      assert.equal(await gallery.get(`document.querySelectorAll("table").length`), 0);
+      await bringIntoSight(page, "one", "gallery");
+      await gallery.until("the picture is there", "document.images[0]?.naturalWidth === 600");
+      await pressIn(page, gallery, ".kb-stage", { which: "gallery" });
+      await untilFull(page, gallery);
+      assert.equal(await page.get(BAR), "Chosen: Remove");
+      await page.press("Escape");
+      await untilBack(page, gallery);
+      assert.equal(await frame.get(`document.querySelectorAll("tr.on").length`), 1);
+      return page;
+    },
+
+    async "on a phone a press leads to the options while a picture keeps them out of sight"() {
+      let last;
+      for (const width of [375, 320]) {
+        await fresh();
+        const pairs = [];
+        for (let n = 0; n < 3; n++) pairs.push({ caption: `Screen ${n}`, before: await picture(375, 800, RED), after: await picture(375, 800, BLUE) });
+        const { page } = await shown({ template: "compare", data: { pairs } }, { phone: true, width, more: () => push("two") });
+        await page.get(`${cardOf("two")}.pick("a")`);
+        await page.get(`${cardOf("one")}.root.scrollIntoView()`);
+        const way = `(({ hidden, textContent }) => (hidden ? "" : textContent))(document.getElementById("to-answer"))`;
+        await page.until("the way is there", `${way} === "To the options"`);
+        assert.equal(await page.get("document.documentElement.scrollWidth"), width, "scrolls sideways");
+        const [link, send] = await page.get(`["to-answer", "send-both"].map((id) => (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(document.getElementById(id).getBoundingClientRect()))`);
+        assert(link.left >= 0 && link.right <= send.left && send.right <= width && link.top < send.bottom && link.bottom > send.top, `at ${width} px they don't share the row`);
+        await tapAt(page, await middleOf(page, `document.getElementById("to-answer")`));
+        await page.until("the options are in sight", `${part("one", "options")}.getBoundingClientRect().bottom <= document.getElementById("sending").getBoundingClientRect().top`);
+        await page.until("the way has gone", `${way} === ""`);
+        await last?.close();
+        last = page;
+      }
+      return last;
+    },
+
+    async "long names of the two sides break between words, on the narrowest phone too"() {
+      let last;
+      for (const width of [375, 320]) {
+        await fresh();
+        const pairs = [{ caption: "Checkout on a computer", before: await picture(400, 300, RED), after: await picture(400, 300, BLUE) }];
+        for (const labels of [["Without the price", "With the price"], ["Zahlungsbestätigung", "Versandkostenübersicht"]]) {
+          const { page, frame } = await shown({ template: "compare", data: { pairs, labels } }, { phone: true, width });
+          const wrong = await frame.get(`[...document.querySelectorAll(".kb-switch button")].filter((node) => {
+            const text = node.firstChild;
+            const lines = [...text.data.matchAll(/\\S+/g)].map(({ 0: word, index }) => {
+              const range = document.createRange();
+              range.setStart(text, index);
+              range.setEnd(text, index + word.length);
+              return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+            });
+            const [{ left, right }, own] = [node.parentNode.getBoundingClientRect(), node.getBoundingClientRect()];
+            return Math.max(...lines) > 1 || own.left < left || own.right > right || node.scrollWidth > node.clientWidth;
+          }).map((node) => node.textContent)`);
+          assert.deepEqual(wrong, [], `broken or cut at ${width} px`);
+          await last?.close();
+          last = page;
+        }
+      }
+      return last;
+    },
+
+    async "the page itself loads no file, and all of them show under its policy, in the archive too"() {
+      await fresh();
+      const [shot, bell] = [await picture(300, 400, RED), await store("audio/wav", wav())];
+      const files = [{ name: "a.png", url: shot }, { name: "b.wav", url: bell }];
+      const { page, frame } = await shown({ files }, { which: "gallery", more: () => settled("ended", { files }) });
+      const isThere = `document.images[0]?.naturalWidth === 300 && document.querySelector("audio")?.readyState >= 1`;
+      await frame.until("both are there", isThere);
+      // Then the frame in the archive is the only one.
+      await page.get(`${cardOf("one")}.toggle(false)`);
+      await go(page, "#archive/ended");
+      await page.until("the archive shows it", `document.getElementById("archive-entry").gallery?.ready === true`);
+      await page.get(`document.getElementById("archive-entry").gallery.frame.scrollIntoView()`);
+      const archived = await browser.frameIn(page);
+      await archived.until("both are there", isThere);
+      const refused = () => page.problems.filter((problem) => /policy/i.test(problem ?? ""));
+      assert.deepEqual(refused(), []);
+      // And the page couldn't load one if its script got that wrong.
+      for (const [tag, url] of [["img", shot], ["audio", bell]]) {
+        const known = refused().length;
+        await page.get(`document.body.append(Object.assign(document.createElement("${tag}"), { src: "${url}" }))`);
+        await until("the policy refuses it", () => refused().length > known);
+      }
       return page;
     },
   };
