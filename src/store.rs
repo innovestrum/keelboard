@@ -492,6 +492,17 @@ impl Store {
         Ok((doc, gallery.expect("it is one of our own")))
     }
 
+    /// Whether what [`Store::framed`] or, with `files`, [`Store::framed_files`] gives for `ask` is code of
+    /// keelboard's own.
+    pub fn is_framed_by_ours(&self, ask: &Value, files: bool) -> bool {
+        let name = if files {
+            Some(GALLERY)
+        } else {
+            str_field(ask, "template")
+        };
+        name.is_some_and(|name| self.templates.is_ours(name))
+    }
+
     fn seen_ask(&self, id: &str, created: &str, version: i64) -> Result<Value> {
         let ask = shown_ask(&self.conn, id)?;
         let live = str_field(&ask.doc, "createdAt").unwrap_or_default();

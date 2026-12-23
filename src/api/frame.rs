@@ -97,7 +97,8 @@ pub(super) struct FrameBody {
     files: bool,
 }
 
-/// `POST /api/asks/{id}/frame`, by the owner's page: the address for its `<iframe>`.
+/// `POST /api/asks/{id}/frame`, by the owner's page: the address for its `<iframe>`, and whether the code in
+/// it is ours.
 pub(super) async fn open(
     State(Shared { board, frames, .. }): State<Shared>,
     Path(ask): Path<String>,
@@ -121,10 +122,15 @@ pub(super) async fn open(
         origin: origin.to_owned(),
     };
     let wanted = frame.clone();
-    let is_there = move |store: &mut Store| framed(store, &wanted).map(drop);
-    board.call(is_there).await??;
+    let is_ours = move |store: &mut Store| {
+        let (ask, _) = framed(store, &wanted)?;
+        Ok(store.is_framed_by_ours(&ask, wanted.files))
+    };
+    let ours = board.call(is_ours).await??;
     let key = frames.key_of(frame).map_err(|e| Refused::internal(&e))?;
-    Ok(json_response(&json!({ "url": format!("/_frame/{key}/") })))
+    Ok(json_response(
+        &json!({ "url": format!("/_frame/{key}/"), "ours": ours }),
+    ))
 }
 
 fn framed<'a>(store: &'a Store, frame: &Frame) -> crate::Result<(Value, &'a str)> {

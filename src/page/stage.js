@@ -70,7 +70,13 @@ document.addEventListener("visibilitychange", () => {
 // ---- the full window of one ----
 
 const fullStage = () => [...stages].find((stage) => stage.giveBack);
-window.addEventListener("popstate", () => fullStage()?.shrink());
+window.addEventListener("popstate", () => {
+  const stage = fullStage();
+  if (!stage) return;
+  // The page sees no press for it, and the last one in the frame may still count.
+  leaveStages();
+  stage.shrink();
+});
 window.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !fullStage()) return;
   event.preventDefault();
@@ -109,9 +115,8 @@ class Stage {
     this.name = `${keyOf(ask)} ${ask.version}${files ? " files" : ""}`;
     /** Gives the page back, while this one has the whole window. */
     this.giveBack = null;
-    /** So often in a row it had the window again at once, in a browser that can't tell whose press that was. */
-    this.returns = 0;
-    this.closedAt = -Infinity;
+    /** Its code is keelboard's own, and asks for the window only when the owner has pressed something in it. */
+    this.ours = false;
     this.told = new Set();
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
@@ -128,7 +133,7 @@ class Stage {
   async start() {
     const turn = (this.turn = {});
     const { id, createdAt, version, title } = this.ask;
-    const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data.url;
+    const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data;
     const path = `asks/${encodeURIComponent(id)}/frame`;
     const what = this.files ? "files" : "template";
     const body = { for: createdAt, askVersion: version, ...(this.files && { files: true }) };
@@ -142,9 +147,9 @@ class Stage {
     const frame = el("iframe", { title: `${this.files ? "Files from" : "Shown by"} the agent: ${title}` });
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     // Behind the `#`, so that they are there before its first line, and no server gets them.
-    frame.src = `${got.saved}#${encodeURIComponent(marks)}`;
+    frame.src = `${got.saved.url}#${encodeURIComponent(marks)}`;
     Object.assign(frame.style, { display: "block", width: "100%", height: `${this.height || 80}px`, border: "0", borderRadius: "4px", outline: "none" });
-    Object.assign(this, { frame, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
+    Object.assign(this, { frame, ours: got.saved.ours === true, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
     this.lines = el("div", { className: "problems", role: "status" });
     // Out of `parent.frames`: from there another template could move the focus into this one.
     const place = el("div", { className: "frame" });
@@ -207,7 +212,7 @@ class Stage {
     this.seen = now;
     // What the template itself has just marked it needn't hear of.
     if (this.taking) return;
-    this.drop();
+    if (this.drop()?.full) this.tell({ full: false });
     this.restarts = 0;
     this.tell({ current });
   }
@@ -290,7 +295,8 @@ class Stage {
     if (this.isByFinger()) {
       // A finger moves no focus in WebKit, so the page does, if it can only have been on this one.
       if (suspects.size !== 1 || !suspects.has(this)) return false;
-      if (!this.isInside() && this.owner.take) this.frame.focus();
+      if (!this.owner.take) return true;
+      if (!this.isInside()) this.frame.focus();
     }
     return this.isInside();
   }
@@ -300,6 +306,8 @@ class Stage {
   }
 
   isInSight() {
+    const full = fullStage();
+    if (full) return full === this;
     const { top, bottom } = this.frame.getBoundingClientRect();
     return bottom > 0 && top < innerHeight;
   }
@@ -319,7 +327,7 @@ class Stage {
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (!TELLS && ownPress.fresh && this.owner.take && (this.isInside() || this.isByFinger())) this.hold(sent);
+      if (!TELLS && ownPress.fresh && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
       else this.tell({ current: this.owner.marks() });
       return;
     }
@@ -333,14 +341,10 @@ class Stage {
    * The press on the page that opened the ask, or a Tab into the frame, can hide the one that made this. If the
    * browser still counts a press when that one must be over, there was another.
    */
-  hold(sent) {
-    const answer = { ...this.waiting, ...sent };
-    this.drop();
-    this.waiting = answer;
-    this.holding = setTimeout(() => {
-      this.drop();
-      this.hear({ answer });
-    }, ownPress.at + FRESH + 10 - performance.now());
+  hold({ answer, full }) {
+    const held = this.drop();
+    this.waiting = { ...held, ...(answer && { answer: { ...held?.answer, ...answer } }), ...(full && { full }) };
+    this.holding = setTimeout(() => this.hear(this.drop()), ownPress.at + FRESH + 10 - performance.now());
   }
 
   /** What was held, if anything. */
@@ -353,7 +357,9 @@ class Stage {
 
   /** The owner has gone on on the page, and what they do there counts. */
   letGo() {
-    if (this.drop()) this.tell({ current: this.owner.marks() });
+    const held = this.drop();
+    if (held?.answer) this.tell({ current: this.owner.marks() });
+    if (held?.full) this.tell({ full: false });
   }
 
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
@@ -370,8 +376,6 @@ class Stage {
   barOf() {
     const close = el("button", { type: "button", textContent: "Close" });
     close.addEventListener("click", () => {
-      this.returns = performance.now() - this.closedAt < FRESH ? this.returns + 1 : 0;
-      this.closedAt = performance.now();
       this.shrink();
       // Later than a template could take the focus by itself, see press.js.
       setTimeout(() => document.activeElement === document.body && this.frame?.focus(), 2 * ON_ITS_WAY);
@@ -388,15 +392,15 @@ class Stage {
   }
 
   /**
-   * As large as the window, below a bar of the page, after a press in this very frame. A browser that doesn't
-   * say whose press it was could give the window back to a template that wants it right after "Close": twice.
+   * As large as the window, below a bar of the page, after a press in this very frame. A browser that doesn't say
+   * whose press it was lets an agent's template wait, as with an answer, until it can't have been one on the page:
+   * "Close", say.
    */
   enlarge(isPressed) {
-    const isAgain = performance.now() - this.closedAt < FRESH && this.returns > 1;
-    const allowed = TELLS ? isPressed : navigator.userActivation.isActive && !isAgain;
     if (this.giveBack) return;
-    if (!allowed) {
-      this.tell({ full: false });
+    if (!isPressed && (TELLS || !this.ours)) {
+      if (!TELLS && ownPress.fresh && (this.isInside() || this.isByFinger())) this.hold({ full: true });
+      else this.tell({ full: false });
       return;
     }
     // The page behind it keeps its place.
