@@ -434,6 +434,10 @@ fn the_page_and_its_files_come_with_the_policy_and_behind_the_address_check() {
         ] {
             assert!(head.contains(rule), "{path}: no {rule} in {head}");
         }
+        // What an ask shows is drawn in a frame. The page itself needs none of these.
+        for rule in ["img-src", "media-src"] {
+            assert!(!head.contains(rule), "{path}: {rule} in {head}");
+        }
         let (foreign, _) = get(server.addr, path, "evil.example");
         assert!(foreign.starts_with("http/1.1 421"), "{path}: {foreign}");
     }

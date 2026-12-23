@@ -2,17 +2,17 @@
 //!
 //! Whatever an ask says is text to the page's script. The policy here is the second barrier, for
 //! the day that script gets it wrong: no inline script, no HTML from a string, nothing from another
-//! address, no frame around the page. A template runs in a frame of its own, from an address of the board
-//! (`api::frame`): `src/page/frame.js` is what stands before it there.
+//! address, no frame around the page. Nor a picture, a clip or a sound: what an ask shows is drawn in a frame of
+//! its own, from an address of the board (`api::frame`), where `src/page/frame.js` stands before a template.
 
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::{get, MethodRouter};
 use axum::Router;
 
-const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-    media-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; \
-    frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
+const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
+    connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
+    require-trusted-types-for 'script'; trusted-types 'none'";
 
 /// In the order in which `index.html` loads them.
 const SCRIPTS: [(&str, &str); 13] = [
