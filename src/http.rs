@@ -7,11 +7,12 @@
 //! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
 //! local callers apart is the job of the keys (`api::Door`), not this guard's.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant as Moment, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{Path, Request, State};
-use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::http::{header, HeaderMap, HeaderName, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -28,6 +29,9 @@ use crate::listening::{End, Fetched, Heard, Listening, Patience};
 use crate::model::Role;
 use crate::page;
 use crate::store::Store;
+
+mod range;
+use range::Wanted;
 
 /// The store shared by every request. Callers queue on an async lock, so waiting holds no thread;
 /// the call itself runs on the blocking pool, so a slow SQLite write never stalls the reactor.
@@ -342,11 +346,12 @@ enum Refusal {
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
-        match self {
+        let (status, why) = match self {
             Refusal::Host => (StatusCode::MISDIRECTED_REQUEST, "host not allowed\n"),
             Refusal::Origin => (StatusCode::FORBIDDEN, "origin not allowed\n"),
-        }
-        .into_response()
+        };
+        // As on every other reply where a file could be.
+        (status, inert(), why).into_response()
     }
 }
 
@@ -391,14 +396,33 @@ async fn health(State(board): State<Board>) -> Response {
     }
 }
 
-/// A blob as the page loads it. Nothing in it may run: the type is one the store allows inline or
-/// a download, the browser may not sniff another, and opened on its own it gets no origin.
-async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
+/// A blob as the page loads it, or the part of it that a player asks for.
+async fn blob(
+    State(board): State<Board>,
+    Path(id): Path<String>,
+    method: Method,
+    headers: HeaderMap,
+) -> Response {
     let Some(id) = BlobId::parse(&id) else {
         return (StatusCode::NOT_FOUND, "no such blob\n").into_response();
     };
-    match board.call(move |s| s.blob(id)).await {
-        Ok(Ok(Some(blob))) => blob_response(blob),
+    let range = range::asked(&method, &headers);
+    // Size and bytes under one lock, so nothing can delete the file in between.
+    let read = move |s: &mut Store| {
+        let Some(meta) = s.blob_info(id)? else {
+            return Ok(None);
+        };
+        let size = meta.size;
+        Ok(match range::wanted(range.as_deref(), size) {
+            Wanted::Whole => s.blob_part(meta, 0..size)?.map(whole_response),
+            Wanted::Part(part) => s
+                .blob_part(meta, part.clone())?
+                .map(|blob| part_response(blob, &part)),
+            Wanted::Outside => Some(outside_response(size)),
+        })
+    };
+    match board.call(read).await {
+        Ok(Ok(Some(response))) => response,
         Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no such blob\n").into_response(),
         Ok(Err(e)) => {
             eprintln!("keelboard: blob {id}: {e}");
@@ -408,6 +432,25 @@ async fn blob(State(board): State<Board>, Path(id): Path<String>) -> Response {
     }
 }
 
+fn whole_response(blob: Blob) -> Response {
+    ([(header::ACCEPT_RANGES, "bytes")], blob_response(blob)).into_response()
+}
+
+fn part_response(blob: Blob, part: &Range<u64>) -> Response {
+    let (first, last, size) = (part.start, part.end - 1, blob.meta.size);
+    let place = format!("bytes {first}-{last}/{size}");
+    let headers = [(header::CONTENT_RANGE, place)];
+    (StatusCode::PARTIAL_CONTENT, headers, whole_response(blob)).into_response()
+}
+
+fn outside_response(size: u64) -> Response {
+    let headers = [(header::CONTENT_RANGE, format!("bytes */{size}"))];
+    let why = "the range is outside the file\n";
+    (StatusCode::RANGE_NOT_SATISFIABLE, headers, why).into_response()
+}
+
+/// Nothing in a blob may run: the type is one the store allows inline or a download, the browser may not
+/// sniff another, and opened on its own it gets no origin.
 pub(crate) fn blob_response(blob: Blob) -> Response {
     let disposition = if blobs::is_inline(&blob.meta.content_type) {
         "inline"
@@ -417,13 +460,18 @@ pub(crate) fn blob_response(blob: Blob) -> Response {
     let headers = [
         (header::CONTENT_TYPE, blob.meta.content_type),
         (header::CONTENT_DISPOSITION, disposition.to_owned()),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+    ];
+    (inert(), headers, blob.bytes).into_response()
+}
+
+fn inert() -> [(HeaderName, &'static str); 2] {
+    [
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; sandbox".to_owned(),
+            "default-src 'none'; sandbox",
         ),
-    ];
-    (headers, blob.bytes).into_response()
+    ]
 }
 
 /// Every route, the fallback included, sits behind the guard.
@@ -431,12 +479,16 @@ pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
     let files = Router::new()
         .route("/_blob/{id}", get(blob))
         .with_state(board.clone());
+    // Its refusals too, the sign-in's among them.
+    let files = api::guarded(files, Needs::SignInOrCookie, &api).layer(middleware::map_response(
+        |reply: Response| async { (inert(), reply).into_response() },
+    ));
     // Open to anybody: the health check, and the page, which holds no board data and has the form.
     Router::new()
         .route("/healthz", get(health))
         .with_state(board.clone())
         .merge(page::routes())
-        .merge(api::guarded(files, Needs::SignInOrCookie, &api))
+        .merge(files)
         .nest("/api", api::routes(board, api))
         .layer(middleware::from_fn_with_state(policy, guard))
 }

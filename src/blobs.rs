@@ -4,7 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -97,7 +98,7 @@ pub(crate) fn same_but_files(a: &Value, b: &Value, files: &mut HashSet<(BlobId, 
 
 /// Served as themselves; a browser shows them in `<img>`, `<audio>` or `<video>` and runs nothing.
 /// SVG, HTML, PDF and the rest can carry script, so they are stored as [`OPAQUE`].
-const INLINE: [&str; 9] = [
+const INLINE: [&str; 11] = [
     "image/png",
     "image/jpeg",
     "image/gif",
@@ -106,7 +107,9 @@ const INLINE: [&str; 9] = [
     "audio/ogg",
     "audio/mpeg",
     "audio/wav",
+    "audio/mp4",
     "video/webm",
+    "video/mp4",
 ];
 
 /// What every type outside [`INLINE`] is stored and served as: a download, never rendered.
@@ -136,7 +139,7 @@ pub struct BlobMeta {
     pub stored_at: String,
 }
 
-/// A blob with its bytes, as served.
+/// A blob with its bytes, or the part of them that was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Blob {
     pub meta: BlobMeta,
@@ -210,10 +213,33 @@ pub trait Volume: Send {
     }
     /// `None` when the blob isn't there.
     fn read(&self, id: BlobId) -> io::Result<Option<Vec<u8>>>;
+    /// The bytes `part` of a blob that was stored with `size` bytes. If it has another length now, that is
+    /// `InvalidData`.
+    fn read_part(&self, id: BlobId, size: u64, part: Range<u64>) -> io::Result<Option<Vec<u8>>> {
+        let Some(bytes) = self.read(id)? else {
+            return Ok(None);
+        };
+        same_size(size, bytes.len() as u64)?;
+        let bytes = as_indexes(&part).and_then(|part| bytes.get(part));
+        let bytes = bytes.ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(Some(bytes.to_vec()))
+    }
     /// A blob already gone is not an error.
     fn remove(&mut self, id: BlobId) -> io::Result<()>;
     /// Drops what an interrupted write left and lists the blobs present.
     fn recover(&mut self) -> io::Result<Vec<BlobId>>;
+}
+
+fn same_size(stored: u64, found: u64) -> io::Result<()> {
+    if found == stored {
+        return Ok(());
+    }
+    let what = format!("the file has {found} bytes, {stored} were stored");
+    Err(io::Error::new(io::ErrorKind::InvalidData, what))
+}
+
+fn as_indexes(part: &Range<u64>) -> Option<Range<usize>> {
+    Some(part.start.try_into().ok()?..part.end.try_into().ok()?)
 }
 
 /// A directory of files named by id; a write goes to a dot-named temp file renamed into place.
@@ -267,6 +293,25 @@ impl Volume for DirVolume {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// Reads no more than `part`: a player asks for a new one at every jump, and the store is locked
+    /// meanwhile (ADR-0005).
+    fn read_part(&self, id: BlobId, size: u64, part: Range<u64>) -> io::Result<Option<Vec<u8>>> {
+        let mut file = match fs::File::open(self.path(id)) {
+            Ok(file) => file,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        same_size(size, file.metadata()?.len())?;
+        let part =
+            as_indexes(&part).filter(|part| part.start <= part.end && part.end as u64 <= size);
+        let part = part.ok_or(io::ErrorKind::InvalidInput)?;
+        file.seek(SeekFrom::Start(part.start as u64))?;
+        let mut bytes = vec![0; part.len()];
+        // Fails if the file has become shorter since.
+        file.read_exact(&mut bytes)?;
+        Ok(Some(bytes))
     }
 
     fn remove(&mut self, id: BlobId) -> io::Result<()> {
