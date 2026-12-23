@@ -13,6 +13,11 @@ pub fn schema_3_board(dir: &Path) {
     old_board(dir, include_str!("../fixtures/schema-3.sql"));
 }
 
+/// The same with `tests/fixtures/schema-5.sql`, from before ADR-0017.
+pub fn schema_5_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-5.sql"));
+}
+
 fn old_board(dir: &Path, dump: &str) {
     fs::create_dir_all(dir.join("blobs")).unwrap();
     let conn = rusqlite::Connection::open(dir.join("board.db")).unwrap();

@@ -20,7 +20,7 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 `push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. The board's own commands keep theirs. `keelboard --help` has the agents' part first and is all an agent needs to read.
 
 - **The id is an argument and the file holds only the ask,** so one file does for the draft, a correction and the final push. `-` reads standard input.
-- **`path` in place of `url`** names a file to send. The client puts `upload:<n>` there and works out the type from the file name; `type` beside `path` overrules that. In the reply, `downloads` has the paths. A file that only `project` names can't be sent this way: list it in `files` too, and `project` can say `upload:<n>`, counting the different files in `files` from 0.
+- **`path` in place of `url`** names a file to send. The client puts `upload:<n>` there and works out the type from the file name; `type` beside `path` overrules that. In the reply, `downloads` has the paths. In `data`, `{"path": "rows.json"}` stands wherever the address is to be, and the board stores that as a text ([0017](0017-templates.md)). An object with any other field but `type` is the project's own.
 - **`settle` needs `--answer <n>` or `--removed`.** In the HTTP call a missing `answerVersion` acknowledges a removal. On a command line that would be a typo away.
 - **`mine <id> --files <dir>`** saves the ask's files, so that a reviewer can look at a draft's pictures. The reply says in `saved` which file is where. The names are the ids of the files with an ending from our own list.
 - **Options are refused if unknown, given twice or left over.** The refusal repeats no argument, since one may be a token pasted by mistake.
@@ -50,7 +50,7 @@ An agent does something else for each class, and within one it needs `code`, oft
 This is what a harness runs in the background to be told of an answer (#23, #72).
 
 - **It ends with 0** when the owner has done something to an ask of this role, and prints the inbox. "Later" counts too: the inbox then may be empty, and `mine` has it.
-- **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again.
+- **It ends with 0 at once** if there is something to settle already. So an answer that came between `push` and the wait isn't missed. A reopened ask doesn't count, or every wait would end at once until the owner answers again, and neither does a template's `problem` that an inbox has shown before (0014).
 - **With `--since <cursor>`** only the cursor counts: it ends when the board's is another one. That is for an agent that leaves something in its inbox on purpose.
 - **It ends with 6** when the time is over, and prints the inbox as well.
 - **The first reading has to reach the board,** so a wrong address shows within 10 s and not after 8 hours. After that it waits while the board is away or restarts. If the board is still away at the end, that is 4. A token that ends is 5.

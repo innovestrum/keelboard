@@ -12,7 +12,10 @@ use std::time::{Duration, Instant};
 
 use keelboard::archive::{export, import};
 use keelboard::blobs::OPAQUE;
-use keelboard::{AnswerIn, ArchiveError, BlobId, Error, Event, Role, Store, Versioned};
+use keelboard::{
+    AnswerIn, ArchiveError, BlobId, Error, Event, Prepared, Problem, ProblemWhen, Role, Store,
+    Templates, Versioned,
+};
 use serde_json::{json, Value};
 
 mod common;
@@ -69,7 +72,7 @@ fn ask(role: &Role, image: Option<BlobId>) -> Value {
         "title": "Pick one", "question": "Which ships?", "status": "open",
         "createdAt": T1, "role": role.as_str(), "context": ["Two are ready."],
         "options": [{ "key": "a", "label": "A" }, { "key": "b", "label": "B" }],
-        "recommended": "a", "project": { "issue": 118, "failedOrders": [{ "order": 5012 }] }
+        "recommended": "a", "data": { "issue": 118, "failedOrders": [{ "order": 5012 }] }
     });
     if let Some(blob) = image {
         ask["files"] = json!([{ "name": "x", "url": blob.url() }]);
@@ -83,7 +86,7 @@ fn answer(choice: &str) -> AnswerIn {
         note: "so said the owner".into(),
         for_created_at: T1.into(),
         ask_version: 1,
-        project: None,
+        prepared: None,
         auth: None,
     }
 }
@@ -376,13 +379,16 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
     let old = dir.at("old");
     match schema {
         3 => common::schema_3_board(&old),
+        5 => common::schema_5_board(&old),
         4 => {
-            common::schema_3_board(&old);
-            Store::open(old.join("board.db")).unwrap();
+            // Migration 5 changed no data: only a draft tells the two schemas apart.
+            common::schema_5_board(&old);
             // Over what a push takes now; from before that limit it has to come through.
             let long =
-                "update asks set doc = json_set(doc, '$.context[0]', printf('%.*c', 20000, 'x'))";
-            let long = format!("{long}; pragma user_version = 4;");
+                "update asks set doc = json_set(doc, '$.context', json_array(printf('%.*c', 20000, 'x')))";
+            let long = format!(
+                "delete from asks where status = 'draft'; {long}; pragma user_version = 4;"
+            );
             sql(&old.join("board.db"), &long);
         }
         _ => common::schema_2_board(&old),
@@ -404,7 +410,13 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
 
 #[test]
 fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
-    for (schema, id) in [(1, "q7-2"), (2, "q7-2"), (3, "closed"), (4, "closed")] {
+    for (schema, id) in [
+        (1, "q7-2"),
+        (2, "q7-2"),
+        (3, "closed"),
+        (4, "open"),
+        (5, "open"),
+    ] {
         let dir = Dir::new();
         let file = old_archive(&dir, schema);
         import(&dir.at("to"), QUOTA, &file).unwrap();
@@ -412,10 +424,58 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
         assert_eq!(contents(&dir.board("to")), contents(&dir.board("old")));
         let mut to = dir.board("to");
         let ask = to.ask(id).unwrap().unwrap().doc;
-        assert_eq!(ask["project"]["issue"], 7);
+        let field = if schema >= 4 { "beds" } else { "issue" };
+        assert_eq!(ask["data"][field], 7);
         assert_eq!(ask["status"], "open");
         to.put_blob(b"x", "image/png").unwrap();
     }
+}
+
+/// An ask that names a template, what that made for its answer, and what went wrong in it.
+#[test]
+fn an_archive_carries_what_templates_brought() {
+    let dir = Dir::new();
+    let templates = Templates::default().with("beds", json!({}));
+    let mut s = dir.board("from").with_templates(templates);
+    let photo = s.put_blob(b"photo", "image/png").unwrap();
+    let mut doc = ask(&ENG, None);
+    doc["template"] = json!("beds");
+    doc["data"] = json!({ "beds": [{ "photo": photo.id.url() }] });
+    s.push(&ENG, "q", doc, None).unwrap();
+    let prepared = Prepared {
+        words: "Only the north bed.".into(),
+        data: json!({ "north": true }).as_object().unwrap().clone(),
+        words_for: Some("a".into()),
+        template: Some("beds".into()),
+        made_for: Some(1),
+    };
+    let given = AnswerIn {
+        prepared: Some(prepared),
+        ..answer("a")
+    };
+    s.answer_ask("q", given).unwrap();
+    let problem = Problem {
+        what: "x is not a function".into(),
+        line: None,
+        when: ProblemWhen::InUse,
+    };
+    s.note_problem("q", T1, 1, problem).unwrap();
+    let before = (contents(&s), s.problems("q").unwrap());
+    assert!(before.1.is_some());
+    drop(s);
+    export(&dir.at("from"), &dir.at("archive")).unwrap();
+    import(&dir.at("to"), QUOTA, &dir.at("archive")).unwrap();
+    // On a board that doesn't have the template.
+    let to = dir.board("to");
+    assert_eq!((contents(&to), to.problems("q").unwrap()), before);
+    assert_eq!(to.blob(photo.id).unwrap().unwrap().bytes, b"photo");
+
+    sql(&dir.at("archive"), "update problems set seen = '[{]'");
+    let broken = import(&dir.at("broken"), QUOTA, &dir.at("archive"));
+    assert!(
+        matches!(broken, Err(ArchiveError::Damaged(_))),
+        "{broken:?}"
+    );
 }
 
 /// SQLite reads all of these as JSON except the first, so only a check before the migration tells.

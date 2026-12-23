@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use crate::client::text::{json_line, plain, shown};
-use crate::client::{Class, Client, ClientError, Settles, Waited};
+use crate::client::{paths_in, Class, Client, ClientError, Settles, Waited};
 use crate::config::ClientConfig;
 
 pub const PUSH: &str = "push";
@@ -99,11 +99,8 @@ fn push(mut args: Arguments) -> Result<Value> {
     args.no_more()?;
     match (id, ask, publish, version) {
         (Some(id), Some(ask), false, version) => {
-            let files = ask.get("files").and_then(Value::as_array);
-            for (n, file) in files.into_iter().flatten().enumerate() {
-                if let Some(path) = file.get("path").and_then(Value::as_str) {
-                    absolute(&format!("/files/{n}/path"), path)?;
-                }
+            for (field, path) in paths_in(&ask) {
+                absolute(&field, path)?;
             }
             Ok(client()?.push(&id, ask, version)?)
         }

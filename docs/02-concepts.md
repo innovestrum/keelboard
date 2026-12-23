@@ -45,7 +45,7 @@ flowchart TB
 
 The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
 
-This part is built. Each project names its own roles. An ask has five required fields, a few optional ones and one free field, `project`, for the project's own data ([decision record 0008](decisions/0008-ask-format.md)).
+This part is built. Each project names its own roles. An ask has five required fields, a few optional ones and one free field, `data`, for the project's own data ([decision record 0008](decisions/0008-ask-format.md)).
 
 ## Tools for agents
 
@@ -62,7 +62,7 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
 
-keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. When an ask carries project data, this template says so, because it can't show it.
+keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. When an ask carries such data, this template says so, because it can't show it.
 
 A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run in a sandboxed frame, a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
 
@@ -104,7 +104,7 @@ This is the same ask as the agent sends it, under an id the project picks, such 
   ],
   "recommended": "a",
   "refs": { "topic": "checkout", "resume": "agent-7" },
-  "project": { "failedOrders": [{ "order": 5012, "step": "payment" }] }
+  "data": { "failedOrders": [{ "order": 5012, "step": "payment" }] }
 }
 ```
 
@@ -124,7 +124,7 @@ The last field is the shop's own too: here, a list of the failed orders. The sho
 | **Decision** | What the project does after the answer. The project writes it in its own records. |
 | **Role** | The name an agent acts under, chosen by the project. An agent can change only the asks of its own role. |
 | **Refs** | Short labels of the project's own that come back with the answer. |
-| **Project data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
+| **Data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |
 | **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |
 | **Template** | A ready page design. |

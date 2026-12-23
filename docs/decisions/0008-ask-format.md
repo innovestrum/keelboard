@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#42 decision](https://github.com/innovestrum/keelboard/issues/42#issuecomment-7909856586))
 - Issue: #42
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
+- Changed by [0017](0017-templates.md) (proposed, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -48,7 +49,7 @@ A full one:
   ],
   "refs": { "topic": "checkout", "issue": "118", "resume": "agent-7" },
   "replaces": "guest-orders-1",
-  "project": {
+  "data": {
     "issue": 118,
     "failedOrders": [{ "order": 5012, "step": "payment" }, { "order": 5040, "step": "address" }]
   }
@@ -65,9 +66,14 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
   "for": "2026-12-21T09:00:00Z",
   "askVersion": 1,
   "auth": "owner-key",
-  "project": { "retryOrders": [5012] }
+  "words": "Repair order 5012.",
+  "data": { "retryOrders": [5012] },
+  "wordsFor": "a",
+  "template": { "name": "orders" }
 }
 ```
+
+`words` to `template` are what the ask's template made ([0017](0017-templates.md)), and `madeFor` is there too if it was for an older version of the ask. `words` are for the owner, up to 4,000 characters, `data` is for the agent, up to 16 KiB, and `wordsFor` is the option they go with.
 
 `askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
@@ -80,22 +86,23 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 | `coordinator` | `role` | required, any well-formed name |
 | `context`, `options`, `recommended` | the same | optional |
 | `images`, `audio` | `files` | optional list of `{name, url}`, each `url` a `/_blob/` URL |
-| `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `project` |
+| `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `data` |
 | none | `why`, `blocks` | optional texts: why the question comes now, and what waits for the answer |
 | none | `refs` | optional labels that come back with the answer |
 | none | `replaces` | optional id of an older ask that this one withdraws ([0012](0012-how-an-ask-ends.md#replacing)) |
 | none | `sensitive` | optional; `true` is refused until the passkey exists (#71) |
-| none | `project` | optional JSON object |
+| none | `data` | optional JSON object. It was `project` until 0017 |
+| none | `template` | optional name of a template that shows `data`, one the board has (`UnknownTemplate`) |
 | `closedAt`, `removedAt`, `removedFrom` | `settledAt`, `withdrawnAt`, `withdrawReason`, `replacedBy`, `removedAt` | only the board writes them ([0012](0012-how-an-ask-ends.md)) |
-| answer `marks` | answer `project` | optional JSON object; alone it is an answer, unless it is empty |
+| answer `marks` | answer `data` | optional JSON object; alone it is an answer, unless it is empty |
 
-- **`project` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from the blobs of open asks and drafts ([0005](0005-blob-storage-and-rotation.md)) reads `project` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open or a draft. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer. When a push brings files, a string value that is exactly `upload:<n>` is replaced by the URL of that file ([0014](0014-agent-calls.md#files)); without files it stays as it is.
-- **`refs` are labels, `project` is content.** `refs` come back with an answer without the ask's text; `project` travels only with the whole ask. An entry has a name of up to 32 letters, digits, `_` and `-`, starting with a letter, and a text of up to 200 characters. There are at most 10. Only texts, because `118` and `"118"` would look the same and not match.
+- **`data` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from the blobs of open asks and drafts ([0005](0005-blob-storage-and-rotation.md)) reads `data` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open or a draft. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer. When a push brings files, a string value that is exactly `upload:<n>` is replaced by the URL of that file ([0014](0014-agent-calls.md#files)); without files it stays as it is.
+- **`refs` are labels, `data` is content.** `refs` come back with an answer without the ask's text; `data` travels only with the whole ask. An entry has a name of up to 32 letters, digits, `_` and `-`, starting with a letter, and a text of up to 200 characters. There are at most 10. Only texts, because `118` and `"118"` would look the same and not match.
 - **Two asks are on the same ref when their `refs.topic` is the same text.** The board compares no other entry, and an ask without a `topic` stands alone. `mine` (#63) and grouping on the page (#69) use this rule.
 - **`why` and `blocks` are plain text,** shown under the question as "Why now" and "Waits for your answer". Without them the page has no extra line. An empty one is refused.
 - **`sensitive` marks spending, a release, a deletion or a public statement.** Only the owner's passkey may answer such an ask ([0010](0010-tools-first.md), point 5). While the board has none, a push with `true` is refused whole, as a draft too (`NeedsPasskey`). An answer is refused as well, in case such an ask comes in through an archive.
 - **A push names only files that the board has,** and none that only asks of other roles name (`UnknownFile`, [0014](0014-agent-calls.md)). A file can still go missing later, for example on a damaged volume.
-- **Files are core, in one list.** The default page has to show pictures and can't look into `project`. The stored content type already says whether a file is a picture, a sound or a download.
+- **Files are core, in one list.** The default page has to show pictures and can't look into `data`. The stored content type already says whether a file is a picture, a sound or a download.
 - **The project picks ids:** `^[a-z0-9][a-z0-9-]{0,63}$`, so `guest-orders` and `q42-1` both work. A push of other content to an id in use without its version is `VersionRequired`; the same content succeeds and changes nothing, so a retry after a lost reply can't create a second ask. An id whose ask was settled, withdrawn or removed is never used again (0012). It stays in the event log for good, so it shouldn't say anything private. `next_id` is gone. `list` returns asks in the order they arrived.
 - **Over HTTP the board fills in** `role`, `status` and `createdAt` if a push leaves them out (0014).
 - **Roles:** `^[a-z][a-z0-9-]{0,31}$`. One spelling per name: no upper case, spaces or Unicode lookalikes. No `_`, so #16 can turn a name into a variable name without clashes. `owner` is refused because the event log writes the owner under that name. Until #16, a mistyped name creates a role nobody reads. Events carry `role`, no longer `coordinator`.
@@ -127,16 +134,18 @@ Migration 3 is SQL. It renames the fields and moves the ones that left the core 
 
 Migration 5 changes no data. It raises the schema number, so that an older build, which doesn't know drafts and would show them to the owner, refuses the database.
 
-An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `project`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
+Migration 6 renames `project` to `data` in asks and answers ([0017](0017-templates.md)).
+
+An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `data`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
 
 ## Rejected
 
-- **Pictures in `project` only.** The default page couldn't show them.
-- **Separate lists for pictures and sounds, or `before`/`after` pairs.** The content type tells the first apart; the second is two files with names, and a project page can pair them through `project`.
+- **Pictures in `data` only.** The default page couldn't show them.
+- **Separate lists for pictures and sounds, or `before`/`after` pairs.** The content type tells the first apart; the second is two files with names, and a project page can pair them through `data`.
 - **Ids made by the board.** A retried push would create a second ask.
 - **A fixed list of roles in the configuration.** #16's tokens will be that list.
 - **Free text as a role name.** `Engineering` and `engineering` would be two roles that look like one.
-- **A limit on `project` only.** Long context and notes had no bound either.
+- **A limit on `data` only.** Long context and notes had no bound either.
 - **Refusing old databases.** Little code saved, and boards lost.
 - **Any shared entry in `refs` makes two asks belong together.** One entry that every ask has, such as the repository, would join them all.
 - **Numbers in `refs`.** See above.
@@ -147,9 +156,9 @@ An older build refuses a migrated database, so going back needs an export made b
 
 - A crash or kill mid-operation: the migration and its version number are one transaction. The next start finds the old board and repeats it.
 - A concurrent or repeated call: the second push of one id is refused. On a board restored from an older export an id can hold another ask than the page last saw. An answer names the `createdAt` it was given to, so it can't land on the wrong one.
-- A hostile or malformed input: ids and role names are safe in URLs and logs. `project` is data, never run and never shown as HTML. On an answer it may come from a project page's script, so the confirm step (#44) has to show it. In an older archive a broken ask or answer is `Damaged`: docs are parsed before the migration, because SQLite also accepts JSON5 and its own binary JSON.
+- A hostile or malformed input: ids and role names are safe in URLs and logs. `data` is data, never run and never shown as HTML. In an answer it and `words` come from a template's script, so the page has to show both before the owner sends them. In an older archive a broken ask or answer is `Damaged`: docs are parsed before the migration, because SQLite also accepts JSON5 and its own binary JSON.
 - A resource exhausted: 64 KiB per ask and per answer. The number of asks has no limit, as before.
 
 ## Compliance
 
-`tests/contract.rs` covers each rule above, and migrates a database written by the last build before this change (`tests/fixtures/schema-2.sql`): every ask and answer, rotation, and a failure halfway. `tests/archive.rs` imports archives of schemas 1 and 2. A unit test in `src/archive/import.rs` pins the table definitions SQLite writes during the migration, because an import compares them. A new core field, or code that reads `project`, changes this record.
+`tests/contract.rs` covers each rule above, and migrates a database written by the last build before this change (`tests/fixtures/schema-2.sql`, and `schema-5.sql` for migration 6): every ask and answer, rotation, and a failure halfway. `tests/archive.rs` imports archives of schemas 1 and 2. A unit test in `src/archive/import.rs` pins the table definitions SQLite writes during the migration, because an import compares them. A new core field, or code that reads `data`, changes this record.

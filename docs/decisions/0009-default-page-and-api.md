@@ -7,6 +7,7 @@
 - Changed by #78, accepted (owner, 2026-12-22, [#78 decision](https://github.com/innovestrum/keelboard/issues/78#issuecomment-7952723026)): `backups`, a poll that wakes when they stop or work again, and the notice about it ([0013](0013-backups.md#on-the-owners-page-78))
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
+- Changed by [0017](0017-templates.md) (proposed, #44): what an answer takes, the route for problems, `hasData` in place of `hasProject`
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -27,7 +28,8 @@ The default page needs to read the board, learn about changes without a reload, 
 | `POST /api/sign-ins/seen` | Body `{made}`: the owner has seen the notice about that many sign-ins. `204` |
 | `GET /api/board` | Every ask but drafts, and the answers given to them. A removed one has `removedAt`, and also `settledAt` once its agent has seen that |
 | `GET /api/board?since=<cursor>` | The same, as soon as the cursor is another one; after 25 s in any case. `&signIns=<made>&beside=<count>` after it: also as soon as there was another sign-in, or anything else beside the asks has changed: `backups`, `listening` or a `fetchedAt` |
-| `POST /api/asks/{id}/answer` | Body `{choice, note, for, askVersion}`. The saved answer |
+| `POST /api/asks/{id}/answer` | Body `{choice, note, for, askVersion}`, and `{words, data, wordsFor, template, madeFor}` if a template made something. The saved answer |
+| `POST /api/asks/{id}/problem` | Body `{for, askVersion, problem: {what, line, when}}`: what went wrong in the ask's template, for its agent. `204`, also when it is known already or for an older version |
 | `POST /api/asks/{id}/remove` | Body `{for}`. `204`, also when the ask was removed before |
 | `POST /api/asks/{id}/reopen` | Body `{endedAt}`: the `settledAt` the owner saw. `204`, also when the ask is open already |
 | `POST /api/asks/delete` | Body `{"asks": {"<id>": "<endedAt>"}}`: one or many, each with the `settledAt` or `withdrawnAt` the owner saw. `{"kept": ["<id>"]}`, the ones that are on the board and no longer have that end |
@@ -50,11 +52,11 @@ The default page needs to read the board, learn about changes without a reload, 
       "role": "engineering",
       "options": [{ "key": "a", "label": "Keep and repair them" }],
       "files": [{ "name": "The error a guest sees", "url": "/_blob/0123456789abcdef0123456789abcdef", "kind": "picture" }],
-      "hasProject": true
+      "hasData": true
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "hasProject": false, "fetchedAt": "2026-12-21T09:40:10.131Z" }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "hasData": false, "fetchedAt": "2026-12-21T09:40:10.131Z" }
   },
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
@@ -77,10 +79,10 @@ The default page needs to read the board, learn about changes without a reload, 
 ```
 
 - **A draft never appears** ([0012](0012-how-an-ask-ends.md#drafts)). `cursor` skips what happens to drafts, so it can be behind the event log.
-- An ask has the fields of ADR-0008, with four changes. `id` is added, and `version`: the one that its last push gave it. Settling and reopening move the version that agents read, and not this one, so here another version is always another text. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `project` is left out, and `hasProject` says whether there was any, so the page can tell the owner that something isn't shown.
+- An ask has the fields of ADR-0008, with four changes. `id` is added, and `version`: the one that its last push gave it. Settling and reopening move the version that agents read, and not this one, so here another version is always another text. Each file gets a `kind`: `picture`, `sound`, `video`, `download` or `missing`. `data` is left out, and `hasData` says whether there was any, so the page can tell the owner that something isn't shown.
 - **`for` is the `createdAt` of the ask the owner saw**, in an answer and in a removal. On a restored board an id can hold another ask, so without it a click on an old card could remove a question the owner never saw.
 - **`askVersion` is the `version` of the ask the owner saw.** Required: a page that leaves it out can't tell of a correction.
-- **An answer takes no other field.** `project` is refused too, until the confirm step (#44) can show the owner what it contains.
+- **What a template made comes with the answer:** `words`, `data` and what they were made for ([0017](0017-templates.md)). A page may send only what it has shown the owner. This one draws no templates yet (second part of #44), so it sends none. Any other field is refused.
 - **`signIns`**: `count` browsers are signed in now, the last of them since `latest`. `made` counts every sign-in there ever was, `lastMade` is the time of the last one, and `unseen` of them this browser's owner hasn't been told of. `code` is the last device code, if there was one: until when it works, and whether it was used.
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
@@ -134,10 +136,11 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 409 | `ask_corrected` | The agent has corrected the ask since the version in `askVersion`. `version` has the one of now. It comes before `invalid`: an option that is gone is a sign of the same |
 | 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
-| 413 | `too_big` | The body, or the answer as stored, is over 64 KiB |
+| 413 | `too_big` | The body, or the answer as stored, is over 64 KiB, or its `data` over 16 KiB |
 | 415 | `not_json` | The body isn't `application/json` |
-| 422 | `empty` | Neither a choice nor a note |
-| 422 | `invalid` | The ask has no such option |
+| 422 | `empty` | Neither a choice nor a note, words or data |
+| 422 | `invalid` | The ask has no such option, or the words were made for another one |
+| 422 | `too_long` | `words` are over 4,000 characters |
 | 500 | `internal` | Anything else; the log has the cause |
 | 503 | `busy` | Another process held the database for over 5 s. Not saved, try again |
 | 503 | `stopping` | The board is stopping. Not saved, try again |
@@ -236,4 +239,4 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `project` to the page, or takes it with an answer, changes this record.
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. Code that sends `data` to the page changes this record.

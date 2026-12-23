@@ -14,7 +14,9 @@ use std::time::{Duration, Instant};
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Role, Stopped, Store};
+use keelboard::{
+    Access, AnswerIn, Api, Config, Door, Limits, Prepared, Role, Stopped, Store, Templates,
+};
 use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
@@ -201,6 +203,15 @@ impl Served {
         s.write_all(body.as_bytes()).unwrap();
         let (status, _, out) = reply(s);
         assert_eq!(status, 200, "{out}");
+    }
+
+    /// What the owner's page sends about the ask `q`, and the status it gets.
+    fn owner_posts(&self, call: &str, body: &Value) -> u16 {
+        let body = body.to_string();
+        let headers = [&*self.owner.header(), JSON, &length(&body)];
+        let mut s = open(self.addr, &format!("POST /api/asks/q/{call}"), &headers);
+        s.write_all(body.as_bytes()).unwrap();
+        reply(s).0
     }
 
     /// The owner's page, as it reads the board.
@@ -407,13 +418,13 @@ fn an_inbox_says_what_kind_of_answer_it_is() {
     assert_eq!(late["answer"]["corrected"], true);
 }
 
-/// The project's data is an answer too, and no question text gets into either list.
+/// Data is an answer too, and no question text gets into either list.
 #[test]
 fn neither_list_repeats_a_text_of_the_ask() {
     let board = Served::new();
     let full = json!({
         "title": "SECRET", "question": "SECRET", "why": "SECRET", "blocks": "SECRET",
-        "context": ["SECRET"], "project": { "x": "SECRET" }, "refs": { "topic": "t" },
+        "context": ["SECRET"], "data": { "x": "SECRET" }, "refs": { "topic": "t" },
         "options": [{ "key": "a", "label": "Keep", "detail": "SECRET" }, { "key": "b", "label": "SECRET" }],
     });
     for id in ["answered", "removed", "later"] {
@@ -424,7 +435,10 @@ fn neither_list_repeats_a_text_of_the_ask() {
         let given = AnswerIn {
             for_created_at: asked.doc["createdAt"].as_str().unwrap().into(),
             ask_version: asked.version,
-            project: json!({ "retry": [1] }).as_object().cloned(),
+            prepared: Some(Prepared {
+                data: json!({ "retry": [1] }).as_object().unwrap().clone(),
+                ..Prepared::default()
+            }),
             choice: Some("a".into()),
             ..AnswerIn::default()
         };
@@ -433,12 +447,222 @@ fn neither_list_repeats_a_text_of_the_ask() {
     board.remove("removed");
     board.answer("later", Some("later"), "");
     let inbox = board.eng.reads("inbox");
-    assert_eq!(inbox["asks"][0]["project"], json!({ "retry": [1] }));
+    assert_eq!(inbox["asks"][0]["data"], json!({ "retry": [1] }));
     let mine = board.eng.reads("mine");
     assert_eq!(mine["asks"].as_array().unwrap().len(), 3);
     for list in [inbox, mine] {
         assert!(!list.to_string().contains("SECRET"), "{list}");
     }
+}
+
+/// A board with the template `beds`, and an ask `q` that names it.
+fn with_beds() -> Served {
+    let example = json!({ "beds": [{ "name": "North", "bulbs": 40 }] });
+    let templates = Templates::default().with("beds", example);
+    let open = |_: &Path| Store::open_in_memory().unwrap().with_templates(templates);
+    let board = Served::on(open, |_| {});
+    let up = board.eng.push("q", beds());
+    let want = json!({
+        "id": "q", "version": 1, "state": "open", "long": [], "dataLacks": ["beds[].bulbs"]
+    });
+    assert_eq!((up.0, up.2), (200, want));
+    board
+}
+
+fn beds() -> Value {
+    let mut doc = with("template", json!("beds"));
+    doc["data"] = json!({ "beds": [{ "name": "South" }] });
+    doc
+}
+
+/// The owner sends what the template made, `size` bytes of data among it.
+fn send_made(board: &Served, choice: &str, size: usize) -> Value {
+    let created = board.reads_created("q");
+    let version = board.page("")["asks"][0]["version"].clone();
+    let data = json!({ "x": "y".repeat(size - 8) });
+    let body = json!({
+        "choice": choice, "for": created, "askVersion": version, "words": "The south bed.",
+        "data": data, "wordsFor": "a", "template": { "name": "beds" }, "madeFor": 1
+    });
+    assert_eq!(board.owner_posts("answer", &body), 200);
+    data
+}
+
+#[test]
+fn what_a_template_made_comes_with_the_answer_and_large_data_only_when_asked_for() {
+    let board = with_beds();
+    let again = board.eng.push("q", beds()).2;
+    assert_eq!(
+        again["dataLacks"],
+        json!(["beds[].bulbs"]),
+        "a push sent again"
+    );
+    let template = json!({ "name": "beds" });
+    let small = send_made(&board, "a", 2048);
+    let entry = board.eng.reads("inbox")["asks"][0].clone();
+    assert_eq!(
+        [
+            &entry["kind"],
+            &entry["words"],
+            &entry["data"],
+            &entry["askVersion"],
+            &entry["template"]
+        ],
+        [
+            &json!("choice_with_note"),
+            &json!("The south bed."),
+            &small,
+            &json!(1),
+            &template
+        ]
+    );
+    assert!(entry.get("madeFor").is_none() && entry.get("dataBytes").is_none());
+
+    // Corrected, and the owner kept what was made for version 1.
+    let mut corrected = beds();
+    corrected["question"] = json!("Which bed first?");
+    let push = json!({ "id": "q", "ask": corrected, "version": 1 });
+    board.eng.does("push", push);
+    let entry = board.eng.reads("inbox")["asks"][0].clone();
+    assert_eq!(
+        [&entry["corrected"], &entry["askVersion"], &entry["data"]],
+        [&json!(true), &json!(1), &small]
+    );
+    let large = send_made(&board, "a", 2049);
+    let entry = board.eng.reads("inbox")["asks"][0].clone();
+    assert_eq!(
+        [&entry["dataBytes"], &entry["askVersion"], &entry["madeFor"]],
+        [&json!(2049), &json!(2), &json!(1)]
+    );
+    assert!(entry.get("data").is_none(), "{entry}");
+
+    let whole = |answer: &Value| {
+        let got = [
+            &answer["data"],
+            &answer["madeFor"],
+            &answer["template"],
+            &answer["words"],
+        ];
+        assert_eq!(
+            got,
+            [&large, &json!(1), &template, &json!("The south bed.")]
+        );
+        assert!(answer.get("dataBytes").is_none(), "{answer}");
+    };
+    whole(&board.eng.reads("mine?id=q")["answer"]);
+    let moved = board
+        .eng
+        .post("settle", &json!({ "id": "q", "answerVersion": 1 }));
+    assert_refused(&moved, 409, "answer_moved", "an older answer");
+    whole(&moved.2["answer"]);
+    let settle = json!({ "id": "q", "answerVersion": 2 });
+    whole(&board.eng.does("settle", settle)["answer"]);
+}
+
+#[test]
+fn data_of_an_answer_that_does_not_count_is_only_announced() {
+    let board = with_beds();
+    let template = json!({ "name": "beds" });
+    send_made(&board, "a", 100);
+    let settle = json!({ "id": "q", "answerVersion": 1 });
+    let locked = board.eng.does("settle", settle);
+    assert_eq!(locked["answer"]["template"], template);
+    board.reopen("q");
+    let entry = board.eng.reads("inbox")["asks"][0].clone();
+    assert_eq!(
+        (&entry["kind"], &entry["dataBytes"]),
+        (&json!("reopened"), &json!(100))
+    );
+    assert!(entry.get("data").is_none() && entry.get("answerVersion").is_none());
+
+    // "Later" is in no inbox, so the list of asks has what came with it.
+    send_made(&board, "later", 3000);
+    assert_eq!(board.eng.reads("inbox")["asks"], json!([]));
+    let listed = board.eng.reads("mine")["asks"][0].clone();
+    assert_eq!(
+        [&listed["state"], &listed["words"], &listed["dataBytes"]],
+        [&json!("later"), &json!("The south bed."), &json!(3000)]
+    );
+}
+
+#[test]
+fn a_problem_in_a_template_wakes_its_role_once_and_stays_in_the_inbox() {
+    let board = with_beds();
+    let tell = |what: &str| {
+        let problem = json!({ "what": what, "line": 4, "when": "while loading" });
+        let body = json!({ "for": board.reads_created("q"), "askVersion": 1, "problem": problem });
+        assert_eq!(board.owner_posts("problem", &body), 204);
+    };
+    let cursor = board.eng.reads("inbox")["cursor"].clone();
+    let (mine, theirs) = (board.eng.waits(&cursor), board.prod.waits(&json!(0)));
+    let t0 = Instant::now();
+    tell("beds is not iterable");
+    let woken = mine.join().unwrap().2;
+    assert!(t0.elapsed() < SOON, "slept through the problem");
+    let problems = json!({
+        "askVersion": 1, "template": { "name": "beds" },
+        "seen": [{ "what": "beds is not iterable", "line": 4, "when": "while loading" }]
+    });
+    let mut new = problems.clone();
+    new["new"] = json!(true);
+    let entry = json!({ "id": "q", "kind": "problem", "problems": new });
+    assert_eq!(woken["asks"], json!([entry]));
+    tell("beds is not iterable");
+    assert_eq!(
+        board.eng.reads("inbox")["cursor"],
+        woken["cursor"],
+        "told twice"
+    );
+    assert!(!theirs.is_finished(), "another role woke");
+
+    let read = board.eng.reads("mine?id=q");
+    assert_eq!(
+        (&read["state"], &read["problems"]),
+        (&json!("open"), &problems)
+    );
+    let peeked = |to_settle: u8| assert_eq!(board.eng.reads("inbox/peek")["toSettle"], to_settle);
+    // No work left over for a later wait. The next one is news, and to look isn't to be told.
+    peeked(0);
+    assert!(board.eng.reads("inbox/peek").get("newProblems").is_none());
+    tell("another one");
+    for _ in 0..2 {
+        assert_eq!(board.eng.reads("inbox/peek")["newProblems"], true);
+    }
+    let problems = board.eng.reads("inbox")["asks"][0]["problems"].clone();
+    assert_eq!(
+        (&problems["new"], problems["seen"].as_array().unwrap().len()),
+        (&json!(true), 2)
+    );
+    let problems = board.eng.reads("inbox")["asks"][0]["problems"].clone();
+    assert!(problems.get("new").is_none(), "{problems}");
+    // The answer comes in its place, with the problems beside it.
+    board.answer("q", Some("a"), "");
+    let entry = board.eng.reads("inbox")["asks"][0].clone();
+    assert_eq!(
+        (&entry["kind"], &entry["problems"]),
+        (&json!("choice"), &problems)
+    );
+    peeked(1);
+
+    for (body, status) in [
+        (json!({ "what": "x", "when": "sometimes" }), 400),
+        (json!({ "what": "x", "when": "in use", "stack": "" }), 400),
+        (json!({ "what": " ", "when": "in use" }), 422),
+    ] {
+        let body = json!({ "for": T1, "askVersion": 1, "problem": body });
+        assert_eq!(board.owner_posts("problem", &body), status, "{body}");
+    }
+}
+
+#[test]
+fn an_ask_that_names_no_template_of_this_board_is_refused() {
+    let board = Served::new();
+    let refused = board.eng.push("q", beds());
+    assert_refused(&refused, 422, "unknown_template", "none yet");
+    let old = board.eng.push("q", with("project", json!({ "x": 1 })));
+    assert_refused(&old, 422, "invalid", "the field of before");
+    assert!(old.2["message"].as_str().unwrap().contains("project"));
+    assert_eq!(board.cursor(), 0);
 }
 
 #[test]
@@ -550,10 +774,10 @@ fn bad_asks() -> Vec<(Value, u16, &'static str, &'static str)> {
             "/files/0/url",
         ),
         (
-            with("project", json!({ "map": gone[0]["url"] })),
+            with("data", json!({ "map": gone[0]["url"] })),
             422,
             "unknown_file",
-            "/project",
+            "/data",
         ),
         (
             with("sensitive", json!(true)),
@@ -575,7 +799,7 @@ fn bad_asks() -> Vec<(Value, u16, &'static str, &'static str)> {
             "nobody",
         ),
         (
-            with("project", json!({ "x": "y".repeat(MAX_DOC_BYTES) })),
+            with("data", json!({ "x": "y".repeat(MAX_DOC_BYTES) })),
             413,
             "too_big",
             "65536",
@@ -1442,7 +1666,7 @@ fn a_deletion_wakes_no_agent_and_a_reopening_does() {
 #[test]
 fn a_body_too_big_or_too_slow_is_refused_and_the_client_hears_why() {
     let board = Served::with(|api| api.body_timeout = Duration::from_millis(500));
-    let huge = with("project", json!({ "x": "y".repeat(4 * MAX_DOC_BYTES) }));
+    let huge = with("data", json!({ "x": "y".repeat(4 * MAX_DOC_BYTES) }));
     assert_refused(
         &board.eng.push("q", huge),
         413,
@@ -1461,10 +1685,10 @@ fn a_body_too_big_or_too_slow_is_refused_and_the_client_hears_why() {
     assert_eq!(board.cursor(), 0);
     // An ask as big as the store takes fits with what goes around it.
     let spare = MAX_DOC_BYTES - 400;
-    let full = with("project", json!({ "x": "y".repeat(spare) }));
+    let full = with("data", json!({ "x": "y".repeat(spare) }));
     assert_eq!(board.eng.push("q", full).0, 200);
     // And so does one whose client escapes all but ASCII.
-    let cyrillic = with("project", json!({ "x": "ф".repeat(30_000) }));
+    let cyrillic = with("data", json!({ "x": "ф".repeat(30_000) }));
     let body = json!({ "id": "escaped", "ask": cyrillic }).to_string();
     let body = body.replace('ф', "\\u0444");
     assert!(body.len() > 2 * MAX_DOC_BYTES);
@@ -1481,8 +1705,7 @@ fn a_push_brings_its_files_and_the_ask_names_them_by_their_place() {
     let mut doc = showing(2);
     // The one place where the ask's own words may look like a file.
     doc["files"][0]["name"] = json!("upload:1");
-    doc["project"] =
-        json!({ "map": { "base": "upload:0" }, "table": ["upload:2"], "x": "upload:x" });
+    doc["data"] = json!({ "map": { "base": "upload:0" }, "table": ["upload:2"], "x": "upload:x" });
     let csv: &[u8] = b"a,b\n1,2\n";
     let files = [
         ("image/png", PNG),
@@ -1498,11 +1721,11 @@ fn a_push_brings_its_files_and_the_ask_names_them_by_their_place() {
     let urls = [
         &ask["files"][0]["url"],
         &ask["files"][1]["url"],
-        &ask["project"]["table"][0],
+        &ask["data"]["table"][0],
     ];
-    assert_eq!(ask["project"]["map"]["base"], *urls[0]);
+    assert_eq!(ask["data"]["map"]["base"], *urls[0]);
     assert_eq!(
-        (&ask["files"][0]["name"], &ask["project"]["x"]),
+        (&ask["files"][0]["name"], &ask["data"]["x"]),
         (&json!("upload:1"), &json!("upload:x"))
     );
     let types = ["image/png", "audio/webm", "application/octet-stream"];
@@ -1527,14 +1750,14 @@ fn bad_pushes() -> Vec<(Value, Vec<File<'static>>, u16, &'static str, &'static s
     let push = |ask: Value| json!({ "id": "q", "ask": ask });
     let one = || vec![("image/png", PNG)];
     let mut twice = showing(1);
-    twice["project"] = json!({ "map": "upload:1" });
+    twice["data"] = json!({ "map": "upload:1" });
     let mut unnamed = showing(1);
     // Only a whole value names a file, and only where files are named.
     unnamed["context"] = json!(["upload:1"]);
-    unnamed["project"] = json!({ "text": "see upload:1", "upload:1": 1 });
+    unnamed["data"] = json!({ "text": "see upload:1", "upload:1": 1 });
     vec![
         (push(showing(8)), one(), 422, "unknown_file", "/files/1/url"),
-        (push(twice), one(), 422, "unknown_file", "/project"),
+        (push(twice), one(), 422, "unknown_file", "/data"),
         (
             push(unnamed),
             [one(), one()].concat(),

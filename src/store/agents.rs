@@ -102,7 +102,7 @@ pub(super) fn check_files(
 }
 
 /// The files `doc` names, each with the place to look for it. Inside a field of free form, such as
-/// `project`, that is the field: a path through it could be of any length.
+/// `data`, that is the field: a path through it could be of any length.
 fn files_by_field(doc: &Value) -> Vec<(String, BlobId)> {
     let mut found = Vec::new();
     let mut look = |field: String, value: &Value| {

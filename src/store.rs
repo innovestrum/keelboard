@@ -11,21 +11,23 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, Params, Transaction, TransactionBehavior};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Upload, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{
-    is_name_byte, Actor, AnswerIn, Event, Exchange, OwnerAuth, Pushed, Role, Versioned,
-};
+use crate::model::{is_name_byte, Actor, Event, Exchange, OwnerAuth, Pushed, Role, Versioned};
+use crate::templates::Templates;
 
 mod agents;
+mod answers;
 mod drafts;
 mod ending;
 mod files;
 mod lengths;
+mod problems;
 
+pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
 
@@ -109,15 +111,31 @@ update asks set
 /// would show them to the owner.
 const MIGRATION_5: &str = "";
 
+/// `project` is `data` (ADR-0017), with the content it has: what a project kept there, and the marks of old
+/// answers. No format before this one had a field `data`. Problems of templates are the board's own, one row
+/// for an ask.
+const MIGRATION_6: &str = "
+update asks set doc = json_set(json_remove(doc, '$.project'), '$.data', doc -> '$.project')
+  where doc -> '$.project' is not null;
+update answers set doc = json_set(json_remove(doc, '$.project'), '$.data', doc -> '$.project')
+  where doc -> '$.project' is not null;
+create table problems(
+  id text primary key,
+  version integer not null,
+  seen text not null
+);
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 5] = [
+const MIGRATIONS: [&str; 6] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
     MIGRATION_4,
     MIGRATION_5,
+    MIGRATION_6,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 5;
+pub(crate) const SCHEMA_VERSION: i64 = 6;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -126,6 +144,7 @@ pub struct Store {
     clock: Clock,
     volume: Box<dyn Volume>,
     blob_quota: u64,
+    templates: Templates,
 }
 
 fn now_utc() -> String {
@@ -302,6 +321,7 @@ impl Store {
             clock: Box::new(now_utc),
             volume,
             blob_quota: DEFAULT_BLOB_QUOTA,
+            templates: Templates::default(),
         };
         store.recover_blobs()?;
         Ok(store)
@@ -319,6 +339,12 @@ impl Store {
     /// The bytes all blobs may take together; rotation keeps them under it.
     pub fn with_blob_quota(mut self, bytes: u64) -> Self {
         self.blob_quota = bytes;
+        self
+    }
+
+    /// The templates an ask may name.
+    pub fn with_templates(mut self, templates: Templates) -> Self {
+        self.templates = templates;
         self
     }
 
@@ -393,15 +419,16 @@ impl Store {
 
     /// What `role` still has to settle, in the order the asks arrived: its open asks with a decision,
     /// and the ones the owner removed, which carry no answer. "Later" is no decision. One the owner
-    /// reopened is here with the old answer marked `reopened`, which can't be settled again.
+    /// reopened is here with the old answer marked `reopened`, which can't be settled again. So is an open
+    /// ask without a decision whose template has [`Store::problems`].
     pub fn unsettled(&self, role: &Role) -> Result<Vec<Exchange>> {
         let mut out = Vec::new();
         for ask in self.list(Some(role), None)? {
             let answer = match str_field(&ask.doc, "status") {
                 Some("removed") => None,
                 Some("open") => match self.answer(&ask.id)?.filter(is_decision) {
-                    Some(answer) => Some(answer),
-                    None => continue,
+                    None if self.problems(&ask.id)?.is_none() => continue,
+                    decision => decision,
                 },
                 _ => continue,
             };
@@ -421,6 +448,13 @@ impl Store {
         let sql = "select coalesce((select seq from events where kind not glob 'draft.*'
                                     order by seq desc limit 1), 0)";
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
+    /// What the example of the ask's template has and its `data` doesn't. Told, not refused: only the
+    /// template knows what it can do without.
+    pub fn data_lacks(&self, ask: &Value) -> Vec<String> {
+        let name = str_field(ask, "template").unwrap_or_default();
+        self.templates.lacks(name, ask.get("data"))
     }
 
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
@@ -507,6 +541,8 @@ impl Store {
             }
         };
         agents::check_files(&tx, role, id, &doc, &new)?;
+        self.templates.check(id, &doc)?;
+        problems::forget(&tx, id)?;
         tx.execute(
             "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
              on conflict(id) do update set version = ?4, doc = ?5",
@@ -545,80 +581,6 @@ impl Store {
 
     // ---- owner writes ----
 
-    /// The owner's answer from the page. It names the ask it was given to, by its `createdAt` and by the
-    /// version of its last push, so it never answers another ask or a text the owner hasn't seen.
-    pub fn answer_ask(&mut self, id: &str, input: AnswerIn) -> Result<Versioned> {
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        let live = shown_ask(&tx, id)?;
-        check_open(&live)?;
-        // None can be pushed; one could still come in an archive.
-        if is_sensitive(&live.doc) {
-            return Err(Error::NeedsPasskey(id.into()));
-        }
-        let created = str_field(&live.doc, "createdAt").unwrap_or_default();
-        if input.for_created_at != created {
-            return Err(Error::StaleAnswer {
-                id: id.into(),
-                given: input.for_created_at,
-                live: created.into(),
-            });
-        }
-        // Before the option: one that is gone is only a sign of this. A version still to come is from a
-        // board that was restored since.
-        let pushed = pushed_version(&tx, &live)?;
-        if !(pushed..=live.version).contains(&input.ask_version) {
-            return Err(Error::AskCorrected {
-                id: id.into(),
-                current: pushed,
-                given: input.ask_version,
-            });
-        }
-        let note = input.note.trim().to_string();
-        match input.choice.as_deref() {
-            None if note.is_empty() && input.project.as_ref().is_none_or(Map::is_empty) => {
-                return Err(Error::Invalid(
-                    "an answer without a choice carries a note or project data".into(),
-                ));
-            }
-            Some(c) if c != "later" && !option_keys(&live.doc).any(|k| k == c) => {
-                return Err(Error::Invalid(format!("{id} has no option {c}")));
-            }
-            _ => {}
-        }
-        let mut doc = json!({
-            "choice": input.choice, "note": note, "at": now, "for": created, "askVersion": live.version
-        });
-        name_auth(&mut doc, input.auth);
-        if let Some(project) = input.project {
-            doc["project"] = Value::Object(project);
-        }
-        let json = stored_json(id, &doc)?;
-        let version = read_answer(&tx, id)?.map_or(1, |a| a.version + 1);
-        tx.execute(
-            "insert into answers(id, version, doc) values(?1, ?2, ?3)
-             on conflict(id) do update set version = ?2, doc = ?3",
-            params![id, version, json],
-        )?;
-        let mut payload = json!({ "version": version });
-        name_auth(&mut payload, input.auth);
-        append(
-            &tx,
-            &now,
-            Actor::Owner,
-            "ask.answered",
-            Some(id),
-            str_field(&live.doc, "role"),
-            payload,
-        )?;
-        tx.commit()?;
-        Ok(Versioned {
-            id: id.into(),
-            version,
-            doc,
-        })
-    }
-
     /// The owner takes an open ask off the board. `removedAt` is the record, and stays when its role
     /// acknowledges it. The answer goes; a removal is never handed to an agent as an answer.
     pub fn remove(&mut self, id: &str, auth: Option<OwnerAuth>) -> Result<Versioned> {
@@ -633,6 +595,7 @@ impl Store {
         merge(&mut doc, json!({ "status": "removed", "removedAt": now }));
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
+        problems::forget(&tx, id)?;
         let mut payload = json!({ "version": version });
         name_auth(&mut payload, auth);
         append(
@@ -728,6 +691,10 @@ impl Store {
         let mut stmt = self.conn.prepare("select id from answers")?;
         for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
             self.answer(&id?)?;
+        }
+        let mut stmt = self.conn.prepare("select id from problems")?;
+        for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
+            self.problems(&id?)?;
         }
         let mut cursor = i64::MIN;
         while let Some(last) = self.events_since(cursor, 500)?.last() {

@@ -23,6 +23,7 @@ pub mod text;
 mod token;
 
 pub use error::{Class, ClientError, Refusal};
+pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
 pub use token::{Token, TokenError};
@@ -74,6 +75,8 @@ struct Watch {
     cursor: i64,
     /// The last reply.
     seen: Value,
+    /// The first reading may have got a reply that was lost.
+    resent: bool,
     /// Why the board doesn't reply, while it doesn't.
     away: Option<ClientError>,
     pause: Duration,
@@ -115,8 +118,8 @@ impl Client {
         self
     }
 
-    /// Puts up `ask`, a draft if its `status` says so, or corrects the one that has `version`. An entry in
-    /// its `files` may have a `path`: that file goes along.
+    /// Puts up `ask`, a draft if its `status` says so, or corrects the one that has `version`. Files that an
+    /// entry of its `files` or a value in its `data` names by `path` go along.
     pub fn push(
         &self,
         id: &str,
@@ -165,7 +168,7 @@ impl Client {
         let until = Instant::now() + limit;
         let mut watch = self.watch("inbox", until)?;
         let news = |since| since != watch.cursor;
-        if since.map_or_else(|| has_work(&watch.seen), news) {
+        if since.map_or_else(|| has_work(&watch.seen, watch.resent), news) {
             return Ok(Waited::New(watch.seen));
         }
         loop {
@@ -199,8 +202,8 @@ impl Client {
     ) -> Result<Waited> {
         let until = Instant::now() + limit;
         let mut watch = self.watch("inbox/peek", until)?;
-        let to_settle = self.to_settle(&watch.seen)?;
-        let mut news = since.map_or(to_settle > 0, |since| since != watch.cursor);
+        let has_work = self.to_settle(&watch.seen)? > 0 || watch.seen["newProblems"] == true;
+        let mut news = since.map_or(has_work, |since| since != watch.cursor);
         loop {
             let now = Instant::now();
             let end = if news { until.min(now + quiet) } else { until };
@@ -239,6 +242,7 @@ impl Client {
             call,
             cursor: self.cursor_of(&seen)?,
             seen,
+            resent: first.resent,
             away: None,
             pause: FIRST_PAUSE,
         })
@@ -384,7 +388,10 @@ impl Client {
         loop {
             let (error, may_have_arrived) =
                 match self.attempt(request, left().unwrap_or(REPLY_WITHIN)) {
-                    Ok(reply) => return Ok(reply),
+                    Ok(mut reply) => {
+                        reply.resent = lost.is_some();
+                        return Ok(reply);
+                    }
                     Err(Failed::ForGood(e)) => return Err(resent(e, lost.is_some())),
                     Err(Failed::Passing {
                         error,
@@ -519,8 +526,17 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
     }
 }
 
-/// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again.
-fn has_work(inbox: &Value) -> bool {
+/// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again,
+/// and one whose template has a problem until it is corrected: neither may end every later wait at once. A
+/// problem that no inbox has held yet does: the page can tell it before the agent begins to wait. If an inbox
+/// was lost on the way (`resent`), the board takes its problems for told, and nobody has read them.
+fn has_work(inbox: &Value, resent: bool) -> bool {
     let asks = inbox.get("asks").and_then(Value::as_array);
-    asks.is_some_and(|asks| asks.iter().any(|ask| ask["kind"] != "reopened"))
+    let is_work = |ask: &Value| {
+        let problems = &ask["problems"];
+        problems["new"] == true
+            || (resent && problems.is_object())
+            || (ask["kind"] != "reopened" && ask["kind"] != "problem")
+    };
+    asks.is_some_and(|asks| asks.iter().any(is_work))
 }

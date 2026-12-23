@@ -21,6 +21,7 @@ pub mod model;
 mod page;
 pub mod server;
 pub mod store;
+mod templates;
 
 pub use access::{Access, AccessError, Holder, Secret, SignIns};
 pub use api::{Api, Door};
@@ -30,6 +31,10 @@ pub use blobs::{Blob, BlobId, BlobMeta, Upload, Volume};
 pub use client::{Client, ClientError};
 pub use config::{ClientConfig, Config, ConfigError};
 pub use error::{Error, Result};
-pub use model::{Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Pushed, Role, Versioned};
+pub use model::{
+    Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Prepared, Problem, ProblemWhen,
+    Problems, Pushed, Role, Versioned,
+};
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;
+pub use templates::Templates;

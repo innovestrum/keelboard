@@ -189,7 +189,7 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
 }
 
 #[test]
-fn the_board_names_each_files_kind_and_only_hints_at_project_data() {
+fn the_board_names_each_files_kind_and_only_hints_at_data() {
     let mut store = Store::open_in_memory().unwrap();
     let types = [
         "image/png",
@@ -203,7 +203,7 @@ fn the_board_names_each_files_kind_and_only_hints_at_project_data() {
     let lost = files[4]["url"].as_str().unwrap().to_owned();
     let mut full = ask(T1);
     full["files"] = json!(files);
-    full["project"] = json!({ "secretish": 118 });
+    full["data"] = json!({ "secretish": 118 });
     store.push(&role(), "full", full, None).unwrap();
     push(&mut store, "plain");
     let store = without_file(store, &lost);
@@ -212,8 +212,8 @@ fn the_board_names_each_files_kind_and_only_hints_at_project_data() {
     let files = board["asks"][0]["files"].as_array().unwrap();
     let kinds: Vec<_> = files.iter().map(|f| &f["kind"]).collect();
     assert_eq!(kinds, ["picture", "sound", "video", "download", "missing"]);
-    assert_eq!(board["asks"][0]["hasProject"], true);
-    assert_eq!(board["asks"][1]["hasProject"], false);
+    assert_eq!(board["asks"][0]["hasData"], true);
+    assert_eq!(board["asks"][1]["hasData"], false);
     assert!(!board.to_string().contains("secretish"), "{board}");
     stop(server);
 }
@@ -422,7 +422,7 @@ fn an_answer_to_a_text_that_was_corrected_since_is_refused_with_a_code_of_its_ow
 }
 
 #[test]
-fn an_answer_takes_only_choice_note_and_the_ask_it_is_for() {
+fn an_answer_takes_no_field_it_does_not_know() {
     let (server, board) = board_with(|s| push(s, "q"));
     let path = "/api/asks/q/answer";
     for (field, value) in [
@@ -446,6 +446,8 @@ fn an_answer_takes_only_choice_note_and_the_ask_it_is_for() {
         // A page of an older build, still open after an upgrade: it can't tell which text its owner saw.
         r#"{"choice":"a","note":"","for":"2026-12-21T09:00:00Z"}"#,
         r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":"1"}"#,
+        r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1,"data":[1]}"#,
+        r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1,"template":{"name":"x","version":1}}"#,
     ] {
         let refused = post_with(server.addr, path, &[JSON], body);
         assert_refused(&refused, 400, "malformed", body);
@@ -473,6 +475,46 @@ fn an_answer_takes_only_choice_note_and_the_ask_it_is_for() {
     let kinds = write(&board, |s| s.events_since(1, 9).unwrap());
     let kinds: Vec<_> = kinds.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(kinds, ["ask.answered", "ask.answered"]);
+    stop(server);
+}
+
+/// The page says so before it sends, and the board holds it for a page that gets it wrong.
+#[test]
+fn an_answer_is_refused_whole_if_what_a_template_made_does_not_fit() {
+    let (server, board) = board_with(|s| push(s, "q"));
+    let path = "/api/asks/q/answer";
+    let sent = |more: Value| {
+        let mut sent = json!({
+            "choice": "a", "for": T1, "askVersion": 1, "words": "Two rows.", "data": { "rows": [1, 2] },
+            "wordsFor": "a", "template": { "name": "table" }
+        });
+        let fields = more.as_object().unwrap().clone();
+        sent.as_object_mut().unwrap().extend(fields);
+        sent
+    };
+    for (more, status, code) in [
+        (json!({ "words": "x".repeat(4001) }), 422, "too_long"),
+        (
+            json!({ "data": { "x": "y".repeat(16 * 1024) } }),
+            413,
+            "too_big",
+        ),
+        (json!({ "choice": "b" }), 422, "invalid"),
+        (json!({ "choice": null }), 422, "invalid"),
+        (
+            json!({ "choice": null, "words": " ", "data": {} }),
+            422,
+            "empty",
+        ),
+        (json!({ "askVersion": 2 }), 409, "ask_corrected"),
+    ] {
+        assert_refused(&post(server.addr, path, &sent(more)), status, code, code);
+    }
+    assert!(write(&board, |s| s.answer("q").unwrap()).is_none());
+    let (status, _, saved) = post(server.addr, path, &sent(json!({})));
+    assert_eq!((status, &saved["words"]), (200, &json!("Two rows.")));
+    let stored = write(&board, |s| s.answer("q").unwrap()).unwrap().doc;
+    assert_eq!(stored["data"], json!({ "rows": [1, 2] }));
     stop(server);
 }
 

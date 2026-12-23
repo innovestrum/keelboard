@@ -97,7 +97,10 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
         Error::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
         Error::TooLong { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "too_long"),
         Error::UnknownFile { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_file"),
-        Error::TooBig { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "too_big"),
+        Error::UnknownTemplate { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_template"),
+        Error::TooBig { .. } | Error::AnswerDataTooBig { .. } => {
+            (StatusCode::PAYLOAD_TOO_LARGE, "too_big")
+        }
         Error::NeedsPasskey(_) => (StatusCode::FORBIDDEN, "needs_passkey"),
         Error::WrongRole { .. } => (StatusCode::FORBIDDEN, "wrong_role"),
         Error::NotFound(_) => (StatusCode::NOT_FOUND, "not_found"),

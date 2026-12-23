@@ -32,7 +32,7 @@ use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
-use crate::model::{AnswerIn, OwnerAuth, Role, Versioned};
+use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
 
 mod agent;
@@ -96,6 +96,7 @@ pub(crate) fn routes(board: Board, api: Api) -> Router {
     let owners = Router::new()
         .route("/board", get(read_board))
         .route("/asks/{id}/answer", post(answer))
+        .route("/asks/{id}/problem", post(problem))
         .route("/asks/{id}/remove", post(remove))
         .route("/asks/{id}/reopen", post(ended::reopen))
         .route("/asks/delete", post(ended::delete))
@@ -339,7 +340,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         let role = Role::new(doc["role"].as_str().unwrap_or_default())?;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
-                let mut shown = without_project(answer.doc);
+                let mut shown = without_data(answer.doc);
                 if let Some(at) = agents.fetched_at(&role, &id, answer.version) {
                     shown.insert("fetchedAt".into(), at.into());
                 }
@@ -349,7 +350,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         if doc["status"] == "open" {
             listening.insert(role.to_string(), json!(agents.heard(&role)));
         }
-        let mut ask = without_project(doc);
+        let mut ask = without_data(doc);
         name_file_kinds(store, &mut ask)?;
         ask.insert("id".into(), id.into());
         ask.insert("version".into(), version.into());
@@ -365,14 +366,15 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
     }))
 }
 
-/// The page can't show a project's own data, so it only learns that there is some.
-fn without_project(doc: Value) -> Map<String, Value> {
+/// The page can't show data, so it only learns that there is some. TODO(#44): the page draws templates →
+/// it gets `data`, and this goes.
+fn without_data(doc: Value) -> Map<String, Value> {
     let Value::Object(mut fields) = doc else {
         return Map::new();
     };
-    let project = fields.remove("project");
-    let has_project = project.is_some_and(|p| p.as_object().is_some_and(|p| !p.is_empty()));
-    fields.insert("hasProject".into(), has_project.into());
+    let data = fields.remove("data");
+    let has_data = data.is_some_and(|d| d.as_object().is_some_and(|d| !d.is_empty()));
+    fields.insert("hasData".into(), has_data.into());
     fields
 }
 
@@ -400,10 +402,10 @@ fn kind(stored: Option<&str>) -> &'static str {
     }
 }
 
-/// Its own type rather than [`AnswerIn`], which also takes `project`: the owner has to see that data
-/// before it goes with an answer. TODO(#44): the confirm step shows it → `project` joins these.
+/// Only the owner's page sends it, and it has to show them all of it before: words and data too, which a
+/// template made.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct AnswerBody {
     choice: Option<String>,
     #[serde(default)]
@@ -411,8 +413,54 @@ struct AnswerBody {
     #[serde(rename = "for")]
     for_created_at: String,
     /// Required, so that a page of an older build is refused and says so: it can't tell of a correction.
-    #[serde(rename = "askVersion")]
     ask_version: i64,
+    #[serde(default)]
+    words: String,
+    data: Option<Map<String, Value>>,
+    words_for: Option<String>,
+    template: Option<MadeBy>,
+    made_for: Option<i64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MadeBy {
+    name: String,
+}
+
+impl AnswerBody {
+    fn is_empty(&self) -> bool {
+        let has_data = self.data.as_ref().is_some_and(|data| !data.is_empty());
+        let has_text = [&self.note, &self.words]
+            .iter()
+            .any(|t| !t.trim().is_empty());
+        self.choice.is_none() && !has_text && !has_data
+    }
+
+    /// The answer as the store takes it, given by the owner who is known by `auth`.
+    fn given(self, auth: OwnerAuth) -> Result<AnswerIn, Refused> {
+        if self.is_empty() {
+            return Err(Refused::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "empty",
+                "an answer carries a choice, a note, words or data",
+            ));
+        }
+        Ok(AnswerIn {
+            choice: self.choice,
+            note: self.note,
+            for_created_at: self.for_created_at,
+            ask_version: self.ask_version,
+            prepared: Some(Prepared {
+                words: self.words,
+                data: self.data.unwrap_or_default(),
+                words_for: self.words_for,
+                template: self.template.map(|made_by| made_by.name),
+                made_for: self.made_for,
+            }),
+            auth: Some(auth),
+        })
+    }
 }
 
 async fn answer(
@@ -423,25 +471,39 @@ async fn answer(
     body: Bytes,
 ) -> Result<Response, Refused> {
     let body: AnswerBody = from_json(&headers, &body)?;
-    if body.choice.is_none() && body.note.trim().is_empty() {
-        return Err(Refused::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "empty",
-            "an answer carries a choice or a note",
-        ));
-    }
-    let input = AnswerIn {
-        choice: body.choice,
-        note: body.note,
-        for_created_at: body.for_created_at,
-        ask_version: body.ask_version,
-        project: None,
-        auth: Some(auth),
-    };
+    let input = body.given(auth)?;
     let saved = board
         .call(move |store| store.answer_ask(&id, input.clone()))
         .await??;
-    Ok(json_response(&without_project(saved.doc).into()))
+    Ok(json_response(&without_data(saved.doc).into()))
+}
+
+/// What went wrong in a template, in the ask that the page showed.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ProblemBody {
+    #[serde(rename = "for")]
+    for_created_at: String,
+    ask_version: i64,
+    problem: Problem,
+}
+
+async fn problem(
+    State(Shared { board, .. }): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let ProblemBody {
+        for_created_at,
+        ask_version,
+        problem,
+    } = from_json(&headers, &body)?;
+    let note = move |store: &mut Store| {
+        store.note_problem(&id, &for_created_at, ask_version, problem.clone())
+    };
+    board.call(note).await??;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The ask the owner saw, as in an answer: a restored board can hold another one under the same id,

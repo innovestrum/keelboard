@@ -45,6 +45,14 @@ pub(crate) struct Fetched {
     pub at: String,
 }
 
+/// How many problems of a template an inbox reply held (ADR-0017).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ToldProblems {
+    pub ask: String,
+    pub ask_version: i64,
+    pub count: usize,
+}
+
 #[derive(Debug, Default)]
 struct Ear {
     waiting: usize,
@@ -52,6 +60,8 @@ struct Ear {
     quiet_since: Option<Instant>,
     /// The answers in the last inbox reply. Each reply has everything that isn't settled.
     fetched: Vec<Fetched>,
+    /// The same for problems in templates.
+    problems: Vec<ToldProblems>,
     /// What the pages were told last.
     told: Option<Heard>,
 }
@@ -107,6 +117,16 @@ impl Listening {
         let changed = answers != ear.fetched;
         ear.fetched = answers;
         changed
+    }
+
+    pub fn told_problems(&mut self, role: &Role, problems: Vec<ToldProblems>) {
+        self.ears.entry(role.clone()).or_default().problems = problems;
+    }
+
+    /// Whether the last inbox reply didn't hold all of them. After a restart they are new once more.
+    pub fn are_new(&self, role: &Role, problems: &ToldProblems) -> bool {
+        let told = self.ears.get(role).map_or(&[][..], |ear| &ear.problems);
+        !told.contains(problems)
     }
 
     /// When this version of the answer to `ask` was first in an inbox reply.

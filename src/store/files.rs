@@ -70,7 +70,7 @@ pub(super) fn take_in<'a>(
     doc: &mut Value,
     uploads: &'a [Upload],
 ) -> Result<Vec<NewFile<'a>>> {
-    // Then nothing in `project` means a file that comes along: it is the project's own.
+    // Then nothing in `data` means a file that comes along: it is the project's own.
     if uploads.is_empty() {
         return Ok(Vec::new());
     }
@@ -100,14 +100,14 @@ pub(super) fn take_in<'a>(
     }
     match unnamed.into_iter().min() {
         Some(n) => Err(Error::Invalid(format!(
-            "{UPLOAD}{n} came with ask {id}, but neither /files nor /project names it"
+            "{UPLOAD}{n} came with ask {id}, but neither /files nor /data names it"
         ))),
         None => Ok(new),
     }
 }
 
 /// Where an ask can name a file, each with its field as [`Error::UnknownFile`] says it: the `url` of an
-/// entry in `files`, and any value in `project`.
+/// entry in `files`, and any value in `data`.
 fn places(doc: &mut Value) -> Vec<(String, &mut Value)> {
     let mut found = Vec::new();
     for (name, value) in doc.as_object_mut().into_iter().flatten() {
@@ -118,8 +118,8 @@ fn places(doc: &mut Value) -> Vec<(String, &mut Value)> {
                     Some((format!("/files/{i}/url"), file.get_mut("url")?))
                 }));
             }
-            "project" => values_in(value, &mut |value| {
-                found.push(("/project".into(), value));
+            "data" => values_in(value, &mut |value| {
+                found.push(("/data".into(), value));
             }),
             _ => {}
         }

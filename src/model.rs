@@ -123,10 +123,52 @@ pub struct AnswerIn {
     /// The version of the ask the owner saw. A settling and a reopening since then don't matter, a
     /// correction does.
     pub ask_version: i64,
-    /// The project's own data, as on an ask: stored and returned, never interpreted.
-    pub project: Option<Map<String, Value>>,
+    /// What the ask's template made for this answer.
+    pub prepared: Option<Prepared>,
     /// Never from what was sent. `None` is a caller in this process that asked for no key.
     pub auth: Option<OwnerAuth>,
+}
+
+/// What a template adds to the owner's answer (ADR-0017): words and data that belong together.
+#[derive(Debug, Clone, Default)]
+pub struct Prepared {
+    /// For the owner, who has read them before they are sent.
+    pub words: String,
+    /// For the agent, and the template's own memory: stored and returned, never interpreted.
+    pub data: Map<String, Value>,
+    /// The key of the option they were made for. Without it they go with any answer.
+    pub words_for: Option<String>,
+    /// The name of the template that made them.
+    pub template: Option<String>,
+    /// The version of the ask they were made for. The owner may keep them through a correction.
+    pub made_for: Option<i64>,
+}
+
+/// What went wrong in an ask's template, as the owner's page saw it. Text of a program, so it is data.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Problem {
+    pub what: String,
+    /// In the template's own file, counted from 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    pub when: ProblemWhen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ProblemWhen {
+    #[serde(rename = "while loading")]
+    Loading,
+    #[serde(rename = "in use")]
+    InUse,
+}
+
+/// All that is known of them, for the ask as it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Problems {
+    /// The version of the last push.
+    pub ask_version: i64,
+    pub seen: Vec<Problem>,
 }
 
 /// An ask with the answer given to it, if there is one: what its role reads, settles or takes back.
