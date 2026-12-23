@@ -201,7 +201,7 @@ function renderNotice(unchecked) {
   const told = Boolean(outcome?.all.some(({ saved }) => !saved));
   byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
   byId("send-unchecked").hidden = !unchecked.length;
-  const why = unchecked.every((card) => card.old.length) ? "question changed, check it" : "check it";
+  const why = unchecked.every((card) => card.old.length) ? "question changed" : "check it";
   byId("send-unchecked").textContent = `${unchecked.length} not counted: ${why}`;
   byId("sent").hidden = !told && !unchecked.length;
   renderTrouble(unchecked);

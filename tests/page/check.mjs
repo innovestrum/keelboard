@@ -2065,7 +2065,7 @@ const checks = {
     await prepare(page, "marked", "a");
     await push("marked", { options: SWAPPED });
     await page.get("document.activeElement.blur()");
-    await page.until("the box says so", `${TOLD} === "1 not counted: question changed, check it"`);
+    await page.until("the box says so", `${TOLD} === "1 not counted: question changed"`);
     await press(page, "send-unchecked");
     assert.equal(await page.focused(), "Checked, keep it");
 
@@ -2075,7 +2075,7 @@ const checks = {
     await prepare(page, "closed", "a");
     await board("withdraw", { id: "closed" });
     await sendAll(page);
-    await page.until("it is named with the reason", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 1 not counted: question changed, check it"`);
+    await page.until("it is named with the reason", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 1 not counted: question changed"`);
     poll.release();
     await page.until("the board was read", `${SEND} === "1 answer sent"`);
     await press(page, "send-self");
@@ -2087,7 +2087,7 @@ const checks = {
     await prepare(page, "fine", null, "and a note");
     await push("fine", { options: SWAPPED });
     await page.get("document.activeElement.blur()");
-    await page.until("it is counted", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 2 not counted: question changed, check it"`);
+    await page.until("it is counted", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 2 not counted: question changed"`);
 
     // A narrower window: the same in the zone's few words.
     await size(page, 1259);
@@ -2098,7 +2098,7 @@ const checks = {
     assert.match(await page.focused(), /^Title closed/);
     await page.get(`document.getElementById("sent-close").focus()`);
     await page.press("Enter");
-    assert.equal(await page.get(TOLD), "2 not counted: question changed, check it");
+    assert.equal(await page.get(TOLD), "2 not counted: question changed");
     assert.equal(await page.get("document.activeElement.id"), "send-all", "the focus is lost");
     return page;
   },
