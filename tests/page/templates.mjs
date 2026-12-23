@@ -98,8 +98,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
   })()`;
   /** A real press on what `selector` finds in the frame of `id`. */
   async function pressIn(page, frame, id, selector, press = pressAt) {
+    const scroll = () => page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
+    // Out of sight a frame isn't drawn, so on a slow computer it may tell its height only once it is in sight.
+    await scroll();
     await page.until("the frame has its height", `${cardOf(id)}.stage.height > 0`);
-    await page.get(`${cardOf(id)}.stage.frame.scrollIntoView({ block: "center" })`);
+    await scroll();
     // Until the browser has drawn a frame of another process, a press on it goes to the page.
     await seconds(0.2);
     const at = await page.get(frameRect(id));
@@ -407,12 +410,13 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         try { open("", "taker").focus(); } catch {}
         window.reach = parent.length;
       }, 50);`, "<button>Harmless</button>");
-      const takes = file(`window.name = "taker"; setInterval(() => {
+      const takes = file(`window.name = "taker"; window.tries = 0; setInterval(() => {
         window.focus();
         document.querySelector("input").focus();
         const forged = { keelboard: 1, here: true, show: [0, 1], userActivation: { isActive: true }, answer: { choice: "b", words: "forged", data: null } };
         parent.postMessage(forged, "*");
         parent.postMessage(forged, { targetOrigin: "*", includeUserActivation: true });
+        window.tries++;
       }, 50);`, "<input>");
       let last;
       for (const [phone, telling] of [[false, true], [false, false], [true, true], [true, false]]) {
@@ -425,7 +429,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         if (phone) await size(page, 375);
         await page.get(`${cardOf("two")}.toggle(true)`);
         await page.until("both run", `${isRunning("one")} && ${isRunning("two")}`);
+        const taker = await browser.frameIn(page, "two");
         const kept = async (when) => {
+          // Out of sight its timer runs only once a second.
+          const tries = await taker.get("window.tries");
+          await until("it has tried again", async () => (await taker.get("window.tries")) > tries);
           await seconds(0.4);
           assert.equal(await page.get(held("two")), JSON.stringify({ choice: "a", note: "", extra: null }), `${when}, phone: ${phone}, telling: ${telling}`);
         };
@@ -461,7 +469,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
           await page.get(`${cardOf("two")}.stage.isInside = () => true`);
           await (phone ? tapAt : pressAt)(page, { x: at.x + spot.x, y: at.y + spot.y });
           if (phone) await kept("a tap in the other, and no focus moves");
-          await page.get(`delete ${cardOf("two")}.stage.isInside; ${cardOf("two")}.pick("a"); ${cardOf("two")}.held.extra && ${cardOf("two")}.dropExtra()`);
+          // The words go first: told of an option with words that it hasn't made, the template would be loaded anew.
+          await page.get(`delete ${cardOf("two")}.stage.isInside; ${cardOf("two")}.held.extra && ${cardOf("two")}.dropExtra(); ${cardOf("two")}.pick("a")`);
         }
 
         // Through the frame with Tab, which is a key on the page.
@@ -1005,7 +1014,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         assert.equal(await page.get("document.documentElement.scrollWidth <= innerWidth"), true, "the page scrolls sideways");
         assert.equal(await frame.get("document.documentElement.scrollWidth <= innerWidth"), true, "the table scrolls sideways");
         assert.equal(await page.get(stageText("one")), "", "it reports an error");
-        assert.equal(await page.get(`Math.abs(${cardOf("one")}.stage.height - ${cardOf("one")}.stage.frame.offsetHeight) < 1`), true);
+        await page.until("the frame has its height", `Math.abs(${cardOf("one")}.stage.height - ${cardOf("one")}.stage.frame.offsetHeight) < 1`);
 
         if (phone) {
           await page.get(`${part("one", "stage")}.scrollIntoView({ block: "center" })`);
