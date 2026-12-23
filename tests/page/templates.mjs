@@ -552,7 +552,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     },
 
     async "a press in a template takes nothing from the links and buttons of the page"() {
-      const opened = async () => (await browser.send("Target.getTargets")).targetInfos.filter(({ type, url }) => type === "page" && url.includes("example.invalid"));
+      // Not by its address: that changes once the browser finds no such host.
+      const tabs = async () => (await browser.send("Target.getTargets")).targetInfos.filter(({ type }) => type === "page").map(({ targetId }) => targetId);
       const link = `${card("two")}.querySelector("a[target=_blank]")`;
       let last;
       for (const how of ["a press", "Enter"]) {
@@ -568,15 +569,16 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await page.get(`${cardOf("two")}.toggle(true)`);
         await pressIn(page, await browser.frameIn(page), "one", "button");
         await seconds(0.3);
+        const before = await tabs();
         if (how === "Enter") {
           await page.get(`${link}.focus()`);
           await page.press("Enter");
         } else {
           await pressAt(page, await page.get(`(() => { ${link}.scrollIntoView({ block: "center" }); const { x, y } = ${link}.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
         }
-        const [tab] = await until(`the link opens with ${how}`, async () => ((await opened()).length ? opened() : null));
-        await browser.send("Target.closeTarget", { targetId: tab.targetId });
-        await until("its tab is closed", async () => !(await opened()).length);
+        const opened = await until(`the link opens with ${how}`, async () => (await tabs()).find((id) => !before.includes(id)));
+        await browser.send("Target.closeTarget", { targetId: opened });
+        await until("its tab is closed", async () => !(await tabs()).includes(opened));
         await last?.close();
         last = page;
       }
