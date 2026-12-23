@@ -69,7 +69,9 @@ function clearBoard() {
   // One of them may have the whole window.
   for (const stage of [...stages]) stage.stop();
   cards.clear();
-  list.replaceChildren();
+  opened = null;
+  byId("open").replaceChildren();
+  arrange();
   clearArchive();
   clearSending();
   cursor = null;
@@ -89,6 +91,7 @@ function clearBoard() {
 
 function showDoor(shut) {
   byId("door").hidden = !shut;
+  document.body.classList.toggle("shut", shut);
   for (const id of ["count", "link", "session"]) byId(id).hidden = shut;
   showPlace();
 }

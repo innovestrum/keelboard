@@ -1,10 +1,12 @@
 "use strict";
 
-// The board's default page (ADR-0009): the list of asks, kept up to date. The scripts beside this one are
-// loaded before it, and it starts them.
+// The board's default page (ADR-0009): the list of asks with the open one beside it, kept up to date. The scripts
+// beside this one are loaded before it, and it starts them.
 
 const list = byId("list");
 const cards = new Map();
+/** The one whose question and answer show, or null. */
+let opened = null;
 let cursor = null;
 /** Where everything on the board but its asks stood when this page last read it. */
 let beside = null;
@@ -21,30 +23,98 @@ let round = new AbortController();
 function add(ask) {
   const card = new Card(ask);
   cards.set(card.key, card);
-  list.append(card.root);
+  byId("open").append(card.root);
   return card;
+}
+
+/** Shows this ask in place of the one before, which keeps all that was marked. */
+function openCard(card) {
+  const before = opened;
+  if (before === card) return;
+  opened = card;
+  before?.toggle(false);
+  card?.toggle(true);
+  // It stayed only because the owner looked at it.
+  if (before?.gone && before.done) before.discard();
+  showNothing();
+  showRow();
+}
+
+/** Without an open ask its place says so. */
+function showNothing() {
+  byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
+}
+
+/** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
+function goToCard(card) {
+  if (place().archive) goTo("");
+  openCard(card);
+  // In one column the page may stand anywhere.
+  const { top } = card.root.getBoundingClientRect();
+  if (top < 0 || top > innerHeight / 2) card.root.scrollIntoView();
+  card.part.heading.focus({ preventScroll: true });
 }
 
 const isUntouched = (card) => card.waiting && !card.draft;
 
-/** Opens the next ask that nothing is prepared for, after `from` and then from the top. Without one the focus goes to the button that sends. */
-function openNext(from) {
+/** Those behind `from`, and those before it. */
+function around(from) {
   const all = [...cards.values()];
   const at = all.indexOf(from);
-  const next = [...all.slice(at + 1), ...all.slice(0, at)].find(isUntouched);
-  if (!next) {
-    byId("send-all").focus();
-    return;
-  }
-  next.toggle(true);
-  next.part.head.focus();
-  next.root.scrollIntoView({ block: "nearest" });
+  return [all.slice(at + 1), all.slice(0, at)];
+}
+
+/** The next ask that nothing is prepared for, after `from` and then from the top, if there is one. */
+const nextAfter = (from) => around(from).flat().find(isUntouched);
+
+/** What opens in place of `from` when none waits. */
+function nearest(from) {
+  const [behind, before] = around(from);
+  return [...behind, ...before.reverse()].find((card) => !card.done) ?? null;
 }
 
 /** Whether the owner is at something else than these cards: then the focus stays there. */
 function focusElsewhere(these) {
   const { activeElement: focused, body } = document;
-  return focused !== body && !these.some(({ root }) => root.contains(focused));
+  return focused !== body && !these.some((card) => card.holds(focused));
+}
+
+// ---- the rows ----
+
+const GROUPS = ["waiting", "later", "sent", "ended"];
+
+/** Each row in its group. The open one stays where it is on the screen, whatever comes in before it. */
+function arrange() {
+  const all = [...cards.values()];
+  const focused = document.activeElement;
+  const at = opened?.item.getBoundingClientRect();
+  let moved = false;
+  for (const group of GROUPS) {
+    const rows = all.filter((card) => card.group === group).map(({ item }) => item);
+    const shown = byId(`list-${group}`);
+    if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
+      shown.replaceChildren(...rows);
+      moved = true;
+    }
+    if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
+  }
+  if (!moved) return;
+  if (focused !== document.activeElement) focused.focus({ preventScroll: true });
+  if (!at?.width) {
+    showRow();
+    return;
+  }
+  const now = opened.item.getBoundingClientRect();
+  list.scrollBy(now.left - at.left, now.top - at.top);
+}
+
+/** Brings the row of the open ask into sight, in the list only: the page stays where it is. */
+function showRow() {
+  if (!opened?.item.offsetParent) return;
+  const row = opened.item.getBoundingClientRect();
+  const box = list.getBoundingClientRect();
+  const over = (from, to, start, end) => (from < start ? from - start - 12 : Math.max(0, to - end + 12));
+  list.scrollBy(over(row.left, row.right, box.left, box.right), over(row.top, row.bottom, box.top, box.bottom));
 }
 
 /** After every change to what waits, is put off or is prepared. */
@@ -58,12 +128,13 @@ function count() {
   byId("count").textContent = later ? `${text} · ${later} for later` : text;
   const untouched = all.filter(isUntouched);
   for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? "Next ask" : "Done";
+  arrange();
   renderSending();
 }
 
 function showBoard(board) {
   const focused = document.activeElement;
-  const owner = [...cards.values()].find((card) => card.root.contains(focused));
+  const owner = [...cards.values()].find((card) => card.holds(focused));
   byId("name").textContent = board.name ?? "Board";
   clockAhead = Date.parse(board.now) - Date.now();
   inPlace(() => showAsks(board), owner && focused);
@@ -72,6 +143,7 @@ function showBoard(board) {
   started = true;
   showArchive(board);
   arrived = false;
+  showNothing();
   count();
   if (board.signIns) {
     showSignIns(board.signIns);
@@ -99,9 +171,10 @@ function showAsks({ asks, answers, listening = {} }) {
   }
   dropGone(asks);
   tellWhoListens();
-  if (!started) openFirst(asks);
+  if (!started) bringBackDrafts(asks);
   else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
   if (arrived) tidy();
+  if (!opened) openFirst();
 }
 
 /** Of what has just been sent: whether an agent listens, once for all if they fare the same. */
@@ -130,29 +203,33 @@ function dropGone(asks) {
   }
 }
 
-/** The first time: text kept over a reload shows again, also when its ask has left meanwhile. */
-function openFirst(asks) {
+/** Text kept over a reload shows again, also when its ask has left meanwhile. */
+function bringBackDrafts(asks) {
   const ids = new Set(asks.map((ask) => ask.id));
   for (const [key, { ask }] of [...drafts]) {
     if (cards.has(key)) continue;
     const card = add(ask);
     if (!card.leave(ids.has(ask.id))) card.discard();
   }
+}
+
+/** While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. */
+function openFirst() {
   const all = [...cards.values()];
-  // What is prepared is folded, as the owner left it, and says so.
-  const unfinished = all.filter((card) => card.draft && !card.prepared);
-  const open = unfinished.length ? unfinished : all.filter(isUntouched).slice(0, 1);
-  for (const card of open) card.toggle(true);
+  const first = [(card) => card.draft && !card.prepared, isUntouched, () => true].map((is) => all.find(is)).find(Boolean);
+  openCard(first ?? null);
 }
 
 /** An update must not throw the keyboard back to the top of the page. */
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
+  // The ask itself has gone to the background with its focus.
+  if (!owner.expanded) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
   // The frame of a template is loaded anew with a corrected ask. The owner stays where they are looking.
-  (option || owner.part.head).focus({ preventScroll: focused.matches(".stage .frame") });
+  (option || owner.part.heading).focus({ preventScroll: focused.matches(".stage .frame") });
 }
 
 // ---- live updates ----
@@ -218,6 +295,11 @@ async function watch() {
   }
 }
 
+wide.addEventListener("change", () => {
+  opened?.render();
+  showRow();
+  renderWay();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     round.abort();

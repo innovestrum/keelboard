@@ -1,20 +1,20 @@
 <title>Pictures, clips and sounds: one for each option, or a set to go through</title>
 <script type="application/json" id="example">{"items": [{"file": {"path": "a.png"}, "caption?": "With a photo", "option?": "a"}]}</script>
 <style>
-  main { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; --kb-tall: 260px; }
-  main.few { --kb-tall: 380px; }
+  main { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; --kb-tall: clamp(260px, 36vw, 400px); }
+  main.few { --kb-tall: clamp(380px, 60vw, 560px); }
   main > * { flex: 0 1 max(140px, var(--kb-tall) / var(--kb-ratio, 1)); }
   main > [data-kind="missing"], main > [data-kind="download"] { flex-basis: 260px; }
   main > [data-kind="sound"] { flex: 1 0 100%; }
   main > [data-kind="video"] { flex-basis: 300px; flex-grow: 1; }
   main.few > :only-child { flex-grow: 1; }
-  main.tied { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+  main.tied { --kb-tall: clamp(260px, 50vw, 520px); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
   p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 
   /* Small ones to find one, and the full window to look at it. */
-  main.many { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; --kb-tall: 84px; }
+  main.many { --kb-tall: clamp(84px, 13vw, 140px); display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--kb-tall), 1fr)); gap: 8px; }
   .many > [data-kind="sound"] { grid-column: 1 / -1; }
-  .many .kb-stage:not(.kb-sound) { height: 86px; align-items: center; }
+  .many .kb-stage:not(.kb-sound) { height: calc(var(--kb-tall) + 2px); align-items: center; }
   .many > :not([data-kind="sound"]) .kb-bar { padding-top: 2px; }
   .many :not(:popover-open) > .kb-bar .kb-full { display: none; }
   .many :not(:popover-open) > .kb-bar .kb-caption { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

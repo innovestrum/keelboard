@@ -71,7 +71,7 @@ const PUSHY = `<title>x</title><script type="application/json" id="example">{}</
 /** No browser counts a press for longer, `FRESH` in src/page/press.js. */
 const PRESS_IS_OVER = 5.4;
 
-export function mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }) {
+export function mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size, NARROW }) {
   const held = (id) => `${cardOf(id)}.held.choice`;
   const store = (type, bytes) => board("blob", { type, bytes: [...bytes] });
   const picture = (width, height, colour) => store("image/png", png(width, height, colour));
@@ -86,7 +86,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
     await page.before(`window.opened = 0; { const real = history.pushState; history.pushState = function (...state) { window.opened++; real.apply(this, state); }; }`);
     await page.load();
     await page.until("the frame runs", `document.querySelectorAll(".card").length > 0 && ${cardOf("one")}.${which}?.ready === true`);
-    if (options.phone) await size(page, options.width ?? 375);
+    if (options.phone || options.width) await size(page, options.width ?? 375);
     await bringIntoSight(page, "one", which);
     const frame = await browser.frameIn(page, "one", which);
     await frame.until("each picture is there", `[...document.images].every((img) => img.complete)`);
@@ -486,7 +486,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await fresh();
       const options = [{ key: "a", label: "Red", detail: "Costs more." }, { key: "b", label: HOSTILE }];
       const items = [{ file: await picture(400, 300, RED), option: "a" }, { file: await picture(400, 300, BLUE), option: "b" }];
-      const { page, frame, press } = await shown({ template: "gallery", data: { items }, options, recommended: "a" });
+      const { page, frame, press } = await shown({ template: "gallery", data: { items }, options, recommended: "a" }, { width: NARROW });
       await page.until("the list is folded", `${part("one", "options")}.hidden && !${part("one", "chosen")}.hidden`);
       assert.deepEqual(await frame.get(`[...document.querySelectorAll("kb-pick")].map((pick) => pick.textContent)`), ["Red RecommendedCosts more.", HOSTILE]);
       await press("kb-media:last-child .kb-pick");
@@ -537,7 +537,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
       const data = { head: ["What", "Cost"], rows: [["Keep", "10"], ["Remove", "20"]], options: ["a", "b"] };
       const files = [{ name: "chart.png", url: await picture(600, 300, RED) }];
-      const { page, frame, press } = await shown({ template: "table", data, options, files });
+      const { page, frame, press } = await shown({ template: "table", data, options, files }, { width: NARROW });
       await page.until("the files show too", `${cardOf("one")}.gallery?.ready === true`);
       await page.until("the list is folded all the same", `${part("one", "options")}.hidden`);
       await press("tr[data-option=b] button");

@@ -120,9 +120,9 @@ export async function tab(page, where, isThere) {
   await page.press("Tab");
   await until(`one Tab brings the focus ${where}`, isThere);
 }
-/** To the head of `id`, out of `frame`. Before the frame has lost the focus it would still get the next key. */
+/** To the title above the question of `id`, out of `frame`. Before the frame has lost the focus it would still get the next key. */
 export async function focusHead(page, id, frame) {
-  await page.get(`${part(id, "head")}.focus()`);
+  await page.get(`${part(id, "heading")}.focus()`);
   await until("the focus has left the frame", () => frame.get("!document.hasFocus()"));
 }
 
@@ -133,7 +133,7 @@ export const tellNoPress = (page, delegates = false) => page.send("Page.addScrip
       window.postMessage = (...sent) => { if (${delegates} || !sent[1]?.delegate) real.apply(window, sent); }; }`,
 });
 
-export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }) {
+export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, NARROW, SEND }) {
   const frameRect = (id) => `(() => {
     const { x, y } = ${cardOf(id)}.stage.frame.getBoundingClientRect();
     return { x, y };
@@ -337,10 +337,10 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         if (!telling) await tellNoPress(page);
         await load(page);
         if (phone) await size(page, 375);
-        await page.get(`for (const card of cards.values()) card.toggle(false)`);
+        await page.get("openCard(null)");
         await seconds(0.3);
         const press = phone ? tapAt : pressAt;
-        const opens = async (id) => press(page, await page.get(`(() => { const { x, y } = ${part(id, "head")}.getBoundingClientRect(); return { x: x + 40, y: y + 15 }; })()`));
+        const opens = async (id) => press(page, await page.get(`(() => { ${part(id, "head")}.scrollIntoView({ block: "nearest", inline: "center" }); const { x, y } = ${part(id, "head")}.getBoundingClientRect(); return { x: x + 40, y: y + 15 }; })()`));
         await opens("two");
         await page.until("the template runs", isRunning("two"));
         await seconds(1);
@@ -349,7 +349,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         assert.equal(await page.get(`${cardOf("two")}.stage.isInside()`), false, `${which}: the focus went in by itself`);
 
         // What the owner marks themselves right after opening an ask isn't lost, only later in one of these.
-        await page.get(`${cardOf("two")}.toggle(false)`);
+        await page.get("openCard(null)");
         await opens("three");
         await page.until("the template runs", isRunning("three"));
         await pressIn(page, await browser.frameIn(page, "three"), "three", "#north", press);
@@ -371,7 +371,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       for (const id of ["one", "two", "three", "four"]) {
         await push(id, { template: "mine", data: {} });
         await page.until("it is there", `Boolean(${cardOf(id)})`);
-        await page.get(`for (const card of cards.values()) card.toggle(false)`);
+        await page.get("openCard(null)");
         await seconds(0.3);
         const at = (element) => page.get(`(() => { ${element}.scrollIntoView({ block: "center" }); const { x, y } = ${element}.getBoundingClientRect(); return { x: x + 12, y: y + 12 }; })()`);
         await pressAt(page, await at(part(id, "head")));
@@ -436,7 +436,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         const page = await openTab({ phone });
         if (!telling) await tellNoPress(page);
         await load(page);
-        if (phone) await size(page, 375);
+        await size(page, phone ? 375 : NARROW);
+        // The page shows one ask at a time. Should it ever show two, this has to hold all the same.
         await page.get(`${cardOf("two")}.toggle(true)`);
         await page.until("both run", `${isRunning("one")} && ${isRunning("two")}`);
         const taker = await browser.frameIn(page, "two");
@@ -718,6 +719,10 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       let release = () => {};
       await page.intercept("*/api/asks/slow/frame", () => new Promise((done) => (release = () => done(null))));
       await load(page);
+      // Beside the question there is room for the whole list.
+      await page.until("the template runs", isRunning("one"));
+      assert.equal(await page.get(`${cardOf("one")}.stage.coversAll && ${part("one", "chosen")}.hidden && !${part("one", "options")}.hidden`), true);
+      await size(page, NARROW);
       const isFolded = (id) => `!${part(id, "chosen")}.hidden && ${part(id, "options")}.hidden`;
       const isWhole = (id) => `${part(id, "chosen")}.hidden && !${part(id, "options")}.hidden`;
       const line = (id) => `${part(id, "chosen")}.querySelector(".on").textContent`;
@@ -742,7 +747,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.get(`${part("one", "options")}.querySelector("[value=a]").click()`);
       assert.equal(await page.get(isWhole("one")), true);
       // As a press does it, the focus goes along.
-      await page.get(`${part("one", "head")}.focus(); ${part("one", "head")}.click()`);
+      await page.get(`document.getElementById("name").focus(); ${cardOf("one")}.toggle(false)`);
       await show("one", isFolded);
       assert.equal(await page.get(line("one")), "Chosen: Keep");
 
@@ -1059,7 +1064,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the key");
         assert.deepEqual(await frame.get(`[...document.querySelectorAll("tbody button")].map((b) => b.getAttribute("aria-pressed"))`), ["true", "false"]);
         await tab(page, "to the second row", isAt("b"));
-        await tab(page, "out of the frame", () => page.get(`document.activeElement.dataset.part === "showAll"`));
+        await tab(page, "out of the frame", () => page.get(`document.activeElement.matches("${width < 760 ? "[data-part=showAll]" : ".option input"}")`));
         await last?.close();
         last = page;
       }

@@ -402,10 +402,12 @@ class Stage {
   /** What has the focus in there, clear of the zone at the bottom of the screen. */
   scrollTo([top, bottom]) {
     if (this.giveBack) return;
-    const from = this.frame.getBoundingClientRect().top;
-    const end = innerHeight - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom) || 0);
-    if (from + top < 0) scrollBy(0, from + top - 12);
-    else if (from + bottom > end) scrollBy(0, Math.min(from + bottom - end + 12, from + top));
+    const scroller = scrollerOf(this.root);
+    const isPage = scroller === document.documentElement;
+    const from = this.frame.getBoundingClientRect().top - (isPage ? 0 : scroller.getBoundingClientRect().top);
+    const end = scroller.clientHeight - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+    if (from + top < 0) scroller.scrollBy(0, from + top - 12);
+    else if (from + bottom > end) scroller.scrollBy(0, Math.min(from + bottom - end + 12, from + top));
   }
 
   // ---- the full window ----

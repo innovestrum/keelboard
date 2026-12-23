@@ -1,9 +1,9 @@
 
 /* The ready parts of parts.js. `--kb-tall` is how high a picture may stand in the ask; a template can set it. */
-:root { --kb-tall: 380px; }
+:root { --kb-tall: clamp(380px, 70vw, 620px); }
 @media (max-width: 560px) { :root { --kb-tall: 320px; } }
 kb-media, kb-compare, kb-pick { display: block; min-width: 0; }
-.kb-stage { position: relative; z-index: 0; display: grid; align-items: start; width: 100%; min-height: 44px; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--page); color: inherit; font: inherit; }
+.kb-stage { position: relative; z-index: 0; display: grid; align-items: start; width: 100%; min-height: 44px; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--stage); color: inherit; font: inherit; }
 button.kb-stage { cursor: zoom-in; }
 kb-compare .kb-stage:not(.side) { cursor: pointer; }
 /* All on one spot. Each one is drawn, also while another one shows. */
@@ -14,7 +14,7 @@ kb-compare .kb-stage:not(.side) { cursor: pointer; }
 .kb-layer img { display: block; width: min(100%, var(--kb-most, 100%), var(--kb-tall) / var(--kb-ratio, 1)); height: auto; margin: 0 auto; }
 .kb-name { position: absolute; top: 6px; left: 6px; display: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; line-height: 20px; }
 .kb-stage.side { grid-auto-columns: minmax(0, 1fr); gap: 1px; background: var(--line); }
-.side > .kb-layer { grid-area: auto; grid-row: 1; height: 100%; padding-top: 32px; background: var(--page); }
+.side > .kb-layer { grid-area: auto; grid-row: 1; height: 100%; padding-top: 32px; background: var(--stage); }
 .side .kb-name { display: block; }
 .kb-stage video { display: block; width: 100%; max-height: var(--kb-tall); background: #000; }
 .kb-stage.kb-sound { min-height: 0; border: 0; background: none; overflow: visible; }
@@ -22,8 +22,8 @@ kb-compare .kb-stage:not(.side) { cursor: pointer; }
 .kb-lost { display: block; padding: 14px 16px; color: var(--muted); font-size: 13px; text-align: center; }
 .kb-lost b { display: block; color: var(--text); font-weight: 500; }
 
-.kb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding-top: 4px; }
-.kb-caption { flex: 1 1 4em; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.kb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-top: 4px; }
+.kb-caption { flex: 1 1 3em; min-width: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .kb-note { flex-basis: 100%; color: var(--warn); font-size: 13px; }
 .kb-bar button { min-height: 32px; padding: 0 10px; font-size: 13px; }
 .kb-bar .kb-tool { display: grid; flex: none; place-items: center; width: 32px; padding: 0; border-color: transparent; background: none; color: var(--muted); }

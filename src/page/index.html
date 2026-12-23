@@ -21,36 +21,46 @@
 </head>
 <body>
 <button type="button" id="news-bar" hidden>New sign-in on another browser. <u>Show</u></button>
-<header>
-  <div>
-    <h1 id="name" tabindex="-1">Board</h1>
-    <p id="count" class="muted">Loading…</p>
-  </div>
-  <a id="archive-link" href="#archive" hidden>Archive <span id="archive-count" class="tag count"></span></a>
+<header id="rail">
+  <h1 id="name" tabindex="-1">Board</h1>
   <p id="link" class="muted">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
     <span id="link-text" role="status">Updates by itself</span>
   </p>
+  <p id="count" class="muted">Loading…</p>
+  <!-- The roles say again what the elements are: as a strip to swipe they have no box of their own. -->
+  <nav id="list" aria-label="Asks">
+    <ul id="list-waiting" role="list" aria-labelledby="count"></ul>
+    <p id="title-later" class="muted">For later</p>
+    <ul id="list-later" role="list" aria-labelledby="title-later"></ul>
+    <p id="title-sent" class="muted">Answers sent</p>
+    <ul id="list-sent" role="list" aria-labelledby="title-sent"></ul>
+    <p id="title-ended" class="muted">Ended</p>
+    <ul id="list-ended" role="list" aria-labelledby="title-ended"></ul>
+  </nav>
+  <a id="archive-link" href="#archive" hidden>Archive <span id="archive-count" class="tag count"></span></a>
 </header>
 <main>
-  <section id="news" class="news" aria-labelledby="news-title" hidden>
-    <h2 id="news-title" tabindex="-1"></h2>
-    <p>If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.</p>
-    <p id="news-problem" class="problem" role="alert"></p>
-    <div class="actions">
-      <button type="button" id="news-seen">It was me</button>
-      <button type="button" id="news-sign-out">Sign out everywhere</button>
-    </div>
-  </section>
-  <section id="unused" class="news" hidden>
-    <p id="unused-text" tabindex="-1">This browser is signed in already, so it didn't use the link. It may still work on another device.</p>
-    <div class="actions"><button type="button" id="unused-close">OK</button></div>
-  </section>
-  <section id="backups" class="news" aria-labelledby="backups-title" hidden>
-    <h2 id="backups-title"></h2>
-    <p id="backups-what"></p>
-    <p id="backups-do"></p>
-  </section>
+  <div id="notices">
+    <section id="news" class="news" aria-labelledby="news-title" hidden>
+      <h2 id="news-title" tabindex="-1"></h2>
+      <p>If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.</p>
+      <p id="news-problem" class="problem" role="alert"></p>
+      <div class="actions">
+        <button type="button" id="news-seen">It was me</button>
+        <button type="button" id="news-sign-out">Sign out everywhere</button>
+      </div>
+    </section>
+    <section id="unused" class="news" hidden>
+      <p id="unused-text" tabindex="-1">This browser is signed in already, so it didn't use the link. It may still work on another device.</p>
+      <div class="actions"><button type="button" id="unused-close">OK</button></div>
+    </section>
+    <section id="backups" class="news" aria-labelledby="backups-title" hidden>
+      <h2 id="backups-title"></h2>
+      <p id="backups-what"></p>
+      <p id="backups-do"></p>
+    </section>
+  </div>
   <section id="door" hidden>
     <h2>Sign in</h2>
     <p id="ended" role="status"></p>
@@ -87,20 +97,23 @@
       <button type="submit" id="sign-in-send" class="primary">Sign in</button>
     </form>
   </section>
-  <div id="list"></div>
+  <div id="open"></div>
+  <p id="nothing" class="muted" hidden>There is no open ask. A new one comes in here by itself.</p>
   <section id="archive-view" aria-labelledby="archive-title" hidden>
-    <a id="archive-back" class="back"></a>
-    <div class="archive-top">
-      <h2 id="archive-title" tabindex="-1"></h2>
-      <button type="button" id="archive-more" hidden></button>
+    <div class="archive-head">
+      <a id="archive-back" class="back"></a>
+      <div class="archive-top">
+        <h2 id="archive-title" tabindex="-1"></h2>
+        <button type="button" id="archive-more" hidden></button>
+      </div>
+      <p id="archive-about" class="muted"></p>
+      <div id="archive-actions" class="actions" role="group" aria-label="What to do with it">
+        <button type="button" id="archive-reopen" aria-describedby="archive-state">Reopen</button>
+        <button type="button" id="archive-delete" class="delete" aria-describedby="archive-state"></button>
+      </div>
+      <p id="archive-state" class="muted" role="status"></p>
+      <p id="archive-said" role="status"></p>
     </div>
-    <p id="archive-about" class="muted"></p>
-    <div id="archive-actions" class="actions" role="group" aria-label="What to do with it">
-      <button type="button" id="archive-reopen" aria-describedby="archive-state">Reopen</button>
-      <button type="button" id="archive-delete" class="delete" aria-describedby="archive-state"></button>
-    </div>
-    <p id="archive-state" class="muted" role="status"></p>
-    <p id="archive-said" role="status"></p>
     <!-- The roles say again what the elements are: on a phone the rows are blocks, and some browsers then forget it. -->
     <table id="archive-table" role="table" aria-labelledby="archive-title">
       <thead role="rowgroup">
@@ -116,6 +129,36 @@
     </table>
     <p id="archive-empty" class="muted">Nothing here. An ask comes here once it has ended.</p>
     <div id="archive-entry"></div>
+  </section>
+  <!-- It closes the column of the answer. In one column it is a zone of one row at the bottom of the screen. -->
+  <section id="sending" aria-label="Send your answers" hidden>
+    <div id="sent" hidden>
+      <div id="sent-what">
+        <p id="sent-text"></p>
+        <ul id="sent-not"></ul>
+        <button type="button" id="send-unchecked"></button>
+      </div>
+      <button type="button" id="sent-close" aria-label="Close">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <!-- The same in a few words, for the zone. -->
+    <button type="button" id="send-trouble" hidden></button>
+    <!-- What is chosen, or why it can't go yet, while the answer is below the screen. -->
+    <button type="button" id="to-answer" hidden></button>
+    <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
+    <div id="send-both">
+      <button type="button" id="send-all" aria-describedby="send-note"></button>
+      <button type="button" id="send-self" aria-expanded="false" aria-controls="send-how">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+        <span id="send-auto" aria-hidden="true" hidden>auto</span>
+        <span id="send-self-name" class="unseen"></span>
+      </button>
+    </div>
+    <div id="send-how" role="group" aria-label="Send by itself" hidden>
+      <label><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
+      <p id="send-note" class="muted"></p>
+    </div>
   </section>
 </main>
 <footer id="session" class="muted" hidden>
@@ -141,63 +184,34 @@
     <button type="button" id="device-close">Close</button>
   </div>
 </section>
-<!-- Beside the asks where there is room for it, else a zone of one row at the bottom of the screen. -->
-<section id="sending" aria-label="Send your answers" hidden>
-  <div id="sent" hidden>
-    <div id="sent-what">
-      <p id="sent-text"></p>
-      <ul id="sent-not"></ul>
-      <button type="button" id="send-unchecked"></button>
-    </div>
-    <button type="button" id="sent-close" aria-label="Close">
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
-    </button>
-  </div>
-  <!-- The same in a few words, for the zone. -->
-  <button type="button" id="send-trouble" hidden></button>
-  <!-- While a picture or a long text keeps them below the screen. -->
-  <button type="button" id="to-answer" hidden></button>
-  <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
-  <div id="send-both">
-    <button type="button" id="send-all" aria-describedby="send-note"></button>
-    <button type="button" id="send-self" aria-expanded="false" aria-controls="send-how">
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-      <span id="send-auto" aria-hidden="true" hidden>auto</span>
-      <span id="send-self-name" class="unseen"></span>
-    </button>
-  </div>
-  <div id="send-how" role="group" aria-label="Send by itself" hidden>
-    <label><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
-    <p id="send-note" class="muted"></p>
-  </div>
-</section>
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
 <p id="backups-spoken" class="unseen" role="status"></p>
 <noscript>This page needs JavaScript.</noscript>
 
+<template id="item">
+  <li role="listitem">
+    <button type="button" class="item" data-part="head">
+      <span class="title" data-part="title"></span>
+      <span class="sub"><span class="muted" data-part="from"></span> <span class="tag" data-part="tag"></span></span>
+    </button>
+  </li>
+</template>
+
 <template id="card">
-  <section class="card">
-    <h2>
-      <button type="button" class="head" data-part="head" aria-expanded="false">
-        <svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
-        <span class="summary">
-          <span class="lines">
-            <span class="title" data-part="title"></span>
-            <span class="muted" data-part="meta"></span>
-            <span class="muted fate" data-part="fate" hidden></span>
-          </span>
-          <span class="tag" data-part="tag"></span>
-        </span>
-      </button>
-    </h2>
-    <div class="body" data-part="body" hidden>
+  <article class="card" hidden>
+    <div class="column thing">
+      <p class="muted" data-part="meta"></p>
+      <h2 class="heading" data-part="heading" tabindex="-1"></h2>
+      <div data-slot="texts"></div>
+    </div>
+    <section class="column answer" data-part="answer">
       <div class="outcome" data-part="outcome" hidden>
         <p data-part="ending"></p>
         <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
         <p><a data-part="toArchive">See it in the archive</a></p>
       </div>
-      <div data-slot="texts"></div>
+      <h3 class="question" data-part="question"></h3>
       <div data-part="form">
         <div class="corrected" data-part="corrected" hidden>
           <div role="alert">
@@ -248,16 +262,19 @@
         <button type="button" data-part="dismiss" hidden>Dismiss</button>
         <button type="button" class="quiet" data-part="remove">Remove ask</button>
       </div>
+      <p class="muted fate" data-part="fate" hidden></p>
       <p class="muted hint" data-part="hint"></p>
-    </div>
-  </section>
+    </section>
+  </article>
 </template>
 
 <template id="texts">
-  <p class="question" data-part="question"></p>
-  <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
-  <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
-  <div data-part="context"></div>
+  <div class="story" data-part="story">
+    <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
+    <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
+    <div data-part="context"></div>
+  </div>
+  <button type="button" class="more" data-part="more" aria-expanded="false"></button>
   <div class="stage" data-part="stage" hidden></div>
   <div class="stage" data-part="gallery" hidden></div>
   <div class="files" data-part="files"></div>
@@ -275,22 +292,27 @@
 </template>
 
 <template id="entry">
-  <div class="card body">
-    <div class="outcome">
-      <p data-part="ending"></p>
-      <p data-part="reason" hidden><span class="muted">The agent's reason:</span> <bdi data-part="reasonText"></bdi></p>
-      <p data-part="decision" hidden><span class="muted">Your answer:</span> <span data-part="decisionText"></span></p>
-      <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+  <div class="card">
+    <div class="column thing">
+      <div data-slot="texts"></div>
     </div>
-    <div data-slot="texts"></div>
-    <div role="radiogroup" aria-label="Options" data-part="options"></div>
-    <div class="extra" data-part="extra" hidden>
-      <p class="muted">Went with your answer:</p>
-      <div data-part="extraWhat"></div>
-    </div>
-    <div data-part="note" hidden>
-      <p class="muted">Your note</p>
-      <blockquote data-part="noteText"></blockquote>
+    <div class="column answer">
+      <div class="outcome">
+        <p data-part="ending"></p>
+        <p data-part="reason" hidden><span class="muted">The agent's reason:</span> <bdi data-part="reasonText"></bdi></p>
+        <p data-part="decision" hidden><span class="muted">Your answer:</span> <span data-part="decisionText"></span></p>
+        <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+      </div>
+      <h3 class="question" data-part="question"></h3>
+      <div role="radiogroup" aria-label="Options" data-part="options"></div>
+      <div class="extra" data-part="extra" hidden>
+        <p class="muted">Went with your answer:</p>
+        <div data-part="extraWhat"></div>
+      </div>
+      <div data-part="note" hidden>
+        <p class="muted">Your note</p>
+        <blockquote data-part="noteText"></blockquote>
+      </div>
     </div>
   </div>
 </template>

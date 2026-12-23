@@ -1,6 +1,7 @@
 "use strict";
 
-// One open ask: its card and the text the owner hasn't sent.
+// One ask: its row in the list, its columns with the question and the answer, and the text the owner hasn't
+// sent.
 
 /** A change to what a draft holds that this page can't read takes the next number: older ones are then left alone. */
 const DRAFTS = "keelboard.drafts.1";
@@ -120,7 +121,10 @@ class Card {
     this.before = null;
     /** The owner has the whole list in sight, and it stays until the card is folded. */
     this.unfolded = false;
-    Object.assign(this, copyOf("card"));
+    const { root, part } = copyOf("card");
+    const row = copyOf("item");
+    /** `item` is its row in the list, and `root` the two columns, which show while it is the open one. */
+    Object.assign(this, { root, item: row.root, part: { ...part, ...row.part } });
     this.name = `ask-${++Card.count}`;
     this.nameParts();
     this.listen();
@@ -129,9 +133,10 @@ class Card {
 
   /** Ids are the page's own count, never the ask's text. */
   nameParts() {
-    const { head, body, question, options, note, noteLabel, problem, hint, next } = this.part;
-    for (const [part, node] of Object.entries({ body, question, note, problem, hint })) node.id = `${this.name}-${part}`;
-    head.setAttribute("aria-controls", body.id);
+    const { heading, answer, question, options, note, noteLabel, problem, hint, next } = this.part;
+    for (const [part, node] of Object.entries({ heading, question, note, problem, hint })) node.id = `${this.name}-${part}`;
+    this.root.setAttribute("aria-labelledby", heading.id);
+    answer.setAttribute("aria-labelledby", question.id);
     options.setAttribute("aria-labelledby", question.id);
     options.setAttribute("aria-describedby", problem.id);
     noteLabel.htmlFor = note.id;
@@ -142,7 +147,7 @@ class Card {
   listen() {
     const { head, options, clear, note, again, next, back, later, dismiss, remove, keep, removeAll, undo } = this.part;
     const { extraBack, extraDrop, extraRemove, extraUndo, showAll } = this.part;
-    head.addEventListener("click", () => this.toggle(!this.expanded));
+    head.addEventListener("click", () => goToCard(this));
     options.addEventListener("change", () => {
       this.unfolded = true;
       this.choose(this.form().choice);
@@ -180,17 +185,29 @@ class Card {
     });
   }
 
+  /** It is the one that is open. */
   get expanded() {
-    return !this.part.body.hidden;
+    return !this.root.hidden;
+  }
+
+  holds(node) {
+    return this.root.contains(node) || this.item.contains(node);
+  }
+
+  /** Where it stands in the list. */
+  get group() {
+    if (this.closed || this.gone) return "ended";
+    if (this.postponed) return "later";
+    return this.answered ? "sent" : "waiting";
   }
 
   get closed() {
     return this.ask.status !== "open";
   }
 
-  /** It has ended, and nothing in it still has to be seen: the archive has it. */
+  /** It has ended or left the board, and nothing in it still has to be seen. */
   get done() {
-    return this.closed && !this.gone && !this.stranded && !this.refusal && !this.sending;
+    return (this.closed || this.gone) && !this.stranded && !this.refusal && !this.sending;
   }
 
   /** The owner took the lock off: the old answer shows, and doesn't count. */
@@ -425,10 +442,11 @@ class Card {
     if (this.prepared !== was) announce(this.prepared ? "Ready to send." : this.blocked ? this.whyBlocked() : "Not marked any more.");
   }
 
-  /** Folds this one, and goes on to an ask that still has nothing prepared. */
+  /** Goes on to an ask that still has nothing prepared. Without one the focus goes to the button that sends. */
   next() {
-    this.toggle(false);
-    openNext(this);
+    const next = nextAfter(this);
+    if (next) goToCard(next);
+    else byId("send-all").focus();
   }
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
@@ -454,7 +472,8 @@ class Card {
     }
     if (text !== this.shown) {
       this.shown = text;
-      this.part.title.textContent = ask.title;
+      this.part.title.textContent = this.part.heading.textContent = ask.title;
+      this.part.from.textContent = ask.role;
       this.part.toArchive.href = archiveAddress(ask.id);
       showTexts(this.part, ask, this.name);
     }
@@ -485,6 +504,7 @@ class Card {
         ? ["The agent has taken your earlier answer on.", "To send it, reopen the ask in the archive."]
         : [endingOf(this.ask)];
       this.tell(this.refusal || `${happened} ${this.lateWords} ${next}`.trim(), "late");
+      this.sayUnseen();
       return;
     }
     this.setDraft(null);
@@ -496,17 +516,25 @@ class Card {
     return `Your ${note.trim() || extra?.words ? "text" : extra ? "answer" : "choice"} was not sent.`;
   }
 
-  /** The ask left the board. True while the card has something the owner must still see. */
+  /**
+   * The ask left the board. True while the card has something the owner must still see, and while they look at it:
+   * another ask in its place would come under their hand.
+   */
   leave(replaced) {
     this.gone = true;
-    if (!this.stranded && !this.refusal) return false;
+    if (!this.stranded && !this.refusal && !this.expanded) return false;
     if (!this.refusal) {
       const [happened] = replaced ? REFUSALS.stale : REFUSALS.not_found;
-      this.tell(`${happened} ${this.lateWords}`);
+      this.tell(`${happened} ${this.stranded && this.lateWords}`.trim());
+      this.sayUnseen();
     }
-    this.toggle(true);
     this.render();
     return true;
+  }
+
+  /** A screen reader says the line under the form only while that is on the screen. */
+  sayUnseen() {
+    if (!this.expanded) announce(`${this.ask.title}: ${this.part.problem.textContent}`);
   }
 
   /** What was made for an older text of the ask, and the ways out. */
@@ -564,7 +592,8 @@ class Card {
   foldOptions() {
     const { options, chosen, chosenTexts, showAll } = this.part;
     const all = this.ask.options ?? [];
-    const covered = Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
+    // Beside the question there is room for the list, and it stands in one place whatever the ask.
+    const covered = !wide.matches && Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
     // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
     if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
     const folds = covered && !this.unfolded;
@@ -650,6 +679,7 @@ class Card {
     this.renderOld();
     this.renderExtra();
     this.renderAge();
+    this.renderPlace();
     this.setStage();
     this.setGallery();
     this.foldOptions();
@@ -673,10 +703,16 @@ class Card {
     part.dismiss.hidden = !gone && !stranded;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && UNCHECKED) || (this.blocked && BLOCKED) || (emptied && EMPTY) || (BEFORE[this.heard] ?? "");
+    part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
     part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
     part.remove.hidden = frozen;
     part.remove.textContent = this.removeText();
     part.remove.classList.toggle("armed", this.armed);
+  }
+
+  /** Which row of the list is the one on the screen. In the archive none is. */
+  renderPlace() {
+    this.part.head.ariaCurrent = this.expanded && !place().archive ? "true" : null;
   }
 
   renderAge() {
@@ -684,9 +720,10 @@ class Card {
     const fate = this.fate();
     this.part.fate.textContent = fate;
     this.part.fate.hidden = !fate;
+    this.part.fate.classList.toggle("crossed", this.crossed);
   }
 
-  /** What has become of it, in a line under the title. No more than the board knows. */
+  /** What has become of it, in a line at the end of the answer. No more than the board knows. */
   fate() {
     const { removedAt, settledAt, withdrawnAt, replacedBy } = this.ask;
     if (this.gone) return "";
@@ -704,6 +741,7 @@ class Card {
 
   /** Its colour, then what it says. */
   tag() {
+    if (this.stranded) return ["warning", "Not sent"];
     if (this.gone) return ["", "Off the board"];
     if (this.ask.removedAt) return ["", "Removed"];
     if (this.ask.withdrawnAt) return ["", this.ask.replacedBy ? "Replaced" : "Withdrawn"];
@@ -721,7 +759,7 @@ class Card {
     return [tone, "Answered: ", chosenText(this.ask, choice)];
   }
 
-  /** Open, the card shows the choice itself, and a longer tag would push it down. */
+  /** Open, the ask shows the choice itself. */
   readyTag() {
     const { choice, note } = this.draft;
     if (this.expanded) return ["ready", "Ready"];
@@ -744,9 +782,9 @@ class Card {
     this.part.problem.textContent = text;
   }
 
+  /** Only `openCard` calls it, so that one is open at a time. */
   toggle(open) {
-    this.part.body.hidden = !open;
-    this.part.head.setAttribute("aria-expanded", String(open));
+    this.root.hidden = !open;
     if (!open) {
       this.arm(false);
       this.unfolded = false;
@@ -798,13 +836,14 @@ class Card {
     const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits) });
     const { saved } = await this.write("answer", body, taken, "Your answer was not saved.");
     if (saved) announce("Put off until later.");
-    if (saved && !this.accepted(saved, letter)) {
-      this.toggle(false);
-      tidy();
-      if (!focusElsewhere([this])) this.part.head.focus();
-    }
+    const went = saved && !this.accepted(saved, letter);
     this.render();
     count();
+    if (went) {
+      const next = nextAfter(this);
+      if (next && this.expanded && !focusElsewhere([this])) goToCard(next);
+      tidy();
+    }
     readAgain();
   }
 
@@ -844,9 +883,7 @@ class Card {
 
   /** The owner has reopened it in the archive. Another browser may have been faster, and have answered it. */
   returned() {
-    this.toggle(true);
-    this.part.head.focus();
-    this.root.scrollIntoView();
+    goToCard(this);
     announce(this.reopened ? "Ask reopened. It waits for your new answer." : "This ask was open already.");
   }
 
@@ -885,23 +922,24 @@ class Card {
     this.setDraft(null);
     this.refusal = "";
     this.tell("");
-    this.toggle(false);
     this.render();
-    this.part.head.focus();
+    this.part.heading.focus();
     tidy();
   }
 
-  /** Takes the card off the page; a focus it held goes to the nearest one left. */
+  /** Takes the card off the page. If it was the open one, another opens in its place, and gets a focus it held. */
   discard() {
-    const near = this.root.nextElementSibling ?? this.root.previousElementSibling;
-    const held = this.root.contains(document.activeElement);
+    const near = nextAfter(this) ?? nearest(this);
+    const held = this.holds(document.activeElement);
     this.stage?.stop();
     this.gallery?.stop();
     keepDraft(this.key, null);
     cards.delete(this.key);
     this.root.remove();
+    this.item.remove();
     goneOnWith(this, false);
-    if (held) (near?.querySelector("button") ?? byId("name")).focus();
+    if (opened === this) openCard(near);
+    if (held) (near?.part.heading ?? byId("name")).focus();
     count();
   }
 }

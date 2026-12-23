@@ -99,7 +99,7 @@ export class Browser {
   }
 
   /**
-   * A new tab. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
+   * A new tab, wide enough for the list, the question and the answer beside each other. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
    * `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
    */
   async open(url, { phone = false, beside = null, ordinary = false } = {}) {
@@ -116,6 +116,8 @@ export class Browser {
       await page.send("Emulation.setDeviceMetricsOverride", screen);
       await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     }
+    // Else as on a computer, and not as large as this one's Chrome happens to open.
+    else await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 850, deviceScaleFactor: 1, mobile: false });
     page.browserContextId = browserContextId;
     page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;

@@ -3,6 +3,7 @@
 :root {
   color-scheme: light dark;
   --page: #f1f3f6;
+  --stage: #e3e7ee;
   --card: #ffffff;
   --line: #ccd2dc;
   --text: #1a1f2a;
@@ -16,6 +17,7 @@
 @media (prefers-color-scheme: dark) {
   :root {
     --page: #12151b;
+    --stage: #0a0c10;
     --card: #1c2028;
     --line: #3a4150;
     --text: #e9ebf0;
@@ -29,8 +31,8 @@
 }
 *, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-/* It gets as high as its content, and the page scrolls. */
-html { overflow-y: hidden; background: var(--card); }
+/* It gets as high as its content, and the page scrolls. What is behind it is the page's. */
+html { overflow-y: hidden; }
 /* The margins of its first and last child count in its height, which is the frame's. */
 body { display: flow-root; margin: 0; color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
 body > :first-child { margin-top: 0; }

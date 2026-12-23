@@ -121,33 +121,41 @@ const isDone = ({ status }) => status === 204;
 
 // ---- on the screen ----
 
-/**
- * What the owner is at stays where it is on the screen, whatever comes in above it: the text they are
- * writing, or another `anchor`.
- */
-function inPlace(change, anchor = document.activeElement?.closest("textarea")) {
-  const before = anchor?.getBoundingClientRect().top;
+/** The list, the question and the answer beside each other, each scrolling by itself. As in board.css. */
+const wide = matchMedia("(width >= 760px)");
+
+/** What scrolls this: its column, or the page where there is only one. */
+const scrollerOf = (node) => (wide.matches && node.closest(".column")) || document.documentElement;
+
+/** What the owner is writing stays where it is on the screen, whatever comes in above it. */
+function inPlace(change) {
+  const field = document.activeElement?.closest("textarea");
+  const before = field?.getBoundingClientRect().top;
   change();
-  if (!anchor?.offsetParent) return;
-  const moved = () => anchor.getBoundingClientRect().top - before;
-  scrollBy(0, moved());
+  if (!field?.offsetParent) return;
+  const scroller = scrollerOf(field);
+  const moved = () => field.getBoundingClientRect().top - before;
+  scroller.scrollBy(0, moved());
   if (moved() < 1) return;
-  // The page ends too early to scroll that far.
-  setRoom(room + Math.ceil(moved()));
-  scrollBy(0, moved());
+  // It ends too early to scroll that far.
+  setRoom(scroller, (rooms.get(scroller) ?? 0) + Math.ceil(moved()));
+  scroller.scrollBy(0, moved());
 }
 
-/** Kept free at the page's end until the owner has scrolled up from it. */
-let room = 0;
+/** Kept free at the end of what scrolls until the owner has scrolled up from it. */
+const rooms = new WeakMap();
 
-function setRoom(pixels) {
-  room = pixels;
-  document.body.style.setProperty("--room", `${pixels}px`);
+function setRoom(scroller, pixels) {
+  rooms.set(scroller, pixels);
+  scroller.style.setProperty("--room", `${pixels}px`);
 }
 
-window.addEventListener("scroll", () => {
-  if (room && scrollY + innerHeight <= document.documentElement.scrollHeight - room) setRoom(0);
-}, { passive: true });
+// A column tells it only on the way down.
+window.addEventListener("scroll", ({ target }) => {
+  const scroller = target === document ? document.documentElement : target;
+  const room = rooms.get(scroller);
+  if (room && scroller.scrollTop + scroller.clientHeight <= scroller.scrollHeight - room) setRoom(scroller, 0);
+}, { capture: true, passive: true });
 
 /** The board's clock minus this device's. */
 let clockAhead = 0;
