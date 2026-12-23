@@ -104,6 +104,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
     await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
   }
+  /** Until then the page's own names aren't there. */
+  async function load(page) {
+    await page.load();
+    await page.until("the asks show", `document.querySelectorAll(".card").length > 0`);
+  }
   const cardOf = (id) => `[...cards.values()].find((card) => card.ask.id === "${id}")`;
   const held = (id) => `JSON.stringify(${cardOf(id)}.held)`;
 
@@ -113,8 +118,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     await push("one", { template: "mine", data: { beds: ["north", "south"] }, ...ask });
     await more?.();
     const page = await openTab(options);
-    await page.load();
-    await page.until("the asks show", `document.querySelectorAll(".card").length > 0`);
+    await load(page);
     return page;
   }
   const isRunning = (id) => `${cardOf(id)}?.stage?.ready === true`;
@@ -126,7 +130,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await push("one", { template: "mine", data: { secret, other: other.replace("/_blob/", ""), own: secret } });
       await push("two", { data: { other } });
       const page = await openTab();
-      await page.load();
+      await load(page);
       await page.until("the template runs", isRunning("one"));
       const frame = await browser.frameIn(page);
       const origin = await page.get("location.origin");
@@ -166,7 +170,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       // The same file without the board's headers gets out in each of these ways, so all this can be seen.
       const careless = await openTab();
       await careless.intercept("*/_frame/*", async ({ url }) => ({ type: "text/html", body: await (await fetch(url)).text() }));
-      await careless.load();
+      await load(careless);
       const seen = () => new Set(thief.got.map((path) => path.split("?")[0]));
       const ways = ["fetch", "beacon", "picture", "socket", "events", "style", "script", "import", "font", "video", "frame", "worker", "prefetch", "nested"];
       await until("each way is seen", () => ways.every((way) => seen().has(way))).catch((cause) => {
@@ -189,13 +193,13 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await push("one", { template: "mine", data: {} });
       const page = await openTab({ ordinary: true });
       const before = thief.connections;
-      await page.load();
+      await load(page);
       await page.until("the template runs", isRunning("one"));
       await seconds(1);
       assert.equal(thief.connections, before, "a connection was made");
       // Without the board's headers it is.
       await page.intercept("*/_frame/*", async ({ url }) => ({ type: "text/html", body: await (await fetch(url)).text() }));
-      await page.load();
+      await load(page);
       await until("a connection is seen", () => thief.connections > before);
       return page;
     },
@@ -264,7 +268,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await push("two", { template: "throws", data: { beds: { south: 1 } } });
       await push("three", { template: "beds", data: { beds: ["north"] } });
       const page = await openTab();
-      await page.load();
+      await load(page);
       await page.until("the first one is there", `${cardOf("one")}?.stage?.begun`);
       await seconds(0.5);
       const from = Date.now();
@@ -320,8 +324,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.get(`${cardOf("one")}.toggle(true)`);
       await page.until("it runs again", isRunning("one"));
       assert.equal(await marked(), "south");
-      await page.load();
-      await page.until("the ask shows", cardOf("one"));
+      await load(page);
       await page.get(`${cardOf("one")}.toggle(true)`);
       await page.until("it runs again", isRunning("one"));
       assert.equal(await marked(), "south");
