@@ -103,6 +103,7 @@ export class Browser {
     if (phone) {
       const screen = { width: 375, height: 700, deviceScaleFactor: 2, mobile: true };
       await page.send("Emulation.setDeviceMetricsOverride", screen);
+      await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     }
     page.browserContextId = browserContextId;
     page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });

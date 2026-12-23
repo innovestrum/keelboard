@@ -8,7 +8,7 @@
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): `reopen` and `delete`, `listening`, `fetchedAt` and `beside` in what the page reads, [what the page says of an answer](#what-becomes-of-an-answer-70), and [the archive](#the-archive-70)
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
 - Changed by [0017](0017-templates.md) (proposed, #44): what an answer takes, the route for problems, `hasData` in place of `hasProject`
-- Changed by #102, **proposed**: `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
+- Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -106,7 +106,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 Each saved answer is an `ask.answered` event with the ask's id and role, in the same transaction as the answer. "Later" is one too. That event is what agents wake on (#15, #23, #24).
 
-**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself. *(Moved by [0010](0010-tools-first.md): the board is to send one wake per role; each answer stays its own event.)* *(Proposed, #102: the page sends what is prepared with one call, saved in one write. A waiting `inbox` then ends once, with all of it. Each answer is still its own event.)*
+**This departs from the concept**, in which the owner sends all answers together, as one `answers.submitted` event. That event would only repeat what the log already says, and an answer has always reached its agent without it. `Store::submit` is gone. Logs that contain the event still open and import. The price: a client that wants one wake for five answers has to group them itself. *(Moved by [0010](0010-tools-first.md): the board is to send one wake per role; each answer stays its own event.)* *(#102: the page sends what is prepared with one call, saved in one write. A waiting `inbox` then ends once, with all of it. Each answer is still its own event.)*
 
 ### Who may call
 
@@ -189,25 +189,29 @@ An agent may correct an open ask, and the letter the owner has picked may then s
 
 ### One button for all that is prepared (#102)
 
-*Proposed.* With "Send answer" on each card every press started an agent, on answers the owner might still change. The agent can wait for a quiet time (0015), but it can't tell reading from being done. The owner asked for one button in sight, and for sending by itself after 3 minutes away, if wanted.
+With "Send answer" on each card every press started an agent, on answers the owner might still change. The agent can wait for a quiet time (0015), but it can't tell reading from being done. The owner asked for one button in sight, and for sending by itself after 3 minutes away, if wanted.
 
-- **Prepared** is an option chosen, a note written, or both, for the ask as it stands and different from what the agent has. The card says "Ready to send". A changed answer counts; one that is the same as before doesn't, unless the owner says so: "Same answer again" on a reopened ask, "This is my answer" on a note that went with "Later", "Checked, keep it" after a correction. Choosing an option on a reopened ask says so too, also if it is the old one. "Take back" goes back to nothing or to what was sent, and the same button puts it back.
+- **Prepared** is an option chosen, a note written, or both, for the ask as it stands and different from what the agent has. The card says "Ready", which takes no more room than "Waiting" did, so the first choice moves nothing. A changed answer counts; one that is the same as before doesn't, unless the owner says so: "Same answer again" on a reopened ask, "This is my answer" on a note that went with "Later", "Checked, keep it" after a correction. Choosing an option on a reopened ask says so too, also if it is the old one. "Take back" goes back to nothing or to what was sent, and the same button puts it back. "Clear choice" takes out only the option; it shows once there is a note or an earlier answer, because until then it would do the same.
 - **"Next ask"** folds the card and opens the next one with nothing prepared. With none left it says "Done" and leads to the button.
-- **The bar** sticks to the bottom of the screen and is the last thing in the page's own flow, so at the end nothing lies under it. What gets the focus or is written in is scrolled clear of it. With the phone's keyboard open only the button and the time are left, above the keyboard.
-- **What has to be checked isn't counted,** and the bar says so and leads there.
+- **The control is one shape of two buttons:** "Send 2 answers", and a clock that opens a small popup with the option to send by itself and the time left. It opens for a pointer, the keyboard focus, Enter and a tap, and closes on Escape and on a click beside it. With the option on, the clock is a full disc with the word "auto" beside it, and its name says so: somebody who can't see that it is on would be surprised by answers that leave.
+- **Under 1260 px it has a zone of its own,** one row at the bottom of the screen in every state, also with nothing prepared, so it never makes the page jump. The page ends above it. What gets the focus is scrolled clear of it; of a text field that is the line being written.
+- **From 1260 px there is room beside the asks,** and it stands there without a zone.
+- **With a phone's keyboard open** the zone stays under the keyboard, and the room above belongs to the text. The button is back once the keyboard is closed. This was tried in Chrome on a computer, not on a real phone.
+- **What stays here is said beside the button** while it applies. The zone has a few words, so that they and the longest button fit one row at 320 px: "1 not sent" (refused), "1 no reply", "1 to check" (the question has changed; also for a mix). They lead to the card, which gives the reason, and with several from one to the next. Beside the asks a box names each ask with its reason.
+- **What has to be checked isn't counted** on the button.
 - **"Later" and "Remove ask" act at once.** Neither is something an agent starts to work on.
-- **After sending** the bar names what went, and what didn't with the reason and a button to its card. What was refused stays as it was prepared; an option alone too, for example when the ask has ended. The focus goes to that message, unless the owner is writing somewhere. Without a reply the bar says that it doesn't know, and the next reading of the board tells.
+- **After sending** the button says "2 answers sent", or "2 sent at 14:05" if it went by itself, until the owner goes on. A screen reader hears the titles, and each refused one with its reason. What was refused stays as it was prepared; an option alone too, for example when the ask has ended. The focus stays on the button, unless the owner is writing somewhere. Without a reply the page says that it doesn't know, and the next reading of the board tells.
 - **Whether an agent listens** stays with each ask, before and after.
 
-**By itself,** if the owner ticks the box. This browser remembers it.
+**By itself,** if the owner switches it on. This browser remembers it.
 
 - **The time** counts from the last move of a pointer, touch, turn of the wheel or key in any tab of this board in this browser. It starts again when the tab is hidden or shown, and once a lost connection is back.
 - **A computer that slept** is no owner who was quiet. At each tick the page compares two clocks, one of which stands still in a sleep on most systems, and takes a tick that is much too late for a sleep as well. A phone stops the page when its screen goes dark, so there it sends by itself only while the page is in sight.
 - **Before it sends, it reads the board,** also in a hidden tab, which knows nothing of the last minutes. A tab therefore doesn't overwrite by itself what another tab or device has sent since. The time ends in all tabs at once, so they go one after the other: if two hold something for one ask, the first one is sent, and the other waits for a press. Over plain HTTP to another computer a browser offers no such turn, and two tabs that are ready within the same moment can still both send; then the later one wins, as between two devices.
-- **Not by itself:** a `sensitive` ask, what has to be checked, what was refused or got no reply at the last try (also after a reload, and also if that try was "Later" or a removal), and what was answered elsewhere since it was prepared. These wait for a press, and the bar says so.
+- **Not by itself:** a `sensitive` ask, what has to be checked, what was refused or got no reply at the last try (also after a reload, and also if that try was "Later" or a removal), and what was answered elsewhere since it was prepared. These wait for a press, and the popup says so.
 - **A half-written note goes too.** The page can't tell it from a finished one, and a note is often the last thing before the owner leaves. Any key starts the time again, and the answer can be changed until the agent takes it on.
 - **It moves nothing:** no card folds and no focus changes, because the owner may be reading.
-- **The time is shown as text,** by the minute and at the end by ten seconds. The button fills slowly as well, but not for somebody who has asked for less motion. A screen reader hears it once, near the end. **Whoever reads with one without pressing a key** looks like somebody away, which is one reason why the box is off at first.
+- **The time is shown as text** in the popup, by the minute and at the end by ten seconds. The button fills slowly as well, but not for somebody who has asked for less motion. A screen reader hears it once, near the end. **Whoever reads with one without pressing a key** looks like somebody away, which is one reason why the option is off at first.
 - **The browser asks before it closes a tab** with something unsent. It asks at a reload too, though the text survives that: no browser tells the two apart. Safari on a phone never asks.
 
 **One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. The one exception to one write: if everything together is over 256 KiB, the page sends it in halves, so a waiting agent can be woken with the first of them. Before, it became a new version, and an agent's `settle` of the first one was refused.
@@ -257,6 +261,8 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **A button on each card beside the one for all** (#102). Two ways to send, and the count would then say less than what is going on.
 - **All or nothing for several answers** (#102). One ask that the agent has just withdrawn would hold up nine others.
 - **Leaving out the note that has the caret** when sending by itself (#102). Nobody moves the caret out before they leave, so the last answer would nearly always stay behind.
+- **A bar over the whole width, with the option and the time in sight** (#102). Built first; the owner found it too large.
+- **A floating button on a phone** (#102). It lies over what is read, and the page then had to scroll its buttons out from under it.
 - **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.

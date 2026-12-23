@@ -514,7 +514,7 @@ class Card {
     if (this.sending === "answer") return ["ready", "Sending…"];
     if (this.prepared) return this.readyTag();
     if (this.draft && this.old.length && !this.postponed) return ["warning", "Check it first"];
-    if (!this.answer) return ["", this.closed ? "Ended" : "Waiting"];
+    if (!this.answer) return this.closed ? ["", "Ended"] : ["waiting", "Waiting"];
     const { choice } = this.answer;
     if (this.reopened) return ["warning", "Reopened"];
     if (choice === "later") return ["warning", "Later"];

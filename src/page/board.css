@@ -90,6 +90,8 @@ button.armed { color: var(--danger); }
 .tag { min-width: 0; max-width: 100%; padding: 2px 8px; border-radius: 8px; color: var(--muted); font-size: 12px; }
 /* Without a colour of its own it lines up with the text above it. */
 .card .tag:not(.success, .warning, .ready) { padding-inline: 0; }
+/* The room "Ready" takes in its place: the title then breaks the same before and after the first choice. */
+.card .tag.waiting { padding-left: 12px; }
 .tag.success { background: var(--success-soft); color: var(--success); }
 .tag.warning { background: var(--warning-soft); color: var(--warning); }
 .tag.ready { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
