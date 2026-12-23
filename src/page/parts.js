@@ -23,7 +23,7 @@
 
   // ---- small things ----
 
-  function el(tag, className, ...children) {
+  function el(tag, className = "", ...children) {
     const node = Object.assign(document.createElement(tag), { className });
     node.append(...children.filter(Boolean));
     return node;
