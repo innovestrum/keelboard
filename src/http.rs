@@ -346,11 +346,12 @@ enum Refusal {
 
 impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
-        match self {
+        let (status, why) = match self {
             Refusal::Host => (StatusCode::MISDIRECTED_REQUEST, "host not allowed\n"),
             Refusal::Origin => (StatusCode::FORBIDDEN, "origin not allowed\n"),
-        }
-        .into_response()
+        };
+        // As on every other reply where a file could be.
+        (status, inert(), why).into_response()
     }
 }
 

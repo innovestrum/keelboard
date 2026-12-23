@@ -645,6 +645,16 @@ fn a_refused_or_damaged_blob_is_no_part_and_runs_nothing_either() {
             assert_inert(&reply.0, &path);
         }
     }
+    let path = short.url();
+    let absolute = format!("GET http://evil.example{path}");
+    for (line, header, status) in [
+        (format!("GET {path}"), "Origin: http://evil.example", "403"),
+        (absolute, "Accept: */*", "421"),
+    ] {
+        let reply = fetch_with(server.addr, &line, &[&auth, header]);
+        assert_eq!(part_of(&reply).0, status, "{line}");
+        assert_inert(&reply.0, &line);
+    }
     stop(server);
     std::fs::remove_dir_all(&dir).unwrap();
 }

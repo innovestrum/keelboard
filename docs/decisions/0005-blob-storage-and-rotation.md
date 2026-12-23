@@ -25,14 +25,15 @@ Asks name attachments as `/_blob/<32 hex>` URLs in `files`, and wherever a proje
 
 - **`GET /_blob/{id}` gives a part.** One `Range` of bytes is `206` with `Content-Range`. One that begins after the end is `416`. Several ranges, another unit or a malformed value get the whole file, as RFC 9110 allows. Without this Chrome plays a clip, but every jump goes back to the start.
 - **`If-Range` gets the whole file.** The board gives out no `ETag` and no date, so no value can match. It needs none: an id is never written twice, so two parts under one id are of one file.
-- **The store reads only the part.** A push may bring a file of up to 953 MiB (`KEELBOARD_MAX_PUSH_MIB`), and a player asks again at every jump. Reading it whole each time would take that much memory, and hold the store's lock for as long.
+- **The store reads only the part.** A push may bring a file of up to 953 MiB (`KEELBOARD_MAX_PUSH_MIB`), and a player asks again at every jump. Reading it whole each time would take that much memory, and hold the store's lock for as long. A range with an open end, which Chrome sends, still costs all the rest of the file: a jump near the start of a big one is no cheaper than before. A reply may be shorter than what was asked for, so a limit on one part can come later without a change for any client.
 - **A file that hasn't its stored size is `500`,** in part or whole, for a role too: it is damaged, and nobody knows what its bytes are parts of. An export leaves such a file out. Damage that keeps the size isn't noticed, as before.
-- **`nosniff` and the sandbox are on every reply of the route,** a `416`, `404` or `401` too.
+- **`nosniff` and the sandbox are on every reply of the route,** a `416`, `404` or `401` too, and those for a foreign `Host` or `Origin`.
 - **`video/mp4` and `audio/mp4` are on the inline list.** Agents' tools write mp4: the first client's clips are all mp4. The reason for the others holds here too: a browser gives it to its player and runs nothing. What was tried, on macOS 27 with Chrome 159 and Playwright's WebKit 26.6:
   - **It plays:** H.264 and AAC, with jumps, in both. Safari and an iPhone haven't been tried. Firefox leaves H.264 to the system, and a Chromium without the licensed codecs has none. The download link beside each player stays for them.
   - **Sniffing changes nothing.** Both players go by the bytes, not by the type: an mp4 sent as `video/webm` plays too, so mp4 could reach them before this.
   - **An mp4 can name another file for its picture,** by an `http` or a `file` address. No request left either browser, and no picture of the local file showed.
-  - **A playlist (HLS) sent as mp4** makes Chrome ask for the addresses in it, and the page's `media-src 'self'` refuses them. WebKit doesn't play it. It is the same when it is sent as webm.
+  - **A playlist (HLS) sent as mp4** makes Chrome ask for the addresses in it, and the page's `media-src 'self'` refuses those off the board. An address on the board it would allow, with the owner's files cookie: that opens files only, and nothing of them gets back to the agent. WebKit doesn't play it. It is the same when it is sent as webm.
+  - **mp4 files from before stay downloads.** The type is set when a file is stored. So the same push, sent again after the upgrade, isn't the same any more: it is refused with `version_required`, and with a version it corrects the ask.
 
 ## Rejected
 
