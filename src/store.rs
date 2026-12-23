@@ -479,8 +479,7 @@ impl Store {
         let mut items = Vec::new();
         for file in doc["files"].as_array().into_iter().flatten() {
             let blob = str_field(file, "url").and_then(BlobId::from_url);
-            let stored = blob.map_or(Ok(None), |blob| self.blob_type(blob))?;
-            if stored.is_some_and(|stored| blobs::is_inline(&stored)) {
+            if blob.map_or(Ok(false), |blob| self.is_shown(blob))? {
                 items.push(json!({ "file": file["url"], "caption": file["name"] }));
             }
         }
@@ -490,6 +489,27 @@ impl Store {
         doc["data"] = json!({ "items": items });
         let gallery = self.templates.html(GALLERY);
         Ok((doc, gallery.expect("it is one of our own")))
+    }
+
+    /// Whether [`Store::framed_files`] shows `blob`.
+    pub fn is_framed_file(
+        &self,
+        id: &str,
+        created: &str,
+        version: i64,
+        blob: BlobId,
+    ) -> Result<bool> {
+        let doc = self.seen_ask(id, created, version)?;
+        let mut files = doc["files"].as_array().into_iter().flatten();
+        let is_named =
+            files.any(|file| str_field(file, "url").and_then(BlobId::from_url) == Some(blob));
+        Ok(is_named && self.is_shown(blob)?)
+    }
+
+    fn is_shown(&self, blob: BlobId) -> Result<bool> {
+        Ok(self
+            .blob_type(blob)?
+            .is_some_and(|stored| blobs::is_inline(&stored)))
     }
 
     /// Whether what [`Store::framed`] or, with `files`, [`Store::framed_files`] gives for `ask` is code of

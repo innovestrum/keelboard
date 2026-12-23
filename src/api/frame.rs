@@ -152,16 +152,35 @@ pub(crate) struct Stage {
 impl Stage {
     /// The frame that `key` opens now: its sign-in may have ended, and its ask may be another one.
     async fn enter(&self, key: &str) -> Option<(Frame, Value, String)> {
-        let frame = self.frames.at(key)?;
-        if !self.door.opens_files(frame.files_key.clone()).await.ok()? {
-            return None;
-        }
+        let frame = self.open(key).await?;
         let wanted = frame.clone();
         let read = move |store: &mut Store| {
             framed(store, &wanted).map(|(ask, html)| (ask, html.to_owned()))
         };
         let (ask, html) = self.board.call(read).await.ok()?.ok()?;
         Some((frame, ask, html))
+    }
+
+    async fn open(&self, key: &str) -> Option<Frame> {
+        let frame = self.frames.at(key)?;
+        let opens = self.door.opens_files(frame.files_key.clone()).await;
+        opens.ok()?.then_some(frame)
+    }
+
+    /// A player asks for a clip in many parts, each through here.
+    async fn shows(&self, key: &str, id: BlobId) -> Option<bool> {
+        let frame = self.open(key).await?;
+        let read = move |store: &mut Store| {
+            let (ask, created, version) = (&frame.ask, &frame.created_at, frame.version);
+            if frame.files {
+                return store.is_framed_file(ask, created, version, id);
+            }
+            let (ask, _) = store.framed(ask, created, version)?;
+            let mut files = HashSet::new();
+            refs_in(&ask["data"], &mut files);
+            Ok(files.contains(&id))
+        };
+        self.board.call(read).await.ok()?.ok()
     }
 }
 
@@ -209,7 +228,7 @@ async fn file(
     headers: HeaderMap,
 ) -> Response {
     let found = match BlobId::parse(&id) {
-        Some(id) => names(&stage, &key, id).await.then_some(id),
+        Some(id) => stage.shows(&key, id).await.unwrap_or(false).then_some(id),
         None => None,
     };
     let mut response = match found {
@@ -237,15 +256,6 @@ async fn kinds(stage: &Stage, ask: Value, base: String) -> Value {
     };
     let known = stage.board.call(read).await.ok().and_then(Result::ok);
     known.unwrap_or_default().into()
-}
-
-async fn names(stage: &Stage, key: &str, id: BlobId) -> bool {
-    let Some((_, ask, _)) = stage.enter(key).await else {
-        return false;
-    };
-    let mut files = HashSet::new();
-    refs_in(&ask["data"], &mut files);
-    files.contains(&id)
 }
 
 /// The address is a secret, and nothing here may outlive its key.
