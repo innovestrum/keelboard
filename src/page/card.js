@@ -298,7 +298,7 @@ class Card {
   }
 
   removeAll() {
-    const undo = { ...this.held, at: this.made, again: this.draft?.again };
+    const undo = { ...this.draft, ...this.held, at: this.made };
     const nothing = { choice: null, note: "" };
     this.edited(nothing, madeNow(this.ask, nothing));
     this.fill(nothing);
@@ -318,8 +318,14 @@ class Card {
   }
 
   bringBack() {
-    const { choice, note, at, again, inPlace: stays } = this.undo;
+    const { choice, note, at, again, over, waits, inPlace: stays } = this.undo;
     this.edited({ choice, note }, at, again);
+    // Nobody has looked at it anew: what kept it from going by itself still does.
+    if (this.draft && over !== undefined) {
+      Object.assign(this.draft, { over, waits });
+      this.storeDraft();
+      count();
+    }
     this.fill(this.held);
     this.render();
     if (!stays) (this.old.length ? this.part.removeAll : this.part.next).focus();

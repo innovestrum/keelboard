@@ -164,7 +164,7 @@ const answers = (many) => (many === 1 ? "1 answer" : `${many} answers`);
 function renderSending() {
   const many = preparedCards().length;
   // One that has just been refused for it is named above already.
-  const unchecked = uncheckedCards().filter((card) => !outcome?.all.some((letter) => letter.card === card));
+  const unchecked = uncheckedCards().filter((card) => !outcome?.all.some((letter) => !letter.saved && letter.card === card));
   const open = [...cards.values()].some((card) => !card.closed && !card.gone);
   // In the archive it stands only for what is still to be sent.
   const needed = many || busy === "sending" || outcome || (!place().archive && open);

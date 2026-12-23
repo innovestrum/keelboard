@@ -1713,6 +1713,38 @@ const checks = {
     return page;
   },
 
+  async "taking an answer back and putting it back doesn't let it go by itself"() {
+    const page = await show(["crossed", "refused"], { autoSend: LONG });
+    await byItself(page);
+    const waits = "Not by itself: press the button.";
+
+    // Answered on another device while it was taken back.
+    await prepare(page, "crossed", "a");
+    await click(page, "crossed", "Take back");
+    await sendAnswer("crossed", { choice: "b" });
+    await page.until("the other answer shows", tagged("crossed", "Answered: Remove"));
+    await click(page, "crossed", "Put it back");
+    assert.equal(await page.get(SEND), "Send 1 answer");
+    assert.equal(await page.get(NOTE), waits);
+    await click(page, "crossed", "Take back");
+
+    // Refused, so it waits for a press.
+    await prepare(page, "refused", "a");
+    await page.intercept(`${base}/api/answers`, () => ({ status: 503, body: `{"code":"closing"}` }));
+    await sendAll(page);
+    await page.until("it is refused", `${TOLD} === "1 not sent"`);
+    assert.equal(await page.get(NOTE), waits);
+    await click(page, "refused", "Take back");
+    await click(page, "refused", "Put it back");
+    assert.equal(await page.get(SEND), "Send 1 answer");
+    assert.equal(await page.get(NOTE), waits);
+    // Over a reload too.
+    await page.load();
+    await page.until("it is still there", `${card("refused")} && ${SEND} === "Send 1 answer"`);
+    assert.equal(await page.get(NOTE), waits);
+    return page;
+  },
+
   async "of two tabs whose time ends together one sends, and the other sees it"() {
     const first = await show(["one"], { autoSend: LONG });
     const second = await openTab({ beside: first });
@@ -2043,16 +2075,22 @@ const checks = {
     assert.equal(await page.get(beside), true, "the box or the popup is over the asks");
     await page.press("Escape");
 
+    // One that went, was written on and then corrected has to be checked too.
+    await prepare(page, "fine", null, "and a note");
+    await push("fine", { options: SWAPPED });
+    await page.get("document.activeElement.blur()");
+    await page.until("it is counted", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 2 not counted: question changed, check it"`);
+
     // A narrower window: the same in the zone's few words.
     await size(page, 1259);
-    await oneRow(page, "with two to check, 1259 px");
-    assert.equal(await page.get(TOLD), "2 to check");
+    await oneRow(page, "with three to check, 1259 px");
+    assert.equal(await page.get(TOLD), "3 to check");
     await size(page, 1260);
     await page.get(`[...document.querySelectorAll("#sent-not button")].find((b) => b.innerText === "Title closed").click()`);
     assert.match(await page.focused(), /^Title closed/);
     await page.get(`document.getElementById("sent-close").focus()`);
     await page.press("Enter");
-    assert.equal(await page.get(TOLD), "1 not counted: question changed, check it");
+    assert.equal(await page.get(TOLD), "2 not counted: question changed, check it");
     assert.equal(await page.get("document.activeElement.id"), "send-all", "the focus is lost");
     return page;
   },

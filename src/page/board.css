@@ -321,7 +321,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 
 @media (prefers-reduced-motion: reduce) {
   .head .icon { transition: none; }
-  /* The time beside it says the same. */
+  /* The popup has the time as text, and a screen reader hears it near the end. */
   #send-both.fills:not(.idle) { background: var(--accent); }
   #send-both.fills #send-self path { stroke: var(--accent); }
   #send-both.fills::before { display: none; }
