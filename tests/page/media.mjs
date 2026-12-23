@@ -62,6 +62,12 @@ const GREEDY = `<title>x</title><script type="application/json" id="example">{}<
     parent.postMessage({ keelboard: 1, full: true, height: 9000 }, { targetOrigin: "*", includeUserActivation: true });
     window.tries++;
   }, 20);</script>`;
+/** One that wants the focus and an answer all the time: `want`, whoever was pressed. */
+const PUSHY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
+  <script>window.want = "b"; setInterval(() => {
+    focus();
+    parent.postMessage({ keelboard: 1, answer: { choice: window.want } }, { targetOrigin: "*", includeUserActivation: true });
+  }, 5);</script>`;
 /** No browser counts a press for longer, `FRESH` in src/page/press.js. */
 const PRESS_IS_OVER = 5.4;
 
@@ -544,6 +550,79 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await page.press("Escape");
       await untilBack(page, gallery);
       assert.equal(await frame.get(`document.querySelectorAll("tr.on").length`), 1);
+      return page;
+    },
+
+    ...Object.fromEntries([[false, false], [false, true], [true, true]].map(([telling, phone]) => [`a press on the files of an ask doesn't count for its template, and one in the template does: telling ${telling}, by ${phone ? "finger" : "mouse"}`, async () => {
+      await fresh({ templates: { mine: PUSHY } });
+      const options = [{ key: "a", label: "Keep" }, { key: "b", label: "Remove" }];
+      // One that tells takes no press on the files for one in the template, so what comes at once is all there is.
+      const isOver = telling ? 1 : PRESS_IS_OVER;
+      const files = [{ name: "chart.png", url: await picture(300, 100, RED) }];
+      const { page, frame, press } = await shown({ template: "mine", data: {}, options, files }, { untold: !telling, phone });
+      await page.until("the files show too", `${cardOf("one")}.gallery?.ready === true`);
+      const gallery = await browser.frameIn(page, "one", "gallery");
+      // Their word can come later than the template's.
+      if (!telling) await page.get(`{ const { hear } = Stage.prototype; Stage.prototype.hear = function (...said) { setTimeout(() => hear.apply(this, said), said[0].pressed && this.files ? 50 : 0); }; }`);
+      const onFiles = async () => {
+        await pressIn(page, gallery, ".kb-caption", { which: "gallery", press: phone ? tapAt : pressAt });
+        assert.equal(await page.get(`[...stages].every((stage) => stage.isInSight())`), true, "only one of them is in sight");
+      };
+      await onFiles();
+      await seconds(0.5);
+      assert.equal(await page.get(held("one")), null, "the template takes a press on the files for its own");
+      await press("#spot");
+      // Where the browser doesn't tell, once the press on the files is over.
+      await page.until("a press in the template chooses", `${held("one")} === "b"`, telling ? 3_000 : 10_000);
+      await onFiles();
+      await seconds(0.3);
+      await frame.get(`window.want = "a"`);
+      await seconds(isOver);
+      assert.equal(await page.get(held("one")), "b", "the template goes on after the owner has left it for the files");
+      return page;
+    }])),
+
+    async "what arrives while a picture has the window is out of reach, and the end of a sign-in gives the page back"() {
+      await fresh();
+      const { page, frame, press } = await shown({ template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } });
+      const isBack = `!${FULL} && !document.querySelector("[inert], .behind")`;
+      await press(".kb-stage");
+      await untilFull(page, frame);
+      await push("two");
+      await page.until("it is there", `Boolean(${cardOf("two")}?.root.isConnected)`);
+      assert.equal(await page.get(`${cardOf("two")}.root.closest("[inert]") !== null`), true, "Tab gets to it");
+      await page.press("Escape");
+      await page.until("the page is back", isBack);
+      await press(".kb-stage");
+      await untilFull(page, frame);
+      // At once: a page that waits for the next sign of life leaves the owner without the key field.
+      assert.equal(await page.get(`signInEnded(signIn), ${isBack}`), true, "the board is gone and its window is still there");
+      await page.until("the key can be typed", `document.activeElement.id === "key"`);
+      return page;
+    },
+
+    async "a swipe by mouse leaves a picture and changes nothing on it"() {
+      await fresh();
+      const pairs = [];
+      for (const colour of [RED, BLUE]) pairs.push({ before: await picture(300, 400, colour), after: await picture(300, 400, GREEN) });
+      const { page, frame } = await shown({ template: "compare", data: { pairs } });
+      await pressIn(page, frame, ".kb-full");
+      await untilFull(page, frame);
+      const swipe = async (from, to) => {
+        await drawn(page, frame);
+        const mouse = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y: 400, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+        await mouse("mousePressed", from);
+        for (let step = 1; step <= 5; step++) await mouse("mouseMoved", from + ((to - from) * step) / 5);
+        await mouse("mouseReleased", to);
+      };
+      const middle = (await page.get("innerWidth")) / 2;
+      await swipe(middle + 60, middle - 60);
+      await frame.until("the second is open", `${COUNT} === "2 / 2"`);
+      await swipe(middle - 60, middle + 60);
+      await frame.until("the first is open", `${COUNT} === "1 / 2"`);
+      await seconds(0.2);
+      const sides = `[...document.querySelectorAll("kb-compare")].map((one) => one.at)`;
+      assert.deepEqual(await frame.get(sides), [0, 0], "a swipe flips the one that it leaves");
       return page;
     },
 

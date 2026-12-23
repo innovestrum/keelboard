@@ -158,12 +158,15 @@ const frame = (() => {
   // ---- the owner in here ----
 
   let told = -Infinity;
+  /** What a browser takes for a press. The page goes by it only for our gallery of an ask's files. */
+  const PRESSES = ["pointerdown", "pointerup", "touchend", "keydown"];
   function isHere(sign) {
-    if (sign !== "pointerdown" && performance.now() - told < TOLD_EVERY) return;
+    const pressed = PRESSES.includes(sign);
+    if (!pressed && performance.now() - told < TOLD_EVERY) return;
     told = performance.now();
-    tell({ here: true });
+    tell({ here: true, pressed });
   }
-  for (const sign of ["pointerdown", "pointermove", "touchmove", "wheel", "keydown", "input", "click"]) {
+  for (const sign of [...PRESSES, "pointermove", "touchmove", "wheel", "input", "click"]) {
     addEventListener(sign, ({ isTrusted }) => {
       if (!isTrusted) return;
       if (!["pointermove", "wheel"].includes(sign)) touched = performance.now();

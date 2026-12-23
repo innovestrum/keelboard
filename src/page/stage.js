@@ -99,7 +99,19 @@ function hideAround(node) {
     hidden.push(...[...inner.parentElement.children].filter((other) => other !== inner && !other.inert));
   }
   for (const other of hidden) other.inert = true;
-  return () => hidden.forEach((other) => (other.inert = false));
+  // An ask can arrive meanwhile.
+  const arrivals = new MutationObserver((changes) => {
+    for (const other of changes.flatMap(({ addedNodes }) => [...addedNodes])) {
+      if (!(other instanceof HTMLElement) || other.contains(node) || other.inert) continue;
+      other.inert = true;
+      hidden.push(other);
+    }
+  });
+  for (let outer = node.parentElement; outer; outer = outer.parentElement) arrivals.observe(outer, { childList: true });
+  return () => {
+    arrivals.disconnect();
+    hidden.forEach((other) => (other.inert = false));
+  };
 }
 
 /**
@@ -230,7 +242,7 @@ class Stage {
     this.act(message, isPressed);
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, show, answer, covers, full }, isPressed) {
+  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) this.begun = true;
     if (ready) {
@@ -253,6 +265,7 @@ class Stage {
     // Stopped by now, so the rest comes from nobody.
     if (!this.frame) return;
     if (here) isHere();
+    if (pressed && this.files) leaveStages(this);
     if (full === true) this.enlarge(isPressed);
     if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
@@ -327,7 +340,7 @@ class Stage {
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;
     if (!parts || since === Infinity || (chooses && since > PRESS_LASTS)) {
-      if (!TELLS && ownPress.fresh && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
+      if (!TELLS && unclearUntil() > performance.now() && this.owner.take && (this.isInside() || this.isByFinger())) this.hold({ answer: sent });
       else this.tell({ current: this.owner.marks() });
       return;
     }
@@ -344,7 +357,7 @@ class Stage {
   hold({ answer, full }) {
     const held = this.drop();
     this.waiting = { ...held, ...(answer && { answer: { ...held?.answer, ...answer } }), ...(full && { full }) };
-    this.holding = setTimeout(() => this.hear(this.drop()), ownPress.at + FRESH + 10 - performance.now());
+    this.holding = setTimeout(() => this.hear(this.drop()), unclearUntil() + 10 - performance.now());
   }
 
   /** What was held, if anything. */
@@ -398,8 +411,9 @@ class Stage {
    */
   enlarge(isPressed) {
     if (this.giveBack) return;
-    if (!isPressed && (TELLS || !this.ours)) {
-      if (!TELLS && ownPress.fresh && (this.isInside() || this.isByFinger())) this.hold({ full: true });
+    // What is pressed in the files uses up the word of the browser for them too.
+    if (!isPressed && (TELLS ? !this.files : !this.ours)) {
+      if (!TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ full: true });
       else this.tell({ full: false });
       return;
     }

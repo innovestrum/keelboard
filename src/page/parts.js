@@ -434,7 +434,8 @@
     });
   }
   addEventListener("click", (event) => {
-    if (view.dragged && isOnPicture(event)) event.stopPropagation();
+    // After a swipe the click is still on the picture that was left.
+    if (view.dragged && event.target.closest(".kb-stage")) event.stopPropagation();
   }, true);
 
   const PAN = 90;
