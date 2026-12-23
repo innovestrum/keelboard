@@ -56,7 +56,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --test page -- --include-ignored --nocapture
+      - run: cargo test --locked --test page --test try --no-run
+      - name: The page, and beside it the file of `template try`
+        run: |
+          cargo test --locked --test try -- --include-ignored --nocapture > "$RUNNER_TEMP/try.log" 2>&1 & try=$!
+          failed=0
+          cargo test --locked --test page -- --include-ignored --nocapture || failed=1
+          wait "$try" || failed=1
+          cat "$RUNNER_TEMP/try.log"
+          exit "$failed"
   container:
     runs-on: ubuntu-latest
     timeout-minutes: 20

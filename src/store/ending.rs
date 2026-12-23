@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::{
     append, check_open, check_owner, check_version, is_decision, live_ask, merge, problems,
-    read_answer, read_ask, refs_of, shown_ask, str_field, write_ask, Store, ENDED_AT,
+    read_answer, read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
 };
 use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
@@ -228,6 +228,7 @@ fn clear(
         log(tx, now, actor, &format!("{what}.{how}"), ask, json!({}))?;
         blobs::refs_in_ask(&ask.doc, &mut files);
     }
+    templates::sweep(tx)?;
     drop_unnamed(tx, files)
 }
 

@@ -1,4 +1,4 @@
-//! The five tools: arguments in, one line of JSON out. All the rest is in [`crate::client`].
+//! The six tools: arguments in, one line of JSON out, and the guide as text. All the rest is in [`crate::client`].
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -7,10 +7,14 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use crate::client::text::{json_line, plain, shown};
-use crate::client::{paths_in, Class, Client, ClientError, Settles, Waited};
+use crate::client::{
+    ask_paths, paths_in, try_template, Class, Client, ClientError, Settles, Waited,
+};
 use crate::config::ClientConfig;
+use crate::templates::guide;
 
 pub const PUSH: &str = "push";
+const TEMPLATE: &str = "template";
 /// Some clients end a call after 60 s.
 const LONGEST_WAIT: i64 = 50;
 
@@ -37,6 +41,12 @@ type Result<T> = std::result::Result<T, Failed>;
 
 /// The text for the agent, and whether it is a refusal.
 pub fn call(tool: &str, arguments: Map<String, Value>) -> (String, bool) {
+    // Some clients send `null` for what they leave out.
+    let mut given = arguments.iter().filter(|(_, value)| !value.is_null());
+    let is_guide = arguments.get("action") == Some(&"guide".into());
+    if tool == TEMPLATE && is_guide && given.all(|(name, _)| name == "action") {
+        return (guide(include_str!("template.txt")), false);
+    }
     match reply(tool, Arguments(arguments)) {
         // Data that a client may show on a terminal: escaped, it is the same JSON.
         Ok(reply) => (json_line(&reply), false),
@@ -81,6 +91,7 @@ fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
             };
             Ok(client()?.withdraw(&id, version, &reason)?)
         }
+        TEMPLATE => template(args),
         _ => mine(args),
     }
 }
@@ -161,6 +172,42 @@ fn mine(mut args: Arguments) -> Result<Value> {
     }
 }
 
+/// All but `guide`, which is text: see [`call`].
+fn template(mut args: Arguments) -> Result<Value> {
+    let (action, name) = (args.text("action")?, args.text("name")?);
+    let path = |args: &mut Arguments, field| -> Result<Option<PathBuf>> {
+        let path = args.text(field)?;
+        path.map(|path| absolute(field, &path)).transpose()
+    };
+    let (path, ask) = (path(&mut args, "path")?, path(&mut args, "ask")?);
+    let version = args.number("version")?;
+    args.no_more()?;
+    let action = action.as_deref().unwrap_or_default();
+    match (action, name, path, version, ask) {
+        ("list", None, None, None, None) => Ok(client()?.templates()?),
+        ("try", None, Some(path), None, ask) => {
+            // Its own files too: from where this server runs, a relative path is another file.
+            for (field, path) in ask.iter().flat_map(|ask| ask_paths(ask)) {
+                absolute(&field, &path)?;
+            }
+            Ok(try_template(&path, ask.as_deref(), None)?)
+        }
+        ("save", Some(name), Some(path), version, None) => {
+            Ok(client()?.save_template(&name, &path, version)?)
+        }
+        ("read", Some(name), path, version, None) => {
+            Ok(client()?.read_template(&name, version, path.as_deref())?)
+        }
+        ("remove", Some(name), None, Some(version), None) => {
+            Ok(client()?.remove_template(&name, version)?)
+        }
+        _ => usage(
+            "list and guide take nothing more; try takes path, and ask; save name, path, and version to replace; \
+             read name, and path and version; remove name and version",
+        ),
+    }
+}
+
 /// The server runs where its client was started. From there a relative path could name another file than
 /// the agent means, with the same name.
 fn absolute(field: &str, path: &str) -> Result<PathBuf> {
@@ -237,6 +284,15 @@ impl Arguments {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_guide_is_small() {
+        let (text, is_error) = call(
+            TEMPLATE,
+            Map::from_iter([("action".into(), "guide".into())]),
+        );
+        assert!(!is_error && text.len() <= 5 * 1024, "{} bytes", text.len());
+    }
+
     /// Every session of every agent pays for this text.
     #[test]
     fn the_tools_are_small_and_say_the_two_rules() {
@@ -246,7 +302,7 @@ mod tests {
             let tool = tools.find(|tool| tool["name"] == name).unwrap();
             tool["description"].as_str().unwrap().to_owned()
         };
-        assert_eq!(tools.as_array().unwrap().len(), 5);
+        assert_eq!(tools.as_array().unwrap().len(), 6);
         let size = tools.to_string().len();
         assert!(size < 4800, "{size} bytes");
         assert!(about("inbox").contains("record, settle, act"));

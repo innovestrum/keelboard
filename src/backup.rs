@@ -824,6 +824,19 @@ mod tests {
     }
 
     #[test]
+    fn a_template_alone_is_a_change_and_a_backup_has_it() {
+        let mut b = Bench::new();
+        let html = "<title>x</title><script type=\"application/json\" id=\"example\">{}</script>";
+        b.store.save_template(&ops(), "x", html, None).unwrap();
+        b.round();
+        let backup = b.path(&b.stamps()[0]);
+        let restored = b.root.join("restored");
+        archive::import(&restored, u64::MAX, &backup).unwrap();
+        let store = Store::open(restored.join(DB_FILE)).unwrap();
+        assert_eq!(store.template("x", None).unwrap().version, 1);
+    }
+
+    #[test]
     fn after_weeks_without_a_backup_the_last_one_stays_a_week_beside_the_new_one() {
         let mut b = Bench::with_target(Some("target"));
         let target = b.root.join("target");

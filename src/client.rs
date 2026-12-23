@@ -1,4 +1,4 @@
-//! The agents' five calls from the agent's side (ADR-0015), over the board's HTTP routes (ADR-0014). The
+//! The agents' calls from the agent's side (ADR-0015), over the board's HTTP routes (ADR-0014). The
 //! command line prints what it returns, and the MCP server (ADR-0016) hands it on.
 //!
 //! It holds the role's token and passes on what others wrote: the token is in no error and no `Debug`, and
@@ -21,12 +21,15 @@ mod files;
 mod http;
 pub mod text;
 mod token;
+mod trial;
 
 pub use error::{Class, ClientError, Refusal};
 pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
 pub use token::{Token, TokenError};
+pub(crate) use trial::ask_paths;
+pub use trial::try_template;
 
 const JSON: &str = "application/json";
 /// How long a reply may show no progress. The board lets an inbox wait 25 s, and a push with files 30 s
@@ -352,6 +355,53 @@ impl Client {
         }
         reply["saved"] = saved.into();
         Ok(reply)
+    }
+
+    /// The templates that an ask can name, each with what it is for and an example of its data.
+    pub fn templates(&self) -> Result<Value> {
+        self.call(&get("template".into()))
+    }
+
+    /// The file of a template, the current one or `version`, as `html` in the reply; or saved as `out`.
+    pub fn read_template(
+        &self,
+        name: &str,
+        version: Option<i64>,
+        out: Option<&Path>,
+    ) -> Result<Value> {
+        let version = version.map(|version| format!("&version={version}"));
+        let query = format!(
+            "template?name={}{}",
+            checked(name)?,
+            version.unwrap_or_default()
+        );
+        let mut reply = self.call(&get(query))?;
+        if let Some(out) = out {
+            let html = reply["html"].take();
+            let html = html
+                .as_str()
+                .ok_or_else(|| self.no_board("it sent no template"))?;
+            let saved = trial::save(out, html)?;
+            if let Some(fields) = reply.as_object_mut() {
+                fields.remove("html");
+                fields.insert("saved".into(), saved.to_string_lossy().into());
+            }
+        }
+        Ok(reply)
+    }
+
+    /// Saves the file `path` under `name`. One that is there already is replaced if it is at `version`.
+    pub fn save_template(&self, name: &str, path: &Path, version: Option<i64>) -> Result<Value> {
+        let mut call = json!({ "name": checked(name)?, "html": files::read_template(path)? });
+        if let Some(version) = version {
+            call["version"] = version.into();
+        }
+        self.post("template", &call)
+    }
+
+    pub fn remove_template(&self, name: &str, version: i64) -> Result<Value> {
+        let call = json!({ "name": checked(name)?, "version": version });
+        self.post("template/remove", &call)
     }
 
     fn file(&self, ask: &str, file: BlobId) -> Result<Option<Reply>> {

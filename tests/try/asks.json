@@ -1,0 +1,11 @@
+[{"title": "Friday concert", "question": "Do we open the sale for these rows?",
+  "options": [{"key": "a", "label": "Open the sale"}, {"key": "b", "label": "Wait a week"}],
+  "data": {"hall": "Main hall", "plan": {"path": "hall.png"},
+   "rows": [{"id": "r1", "name": "Row 1", "seats": 20, "price": 45, "hint": "Beside the stage"},
+            {"id": "r2", "name": "Row 2", "seats": 20, "price": 45},
+            {"id": "r3", "name": "Row 3", "seats": 20, "price": 38}]}},
+ {"title": "Friday concert, new plan", "question": "Do we open the sale for these two rows?",
+  "options": [{"key": "a", "label": "Open the sale now"}, {"key": "c", "label": "Ask the hall first"}],
+  "data": {"hall": "Small hall", "plan": {"path": "hall.png"},
+   "rows": [{"id": "r2", "name": "Row 2", "seats": 12, "price": 45},
+            {"id": "r3", "name": "Row 3", "seats": 12, "price": 38}]}}]

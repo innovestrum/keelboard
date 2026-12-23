@@ -18,6 +18,11 @@ pub fn schema_5_board(dir: &Path) {
     old_board(dir, include_str!("../fixtures/schema-5.sql"));
 }
 
+/// The same with `tests/fixtures/schema-6.sql`, from before agents could save templates.
+pub fn schema_6_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-6.sql"));
+}
+
 fn old_board(dir: &Path, dump: &str) {
     fs::create_dir_all(dir.join("blobs")).unwrap();
     let conn = rusqlite::Connection::open(dir.join("board.db")).unwrap();

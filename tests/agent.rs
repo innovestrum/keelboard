@@ -1,4 +1,4 @@
-//! What an agent relies on, over real sockets: the five calls, the shape in which the owner's answer
+//! What an agent relies on, over real sockets: the calls, the shape in which the owner's answer
 //! comes back, and every refusal with its status, its code and what the agent needs next (ADR-0014).
 //! Who may call at all is in `tests/door.rs`.
 
@@ -31,7 +31,7 @@ mod temp;
 use temp::temp_dir;
 #[path = "common/template.rs"]
 mod template;
-use template::one_template;
+use template::{one_template, template_file};
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
@@ -2147,4 +2147,229 @@ fn files_the_quota_has_no_room_for_are_refused_together() {
     assert_refused(&refused, 507, "quota_full", "120 of 100 bytes");
     assert_nothing_stored(&board, "quota");
     assert_eq!(board.eng.push_files("q", showing(1), &two[..1]).0, 200);
+}
+
+// ---- the templates of the board (ADR-0017) ----
+
+fn seats(title: &str) -> String {
+    template_file(
+        title,
+        &json!({ "rows": [{ "name": "Row 1", "note?": "Aisle" }] }),
+    )
+}
+
+#[test]
+fn a_template_that_one_role_saves_is_there_for_every_role() {
+    let board = Served::new();
+    let (eng, prod) = (&board.eng, &board.prod);
+    let names = |list: &Value| -> Vec<String> {
+        let all = list["templates"].as_array().unwrap().iter();
+        all.map(|one| format!("{} {}", one["name"].as_str().unwrap(), one["version"]))
+            .collect()
+    };
+    assert_eq!(
+        names(&eng.reads("template")),
+        ["compare 0", "gallery 0", "table 0"]
+    );
+    let saved = eng.does(
+        "template",
+        json!({ "name": "seats", "html": seats("Seats") }),
+    );
+    assert_eq!(saved, json!({ "name": "seats", "version": 1 }));
+    // Another session, of another role, finds all it needs.
+    let list = prod.reads("template");
+    let seats_entry = json!({
+        "name": "seats", "version": 1, "about": "Seats", "interface": 1,
+        "example": { "rows": [{ "name": "Row 1", "note?": "Aisle" }] }
+    });
+    assert_eq!(list["templates"][3], seats_entry);
+    assert_eq!(list["templates"][0]["ours"], true);
+
+    let other = json!({ "name": "seats", "html": seats("Other"), "version": 1 });
+    assert_eq!(prod.does("template", other)["version"], 2);
+    let removed = eng.does("template/remove", json!({ "name": "seats", "version": 2 }));
+    assert_eq!(
+        removed,
+        json!({ "name": "seats", "version": 2, "state": "removed" })
+    );
+    assert_eq!(
+        names(&eng.reads("template")),
+        ["compare 0", "gallery 0", "table 0"]
+    );
+}
+
+#[test]
+fn what_is_told_of_an_ask_names_the_version_of_its_template() {
+    let board = Served::new();
+    let prod = &board.prod;
+    let save = |title: &str, version: Value| {
+        let call = json!({ "name": "seats", "html": seats(title), "version": version });
+        prod.does("template", call)
+    };
+    save("Seats", Value::Null);
+    let mut doc = with("template", json!("seats"));
+    doc["data"] = json!({ "rows": [{}] });
+    let pushed = |doc: &Value, version: Value| {
+        prod.does("push", json!({ "id": "q", "ask": doc, "version": version }))
+    };
+    let up = pushed(&doc, Value::Null);
+    let at = |version: i64| json!({ "name": "seats", "version": version });
+    assert_eq!(
+        (&up["template"], &up["dataLacks"]),
+        (&at(1), &json!(["rows[].name"]))
+    );
+    assert_eq!(save("Other", json!(1)), at(2));
+    // It is still version 1 that the owner sees, and that an agent can read.
+    let whole = prod.reads("mine?id=q");
+    assert_eq!(whole["template"], at(1));
+    assert_eq!(whole["ask"].get("templateVersion"), None);
+    let old = prod.reads("template?name=seats&version=1");
+    assert!(old["html"]
+        .as_str()
+        .unwrap()
+        .contains("<title>Seats</title><meta name="));
+
+    // What the page sends has only the name.
+    let made = json!({
+        "choice": "a", "for": whole["ask"]["createdAt"], "askVersion": 1, "words": "Row 1.",
+        "template": { "name": "seats" }
+    });
+    assert_eq!(board.owner_posts("answer", &made), 200);
+    assert_eq!(prod.reads("inbox")["asks"][0]["template"], at(1));
+    let problem = json!({
+        "for": whole["ask"]["createdAt"], "askVersion": 1,
+        "problem": { "what": "x is not a function", "when": "in use" }
+    });
+    assert_eq!(board.owner_posts("problem", &problem), 204);
+    assert_eq!(
+        prod.reads("inbox")["asks"][0]["problems"]["template"],
+        at(1)
+    );
+    // The ask as it was read takes the mended template.
+    let renewed = pushed(&whole["ask"], json!(1));
+    assert_eq!(
+        (&renewed["version"], &renewed["template"]),
+        (&json!(2), &at(2))
+    );
+}
+
+#[test]
+fn a_refused_template_says_what_to_do_next() {
+    let board = Served::new();
+    let eng = &board.eng;
+    let save = |name: &str, html: &str, version: Option<i64>| {
+        let call = json!({ "name": name, "html": html, "version": version });
+        eng.post("template", &call)
+    };
+    assert_eq!(save("seats", &seats("A"), None).0, 200);
+    let other = seats("B");
+    let newer = other.replace(
+        "</title>",
+        "</title><meta name=\"keelboard\" content=\"2\">",
+    );
+    let control = "\u{1}".repeat(700_000);
+    let large = " ".repeat((1 << 20) + 1);
+    for (name, html, version, status, code) in [
+        ("seats", &other, None, 409, "version_required 1"),
+        ("seats", &other, Some(4), 409, "version_moved 1"),
+        ("table", &other, None, 409, "version_required 0"),
+        ("saets", &other, Some(1), 404, "not_found"),
+        ("Seats", &other, None, 422, "invalid"),
+        ("x", &"<p>x</p>".into(), None, 422, "invalid"),
+        ("x", &newer, None, 422, "newer_interface"),
+        // Its JSON is over what a call may bring, or only the template is over its limit.
+        ("x", &control, None, 413, "too_big"),
+        ("x", &large, None, 413, "too_big"),
+    ] {
+        let reply = save(name, html, version);
+        let (code, current) = code.split_once(' ').unwrap_or((code, "null"));
+        assert_refused(&reply, status, code, name);
+        assert_eq!(reply.2["version"].to_string(), current, "{reply:?}");
+    }
+}
+
+#[test]
+fn a_call_for_a_template_that_is_not_there_or_not_whole_is_refused() {
+    let board = Served::new();
+    let eng = &board.eng;
+    eng.does("template", json!({ "name": "seats", "html": seats("A") }));
+    for (path, status, code) in [
+        ("template?name=saets", 404, "not_found"),
+        ("template?name=seats&version=3", 404, "not_found"),
+        ("template?version=3", 400, "bad_query"),
+        ("template?name=seats&version=x", 400, "bad_query"),
+        ("template/remove", 404, "unknown_call"),
+    ] {
+        assert_refused(&eng.get(path), status, code, path);
+    }
+    for (body, status, code) in [
+        (
+            json!({ "name": "seats", "version": 2 }),
+            409,
+            "version_moved",
+        ),
+        (json!({ "name": "saets", "version": 1 }), 404, "not_found"),
+        (json!({ "name": "table", "version": 0 }), 422, "invalid"),
+        (json!({ "name": "seats" }), 400, "malformed"),
+    ] {
+        let refused = eng.post("template/remove", &body);
+        assert_refused(&refused, status, code, &body.to_string());
+    }
+    let new = eng.push("q", with("template", json!("seat")));
+    assert_refused(&new, 422, "unknown_template", "a name nobody saved");
+    let known = new.2["message"].as_str().unwrap();
+    assert!(known.contains("compare, gallery, seats, table"), "{known}");
+}
+
+/// A list has every template, and nobody pays for more of one than its example.
+#[test]
+fn a_list_announces_an_example_that_is_too_large_for_it() {
+    let board = Served::new();
+    let example = json!({ "text": "я".repeat(1100) });
+    let html = template_file(&"Long ".repeat(100), &example);
+    board
+        .eng
+        .does("template", json!({ "name": "long", "html": html }));
+    let entry = &board.eng.reads("template")["templates"][3];
+    assert_eq!(entry["about"].as_str().unwrap().chars().count(), 301);
+    assert_eq!(
+        (entry.get("example"), &entry["exampleBytes"]),
+        (None, &json!(2211))
+    );
+    assert_eq!(entry.get("ours"), None);
+}
+
+/// A template takes more room than any other call, so nobody unknown can have it read.
+#[test]
+fn a_template_is_read_only_for_a_known_role() {
+    let board = Served::new();
+    let html = " ".repeat(3 << 20);
+    let body = json!({ "name": "x", "html": html }).to_string();
+    let stranger = Agent {
+        header: bearer(&format!("kbr_{}", "0".repeat(64))),
+        ..board.eng.clone()
+    };
+    // Only the start is sent, and the reply doesn't wait for the rest.
+    let sent = stranger.starts("template", JSON, body.len(), &body[..100]);
+    assert_refused(&early_reply(&sent), 401, "no_token", "a stranger");
+    drop(sent);
+    assert_refused(
+        &stranger.send("template", JSON, &body),
+        401,
+        "no_token",
+        "the whole of it",
+    );
+    // One whose token ends while the file comes in.
+    let mut slow = board.eng.starts("template", JSON, body.len(), &body[..100]);
+    std::thread::sleep(SETTLED);
+    let mut access = Access::open(&board.owner.data_dir).unwrap();
+    access.revoke(&eng()).unwrap();
+    slow.write_all(&body.as_bytes()[100..]).unwrap();
+    assert_refused(&reply(slow), 401, "no_token", "a token that has ended");
+    for path in ["template", "template?name=table"] {
+        assert_refused(&stranger.get(path), 401, "no_token", path);
+    }
+    let foreign = [&*board.prod.header, "Sec-Fetch-Site: same-site"];
+    let foreign = reply(open(board.addr, "GET /api/agent/template", &foreign));
+    assert_refused(&foreign, 403, "foreign", "a page on another port");
 }

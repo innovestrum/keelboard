@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::{
     append, check_open, is_id, is_sensitive, name_auth, option_keys, pushed_version, read_answer,
-    shown_ask, stored_json, str_field, Store,
+    shown_ask, stored_json, str_field, templates, Store,
 };
 use crate::error::{Error, Result};
 use crate::model::{Actor, AnswerIn, LongText, Prepared, Versioned};
@@ -69,7 +69,7 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     name_auth(&mut doc, input.auth);
     if let Some(prepared) = &input.prepared {
         check_prepared(&live, &input, prepared)?;
-        put_prepared(&mut doc, prepared, pushed);
+        put_prepared(tx, &live, &mut doc, prepared, pushed)?;
     }
     let json = stored_json(id, &doc)?;
     let before = read_answer(tx, id)?;
@@ -82,6 +82,8 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
          on conflict(id) do update set version = ?2, doc = ?3",
         params![id, version, json],
     )?;
+    // The answer before this one may have been the last thing made with its template.
+    templates::sweep(tx)?;
     let mut payload = json!({ "version": version });
     name_auth(&mut payload, input.auth);
     let role = str_field(&live.doc, "role");
@@ -191,7 +193,13 @@ fn check_prepared(live: &Versioned, input: &AnswerIn, prepared: &Prepared) -> Re
 }
 
 /// `pushed` is the version of the ask's last push: what was made for that one needs no mark.
-fn put_prepared(doc: &mut Value, prepared: &Prepared, pushed: i64) {
+fn put_prepared(
+    tx: &Transaction,
+    live: &Versioned,
+    doc: &mut Value,
+    prepared: &Prepared,
+    pushed: i64,
+) -> Result<()> {
     if !prepared.words.trim().is_empty() {
         doc["words"] = prepared.words.trim().into();
     }
@@ -202,12 +210,13 @@ fn put_prepared(doc: &mut Value, prepared: &Prepared, pushed: i64) {
         doc["wordsFor"] = key.as_str().into();
     }
     if let Some(name) = &prepared.template {
-        // An object, because one that an agent has saved will have a version too (#46).
-        doc["template"] = json!({ "name": name });
+        let made_for = prepared.made_for.unwrap_or(pushed);
+        doc["template"] = templates::as_of(tx, &live.id, name, made_for)?;
     }
     if let Some(version) = prepared.made_for.filter(|version| *version < pushed) {
         doc["madeFor"] = version.into();
     }
+    Ok(())
 }
 
 /// The same answer to the same text, whenever it was given. One that the owner has reopened is marked, so

@@ -1,0 +1,69 @@
+<title>Which seats go on sale: tap a row to take it out, and say why</title>
+<script type="application/json" id="example">
+{"hall": "Main hall", "plan?": {"path": "hall.png"},
+ "rows": [{"id": "r1", "name": "Row 1", "seats": 20, "price": 45, "hint?": "Beside the stage"}]}
+</script>
+<style>
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  .n { text-align: right !important; }
+  tr.out td { color: var(--muted); text-decoration: line-through; }
+  tr.out td:last-child, tr.out td:first-child { text-decoration: none; }
+  input[type=checkbox] { width: 22px; height: 22px; }
+  small { display: block; color: var(--muted); }
+  textarea { margin-top: 10px; }
+  @media (max-width: 560px) { .price { display: none; } }
+</style>
+<kb-media id="plan" caption="The plan" hidden></kb-media>
+<table>
+  <thead><tr><th>On sale</th><th>Row</th><th class="n">Seats</th><th class="price">Price</th></tr></thead>
+  <tbody></tbody>
+</table>
+<p id="sum"></p>
+<label>Why these stay off sale<textarea id="why" rows="2" maxlength="600"></textarea></label>
+<script>
+  const { hall, plan, rows } = ask.data;
+  const why = document.getElementById("why");
+  if (plan) Object.assign(document.getElementById("plan"), { src: plan, hidden: false });
+  let off = new Set();
+
+  const boxes = rows.map((row) => {
+    const tr = document.querySelector("tbody").insertRow();
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", ariaLabel: `${row.name} on sale` });
+    tr.insertCell().append(box);
+    const name = tr.insertCell();
+    name.append(row.name, row.hint ? Object.assign(document.createElement("small"), { textContent: row.hint }) : "");
+    Object.assign(tr.insertCell(), { textContent: row.seats, className: "n" });
+    Object.assign(tr.insertCell(), { textContent: `€${row.price}`, className: "price" });
+    box.addEventListener("change", () => { box.checked ? off.delete(row.id) : off.add(row.id); send(); });
+    return [row, box, tr];
+  });
+  why.addEventListener("input", send);
+
+  function send() {
+    const left = rows.filter(({ id }) => off.has(id));
+    show();
+    if (!left.length && !why.value) return ask.answer({ words: "" });
+    const names = left.map(({ name }) => name).join(", ");
+    ask.answer({
+      words: `Off sale: ${names || "nothing"}.${why.value ? ` ${why.value}` : ""}`,
+      data: { off: left.map(({ id, name }) => ({ id, name })), why: why.value },
+    });
+  }
+  function show() {
+    for (const [row, box, tr] of boxes) {
+      box.checked = !off.has(row.id);
+      tr.classList.toggle("out", off.has(row.id));
+    }
+    const seats = rows.reduce((n, row) => n + (off.has(row.id) ? 0 : row.seats), 0);
+    document.getElementById("sum").textContent = `${hall}: ${seats} seats go on sale.`;
+  }
+  function draw() {
+    const { data } = ask.current;
+    off = new Set((data?.off ?? []).map(({ id }) => id));
+    why.value = data?.why ?? "";
+    show();
+  }
+  ask.onchange = draw;
+  draw();
+</script>

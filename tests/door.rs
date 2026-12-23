@@ -256,6 +256,8 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
         "/api/agent/mine",
         "/api/agent/mine?id=q",
         "/api/agent/mine?id=q&file=00000000000000000000000000000000",
+        "/api/agent/template",
+        "/api/agent/template?name=table",
     ];
     let posts = [
         (
@@ -267,6 +269,8 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
             r#"{"id":"q","version":1,"publish":true}"#,
         ),
         ("/api/agent/settle", r#"{"id":"q","answerVersion":1}"#),
+        ("/api/agent/template", r#"{"name":"x","html":"x"}"#),
+        ("/api/agent/template/remove", r#"{"name":"x","version":1}"#),
         (
             "/api/agent/withdraw",
             r#"{"id":"q","version":1,"reason":"moot"}"#,

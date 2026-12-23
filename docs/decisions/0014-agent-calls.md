@@ -1,10 +1,10 @@
-# 0014: The agents' five calls
+# 0014: The agents' calls
 
 - Status: Accepted (owner, 2026-12-22, [#63 decision](https://github.com/innovestrum/keelboard/issues/63#issuecomment-7935627983))
 - Issue: #63
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): a deletion doesn't move the cursor of `inbox`, and the owner's page says [whether an agent listens](#is-anybody-listening-70)
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`inbox/peek`](#peek-95), a wait that takes no answers
-- Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44)
+- Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44). With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth call, [`template`](#template-46)
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -25,6 +25,9 @@ The store has every move an ask can make, and until now only a program that uses
 | `settle` | `POST /api/agent/settle` | `{id, answerVersion, record}`. `record` is optional. Without `answerVersion` it acknowledges a removal |
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
 | `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
+| `template` | `GET /api/agent/template` | the list, or `?name=<name>` and then `&version=<n>` for a file |
+| | `POST /api/agent/template` | `{name, html}` saves one, and with `version` replaces it |
+| | `POST /api/agent/template/remove` | `{name, version}` |
 
 A role token can't answer, reopen or delete, and the owner's sign-in can't make these calls.
 
@@ -55,7 +58,7 @@ POST /api/agent/settle    {"id":"guest-orders","answerVersion":1,"record":"docs/
 
 ### Drafts
 
-The five calls stay five. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it and [its files](#files) as any role, and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
+A draft needs no call of its own. `push` with `"status": "draft"` makes a draft, `mine?id=` reads it and [its files](#files) as any role, and `push` with `publish` and the reviewed version puts it up. An ordinary push never publishes (0012).
 
 ### What the owner said
 
@@ -100,6 +103,16 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 
 `mine?id=` gives one ask with its texts: any of the role's own, or another role's as long as it is a draft.
 
+### `template` (#46)
+
+The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-lost). Guide and `try` are the client's own and make no call.
+
+- **Every role reads, saves and removes all templates.** The page has no route for it.
+- **The list** has `name`, `version`, `about`, `example` and `interface` of each, and `ours` for keelboard's own. An `about` over 300 characters is cut with "…", and in place of an example over 2 KiB stands `exampleBytes`. A file that this version can't read says so in `about` and takes no other out of the list.
+- **Saving the same file again,** or removing the same version again, succeeds and changes nothing. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
+- **Where an ask of a saved template is named,** in `push`, `mine`, `settle` and beside an answer, stands `template: {"name", "version"}`. It isn't a field of the ask itself.
+- **A body for saving may be 4 MiB,** so that the board judges the 1 MiB of the file. The token is checked before the body is read, and once more after it.
+
 ### Refusals
 
 `{"code", "message", …}`. Those of 0009 for a body, a busy database, a full disk and a stop apply here too. A body may be 256 KiB, so that the store judges the 64 KiB of the ask: a client that writes Cyrillic as `\u0444` sends three times what is stored.
@@ -112,9 +125,9 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 403 | `not_a_role` | used a key of the owner's |
 | 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
 | 403 | `needs_passkey` | can't ask this yet (#71) |
-| 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone |
+| 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone. For a template: no such name, or that version is gone |
 | 404 | `unknown_call` | needs a newer board; `message` has this one's version |
-| 409 | `version_required`, `version_moved` | reads `mine?id=`, then names `version` |
+| 409 | `version_required`, `version_moved` | reads `mine?id=`, then names `version`. For a template: another file has that name, or the version has changed. The refusal has the current one: it looks at that first, or takes another name |
 | 409 | `id_used` | takes a new id |
 | 409 | `created_at_changed`, `replaces_changed` | leaves that field as it was |
 | 409 | `draft`, `not_draft` | publishes the draft, or corrects the open ask |
@@ -124,9 +137,10 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 | 409 | `answered` | settles `answer`, or waits if it is `reopened` |
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
 | 410 | `removed` | settles without `answerVersion` |
-| 413 | `too_big` | moves data into a file |
+| 413 | `too_big` | moves data into a file; makes a template smaller than 1 MiB |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
 | 422 | `unknown_template` | names another one, or leaves `template` out: `message` has the ones there are |
+| 422 | `newer_interface` | the template was written for a newer keelboard: a person has to update the board |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
 | 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |
 | 507 | `quota_full` | settles or withdraws asks that show files, or sends smaller ones |
@@ -220,4 +234,4 @@ The owner's page says it, from two things the board keeps in memory: how many ca
 
 ## Compliance
 
-`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake; a `peek`, after which no answer counts as fetched; and what the owner's page says of listeners that hang up, come back, lose their token, are two or of another role. For files: every refusal with an empty directory after it, a push cut off in the middle, too slow, sent twice and twice at once, a third one that waits. `tests/door.rs` drives each call with every kind of key, also with the store closed, ends tokens during a body and during a file, and has strangers send a gigabyte. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves; and a push with files that fails at each step, on a disk that fills up, and by a kill before the commit. `container_smoke.sh` pushes a file and reads it back. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.
+`tests/agent.rs` drives the calls over a real socket: a whole round, every `kind` and `state`, every refusal of the table with nothing written, two sessions that settle at once, a lost reply, waits that others don't wake; a `peek`, after which no answer counts as fetched; and what the owner's page says of listeners that hang up, come back, lose their token, are two or of another role. For files: every refusal with an empty directory after it, a push cut off in the middle, too slow, sent twice and twice at once, a third one that waits. For `template`: a file saved, replaced, read and removed over HTTP, each refusal, two roles, and what the replies say of an ask that keeps an older version. `tests/door.rs` drives each call with every kind of key, also with the store closed, ends tokens during a body and during a file, and has strangers send a gigabyte. `tests/contract.rs` has the rules of the store: which files an ask may name, who reads what, and when a role's cursor moves; and a push with files that fails at each step, on a disk that fills up, and by a kill before the commit. `container_smoke.sh` pushes a file and reads it back. A new call goes into `api::agent::routes`, behind the same check; a new code goes into the table.

@@ -1,4 +1,4 @@
-//! The agents' five calls as commands (ADR-0015): arguments in, one line of JSON out, and an exit code
+//! The agents' calls as commands (ADR-0015): arguments in, one line of JSON out, and an exit code
 //! that says what to do next. All the rest is in [`crate::client`].
 
 use std::ffi::OsString;
@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::template::{self, TemplateCommand};
 use super::UsageError;
 use crate::client::text::{json_line, plain, shown};
 use crate::client::{Class, Client, ClientError, Settles, Waited};
@@ -36,7 +37,15 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   mine <id>                  one ask with its texts: yours, or a draft of another role
        --files <dir>         save its files there
 
-  mcp                        the same five as MCP tools, for a client that starts this
+  template list              the forms an ask can name, each with an example of its data (a name with ? may be left out)
+  template guide             how to write one of your own for a question that needs it, 5 KB of text
+  template try <file.html>   write a file that shows it in a browser, without a board
+       --data <ask.json>     with this ask and its files; --out <file> names the file to write
+  template save <name> <file.html>      for every ask from now on; --version <n> to replace one
+  template read <name> --out <file>     its file, to start another one from; --version <n> for an older one
+  template remove <name> --version <n>  asks that are up keep it
+
+  mcp                        the same as MCP tools, for a client that starts this
 
 An ask, with an id of your own (lower-case letters, digits, -) that was never used:
   {"title": "Checkout button", "question": "Does the new one go live?",
@@ -47,7 +56,8 @@ An ask, with an id of your own (lower-case letters, digits, -) that was never us
 "path" is a file on this computer, seen from the current directory. Its type comes from its
 name, or from "type" beside "path". {"path": "rows.json"} anywhere in the ask's "data" sends that
 file too. For a path that is only a text there, give the object a field besides "path" and "type".
-"template" in the ask says how its "data" is drawn, for the owner to choose in:
+"template" in the ask says how its "data" is drawn, for the owner to choose in. Three are there
+from the start, and "template list" shows what agents have saved:
   "table", one option's key per row:
     {"head": ["Who pays", "Left"], "rows": [["Shop", "78"], ["Customer", "86"]], "options": ["a", "b"]}
   "compare", two pictures that change places at a press; "options" get a button each below them:
@@ -111,6 +121,7 @@ pub enum AgentCommand {
         id: String,
         files: Option<PathBuf>,
     },
+    Template(TemplateCommand),
 }
 
 /// Where the ask comes from.
@@ -120,7 +131,7 @@ pub enum Source {
     File(PathBuf),
 }
 
-type Parsed = Result<AgentCommand, UsageError>;
+pub(super) type Parsed = Result<AgentCommand, UsageError>;
 
 /// The commands by name, for [`super::Command::parse`]. `None` is one of the board's own.
 pub(super) fn parser(name: &str) -> Option<fn(Arguments) -> Parsed> {
@@ -130,6 +141,7 @@ pub(super) fn parser(name: &str) -> Option<fn(Arguments) -> Parsed> {
         "settle" => settle,
         "withdraw" => withdraw,
         "mine" => mine,
+        "template" => template::parse,
         _ => return None,
     })
 }
@@ -141,7 +153,7 @@ pub(super) struct Arguments {
 }
 
 /// Every option, and whether a value comes after it.
-const OPTIONS: [(&str, bool); 12] = [
+const OPTIONS: [(&str, bool); 14] = [
     ("--version", true),
     ("--draft", false),
     ("--publish", false),
@@ -153,10 +165,12 @@ const OPTIONS: [(&str, bool); 12] = [
     ("--record", true),
     ("--reason", true),
     ("--files", true),
+    ("--data", true),
+    ("--out", true),
     ("--help", false),
 ];
 
-fn wrong<T>(what: impl Into<String>) -> Result<T, UsageError> {
+pub(super) fn wrong<T>(what: impl Into<String>) -> Result<T, UsageError> {
     Err(UsageError::Agent(what.into()))
 }
 
@@ -205,12 +219,12 @@ impl Arguments {
         self.options.iter().any(|(name, _)| *name == "--help")
     }
 
-    fn take(&mut self, name: &str) -> Option<String> {
+    pub fn take(&mut self, name: &str) -> Option<String> {
         let at = self.options.iter().position(|(known, _)| *known == name)?;
         Some(self.options.swap_remove(at).1)
     }
 
-    fn number(&mut self, name: &str) -> Result<Option<i64>, UsageError> {
+    pub fn number(&mut self, name: &str) -> Result<Option<i64>, UsageError> {
         let Some(value) = self.take(name) else {
             return Ok(None);
         };
@@ -227,6 +241,14 @@ impl Arguments {
         match time(&value) {
             Some(time) => Ok(Some(time)),
             None => wrong(format!("{name} takes a time such as 90s, 30m or 8h")),
+        }
+    }
+
+    /// However many there are, once every option is taken.
+    pub fn all_words(self) -> Result<Vec<String>, UsageError> {
+        match self.options.first() {
+            None => Ok(self.words),
+            Some((name, _)) => wrong(format!("this command has no {name}")),
         }
     }
 
@@ -334,11 +356,17 @@ fn mine(mut args: Arguments) -> Parsed {
 impl AgentCommand {
     /// Prints the reply or the refusal, and says how it went.
     pub fn run(self) -> ExitCode {
-        let client = match ClientConfig::from_env() {
-            Ok(config) => Client::new(config).on_notice(note),
-            Err(e) => return refuse(&e.to_json(), &e.to_string(), Class::Setup),
+        if let AgentCommand::Template(TemplateCommand::Guide) = self {
+            return template::print_guide();
+        }
+        let done = match self.here() {
+            Some(done) => done.map(|reply| (reply, 0)),
+            None => match ClientConfig::from_env() {
+                Ok(config) => self.call(&Client::new(config).on_notice(note)),
+                Err(e) => return refuse(&e.to_json(), &e.to_string(), Class::Setup),
+            },
         };
-        let (reply, code) = match self.call(&client) {
+        let (reply, code) = match done {
             Ok(done) => done,
             Err(e) => return refuse(&e.to_json(), &e.to_string(), e.class()),
         };
@@ -361,6 +389,14 @@ impl AgentCommand {
                 ));
                 ExitCode::FAILURE
             }
+        }
+    }
+
+    /// A command that needs neither a board nor its token.
+    fn here(&self) -> Option<Result<Value, ClientError>> {
+        match self {
+            AgentCommand::Template(command) => command.here(),
+            _ => None,
         }
     }
 
@@ -402,6 +438,7 @@ impl AgentCommand {
                 id,
                 files: Some(dir),
             } => client.read_with_files(&id, &dir),
+            AgentCommand::Template(command) => command.call(client),
         };
         reply.map(|reply| (reply, 0))
     }
@@ -463,7 +500,7 @@ fn say(value: &Value) -> io::Result<()> {
     out.flush()
 }
 
-fn note(line: &str) {
+pub(super) fn note(line: &str) {
     let _ = writeln!(io::stderr(), "keelboard: {}", plain(line));
 }
 
@@ -545,6 +582,69 @@ mod tests {
     }
 
     #[test]
+    fn a_template_command_says_what_it_does() {
+        use TemplateCommand::{Guide, List, Read, Remove, Save, Try};
+        let (name, file) = (|| "seats".into(), || "seats.html".into());
+        for (line, command) in [
+            ("guide", Guide),
+            ("list", List),
+            (
+                "try seats.html",
+                Try {
+                    file: file(),
+                    data: None,
+                    out: None,
+                },
+            ),
+            (
+                "try --data ask.json seats.html --out x.html",
+                Try {
+                    file: file(),
+                    data: Some("ask.json".into()),
+                    out: Some("x.html".into()),
+                },
+            ),
+            (
+                "save seats seats.html",
+                Save {
+                    name: name(),
+                    file: file(),
+                    version: None,
+                },
+            ),
+            (
+                "save seats seats.html --version 0",
+                Save {
+                    name: name(),
+                    file: file(),
+                    version: Some(0),
+                },
+            ),
+            (
+                "read seats --version 2 --out seats.html",
+                Read {
+                    name: name(),
+                    version: Some(2),
+                    out: Some(file()),
+                },
+            ),
+            (
+                "remove seats --version 2",
+                Remove {
+                    name: name(),
+                    version: 2,
+                },
+            ),
+        ] {
+            assert_eq!(
+                agent(&format!("template {line}")),
+                AgentCommand::Template(command),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn a_command_that_is_not_whole_is_refused_and_repeats_nothing() {
         for line in [
             "push q",
@@ -579,6 +679,18 @@ mod tests {
             "mine q --version 1",
             "mine --files dir",
             "mine kbr_SECRET kbr_SECRET",
+            "template",
+            "template kbr_SECRET",
+            "template list x",
+            "template guide --out x",
+            "template try",
+            "template try x.html --version 1",
+            "template save x",
+            "template save x x.html --out y",
+            "template read x --data y",
+            "template remove x",
+            "template remove x --version",
+            "template list --draft",
             "push --kbr_SECRET",
         ] {
             let refused = parse(line).unwrap_err();

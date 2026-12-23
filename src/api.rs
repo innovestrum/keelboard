@@ -42,11 +42,13 @@ mod ended;
 mod frame;
 mod refusal;
 mod sign_in;
+mod template;
 mod upload;
 
 pub use door::Door;
 use door::Session;
 pub(crate) use frame::{routes as frame_routes, Frames};
+pub(crate) use refusal::refusal_of;
 use refusal::Refused;
 pub(crate) use upload::CONTENT_TYPE as PUSH_TYPE;
 
@@ -115,11 +117,14 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
         .route("/sign-ins/seen", post(sign_in::seen));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
+    let agents = agents.merge(template::routes().with_state(shared.clone()));
+    let templates = template::file_routes().with_state(shared.clone());
     let push = agent::push_route().with_state(shared.clone());
     guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
         .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
         .merge(guarded(agents, Needs::RoleToken, &api))
         .merge(guarded(push, Needs::RoleTokenFirst, &api))
+        .merge(guarded(templates, Needs::RoleTokenBefore, &api))
         .merge(guarded(agent::unknown_routes(), Needs::NoSuchCall, &api))
 }
 
@@ -140,6 +145,8 @@ pub(crate) enum Needs {
     /// The same, for a call that can bring files: then the token is checked before anything of the body is
     /// read, and the call reads it by itself.
     RoleTokenFirst,
+    /// The same for the file of a template: the token is checked before that is read, and once more behind it.
+    RoleTokenBefore,
     /// Nothing, and what was sent doesn't matter: the board hasn't got the call.
     NoSuchCall,
 }
@@ -148,8 +155,14 @@ impl Needs {
     fn max_body(self) -> usize {
         match self {
             Needs::SignIn | Needs::RoleToken | Needs::RoleTokenFirst => MAX_AGENT_BYTES,
+            Needs::RoleTokenBefore => template::MAX_SAVE_BYTES,
             _ => MAX_DOC_BYTES,
         }
+    }
+
+    /// Such a body is too large to read it for somebody unknown.
+    fn comes_first(self, headers: &HeaderMap) -> bool {
+        matches!(self, Needs::RoleTokenBefore) || self.leaves_body(headers)
     }
 
     fn leaves_body(self, headers: &HeaderMap) -> bool {
@@ -180,7 +193,7 @@ impl Guard {
                 // A write takes it from here, so a route left outside the door can't write.
                 parts.extensions.insert(auth);
             }
-            Needs::RoleToken | Needs::RoleTokenFirst => {
+            Needs::RoleToken | Needs::RoleTokenFirst | Needs::RoleTokenBefore => {
                 let role = self.api.door.role(&parts.headers).await?;
                 parts.extensions.insert(role);
             }
@@ -199,17 +212,19 @@ pub(crate) fn guarded(routes: Router, needs: Needs, api: &Api) -> Router {
 /// In front of every route here. The body is read before anything answers, a refusal included:
 /// closing on a client that is still sending resets the connection, and it never hears the reply.
 /// The key is checked after that, because it can end while a slow body comes in. A push with files is the
-/// other way round: `upload` says why, and how its client still hears a refusal.
+/// other way round: `upload` says why, and how its client still hears a refusal. So is the file of a template,
+/// and there the key is checked again.
 async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let admitted = if guard.needs.leaves_body(&parts.headers) {
-        match guard.allows(&mut parts).await {
-            Ok(()) => Ok(body),
-            Err(refused) => {
-                upload::discard(body, &guard.api);
-                Err(refused)
-            }
-        }
+    let known = match guard.needs.comes_first(&parts.headers) {
+        true => guard.allows(&mut parts).await,
+        false => Ok(()),
+    };
+    let admitted = if let Err(refused) = known {
+        upload::discard(body, &guard.api);
+        Err(refused)
+    } else if guard.needs.leaves_body(&parts.headers) {
+        Ok(body)
     } else {
         let body = whole_body(body, guard.needs.max_body(), guard.api.body_timeout).await;
         let body = match guard.needs {
@@ -393,7 +408,7 @@ fn kind_of(store: &Store, id: BlobId) -> crate::Result<&'static str> {
 }
 
 /// What the page does with a file of this stored type; without one the blob is gone.
-fn kind(stored: Option<&str>) -> &'static str {
+pub(crate) fn kind(stored: Option<&str>) -> &'static str {
     match stored {
         None => "missing",
         Some(t) if !is_inline(t) => "download",
@@ -612,7 +627,7 @@ async fn read_body(mut body: Body, limit: usize) -> Result<Vec<u8>, Refused> {
         size += data.len();
         if size <= limit {
             kept.extend_from_slice(&data);
-        } else if size > MAX_DISCARDED_BYTES {
+        } else if size > MAX_DISCARDED_BYTES.max(2 * limit) {
             break;
         }
     }

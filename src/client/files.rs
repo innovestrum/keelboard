@@ -89,6 +89,16 @@ impl Outgoing {
         self.files.is_empty()
     }
 
+    pub fn len(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Each with its type, by its number.
+    pub fn contents(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        let files = self.files.iter().zip(&self.bytes);
+        files.map(|(file, bytes)| (&*file.content_type, &**bytes))
+    }
+
     /// As the first line of the push announces them.
     pub fn announced(&self) -> Value {
         let files = self.files.iter().zip(&self.bytes);
@@ -161,12 +171,32 @@ pub(crate) fn paths_in(ask: &Map<String, Value>) -> Vec<(String, &str)> {
     found
 }
 
-fn type_of(path: &str) -> &'static str {
+pub(super) fn type_of(path: &str) -> &'static str {
     let end = Path::new(path).extension().unwrap_or_default();
     let known = TYPES
         .iter()
         .find(|(name, _)| end.eq_ignore_ascii_case(name));
     known.map_or(OTHER, |(_, content_type)| content_type)
+}
+
+/// A file that is small or none of ours. The board judges a template's size, and this only stops a file that was
+/// named by mistake.
+const MAX_SMALL: u64 = 4 * MIB;
+
+/// The file of a template, whole and as text.
+pub(super) fn read_template(path: &Path) -> Result<String, ClientError> {
+    let text = read_whole(path)?;
+    String::from_utf8(text).map_err(|_| unusable(path, &"a template is text in UTF-8"))
+}
+
+/// One file by itself, with the checks of a push.
+pub(super) fn read_whole(path: &Path) -> Result<Vec<u8>, ClientError> {
+    let opened = Opened::new(path)?;
+    if opened.meta.len() > MAX_SMALL {
+        let why = format!("over {MAX_SMALL} bytes, and neither an ask nor a template is so large");
+        return Err(unusable(path, &why));
+    }
+    opened.read()
 }
 
 fn read_all(files: &[Named]) -> Result<Vec<Vec<u8>>, ClientError> {

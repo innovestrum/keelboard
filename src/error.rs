@@ -131,6 +131,31 @@ pub enum Error {
         name: String,
         known: Vec<String>,
     },
+    /// Not saved here, removed, or an older version that no ask and no answer on the board needs any more.
+    #[error("no template {name}{}", version.map(|v| format!(" at version {v}: an older one goes with the last ask and the last answer made with it")).unwrap_or_default())]
+    NoTemplate { name: String, version: Option<i64> },
+    /// Two agents may have thought of one name.
+    #[error("there is another template {name}, at version {current}: name that version to replace it for every ask to come, or take another name")]
+    TemplateExists { name: String, current: i64 },
+    #[error("template {name} is at version {current}, not {given}")]
+    TemplateMoved {
+        name: String,
+        current: i64,
+        given: i64,
+    },
+    #[error("template {name} takes {size} bytes, the limit is {limit}: bring large data as a file of the ask")]
+    TemplateTooBig {
+        name: String,
+        size: usize,
+        limit: usize,
+    },
+    /// It could use something that this board doesn't have.
+    #[error("template {name} was written for interface {wanted}, and this keelboard has {known}: it needs a newer one")]
+    NewerInterface {
+        name: String,
+        wanted: u32,
+        known: u32,
+    },
     /// The blobs of open asks and drafts leave too little of `KEELBOARD_BLOB_QUOTA_MIB` for the new ones;
     /// rotation never removes what one of them shows.
     #[error("{size} bytes of files do not fit: the files of open asks and drafts leave {room} bytes of the quota")]

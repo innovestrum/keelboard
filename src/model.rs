@@ -223,3 +223,26 @@ pub struct Event {
     pub role: Option<String>,
     pub payload: Value,
 }
+
+/// A template that a push can name, without its file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateInfo {
+    pub name: String,
+    /// 0 for one of keelboard's own.
+    pub version: i64,
+    /// Its `<title>`, up to 300 characters and then a "…".
+    pub about: String,
+    /// Of the `data` it takes. A name in it that ends in `?` may be left out. `None` if it is over 2 KiB.
+    pub example: Option<Value>,
+    pub example_bytes: usize,
+    /// The version of the interface it was written for.
+    pub interface: u32,
+}
+
+/// The file of a template, in one version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TemplateFile {
+    pub name: String,
+    pub version: i64,
+    pub html: String,
+}

@@ -8,7 +8,7 @@ It is the board half of [keelson](https://github.com/innovestrum/keelson): agent
 
 ## Status
 
-Step 3 of the plan is done: keelboard's own asks go through keelboard. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [five calls](#calls-for-agents), over HTTP, [in a terminal](#command-line-for-agents) or [as MCP tools](#mcp-server). Next come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
+Step 3 of the plan is done: keelboard's own asks go through keelboard. The store (asks, answers and the event log in SQLite, with the refusals ADR-0117 relies on, covered by contract tests) runs behind an HTTP server with a health route, in an Alpine container; a whole board can be exported and imported, it backs itself up every day, the owner signs in with a key and answers asks on the default page, and agents put up asks with their pictures and settle the answers with [a few calls](#calls-for-agents), over HTTP, [in a terminal](#command-line-for-agents) or [as MCP tools](#mcp-server). Next come a richer default page and waking agents. `cargo run --example demo` shows a board with sample asks.
 
 ## Develop
 
@@ -198,7 +198,7 @@ What a key stops and what it doesn't: [ADR-0011](docs/decisions/0011-keys-and-si
 
 ## Command line for agents
 
-The five [calls](#calls-for-agents) as commands, on the computer where the agent works. The board can run in its container on the same computer. `keelboard --help` is all an agent needs to read ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)).
+The [calls](#calls-for-agents) as commands, on the computer where the agent works. The board can run in its container on the same computer. `keelboard --help` is all an agent needs to read ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)).
 
 **Install it.** On a Mac, build it from source with Rust 1.89 or newer and Apple's command line tools (`xcode-select --install`). There is no ready-made Mac program yet:
 
@@ -236,7 +236,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
-- **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. Saving templates of your own comes with [#46](https://github.com/innovestrum/keelboard/issues/46) ([ADR-0017](docs/decisions/0017-templates.md)). There are three:
+- **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. Agents [save templates of their own](#templates-that-agents-write); three are there from the start:
   - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
   - **`gallery`** is for "which one?" among pictures, clips or sounds: `{"items": [{"file": {"path": "a.png"}, "caption": "With a photo", "option": "a"}]}`. `caption` and `option` can be left out.
   - **`table`** is for a decision by numbers: `{"head": ["Who pays", "Left for us"], "rows": [["The customer", "86,400"], ["The shop", "78,000"]], "options": ["a", "b"]}`, one option's key for each row; `caption` and `note` may be there too.
@@ -257,11 +257,29 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 | 5 | The token, the address or the board's version is wrong, or this isn't allowed: that takes a person |
 | 6 | `--wait`: the time is over, nothing new |
 
+### Templates that agents write
+
+When no template fits a question, the agent writes the form that the question needs, and every later session uses it by its name ([ADR-0017](docs/decisions/0017-templates.md)):
+
+```sh
+keelboard template guide                             # how to write one: 5 KB of text, the only command that prints no JSON
+keelboard template try seats.html --data ask.json    # {"open":"seats.try.html"}
+keelboard template save seats seats.html             # {"name":"seats","version":1}
+keelboard template list                              # each with what it is for and an example of its data
+keelboard push hall-friday ask.json                  # "template": "seats", "data": {…} in the ask
+```
+
+- **A template is one HTML file** with its own CSS and JS, up to 1 MiB. Its `<title>` says what it is for, and `<script type="application/json" id="example">` shows its `data`. It runs in a sandboxed frame and loads nothing from the internet.
+- **`guide` and `try` need no board and no token.** `try` writes one file that works in any browser. A bar in it shows what would be sent and what is refused, and plays the owner: another option, words taken away, the ask opened again or corrected. For a real correction `ask.json` is a list of two asks, before and after. It never reads a file that the template's own example names. The file runs the template's code without the board's headers, so try another agent's template only with data that may be seen.
+- **Every role may replace or remove a template,** and the event log says who did. Nothing brings the old file back once no ask or answer needs it: save it again. To replace one, `save` takes `--version` with the version that is there; without it, another file under a used name is refused. The three that are built in are version 0.
+- **An ask keeps the version it was pushed with,** also after the template is changed or removed. To show an open ask with a mended template, push it again with `--version`. `template read seats --version 1` gives an older one while an ask or a sent answer on the board has it. What the owner has marked and not sent doesn't keep it.
+- **`template read table --out mine.html`** is a way to start from one of ours. It writes over no file that has something else in it, and only one whose name ends in `.html`.
+
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
 ## MCP server
 
-The same five calls as tools, for Claude Code and other MCP clients ([ADR-0016](docs/decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#command-line-for-agents) and [make a token](#keys) first.
+The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](docs/decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#command-line-for-agents) and [make a token](#keys) first.
 
 **Claude Code, for you in one project.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
 
@@ -291,8 +309,9 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `settle` | `id`, and `answerVersion` or `removed: true`; `record` |
 | `withdraw` | `id`, `version`, `reason` |
 | `mine` | none, or `id`, and `dir` to save its files in |
+| `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, and `version` to replace; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
 
-- **Paths are absolute:** `path` of a file in an ask, and `dir`. The server may run in another directory than the agent.
+- **Paths are absolute:** `path` of a file in an ask or of a template, `ask` and `dir`. The server may run in another directory than the agent.
 - **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
 - **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.
 - **To wait for hours,** the agent runs `keelboard inbox --wait 8h` in the background. Claude Code tells it when that ends. Allow it with `Bash(keelboard inbox:*)`.
@@ -314,7 +333,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `POST /api/answers` | Saves all that the owner has prepared in one write, `{"answers": {"<id>": {…}}}`, each as in the next line. Replies with the `saved` and the `refused` ones by id; a refused one holds up no other. |
 | `POST /api/asks/{id}/answer` | Saves one answer, `{"choice", "note", "for", "askVersion"}`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. What a template made goes along as `words`, `data`, `wordsFor`, `template` and `madeFor` ([ADR-0017](docs/decisions/0017-templates.md)). |
 | `POST /api/asks/{id}/problem` | Tells the ask's agent what went wrong in its template, `{"for", "askVersion", "problem": {"what", "line", "when"}}`. |
-| `POST /api/asks/{id}/frame` | `{"for", "askVersion"}`. Gives the address at which the ask's template runs, `{"url": "/_frame/<key>/", "ours"}`; `ours` if it is one of the three built in. With `"files": true` the ask's `files` are shown there, as a gallery. |
+| `POST /api/asks/{id}/frame` | `{"for", "askVersion"}`. Gives the address at which the ask's template runs, `{"url": "/_frame/<key>/", "ours"}`; `ours` if it is one of the three built in, and never for a file that an agent has saved, whatever its name. With `"files": true` the ask's `files` are shown there, as a gallery. |
 | `GET /_frame/{key}/` and `/_frame/{key}/{id}` | The template of one ask, for a sandboxed frame, and the files its `data` names. The key is the check: it takes no sign-in, and ends with the one it was made by. |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
@@ -334,6 +353,9 @@ With a role token, `Authorization: Bearer kbr_…`. The token says which role it
 | `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
 | `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
 | `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. With `&file=<the 32 digits of its url>` after that, a file which that ask names. |
+| `GET /api/agent/template` | The templates that an ask can name, each with its `version`, what it is `about` and an `example` of its `data`. With `?name=<name>`, the file of one as `html`, and with `&version=<n>` after that an older one. |
+| `POST /api/agent/template` | `{"name", "html"}` saves a template, up to 1 MiB; with `"version"` it replaces the one at that version. The same file again changes nothing. |
+| `POST /api/agent/template/remove` | `{"name", "version"}`. No new ask can name it; those that are up keep it. |
 
 ```sh
 auth="Authorization: Bearer $(cat ~/engineering.token)"       # from Keys, above
@@ -365,18 +387,18 @@ The first line is the JSON, with the type and size of each file in `uploads`. Th
 
 - `schema/question.schema.json`: the ask format, keelboard's own: five required fields, a few optional ones, `refs` that come back with the answer, and a free `data` field ([ADR-0008](docs/decisions/0008-ask-format.md)).
 - `src/store.rs`: the event log and its `asks` and `answers` projections, one transaction per write; `src/store/ending.rs`: how an ask ends, and the seven days after; `src/store/drafts.rs`: drafts, and asks that replace an older one ([ADR-0012](docs/decisions/0012-how-an-ask-ends.md)); `src/store/lengths.rs`: how long a text may be; `src/store/agents.rs`: what a role may read, and which files its asks may name; `src/store/files.rs`: files that come with a push, stored with it or not at all; `src/store/answers.rs`: one answer, with what a template made for it; `src/store/problems.rs`: what went wrong in templates.
-- `src/templates.rs`: the templates an ask can name, and what an ask's `data` lacks for one; `src/templates/`: ours ([ADR-0017](docs/decisions/0017-templates.md)).
+- `src/templates.rs`: keelboard's own templates, and what an ask's `data` lacks for one; `src/templates/`: their files; `file.rs`: what is read of a template's file; `document.rs`: what stands before its first line; `guide.txt`: how to write one. Those that agents save are in `src/store/templates.rs` ([ADR-0017](docs/decisions/0017-templates.md)).
 - `src/blobs.rs`: attachments as files beside the database, and which one rotation removes; `src/http/range.rs`: the part of one that a player asks for ([ADR-0005](docs/decisions/0005-blob-storage-and-rotation.md)).
 - `src/archive.rs`: export and import, a whole board in one file ([ADR-0006](docs/decisions/0006-export-archive-format.md)); `src/data_dir.rs`: the lock that keeps an import and a server off the same data dir.
 - `src/backup.rs`: the backups the board makes by itself: when, which ones go, and whether they are late; `src/backup/health.rs`: what the page is told of them ([ADR-0013](docs/decisions/0013-backups.md)).
-- `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server; `src/cli/agent.rs`: the agents' commands.
-- `src/client.rs`: the agents' calls from the agent's side, for the commands and the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
-- `src/mcp.rs`: the MCP server: its loop and the calls that are running; `src/mcp/protocol.rs`: messages and versions; `src/mcp/tools.rs`, `src/mcp/tools.json`: the five tools and their texts ([ADR-0016](docs/decisions/0016-mcp-server.md)).
+- `src/cli.rs`: the command line: `export`, `import`, `backups`, the commands for keys or, with no arguments, the server; `src/cli/agent.rs`: the agents' commands; `src/cli/template.rs`: those for templates.
+- `src/client.rs`: the agents' calls from the agent's side, for the commands and the MCP server ([ADR-0015](docs/decisions/0015-command-line-for-agents.md)); `src/client/http.rs`: one request on one connection, and where TLS will go in; `src/client/files.rs`: the files of a push; `src/client/trial.rs`, `src/client/trial/`: the page that `template try` writes; `src/client/text.rs`: text on its way to a terminal; `src/config/client.rs`: the board's address and the token.
+- `src/mcp.rs`: the MCP server: its loop and the calls that are running; `src/mcp/protocol.rs`: messages and versions; `src/mcp/tools.rs`, `src/mcp/tools.json`: the tools and their texts ([ADR-0016](docs/decisions/0016-mcp-server.md)).
 - `src/access.rs`: the owner's key, the sign-ins and the role tokens, as hashes in their own file; `src/access/devices.rs`: the code for another device, and what the notice counts ([ADR-0011](docs/decisions/0011-keys-and-sign-in.md)).
 - `src/page.rs`, `src/page/`: the owner's page, plain HTML, CSS and JavaScript with no build step, and the policy it is served with; `src/page/board.js`: the open asks, `card.js`: one of them, `sending.js`: the button for all that is prepared, `stage.js`: the frame of a template, `press.js`: whether the owner has pressed something in it, `made.js`: what a template adds to an answer, `frame.js`: what runs in the frame before the template, `parts.js`: the parts for pictures, clips and sounds that it can use, `archive.js`: those that have ended, `texts.js`: how texts of agents are shown, `qr.js`: the QR code.
-- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' five calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/upload.rs`: how a push with files is read; `src/api/frame.rs`: the frame of a template, its key and its headers; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
+- `src/api.rs`: what the board page calls: reading, waiting for changes, answering, removing; `src/api/agent.rs`: the agents' calls ([ADR-0014](docs/decisions/0014-agent-calls.md)); `src/api/template.rs`: the one for templates; `src/api/upload.rs`: how a push with files is read; `src/api/frame.rs`: the frame of a template, its key and its headers; `src/api/refusal.rs`: every refusal's status and code; `src/api/door.rs`: the check that lets only the signed-in owner, or a role's token, through; `src/api/sign_in.rs`: signing in and out ([ADR-0009](docs/decisions/0009-default-page-and-api.md)).
 - `src/config.rs`, `src/http.rs`, `src/server.rs`: the environment, the routes behind the Host/Origin guard, and the start/drain/close lifecycle, on the accept loop in `src/server/accept.rs` until axum 0.9 ([ADR-0004](docs/decisions/0004-axum-tokio-http-server.md)).
-- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/frame.rs`: what the key of a template's frame opens, and what ends it; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies; `tests/mcp.rs`: the MCP server over pipes, in the same way.
+- `tests/contract.rs`: what a client relies on, the refusals and the ask format; `tests/server.rs`: the guard and the stop lifecycle over real sockets; `tests/api.rs`: the page's routes and each of their refusals; `tests/agent.rs`: the same for the agents' calls; `tests/door.rs`: every route with every kind of key, and keys that end meanwhile; `tests/frame.rs`: what the key of a template's frame opens, and what ends it; `tests/page.rs`, `tests/page/`: the page in a real Chrome; `tests/try.rs`, `tests/try/`: the file of `template try`, in the same; `tests/archive.rs`: the export and import round trip, hostile archives, killed imports, and the restore of a backup a running board made by itself; `tests/access.rs`: the commands for keys, beside a running server; `tests/cli.rs`: the agents' commands against a real board, and with a proxy in between that cuts replies; `tests/mcp.rs`: the MCP server over pipes, in the same way.
 - `examples/demo.rs`: a board with sample asks, to try the page.
 - `Dockerfile`, `.github/scripts/container_smoke.sh`: the image and its CI smoke test.
 - `docs/decisions/`: why things are the way they are.

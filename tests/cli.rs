@@ -27,7 +27,7 @@ mod serving;
 mod temp;
 #[path = "common/template.rs"]
 mod template;
-use template::one_template;
+use template::{one_template, template_file};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really\0\xff";
 
@@ -1023,4 +1023,253 @@ fn a_reader_that_is_gone_is_an_error_and_no_panic() {
     assert_eq!(board.eng(&["mine"]).out["asks"][0]["state"], "settled");
     assert_eq!(unread(&["settle", "q", "--answer", "1"]).0, Some(3));
     assert_eq!(unread(&["--help"]), (Some(0), String::new()));
+}
+
+// ---- templates (ADR-0017) ----
+
+fn seats(title: &str) -> String {
+    let example = json!({ "plan?": { "path": "plan.png" }, "rows": [{ "name": "Row 1" }] });
+    template_file(title, &example)
+}
+
+#[test]
+fn a_template_goes_from_a_file_to_an_ask_and_back() {
+    let board = Served::new();
+    let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
+    write("seats.html", &seats("Seats"));
+    let save = ["template", "save", "seats", "seats.html"];
+    for _ in 0..2 {
+        assert_eq!(
+            board.eng(&save).out,
+            json!({ "name": "seats", "version": 1 })
+        );
+    }
+    let list = done(
+        board
+            .command("product", &["template", "list"])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(list.out["templates"][3]["about"], "Seats");
+    let mut named = ask();
+    named["template"] = json!("seats");
+    named["data"] = json!({ "rows": [{ "name": "Row 1" }] });
+    board.write("ask.json", &named);
+    let up = board.eng(&["push", "q", "ask.json"]);
+    assert_eq!(
+        up.out["template"],
+        json!({ "name": "seats", "version": 1 }),
+        "{up:?}"
+    );
+
+    let read = ["template", "read", "seats", "--out", "copy.html"];
+    let copy = board.dir.join("copy.html");
+    for _ in 0..2 {
+        assert_eq!(
+            board.eng(&read).out,
+            json!({ "name": "seats", "version": 1, "saved": "copy.html" })
+        );
+    }
+    assert!(fs::read_to_string(&copy).unwrap().contains("content=\"1\""));
+    // It is being changed, and another reading must not take that away.
+    write("copy.html", &seats("Better"));
+    refused(&board.eng(&read), 2, "bad_file");
+    let replace = ["template", "save", "seats", "copy.html", "--version", "1"];
+    let clash = board.eng(&replace[..4]);
+    refused(&clash, 3, "version_required");
+    assert_eq!(clash.out["version"], 1);
+    assert_eq!(board.eng(&replace).out["version"], 2);
+    let old = board.eng(&["template", "read", "seats", "--version", "1"]);
+    assert!(old.out["html"].as_str().unwrap().contains("<title>Seats"));
+    refused(
+        &board.eng(&["template", "remove", "seats", "--version", "1"]),
+        3,
+        "version_moved",
+    );
+    for _ in 0..2 {
+        let gone = board.eng(&["template", "remove", "seats", "--version", "2"]);
+        assert_eq!(gone.out["state"], "removed");
+    }
+    refused(
+        &board.eng(&["push", "other", "ask.json"]),
+        2,
+        "unknown_template",
+    );
+    refused(&board.eng(&["template", "read", "seats"]), 3, "not_found");
+
+    let key = fs::read_to_string(board.dir.join("engineering")).unwrap();
+    write("key.html", &(seats("Key") + key.trim()));
+    let kept = board.eng(&["template", "save", "key", "key.html"]);
+    refused(&kept, 2, "bad_file");
+    fs::write(board.dir.join("bytes.html"), b"\xff\xfe").unwrap();
+    refused(
+        &board.eng(&["template", "save", "x", "bytes.html"]),
+        2,
+        "bad_file",
+    );
+}
+
+/// Nor does it ask for a token or an address: a template is written before there is one.
+#[test]
+fn the_guide_needs_no_board() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
+    let guide = run(&["template", "guide"]);
+    let text = String::from_utf8(guide.stdout).unwrap();
+    assert!(guide.status.success() && text.len() <= 5 * 1024);
+    for part in [
+        "kb-media",
+        "kb-compare",
+        "kb-pick",
+        "ask.answer(",
+        "template try",
+        "downloads",
+    ] {
+        assert!(text.contains(part), "{part}");
+    }
+    // The rest does need a token.
+    refused(&done(run(&["template", "list"])), 5, "bad_token");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn try_needs_no_board_and_writes_over_nothing_of_others() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
+    let write = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
+    write("seats.html", seats("Seats").as_bytes());
+    let tried = done(run(&["template", "try", "seats.html"]));
+    let want = json!({ "open": "seats.try.html", "placeholders": ["plan.png"] });
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
+    assert!(page.contains("connect-src data: blob:;") && page.contains("Trying a template"));
+
+    // The example may be another agent's: what it names is never read.
+    write("plan.png", PNG);
+    fs::remove_file(dir.join("seats.try.html")).unwrap();
+    let tried = done(run(&["template", "try", "seats.html"]));
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
+    assert!(!page.contains("iVBORw0KGgpub3QgcmVhbGx5AP8="));
+
+    let mut own = ask();
+    own["title"] = json!("</script><b>Friday");
+    own["data"] = json!({ "plan": { "path": "plan.png" }, "rows": [{}, { "name": "2" }] });
+    write("ask.json", own.to_string().as_bytes());
+    let with_ask = [
+        "template",
+        "try",
+        "seats.html",
+        "--data",
+        "ask.json",
+        "--out",
+        "x.html",
+    ];
+    let tried = done(run(&with_ask));
+    let want = json!({ "open": "x.html", "dataLacks": ["rows[].name: 1 of 2"] });
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("x.html")).unwrap();
+    // The picture is in it, and no text of the ask ends a script.
+    assert!(page.contains("iVBORw0KGgpub3QgcmVhbGx5AP8="), "no picture");
+    assert!(!page.contains("<b>Friday"));
+    assert_eq!(page.matches("</script").count(), 2);
+
+    // Written anew each time, but never over a file of somebody else's.
+    assert_eq!(done(run(&with_ask)).code, 0);
+    write("x.html", b"mine");
+    refused(&done(run(&with_ask)), 2, "bad_file");
+    assert_eq!(fs::read(dir.join("x.html")).unwrap(), b"mine");
+    let over_itself = ["template", "try", "seats.html", "--out", "seats.html"];
+    refused(&done(run(&over_itself)), 2, "bad_file");
+
+    // Nor anything that a program could read as its own.
+    for file in ["profile", ".zshrc", "run.sh"] {
+        let there = ["template", "try", "seats.html", "--out", file];
+        refused(&done(run(&there)), 2, "bad_file");
+        assert!(!dir.join(file).exists(), "{file}");
+    }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn try_takes_an_ask_and_the_same_one_corrected() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
+    write("seats.html", seats("Seats").as_bytes());
+    write("plan.png", PNG);
+    write("new.png", &[PNG, b"new"].concat());
+    let with = |plan: &str, rows: Value| {
+        let mut ask = ask();
+        ask["data"] = json!({ "plan": { "path": plan }, "rows": rows });
+        ask
+    };
+    let first = with("plan.png", json!([{ "name": "1" }]));
+    let second = with("new.png", json!([{}]));
+    let run = |asks: Value| {
+        write("asks.json", asks.to_string().as_bytes());
+        let args = ["template", "try", "seats.html", "--data", "asks.json"];
+        done(keelboard(&dir, &args).output().unwrap())
+    };
+    let tried = run(json!([first, second]));
+    let want = json!({ "open": "seats.try.html", "dataLacks": ["corrected: rows[].name"] });
+    assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
+    let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
+    // Each has its own picture.
+    for id in ["0", "1"] {
+        let address = format!("\"plan\":\"/_blob/{id:0>32}\"");
+        assert!(page.contains(&address), "{address}");
+    }
+
+    assert_eq!(run(json!([first])).code, 0);
+    let refusals = [json!([]), json!([first, first, first]), json!([first, 1])];
+    for asks in refusals {
+        refused(&run(asks), 2, "bad_ask");
+    }
+    let missing = with("no.png", json!([]));
+    refused(&run(json!([first, missing])), 2, "bad_file");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// With the same words, before there is anything on the board.
+#[test]
+fn try_refuses_what_saving_or_a_push_would() {
+    let dir = temp::temp_dir();
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
+    let write = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
+    let newer = "</title><meta name=keelboard content=2>";
+    write("seats.html", &seats("Seats"));
+    write("bad.html", "<p>x</p>");
+    write("newer.html", &seats("Newer").replace("</title>", newer));
+    write("large.html", &(seats("Large") + &" ".repeat(1 << 20)));
+    for (file, code) in [
+        ("bad.html", "invalid"),
+        ("newer.html", "newer_interface"),
+        ("large.html", "too_big"),
+        ("missing.html", "bad_file"),
+    ] {
+        refused(&done(run(&["template", "try", file])), 2, code);
+    }
+    let with = |field: &str, value: Value| {
+        let mut own = ask();
+        own[field] = value;
+        write("ask.json", &own.to_string());
+        let args = ["template", "try", "seats.html", "--data", "ask.json"];
+        done(run(&args))
+    };
+    let missing = json!({ "plan": { "path": "no.png" } });
+    refused(&with("data", missing), 2, "bad_file");
+    let named = json!([{ "key": "wood", "label": "Wood" }]);
+    refused(&with("options", named), 2, "invalid");
+    refused(&with("question", json!("?".repeat(2_001))), 2, "too_long");
+    refused(
+        &with("data", json!({ "x": "y".repeat(1 << 16) })),
+        2,
+        "too_big",
+    );
+    refused(&with("answer", json!("a")), 2, "invalid");
+    fs::remove_dir_all(&dir).unwrap();
 }

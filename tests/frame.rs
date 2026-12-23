@@ -25,7 +25,7 @@ mod temp;
 use temp::temp_dir;
 #[path = "common/template.rs"]
 mod template;
-use template::one_template;
+use template::{one_template, template_file};
 
 const T1: &str = "2026-12-21T09:00:00Z";
 /// As a browser sees the board through a proxy, which has another port and may rewrite `Host`.
@@ -371,4 +371,69 @@ fn of_too_many_keys_the_oldest_goes() {
         assert_eq!(board.ask_for("q", &[&origin], &seen(1)).0, 200);
     }
     assert_eq!(board.get(&first, &[]).0, 404);
+}
+
+/// The page takes the code of our own templates at its word. A file that an agent saved is none of them, whatever it
+/// is called.
+#[test]
+fn a_saved_template_is_shown_in_the_version_of_its_ask_and_is_never_ours() {
+    let board = Served::new();
+    let origin = format!("Origin: {ORIGIN}");
+    let file = board.files[0].clone();
+    board.store(move |s| {
+        let save = |s: &mut Store, name: &str, title: &str, version| {
+            let html = template_file(title, &json!({}));
+            s.save_template(&role(), name, &html, version).unwrap();
+        };
+        let named = |name: &str| {
+            let mut doc = ask(&file);
+            doc["template"] = json!(name);
+            doc
+        };
+        s.push(&role(), "ours", named("gallery"), None).unwrap();
+        save(s, "gallery", "First", Some(0));
+        s.push(&role(), "saved", named("gallery"), None).unwrap();
+        save(s, "gallery", "Second", Some(1));
+        s.remove_template(&role(), "gallery", 2).unwrap();
+    });
+    let shown = |id: &str| {
+        let made = board.ask_for(id, &[&origin], &seen(1)).2;
+        let url = made["url"].as_str().unwrap().to_owned();
+        (made["ours"] == true, board.get(&url, &[]).2, url)
+    };
+    let (ours, html, _) = shown("ours");
+    assert!(ours && !html.contains("<title>First"));
+    let (ours, html, url) = shown("saved");
+    assert!(!ours && html.contains("<title>First</title>"), "{ours}");
+    // Its files come by the same key.
+    let rows = board.files[0].replace("/_blob/", &url);
+    assert_eq!(board.get(&rows, &[]).0, 200);
+}
+
+/// Saving refuses it, so it has come in an archive. The page puts the reason into the box for a broken template.
+#[test]
+fn a_template_for_a_newer_interface_is_not_run() {
+    let dir = temp_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    s.save_template(&role(), "later", &template_file("Later", &json!({})), None)
+        .unwrap();
+    let mut doc = ask("none");
+    doc["template"] = json!("later");
+    s.push(&role(), "q", doc, None).unwrap();
+    drop(s);
+    let raw = rusqlite::Connection::open(&db).unwrap();
+    raw.execute_batch(
+        "update templates set html = replace(html, 'content=\"1\"', 'content=\"3\"')",
+    )
+    .unwrap();
+    drop(raw);
+    let board = Served::new();
+    let store = Store::open(&db).unwrap();
+    board.store(move |s| *s = store);
+    let (_, _, html) = board.get(&board.frame("q", 1), &[]);
+    assert!(html.contains("\"tooNew\":3"), "{html}");
+    assert!(!html.contains("<title>Later"), "it would run");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

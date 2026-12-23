@@ -26,7 +26,9 @@ mod ending;
 mod files;
 mod lengths;
 mod problems;
+pub(crate) mod templates;
 
+pub use crate::templates::file::MAX_TEMPLATE_BYTES;
 pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
@@ -126,16 +128,30 @@ create table problems(
 );
 ";
 
+/// The templates that agents save (ADR-0017): every version of one that something on the board needs, and of each
+/// name one that a push can name.
+const MIGRATION_7: &str = "
+create table templates(
+  name text not null,
+  version integer not null,
+  is_current integer not null,
+  html text not null,
+  primary key(name, version)
+);
+create unique index templates_current on templates(name) where is_current;
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 6] = [
+const MIGRATIONS: [&str; 7] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
     MIGRATION_4,
     MIGRATION_5,
     MIGRATION_6,
+    MIGRATION_7,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 6;
+pub(crate) const SCHEMA_VERSION: i64 = 7;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -216,6 +232,22 @@ fn check_id(id: &str) -> Result<()> {
     ))
 }
 
+/// What a push would say of `ask`, for one that no board has seen. The board fills in the three fields here, and
+/// `files` are left out, because only a push gives them their addresses.
+pub(crate) fn check_unpushed(mut ask: serde_json::Map<String, Value>) -> Result<()> {
+    ask.remove("files");
+    for (field, filled) in [
+        ("role", "engineering"),
+        ("status", "open"),
+        ("createdAt", "2026-01-01T00:00:00Z"),
+    ] {
+        ask.entry(field).or_insert_with(|| filled.into());
+    }
+    let role = ask["role"].as_str().unwrap_or_default();
+    let role = Role::new(role)?;
+    check_pushed(&role, "try", &ask.into()).map(drop)
+}
+
 /// What `role` may push: an open ask or a draft of its own, in the format. The size comes first, so no
 /// error quotes input of unbounded length.
 fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
@@ -245,6 +277,7 @@ fn check_pushed(role: &Role, id: &str, doc: &Value) -> Result<String> {
         "withdrawReason",
         "replacedBy",
         "removedAt",
+        templates::VERSION_FIELD,
     ] {
         if doc.get(field).is_some() {
             return Err(Error::Invalid(format!("only the board writes {field}")));
@@ -342,7 +375,7 @@ impl Store {
         self
     }
 
-    /// The templates an ask may name.
+    /// Those an ask may name beside the saved ones.
     pub fn with_templates(mut self, templates: Templates) -> Self {
         self.templates = templates;
         self
@@ -443,38 +476,41 @@ impl Store {
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
-    /// The same for the owner's page, which must not learn from it that agents are at work on a draft.
+    /// The same for the owner's page, which must not learn from it that agents are at work on a draft. A template
+    /// changes nothing there: an ask keeps the one it has.
     pub fn page_cursor(&self) -> Result<i64> {
-        let sql = "select coalesce((select seq from events where kind not glob 'draft.*'
+        let sql = "select coalesce((select seq from events
+                                    where kind not glob 'draft.*' and kind not glob 'template.*'
                                     order by seq desc limit 1), 0)";
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
-    }
-
-    /// What the example of the ask's template has and its `data` doesn't. Told, not refused: only the
-    /// template knows what it can do without.
-    pub fn data_lacks(&self, ask: &Value) -> Vec<String> {
-        let name = str_field(ask, "template").unwrap_or_default();
-        self.templates.lacks(name, ask.get("data"))
     }
 
     /// The ask as its last push left it, and the file of its template: what the owner's page puts into a
     /// frame. `created` and `version` name the ask the owner sees, as in an answer, so that marks made for
     /// one text never stand in another one. An ask that has ended still shows.
-    pub fn framed(&self, id: &str, created: &str, version: i64) -> Result<(Value, &str)> {
+    pub fn framed(&self, id: &str, created: &str, version: i64) -> Result<(Value, String)> {
         let doc = self.seen_ask(id, created, version)?;
-        let Some(name) = str_field(&doc, "template") else {
-            return Err(Error::Invalid(format!("{id} has no template")));
-        };
-        // One that came in an archive from a board with other templates.
-        match self.templates.html(name) {
-            Some(html) => Ok((doc, html)),
-            None => Err(self.templates.unknown(id, name)),
-        }
+        let html = self.kept_template(id, &doc)?;
+        Ok((doc, html))
+    }
+
+    /// Whether the template that [`Store::framed`] shows may load `blob`: the ask's `data` names it.
+    pub fn is_framed_data(
+        &self,
+        id: &str,
+        created: &str,
+        version: i64,
+        blob: BlobId,
+    ) -> Result<bool> {
+        let doc = self.seen_ask(id, created, version)?;
+        let mut files = HashSet::new();
+        blobs::refs_in(&doc["data"], &mut files);
+        Ok(doc.get("template").is_some() && files.contains(&blob))
     }
 
     /// The same for the `files` of the ask that a browser can show. Our `gallery` draws them, with them as its
     /// `data` in place of the ask's own.
-    pub fn framed_files(&self, id: &str, created: &str, version: i64) -> Result<(Value, &str)> {
+    pub fn framed_files(&self, id: &str, created: &str, version: i64) -> Result<(Value, String)> {
         let mut doc = self.seen_ask(id, created, version)?;
         let mut items = Vec::new();
         for file in doc["files"].as_array().into_iter().flatten() {
@@ -488,7 +524,7 @@ impl Store {
         }
         doc["data"] = json!({ "items": items });
         let gallery = self.templates.html(GALLERY);
-        Ok((doc, gallery.expect("it is one of our own")))
+        Ok((doc, gallery.expect("it is one of our own").into()))
     }
 
     /// Whether [`Store::framed_files`] shows `blob`.
@@ -515,12 +551,10 @@ impl Store {
     /// Whether what [`Store::framed`] or, with `files`, [`Store::framed_files`] gives for `ask` is code of
     /// keelboard's own.
     pub fn is_framed_by_ours(&self, ask: &Value, files: bool) -> bool {
-        let name = if files {
-            Some(GALLERY)
-        } else {
-            str_field(ask, "template")
-        };
-        name.is_some_and(|name| self.templates.is_ours(name))
+        match files {
+            true => self.templates.is_ours(GALLERY),
+            false => self.is_kept_from_us(ask),
+        }
     }
 
     fn seen_ask(&self, id: &str, created: &str, version: i64) -> Result<Value> {
@@ -620,7 +654,10 @@ impl Store {
                 check_state(role, &live, is_draft)?;
                 // As it reads back: a float may differ in its last bit from the one pushed.
                 let pushed = serde_json::from_str(&json)?;
-                if files::same_content(&tx, &*self.volume, &new, &pushed, &live.doc)? {
+                let old = templates::as_pushed(&live.doc);
+                if files::same_content(&tx, &*self.volume, &new, &pushed, &old)?
+                    && !templates::is_renewal(&tx, &self.templates, &live, if_version)?
+                {
                     return drafts::pushed(&tx, live);
                 }
                 check_correction(role, &live, &doc, if_version)?;
@@ -628,7 +665,7 @@ impl Store {
             }
         };
         agents::check_files(&tx, role, id, &doc, &new)?;
-        self.templates.check(id, &doc)?;
+        templates::keep_current(&tx, &self.templates, id, &mut doc)?;
         problems::forget(&tx, id)?;
         tx.execute(
             "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
@@ -638,7 +675,7 @@ impl Store {
                 role.as_str(),
                 if is_draft { "draft" } else { "open" },
                 version,
-                json
+                doc.to_string()
             ],
         )?;
         append(
@@ -652,8 +689,9 @@ impl Store {
             },
             Some(id),
             Some(role.as_str()),
-            json!({ "version": version }),
+            templates::pushed_payload(version, &doc),
         )?;
+        templates::sweep(&tx)?;
         let ask = Versioned {
             id: id.into(),
             version,
@@ -683,6 +721,7 @@ impl Store {
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
         problems::forget(&tx, id)?;
+        templates::sweep(&tx)?;
         let mut payload = json!({ "version": version });
         name_auth(&mut payload, auth);
         append(
