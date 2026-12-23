@@ -19,6 +19,8 @@ const REFUSALS = {
   end_moved: ["This ask was reopened and answered again since."],
   invalid: ["This option is no longer there.", "Choose another one."],
   too_big: ["Your text is too long.", "Shorten it and send again."],
+  too_long: ["What the template adds is too long.", "Shorten it in the template, or remove it."],
+  unknown_template: ["This board doesn't have the template of this ask."],
   disk_full: ["The board's disk is full.", "Free some space, then try again."],
   busy: ["The board is busy.", "Try again in a moment."],
   stopping: ["The board is stopping.", "Try again in a moment."],

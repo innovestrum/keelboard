@@ -62,9 +62,9 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
 
-keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. When an ask carries such data, this template says so, because it can't show it.
+keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Today there is one, a table ([decision record 0017](decisions/0017-templates.md)); without one the page shows the data as text.
 
-A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run in a sandboxed frame, a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
+A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run as a template does today, in a sandboxed frame: a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
 
 ## An example ask
 
@@ -127,6 +127,6 @@ The last field is the shop's own too: here, a list of the failed orders. The sho
 | **Data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |
 | **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |
-| **Template** | A ready page design. |
+| **Template** | A ready design that shows an ask's data, with code of its own. |
 
 Next: [How it works](03-how-it-works.md).

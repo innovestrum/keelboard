@@ -6,6 +6,8 @@
 //! It lets through any client that sends no `Origin` (CLI, `wget`, MCP clients), and any `Origin`
 //! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
 //! local callers apart is the job of the keys (`api::Door`), not this guard's.
+//! One route has only the `Host` half of it, because the page that calls it has no origin: the frame of
+//! a template (`api::frame`). It is for reading only, and its address is a secret.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -22,7 +24,7 @@ use tokio::sync::{watch, Mutex};
 use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
-use crate::api::{self, Api, Needs};
+use crate::api::{self, Api, Frames, Needs};
 use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
 use crate::listening::{End, Fetched, Heard, Listening, Patience, ToldProblems};
@@ -367,18 +369,24 @@ impl IntoResponse for Refusal {
     }
 }
 
-/// Exactly one `Host`, allowed, and the URI's authority too when the request names one;
-/// at most one `Origin`, and its host allowed.
-fn check(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refusal> {
+/// Exactly one `Host`, allowed, and the URI's authority too when the request names one.
+fn check_host(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refusal> {
     let mut hosts = headers.get_all(header::HOST).iter();
     let host = match (hosts.next(), hosts.next()) {
         (Some(h), None) => h.to_str().map_err(|_| Refusal::Host)?,
         _ => return Err(Refusal::Host),
     };
     let uri_ok = uri.authority().is_none_or(|a| policy.allows(a.as_str()));
-    if !policy.allows(host) || !uri_ok {
-        return Err(Refusal::Host);
+    if policy.allows(host) && uri_ok {
+        Ok(())
+    } else {
+        Err(Refusal::Host)
     }
+}
+
+/// The same, and at most one `Origin`, its host allowed.
+fn check(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refusal> {
+    check_host(policy, headers, uri)?;
     let mut origins = headers.get_all(header::ORIGIN).iter();
     match (origins.next(), origins.next()) {
         (None, _) => Ok(()),
@@ -400,6 +408,13 @@ async fn guard(State(policy): State<HostPolicy>, request: Request, next: Next) -
     }
 }
 
+async fn guard_host(State(policy): State<HostPolicy>, request: Request, next: Next) -> Response {
+    match check_host(&policy, request.headers(), request.uri()) {
+        Ok(()) => next.run(request).await,
+        Err(refusal) => refusal.into_response(),
+    }
+}
+
 /// `200 ok` once SQLite answers, `503` otherwise: what the container's `HEALTHCHECK` polls.
 async fn health(State(board): State<Board>) -> Response {
     match board.call_once(|s| s.ping()).await {
@@ -415,10 +430,23 @@ async fn blob(
     method: Method,
     headers: HeaderMap,
 ) -> Response {
-    let Some(id) = BlobId::parse(&id) else {
-        return (StatusCode::NOT_FOUND, "no such blob\n").into_response();
-    };
-    let range = range::asked(&method, &headers);
+    match BlobId::parse(&id) {
+        Some(id) => stored_file(&board, id, &method, &headers).await,
+        None => no_such_blob(),
+    }
+}
+
+pub(crate) fn no_such_blob() -> Response {
+    (StatusCode::NOT_FOUND, "no such blob\n").into_response()
+}
+
+pub(crate) async fn stored_file(
+    board: &Board,
+    id: BlobId,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Response {
+    let range = range::asked(method, headers);
     // Size and bytes under one lock, so nothing can delete the file in between.
     let read = move |s: &mut Store| {
         let Some(meta) = s.blob_info(id)? else {
@@ -435,7 +463,7 @@ async fn blob(
     };
     match board.call(read).await {
         Ok(Ok(Some(response))) => response,
-        Ok(Ok(None)) => (StatusCode::NOT_FOUND, "no such blob\n").into_response(),
+        Ok(Ok(None)) => no_such_blob(),
         Ok(Err(e)) => {
             eprintln!("keelboard: blob {id}: {e}");
             (StatusCode::INTERNAL_SERVER_ERROR, "blob unreadable\n").into_response()
@@ -476,7 +504,7 @@ pub(crate) fn blob_response(blob: Blob) -> Response {
     (inert(), headers, blob.bytes).into_response()
 }
 
-fn inert() -> [(HeaderName, &'static str); 2] {
+pub(crate) fn inert() -> [(HeaderName, &'static str); 2] {
     [
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (
@@ -495,14 +523,18 @@ pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
     let files = api::guarded(files, Needs::SignInOrCookie, &api).layer(middleware::map_response(
         |reply: Response| async { (inert(), reply).into_response() },
     ));
+    let frames = Frames::default();
+    let framed = api::frame_routes(board.clone(), &api, frames.clone())
+        .layer(middleware::from_fn_with_state(policy.clone(), guard_host));
     // Open to anybody: the health check, and the page, which holds no board data and has the form.
     Router::new()
         .route("/healthz", get(health))
         .with_state(board.clone())
         .merge(page::routes())
         .merge(files)
-        .nest("/api", api::routes(board, api))
+        .nest("/api", api::routes(board, api, frames))
         .layer(middleware::from_fn_with_state(policy, guard))
+        .merge(framed)
 }
 
 #[cfg(test)]

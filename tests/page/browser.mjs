@@ -88,11 +88,10 @@ export class Browser {
 
   /**
    * A new tab. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
-   * `beside` names one.
+   * `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
    */
-  async open(url, { phone = false, beside = null } = {}) {
-    const { browserContextId } =
-      beside ?? (await this.send("Target.createBrowserContext"));
+  async open(url, { phone = false, beside = null, ordinary = false } = {}) {
+    const { browserContextId } = ordinary ? {} : (beside ?? (await this.send("Target.createBrowserContext")));
     const { targetId } = await this.send("Target.createTarget", {
       url: "about:blank", browserContextId, newWindow: true, // in one window only the last tab is visible
     });
@@ -106,9 +105,26 @@ export class Browser {
       await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     }
     page.browserContextId = browserContextId;
-    page.close = () => this.send("Target.disposeBrowserContext", { browserContextId });
+    page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;
     return page;
+  }
+
+  /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others. */
+  async frameIn(page, ask = null) {
+    const address = ask && (await page.get(`[...cards.values()].find((card) => card.ask.id === ${JSON.stringify(ask)}).stage.frame.src`));
+    const target = await until("the frame is there", async () => {
+      const { targetInfos } = await this.send("Target.getTargets");
+      return targetInfos.find(({ type, url, browserContextId }) => browserContextId === page.browserContextId &&
+        type === "iframe" && (address ? url === address : url.includes("/_frame/")));
+    });
+    const { sessionId } = await this.send("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+    const frame = new Page((call, params) => this.send(call, params, sessionId));
+    this.#pages.set(sessionId, frame);
+    for (const domain of ["Runtime", "Log"]) await frame.send(`${domain}.enable`);
+    frame.url = target.url;
+    await until("its document is parsed", () => frame.get(`document.readyState === "complete"`));
+    return frame;
   }
 
   async stop() {
@@ -169,13 +185,13 @@ export class Page {
 
   async #reply({ requestId, request }) {
     const reply = await this.#answer(request);
-    const { status = 200, type = "application/json", body = "" } = reply ?? {};
+    const { status = 200, type = "application/json", body = "", headers = {} } = reply ?? {};
     const [call, params] =
       reply === null ? ["continueRequest"]
       : reply === "lost" ? ["failRequest", { errorReason: "ConnectionReset" }]
       : ["fulfillRequest", {
           responseCode: status,
-          responseHeaders: [{ name: "Content-Type", value: type }],
+          responseHeaders: Object.entries({ "Content-Type": type, ...headers }).map(([name, value]) => ({ name, value })),
           body: Buffer.from(body).toString("base64"),
         }];
     // The page may have given the request up meanwhile.

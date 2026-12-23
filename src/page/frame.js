@@ -1,0 +1,220 @@
+"use strict";
+
+// Stands before the template of an ask in its frame (ADR-0017): gives it `ask`, and talks to the owner's page.
+// The template could say all of this as well, so the page checks each word of it.
+
+(() => {
+  const NOT_NOW = "it counts only while the owner clicks or types in the template, so nothing was prepared";
+  /** WebKit keeps the text of an error in such a frame to itself. */
+  const MUTE = "an error, but this browser doesn't say which: open the ask in Chrome to see it";
+  /** Below what the board can read, with room for what is around it. */
+  const DEEPEST = 64;
+  const TOLD_EVERY = 1_000;
+  /** As the page has it: so long after a press another option can still be chosen. */
+  const PRESS_LASTS = 30_000;
+
+  const source = document.getElementById("keelboard-given");
+  const { ask: given, files, limits } = JSON.parse(source.textContent);
+  /** Lines above the template: an error names the one in the author's own file. */
+  const ours = Number(source.dataset.lines);
+  source.remove();
+
+  /** A template may have a `parent` of its own. */
+  const page = window.parent;
+  /** With each message Chrome says whether there was a press in here, which the template can't make up. */
+  const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+  /** The board keeps a file under one address, and the one here goes with this frame. */
+  const outside = (data) => JSON.parse(JSON.stringify(data).replaceAll(files, "/_blob/"));
+  const inside = (data) => JSON.parse(JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`));
+
+  // ---- what the owner has marked ----
+
+  const current = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+  current.data = inside(current.data);
+  /** The page has changed `current`, and the template is hearing of it. */
+  let changing = false;
+  /** The last sign of the owner in here, and whether a finger or a button is still down. */
+  let touched = -Infinity;
+  let down = false;
+  /** Prepared by a finger before the page could see that the owner is in here. */
+  let held = null;
+
+  /** What is wrong with what the template gave to `answer`, or nothing. */
+  function wrongIn(part) {
+    if (part === null) return "";
+    if (typeof part !== "object" || Array.isArray(part)) return "it takes {choice, words, data}, or null";
+    const odd = Object.keys(part).filter((name) => !["choice", "words", "data"].includes(name));
+    if (odd.length) return `it knows choice, words and data, not ${odd.join(", ")}`;
+    const { choice, words, data } = part;
+    if (choice != null && !given.options.some(({ key }) => key === choice)) return `the ask has no option ${JSON.stringify(choice)}`;
+    if (words != null && typeof words !== "string") return "words has to be a text";
+    if (data != null && (typeof data !== "object" || Array.isArray(data))) return "data has to be an object";
+    return "";
+  }
+
+  /** As it can be stored: a date becomes text, and what JSON doesn't know goes. */
+  function asJson(data) {
+    const plain = JSON.parse(JSON.stringify(data));
+    if (deeper(plain, DEEPEST)) throw new Error(`it is nested more than ${DEEPEST} levels deep`);
+    return Object.keys(plain).length ? plain : null;
+  }
+
+  const deeper = (value, levels) =>
+    value !== null && typeof value === "object" && (levels === 0 || Object.values(value).some((item) => deeper(item, levels - 1)));
+
+  /** Prepares the answer. The owner sees it in the card, and only the page's own button sends it. */
+  function answer(part) {
+    const wrong = wrongIn(part);
+    if (wrong) return refuse(`${wrong}. Nothing was prepared`, true);
+    const next = {};
+    if (part === null || part.choice !== undefined) next.choice = part?.choice ?? null;
+    if (part === null || part.words !== undefined || part.data !== undefined) {
+      next.words = outside(part?.words ?? "").trim();
+      try {
+        next.data = part?.data ? asJson(part.data) : null;
+      } catch (cause) {
+        return refuse(`data can't be made JSON: ${cause.message}. Nothing was prepared`, true);
+      }
+    }
+    const quiet = performance.now() - touched;
+    const here = document.hasFocus() || quiet < 1_000;
+    // The focus stays when the owner goes away, so an option takes a press as well.
+    const chooses = "choice" in next && next.choice !== current.choice;
+    if (changing || !here || (chooses && quiet > PRESS_LASTS)) return refuse(NOT_NOW, false);
+    take(next);
+    const over = tooMuch(next);
+    return over ? refuse(`${over}. The owner can't send it like this`, false) : { ok: true };
+  }
+
+  function take(next) {
+    // What stands on marks for an older ask stays old until the owner has checked it.
+    if ("words" in next && !next.words && !next.data) current.askVersion = given.version;
+    Object.assign(current, next);
+    const sent = { ...next, ...(next.data && { data: outside(next.data) }) };
+    if (document.hasFocus()) {
+      tell({ answer: sent });
+      return;
+    }
+    held = { ...held, ...sent };
+    setTimeout(flush, 60);
+  }
+
+  function tooMuch({ words = "", data }) {
+    const letters = [...words].length;
+    const bytes = data ? new TextEncoder().encode(JSON.stringify(outside(data))).length : 0;
+    if (letters > limits.words) return `words has ${letters} characters, at most ${limits.words} go`;
+    return bytes > limits.data ? `data takes ${bytes} bytes as JSON, at most ${limits.data} go` : "";
+  }
+
+  /** `lost`: the owner has marked something, and it isn't in the answer. */
+  function refuse(problem, lost) {
+    console.error(`ask.answer: ${problem}`);
+    tell({ refused: `ask.answer: ${problem}`, lost });
+    return { ok: false, problem };
+  }
+
+  function flush() {
+    if (down) return;
+    if (held) tell({ answer: held });
+    held = null;
+  }
+
+  window.ask = Object.assign(given, { current, answer, onchange: null });
+  /** The options that can be chosen in here. With all of them the page folds its own list. May be left out. */
+  Object.defineProperty(given, "covers", { set: (keys) => tell({ covers: keys }) });
+
+  /** The owner has chosen, removed or brought something back on the page. */
+  function change(next) {
+    const marks = ({ words, data }) => JSON.stringify([words, data]);
+    const moved = marks(next) !== marks(current);
+    if (!moved && next.choice === current.choice && next.askVersion === current.askVersion) return;
+    Object.assign(current, next);
+    if (!given.onchange) {
+      // It would go on showing what no longer counts. Loaded anew, it starts from what does.
+      if (moved) tell({ deaf: true });
+      return;
+    }
+    changing = true;
+    try {
+      given.onchange();
+    } finally {
+      changing = false;
+    }
+  }
+
+  addEventListener("message", ({ source: from, data }) => {
+    if (from !== page || data?.keelboard !== 1) return;
+    if (data.ping) tell({ pong: data.ping });
+    if (data.current) change({ ...data.current, data: inside(data.current.data) });
+  });
+
+  // ---- the owner in here ----
+
+  let told = -Infinity;
+  function isHere(sign) {
+    if (sign !== "pointerdown" && performance.now() - told < TOLD_EVERY) return;
+    told = performance.now();
+    tell({ here: true });
+  }
+  for (const sign of ["pointerdown", "pointermove", "touchmove", "wheel", "keydown", "input", "click"]) {
+    addEventListener(sign, ({ isTrusted }) => {
+      if (!isTrusted) return;
+      if (!["pointermove", "wheel"].includes(sign)) touched = performance.now();
+      isHere(sign);
+    }, { capture: true, passive: true });
+  }
+  addEventListener("pointerdown", () => (down = true), true);
+  for (const end of ["pointerup", "pointercancel", "touchend"]) {
+    addEventListener(end, ({ isTrusted }) => {
+      down = false;
+      if (isTrusted && !document.hasFocus()) focus();
+      setTimeout(flush, 60);
+    }, true);
+  }
+  // It reaches the frame a moment after the press that brings it.
+  addEventListener("focus", ({ target }) => {
+    if (target === window) flush();
+  });
+  // By keyboard only: a click must not move what is under it. The page scrolls, not the frame.
+  addEventListener("focusin", ({ target }) => {
+    if (!target.matches(":focus-visible")) return;
+    const { top, bottom } = target.getBoundingClientRect();
+    tell({ show: [top, bottom] });
+  });
+
+  // ---- height and errors ----
+
+  // One that changes a size makes a browser report "ResizeObserver loop", which harms nothing, and WebKit doesn't
+  // say that it is only this. A frame later there is no loop.
+  window.ResizeObserver = class extends ResizeObserver {
+    constructor(callback) {
+      super((...seen) => requestAnimationFrame(() => callback(...seen)));
+    }
+  };
+  let ready = false;
+  const lineOf = (number) => (number > ours ? number - ours : 0);
+  const lineIn = (stack) => lineOf(Number(/\/_frame\/[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
+  addEventListener("error", ({ message, lineno, error }) => {
+    if (!message) return;
+    const text = /^Script error\.?$/.test(message) ? MUTE : message.replace(/^Uncaught /, "");
+    tell({ error: text, line: lineOf(lineno) || lineIn(error?.stack), ready });
+  });
+  addEventListener("unhandledrejection", ({ reason }) => {
+    tell({ error: String(reason?.message ?? reason), line: lineIn(reason?.stack), ready });
+  });
+  addEventListener("securitypolicyviolation", ({ blockedURI, lineNumber }) => {
+    if (/^(http|ws)s?:/.test(blockedURI)) tell({ blocked: blockedURI, line: lineOf(lineNumber) });
+  });
+  const measure = () => {
+    const { marginTop, marginBottom } = getComputedStyle(document.body);
+    tell({ height: Math.ceil(document.body.getBoundingClientRect().height + parseFloat(marginTop) + parseFloat(marginBottom)) });
+  };
+  addEventListener("load", () => {
+    ready = true;
+    new ResizeObserver(measure).observe(document.body);
+    measure();
+    tell({ ready: true });
+  });
+  // The page then knows that the frame is there, and that a silence is the template's.
+  tell({ begun: true });
+})();

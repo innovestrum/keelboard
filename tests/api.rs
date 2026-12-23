@@ -203,7 +203,7 @@ fn the_board_names_each_files_kind_and_only_hints_at_data() {
     let lost = files[4]["url"].as_str().unwrap().to_owned();
     let mut full = ask(T1);
     full["files"] = json!(files);
-    full["data"] = json!({ "secretish": 118 });
+    full["data"] = json!({ "threshold": 118 });
     store.push(&role(), "full", full, None).unwrap();
     push(&mut store, "plain");
     let store = without_file(store, &lost);
@@ -212,9 +212,8 @@ fn the_board_names_each_files_kind_and_only_hints_at_data() {
     let files = board["asks"][0]["files"].as_array().unwrap();
     let kinds: Vec<_> = files.iter().map(|f| &f["kind"]).collect();
     assert_eq!(kinds, ["picture", "sound", "video", "download", "missing"]);
-    assert_eq!(board["asks"][0]["hasData"], true);
-    assert_eq!(board["asks"][1]["hasData"], false);
-    assert!(!board.to_string().contains("secretish"), "{board}");
+    assert_eq!(board["asks"][0]["data"], json!({ "threshold": 118 }));
+    assert!(board["asks"][1].get("data").is_none(), "{board}");
     stop(server);
 }
 
@@ -565,8 +564,8 @@ fn several_answers_come_in_one_call_and_each_gets_its_own_reply() {
     assert_eq!(stored["data"], json!({ "rows": [1, 2] }));
     let one = &saved["one"];
     assert_eq!(
-        [&one["choice"], &one["for"], &one["auth"], &one["hasData"]],
-        [&json!("a"), &json!(T1), &json!("owner-key"), &json!(false)]
+        [&one["choice"], &one["for"], &one["auth"], &one["data"]],
+        [&json!("a"), &json!(T1), &json!("owner-key"), &Value::Null]
     );
     let codes = reply["refused"].as_object().unwrap().iter();
     let codes: Vec<_> = codes

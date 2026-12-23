@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21, [#57 decision](https://github.com/innovestrum/keelboard/issues/57#issuecomment-7923895391))
 - Issue: #57
-- Changed by [0017](0017-templates.md) (proposed, #44): the rich parts of point 1 come as templates, and templates that agents write come before project pages; no extra confirm step (point 5)
+- Changed by [0017](0017-templates.md) (accepted for what is built, #44): the rich parts of point 1 come as templates, and templates that agents write come before project pages; no extra confirm step (point 5)
 - Moves: [0007](0007-universal-board.md), points 4 and 5, and names a risk for point 1. The rest of 0007 stands.
 
 ## Context

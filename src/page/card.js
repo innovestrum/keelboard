@@ -20,6 +20,8 @@ const AFTER = {
 const CHANGED = "The question has changed since you marked this. Check that it still fits:";
 /** Nothing has to be done: the agent is told `corrected` with that answer. */
 const CHANGED_AFTER = "The question has changed since your answer. The agent sees that it is for an older one. To answer the new one, check:";
+/** While what the template added keeps the answer here. */
+const BLOCKED = "It isn't sent like this: see above.";
 const UNCHECKED = "It isn't sent until you have checked what you marked.";
 const EMPTY = "Nothing is marked, so your earlier answer still counts.";
 const NOT_SENT = "Not sent. Your text is kept. Send it again.";
@@ -57,7 +59,7 @@ function keepDraft(key, draft) {
 const labelOf = ({ options }, choice) => options?.find(({ key }) => key === choice)?.label ?? null;
 
 /** All of it was made for the ask as it stands. The option's text of now is what the owner chose. */
-const madeNow = (ask, { choice }) => ({ choice: ask.version, label: labelOf(ask, choice), note: ask.version });
+const madeNow = (ask, { choice }) => ({ choice: ask.version, label: labelOf(ask, choice), note: ask.version, extra: ask.version });
 
 /**
  * The same for a draft that a page from before versions left: it holds the ask as it was. TODO(#96): goes when
@@ -70,8 +72,8 @@ function madeThen({ ask, choice }, now) {
 
 // ---- one ask ----
 
-const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim();
-const isBlank = ({ choice, note }) => choice === null && !note.trim();
+const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim() && sameExtra(a.extra ?? null, b.extra ?? null);
+const isBlank = ({ choice, note, extra }) => choice === null && !note.trim() && !extra;
 
 /** One old option: what it says now and, where that is known and another text, what it said then. */
 function optionLine(now, then) {
@@ -87,9 +89,9 @@ class Card {
   constructor(ask) {
     this.key = keyOf(ask);
     this.draft = drafts.get(this.key) ?? null;
-    /** For which version the option and the note were made, and what the option said; null: as the answer says. */
+    /** For which version each part was made, and what the option said; null: as the answer says. */
     this.at = this.draft && (this.draft.at ?? madeThen(this.draft, ask));
-    /** What "Remove all" or "Take back" took away, until the owner goes on. */
+    /** What the button in `by` took away, "all", "back" or "words", until the owner goes on. */
     this.undo = null;
     this.answer = null;
     /** The ask is no longer on the board; the card stays for the text the owner hasn't sent. */
@@ -110,6 +112,12 @@ class Card {
     /** The owner has just sent an answer and hasn't been told yet who listens. */
     this.untold = false;
     this.armed = false;
+    /** The template at work, while the card is open. */
+    this.stage = null;
+    /** The last one that was: how high it was, and whether all options could be chosen in it. */
+    this.before = null;
+    /** The owner has the whole list in sight, and it stays until the card is folded. */
+    this.unfolded = false;
     Object.assign(this, copyOf("card"));
     this.name = `ask-${++Card.count}`;
     this.nameParts();
@@ -131,20 +139,34 @@ class Card {
 
   listen() {
     const { head, options, clear, note, again, next, back, later, dismiss, remove, keep, removeAll, undo } = this.part;
+    const { extraBack, extraDrop, extraRemove, extraUndo, showAll } = this.part;
     head.addEventListener("click", () => this.toggle(!this.expanded));
-    options.addEventListener("change", () => this.choose(this.form().choice));
+    options.addEventListener("change", () => {
+      this.unfolded = true;
+      this.choose(this.form().choice);
+    });
+    showAll.addEventListener("click", () => {
+      this.unfolded = true;
+      this.render();
+      (options.querySelector("input:checked") ?? options.querySelector("input")).focus();
+    });
     note.addEventListener("input", () => this.type(note.value));
     keep.addEventListener("click", () => this.keep());
     removeAll.addEventListener("click", () => this.removeAll());
     undo.addEventListener("click", () => this.bringBack());
     clear.addEventListener("click", () => {
-      this.fill({ choice: null, note: note.value });
-      this.choose(null);
-      options.querySelector("input")?.focus();
+      this.pick(null);
+      (options.hidden ? showAll : options.querySelector("input"))?.focus();
     });
+    extraBack.addEventListener("click", () => {
+      this.pick(this.held.extra.wordsFor);
+      next.focus();
+    });
+    for (const button of [extraDrop, extraRemove]) button.addEventListener("click", () => this.dropExtra());
+    extraUndo.addEventListener("click", () => this.bringBack());
     again.addEventListener("click", () => this.useAgain());
     next.addEventListener("click", () => this.next());
-    back.addEventListener("click", () => (this.undo ? this.bringBack() : this.takeBack()));
+    back.addEventListener("click", () => (this.undo?.by === "back" ? this.bringBack() : this.takeBack()));
     later.addEventListener("click", () => this.postpone());
     dismiss.addEventListener("click", () => this.dismiss());
     // The second click of a double click must not confirm what the first one asked.
@@ -184,35 +206,43 @@ class Card {
 
   /** What the form holds when the owner has changed nothing. */
   get saved() {
-    const { choice = null, note = "" } = this.answer ?? {};
-    return { choice: choice === "later" ? null : choice, note };
+    const { choice = null, note = "", wordsFor = null } = this.answer ?? {};
+    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.answer ?? {}) };
   }
 
   /** What stands in the form, also an option that the ask no longer has. */
   get held() {
-    const { choice, note } = this.draft ?? this.saved;
-    return { choice, note };
+    const { choice, note, extra = null } = this.draft ?? this.saved;
+    return { choice, note, extra };
   }
 
   /** For which version each part of `held` was made. An answer from before `askVersion` existed can't tell. */
   get made() {
     const { version } = this.ask;
     const answered = isOlder(this.answer, this.ask) ? this.answer.askVersion : version;
-    return this.at ?? { choice: answered, label: null, note: answered };
+    return this.at ?? { choice: answered, label: null, note: answered, extra: answered };
   }
 
   /** The parts of `held` that were made for another text than the ask has now: they don't go out unchecked. */
   get old() {
     if (this.closed || this.gone) return [];
     const { held, made } = this;
-    const filled = { choice: held.choice !== null, note: Boolean(held.note.trim()) };
-    return ["choice", "note"].filter((part) => filled[part] && made[part] !== this.ask.version);
+    const filled = { choice: held.choice !== null, note: Boolean(held.note.trim()), extra: Boolean(held.extra) };
+    return ["choice", "note", "extra"].filter((part) => filled[part] && made[part] !== this.ask.version);
+  }
+
+  /** Why what the template added can't go: "long", or "other" if it was made for another option. */
+  get blocked() {
+    const { choice, extra } = this.held;
+    if (!this.draft || !extra || this.closed || this.gone) return "";
+    if (overIn(extra)) return "long";
+    return extra.wordsFor !== null && extra.wordsFor !== choice ? "other" : "";
   }
 
   /** Something is chosen or written, and it isn't what the agent has already: it goes with the one button. */
   get prepared() {
     if (!this.draft || this.closed || this.gone || this.sending) return false;
-    return !isBlank(this.draft) && !this.old.length;
+    return !isBlank(this.draft) && !this.old.length && !this.blocked;
   }
 
   /** Prepared before another answer came, from another device say. Sending would replace that one. */
@@ -228,14 +258,15 @@ class Card {
   /** What the owner prepared and can no longer send from here: the option as they saw it, then the note. */
   get stranded() {
     if (!this.draft || !(this.gone || this.closed)) return "";
-    const { choice, note } = this.draft;
+    const { choice, note, extra } = this.held;
     const label = choice === null ? "" : (this.made.label ?? labelOf(this.ask, choice) ?? "");
-    return [label, note.trim()].filter(Boolean).join("\n");
+    const added = extra && inSight(extra.words || JSON.stringify(extra.data));
+    return [label, added, note.trim()].filter(Boolean).join("\n");
   }
 
   form() {
     const choice = this.part.options.querySelector("input:checked")?.value ?? null;
-    return { choice, note: this.part.note.value };
+    return { choice, note: this.part.note.value, extra: this.held.extra };
   }
 
   fill({ choice, note }) {
@@ -271,7 +302,54 @@ class Card {
     const { held, made, ask } = this;
     // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
     const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
-    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note }, again);
+    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note, extra: made.extra }, again);
+  }
+
+  /** The same, by one of the card's own buttons. */
+  pick(choice) {
+    this.fill({ ...this.held, choice });
+    this.choose(choice);
+  }
+
+  /**
+   * The owner has marked something in the template. What it adds to marks for an older text stays as old as
+   * they are. Unless the browser vouches for the press, it waits for the button.
+   */
+  take({ choice, extra }, isSure) {
+    if (this.closed || this.gone) return;
+    const { held, made, ask, old } = this;
+    const next = { ...held, ...(choice !== undefined && { choice }), ...(extra !== undefined && { extra }) };
+    const at = {
+      ...made,
+      ...(choice !== undefined && { choice: ask.version, label: labelOf(ask, choice) }),
+      ...(extra !== undefined && !old.includes("extra") && { extra: ask.version }),
+    };
+    const again = this.draft?.again === true || (this.reopened && !isBlank(next) && "chosen");
+    this.edited(next, at, again);
+    if (!isSure) this.holdBack();
+    this.fill(this.held);
+  }
+
+  /** What the template shows as marked. */
+  marks() {
+    const { ask, held, made } = this;
+    const { choice, extra } = held;
+    return {
+      choice: labelOf(ask, choice) === null ? null : choice,
+      words: extra?.words ?? "",
+      data: extra?.data ?? null,
+      askVersion: extra ? made.extra : ask.version,
+    };
+  }
+
+  /** The words and the data of the template go, together. */
+  dropExtra() {
+    const undo = { ...this.draft, ...this.held, at: this.made, by: "words" };
+    this.edited({ ...this.held, extra: null }, this.made, this.draft?.again);
+    this.undo = undo;
+    this.render();
+    this.part.extraUndo.focus();
+    announce("What the template added is removed.");
   }
 
   /** Writing on doesn't mean that the owner has seen a change: it may have come in the middle of a word. */
@@ -298,8 +376,8 @@ class Card {
   }
 
   removeAll() {
-    const undo = { ...this.draft, ...this.held, at: this.made };
-    const nothing = { choice: null, note: "" };
+    const undo = { ...this.draft, ...this.held, at: this.made, by: "all" };
+    const nothing = { choice: null, note: "", extra: null };
     this.edited(nothing, madeNow(this.ask, nothing));
     this.fill(nothing);
     this.undo = undo;
@@ -309,7 +387,7 @@ class Card {
 
   /** Back to what the agent has, or to nothing. The same button then brings it back. */
   takeBack() {
-    const undo = { ...this.draft, at: this.at, inPlace: true };
+    const undo = { ...this.draft, at: this.at, by: "back" };
     this.edited(null, null);
     this.fill(this.held);
     this.undo = undo;
@@ -318,8 +396,8 @@ class Card {
   }
 
   bringBack() {
-    const { choice, note, at, again, over, waits, inPlace: stays } = this.undo;
-    this.edited({ choice, note }, at, again);
+    const { choice, note, extra = null, at, again, over, waits, by } = this.undo;
+    this.edited({ choice, note, extra }, at, again);
     // Nobody has looked at it anew: what kept it from going by itself still does.
     if (this.draft && over !== undefined) {
       Object.assign(this.draft, { over, waits });
@@ -328,7 +406,8 @@ class Card {
     }
     this.fill(this.held);
     this.render();
-    if (!stays) (this.old.length ? this.part.removeAll : this.part.next).focus();
+    if (by === "words") this.part.extraRemove.focus();
+    if (by === "all") (this.old.length ? this.part.removeAll : this.part.next).focus();
   }
 
   edited(held, at, again = false) {
@@ -341,7 +420,7 @@ class Card {
     this.render();
     goneOnWith(this, true);
     count();
-    if (this.prepared !== was) announce(this.prepared ? "Ready to send." : "Not marked any more.");
+    if (this.prepared !== was) announce(this.prepared ? "Ready to send." : this.blocked ? this.whyBlocked() : "Not marked any more.");
   }
 
   /** Folds this one, and goes on to an ask that still has nothing prepared. */
@@ -358,12 +437,14 @@ class Card {
     const { letter } = this;
     this.letter = null;
     // Saved after all, though its reply was lost.
-    if (answered && letter && answer.choice === letter.body.choice && answer.note === letter.body.note.trim()) {
+    if (answered && letter && answer.choice === letter.body.choice && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
       this.accepted(answer, letter);
     }
     this.ask = ask;
     this.answer = answer;
     this.heard = heard;
+    // From another device: a mark that still waits was made before it.
+    if (answered) this.stage?.letGo();
     // It was about the lock, and that is off.
     if (wasClosed && !this.closed && ["late", "answer"].includes(this.told)) {
       this.refusal = "";
@@ -409,7 +490,8 @@ class Card {
   }
 
   get lateWords() {
-    return `Your ${this.draft.note.trim() ? "text" : "choice"} was not sent.`;
+    const { note, extra } = this.draft;
+    return `Your ${note.trim() || extra?.words ? "text" : extra ? "answer" : "choice"} was not sent.`;
   }
 
   /** The ask left the board. True while the card has something the owner must still see. */
@@ -429,20 +511,106 @@ class Card {
   renderOld() {
     const { corrected, correctedText, oldParts, keep, undone } = this.part;
     const { old, held, made, ask } = this;
-    undone.hidden = !this.undo || this.undo.inPlace || this.closed || this.gone;
+    undone.hidden = this.undo?.by !== "all" || this.closed || this.gone;
     corrected.hidden = !old.length;
     if (corrected.hidden) return;
     const label = labelOf(ask, held.choice);
     const lost = old.includes("choice") && label === null;
-    keep.hidden = lost && !held.note.trim();
-    keep.textContent = lost ? "Checked, keep only the note" : "Checked, keep it";
-    const lines = old.map((part) => (part === "note" ? ["your note"] : optionLine(label, made.label)));
+    keep.hidden = lost && !held.note.trim() && !held.extra;
+    keep.textContent = lost ? `Checked, keep only the ${held.extra ? "rest" : "note"}` : "Checked, keep it";
+    const names = { note: ["your note"], extra: ["what the template adds, below: it was made for the older question"] };
+    const lines = old.map((part) => names[part] ?? optionLine(label, made.label));
     const shown = JSON.stringify([this.answered && !this.draft, old, label, made.label]);
     // Filled anew, a screen reader would read it out at each update.
     if (oldParts.dataset.shown === shown) return;
     oldParts.dataset.shown = shown;
     correctedText.textContent = this.answered && !this.draft ? CHANGED_AFTER : CHANGED;
     oldParts.replaceChildren(...lines.map((line) => el("li", {}, ...line)));
+  }
+
+  /** What the template adds, all of it, and why it can't go like this, if it can't. */
+  renderExtra() {
+    const { extra, extraTitle, extraWhy, extraWhyText, extraBack, extraWhat, extraRemove, extraGone } = this.part;
+    const { held, blocked, draft, ask } = this;
+    const frozen = this.closed || this.gone;
+    extraGone.hidden = this.undo?.by !== "words" || frozen;
+    extra.hidden = !held.extra || this.gone || Boolean(this.stranded);
+    if (extra.hidden) return;
+    extra.classList.toggle("wrong", Boolean(blocked));
+    extraWhy.hidden = !blocked;
+    const why = blocked ? this.whyBlocked() : "";
+    if (extraWhyText.textContent !== why) extraWhyText.textContent = why;
+    const { wordsFor } = held.extra;
+    const back = blocked === "other" ? labelOf(ask, wordsFor) : null;
+    extraBack.hidden = back === null;
+    extraBack.replaceChildren("Back to \u201C", quoted(back ?? ""), "\u201D");
+    if (draft) extraTitle.textContent = blocked || this.old.length ? "The template adds:" : "Goes with your answer:";
+    else extraTitle.textContent = this.answered || this.closed ? "Went with your answer:" : "Kept from before:";
+    // Beside the button that says the same in words.
+    extraRemove.hidden = frozen || Boolean(blocked);
+    const shown = JSON.stringify([held.extra.words, held.extra.data]);
+    // Filled anew, the data would fold while the owner reads it.
+    if (extraWhat.shown === shown) return;
+    extraWhat.shown = shown;
+    extraWhat.replaceChildren(...extraView(held.extra));
+  }
+
+  /**
+   * The page's own list, or one line of it with what is chosen, when all of it can be chosen in the template.
+   * The line is the page's too: no template can draw or hide it.
+   */
+  foldOptions() {
+    const { options, chosen, chosenTexts, showAll } = this.part;
+    const all = this.ask.options ?? [];
+    const covered = Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
+    // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
+    if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
+    const folds = covered && !this.unfolded;
+    options.hidden = !all.length || folds;
+    chosen.hidden = !folds;
+    if (!folds) return;
+    const { choice } = this.held;
+    chosen.classList.toggle("some", choice !== null);
+    showAll.textContent = all.length === 1 ? "Show the option" : `Show all ${all.length} options`;
+    // Each of them takes its room, so that the line is as high with any.
+    const texts = [{ key: null, label: "Nothing chosen yet" }, ...all];
+    chosenTexts.replaceChildren(...texts.map(({ key, label }) => {
+      const text = el("span", {}, ...(key === null ? [label] : [el("span", { className: "unseen", textContent: "Chosen: " }), quoted(label)]));
+      text.classList.toggle("on", key === choice);
+      return text;
+    }));
+  }
+
+  whyBlocked() {
+    const { choice, extra } = this.held;
+    if (this.blocked === "long") return `The template's answer doesn't fit: ${overIn(extra)}. Shorten it in the template, or remove it. Nothing is cut.`;
+    const [tied, chosen] = [labelOf(this.ask, extra.wordsFor), labelOf(this.ask, choice)];
+    const made = `The template made this for ${tied === null ? "an option that is no longer there" : `the option \u201C${tied}\u201D`}`;
+    return `${made}, and ${chosen === null ? "that isn't chosen" : `you have chosen \u201C${chosen}\u201D`}. They don't go together.`;
+  }
+
+  /** It runs only while the card is open: `marks` is all that it has to find again. */
+  setStage() {
+    const { ask, stage } = this;
+    const runs = Boolean(ask.template) && this.expanded && !this.gone;
+    if (stage && (!runs || stage.ask.version !== ask.version)) {
+      stage.stop();
+      this.before = stage;
+      this.stage = null;
+    }
+    this.part.stage.hidden = !runs;
+    if (!runs) return;
+    if (!this.stage) {
+      this.stage = new Stage(this.part.stage, ask, {
+        marks: () => this.marks(),
+        take: (parts, isSure) => this.take(parts, isSure),
+        hasChanged: () => inPlace(() => this.render()),
+      });
+      // As it was the last time, until the new one says: what stands below then moves less.
+      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
+    }
+    this.stage.ask = ask;
+    this.stage.sync();
   }
 
   renderOutcome() {
@@ -462,7 +630,10 @@ class Card {
     part.tag.className = `tag ${tone}`;
     this.renderOutcome();
     this.renderOld();
+    this.renderExtra();
     this.renderAge();
+    this.setStage();
+    this.foldOptions();
     const unchecked = this.old.length > 0;
     const { draft, undo } = this;
     for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
@@ -478,12 +649,12 @@ class Card {
     part.next.hidden = part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed);
     part.again.textContent = this.reopened ? "Same answer again" : "This is my answer";
-    part.back.hidden = frozen || unchecked || !(draft || undo?.inPlace);
-    part.back.textContent = undo ? "Put it back" : "Take back";
+    part.back.hidden = frozen || unchecked || !(draft || undo?.by === "back");
+    part.back.textContent = undo?.by === "back" ? "Put it back" : "Take back";
     part.dismiss.hidden = !gone && !stranded;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
-    part.hint.textContent = (unchecked && UNCHECKED) || (emptied && EMPTY) || (BEFORE[this.heard] ?? "");
-    part.hint.hidden = frozen || (!unchecked && !emptied && (this.answered || this.postponed));
+    part.hint.textContent = (unchecked && UNCHECKED) || (this.blocked && BLOCKED) || (emptied && EMPTY) || (BEFORE[this.heard] ?? "");
+    part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
     part.remove.hidden = frozen;
     part.remove.textContent = this.removeText();
     part.remove.classList.toggle("armed", this.armed);
@@ -520,21 +691,22 @@ class Card {
     if (this.sending === "answer") return ["ready", "Sending…"];
     if (this.prepared) return this.readyTag();
     if (this.draft && this.old.length && !this.postponed) return ["warning", "Check it first"];
+    if (this.blocked) return ["warning", this.blocked === "long" ? "Too long" : "Check it first"];
     if (!this.answer) return this.closed ? ["", "Ended"] : ["waiting", "Waiting"];
     const { choice } = this.answer;
     if (this.reopened) return ["warning", "Reopened"];
     if (choice === "later") return ["warning", "Later"];
     const tone = this.closed ? "" : "success";
-    if (!choice) return [tone, "Answered in your own words"];
+    if (!choice) return [tone, this.answer.note ? "Answered in your own words" : "Answered in the template"];
     if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", ANSWERED_BEFORE];
     return [tone, "Answered: ", chosenText(this.ask, choice)];
   }
 
   /** Open, the card shows the choice itself, and a longer tag would push it down. */
   readyTag() {
-    const { choice } = this.draft;
+    const { choice, note } = this.draft;
     if (this.expanded) return ["ready", "Ready"];
-    return choice === null ? ["ready", "Ready: in your own words"] : ["ready", "Ready: ", chosenText(this.ask, choice)];
+    return choice === null ? ["ready", `Ready: in ${note.trim() ? "your own words" : "the template"}`] : ["ready", "Ready: ", chosenText(this.ask, choice)];
   }
 
   /** "Later" is stored as an answer, but to the owner it isn't one. */
@@ -556,7 +728,10 @@ class Card {
   toggle(open) {
     this.part.body.hidden = !open;
     this.part.head.setAttribute("aria-expanded", String(open));
-    if (!open) this.arm(false);
+    if (!open) {
+      this.arm(false);
+      this.unfolded = false;
+    }
     this.render();
   }
 
@@ -573,7 +748,9 @@ class Card {
     const form = this.form();
     this.arm(false);
     this.begin("answer");
-    this.letter = { form, body: { ...form, for: createdAt, askVersion: version }, stays: false };
+    const { choice, note, extra } = form;
+    const body = { choice, note, for: createdAt, askVersion: version, ...sentAs(extra, this.ask) };
+    this.letter = { form, body, stays: false };
     return { card: this, ...this.letter };
   }
 
@@ -595,8 +772,11 @@ class Card {
     const taken = ({ status, data }) => status === 200 && data?.for === createdAt && data;
     // What is old stays here, for when the owner comes back to it.
     const note = old.includes("note") ? "" : form.note;
-    const body = { choice: "later", note, for: createdAt, askVersion: version };
-    const letter = (this.letter = { form, body, stays: old.length > 0 });
+    // Neither does what the board wouldn't take with any option of the ask.
+    const { extra } = form;
+    const fits = extra && !old.includes("extra") && !overIn(extra) && (extra.wordsFor === null || labelOf(this.ask, extra.wordsFor) !== null);
+    const body = { choice: "later", note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
+    const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits) });
     const { saved } = await this.write("answer", body, taken, "Your answer was not saved.");
     if (saved) announce("Put off until later.");
     if (saved && !this.accepted(saved, letter)) {
@@ -696,6 +876,7 @@ class Card {
   discard() {
     const near = this.root.nextElementSibling ?? this.root.previousElementSibling;
     const held = this.root.contains(document.activeElement);
+    this.stage?.stop();
     keepDraft(this.key, null);
     cards.delete(this.key);
     this.root.remove();

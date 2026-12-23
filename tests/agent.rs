@@ -14,9 +14,7 @@ use std::time::{Duration, Instant};
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
 use keelboard::store::MAX_DOC_BYTES;
-use keelboard::{
-    Access, AnswerIn, Api, Config, Door, Limits, Prepared, Role, Stopped, Store, Templates,
-};
+use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Prepared, Role, Stopped, Store};
 use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
@@ -31,6 +29,9 @@ use serving::{start, stop, Running};
 #[path = "common/temp.rs"]
 mod temp;
 use temp::temp_dir;
+#[path = "common/template.rs"]
+mod template;
+use template::one_template;
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
@@ -458,7 +459,7 @@ fn neither_list_repeats_a_text_of_the_ask() {
 /// A board with the template `beds`, and an ask `q` that names it.
 fn with_beds() -> Served {
     let example = json!({ "beds": [{ "name": "North", "bulbs": 40 }] });
-    let templates = Templates::default().with("beds", example);
+    let templates = one_template("beds", &example);
     let open = |_: &Path| Store::open_in_memory().unwrap().with_templates(templates);
     let board = Served::on(open, |_| {});
     let up = board.eng.push("q", beds());

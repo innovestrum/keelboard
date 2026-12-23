@@ -2,7 +2,8 @@
 //!
 //! Whatever an ask says is text to the page's script. The policy here is the second barrier, for
 //! the day that script gets it wrong: no inline script, no HTML from a string, nothing from another
-//! address, no frame around the page.
+//! address, no frame around the page. A template runs in a frame of its own, from an address of the board
+//! (`api::frame`): `src/page/frame.js` is what stands before it there.
 
 use axum::http::header;
 use axum::response::IntoResponse;
@@ -10,16 +11,19 @@ use axum::routing::{get, MethodRouter};
 use axum::Router;
 
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-    media-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; \
+    media-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; \
     frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
 
 /// In the order in which `index.html` loads them.
-const SCRIPTS: [(&str, &str); 10] = [
+const SCRIPTS: [(&str, &str); 13] = [
     ("/base.js", include_str!("page/base.js")),
     ("/qr.js", include_str!("page/qr.js")),
     ("/door.js", include_str!("page/door.js")),
     ("/notices.js", include_str!("page/notices.js")),
     ("/texts.js", include_str!("page/texts.js")),
+    ("/made.js", include_str!("page/made.js")),
+    ("/press.js", include_str!("page/press.js")),
+    ("/stage.js", include_str!("page/stage.js")),
     ("/card.js", include_str!("page/card.js")),
     ("/question.js", include_str!("page/question.js")),
     ("/archive.js", include_str!("page/archive.js")),
@@ -52,4 +56,17 @@ fn file(essence: &'static str, body: &'static str) -> MethodRouter {
         ];
         (headers, body).into_response()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
+
+    #[test]
+    fn the_page_knows_the_limits_of_an_answer() {
+        let script = include_str!("page/made.js").replace('_', "");
+        let limits =
+            format!("MOST = {{ words: {MAX_WORDS_CHARS}, data: {MAX_ANSWER_DATA_BYTES} }}");
+        assert!(script.contains(&limits), "{limits}");
+    }
 }

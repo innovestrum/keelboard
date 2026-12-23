@@ -457,6 +457,37 @@ impl Store {
         self.templates.lacks(name, ask.get("data"))
     }
 
+    /// The ask as its last push left it, and the file of its template: what the owner's page puts into a
+    /// frame. `created` and `version` name the ask the owner sees, as in an answer, so that marks made for
+    /// one text never stand in another one. An ask that has ended still shows.
+    pub fn framed(&self, id: &str, created: &str, version: i64) -> Result<(Value, &str)> {
+        let ask = shown_ask(&self.conn, id)?;
+        let live = str_field(&ask.doc, "createdAt").unwrap_or_default();
+        if live != created {
+            return Err(Error::StaleAnswer {
+                id: id.into(),
+                given: created.into(),
+                live: live.into(),
+            });
+        }
+        let current = pushed_version(&self.conn, &ask)?;
+        if version != current {
+            return Err(Error::AskCorrected {
+                id: id.into(),
+                current,
+                given: version,
+            });
+        }
+        let Some(name) = str_field(&ask.doc, "template") else {
+            return Err(Error::Invalid(format!("{id} has no template")));
+        };
+        // One that came in an archive from a board with other templates.
+        match self.templates.html(name) {
+            Some(html) => Ok((ask.doc, html)),
+            None => Err(self.templates.unknown(id, name)),
+        }
+    }
+
     pub fn events_since(&self, cursor: i64, limit: i64) -> Result<Vec<Event>> {
         let mut stmt = self.conn.prepare(
             "select seq, at, actor, kind, subject, role, payload from events where seq > ?1 order by seq limit ?2",

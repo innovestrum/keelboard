@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#42 decision](https://github.com/innovestrum/keelboard/issues/42#issuecomment-7909856586))
 - Issue: #42
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
-- Changed by [0017](0017-templates.md) (proposed, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer
+- Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context

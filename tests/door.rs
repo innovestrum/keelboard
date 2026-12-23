@@ -33,6 +33,7 @@ const FILES: &str = "Content-Type: application/vnd.keelboard.push";
 const ANSWER: &str = r#"{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}"#;
 const PROBLEM: &str =
     r#"{"for":"2026-12-21T09:00:00Z","askVersion":1,"problem":{"what":"x","when":"in use"}}"#;
+const FRAME: &str = r#"{"for":"2026-12-21T09:00:00Z","askVersion":1}"#;
 const ANSWERS: &str =
     r#"{"answers":{"q":{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}}}"#;
 /// Long enough for a request to have got to its wait.
@@ -106,6 +107,7 @@ impl Served {
         let posts = [
             ("/api/asks/q/answer", ANSWER),
             ("/api/asks/q/problem", PROBLEM),
+            ("/api/asks/q/frame", FRAME),
             ("/api/answers", ANSWERS),
             ("/api/asks/q/remove", r#"{"for":"2026-12-21T09:00:00Z"}"#),
             (

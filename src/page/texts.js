@@ -15,7 +15,8 @@ function showTexts({ question, why, blocks, context, files, data, options }, ask
   }
   context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text })));
   files.replaceChildren(...(ask.files ?? []).map(fileView));
-  data.hidden = !ask.hasData;
+  // With a template it is for that one, which shows it or stands in its place.
+  data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView("Data from the agent", ask.data)] : []));
   options.hidden = !ask.options?.length;
   options.replaceChildren(...(ask.options ?? []).map((option) => optionView(option, option.key === ask.recommended, name)));
 }

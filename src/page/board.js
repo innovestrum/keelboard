@@ -151,7 +151,8 @@ function keepFocus(focused, owner) {
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
-  (option || owner.part.head).focus();
+  // The frame of a template is loaded anew with a corrected ask. The owner stays where they are looking.
+  (option || owner.part.head).focus({ preventScroll: focused.matches(".stage .frame") });
 }
 
 // ---- live updates ----

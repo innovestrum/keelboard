@@ -1,0 +1,46 @@
+/* What a template starts from in its frame: the board's colours, and plain elements that look like the page
+   around them. It may override all of it. The colours are those of board.css under the names in ADR-0017. */
+:root {
+  color-scheme: light dark;
+  --page: #f1f3f6;
+  --card: #ffffff;
+  --line: #ccd2dc;
+  --text: #1a1f2a;
+  --muted: #586174;
+  --accent: #2459b5;
+  --soft: #eaf1fc;
+  --ok: #17623a;
+  --warn: #744a00;
+  --danger: #b0231b;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #12151b;
+    --card: #1c2028;
+    --line: #3a4150;
+    --text: #e9ebf0;
+    --muted: #a7afbf;
+    --accent: #8db5fb;
+    --soft: #1e2c47;
+    --ok: #90dcab;
+    --warn: #f0cc80;
+    --danger: #ff9d93;
+  }
+}
+*, ::before, ::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+/* It gets as high as its content, and the page scrolls. */
+html { overflow-y: hidden; background: var(--card); }
+/* The margins of its first and last child count in its height, which is the frame's. */
+body { display: flow-root; margin: 0; color: var(--text); font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
+body > :first-child { margin-top: 0; }
+h1, h2, h3 { margin: 1em 0 0.4em; font-size: 16px; font-weight: 600; line-height: 1.4; }
+a { color: var(--accent); }
+:where(button, input, select, textarea) { max-width: 100%; margin: 0; color: inherit; font: inherit; }
+:where(button, select, textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"])) { padding: 8px 14px; border: 1px solid var(--muted); border-radius: 8px; background: var(--card); }
+/* Smaller, and a phone zooms in. */
+:where(input, select, textarea) { font-size: 16px; }
+:where(textarea) { width: 100%; }
+:where(button, select) { min-height: 44px; cursor: pointer; }
+:where(input[type="range"], input[type="checkbox"], input[type="radio"]) { accent-color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

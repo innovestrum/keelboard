@@ -151,6 +151,13 @@ fn seed(db: &Path) -> Outcome<Store> {
         "role": "product",
         "context": ["The carrier raised the price for large parcels. About one order in twenty is affected."],
         "files": [{ "name": "carrier-prices.csv", "url": prices }],
+        "template": "table",
+        "data": {
+            "caption": "What each way brings in a year",
+            "head": ["Who pays", "Large orders", "Delivery cost", "Left for us"],
+            "rows": [["The shop pays", "140", "€2,100", "€7,800"], ["The customer pays", "96", "€0", "€8,640"], ["Stop selling them online", "30", "€0", "€2,700"]],
+            "options": ["a", "b", "c"]
+        },
         "options": [
             { "key": "a", "label": "The shop pays", "detail": "Prices stay simple. We earn less on large plants." },
             { "key": "b", "label": "The customer pays", "detail": "The exact cost is shown before payment." },

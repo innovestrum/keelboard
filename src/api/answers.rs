@@ -8,9 +8,9 @@ use axum::extract::{Extension, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Map};
 
-use super::{from_json, json_response, without_data, AnswerBody, Refused, Shared};
+use super::{from_json, json_response, AnswerBody, Refused, Shared};
 use crate::model::OwnerAuth;
 
 /// By the id of its ask, so none gets two.
@@ -41,7 +41,7 @@ pub(super) async fn answer_all(
         .await??;
     for (id, outcome) in outcomes {
         match outcome {
-            Ok(answer) => saved.insert(id, Value::Object(without_data(answer.doc))),
+            Ok(answer) => saved.insert(id, answer.doc),
             Err(why) => refused.insert(id, Refused::from(why).body()),
         };
     }

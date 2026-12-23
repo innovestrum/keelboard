@@ -14,11 +14,14 @@ use keelboard::archive::{export, import};
 use keelboard::blobs::OPAQUE;
 use keelboard::{
     AnswerIn, ArchiveError, BlobId, Error, Event, Prepared, Problem, ProblemWhen, Role, Store,
-    Templates, Versioned,
+    Versioned,
 };
 use serde_json::{json, Value};
 
 mod common;
+#[path = "common/template.rs"]
+mod template;
+use template::one_template;
 
 static ENG: LazyLock<Role> = LazyLock::new(|| Role::new("engineering").unwrap());
 static PROD: LazyLock<Role> = LazyLock::new(|| Role::new("product").unwrap());
@@ -435,7 +438,7 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
 #[test]
 fn an_archive_carries_what_templates_brought() {
     let dir = Dir::new();
-    let templates = Templates::default().with("beds", json!({}));
+    let templates = one_template("beds", &json!({}));
     let mut s = dir.board("from").with_templates(templates);
     let photo = s.put_blob(b"photo", "image/png").unwrap();
     let mut doc = ask(&ENG, None);
