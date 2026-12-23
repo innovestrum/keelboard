@@ -46,7 +46,7 @@
 body {
   max-width: 760px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 24px max(16px, env(safe-area-inset-right, 0px)) calc(48px + var(--room, 0px)) max(16px, env(safe-area-inset-left, 0px));
   background: var(--page);
   color: var(--text);
   font: 15px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -186,28 +186,48 @@ body:has(textarea:focus) #news-bar { display: none; }
 /* White also on a dark page: many readers can't read light on dark. */
 #device-qr svg { display: block; width: 260px; max-width: 100%; margin: 0 0 12px; border-radius: 8px; }
 
-/* In the page's own flow, so that at its end nothing lies under it, and otherwise at the bottom of the screen.
-   Only its parts take a click: beside them the page is free. */
-#sending { position: sticky; z-index: 1; bottom: calc(16px + var(--covered, 0px)); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; width: fit-content; max-width: 340px; margin: calc(16px + var(--room, 0px)) 0 0 auto; pointer-events: none; }
-#sending > * { pointer-events: auto; }
-body:has(> #sending:not([hidden])) { padding-bottom: 16px; }
-/* Room beside the cards: there it never lies over one. */
+/* A zone of one row. The page ends above it, and what gets the focus is scrolled clear of it.
+   A phone's keyboard lies over it: while the owner writes, that room is theirs. */
+:root { --zone: calc(57px + env(safe-area-inset-bottom, 0px)); --side: max(16px, (100% - 728px) / 2, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); }
+#sending { position: fixed; z-index: 1; inset: auto 0 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--zone); padding: 0 var(--side) env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--line); background: var(--card); }
+body:has(> #sending:not([hidden])) { padding-bottom: calc(var(--zone) + 16px + var(--room, 0px)); }
+html:has(> body > #sending:not([hidden])) { scroll-padding-bottom: calc(var(--zone) + 12px); }
+#send-trouble { flex: none; margin-left: -8px; padding: 0 8px; border: 0; background: transparent; color: var(--warning); font-size: 13px; font-weight: 500; text-decoration: underline; white-space: nowrap; }
+#send-both { flex: none; margin-left: auto; }
+#send-how { position: absolute; right: var(--side); bottom: calc(100% + 8px); }
+#sent { display: none; }
+/* Room beside the asks: there it is no zone and lies over nothing. */
 @media (min-width: 1260px) {
-  #sending { align-items: flex-start; width: max-content; max-width: min(340px, calc((100vw - 760px) / 2 - 32px)); margin-left: calc(100% + 32px); }
+  #sending { inset: auto auto 16px calc(50% + 396px); flex-direction: column; align-items: flex-start; width: max-content; max-width: min(340px, calc((100vw - 760px) / 2 - 32px)); height: auto; padding: 0; border: 0; background: none; }
+  body:has(> #sending:not([hidden])) { padding-bottom: calc(48px + var(--room, 0px)); }
+  html:has(> body > #sending:not([hidden])) { scroll-padding-bottom: 0; }
+  #send-trouble { display: none; }
+  #send-both { margin: 0; box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); }
+  #send-how { position: static; }
+  #sent { display: flex; }
 }
 
 /* One shape, in which the filling runs behind both buttons. */
-#send-both { position: relative; order: 3; display: flex; overflow: hidden; border: 1px solid transparent; border-radius: 23px; background: var(--accent); color: var(--on-accent); box-shadow: 0 2px 10px rgb(0 0 0 / 0.22); isolation: isolate; }
-#send-both button { min-height: 44px; border: 0; border-radius: 0; font-size: 14px; font-weight: 500; white-space: nowrap; }
-#send-both button:hover { background: rgb(255 255 255 / 0.14); }
+#send-both { position: relative; order: 3; display: flex; overflow: hidden; border: 1px solid transparent; border-radius: 23px; background: var(--accent); color: var(--on-accent); isolation: isolate; }
+#send-both button { min-height: 44px; border: 0; border-radius: 0; background: transparent; font-size: 14px; font-weight: 500; white-space: nowrap; }
 #send-both :focus-visible { border-radius: 20px; outline-color: currentColor; outline-offset: -5px; outline-width: 2px; }
 #send-all { padding: 0 12px 0 18px; }
 #send-self { display: flex; align-items: center; gap: 5px; min-width: 44px; padding: 0 14px 0 11px; box-shadow: inset 1px 0 rgb(255 255 255 / 0.3); }
 #send-both.idle { border-color: var(--line); background: var(--card); color: var(--muted); }
-#send-both.idle button:hover { background: var(--page); }
 #send-both.idle #send-all { cursor: default; }
-#send-both.idle #send-all:hover { background: transparent; }
+/* A phone keeps the hover of the last tap. */
+@media (hover: hover) {
+  #send-both button:hover { background: rgb(255 255 255 / 0.14); }
+  #send-both.idle button:hover { background: var(--page); }
+  #send-both.idle #send-all:hover { background: transparent; }
+}
 #send-both.idle #send-self { box-shadow: inset 1px 0 var(--line); }
+/* The longest words still share the row at 320 px. */
+@media (max-width: 360px) {
+  #sending { padding-inline: 10px; }
+  #send-all { padding: 0 8px 0 13px; }
+  #send-self { gap: 4px; padding: 0 11px 0 9px; }
+}
 /* On, its clock is a full disc and the word stands beside it: not only another colour. */
 #send-both.fills circle { fill: currentColor; }
 #send-both.fills #send-self path { stroke: var(--track); }
@@ -221,7 +241,7 @@ body:has(> #sending:not([hidden])) { padding-bottom: 16px; }
 #send-how input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 #send-how p { padding: 0 0 8px 28px; }
 #send-how p:empty { display: none; }
-#sent { order: 1; display: flex; align-items: flex-start; border-color: var(--warning); max-height: 40vh; overflow: hidden auto; }
+#sent { order: 1; align-items: flex-start; border-color: var(--warning); max-height: 40vh; overflow: hidden auto; }
 #sent-what { flex: 1; min-width: 0; padding: 8px 0 8px 14px; }
 #sent-close { flex: none; min-width: 44px; padding: 0 13px; border: 0; color: var(--muted); }
 #sent-not { margin: 0; padding: 0; list-style: none; }

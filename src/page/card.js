@@ -527,7 +527,7 @@ class Card {
   /** Open, the card shows the choice itself, and a longer tag would push it down. */
   readyTag() {
     const { choice } = this.draft;
-    if (this.expanded) return ["ready", "Ready to send"];
+    if (this.expanded) return ["ready", "Ready"];
     return choice === null ? ["ready", "Ready: in your own words"] : ["ready", "Ready: ", chosenText(this.ask, choice)];
   }
 

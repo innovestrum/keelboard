@@ -140,7 +140,7 @@ let room = 0;
 
 function setRoom(pixels) {
   room = pixels;
-  byId("sending").style.setProperty("--room", `${pixels}px`);
+  document.body.style.setProperty("--room", `${pixels}px`);
 }
 
 window.addEventListener("scroll", () => {

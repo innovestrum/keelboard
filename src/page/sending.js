@@ -195,13 +195,34 @@ function sendWords(many) {
   return at ? `${sent} sent at ${at}` : `${answers(sent)} sent`;
 }
 
-/** Above the control, and only while there is something to do or to know. */
+/** Beside the button, and only while there is something to do or to know. */
 function renderNotice(unchecked) {
   const told = Boolean(outcome?.all.some(({ saved }) => !saved));
   byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
   byId("send-unchecked").hidden = !unchecked.length;
   byId("send-unchecked").textContent = `${unchecked.length} not counted: question changed, check it`;
   byId("sent").hidden = !told && !unchecked.length;
+  renderTrouble(unchecked);
+}
+
+/** What keeps answers here, in words so short that they and the longest button share one row at 320 px. */
+function renderTrouble(unchecked) {
+  const all = outcome?.all ?? [];
+  const kinds = [
+    ["no reply", all.filter(({ lost }) => lost)],
+    ["not sent", all.filter(isRefused)],
+    ["to check", unchecked],
+  ].filter(([, some]) => some.length);
+  const many = kinds.reduce((sum, [, some]) => sum + some.length, 0);
+  byId("send-trouble").hidden = !many;
+  byId("send-trouble").textContent = `${many} ${kinds.length === 1 ? kinds[0][0] : "to check"}`;
+}
+
+/** These cards in the order of the page. */
+function troubled() {
+  const told = outcome?.all.filter(({ saved }) => !saved).map(({ card }) => card) ?? [];
+  const follows = (a, b) => (a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  return [...new Set([...told, ...uncheckedCards()])].sort(follows);
 }
 
 const timeWords = (ms) => {
@@ -382,6 +403,14 @@ byId("sent-close").addEventListener("click", () => {
   byId(byId("sending").hidden ? "name" : "send-all").focus({ preventScroll: true });
 });
 
+/** The card that was shown last, so that the next press leads to the next one. */
+let shown = null;
+byId("send-trouble").addEventListener("click", () => {
+  const all = troubled();
+  shown = all[(all.indexOf(shown) + 1) % all.length] ?? null;
+  if (shown) showCard(shown.key);
+});
+
 // ---- the option, behind the small button ----
 
 /** Long enough for the pointer to get from the button into what it has opened. */
@@ -440,47 +469,3 @@ function clearSending() {
 window.addEventListener("beforeunload", (event) => {
   if (busy === "sending" || [...drafts.values()].some((draft) => !isBlank(draft))) event.preventDefault();
 });
-
-// ---- its place on the screen ----
-
-/** What gets the focus, or is written, is scrolled to above the bar. */
-new ResizeObserver(() => {
-  document.documentElement.style.scrollPaddingBottom = `${byId("sending").offsetHeight + 12}px`;
-}).observe(byId("sending"));
-
-/** Where the page stood when it last came to rest. */
-let restedAt = 0;
-let coming;
-
-/**
- * The control must not come to rest over buttons: the page goes on by the few pixels it takes, the way it was
- * going. Only right after a sign of the owner, and never under a text that is being written.
- */
-function stepClear() {
-  const down = scrollY >= restedAt;
-  restedAt = scrollY;
-  if (Date.now() - quietSince > 1_500 || document.activeElement?.matches("textarea")) return;
-  const control = byId("send-both").getBoundingClientRect();
-  for (const row of document.querySelectorAll("#list .actions, #session")) {
-    const { top, bottom, right } = row.getBoundingClientRect();
-    if (!row.offsetParent || right <= control.left || bottom <= control.top || top >= control.bottom) continue;
-    const way = down ? bottom + 8 - control.top : top - innerHeight;
-    scrollBy({ top: way, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
-    return;
-  }
-}
-
-for (const sign of ["scroll", "click"]) {
-  window.addEventListener(sign, () => {
-    clearTimeout(coming);
-    coming = setTimeout(stepClear, 160);
-  }, { passive: true });
-}
-
-/** iOS lays its keyboard over the page without making it shorter, so the bar goes up by that. */
-function aboveKeyboard() {
-  const { height, offsetTop, scale } = window.visualViewport;
-  const covered = document.documentElement.clientHeight - height - offsetTop;
-  byId("sending").style.setProperty("--covered", `${scale === 1 ? Math.max(0, Math.round(covered)) : 0}px`);
-}
-for (const change of ["resize", "scroll"]) window.visualViewport.addEventListener(change, aboveKeyboard);

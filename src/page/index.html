@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Board</title>
 <link rel="stylesheet" href="/board.css">
 <script src="/base.js" defer></script>
@@ -138,7 +138,7 @@
     <button type="button" id="device-close">Close</button>
   </div>
 </section>
-<!-- The last thing on the page, so that at its end nothing lies under it. -->
+<!-- Beside the asks where there is room for it, else a zone of one row at the bottom of the screen. -->
 <section id="sending" aria-label="Send your answers" hidden>
   <div id="sent" hidden>
     <div id="sent-what">
@@ -150,6 +150,8 @@
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
   </div>
+  <!-- The same in a few words, for the zone. -->
+  <button type="button" id="send-trouble" hidden></button>
   <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
   <div id="send-both">
     <button type="button" id="send-all" aria-describedby="send-note"></button>
