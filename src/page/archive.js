@@ -101,7 +101,8 @@ function moved() {
   tidy();
   if (!signIn || isNamed) return;
   const { archive, id } = place();
-  if (wasInArchive && !archive) nameAsk(opened);
+  // Before the board has been read, a link still waits for its ask.
+  if (wasInArchive && !archive && started) nameAsk(opened);
   scrollTo(0, 0);
   if (!archive) byId("archive-link").focus();
   else ((id === null && rows.get(from)?.part.title) || byId("archive-title")).focus();
@@ -256,7 +257,7 @@ function renderEntry(one) {
     ? `From ${shown.ask.role}, asked ${ago(shown.ask.createdAt)}. Ended: ${dayAndTime(endTime(shown.ask))}.`
     : ABOUT;
   const entry = byId("archive-entry");
-  const drawn = shown ? JSON.stringify([shown.ask, shown.answer]) : "";
+  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, refLinks]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;

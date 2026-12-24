@@ -216,7 +216,13 @@ impl Bench {
             "back-up" => json!(self.back_up(step)),
             "code-late" => json!(self.make_code_late()),
             "stop" => json!(self.stop()),
-            "start" => json!(self.start()),
+            "start" => {
+                if let Ok(links) = serde_json::from_value(step["refLinks"].clone()) {
+                    self.ref_links = links;
+                }
+                self.start();
+                Value::Null
+            }
             "blob" => {
                 let bytes: Vec<u8> = serde_json::from_value(step["bytes"].clone()).unwrap();
                 let ty = step["type"].as_str().unwrap().to_owned();

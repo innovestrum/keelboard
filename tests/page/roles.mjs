@@ -307,6 +307,12 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await settled("done", { refs: { issue: "7" } });
       await page.get(`location.hash = "#archive/done"`);
       await page.until("the archive has it too", `document.querySelector("#archive-entry .refs a")?.href === "https://tracker.example/issues/7"`);
+
+      // A tab that stays open while the board starts with another setting.
+      await board("stop");
+      await board("start", { refLinks: { issue: "https://moved.example/{}" } });
+      await page.until("the archive leads to the new place", `document.querySelector("#archive-entry .refs a")?.href === "https://moved.example/7"`);
+      await page.until("and so does the open ask", `${links("one")}.some(({ href }) => href === "https://moved.example/118")`);
       return page;
     },
 
@@ -394,7 +400,23 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
     },
 
     async "a link to an ask waits for the sign-in"() {
-      await boardOf([["e1", {}], ["e2", {}]]).then((page) => page.close());
+      const first = await boardOf([["e1", {}], ["e2", {}]]);
+      // And for the first reading of the board, also in a tab that stood at the archive.
+      const slow = await openTab();
+      let isRead = false;
+      await slow.intercept("*/api/board*", async () => {
+        while (!isRead) await seconds(0.05);
+        return null;
+      });
+      slow.url = `${first.base}/#archive`;
+      await slow.load();
+      await slow.until("the page runs", `typeof started !== "undefined"`);
+      await slow.get(`location.hash = "#e2"`);
+      await seconds(0.2);
+      isRead = true;
+      await slow.until("the ask is open", `${OPENED} === "e2" && ${ARCHIVED} === null`);
+      await slow.close();
+      await first.close();
       const page = await browser.open(`${await board("address")}/#e2`);
       await page.load();
       await signIn(page, await board("key"));

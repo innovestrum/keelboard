@@ -284,7 +284,7 @@ With several agents the page was one flat list. A role showed only while its ask
 
 #### Where a ref leads
 
-- **To an address of the ask's own, or of the board's settings.** The ref is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name, with `{}` where the text of the ref goes. The board knows no tracker (0007). One that leads nowhere isn't shown, but for the name of a topic above its asks.
+- **To an address of the ask's own, or of the board's settings.** The ref is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name, with `{}` where the text of the ref goes. The board knows no tracker (0007). One that leads nowhere isn't shown. Only a topic may be read, as said above.
 - **The text of a ref comes from an agent, so it can't change where the link leads.** The setting has `{}` behind its host or the board doesn't start, and the page puts the text there percent-encoded. `.` and `..` would still lead out of the path, so they make no link.
 - **`http` or `https` only,** without a user name, and not to this board, some of whose links do something. The page knows the board by the address it is open at, and by the other names of this computer with the same port, not by those in `KEELBOARD_ALLOWED_HOSTS`. An agent's `record` stays `https` only.
 - **The owner sees the site before the click.** The host stands beside the name, whole; only what is behind it is cut. The link opens in a new tab, which learns nothing of this one (`noopener noreferrer`). Nothing is loaded before that.
