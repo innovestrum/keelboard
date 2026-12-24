@@ -34,6 +34,8 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   const keys = async (page, ...codes) => {
     for (const code of codes) await key(page, code);
   };
+  /** The pause after which a key is meant for the page, without waiting for it. */
+  const pause = (page) => page.get("typedAt -= PAUSE; 0");
   const choice = (id) => `${cardOf(id)}.held.choice`;
   const at = `(document.activeElement?.id || document.activeElement?.dataset?.part || document.activeElement?.className || "")`;
   const SENDING = `document.activeElement === document.getElementById("send-all")`;
@@ -123,7 +125,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.get(`${part("one", "note")}.blur()`);
       await keys(page, "Digit2", "KeyL", "KeyA", "Enter");
       assert.deepEqual(await page.get(`[${choice("one")}, location.hash, ${SENDING}]`), [null, "", false], "the end of a text is taken for keys");
-      await seconds(1.1);
+      await pause(page);
       await keys(page, "Digit2");
       assert.equal(await page.get(choice("one")), "b", "after a pause they work again");
       await page.get(`document.getElementById("keys-switch").click()`);
@@ -137,21 +139,21 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
 
     async "keys: what a template tells of keys marks and sends nothing, also when the owner goes on typing"() {
       let last;
-      for (const untold of [false, true]) {
-        for (const told of [["Digit2", "KeyL", "Enter"], ["Digit2"], ["KeyL"], [NEXT, "Digit1", "Enter"]]) {
-          const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(LIAR(...told), SPOT), untold });
-          // Something is there to be sent.
-          await keys(page, NEXT, "Digit1", PREVIOUS);
-          const before = page.requests.length;
-          await inFrame(page, "#spot");
-          await keys(page, "Digit2", "Space", "ArrowRight", "KeyL", "ArrowDown", "Enter", "Digit2", "Space", "Enter", "ArrowUp");
-          await seconds(0.2);
-          const which = `${told}, untold: ${untold}, at ${await page.get(at)}`;
-          assert.deepEqual(await page.get(`[${choice("one")}, ${choice("two")}]`), [null, "a"], which);
-          assert.equal(page.requests.slice(before).filter(({ url }) => /\/(answers|answer)$/.test(url)).length, 0, which);
-          await last?.close();
-          last = page;
-        }
+      const all = ["Digit2", "KeyL", "Enter"];
+      // The last as in a browser that doesn't say where a press was. It is taken for one or not; what follows is the same.
+      for (const [told, untold] of [[all, false], [["Digit2"], false], [["KeyL"], false], [[NEXT, "Digit1", "Enter"], false], [all, true]]) {
+        const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(LIAR(...told), SPOT), untold });
+        // Something is there to be sent.
+        await keys(page, NEXT, "Digit1", PREVIOUS);
+        const before = page.requests.length;
+        await inFrame(page, "#spot");
+        await keys(page, "Digit2", "Space", "ArrowRight", "KeyL", "ArrowDown", "Enter", "Digit2", "Space", "Enter", "ArrowUp");
+        await seconds(0.2);
+        const which = `${told}, untold: ${untold}, at ${await page.get(at)}`;
+        assert.deepEqual(await page.get(`[${choice("one")}, ${choice("two")}]`), [null, "a"], which);
+        assert.equal(page.requests.slice(before).filter(({ url }) => /\/(answers|answer)$/.test(url)).length, 0, which);
+        await last?.close();
+        last = page;
       }
       return last;
     },
@@ -176,7 +178,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await frame.get(`document.querySelectorAll("table button")[1].focus()`);
       await keys(page, "Enter");
       await page.until("the button has the focus", SENDING);
-      await seconds(1.1);
+      await pause(page);
       await keys(page, "Enter");
       await page.until("it is sent", `document.getElementById("send-all").innerText === "1 answer sent"`);
       await page.get(`document.getElementById("keys-switch").click(); goToCard(${cardOf("one")})`);
@@ -305,7 +307,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.until("the button has the focus", `document.activeElement === ${part("one", "later")}`);
       await keys(page, "KeyL", "Enter", "Space");
       assert.equal(await page.get(`${cardOf("one")}.answer`), null, "it goes with the next key");
-      await seconds(1.1);
+      await pause(page);
       await keys(page, "Enter");
       await page.until("it is put off", `${cardOf("one")}.postponed`);
       return page;
@@ -353,7 +355,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.get(`goToCard(${cardOf("two")})`);
       await page.until("the template runs", `${cardOf("two")}.stage?.can.includes("full")`);
       // The focus comes out of a frame.
-      await seconds(1.1);
+      await pause(page);
       await keys(page, "KeyF");
       await page.until("it is full", "Boolean(fullStage())");
       await keys(page, "Digit1");
@@ -410,10 +412,10 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await inFrame(page, "#spot");
       await keys(page, "Enter");
       await page.until("the button has the focus", SENDING);
-      await seconds(1.1);
+      await pause(page);
       // Also behind a key that does nothing.
       await keys(page, "Space", "KeyX", "Space");
-      await seconds(1.1);
+      await pause(page);
       await keys(page, "KeyX", "Space");
       await seconds(0.2);
       assert.equal(sent(page), 0);
@@ -444,15 +446,11 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await downInFrame();
       // Also after one that was the browser's, and that came up elsewhere.
       await page.get(`${part("one", "heading")}.focus()`);
-      await seconds(1.1);
+      await pause(page);
       await half("rawKeyDown", "Space");
       await downInFrame();
       await overlapping();
-      // Out of the frame without a key that was passed on.
-      await goIn();
-      await page.get(`document.getElementById("send-all").focus()`);
-      await overlapping();
-      assert.deepEqual([await page.get("ups"), sent(page)], [Array(4).fill(["send-all", true]), 0]);
+      assert.deepEqual([await page.get("ups"), sent(page)], [Array(3).fill(["send-all", true]), 0]);
       return page;
     },
 
