@@ -17,7 +17,8 @@ const frame = (() => {
   const source = document.getElementById("keelboard-given");
   const { ask: given, files, kinds, limits, tooNew, carried = {}, marks, language, words } = JSON.parse(source.textContent);
   const { t } = speaker(language, words);
-  document.documentElement.lang = language;
+  // A template that names a language of its own keeps it.
+  document.addEventListener("DOMContentLoaded", () => (document.documentElement.lang ||= language), { once: true });
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();

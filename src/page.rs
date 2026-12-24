@@ -165,5 +165,56 @@ mod tests {
             }
         }
         assert!(asked > 200, "only {asked}");
+        // Those that the scripts put together from two parts.
+        let of = |group: &str, ends: &[&str]| -> Vec<String> {
+            ends.iter().map(|end| format!("{group}{end}")).collect()
+        };
+        let causes = ["missing", "notWritable", "full", "stuck", "failed"];
+        let next = causes.map(|cause| format!("{cause}.next"));
+        let together = [
+            of("backups.", &causes),
+            of("backups.", &next.each_ref().map(String::as_str)),
+            of("extra.other", &["", "None", "Gone", "GoneNone"]),
+            of("heard.before.", &["yes", "no", "unknown"]),
+            of("heard.after.", &["yes", "no", "unknown"]),
+            of("keys.", &["step", "flip", "side", "zoom"]),
+            of("signIn.", &["wayland", "x11", "windows"]),
+            of("stage.template", &["Not", "Lost"]),
+            of("stage.files", &["Not", "Lost"]),
+        ];
+        for name in together.iter().flatten() {
+            assert!(page.contains_key(name), "{name}");
+        }
+    }
+
+    /// Else it would stay English on a page in another language.
+    #[test]
+    fn no_text_of_the_page_stands_outside_the_files_of_words() {
+        let sources = SCRIPTS.into_iter().chain([
+            ("index.html", include_str!("page/index.html")),
+            ("frame.js", include_str!("page/frame.js")),
+            ("parts.js", include_str!("page/parts.js")),
+            ("compare.html", include_str!("templates/compare.html")),
+            ("gallery.html", include_str!("templates/gallery.html")),
+            ("table.html", include_str!("templates/table.html")),
+        ]);
+        // A template's title is for agents.
+        let is_code = |line: &&str| {
+            !["//", "*", "/*", "<title>"]
+                .iter()
+                .any(|c| line.trim().starts_with(c))
+        };
+        let sources: Vec<_> = sources
+            .map(|(file, text)| (file, text.lines().filter(is_code).collect::<String>()))
+            .collect();
+        let words = Value::from(Language::English.words()).to_string();
+        let texts = words.split(['"', '{', '}']).map(str::trim);
+        let sentences: Vec<_> = texts.filter(|t| t.len() > 8 && t.contains(' ')).collect();
+        assert!(sentences.len() > 200, "only {}", sentences.len());
+        for (file, text) in &sources {
+            for sentence in &sentences {
+                assert!(!text.contains(sentence), "{file}: {sentence}");
+            }
+        }
     }
 }

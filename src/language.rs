@@ -110,9 +110,10 @@ mod tests {
                 }
                 for (form, text) in forms {
                     assert!(!text.is_empty(), "{code}: {name}");
-                    // "Show the option": the one form may leave its number out.
+                    // One is one in English only, elsewhere also 21. An ask has no more than 9 options.
+                    let is_one = language == Language::English || name == "options.show";
                     let mut there = gaps(text);
-                    if form == "one" && wanted.contains("n") {
+                    if form == "one" && is_one && wanted.contains("n") {
                         there.insert("n");
                     }
                     assert_eq!(there, wanted, "{code}: {name} {form}");

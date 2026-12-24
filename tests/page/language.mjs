@@ -154,5 +154,16 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
       assert.equal(await frame.get("document.documentElement.lang"), "en");
       return page;
     },
+
+    async "language: a template that names its own keeps it"() {
+      const its = `<html lang="de"><title>For a check</title><script type="application/json" id="example">{}</script><p>Hallo</p>`;
+      await fresh({ templates: { its } });
+      await push("one", { template: "its", data: {} });
+      const page = await openTab();
+      await page.load();
+      await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
+      assert.equal(await (await browser.frameIn(page, "one")).get("document.documentElement.lang"), "de");
+      return page;
+    },
   };
 }
