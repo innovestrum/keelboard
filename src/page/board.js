@@ -38,6 +38,7 @@ function openCard(card) {
   if (before?.gone && before.done) before.discard();
   showNothing();
   showRow();
+  renderWay();
 }
 
 /** Without an open ask its place says so. */
@@ -296,7 +297,6 @@ async function watch() {
 }
 
 wide.addEventListener("change", () => {
-  opened?.render();
   showRow();
   renderWay();
 });

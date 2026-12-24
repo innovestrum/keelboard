@@ -449,8 +449,10 @@ byId("to-answer").addEventListener("click", () => {
   const card = cardAbove();
   if (!card) return;
   const answer = answerIn(card);
-  (answer.querySelector("input:checked, input, button") ?? answer).focus({ preventScroll: true });
-  answer.scrollIntoView({ block: "nearest" });
+  const first = answer.querySelector("input:checked") ?? answer.querySelector("input, button") ?? answer;
+  first.focus({ preventScroll: true });
+  // The chosen one is in sight also where the list is longer than the screen.
+  for (const node of [answer, first.closest(".option") ?? first]) node.scrollIntoView({ block: "nearest" });
 });
 for (const sign of ["scroll", "resize"]) window.addEventListener(sign, renderWay, { passive: true });
 // A picture has come, or an ask was opened.

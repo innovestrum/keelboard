@@ -19,11 +19,12 @@
   .many :not(:popover-open) > .kb-bar .kb-full { display: none; }
   .many :not(:popover-open) > .kb-bar .kb-caption { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  /* A strip to swipe: what is below it stays near. */
-  @media (max-width: 560px) {
+  /* A strip to swipe: what is below it stays near. With a mouse the same width is a column beside the answer, and
+     they stand in rows. */
+  @media (max-width: 560px) and (pointer: coarse) {
     main.strip { display: flex; flex-wrap: nowrap; padding-bottom: 6px; overflow: auto hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
     main.strip > * { flex: 0 0 clamp(120px, var(--kb-tall) / var(--kb-ratio, 1), 86%); scroll-snap-align: start; }
-    main.strip.few { --kb-tall: 280px; }
+    main.strip.few { --kb-tall: 268px; }
     main.strip.tied { --kb-tall: 220px; }
     main.strip.tied > * { flex-basis: 78%; }
     main.strip.many { --kb-tall: 150px; }

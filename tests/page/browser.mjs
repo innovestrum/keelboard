@@ -99,8 +99,8 @@ export class Browser {
   }
 
   /**
-   * A new tab, wide enough for the list, the question and the answer beside each other. `phone` gives it a 375 px touch screen. It shares no storage with other tabs, unless
-   * `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
+   * A new tab, wide enough for the list, the question and the answer beside each other. `phone` gives it a 375 px
+   * touch screen. It shares no storage with other tabs, unless `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
    */
   async open(url, { phone = false, beside = null, ordinary = false } = {}) {
     const { browserContextId } = ordinary ? {} : (beside ?? (await this.send("Target.createBrowserContext")));
@@ -119,6 +119,7 @@ export class Browser {
     // Else as on a computer, and not as large as this one's Chrome happens to open.
     else await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 850, deviceScaleFactor: 1, mobile: false });
     page.browserContextId = browserContextId;
+    page.phone = phone;
     page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;
     return page;
@@ -138,6 +139,8 @@ export class Browser {
     const frame = new Page((call, params) => this.send(call, params, sessionId));
     this.#pages.set(sessionId, frame);
     for (const domain of ["Runtime", "Log"]) await frame.send(`${domain}.enable`);
+    // Without its own word a frame takes the emulated phone for one with a mouse.
+    if (page.phone) await frame.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
     frame.url = target.url;
     await until("its document is parsed", () => frame.get(`document.readyState === "complete"`));
     return frame;
@@ -257,10 +260,13 @@ export class Page {
     throw new Error(`Tab never reaches ${JSON.stringify(text)}`);
   }
 
-  /** What a screen reader gets: `[{ role, name, ...properties }]`. */
+  /** What a screen reader gets, in the order it reads: `[{ role, name, ...properties }]`. */
   async spoken() {
     const { nodes } = await this.send("Accessibility.getFullAXTree");
-    return nodes
+    // They come level by level.
+    const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+    const inOrder = (node) => (node ? [node, ...(node.childIds ?? []).flatMap((id) => inOrder(byId.get(id)))] : []);
+    return inOrder(nodes[0])
       .filter((node) => !node.ignored)
       .map(({ role, name, properties = [] }) => ({
         ...Object.fromEntries(properties.map(({ name: key, value }) => [key, value.value])),

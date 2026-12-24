@@ -41,8 +41,8 @@ A script may create them. After DOMContentLoaded, kb-media's `player` is its <vi
 
 Good to know:
 - Title, question, options, note and Send are on the page around it.
-- 300 to about 1000 px wide, as high as its content: no vh, nothing sticky or fixed. On a phone: @media (max-width: 560px).
-- Bare HTML has the board's look. Colours for light and dark: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
+- 280 to 1280 px wide, as high as its content: no vh, nothing sticky or fixed. Narrow: @media (max-width: 560px).
+- Bare HTML has the board's look, on --page. Colours for light and dark: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
 - An ask is at most 64 KB. More goes into a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().
 - Nothing comes from the internet: put a library into the file, up to 1 MiB. No localStorage, alert, links or downloads: a clip to download goes into the ask's `files` too.
 - Texts in data are data: textContent, not innerHTML.

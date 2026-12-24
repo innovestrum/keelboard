@@ -310,7 +310,9 @@ blockquote { padding: 8px 14px; border-left: 3px solid var(--field); }
 .chosen.some { border-color: var(--accent); background: var(--accent-soft); }
 .chosen p { display: grid; align-items: center; flex: 1 1 140px; margin: 0; padding: 10px 0 10px 30px; position: relative; color: var(--muted); }
 .chosen p::before { position: absolute; box-sizing: border-box; top: calc(50% - 9px); left: 0; width: 18px; height: 18px; border: 1px solid var(--field); border-radius: 50%; background: var(--card); content: ""; }
-.chosen.some p { color: inherit; font-weight: 500; }
+.chosen.some p { color: inherit; }
+/* As bold before it is chosen: its room is kept, and a bolder text can need one more line. */
+.chosen p > :not(:first-child) { font-weight: 500; }
 .chosen.some p::before { border: 5px solid var(--accent); }
 .chosen p > span { grid-area: 1 / 1; visibility: hidden; }
 .chosen p > .on { visibility: visible; }

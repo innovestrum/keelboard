@@ -719,15 +719,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       let release = () => {};
       await page.intercept("*/api/asks/slow/frame", () => new Promise((done) => (release = () => done(null))));
       await load(page);
-      // Beside the question there is room for the whole list.
-      await page.until("the template runs", isRunning("one"));
-      assert.equal(await page.get(`${cardOf("one")}.stage.coversAll && ${part("one", "chosen")}.hidden && !${part("one", "options")}.hidden`), true);
-      await size(page, NARROW);
       const isFolded = (id) => `!${part(id, "chosen")}.hidden && ${part(id, "options")}.hidden`;
       const isWhole = (id) => `${part(id, "chosen")}.hidden && !${part(id, "options")}.hidden`;
       const line = (id) => `${part(id, "chosen")}.querySelector(".on").textContent`;
       const show = async (id, state) => {
-        await page.get(`${cardOf(id)}.toggle(true)`);
+        await page.get(`openCard(${cardOf(id)})`);
         await page.until(`${id} is there`, `${isRunning(id)} && ${state(id)}`);
       };
       await show("one", isFolded);
@@ -735,7 +731,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const frame = await browser.frameIn(page, "one");
       const drawn = await frame.get("document.body.innerText");
       for (const only of ["Recommended", "One week of work.", "One hour of work."]) assert(drawn.includes(only), `${only} is lost`);
-      const at = () => page.get(`${part("one", "note")}.getBoundingClientRect().top + scrollY`);
+      const at = () => page.get(`${part("one", "note")}.getBoundingClientRect().top`);
       await bringIntoSight(page, "one");
       const before = await at();
       await pressIn(page, frame, "one", "[data-option=b] button");
@@ -747,7 +743,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.get(`${part("one", "options")}.querySelector("[value=a]").click()`);
       assert.equal(await page.get(isWhole("one")), true);
       // As a press does it, the focus goes along.
-      await page.get(`document.getElementById("name").focus(); ${cardOf("one")}.toggle(false)`);
+      await page.get(`goToCard(${cardOf("claims")})`);
       await show("one", isFolded);
       assert.equal(await page.get(line("one")), "Chosen: Keep");
 
@@ -758,11 +754,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       assert.equal(await page.get(`${isWhole("claims")} && ${cardOf("claims")}.held.choice`), "b");
 
       await show("some", isWhole);
-      await page.get(`${cardOf("breaks")}.toggle(true)`);
+      await page.get(`openCard(${cardOf("breaks")})`);
       await page.until("it is broken", `${part("breaks", "stage")}.innerText.includes("is broken") && ${isWhole("breaks")}`);
 
       // Answered before the template is drawn.
-      await page.get(`${cardOf("slow")}.toggle(true)`);
+      await page.get(`openCard(${cardOf("slow")})`);
       assert.equal(await page.get(isWhole("slow")), true);
       await page.get(`${part("slow", "options")}.querySelector("[value=a]").click()`);
       await seconds(0.3);
@@ -782,6 +778,10 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.until("it is prepared", `${cardOf("beds")}.prepared`);
       await page.get(`${cardOf("beds")}.pick("b")`);
       assert.equal(await page.get(isWhole("beds")), true, "words for another option");
+      // The same in one column.
+      await size(page, NARROW);
+      await show("one", isFolded);
+      await show("some", isWhole);
       return page;
     },
 
@@ -1064,7 +1064,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the key");
         assert.deepEqual(await frame.get(`[...document.querySelectorAll("tbody button")].map((b) => b.getAttribute("aria-pressed"))`), ["true", "false"]);
         await tab(page, "to the second row", isAt("b"));
-        await tab(page, "out of the frame", () => page.get(`document.activeElement.matches("${width < 760 ? "[data-part=showAll]" : ".option input"}")`));
+        await tab(page, "out of the frame", () => page.get(`document.activeElement.dataset.part === "showAll"`));
         await last?.close();
         last = page;
       }

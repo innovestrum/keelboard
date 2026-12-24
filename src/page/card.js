@@ -592,8 +592,7 @@ class Card {
   foldOptions() {
     const { options, chosen, chosenTexts, showAll } = this.part;
     const all = this.ask.options ?? [];
-    // Beside the question there is room for the list, and it stands in one place whatever the ask.
-    const covered = !wide.matches && Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
+    const covered = Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
     // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
     if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
     const folds = covered && !this.unfolded;
