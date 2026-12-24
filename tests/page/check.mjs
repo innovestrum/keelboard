@@ -2878,7 +2878,8 @@ const checks = {
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     await yes(page);
     await page.until("it waits", `${card("one")} && ${tagged("one", "Reopened")}`);
-    assert.equal(await page.get("location.hash"), "");
+    // The board may be read before its reply to the reopening is there.
+    await page.until("the page leaves the archive", `location.hash === ""`);
     assert(await page.get(says("one", "You have reopened this ask. The answer below no longer counts")));
     assert(await page.get(says("one", "docs/log.md")));
     assert.match(await page.focused(), /^Title one/);

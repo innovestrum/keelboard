@@ -254,14 +254,14 @@ The owner answers a sitting of asks without the mouse.
 | Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
 
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
-- **One Enter never sends.** It goes to the button, and the next one presses it. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" acts at once, as its button does, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
+- **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" acts at once, as its button does, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
 - **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
 - **A held key does nothing more,** except that it goes on moving an enlarged picture.
 - **Half a sentence answers no ask.** If the field that the owner types in goes, or a template loses the focus, every key of the page waits until none was pressed for 1 s. Only the way to another ask is open at once, because it marks nothing.
 - **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.
 - **One press, one effect:** with the focus on an option ← → go through the pictures if there are any, and are the browser's own if not.
 - **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). S on a comparison that has the focus, and the arrows, S, + − and 0 in the full window were there before and stay: they act only on what has the focus. The legend stands at the end of the answer and has only the keys that do something here.
-- **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed.
+- **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed on the page. Once turned off, the legend stays there, so that they can be turned on again.
 - What a frame may tell of keys: [0017](0017-templates.md#keys-68).
 
 ### What becomes of an answer (#70)

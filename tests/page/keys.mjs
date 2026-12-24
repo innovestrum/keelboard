@@ -344,6 +344,9 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       assert.deepEqual([await frame.get(stood), await page.get("opened.ask.id")], [before, "one"], "the key for another ask does something here");
       await keys(page, "ArrowDown");
       await frame.until("the arrow alone moves the picture", `${stood} !== ${before}`);
+      for (let n = 0; n < 3; n++) await key(page, "KeyF", { held: true });
+      await seconds(0.3);
+      assert.equal(await page.get("Boolean(fullStage())"), true, "F that is still held closes it");
       await keys(page, "KeyF");
       await page.until("it is closed", "!fullStage() && !history.state?.full");
       // Here the options stand on the page, behind the window.
@@ -383,10 +386,11 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       assert.equal(await isFull(), false, "it opens by itself");
       // For however short a time.
       await page.get(`window.opened = 0; { const real = history.pushState; history.pushState = function (...state) { window.opened++; real.apply(this, state); }; } 0`);
-      for (const [turn, close] of ["KeyF", "Escape"].entries()) {
+      for (const [turn, close] of ["KeyF", "Escape", "the browser's Back"].entries()) {
         await keys(page, "KeyF");
         await page.until(`F opens it, before ${close}`, "Boolean(fullStage())");
-        await keys(page, close);
+        if (turn < 2) await keys(page, close);
+        else await page.get("history.back()");
         for (let n = 0; n < 12; n++) {
           await seconds(0.1);
           assert.deepEqual([await isFull(), await page.get("window.opened")], [false, turn + 1], `it is back after ${close}`);
@@ -416,6 +420,73 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       return page;
     },
 
+    async "keys: Space that was held back on Send does nothing when it comes up either, whatever is pressed in between"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine("", SPOT) });
+      await keys(page, NEXT, "Digit1", PREVIOUS);
+      await page.get(`window.ups = []; addEventListener("keyup", (event) => event.code === "Space" && ups.push([event.target.id, event.defaultPrevented])); 0`);
+      const half = (type, code) => page.send("Input.dispatchKeyEvent", { type, code, key: code === "Space" ? " " : "k", windowsVirtualKeyCode: code === "Space" ? 32 : 75 });
+      const overlapping = async () => {
+        for (const [type, code] of [["rawKeyDown", "KeyK"], ["rawKeyDown", "Space"], ["keyUp", "KeyK"], ["rawKeyDown", "KeyK"], ["keyUp", "Space"], ["keyUp", "KeyK"]]) await half(type, code);
+      };
+      await inFrame(page, "#spot");
+      await keys(page, "Enter");
+      await page.until("the button has the focus", SENDING);
+      await overlapping();
+      // Out of the frame without a key that was passed on.
+      await inFrame(page, "#spot");
+      await page.get(`document.getElementById("send-all").focus()`);
+      await overlapping();
+      assert.deepEqual([await page.get("ups"), sent(page)], [[["send-all", true], ["send-all", true]], 0]);
+      return page;
+    },
+
+    async "keys: after Enter, Space still flips and doesn't send, and by Tab it presses the button"() {
+      const page = await boardOf(async () => {
+        const [before, after] = (await twoPictures()).data.items.map(({ file }) => file);
+        return [["one", { template: "compare", data: { pairs: [{ before, after }] } }]];
+      });
+      await page.until("the pictures are there", `${cardOf("one")}.stage?.can.includes("flip")`);
+      const frame = await browser.frameIn(page, "one");
+      await keys(page, "Digit2", "Enter");
+      assert.equal(await page.get(SENDING), true);
+      await keys(page, "Space");
+      await frame.until("it flips", `[...document.querySelectorAll(".kb-layer")].map((layer) => layer.classList.contains("on")).join() === "false,true"`);
+      assert.deepEqual([sent(page), await page.get(SENDING)], [0, false]);
+      await page.get(`(() => { const all = [...document.querySelectorAll("a, button, input, summary, textarea, select")].filter((node) => node.checkVisibility() && node.tabIndex >= 0);
+        all[all.indexOf(document.getElementById("send-all")) - 1].focus(); })()`);
+      await keys(page, "Tab");
+      assert.equal(await page.get(SENDING), true, "Tab leads to it");
+      // Held for a while, too: the button is pressed when it comes up.
+      const space = { code: "Space", key: " ", windowsVirtualKeyCode: 32 };
+      for (const autoRepeat of [false, true, true]) await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: " ", autoRepeat, ...space });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...space });
+      await page.until("it is sent", `document.getElementById("send-all").innerText === "1 answer sent"`);
+      assert.equal(sent(page), 1);
+      return page;
+    },
+
+    async "keys: a number takes the focus off a button of the ask, so Enter doesn't press that"() {
+      const page = await boardOf([["one"], ["two"]]);
+      await page.get(`${part("one", "later")}.focus()`);
+      await keys(page, "Digit2", "Enter");
+      assert.deepEqual(await page.get(`[${choice("one")}, Boolean(${cardOf("one")}.postponed), ${SENDING}]`), ["b", false, true]);
+      return page;
+    },
+
+    async "keys: on a tablet they can be turned on again after a reload"() {
+      const page = await boardOf([["one"], ["two"]], { phone: true });
+      const legend = `[document.getElementById("keys").offsetParent !== null, document.getElementById("keys-switch").textContent]`;
+      const press = `document.getElementById("keys-switch").click()`;
+      await keys(page, NEXT);
+      await page.get(press);
+      await page.load();
+      await page.until("the asks show", `document.querySelectorAll("#list button").length === 2 && Boolean(opened)`);
+      assert.deepEqual(await page.get(legend), [true, "Turn on"]);
+      await page.get(press);
+      assert.deepEqual(await page.get(legend), [true, "Turn off"]);
+      return page;
+    },
+
     async "keys: a number pressed again doesn't check what the owner has to check after a correction"() {
       const page = await boardOf([["one"], ["two"]]);
       await keys(page, "Digit2");
@@ -438,6 +509,17 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const frame = await browser.frameIn(page, "one");
       await frame.get(`document.querySelectorAll("button")[1].style.display = "none"`);
       await numbers("a");
+      // Hidden, but still in its place, and only faded out.
+      for (const style of ["visibility: hidden", "opacity: 0"]) {
+        await frame.get(`document.querySelector("button").style.cssText = "${style}"`);
+        await numbers("");
+        await frame.get(`document.querySelector("button").style.cssText = ""`);
+        await numbers("a");
+      }
+      await frame.get(`document.head.append(Object.assign(document.createElement("style"), { textContent: "@keyframes come { from { opacity: 0 } } .come { animation: come 2s steps(1) }" }));
+        document.querySelector("button").className = "come"`);
+      await numbers("");
+      await numbers("a");
       // By an option of its own, and by its style alone.
       await frame.get(`document.querySelector("kb-key").option = "b"`);
       await numbers("b");
@@ -445,6 +527,21 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await numbers("");
       await keys(page, "Digit2");
       assert.deepEqual(await page.get(`[${choice("one")}, ${part("one", "options")}.hidden]`), ["a", false]);
+      return page;
+    },
+
+    async "keys: a number of the text before a correction chooses nothing in the new one"() {
+      const page = await boardOf([["one", TABLE], ["two"]]);
+      const numbers = `${cardOf("one")}.stage?.numbers.join("")`;
+      await page.until("it shows its numbers", `${numbers} === "ab"`);
+      // The new one never gets there.
+      await page.intercept("*/frame", () => ({ status: 500, body: "{}" }));
+      await push("one", { ...TABLE, options: [{ key: "a", label: "Remove them all" }, { key: "b", label: "Keep" }] });
+      await page.until("it was corrected", `${cardOf("one")}.ask.version === 2`);
+      await page.get(`${cardOf("one")}.stage.coversAll = true; ${cardOf("one")}.render(); 0`);
+      assert.equal(await page.get(`${part("one", "options")}.hidden`), true);
+      await keys(page, "Digit2");
+      assert.equal(await page.get(choice("one")), null);
       return page;
     },
 
@@ -461,7 +558,10 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, "Space", "KeyN");
       await seconds(0.5);
       assert.equal(await page.get(at), await page.get(`${part("one", "note")}.id`), "the focus leaves the note");
-      await keys(page, "Escape", "Space");
+      await keys(page, "Escape", "Space", "KeyX");
+      await seconds(0.5);
+      assert.equal(await page.get(`${cardOf("one")}.stage.isInside()`), false, "the key after that would go to the template");
+      await keys(page, "Space");
       await page.until("the clip has the focus", `${cardOf("one")}.stage.isInside()`);
       await seconds(0.4);
       assert.deepEqual([await page.get(`${cardOf("one")}.stage.isInside()`), await frame.get(`document.querySelector("audio").paused`)], [true, true]);

@@ -652,7 +652,7 @@ class Card {
         hasChanged: () => inPlace(() => this.render()),
       });
       // As it was the last time, until the new one says: what stands below then moves less.
-      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll), numbers: this.before?.numbers ?? [] });
+      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
     }
     this.stage.ask = ask;
     this.stage.sync();

@@ -499,7 +499,7 @@
   let reached = null;
 
   const shownParts = () => [...document.querySelectorAll("kb-media, kb-compare")].filter((part) => (part.canOpen || part.player) && part.checkVisibility());
-  const isSeen = (key) => key.drawn && key.checkVisibility() && (!view.part || view.part.contains(key));
+  const isSeen = (key) => key.drawn && key.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && (!view.part || view.part.contains(key));
   const numbersSeen = () => [...document.querySelectorAll("kb-key")].filter(isSeen);
 
   /** The page asks for no key that does nothing here, and chooses by no number that isn't here. */
@@ -524,7 +524,7 @@
   // A template can hide a part, or a number, at any time.
   new MutationObserver(tellUses).observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["class", "style", "hidden", "open"] });
   // Or by its style alone, as with tabs made of radio buttons.
-  for (const sign of ["resize", "change", "click"]) addEventListener(sign, tellUses);
+  for (const sign of ["resize", "change", "click", "transitionend", "animationend"]) addEventListener(sign, tellUses);
 
   function goTo(part) {
     reached?.classList.remove("kb-at");
@@ -624,7 +624,9 @@
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.isComposing || (event.altKey && !isForPage)) return;
     if (target.matches?.(TEXT) || isClosed(target) || (!event.altKey && isOwn(target, code))) return;
     if (view.part) {
-      if (!event.altKey && inWindow(code)) event.preventDefault();
+      // Held down, the arrows and the zoom go on, and nothing else turns to and fro.
+      const isAgain = repeat && /^(Space|Key[SF]|Digit[1-9])$/.test(code);
+      if (!event.altKey && (isAgain ? isOn : inWindow(code))) event.preventDefault();
       return;
     }
     const comparison = target.closest?.("kb-compare");

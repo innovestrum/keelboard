@@ -32,6 +32,8 @@ function storedKeys() {
 
 function turnKeys(on) {
   keysOn = on;
+  // Else a tablet that starts with the keys off would lose the legend with the press that turns them on.
+  keySeen = true;
   try {
     if (on) localStorage.removeItem(KEYS_OFF);
     else localStorage.setItem(KEYS_OFF, "yes");
@@ -79,9 +81,9 @@ function toArchiveAndBack() {
   opened?.part.heading.focus({ preventScroll: true });
 }
 
-/** After a key for this ask, Enter and "later" mean this ask, and not a link or a row where the focus was. */
+/** After a key for this ask, Enter leads on, and presses no link, row or button where the focus was. */
 function focusAsk(card) {
-  if (!card.root.contains(document.activeElement)) card.part.heading.focus({ preventScroll: true });
+  if (!card.root.contains(document.activeElement) || document.activeElement.matches("a, button, summary")) card.part.heading.focus({ preventScroll: true });
 }
 
 /** No number chooses what the owner doesn't see: if the template shows none, the page's own list comes out first. */
@@ -151,6 +153,10 @@ let typedAt = -Infinity;
 let isInFrame = false;
 /** Where a template has put the focus, while it is still there. */
 let ledTo = null;
+/** The last key or press on the page: a template that answers to one before it comes too late. */
+let actedAt = -Infinity;
+/** The owner has gone to the button that sends by Tab, as to any other. */
+let isTabbed = false;
 
 const isTyping = () => performance.now() - typedAt < PAUSE;
 const isText = (node) => node.matches?.("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])");
@@ -163,6 +169,7 @@ function noteReturn() {
 }
 
 function ownDoing() {
+  actedAt = performance.now();
   typedAt = -Infinity;
   isInFrame = false;
   ledTo = null;
@@ -172,7 +179,10 @@ window.addEventListener("blur", () => setTimeout(() => {
   if (document.activeElement?.matches(".stage .frame")) isInFrame = true;
 }));
 window.addEventListener("focusin", noteReturn);
-window.addEventListener("pointerdown", ownDoing, true);
+window.addEventListener("pointerdown", () => {
+  ownDoing();
+  isTabbed = false;
+}, true);
 const nameOf = ({ altKey, code }) => `${altKey ? "Alt+" : ""}${code}`;
 
 /**
@@ -187,6 +197,8 @@ function isMeantForTemplate(event) {
 window.addEventListener("keydown", (event) => {
   const { key, target, isComposing } = event;
   noteReturn();
+  if (!event.repeat) actedAt = performance.now();
+  if (target !== byId("send-all") || key === "Tab") isTabbed = key === "Tab";
   if (!isComposing && (key === "Tab" || key === "Escape")) {
     ownDoing();
     return;
@@ -202,6 +214,8 @@ const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
 function isOfControl(control, code) {
   // Where there are pictures, left and right are theirs, and choose no other option.
   if (control?.type === "radio") return code === "Space";
+  // A key has led to the button that sends, and Space still means the picture. Only Enter sends from there.
+  if (control === byId("send-all") && code === "Space" && !isTabbed && actionOf(code)) return false;
   return Boolean(control) && (code === "Space" || isEnter(code));
 }
 
@@ -234,6 +248,15 @@ function pressed(event) {
 }
 window.addEventListener("keydown", pressed);
 
+/** A browser may press a button only when Space comes up again, though it was held back on its way down, wherever that was. */
+let isSpaceHeldBack = false;
+window.addEventListener("keydown", ({ code, defaultPrevented, repeat }) => {
+  if (code === "Space" && !repeat) isSpaceHeldBack = defaultPrevented;
+});
+window.addEventListener("keyup", (event) => {
+  if (event.code === "Space" && isSpaceHeldBack) event.preventDefault();
+}, true);
+
 /**
  * A key that was pressed in a template, which may have made it up: so it marks, writes and sends nothing. It opens
  * another ask or moves the focus, and what is pressed there is the page's own.
@@ -258,7 +281,8 @@ let openedLast = null;
 
 /** The end of the column with the answer. */
 function placeOfLegend() {
-  if (!signIn || !hasKeyboard()) return null;
+  // Once off, it stays to turn them on again, on a tablet too.
+  if (!signIn || !(hasKeyboard() || !keysOn)) return null;
   if (place().archive) return byId("archive-entry").querySelector(".answer") ?? byId("archive-view");
   return opened?.part.answer ?? null;
 }
