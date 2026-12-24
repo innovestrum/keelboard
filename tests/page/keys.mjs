@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { until } from "./browser.mjs";
-import { png } from "./media.mjs";
+import { png, wav } from "./media.mjs";
 import { bringIntoSight, cardOf, part, pressAt, tellNoPress } from "./templates.mjs";
 
 /** A template with this script and body, by the name "mine". */
@@ -144,7 +144,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
           await keys(page, NEXT, "Digit1", PREVIOUS);
           const before = page.requests.length;
           await inFrame(page, "#spot");
-          await keys(page, "Digit2", "Space", "KeyL", "Enter", "Digit2", "Space", "Enter");
+          await keys(page, "Digit2", "Space", "ArrowRight", "KeyL", "ArrowDown", "Enter", "Digit2", "Space", "Enter", "ArrowUp");
           await seconds(0.2);
           const which = `${told}, untold: ${untold}, at ${await page.get(at)}`;
           assert.deepEqual(await page.get(`[${choice("one")}, ${choice("two")}]`), [null, "a"], which);
@@ -234,7 +234,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const image = `<kb-media src="data:image/png;base64,${png(30, 20, [200, 0, 0]).toString("base64")}"></kb-media>`;
       const body = `${image}${image}<div id="map" tabindex="0" style="height: 60px">Map</div><input id="slider" type="range"><input id="text"><button id="own">Own</button>`;
       const script = `document.querySelector("#own").onkeydown = (event) => { if (event.code !== "Tab") event.preventDefault(); };
-        window.got = []; addEventListener("keydown", (event) => got.push(event.code));`;
+        window.kept = []; addEventListener("keydown", (event) => setTimeout(() => kept.push(event.defaultPrevented)));`;
       const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(script, body) });
       const frame = await inFrame(page, "#map");
       await page.until("there are pictures to go through", `${cardOf("one")}.stage.can.includes("step")`);
@@ -252,6 +252,31 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
         await seconds(0.2);
         assert.deepEqual(await page.get(`[opened.ask.id, location.hash, document.activeElement.matches(".frame")]`), ["one", "", true], id);
       }
+      // A field in a web component, open and closed.
+      for (const [mode, tag, stop] of [["open", "div"], ["closed", "div"], ["closed", "x-field"], ["closed", "div", 0], ["closed", "x-field", 0]]) {
+        await frame.get(`{ const host = document.createElement("${tag}"); const field = document.createElement("input");
+          if (${stop === 0}) host.tabIndex = 0;
+          host.attachShadow({ mode: "${mode}" }).append(field); document.body.append(host); field.focus(); window.field = field; } 0`);
+        await keys(page, "KeyN", "KeyL", "Digit2");
+        assert.equal(await frame.get("field.value"), "nl2", `${mode}, in ${tag}, ${stop}`);
+      }
+      await frame.get(`{ const host = document.createElement("div"); document.body.append(host);
+        host.setHTMLUnsafe('<p id="written"><template shadowrootmode="closed" shadowrootdelegatesfocus><input></template></p>'); host.firstChild.focus(); } 0`);
+      await frame.until("the field has the focus", `document.activeElement.id === "written"`);
+      await keys(page, "KeyN", "KeyL");
+      await seconds(0.2);
+      assert.equal(await frame.get(`document.hasFocus()`), true, "a root in the markup loses its keys");
+      // What only scrolls has no field in it.
+      await frame.get(`{ const box = Object.assign(document.createElement("div"), { id: "box", textContent: "x ".repeat(400) });
+        box.style.cssText = "height: 40px; overflow: auto"; document.body.append(box); box.focus(); } 0`);
+      await frame.until("it has the focus", `document.activeElement.id === "box"`);
+      await keys(page, "KeyL");
+      await page.until("L leads to its button", `document.activeElement === ${part("one", "later")}`);
+      await inFrame(page, "#map");
+      // Nothing in here flips or plays, so a Space that is held goes on scrolling.
+      await frame.get(`document.activeElement.blur(); kept = []; 0`);
+      await key(page, "Space", { held: true });
+      await frame.until("it is the browser's", `kept.join() === "false"`);
       await frame.get(`${slider}.focus()`);
       await keys(page, NEXT);
       await page.until("from the slider it leads to the next ask", `opened.ask.id === "two"`);
@@ -330,14 +355,28 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.until("it is full", "Boolean(fullStage())");
       await keys(page, "Digit1");
       assert.equal(await page.get(choice("two")), null, "a number chooses what can't be seen");
+      await keys(page, "Escape");
+      await page.until("it is closed", "!fullStage() && !history.state?.full");
+      // Off, F and Space go from the window too. The arrows were its own before.
+      await page.get(`document.getElementById("keys-switch").click()`);
+      await seconds(0.3);
+      await pressAt(page, await page.get(`(({ x, y }) => ({ x: x + 50, y: y + 50 }))(${cardOf("two")}.stage.frame.getBoundingClientRect())`));
+      await page.until("a click opens it", "Boolean(fullStage())");
+      await keys(page, "KeyF");
+      await seconds(0.3);
+      assert.equal(await page.get("Boolean(fullStage())"), true, "F closes it though the keys are off");
       return page;
     },
 
     async "keys: F on the page gives a hostile template the full window once, and it can't take it back"() {
-      // It gives the window back at a key, and asks for it anew in the same moment.
+      // At a key it gives the window back, and asks for it anew in the same moment.
       const greedy = `const tell = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
         setInterval(() => { tell({ can: ["full"], numbers: [] }); tell({ full: true }); }, 20);
-        addEventListener("message", ({ data }) => { if (data.key) for (const full of [false, true]) tell({ full }); });`;
+        let isFull = false;
+        addEventListener("message", ({ data }) => {
+          isFull = data.full ?? isFull;
+          if (data.key && isFull) for (const full of [false, true]) tell({ full });
+        });`;
       const page = await boardOf([["one", { template: "mine", data: {} }]], { templates: mine(greedy, SPOT) });
       await page.until("it says that it has a use for F", `${cardOf("one")}.stage?.can.includes("full")`);
       const isFull = () => page.get("Boolean(fullStage())");
@@ -353,6 +392,98 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
           assert.deepEqual([await isFull(), await page.get("window.opened")], [false, turn + 1], `it is back after ${close}`);
         }
       }
+      return page;
+    },
+
+    async "keys: after N in a template the text goes into the note, and Space in one never sends"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine("", SPOT) });
+      await keys(page, NEXT, "Digit1", PREVIOUS);
+      await inFrame(page, "#spot");
+      await keys(page, "KeyN");
+      await page.until("the note has the focus", `document.activeElement === ${part("one", "note")}`);
+      await keys(page, "KeyL", "Digit2");
+      assert.equal(await page.get(`${cardOf("one")}.held.note`), "l2");
+      await inFrame(page, "#spot");
+      await keys(page, "Enter");
+      await page.until("the button has the focus", SENDING);
+      await seconds(1.1);
+      // Also behind a key that does nothing.
+      await keys(page, "Space", "KeyX", "Space");
+      await seconds(1.1);
+      await keys(page, "KeyX", "Space");
+      await seconds(0.2);
+      assert.equal(sent(page), 0);
+      return page;
+    },
+
+    async "keys: a number pressed again doesn't check what the owner has to check after a correction"() {
+      const page = await boardOf([["one"], ["two"]]);
+      await keys(page, "Digit2");
+      await push("one", { options: [{ key: "a", label: "Remove them all" }, { key: "b", label: "Keep" }] });
+      await page.until("it has to be checked", `${cardOf("one")}.old.length === 1`);
+      await keys(page, "Digit2");
+      assert.deepEqual(await page.get(`[${cardOf("one")}.old.length, ${cardOf("one")}.prepared]`), [1, false]);
+      await keys(page, "Digit1");
+      assert.deepEqual(await page.get(`[${choice("one")}, ${cardOf("one")}.prepared]`), ["a", true], "another one is new");
+      return page;
+    },
+
+    async "keys: a number that a template hides later chooses nothing"() {
+      const body = `<style>body { height: 100px; } body:has(input:checked) button { display: none; }</style><input type="checkbox"><button><kb-key option="a"></kb-key>A</button><button><kb-key option="b"></kb-key>B</button>`;
+      const page = await boardOf([["one", { template: "mine", data: {} }]], { templates: mine(`ask.covers = ["a", "b"]`, body) });
+      const numbers = (some) => page.until(`it shows ${some}`, `${cardOf("one")}.stage?.numbers.join("") === "${some}"`);
+      await numbers("ab");
+      await keys(page, "Digit1");
+      assert.equal(await page.get(choice("one")), "a");
+      const frame = await browser.frameIn(page, "one");
+      await frame.get(`document.querySelectorAll("button")[1].style.display = "none"`);
+      await numbers("a");
+      // By an option of its own, and by its style alone.
+      await frame.get(`document.querySelector("kb-key").option = "b"`);
+      await numbers("b");
+      await frame.get(`document.querySelector("input").click()`);
+      await numbers("");
+      await keys(page, "Digit2");
+      assert.deepEqual(await page.get(`[${choice("one")}, ${part("one", "options")}.hidden]`), ["a", false]);
+      return page;
+    },
+
+    async "keys: Space on a clip in a template of an agent leads to it, and the next one plays it"() {
+      const page = await boardOf(async () => {
+        const clip = await board("blob", { type: "audio/wav", bytes: [...wav()] });
+        return [["one", { template: "mine", data: { clip } }]];
+      }, { templates: mine(`document.querySelector("kb-media").src = ask.data.clip;`, `<kb-media></kb-media>`) });
+      await page.until("there is a clip", `${cardOf("one")}.stage?.can.includes("play")`);
+      const frame = await browser.frameIn(page, "one");
+      await frame.get(`document.querySelector("audio").loop = true`);
+      await page.get(`${part("one", "heading")}.focus()`);
+      // Not once the owner has gone on: the rest of the note would get into the template.
+      await keys(page, "Space", "KeyN");
+      await seconds(0.5);
+      assert.equal(await page.get(at), await page.get(`${part("one", "note")}.id`), "the focus leaves the note");
+      await keys(page, "Escape", "Space");
+      await page.until("the clip has the focus", `${cardOf("one")}.stage.isInside()`);
+      await seconds(0.4);
+      assert.deepEqual([await page.get(`${cardOf("one")}.stage.isInside()`), await frame.get(`document.querySelector("audio").paused`)], [true, true]);
+      await keys(page, "Space");
+      await frame.until("it plays", `!document.querySelector("audio").paused`);
+      return page;
+    },
+
+    async "keys: they go to the template before the files, also once it was loaded anew"() {
+      const page = await boardOf(async () => {
+        const { data } = await twoPictures();
+        const files = data.items.map(({ file }, n) => ({ name: `${n}.png`, url: file }));
+        return [["one", { template: "mine", data: { pictures: files.map(({ url }) => url) }, files }]];
+      }, { templates: mine(`for (const src of ask.data.pictures) document.body.append(Object.assign(document.createElement("kb-media"), { src }));`) });
+      const both = `[${cardOf("one")}.stage, ${cardOf("one")}.gallery].every((stage) => stage?.ready && stage.can.includes("step"))`;
+      await page.until("both have pictures", both);
+      await page.get(`${cardOf("one")}.stage.restart()`);
+      await page.until("both have them again", both);
+      await keys(page, "ArrowRight");
+      const at = `document.querySelectorAll(".kb-at").length`;
+      await (await browser.frameIn(page, "one")).until("the template's picture is reached", `${at} === 1`);
+      assert.equal(await (await browser.frameIn(page, "one", "gallery")).get(at), 0);
       return page;
     },
 

@@ -93,7 +93,8 @@ function chooseNumber(at) {
     card.unfold();
     announce("The options are open now. Press the number again.");
   } else {
-    card.pick(key);
+    // Pressed again it changes nothing, like a click: what has to be checked first isn't checked by that.
+    if (card.held.choice !== key) card.pick(key);
     announce(`Chosen: ${labelOf(card.ask, key)}. ${card.prepared ? "Ready to send." : ""}`.trim());
   }
   if (!fullStage()) card.showOption(key);
@@ -123,8 +124,9 @@ const PICTURES = new Map([["ArrowLeft", ["step"]], ["ArrowRight", ["step"]], ["S
 const IN_WINDOW = /^(Arrow(Left|Right|Up|Down)|Space|Key[SF]|Equal|Minus|Digit0|NumpadAdd|NumpadSubtract)$/;
 const NUMBER = /^Digit([1-9])$/;
 
-/** Those on the screen, in the order in which they stand there. */
-const stagesShown = () => [...stages].filter(({ root }) => root.offsetParent);
+const isBefore = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+/** Those on the screen, in the order in which they stand there: the template before the files. */
+const stagesShown = () => [...stages].filter(({ root }) => root.offsetParent).sort((a, b) => (isBefore(a.root, b.root) ? -1 : 1));
 
 /** `code` with "Alt+" before it, if that was held. */
 function actionOf(code) {
@@ -147,8 +149,8 @@ function actionOf(code) {
 let typedAt = -Infinity;
 /** The focus is in the frame of a template, where the page sees no key. */
 let isInFrame = false;
-/** A template has asked for the focus to be where it is now. */
-let isLed = false;
+/** Where a template has put the focus, while it is still there. */
+let ledTo = null;
 
 const isTyping = () => performance.now() - typedAt < PAUSE;
 const isText = (node) => node.matches?.("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])");
@@ -162,7 +164,8 @@ function noteReturn() {
 
 function ownDoing() {
   typedAt = -Infinity;
-  isInFrame = isLed = false;
+  isInFrame = false;
+  ledTo = null;
 }
 
 window.addEventListener("blur", () => setTimeout(() => {
@@ -170,10 +173,27 @@ window.addEventListener("blur", () => setTimeout(() => {
 }));
 window.addEventListener("focusin", noteReturn);
 window.addEventListener("pointerdown", ownDoing, true);
-window.addEventListener("keydown", ({ key, target, isComposing }) => {
+const nameOf = ({ altKey, code }) => `${altKey ? "Alt+" : ""}${code}`;
+
+/**
+ * Where a template has put the focus, the rest of what the owner types must press and choose nothing, by the browser's
+ * own keys either. Space never presses the button that sends: in the template it belongs to a picture.
+ */
+function isMeantForTemplate(event) {
+  if (!ledTo || event.metaKey || event.ctrlKey || isText(event.target) || ASK_KEYS.includes(nameOf(event))) return false;
+  return isTyping() || (event.code === "Space" && event.target === ledTo && ledTo === byId("send-all"));
+}
+
+window.addEventListener("keydown", (event) => {
+  const { key, target, isComposing } = event;
   noteReturn();
-  if (!isComposing && (key === "Tab" || key === "Escape")) ownDoing();
-  else if (isText(target) || isTyping()) typedAt = performance.now();
+  if (!isComposing && (key === "Tab" || key === "Escape")) {
+    ownDoing();
+    return;
+  }
+  if (isMeantForTemplate(event)) event.preventDefault();
+  else if (!isTyping() && document.activeElement !== ledTo) ledTo = null;
+  if (isText(target) || isTyping()) typedAt = performance.now();
 }, true);
 
 const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
@@ -185,17 +205,10 @@ function isOfControl(control, code) {
   return Boolean(control) && (code === "Space" || isEnter(code));
 }
 
-/** Where a template has put the focus, a key that was meant for the template must not press. */
-function guardLed(event, control) {
-  if (!isLed) return;
-  if (isTyping() || (event.code === "Space" && control === byId("send-all"))) event.preventDefault();
-  else isLed = false;
-}
-
 function pressed(event) {
   const { code, target } = event;
   if (event.defaultPrevented || !keysOn || !signIn || byId("question").open) return;
-  const name = `${event.altKey ? "Alt+" : ""}${code}`;
+  const name = nameOf(event);
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
   if (isText(target)) {
     if (name !== "Escape" || !opened?.root.contains(target)) return;
@@ -204,10 +217,7 @@ function pressed(event) {
     return;
   }
   const control = target.closest?.("a, button, summary, input");
-  if (isOfControl(control, code)) {
-    guardLed(event, control);
-    return;
-  }
+  if (isOfControl(control, code)) return;
   const act = actionOf(name);
   if (!act) return;
   event.preventDefault();
@@ -219,7 +229,6 @@ function pressed(event) {
   if (event.repeat && !(fullStage() && !["Space", "KeyS", "KeyF"].includes(code))) return;
   // To another ask, a key may lead at any time: nothing is marked by that.
   if (isTyping() && !ASK_KEYS.includes(name)) return;
-  isLed = false;
   if (control === byId("send-all") && opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
   act();
 }
@@ -238,7 +247,7 @@ function keyFromFrame(code) {
     card.showOption(option.key).focus({ preventScroll: true });
   } else if (code === "KeyL") card?.part.later.focus();
   else (place().archive ? IN_ARCHIVE : AT_ASKS).get(code)?.();
-  isLed = true;
+  ledTo = document.activeElement;
 }
 
 // ---- on the screen ----

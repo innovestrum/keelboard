@@ -143,7 +143,7 @@ class Stage {
     this.can = [];
     this.numbers = [];
     /** The last key of the page that it was told of. */
-    this.keyed = { code: "", at: -Infinity };
+    this.keyed = { code: "", at: -Infinity, from: null };
     if (running.froze(this.name)) this.fail(FROZE, { again: true });
     else this.start();
   }
@@ -228,9 +228,9 @@ class Stage {
     this.frame?.contentWindow?.postMessage({ keelboard: 1, ...message }, "*");
   }
 
-  /** A key on the page, for what this one shows. The focus stays on the page. In the full window it asks for nothing new. */
+  /** A key on the page, for what this one shows. The focus stays on the page. F in the full window closes it, and asks for nothing. */
   press(code) {
-    this.keyed = { code: this.giveBack ? "" : code, at: performance.now() };
+    this.keyed = { code: this.giveBack && code === "KeyF" ? "" : code, at: performance.now(), from: document.activeElement };
     this.tell({ key: code });
   }
 
@@ -238,9 +238,12 @@ class Stage {
     return performance.now() - this.keyed.at < KEY_LASTS;
   }
 
-  /** What the key asks for the template gets once: a hostile one would take the window again when the owner closes it. */
+  /**
+   * What the key asks for the template gets once: a hostile one would take the window again when the owner closes it.
+   * And not once the owner has gone on, to the note say.
+   */
   takeKey(code) {
-    if (this.keyed.code !== code || !this.isKeyed()) return false;
+    if (this.keyed.code !== code || !this.isKeyed() || document.activeElement !== this.keyed.from) return false;
     this.keyed.code = "";
     return true;
   }
@@ -312,8 +315,8 @@ class Stage {
     if (full === false) this.shrink();
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
-    // The browser plays a clip only for a press in there: the next one is.
-    if (enter && this.takeKey("Space")) this.frame.focus();
+    // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
+    if (enter && this.takeKey("Space")) setTimeout(() => document.activeElement === this.keyed.from && this.frame?.focus(), 2 * ON_ITS_WAY);
     if (typeof key === "string" && this.isInside() && (TELLS ? isPressed : navigator.userActivation.isActive)) keyFromFrame(key);
   }
 

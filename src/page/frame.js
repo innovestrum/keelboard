@@ -28,6 +28,14 @@ const frame = (() => {
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   parts.tell = tell;
+  /** What has a closed shadow root: from outside nobody can tell a field in there, so it keeps its keys. */
+  parts.closed = new WeakSet();
+  const attach = Element.prototype.attachShadow;
+  Element.prototype.attachShadow = function attachShadow(how) {
+    const root = attach.call(this, how);
+    if (root.mode === "closed") parts.closed.add(this);
+    return root;
+  };
   /** Files that came in this document: that is how `keelboard template try` works without a board. */
   const own = Object.entries(carried).map(([id, { type, base64 }]) => {
     const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));

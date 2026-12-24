@@ -260,7 +260,7 @@ The owner answers a sitting of asks without the mouse.
 - **Half a sentence answers no ask.** If the field that the owner types in goes, or a template loses the focus, every key of the page waits until none was pressed for 1 s. Only the way to another ask is open at once, because it marks nothing.
 - **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.
 - **One press, one effect:** with the focus on an option ← → go through the pictures if there are any, and are the browser's own if not.
-- **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). The legend stands at the end of the answer and has only the keys that do something here.
+- **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). S on a comparison that has the focus, and the arrows, S, + − and 0 in the full window were there before and stay: they act only on what has the focus. The legend stands at the end of the answer and has only the keys that do something here.
 - **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed.
 - What a frame may tell of keys: [0017](0017-templates.md#keys-68).
 
@@ -313,7 +313,7 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **The options always open beside the question** (#67), also where a template offers them all. Both were built; the owner chose one rule for every width: the options stand once.
 - **J and K, plain ↑ ↓ or ← → for another ask** (#68). The owner turned the letters down. ↑ ↓ scroll and go through the options, and ← → go through the pictures.
 - **Sending with one Enter** (#68). A second Enter on "Next ask" would then send everything.
-- **A second press of a number that takes the choice back** (#68). Whoever isn't sure that the first one counted would lose it.
+- **A second press of a number that takes the choice back** (#68). Whoever isn't sure that the first one counted would lose it. It changes nothing, like a second click.
 - **A floating button on a phone** (#102). It lies over what is read, and the page then had to scroll its buttons out from under it.
 - **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.

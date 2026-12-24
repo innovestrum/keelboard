@@ -110,7 +110,6 @@
   class Shown extends Part {
     disconnectedCallback() {
       if (view.part === this && !this.isConnected) view.close();
-      tellUses();
     }
 
     get isFull() {
@@ -126,7 +125,6 @@
       this.bar = el("span", "kb-bar", this.caption && el("span", "kb-caption", this.caption), ...tools, full);
       this.bar.hidden = !this.bar.childElementCount;
       this.prepend(stage, this.bar);
-      tellUses();
     }
 
     /** What the keyboard goes to. */
@@ -274,10 +272,6 @@
       this.hidden = at < 0;
       this.dataset.key = at + 1;
       this.ariaHidden = "true";
-      tellUses();
-    }
-
-    disconnectedCallback() {
       tellUses();
     }
   }
@@ -483,8 +477,9 @@
     Digit0: () => view.place({ x: 0, y: 0, zoom: 1 }),
   };
 
-  /** Whether it did something. */
+  /** Whether it did something. With the keys off F and Space go, which are the page's; the others are the window's own. */
   function inWindow(code) {
+    if (!isOn && (code === "KeyF" || code === "Space")) return false;
     if (code === "KeyS" && view.part.names) view.part.turn();
     else if (view.look.zoom > 1 && PANS[code]) view.move(...PANS[code]);
     else if (KEYS[code]) KEYS[code]();
@@ -525,6 +520,11 @@
       tell(now);
     });
   }
+
+  // A template can hide a part, or a number, at any time.
+  new MutationObserver(tellUses).observe(document.documentElement, { subtree: true, childList: true, attributeFilter: ["class", "style", "hidden", "open"] });
+  // Or by its style alone, as with tabs made of radio buttons.
+  for (const sign of ["resize", "change", "click"]) addEventListener(sign, tellUses);
 
   function goTo(part) {
     reached?.classList.remove("kb-at");
@@ -580,6 +580,9 @@
     KeyF: doWith(({ canOpen }) => canOpen, (part) => view.open(part)),
   };
 
+  const NEEDS = { ArrowLeft: ["step"], ArrowRight: ["step"], Space: ["flip", "play"], KeyS: ["side"], KeyF: ["full"] };
+  const isUsed = (name) => Boolean(NEEDS[name]?.some((use) => uses().includes(use)));
+
   /** As a click on what shows this number, so whatever listens for that hears it. */
   function pressNumber(code) {
     const key = numbersSeen().find(({ dataset }) => code === `Digit${dataset.key}`);
@@ -595,6 +598,13 @@
   /** What needs the arrows itself, and what an author has made for the keyboard: a map, say. */
   const OWN_ARROWS = "input[type=range], video, audio, [tabindex='0']:not(a, button, summary, input)";
 
+  const scrolls = ({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => scrollHeight > clientHeight || scrollWidth > clientWidth;
+  /**
+   * There may be a text field in it that can't be seen from outside. A root that is written in the markup goes by no
+   * call, so for that: what has the focus and could have it for nothing else.
+   */
+  const isClosed = (target) => frame.closed.has(target) || !(target.matches?.(`html, body, ${CONTROL}`) || scrolls(target));
+
   /** What has the focus uses this key itself. */
   function isOwn(target, code) {
     const control = target.closest?.(CONTROL);
@@ -606,11 +616,13 @@
   }
 
   function pressed(event) {
-    const { code, target, repeat } = event;
+    const { code, repeat } = event;
+    // Inside a web component too.
+    const [target] = event.composedPath();
     const name = `${event.altKey ? "Alt+" : ""}${code}`;
     const isForPage = askKeys.includes(name) || FOR_PAGE.test(name);
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.isComposing || (event.altKey && !isForPage)) return;
-    if (target.matches?.(TEXT) || (!event.altKey && isOwn(target, code))) return;
+    if (target.matches?.(TEXT) || isClosed(target) || (!event.altKey && isOwn(target, code))) return;
     if (view.part) {
       if (!event.altKey && inWindow(code)) event.preventDefault();
       return;
@@ -623,7 +635,7 @@
     }
     if (!isOn || event.shiftKey) return;
     if (repeat) {
-      if (USES[name] || isForPage) event.preventDefault();
+      if (isUsed(name) || isForPage) event.preventDefault();
     } else if (USES[name]?.() || pressNumber(name)) event.preventDefault();
     else if (isForPage) {
       event.preventDefault();

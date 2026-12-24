@@ -40,7 +40,7 @@ function firstPixel(base64) {
 const isLike = (a, b) => a.every((value, n) => Math.abs(value - b[n]) < 40);
 
 /** A second of silence. */
-function wav() {
+export function wav() {
   const file = Buffer.alloc(44 + 8_000, 128);
   file.write("RIFF", 0);
   file.writeUInt32LE(file.length - 8, 4);
