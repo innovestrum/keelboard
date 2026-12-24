@@ -193,6 +193,7 @@ fn seed(db: &Path) -> Outcome<Store> {
     push(&mut store, "large-plants", 60, delivery)?;
     push(&mut store, "second-provider", 26 * 60, payment)?;
     seed_pictures(&mut store)?;
+    seed_texts(&mut store)?;
     seed_archive(&mut store)?;
     Ok(store)
 }
@@ -267,6 +268,85 @@ fn seed_set(store: &mut Store) -> Outcome<()> {
         ]
     });
     push(store, "spring-photos", 41, photos)
+}
+
+/// Two long texts: one with pictures of several shapes, which stand beside it in a wide window, and one alone.
+fn seed_texts(store: &mut Store) -> Outcome<()> {
+    let screens = [
+        (
+            "Wide photo",
+            Some("a"),
+            plant_page([20, 70, 600, 210], [20, 300, 600, 10]),
+        ),
+        (
+            "Photo on the left",
+            Some("b"),
+            plant_page([20, 70, 290, 310], [330, 70, 290, 10]),
+        ),
+        (
+            "The same with the photo on the right",
+            None,
+            plant_page([330, 70, 290, 310], [20, 70, 290, 10]),
+        ),
+        (
+            "On a tablet",
+            None,
+            plant_page([20, 70, 600, 250], [20, 340, 600, 6]),
+        ),
+        ("On a phone, the button below", None, basket(600)),
+        ("On a phone, the button on top", None, basket(90)),
+    ];
+    let mut items = Vec::new();
+    for (caption, option, sketch) in screens {
+        let file = store.put_blob(&sketch.png(), "image/png")?.id.url();
+        items.push(json!({ "file": file, "caption": caption, "option": option }));
+    }
+    let shop = json!({
+        "title": "The new look of the shop",
+        "question": "Do we take this look, and with which photo?",
+        "role": "design",
+        "why": "The spring sale brings most of the year's new customers, and four of ten leave the page of a plant without a look at the price.",
+        "blocks": "The photographer, who needs to know the shape of the photos.",
+        "refs": { "topic": "Spring page", "issue": "112" },
+        "context": [
+            "What is new:\n1. The photo comes first, then the name and the price in one line.\n2. The button to buy stands in one place on every page.\n3. What fits the plant, such as a pot or soil, stands below it and not in a window of its own.\n4. On a phone the button stays in sight while the page scrolls.\n5. The colours are the ones of the shop in town.",
+            "What you agree to:\n1. The old pages go. A link to one leads to the new page of the same plant.\n2. Reviews move below the texts, and only the newest three show at first.\n3. The size of a plant stands in centimetres, also in the newsletter.\n4. We take new photos of the forty plants that sell best. The others keep theirs.",
+            "Tried with twelve customers in the shop: ten found the price at once, before it was six. Nobody has tried it with a screen reader yet, and the search is as it was."
+        ],
+        "template": "gallery",
+        "data": { "items": items },
+        "options": [
+            { "key": "a", "label": "Take it, with the wide photo", "detail": "The plant is seen first. The price is lower on the page, on a small phone below the first screen." },
+            { "key": "b", "label": "Take it, with the photo on the left", "detail": "Photo and price at one glance. On a phone it looks the same as the other one." },
+            { "key": "c", "label": "Change something first", "detail": "Write in the note what is wrong. We mend it and show it again." }
+        ],
+        "recommended": "a"
+    });
+    push(store, "new-look", 8, shop)?;
+    push(store, "returns", 95, returns())
+}
+
+/// Text only.
+fn returns() -> Value {
+    json!({
+        "title": "Plants that customers send back",
+        "question": "Do we take back plants that have died?",
+        "role": "product",
+        "why": "Eleven customers have asked for their money back this autumn, and each time somebody decides anew.",
+        "blocks": "The text on the page about returns.",
+        "context": [
+            "Today we take back a plant within two weeks if it came damaged. About one that died later the page says nothing. Seven of the eleven got their money, four a new plant, and two of them wrote that they had waited a week for an answer.",
+            "What others do:\n1. The two large shops give a year on trees and shrubs, and nothing on house plants.\n2. The nursery in town gives thirty days on everything, for a photo.\n3. Most small shops say nothing, as we do.",
+            "What it costs: one plant in thirty dies in its first month, mostly from too much water. At our prices that is about €140 a month if everybody asks, and so far one in five does.",
+            "Whatever you choose goes on the page, into the mail that comes with the parcel, and into the answers that we have ready."
+        ],
+        "options": [
+            { "key": "a", "label": "Thirty days, for a photo", "detail": "A new plant or the money. About €30 a month as things are." },
+            { "key": "b", "label": "Only trees and shrubs, for a year", "detail": "As the large shops do. House plants stay without." },
+            { "key": "c", "label": "Stay with damaged ones", "detail": "The page then says so clearly." }
+        ],
+        "recommended": "a"
+    })
 }
 
 /// A phone's screen: three things in the basket, and the button to pay at `pay`.

@@ -7,7 +7,7 @@
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 
 /** Fills the parts of the template `texts`, the question and the options; `name` groups the options of one ask. */
-function showTexts({ question, refs, why, blocks, context, files, data, options }, ask, name) {
+function showTexts({ question, refs, story, why, blocks, context, files, data, options }, ask, name) {
   question.textContent = ask.question;
   refs.replaceChildren(...Object.entries(ask.refs ?? {}).map(refView).filter(Boolean));
   refs.hidden = !refs.childElementCount;
@@ -15,7 +15,13 @@ function showTexts({ question, refs, why, blocks, context, files, data, options 
     node.hidden = !text;
     node.querySelector("bdi").textContent = text ?? "";
   }
-  context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text })));
+  const said = [ask.why, ask.blocks, ...(ask.context ?? [])].filter(Boolean);
+  story.toggleAttribute("data-wordy", linesIn(said) > LONG);
+  // Two texts stand in two columns, and not in two of three.
+  story.style.setProperty("--columns", said.length === 2 ? 2 : 3);
+  // One of these may go on in the next column. A shorter one stays whole.
+  const isLong = (text) => linesIn([text]) > LONG;
+  context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text, className: isLong(text) ? "breaks" : "" })));
   files.replaceChildren(...(ask.files ?? []).map(fileLine).filter(Boolean));
   // With a template it is for that one, which shows it or stands in its place.
   data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView(t("ask.data"), ask.data)] : []));
@@ -36,6 +42,13 @@ const FOLDED = 9;
 /** So many more it may have before that is worth a button. */
 const SPARE = 4;
 
+/** What is a long text elsewhere too. */
+const LONG = FOLDED + SPARE;
+/** About so many letters stand in one line of 72ch. */
+const LINE = 80;
+/** By the letters, and not as drawn: where the text stands goes by this, and must not change it in turn. */
+const linesIn = (texts) => texts.flatMap((text) => text.split("\n")).reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / LINE)), 0);
+
 /** The question, the options and what each leads to stand outside it, and never fold. */
 function foldLong({ story, more }) {
   const unfold = (all) => {
@@ -49,7 +62,7 @@ function foldLong({ story, more }) {
   // Its own height changes with that, what is in it doesn't.
   new ResizeObserver(() => {
     const lines = story.scrollHeight / parseFloat(getComputedStyle(story).lineHeight);
-    story.classList.toggle("long", lines > FOLDED + SPARE);
+    story.classList.toggle("long", lines > LONG);
   }).observe(story);
 }
 
@@ -62,7 +75,7 @@ const chosenText = ({ options }, choice) => quoted(options?.find(({ key }) => ke
 /** A copy of a template, and its parts by name. */
 function copyOf(id) {
   const root = byId(id).content.firstElementChild.cloneNode(true);
-  root.querySelector("[data-slot=texts]")?.replaceWith(byId("texts").content.cloneNode(true));
+  for (const slot of root.querySelectorAll("[data-slot]")) slot.replaceWith(byId(slot.dataset.slot).content.cloneNode(true));
   const part = {};
   for (const node of root.querySelectorAll("[data-part]")) part[node.dataset.part] = node;
   if (part.story) foldLong(part);

@@ -48,7 +48,7 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
         assert.equal(await page.get("document.documentElement.scrollHeight === innerHeight && document.documentElement.scrollWidth === innerWidth"), true, `the page scrolls, ${which}`);
         seen[width] = [list.width, answer.width];
       }
-      assert.deepEqual([seen[1440], seen[2200]], [[270, 360], [270, 360]]);
+      assert.deepEqual([seen[1440], seen[2200]], [[270, 360], [300, 420]]);
       for (const side of [0, 1]) assert(seen[760][side] < seen[1180][side] && seen[1180][side] < seen[1440][side], JSON.stringify(seen));
 
       await size(page, 1180);
