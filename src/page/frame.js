@@ -188,7 +188,7 @@ const frame = (() => {
   addEventListener("message", ({ source: from, data }) => {
     if (from !== page || data?.keelboard !== 1) return;
     if (data.ping) tell({ pong: data.ping });
-    if (typeof data.full === "boolean") parts.full?.(data.full);
+    if (typeof data.full === "boolean") parts.full?.(data.full, data.onPage);
     if (typeof data.keys === "boolean") parts.keys?.(data.keys, data.askKeys);
     if (typeof data.key === "string") parts.key?.(data.key);
     if (Array.isArray(data.places)) offer(data);

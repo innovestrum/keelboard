@@ -400,11 +400,15 @@
   const zoom = iconButton("zoom", t("frame.zoom"), (event) => view.magnify(event));
   const tools = el("span", "kb-tools", steps, zoom);
 
-  frame.full = (isFull) => {
+  /** `onPage`: the focus was there when it opened, and is there again. */
+  frame.full = (isFull, onPage = false) => {
+    if (onPage) fromPage = true;
     if (isFull && view.wanted?.isConnected) view.show(view.wanted);
     else view.hide();
     view.wanted = null;
   };
+
+  onRightClick(() => Boolean(view.part), () => view.close());
 
   // ---- fingers, wheel and keys in it ----
 

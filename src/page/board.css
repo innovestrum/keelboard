@@ -359,7 +359,15 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
-.keys .window-close::after { margin-left: var(--s); content: "Esc" / ""; }
+.keys .window-close::after { content: "Esc" / ""; }
+/* The key and the button of the mouse that close it, of one size. */
+.window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
+.right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.right-click .icon { width: 20px; height: 20px; stroke-width: 1.8; }
+.right-click .pressed { fill: currentColor; }
+.right-click::after { content: attr(data-name) / ""; }
+@media (hover: hover) and (pointer: fine) { .right-click { display: inline-flex; } }
+@media (width < 1100px) { .right-click::after { display: none; } }
 /* On the buttons only where there is room for them. */
 @media (width >= 760px) {
   .keys #archive-link { justify-content: flex-start; }

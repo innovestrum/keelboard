@@ -279,6 +279,8 @@
   "keys.later": "later",
   "keys.archive": "archive",
   "keys.open": "open asks",
+  "window.right": "Right click",
+  "window.rightButton": "Right mouse button",
   "keys.step": "pictures",
   "keys.full": "full window",
   "keys.flip": "flip",

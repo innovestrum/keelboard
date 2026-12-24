@@ -84,6 +84,24 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
   fullStage().bar.lastChild.click();
 });
+onRightClick(() => Boolean(fullStage()), () => fullStage().bar.lastChild.click());
+
+/** As the page draws its other icons (index.html): a mouse with its right button filled. */
+function rightButton() {
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(NS, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("class", "icon");
+  for (const [name, d] of [["", "M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7M5 10h14M12 2v8"], ["pressed", "M12 2a7 7 0 0 1 7 7v1h-7z"]]) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("class", name);
+    path.setAttribute("d", d);
+    icon.append(path);
+  }
+  const hint = el("span", { className: "right-click", ariaHidden: "true" }, icon);
+  hint.dataset.name = t("window.right");
+  return hint;
+}
 
 // ---- one frame ----
 
@@ -322,7 +340,14 @@ class Stage {
     if (here) isHere();
     if (pressed && this.isOurGallery) leaveStages(this);
     if (full === true) this.enlarge(isPressed, this.takeKey("KeyF"));
-    if (full === false) this.shrink();
+    if (full === false && this.giveBack) {
+      // It was closed by a press in there, which is no reason to open it again or to choose.
+      if (TELLS) {
+        Object.assign(this, { pressedAt: -Infinity, leftAt: performance.now() });
+        useUp();
+      }
+      this.shrink();
+    }
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
     // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
@@ -474,7 +499,7 @@ class Stage {
   // ---- the full window ----
 
   barOf() {
-    const close = el("button", { type: "button", className: "window-close", textContent: t("close") });
+    const close = el("button", { type: "button", className: "window-close", title: t("window.rightButton") }, t("close"), rightButton());
     close.addEventListener("click", () => {
       this.shrink();
       // Later than a template could take the focus by itself, see press.js.
@@ -532,7 +557,7 @@ class Stage {
     this.giveBack();
     this.giveBack = null;
     this.from?.focus({ preventScroll: true });
-    this.tell({ full: false });
+    this.tell({ full: false, onPage: Boolean(this.from) });
     this.placement?.offer();
     // "Back" on a phone has done this already.
     if (history.state?.full) history.back();
