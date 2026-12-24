@@ -217,12 +217,12 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 #67 was judged on pictures of a window 1440 px wide. The owner's has about 2000: the text took half of the middle, the other half was empty, and the pictures began below the screen.
 
 - **From 1720 px what is shown stands beside a long text,** from 2200 px beside any. Below that a picture beside the text would be smaller than below it, so it goes beside only a text that would push it out of sight. Long is over about 13 lines, as where a text folds on a phone. The page counts letters for that, not lines as drawn: those depend on where the text stands.
-- **The shorter of the two stays in sight** while the other scrolls.
+- **Beside each other the shorter of the two stays in sight** while the other scrolls. One that is higher than the window goes along until its end is there, so all of it can be reached. One below the other, both scroll as any page does.
 - **A long text without pictures stands in columns** of a readable width, two from 1600 px and three from about 2140 px. A paragraph of up to 13 lines isn't split. A short text stays in one column: two sentences side by side are read as two things.
 - **One set of sizes** for the room between things: 4, 8, 12, 16 and 24 px, `--xs` to `--xl` in `board.css`.
 - **One left and one right edge** in each column. What stands in a column has its width from the window and not from what a scrollbar leaves, so nothing moves when one comes or goes.
 - **The first lines of the three columns stand on one line,** and from 1280 px the list ends where the answer does.
-- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it.
+- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it. The question before removing stands where that button was, and "Take back" makes room for it.
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.

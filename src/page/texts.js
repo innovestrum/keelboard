@@ -11,16 +11,17 @@ function showTexts({ question, refs, story, why, blocks, context, files, data, o
   question.textContent = ask.question;
   refs.replaceChildren(...Object.entries(ask.refs ?? {}).map(refView).filter(Boolean));
   refs.hidden = !refs.childElementCount;
+  // One of these may go on in the next column. A shorter one stays whole.
+  const isLong = (text) => linesIn([text]) > LONG;
   for (const [node, text] of [[why, ask.why], [blocks, ask.blocks]]) {
     node.hidden = !text;
+    node.classList.toggle("breaks", isLong(text ?? ""));
     node.querySelector("bdi").textContent = text ?? "";
   }
   const said = [ask.why, ask.blocks, ...(ask.context ?? [])].filter(Boolean);
   story.toggleAttribute("data-wordy", linesIn(said) > LONG);
   // Two texts stand in two columns, and not in two of three.
   story.style.setProperty("--columns", said.length === 2 ? 2 : 3);
-  // One of these may go on in the next column. A shorter one stays whole.
-  const isLong = (text) => linesIn([text]) > LONG;
   context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text, className: isLong(text) ? "breaks" : "" })));
   files.replaceChildren(...(ask.files ?? []).map(fileLine).filter(Boolean));
   // With a template it is for that one, which shows it or stands in its place.
@@ -66,6 +67,17 @@ function foldLong({ story, more }) {
   }).observe(story);
 }
 
+/** The text and what is shown, once they stand beside each other: one higher than the column stays when its end is in sight. */
+function letStay(thing) {
+  const sides = [...thing.children];
+  const fit = new ResizeObserver(() => {
+    const { paddingTop, paddingBottom } = getComputedStyle(thing);
+    const room = thing.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom);
+    for (const side of sides) side.style.setProperty("--stay", `${Math.min(0, room - side.offsetHeight)}px`);
+  });
+  for (const node of [thing, ...sides]) fit.observe(node);
+}
+
 /** The ask was corrected after this answer, so what the owner chose may have said something else. */
 const isOlder = (answer, ask) => answer?.askVersion < ask.version;
 
@@ -79,6 +91,8 @@ function copyOf(id) {
   const part = {};
   for (const node of root.querySelectorAll("[data-part]")) part[node.dataset.part] = node;
   if (part.story) foldLong(part);
+  const thing = root.querySelector(".thing");
+  if (thing) letStay(thing);
   return { root, part };
 }
 

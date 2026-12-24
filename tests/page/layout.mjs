@@ -160,12 +160,12 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
 
     async "pictures stand beside a long text where both fit, and a short text stays in one column of a readable width"() {
       const withPictures = (more) => async () => ({ ...more, ...(await gallery(2, 400, 300)) });
-      const page = await boardOf([["long", withPictures(LONG)], ["short", withPictures({ context: ["One sentence.", "And one more."] })], ["words", LONG], ["few", { why: "One sentence.", context: ["And one more."] }]]);
+      const page = await boardOf([["long", withPictures(LONG)], ["short", withPictures({ context: ["One sentence.", "And one more."] })], ["words", LONG], ["reason", { why: PARAGRAPH.repeat(5) }], ["few", { why: "One sentence.", context: ["And one more."] }]]);
       const texts = `[...document.querySelectorAll("${OPEN} .story p")].filter((p) => p.checkVisibility()).flatMap((p) => [...p.getClientRects()])`;
       const isBeside = `(([said, shown]) => shown.left > said.right && shown.top < 40 && shown.right <= innerWidth)([...document.querySelectorAll("${OPEN} .thing > *")].map((n) => n.getBoundingClientRect()))`;
       for (const [width, beside] of [[1440, []], [1719, []], [1720, ["long"]], [2000, ["long"]], [2199, ["long"]], [2200, ["long", "short"]], [2560, ["long", "short"]]]) {
         await size(page, width, 995);
-        for (const id of ["long", "short", "words", "few"]) {
+        for (const id of ["long", "short", "words", "reason", "few"]) {
           await go(page, id);
           const which = `${id} at ${width} px`;
           if (["long", "short"].includes(id)) {
@@ -174,7 +174,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
           }
           assert((await page.get(`Math.max(...${texts}.map(({ width }) => width))`)) <= 760, `${which}: too wide to read`);
           const columns = await page.get(`new Set(${texts}.map(({ left }) => Math.round(left))).size`);
-          const alone = id === "words" || (id === "long" && !beside.includes(id));
+          const alone = ["words", "reason"].includes(id) || (id === "long" && !beside.includes(id));
           assert.equal(columns, alone && width >= 1600 ? (width >= 2199 ? 3 : 2) : 1, `${which}: columns`);
         }
       }
@@ -190,9 +190,12 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       assert(pictures.left > text.right && pictures.bottom > 500 && text.bottom > pictures.bottom + 500, `they don't stand beside a longer text: ${JSON.stringify({ text, pictures })}`);
       await page.get(`${part("one", "heading")}.focus()`);
       const seen = [];
-      for (let presses = 0; presses < 6; presses++) {
-        for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
-        await frame.until("the next one is reached", `[...document.querySelectorAll("kb-media")].findIndex((one) => one.matches(".kb-at")) === ${presses}`);
+      for (const wanted of [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0]) {
+        // The text is read to its end, and the first row is far above.
+        if (seen.length === 9) await page.get(`(column => (column.scrollTop = column.scrollHeight))(document.querySelector("${OPEN} .thing"))`);
+        const [key, windowsVirtualKeyCode] = seen.length < 6 ? ["ArrowRight", 39] : ["ArrowLeft", 37];
+        for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code: key, key, windowsVirtualKeyCode });
+        await frame.until("the next one is reached", `[...document.querySelectorAll("kb-media")].findIndex((one) => one.matches(".kb-at")) === ${wanted}`);
         await seconds(0.3);
         const at = await frame.get(`(({ top, bottom }) => [top, bottom])(document.querySelector(".kb-at").getBoundingClientRect())`);
         const top = await page.get(`${cardOf("one")}.stage.frame.getBoundingClientRect().top`);
@@ -201,6 +204,75 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       assert(seen.every(([top, bottom]) => top >= 0 && bottom <= 500), `out of sight: ${JSON.stringify(seen)}`);
       assert(new Set(seen.map(String)).size > 1, "all of them were in sight from the start");
       return page;
+    },
+
+    async "what is shown never slides over the text, and beside a longer one its end comes into sight before that of the text"() {
+      const withPictures = (many, more) => async () => ({ ...more, ...(await gallery(many, 300, 500)) });
+      const page = await boardOf([["long", withPictures(6, LONG)], ["short", withPictures(6, { why: "One sentence." })], ["few", withPictures(1, { context: Array(4).fill(Array(4).fill(PARAGRAPH).join("\n\n")) })]]);
+      const sides = `[...document.querySelectorAll("${OPEN} .thing > *")].map((n) => (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(n.getBoundingClientRect()))`;
+      const column = `document.querySelector("${OPEN} .thing")`;
+      for (const [id, width, height, beside] of [["long", 1440, 850, false], ["long", 900, 700, false], ["short", 2000, 500, false], ["long", 2000, 500, true], ["few", 2000, 995, true]]) {
+        await size(page, width, height);
+        await go(page, id);
+        await page.until("its pictures are there", `${cardOf(id)}.stage?.ready === true`);
+        await seconds(0.3);
+        const most = await page.get(`${column}.scrollHeight - ${column}.clientHeight`);
+        assert(most > 100, `${id}, ${width} × ${height}: nothing to scroll`);
+        for (const by of [0, 0.25, 0.5, 0.75, 1].map((part) => Math.round(part * most))) {
+          await page.get(`${column}.scrollTop = ${by}`);
+          const [said, shown] = await page.get(sides);
+          const which = `${id}, ${width} × ${height}, scrolled by ${by} of ${most}: ${JSON.stringify({ said, shown })}`;
+          assert.equal(shown.left >= said.right, beside, which);
+          if (!beside) {
+            assert(shown.top >= said.bottom - 1, which);
+            continue;
+          }
+          // The window's height without the room above and below: 16 px each.
+          const over = Math.max(0, shown.bottom - shown.top - (height - 32));
+          assert(Math.abs(shown.top - (16 - Math.min(by, over))) < 2, which);
+        }
+      }
+      return page;
+    },
+
+    async "a role as long as it may be has the lines it needs above the title"() {
+      const page = await boardOf([["one", { role: "r".repeat(15) + "-" + "o".repeat(16) }]]);
+      for (const width of [760, 900, 1440]) {
+        await size(page, width);
+        const [from, title] = [await at(page, `${OPEN} [data-part=meta]`), await at(page, `${OPEN} .heading`)];
+        assert(from.bottom <= title.top + 0.5 && (await page.get(`(({ scrollHeight, clientHeight }) => scrollHeight <= clientHeight + 1)(${part("one", "meta")})`)), `${width} px: ${JSON.stringify({ from, title })}`);
+      }
+      return page;
+    },
+
+    async "the question before removing stands where its button was, with an answer prepared too"() {
+      let last;
+      for (const language of ["en", "uk", "ru"]) {
+        await fresh({ language });
+        await push("one");
+        await last?.close();
+        const page = (last = await openTab());
+        await page.load();
+        await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
+        const REMOVE = `${OPEN} [data-part=remove]`;
+        for (const width of [2000, 1440, 900, 375, 320]) {
+          await size(page, width, 995);
+          for (const choice of [null, "a"]) {
+            await page.get(`${cardOf("one")}.pick(${JSON.stringify(choice)})`);
+            const remove = part("one", "remove");
+            await page.get(`${remove}.scrollIntoView({ block: "center" })`);
+            const button = await at(page, REMOVE);
+            await page.get(`${remove}.click()`);
+            const armed = await at(page, REMOVE);
+            const [x, y] = [(button.left + button.right) / 2, (button.top + button.bottom) / 2];
+            const which = `${language}, ${width} px, ${choice ? "prepared" : "nothing prepared"}: ${JSON.stringify({ button, armed })}`;
+            assert(x > armed.left && x < armed.right && y > armed.top && y < armed.bottom, which);
+            assert(await page.get(`(({ scrollWidth, clientWidth, scrollHeight, clientHeight }) => scrollWidth <= clientWidth && scrollHeight <= clientHeight)(${remove})`), `${which}: cut`);
+            await page.get(`${cardOf("one")}.arm(false)`);
+          }
+        }
+      }
+      return last;
     },
 
     async "the longest word of each language has room in its button"() {

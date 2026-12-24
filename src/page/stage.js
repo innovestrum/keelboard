@@ -443,14 +443,16 @@ class Stage {
     const isPage = scroller === document.documentElement;
     const from = this.frame.getBoundingClientRect().top - (isPage ? 0 : scroller.getBoundingClientRect().top);
     const end = scroller.clientHeight - (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
-    if (from + top < 0) scroller.scrollBy(0, from + top - 12);
-    else if (from + bottom > end) scroller.scrollBy(0, Math.min(from + bottom - end + 12, from + top) + (isPage ? 0 : this.staysFor(scroller)));
+    if (from + top < 0) scroller.scrollBy(0, from + top - 12 - this.stayed(scroller));
+    else if (from + bottom > end) scroller.scrollBy(0, Math.min(from + bottom - end + 12, from + top));
   }
 
-  /** Beside a longer text it stays in its place until the column has scrolled so far. */
-  staysFor(column) {
-    const end = column.getBoundingClientRect().top - column.scrollTop + column.scrollHeight - parseFloat(getComputedStyle(column).paddingBottom);
-    return Math.max(0, end - this.root.parentElement.getBoundingClientRect().bottom);
+  /** How far the column has scrolled on without it, beside a longer text. Up again, it goes along only once that is taken back. */
+  stayed(column) {
+    const side = this.root.parentElement;
+    if (getComputedStyle(side).position !== "sticky") return 0;
+    const start = column.getBoundingClientRect().top + parseFloat(getComputedStyle(column).paddingTop) - column.scrollTop;
+    return side.getBoundingClientRect().top - start;
   }
 
   // ---- the full window ----
