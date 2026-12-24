@@ -7,7 +7,7 @@
 <main></main>
 <script>
   const { pairs, labels = [], options = [] } = ask.data;
-  const [before = "Before", after = "After"] = labels;
+  const [before = ask.labels.before, after = ask.labels.after] = labels;
   const part = (tag, attributes, ...children) => {
     const node = document.createElement(tag);
     for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value ?? "");
@@ -17,7 +17,7 @@
 
   document.querySelector("main").append(...pairs.map((pair) => {
     const { caption = "" } = pair;
-    if (!pair.before) return part("kb-media", { src: pair.after, caption: caption ? `New: ${caption}` : "New" });
+    if (!pair.before) return part("kb-media", { src: pair.after, caption: ask.labels.added(caption) });
     return part("kb-compare", { caption }, part("kb-media", { src: pair.before, caption: before }), part("kb-media", { src: pair.after, caption: after }));
   }));
 

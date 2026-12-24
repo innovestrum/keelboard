@@ -4,20 +4,13 @@
 
 /** Where this browser keeps its sign-in. A cookie would go to every other port of this address too. */
 const SIGN_IN = "keelboard.sign-in";
-const ENDED = "Your sign-in has ended. Text you haven't sent is kept.";
 
 /** A link from "Add a device" has its code behind the `#`: a browser sends that part to nobody. */
 const CODE = "kbd_";
-const SPENT = "This link doesn't work any more: each one works once, for 5 minutes. Make a new one on a device that is signed in, or use the owner's key.";
 /** Names every device has for itself. */
 const THIS_COMPUTER = /^(localhost\.?|127(\.\d+){3}|\[::1\])$/;
-/** The program that puts the key on the clipboard, and what to know about it. */
-const CLIPBOARDS = {
-  mac: ["pbcopy", ""],
-  wayland: ["wl-copy", "wl-copy comes with the package wl-clipboard. If it is missing, the new key is lost: install it and run the command again."],
-  x11: ["xclip -sel clip", "xclip is a package of its own. If it is missing, the new key is lost: install it and run the command again."],
-  windows: ["clip", "For PowerShell and the Command Prompt. This one hasn't been tried on Windows yet."],
-};
+/** The program that puts the key on the clipboard. */
+const CLIPBOARDS = { mac: "pbcopy", wayland: "wl-copy", x11: "xclip -sel clip", windows: "clip" };
 
 /** The code this tab was opened with, until it is used or not needed. In memory only. */
 let offered = takeCode();
@@ -51,7 +44,7 @@ function signInEnded(sent) {
   if (sent !== signIn) return;
   const stored = storedSignIn();
   if (stored && stored !== sent) useSignIn(stored, "");
-  else keepSignIn(null, ENDED);
+  else keepSignIn(null, t("signIn.ended"));
 }
 
 /** What the board showed belongs to the sign-in before. */
@@ -78,8 +71,8 @@ function clearBoard() {
   cursor = null;
   arrived = true;
   started = false;
-  document.title = byId("name").textContent = "Board";
-  byId("count").textContent = "Loading…";
+  document.title = byId("name").textContent = t("board.name");
+  byId("count").textContent = t("list.loading");
   byId("signed-in").textContent = byId("sign-out-problem").textContent = "";
   signInsMade = null;
   byId("news").hidden = byId("news-bar").hidden = byId("unused").hidden = true;
@@ -126,10 +119,8 @@ function showHowTo(hasKey) {
   if (hasKey) byId("sign-in").after(howTo);
   else byId("sign-in").before(howTo);
   howTo.open = !hasKey;
-  byId("make-key-title").textContent = hasKey ? "Lost the key?" : "This board has no owner's key yet. Make one first.";
-  byId("make-key-effect").textContent = hasKey
-    ? "The old key then stops working, and every browser is signed out."
-    : "The asks already on this board are kept.";
+  byId("make-key-title").textContent = t(hasKey ? "signIn.lostKey" : "signIn.noKey");
+  byId("make-key-effect").textContent = t(hasKey ? "signIn.newKey" : "signIn.firstKey");
 }
 
 /** A phone has no terminal for this, and Linux doesn't say which of its two it is: the owner can choose. */
@@ -140,9 +131,10 @@ function ownSystem() {
 }
 
 function showCopyCommand() {
-  const [program, note] = CLIPBOARDS[byId("system").value];
-  byId("copy-command").textContent = `docker exec keelboard keelboard owner-key --copy | ${program}`;
-  byId("copy-note").textContent = note;
+  const system = byId("system").value;
+  byId("copy-command").textContent = `docker exec keelboard keelboard owner-key --copy | ${CLIPBOARDS[system]}`;
+  // Nothing goes wrong with the one of a Mac.
+  byId("copy-note").textContent = system === "mac" ? "" : t(`signIn.${system}`);
 }
 
 async function sendKey() {
@@ -151,7 +143,7 @@ async function sendKey() {
   const button = byId("sign-in-send");
   const key = field.value.trim();
   if (button.disabled) return;
-  problem.textContent = key ? "" : "Paste the owner's key.";
+  problem.textContent = key ? "" : t("signIn.paste");
   if (!key) return;
   button.disabled = true;
   const { status, data } = await request("sign-in", SEND_LIMIT, post({ key })).catch(() => ({}));
@@ -167,9 +159,9 @@ async function sendKey() {
 }
 
 function whyNotSignedIn(status, code) {
-  if (code === "wrong_key") return "This key doesn't work.";
-  if (!status) return "No connection. Try again.";
-  return (Object.hasOwn(REFUSALS, code ?? "") ? REFUSALS[code] : UNKNOWN).join(" ");
+  if (code === "wrong_key") return t("signIn.wrongKey");
+  if (!status) return t("signIn.noConnection");
+  return refused(code).join(" ").trim();
 }
 
 async function signOut(everywhere, problem) {
@@ -177,11 +169,11 @@ async function signOut(everywhere, problem) {
   const { status } = await request("sign-out", SEND_LIMIT, post({ everywhere })).catch(() => ({}));
   if (status === 204) keepSignIn(null);
   // Still signed in: the board hasn't forgotten the sign-in, so the page mustn't look as if it had.
-  else if (signIn) problem.textContent = "Not signed out. Try again.";
+  else if (signIn) problem.textContent = t("signOut.not");
 }
 
 function showSignIns({ count, latest }) {
-  const text = count > 1 ? `Signed in on ${count} browsers, the last one ${ago(latest)}` : "Signed in on this browser only";
+  const text = count > 1 ? t("signedIn.many", { n: count, ago: ago(latest) }) : t("signedIn.one");
   if (byId("signed-in").textContent !== text) byId("signed-in").textContent = text;
 }
 
@@ -212,7 +204,7 @@ async function useCode() {
     button.focus();
   } else if (offered === code) {
     offered = null;
-    askForKey(SPENT);
+    askForKey(t("signIn.spent"));
   }
 }
 
@@ -260,7 +252,7 @@ async function makeLink() {
     // A poll on its way knows only the code before.
     readAgain();
   } else {
-    byId("device-problem").textContent = `No link was made. ${whyNotSignedIn(status, data?.code)}`;
+    byId("device-problem").textContent = t("device.notMade", { why: whyNotSignedIn(status, data?.code) });
   }
   showDevice();
   byId("device").scrollIntoView({ block: "nearest" });
@@ -269,21 +261,21 @@ async function makeLink() {
 /** What the board says of the last code it made. */
 function checkHandout(code) {
   if (!handout || handout.ended) return;
-  if (code?.expiresAt !== handout.expiresAt) handout.ended = "A newer link has replaced this one.";
-  else if (code.used) handout.ended = "This link has been used: a browser has signed in with it.";
+  if (code?.expiresAt !== handout.expiresAt) handout.ended = t("device.newer");
+  else if (code.used) handout.ended = t("device.used");
   showDevice();
 }
 
 function showDevice() {
   clearTimeout(handoutTimer);
   const left = handout ? Date.parse(handout.expiresAt) - Date.now() - clockAhead : 0;
-  if (handout && left <= 0) handout.ended ||= "This link has run out.";
+  if (handout && left <= 0) handout.ended ||= t("device.over");
   const live = Boolean(handout && !handout.ended);
   const url = live && !byId("device").hidden ? handout.url : "";
   if (live) handoutTimer = setTimeout(showDevice, Math.min(left, 10_000));
   // A second less: the two clocks never agree to the last bit.
   const minutes = Math.max(1, Math.ceil(left / 60_000 - 1 / 60));
-  byId("device-left").textContent = `It works once, for ${minutes} more minute${minutes === 1 ? "" : "s"}.`;
+  byId("device-left").textContent = t("device.left", { n: minutes });
   if (handout?.ended) byId("device-state").textContent = handout.ended;
   else if (byId("device").hidden) byId("device-state").textContent = "";
   if (byId("device-link").textContent !== url) showLink(url);
@@ -297,9 +289,7 @@ function showLink(url) {
   const here = THIS_COMPUTER.test(hostname);
   byId("device-link").textContent = url;
   byId("device-qr").replaceChildren(...(url && !here ? [qrPicture(url)] : []));
-  byId("device-how").textContent = here
-    ? `Only this computer can open this link, for example in another browser: every device takes the address ${hostname} for itself. To add a phone, open this board at an address that the phone can reach, and add it from there.`
-    : "Scan this with your other device, or open the link there.";
+  byId("device-how").textContent = here ? t("device.here", { host: hostname }) : t("device.scan");
 }
 
 async function copyLink() {
@@ -307,11 +297,11 @@ async function copyLink() {
   state.textContent = "";
   try {
     await navigator.clipboard.writeText(handout.url);
-    state.textContent = "Link copied.";
+    state.textContent = t("device.copied");
   } catch {
     // Over plain HTTP a browser gives no clipboard.
     getSelection().selectAllChildren(byId("device-link"));
-    state.textContent = "The link is selected. Copy it from there.";
+    state.textContent = t("device.marked");
   }
 }
 
@@ -327,7 +317,7 @@ function qrPicture(text) {
     node.append(...children);
     return node;
   };
-  return part("svg", { viewBox: `0 0 ${side} ${side}`, role: "img", "aria-label": "QR code with the link below", "shape-rendering": "crispEdges" },
+  return part("svg", { viewBox: `0 0 ${side} ${side}`, role: "img", "aria-label": t("device.qr"), "shape-rendering": "crispEdges" },
     part("rect", { width: side, height: side, fill: "#fff" }), part("path", { d: runs.join(""), fill: "#000" }));
 }
 

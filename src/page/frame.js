@@ -6,8 +6,8 @@
 
 const frame = (() => {
   const NOT_NOW = "it counts only while the owner clicks or types in the template, so nothing was prepared";
-  /** WebKit keeps the text of an error in such a frame to itself. */
-  const MUTE = "an error, but this browser doesn't say which: open the ask in Chrome to see it";
+  /** For the agent. WebKit keeps the text of an error in such a frame to itself. */
+  const MUTE = "an error that the owner's browser keeps to itself. Chrome would name it";
   /** Below what the board can read, with room for what is around it. */
   const DEEPEST = 64;
   const TOLD_EVERY = 1_000;
@@ -15,7 +15,9 @@ const frame = (() => {
   const PRESS_LASTS = 30_000;
 
   const source = document.getElementById("keelboard-given");
-  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks } = JSON.parse(source.textContent);
+  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks, language, lang, words } = JSON.parse(source.textContent);
+  const { t } = speaker(language, words);
+  document.documentElement.lang = lang;
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();
@@ -24,7 +26,7 @@ const frame = (() => {
   const page = window.parent;
   /** What the parts need of this. They set the last four, for what the page says: `current` has changed, the
    *  full window is there or gone, the page has its keys on or off, and which one the owner has pressed there. */
-  const parts = { ask: given, kinds, marked: null, full: null, keys: null, key: null };
+  const parts = { ask: given, kinds, t, marked: null, full: null, keys: null, key: null };
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   parts.tell = tell;
@@ -147,7 +149,16 @@ const frame = (() => {
     held = [];
   }
 
-  window.ask = Object.assign(given, { current, answer, onchange: null });
+  /** What our own templates say around an ask's texts, in the language of the owner's page. */
+  const labels = {
+    recommended: t("frame.recommended"),
+    before: t("frame.before"),
+    after: t("frame.after"),
+    added: (caption) => (caption ? t("frame.newCaption", { caption }) : t("frame.new")),
+    files: (n) => t("frame.files", { n }),
+  };
+
+  window.ask = Object.assign(given, { current, answer, labels, onchange: null });
   /** The options that can be chosen in here. With all of them the page folds its own list. May be left out. */
   Object.defineProperty(given, "covers", { set: (keys) => tell({ covers: keys }) });
 
@@ -231,8 +242,9 @@ const frame = (() => {
   const lineIn = (stack) => lineOf(Number(/(?:\/_frame\/|about:srcdoc)[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
   addEventListener("error", ({ message, lineno, error }) => {
     if (!message) return;
-    const text = /^Script error\.?$/.test(message) ? MUTE : message.replace(/^Uncaught /, "");
-    tell({ error: text, line: lineOf(lineno) || lineIn(error?.stack), ready });
+    const isMute = /^Script error\.?$/.test(message);
+    const told = isMute ? { error: MUTE, says: t("frame.mute") } : { error: message.replace(/^Uncaught /, "") };
+    tell({ ...told, line: lineOf(lineno) || lineIn(error?.stack), ready });
   });
   addEventListener("unhandledrejection", ({ reason }) => {
     tell({ error: String(reason?.message ?? reason), line: lineIn(reason?.stack), ready });
@@ -252,6 +264,6 @@ const frame = (() => {
   });
   // The page then knows that the frame is there, and that a silence is the template's.
   tell({ begun: true });
-  if (tooNew) tell({ error: `it was written for a newer keelboard than this one (interface ${tooNew})` });
+  if (tooNew) tell({ error: `it needs interface ${tooNew}, and this board is older: a person has to update it`, says: t("frame.tooNew", { n: tooNew }) });
   return parts;
 })();

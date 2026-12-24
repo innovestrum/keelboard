@@ -14,8 +14,9 @@ const UNSEEN = /\p{RGI_Emoji}|([[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Co
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const charactersIn = (text) => [...text].length;
 const bytesIn = (data) => new TextEncoder().encode(JSON.stringify(data)).length;
-const sizeWords = (bytes) => (bytes < 1_024 ? `${bytes} bytes` : `${(bytes / 1_024).toFixed(1)} KB`);
-const thousands = (many) => many.toLocaleString("en-GB");
+const kilobytes = (bytes) => (bytes / 1_024).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const sizeWords = (bytes) => (bytes < 1_024 ? t("size.bytes", { n: bytes }) : t("size.kilobytes", { size: kilobytes(bytes) }));
+const thousands = (many) => many.toLocaleString(LOCALE);
 
 /** The one that an answer has, or that a page has sent. */
 function extraOf({ words = "", data = null, wordsFor = null, madeFor = null, askVersion, template = null }) {
@@ -83,8 +84,8 @@ function withNext(waiting, { choice, words, data }) {
 /** By how much it is over what the board takes, or nothing. */
 function overIn({ words, data }) {
   const [letters, bytes] = [charactersIn(words), data ? bytesIn(data) : 0];
-  if (letters > MOST.words) return `its words have ${thousands(letters)} characters, and at most ${thousands(MOST.words)} go`;
-  return bytes > MOST.data ? `its data takes ${sizeWords(bytes)}, and at most ${sizeWords(MOST.data)} go` : "";
+  if (letters > MOST.words) return t("extra.longWords", { n: letters, count: thousands(letters), most: thousands(MOST.words) });
+  return bytes > MOST.data ? t("extra.longData", { size: sizeWords(bytes), most: sizeWords(MOST.data) }) : "";
 }
 
 // ---- on the screen ----
@@ -104,6 +105,6 @@ function dataView(title, data, open = false) {
 function extraView({ words, data }) {
   return [
     words && el("p", { className: "words", textContent: inSight(words) }),
-    data && dataView("Data for the agent", data, !words),
+    data && dataView(t("extra.data"), data, !words),
   ].filter(Boolean);
 }

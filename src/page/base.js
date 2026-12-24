@@ -9,30 +9,6 @@ const POLL_LIMIT = 40_000;
 const SEND_LIMIT = 20_000;
 const PAUSES = [1_000, 2_000, 5_000, 10_000, 30_000];
 
-/** What happened and what to do next, by the board's refusal code. */
-const REFUSALS = {
-  closed: ["The agent has closed this ask."],
-  removed: ["This ask was removed."],
-  not_found: ["This ask is no longer on the board."],
-  stale: ["The agent has replaced this ask with a new question."],
-  ask_corrected: ["The question has changed since you opened it.", "Read it again."],
-  end_moved: ["This ask was reopened and answered again since."],
-  invalid: ["This option is no longer there.", "Choose another one."],
-  too_big: ["Your text is too long.", "Shorten it and send again."],
-  too_long: ["What the template adds is too long.", "Shorten it in the template, or remove it."],
-  unknown_template: ["This board doesn't have the template of this ask."],
-  disk_full: ["The board's disk is full.", "Free some space, then try again."],
-  busy: ["The board is busy.", "Try again in a moment."],
-  stopping: ["The board is stopping.", "Try again in a moment."],
-  too_slow: ["The connection is too slow.", "Try again."],
-  signed_out: ["Your sign-in has ended.", "Sign in again."],
-  not_owner: ["Only the owner can do this."],
-  needs_passkey: ["This ask needs your passkey, and this board can't check one yet."],
-  internal: ["Something went wrong on the board. Its log says what."],
-};
-/** For what may have been done all the same: the next reading of the board tells. */
-const NO_REPLY = "No reply from the board. Once it is back, this page shows whether it was done.";
-const UNKNOWN = ["The board didn't accept this.", "Reload the page and try again."];
 /** After these the ask takes no answer any more, so the owner must see them even once it is gone. */
 const FINAL = new Set(["closed", "removed", "not_found", "stale"]);
 
@@ -84,10 +60,10 @@ async function readBoard(signal, now = cursor === null) {
   const known = signInsMade === null ? "" : `&signIns=${signInsMade}&beside=${beside}`;
   const query = now ? "" : `?since=${cursor}${known}`;
   const { status, data } = await request(`board${query}`, POLL_LIMIT, { signal }).catch(() => {
-    throw new Unreadable("No connection. Trying again…");
+    throw new Unreadable(t("link.lost"));
   });
   if (status !== 200 || !Array.isArray(data?.asks)) {
-    throw new Unreadable("The board can't be read. Trying again…");
+    throw new Unreadable(t("link.unreadable"));
   }
   return data;
 }
@@ -96,7 +72,7 @@ async function readBoard(signal, now = cursor === null) {
  * Sends a change. `{ saved }` once the board has taken it: what `taken` makes of its reply. Else
  * `{ text, code }` for the owner, or `{ text, lost }` when nothing came back.
  */
-async function change(path, body, taken, notSaved, lost = NO_REPLY) {
+async function change(path, body, taken, notSaved, lost = t("noReply")) {
   let reply;
   try {
     reply = await request(path, SEND_LIMIT, post(body));
@@ -109,11 +85,17 @@ async function change(path, body, taken, notSaved, lost = NO_REPLY) {
   return refusal(reply.data?.code ?? "unknown", notSaved);
 }
 
+/** What happened and what to do next, by the board's refusal code. */
+function refused(code) {
+  const name = `refused.${Object.hasOwn(WORDS, `refused.${code}`) ? code : "unknown"}`;
+  return [t(name), Object.hasOwn(WORDS, `${name}.next`) ? t(`${name}.next`) : ""];
+}
+
 /** What the owner reads for the board's `code`: what happened, that nothing was saved, what to do. */
 function refusal(code, notSaved) {
   // Another tab has signed in again already: no form comes up, and trying again is enough.
-  if (code === "signed_out" && signIn) return { code, text: `${notSaved} Try again.`, why: "Try again." };
-  const [happened, next = ""] = Object.hasOwn(REFUSALS, code) ? REFUSALS[code] : UNKNOWN;
+  if (code === "signed_out" && signIn) return { code, text: `${notSaved} ${t("tryAgain")}`, why: t("tryAgain") };
+  const [happened, next] = refused(code);
   return { code, text: `${happened} ${notSaved} ${next}`.trim(), why: happened };
 }
 
@@ -164,19 +146,23 @@ function ago(createdAt) {
   const then = new Date(createdAt);
   const now = new Date(Date.now() + clockAhead);
   const minutes = Math.floor((now - then) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  if (minutes < 1) return t("time.now");
+  if (minutes < 60) return t("time.minutes", { n: minutes });
+  if (minutes < 24 * 60) return t("time.hours", { n: Math.floor(minutes / 60) });
   // Rounded, because a day with a clock change is 23 or 25 hours long.
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
-  return days === 1 ? "yesterday" : `${days} days ago`;
+  return days === 1 ? t("time.yesterday") : t("time.days", { n: days });
 }
+
+/** For dates and numbers. English ones as in Britain: the day comes before the month. */
+const LOCALE = LANGUAGE === "en" ? "en-GB" : LANGUAGE;
+const clockTime = (at) => at.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 
 /** "today, 09:12", "yesterday, 18:40", "20 December". */
 function dayAndTime(at) {
   const then = new Date(at);
   const now = new Date(Date.now() + clockAhead);
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
-  if (days > 1) return then.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
-  return `${days === 1 ? "yesterday" : "today"}, ${then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  if (days > 1) return then.toLocaleDateString(LOCALE, { day: "numeric", month: "long" });
+  return t(days === 1 ? "time.yesterdayAt" : "time.todayAt", { time: clockTime(then) });
 }

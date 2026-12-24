@@ -47,7 +47,7 @@ function openCard(card) {
 
 /** Without an open ask its place says so. */
 function showNothing() {
-  byId("nothing").textContent = onlyRole ? `There is no open ask from ${onlyRole}.` : "There is no open ask. A new one comes in here by itself.";
+  byId("nothing").textContent = onlyRole ? t("list.emptyRole", { role: onlyRole }) : t("list.empty");
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
 }
 
@@ -139,13 +139,11 @@ function count() {
   const waiting = all.filter((card) => card.waiting && isOfRole(card)).length;
   const later = all.filter((card) => card.postponed && isOfRole(card)).length;
   const others = all.filter((card) => card.waiting && !isOfRole(card)).length;
-  let text = `${waiting} asks wait for you`;
-  if (waiting === 0) text = "Nothing waits for you";
-  if (waiting === 1) text = "1 ask waits for you";
-  const elsewhere = others ? [el("span", { textContent: ` · ${others} from other roles` })] : [];
-  byId("count").replaceChildren(later ? `${text} · ${later} for later` : text, ...elsewhere);
+  const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
+  const elsewhere = others ? [el("span", { textContent: ` · ${t("list.countOthers", { n: others })}` })] : [];
+  byId("count").replaceChildren(later ? `${text} · ${t("list.countLater", { n: later })}` : text, ...elsewhere);
   const untouched = all.filter((card) => isListed(card) && isUntouched(card));
-  for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? "Next ask" : "Done";
+  for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? t("answer.next") : t("answer.done");
   renderRoles();
   arrange();
   renderSending();
@@ -155,7 +153,7 @@ function count() {
 function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.holds(focused));
-  byId("name").textContent = board.name ?? "Board";
+  byId("name").textContent = board.name ?? t("board.name");
   clockAhead = Date.parse(board.now) - Date.now();
   refLinks = board.refLinks ?? {};
   inPlace(() => showAsks(board));
@@ -184,7 +182,7 @@ function showAsks({ asks, answers, listening = {} }) {
     if (known?.sending) continue;
     // What ended before is in the archive, unless text for it wasn't sent.
     if (!known && ask.status !== "open" && !drafts.has(keyOf(ask))) continue;
-    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : `${ask.title} (from ${ask.role}, not in the list now)`);
+    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : t("list.notShown", ask));
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
     const heard = Object.hasOwn(listening, ask.role) ? listening[ask.role] : "unknown";
@@ -193,7 +191,7 @@ function showAsks({ asks, answers, listening = {} }) {
   dropGone(asks);
   tellWhoListens();
   if (!started) bringBackDrafts(asks);
-  else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
+  else if (fresh.length) announce(t("list.new", { titles: fresh.join(", ") }));
   if (arrived) {
     tidy();
     leaveEmptyRole();
@@ -261,7 +259,7 @@ function keepFocus(focused, owner) {
 function link(problem) {
   connected = !problem;
   byId("link").classList.toggle("lost", Boolean(problem));
-  const text = problem || "Updates by itself";
+  const text = problem || t("link.live");
   if (byId("link-text").textContent !== text) byId("link-text").textContent = text;
   renderTime();
 }
@@ -313,7 +311,7 @@ async function watch() {
       // Once it is back, it says so at once and not after a wait.
       cursor = null;
       if (!(cause instanceof Unreadable)) console.error(cause);
-      link(cause instanceof Unreadable ? cause.message : "This page has failed. Reload it.");
+      link(cause instanceof Unreadable ? cause.message : t("link.failed"));
       await pause(PAUSES[Math.min(failures++, PAUSES.length - 1)], signal);
     }
   }

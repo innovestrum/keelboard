@@ -33,6 +33,7 @@ use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
+use crate::language::Language;
 use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned};
 use crate::store::{Store, MAX_DOC_BYTES};
 
@@ -73,6 +74,7 @@ pub struct Api {
     pub auto_send: Duration,
     /// Where the refs of an ask lead, by their name.
     pub ref_links: BTreeMap<String, String>,
+    pub language: Language,
     pub door: Door,
 }
 
@@ -85,6 +87,7 @@ impl From<&Config> for Api {
             poll_wait: POLL_WAIT,
             auto_send: config.auto_send,
             ref_links: config.ref_links.clone(),
+            language: config.language,
             door: Door::new(&config.data_dir),
         }
     }

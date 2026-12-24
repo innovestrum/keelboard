@@ -10,6 +10,8 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::Semaphore;
 
+use crate::language::Language;
+
 mod client;
 
 pub use client::{Address, ClientConfig, ClientConfigError};
@@ -29,6 +31,7 @@ pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
 pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
 pub const AUTO_SEND_SECS: &str = "KEELBOARD_AUTO_SEND_SECS";
 pub const REF_LINKS: &str = "KEELBOARD_REF_LINKS";
+pub const LANGUAGE: &str = "KEELBOARD_LANGUAGE";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -84,6 +87,8 @@ pub struct Config {
     pub auto_send: Duration,
     /// Where the refs of an ask lead, by their name: an address with `{}` in the place of the ref's text.
     pub ref_links: BTreeMap<String, String>,
+    /// What the owner's page speaks.
+    pub language: Language,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -122,6 +127,8 @@ pub enum ConfigError {
     RefLink(String),
     #[error("{REF_LINKS} says twice where {0} leads")]
     RefLinkTwice(String),
+    #[error("{LANGUAGE}={0:?} is not a language of the page: {known}", known = language_codes())]
+    Language(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -144,6 +151,7 @@ impl Default for Config {
             backup_dir: None,
             auto_send: Duration::from_secs(DEFAULT_AUTO_SEND_SECS.into()),
             ref_links: BTreeMap::new(),
+            language: Language::default(),
         }
     }
 }
@@ -201,17 +209,6 @@ impl Config {
             config.body_timeout =
                 timeout_secs(v).ok_or_else(|| ConfigError::BodyTimeoutSecs(v.clone()))?;
         }
-        if let Some(v) = vars.get(AUTO_SEND_SECS) {
-            let time = timeout_secs(v).filter(|t| t.as_secs() >= LEAST_AUTO_SEND_SECS);
-            config.auto_send = time.ok_or_else(|| ConfigError::AutoSendSecs(v.clone()))?;
-        }
-        config.project_name = vars
-            .get(PROJECT_NAME)
-            .map(|v| v.trim().to_owned())
-            .filter(|v| !v.is_empty());
-        if let Some(v) = vars.get(REF_LINKS) {
-            config.ref_links = parse_ref_links(v)?;
-        }
         if let Some(v) = vars.get(BLOB_QUOTA_MIB) {
             let mib = v.parse::<u64>().ok().filter(|&n| n > 0);
             let bytes = mib.and_then(|n| n.checked_mul(MIB));
@@ -227,7 +224,28 @@ impl Config {
             let n = n.filter(|n| (1..=Semaphore::MAX_PERMITS).contains(n));
             config.max_connections = n.ok_or_else(|| ConfigError::MaxConnections(v.clone()))?;
         }
+        config.read_page(&vars)?;
         Ok(config)
+    }
+
+    /// What only the owner's page goes by.
+    fn read_page(&mut self, vars: &HashMap<String, String>) -> Result<(), ConfigError> {
+        if let Some(v) = vars.get(AUTO_SEND_SECS) {
+            let time = timeout_secs(v).filter(|t| t.as_secs() >= LEAST_AUTO_SEND_SECS);
+            self.auto_send = time.ok_or_else(|| ConfigError::AutoSendSecs(v.clone()))?;
+        }
+        self.project_name = vars
+            .get(PROJECT_NAME)
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty());
+        if let Some(v) = vars.get(REF_LINKS) {
+            self.ref_links = parse_ref_links(v)?;
+        }
+        if let Some(v) = vars.get(LANGUAGE) {
+            let known = Language::from_code(v);
+            self.language = known.ok_or_else(|| ConfigError::Language(v.clone()))?;
+        }
+        Ok(())
     }
 
     pub fn db_path(&self) -> PathBuf {
@@ -271,6 +289,10 @@ fn parse_hosts(list: &str) -> Result<Vec<String>, ConfigError> {
             }
         })
         .collect()
+}
+
+fn language_codes() -> String {
+    Language::ALL.map(Language::code).join(", ")
 }
 
 /// `issue=https://tracker.example/issues/{}`, with a space or a new line before the next one: no address has either.
@@ -355,7 +377,6 @@ mod tests {
         assert_eq!(c.project_name, None);
         assert_eq!(c.backup_dir, None);
         assert_eq!(c.auto_send, Duration::from_secs(180));
-        assert!(c.ref_links.is_empty());
     }
 
     #[test]
@@ -403,6 +424,19 @@ mod tests {
     }
 
     #[test]
+    fn an_unknown_language_stops_the_start_and_names_the_known_ones() {
+        let speaks = |v: &str| Config::from_vars([(LANGUAGE, v)]).map(|c| c.language);
+        assert_eq!(Config::default().language, Language::English);
+        assert_eq!(speaks("uk"), Ok(Language::Ukrainian));
+        assert_eq!(speaks("ru"), Ok(Language::Russian));
+        let refused = speaks("ua").unwrap_err();
+        assert_eq!(refused, ConfigError::Language("ua".into()));
+        let says = "KEELBOARD_LANGUAGE=\"ua\" is not a language of the page: en, uk, ru";
+        assert_eq!(refused.to_string(), says);
+        assert!(speaks("").is_err());
+    }
+
+    #[test]
     fn a_ref_link_is_a_web_address_that_takes_the_ref_behind_its_host() {
         let links = |v: &str| Config::from_vars([(REF_LINKS, v)]).map(|c| c.ref_links);
         let two =
@@ -411,7 +445,7 @@ mod tests {
         assert_eq!(two["issue"], "https://tracker.example/issues/{}");
         assert_eq!(two["pr"], "http://[::1]:3000/?pr={}#top");
         assert_eq!(two.len(), 2);
-        assert_eq!(links(""), Ok(BTreeMap::new()));
+        assert_eq!(links(""), Ok(Config::default().ref_links));
         for bad in [
             "https://tracker.example/issues/{}",
             "issue=https://tracker.example/issues/",

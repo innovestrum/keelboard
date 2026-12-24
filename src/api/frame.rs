@@ -27,6 +27,7 @@ use super::{from_json, json_response, kind_of, Api, Door, Refused, Shared};
 use crate::access::files_key;
 use crate::blobs::{refs_in, BlobId};
 use crate::http::{inert, no_such_blob, stored_file, Board};
+use crate::language::Language;
 use crate::store::Store;
 use crate::templates::document::{self, Document};
 
@@ -134,6 +135,7 @@ pub(crate) struct Stage {
     board: Board,
     door: Door,
     frames: Frames,
+    language: Language,
 }
 
 impl Stage {
@@ -175,6 +177,7 @@ pub(crate) fn routes(board: Board, api: &Api, frames: Frames) -> Router {
             board,
             door: api.door.clone(),
             frames,
+            language: api.language,
         })
 }
 
@@ -186,6 +189,7 @@ async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response 
     let data = ask.get("data");
     let data = data.map_or_else(|| json!({}), |data| at_base(data, &base));
     let mut given = document::given(&frame.ask, frame.version, &ask, data, &base);
+    document::speak(&mut given, &html, stage.language);
     let html = match document::too_new(&html) {
         // It could use something that isn't here. The page then says why it shows nothing.
         Some(interface) => {

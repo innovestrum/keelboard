@@ -530,7 +530,7 @@ pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .with_state(board.clone())
-        .merge(page::routes())
+        .merge(page::routes(api.language))
         .merge(files)
         .nest("/api", api::routes(board, api, frames))
         .layer(middleware::from_fn_with_state(policy, guard))

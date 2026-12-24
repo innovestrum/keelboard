@@ -5,17 +5,22 @@
 //! address, no frame around the page. Nor a picture, a clip or a sound: what an ask shows is drawn in a frame of
 //! its own, from an address of the board (`api::frame`), where `src/page/frame.js` stands before a template.
 
+use axum::body::Bytes;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::{get, MethodRouter};
 use axum::Router;
+use serde_json::{Map, Value};
+
+use crate::language::Language;
 
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
     connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; \
     require-trusted-types-for 'script'; trusted-types 'none'";
 
 /// In the order in which `index.html` loads them.
-const SCRIPTS: [(&str, &str); 15] = [
+const SCRIPTS: [(&str, &str); 16] = [
+    ("/say.js", include_str!("page/say.js")),
     ("/base.js", include_str!("page/base.js")),
     ("/qr.js", include_str!("page/qr.js")),
     ("/door.js", include_str!("page/door.js")),
@@ -33,9 +38,18 @@ const SCRIPTS: [(&str, &str); 15] = [
     ("/board.js", include_str!("page/board.js")),
 ];
 
-pub(crate) fn routes() -> Router {
+/// The language goes into the page before it is served, so the sign-in form has it too, and nothing is drawn twice.
+pub(crate) fn routes(language: Language) -> Router {
+    let words = language.words();
+    let html = worded(include_str!("page/index.html"), language, &words);
+    let spoken = format!(
+        "\"use strict\";\n\nconst LANGUAGE = \"{}\";\nconst WORDS = {};\nconst {{ t, tParts }} = speaker(LANGUAGE, WORDS);\n",
+        language.code(),
+        Value::from(words)
+    );
     let page = Router::new()
-        .route("/", file("text/html", include_str!("page/index.html")))
+        .route("/", file("text/html", html))
+        .route("/words.js", file("text/javascript", spoken))
         .route(
             "/board.css",
             file("text/css", include_str!("page/board.css")),
@@ -45,7 +59,36 @@ pub(crate) fn routes() -> Router {
     })
 }
 
-fn file(essence: &'static str, body: &'static str) -> MethodRouter {
+/// Each `{{name}}` in the page becomes its words. What stands in backticks there is a command.
+fn worded(html: &str, language: Language, words: &Map<String, Value>) -> String {
+    let mut parts = html.split("{{");
+    let mut page = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (name, rest) = part.split_once("}}").expect("a gap in the page is closed");
+        match name {
+            "language" => page += language.code(),
+            _ => page += &in_html(words[name].as_str().expect("it has no plural")),
+        }
+        page += rest;
+    }
+    page
+}
+
+fn in_html(text: &str) -> String {
+    let text = text
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('"', "&quot;");
+    let parts = text.split('`').enumerate();
+    let parts = parts.map(|(at, part)| match at % 2 {
+        0 => part.to_owned(),
+        _ => format!("<code>{part}</code>"),
+    });
+    parts.collect()
+}
+
+fn file(essence: &'static str, body: impl Into<Bytes>) -> MethodRouter {
+    let body: Bytes = body.into();
     let content_type = format!("{essence}; charset=utf-8");
     get(move || async move {
         let headers = [
@@ -56,12 +99,13 @@ fn file(essence: &'static str, body: &'static str) -> MethodRouter {
             // An upgraded board must not run with the page of the build before it.
             (header::CACHE_CONTROL, "no-cache".to_owned()),
         ];
-        (headers, body).into_response()
+        (headers, body.clone()).into_response()
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 
     #[test]
@@ -70,5 +114,109 @@ mod tests {
         let limits =
             format!("MOST = {{ words: {MAX_WORDS_CHARS}, data: {MAX_ANSWER_DATA_BYTES} }}");
         assert!(script.contains(&limits), "{limits}");
+    }
+
+    #[test]
+    fn the_page_is_whole_in_each_language() {
+        for language in Language::ALL {
+            let html = include_str!("page/index.html");
+            let page = worded(html, language, &language.words());
+            assert!(!page.contains("{{"), "{}", language.code());
+            assert!(page.contains(&format!("<html lang=\"{}\">", language.code())));
+        }
+        assert_eq!(
+            in_html("a `b < c` & \"d\""),
+            "a <code>b &lt; c</code> &amp; &quot;d&quot;"
+        );
+    }
+
+    /// Texts in quotes that look like the name of words, such as "list.empty".
+    fn names_in<'a>(script: &'a str, words: &Map<String, Value>) -> Vec<&'a str> {
+        let groups: Vec<_> = words
+            .keys()
+            .filter_map(|name| name.split_once('.'))
+            .collect();
+        let is_name = |text: &&str| {
+            let of_name = |c: char| c.is_ascii_alphabetic() || c == '.';
+            let group = text.split_once('.').map(|(group, _)| group);
+            text.chars().all(of_name) && groups.iter().any(|(known, _)| Some(*known) == group)
+        };
+        script.split('"').filter(is_name).collect()
+    }
+
+    /// At a name without words the page would stop, and only where the owner meets it.
+    #[test]
+    fn the_scripts_ask_only_for_words_that_are_there() {
+        let page = Language::default().words();
+        let frame = Language::default().words_in_frame();
+        let in_frame = [
+            ("/frame.js", include_str!("page/frame.js")),
+            ("/parts.js", include_str!("page/parts.js")),
+        ];
+        let scripts = SCRIPTS.map(|script| (script, &page));
+        let scripts = scripts
+            .into_iter()
+            .chain(in_frame.map(|script| (script, &frame)));
+        let mut asked = 0;
+        for ((file, script), words) in scripts {
+            for name in names_in(script, &page) {
+                assert!(words.contains_key(name), "{file}: {name}");
+                asked += 1;
+            }
+        }
+        assert!(asked > 200, "only {asked}");
+        // Those that the scripts put together from two parts.
+        let of = |group: &str, ends: &[&str]| -> Vec<String> {
+            ends.iter().map(|end| format!("{group}{end}")).collect()
+        };
+        let causes = ["missing", "notWritable", "full", "stuck", "failed"];
+        let next = causes.map(|cause| format!("{cause}.next"));
+        let together = [
+            of("backups.", &causes),
+            of("backups.", &next.each_ref().map(String::as_str)),
+            of("backups.own.", &["notWritable", "notWritable.next"]),
+            of("backups.own.", &["full", "full.next"]),
+            of("extra.other", &["", "None", "Gone", "GoneNone"]),
+            of("heard.before.", &["yes", "no", "unknown"]),
+            of("heard.after.", &["yes", "no", "unknown"]),
+            of("keys.", &["step", "flip", "side", "zoom"]),
+            of("signIn.", &["wayland", "x11", "windows"]),
+            of("stage.template", &["Not", "Lost"]),
+            of("stage.files", &["Not", "Lost"]),
+        ];
+        for name in together.iter().flatten() {
+            assert!(page.contains_key(name), "{name}");
+        }
+    }
+
+    /// Else it would stay English on a page in another language.
+    #[test]
+    fn no_text_of_the_page_stands_outside_the_files_of_words() {
+        let sources = SCRIPTS.into_iter().chain([
+            ("index.html", include_str!("page/index.html")),
+            ("frame.js", include_str!("page/frame.js")),
+            ("parts.js", include_str!("page/parts.js")),
+            ("compare.html", include_str!("templates/compare.html")),
+            ("gallery.html", include_str!("templates/gallery.html")),
+            ("table.html", include_str!("templates/table.html")),
+        ]);
+        // A template's title is for agents.
+        let is_code = |line: &&str| {
+            !["//", "*", "/*", "<title>"]
+                .iter()
+                .any(|c| line.trim().starts_with(c))
+        };
+        let sources: Vec<_> = sources
+            .map(|(file, text)| (file, text.lines().filter(is_code).collect::<String>()))
+            .collect();
+        let words = Value::from(Language::English.words()).to_string();
+        let texts = words.split(['"', '{', '}']).map(str::trim);
+        let sentences: Vec<_> = texts.filter(|t| t.len() > 8 && t.contains(' ')).collect();
+        assert!(sentences.len() > 200, "only {}", sentences.len());
+        for (file, text) in &sources {
+            for sentence in &sentences {
+                assert!(!text.contains(sentence), "{file}: {sentence}");
+            }
+        }
     }
 }

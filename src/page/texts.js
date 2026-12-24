@@ -18,14 +18,14 @@ function showTexts({ question, refs, why, blocks, context, files, data, options 
   context.replaceChildren(...(ask.context ?? []).map((text) => el("p", { textContent: text })));
   files.replaceChildren(...(ask.files ?? []).map(fileLine).filter(Boolean));
   // With a template it is for that one, which shows it or stands in its place.
-  data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView("Data from the agent", ask.data)] : []));
+  data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView(t("ask.data"), ask.data)] : []));
   options.hidden = !ask.options?.length;
   options.replaceChildren(...(ask.options ?? []).map((option) => optionView(option, option.key === ask.recommended, name)));
 }
 
 function optionView({ key, label, detail }, recommended, name) {
   const title = el("span", { className: "label" }, quoted(label));
-  if (recommended) title.append(" ", el("span", { className: "tag success", textContent: "Recommended" }));
+  if (recommended) title.append(" ", el("span", { className: "tag success", textContent: t("frame.recommended") }));
   const text = el("span", {}, title);
   if (detail) text.append(el("span", { className: "muted", textContent: detail }));
   return el("label", { className: "option" }, el("input", { type: "radio", name, value: key }), text);
@@ -41,7 +41,7 @@ function foldLong({ story, more }) {
   const unfold = (all) => {
     story.classList.toggle("all", all);
     more.ariaExpanded = String(all);
-    more.textContent = all ? "Show less" : "Show all of the text";
+    more.textContent = all ? t("ask.showLess") : t("ask.showText");
   };
   unfold(false);
   more.addEventListener("click", () => unfold(!story.classList.contains("all")));
@@ -55,7 +55,6 @@ function foldLong({ story, more }) {
 
 /** The ask was corrected after this answer, so what the owner chose may have said something else. */
 const isOlder = (answer, ask) => answer?.askVersion < ask.version;
-const ANSWERED_BEFORE = "Answered before the question changed";
 
 /** The option the owner chose. The agent may have taken it out of the ask since: then its letter. */
 const chosenText = ({ options }, choice) => quoted(options?.find(({ key }) => key === choice)?.label ?? choice);
@@ -125,17 +124,17 @@ const hasShown = ({ files }) => Boolean(files?.some(isShown));
 function fileLine(file) {
   const { name, url, kind } = file;
   if (kind === "missing" || !FILE_URL.test(url)) {
-    return el("p", { className: "muted" }, "File no longer on the board: ", quoted(name));
+    return el("p", { className: "muted" }, ...tParts("ask.fileGone", { name: quoted(name) }));
   }
   if (kind === "picture") return null;
-  return el("a", { className: "file", href: url, download: name }, "Download: ", quoted(name));
+  return el("a", { className: "file", href: url, download: name }, ...tParts("ask.download", { name: quoted(name) }));
 }
 
 /** `settle` says no more than this: what the agent does with the answer, the board never hears. */
 function endingOf({ removedAt, settledAt, replacedBy }) {
-  if (removedAt) return "You have removed this ask.";
-  if (settledAt) return "The agent has taken your answer on, and that locks it. The board doesn't hear when the work is done.";
-  return replacedBy ? "The agent has replaced this ask with a newer one." : "The agent has withdrawn this ask.";
+  if (removedAt) return t("ending.removed");
+  if (settledAt) return t("ending.settled");
+  return t(replacedBy ? "ending.replaced" : "ending.withdrawn");
 }
 
 /** Fills the line `record`, if the agent has said where it wrote the answer down. */

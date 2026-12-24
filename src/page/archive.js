@@ -7,9 +7,7 @@
 const MOST_AT_ONCE = 500;
 /** So many titles are named in a question or a message; the rest is a number. */
 const MOST_NAMED = 5;
-const ABOUT = "Asks that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.";
 
-const OLDER = "given before the question changed. The board doesn't have what the option said then.";
 /** What the board has now, by `endKey`: `{ key, ask, answer, gone }`. Null until it has been read. */
 let latest = null;
 /** The ids on the board, and whether each is open. */
@@ -81,7 +79,7 @@ function showPlace() {
   byId("archive-view").classList.toggle("one", id !== null);
   byId("archive-link").ariaCurrent = archive ? "page" : null;
   opened?.renderPlace();
-  byId("archive-back").textContent = id === null ? "Back to the open asks" : "Back to the archive";
+  byId("archive-back").textContent = id === null ? t("archive.toOpen") : t("archive.toArchive");
   byId("archive-back").href = id === null ? "#" : "#archive";
   refreshRows();
   renderArchive();
@@ -115,7 +113,7 @@ function goTo(address) {
 
 function showTitle() {
   const name = byId("name").textContent;
-  const parts = [!byId("news").hidden && "New sign-in", place().archive && signIn && "Archive", name];
+  const parts = [!byId("news").hidden && t("news.short"), place().archive && signIn && t("archive.name"), name];
   document.title = parts.filter(Boolean).join(" · ");
 }
 
@@ -139,8 +137,8 @@ function showArchive({ asks, answers }) {
 
 /** What has become of an ask that isn't in the archive with this end any more. */
 function whereNow({ id }) {
-  if (!onBoard.has(id)) return "No longer on the board.";
-  return onBoard.get(id) ? "Open again. It is with the open asks." : "Reopened since, and ended again.";
+  if (!onBoard.has(id)) return t("archive.gone");
+  return t(onBoard.get(id) ? "archive.openAgain" : "archive.endedAgain");
 }
 
 /** The owner has come to the archive, or asked for what is new. */
@@ -188,7 +186,7 @@ function renderRow(row) {
   root.classList.toggle("picked", picked.has(row.key));
   part.pick.checked = picked.has(row.key);
   part.pick.disabled = !canDelete(row);
-  part.pick.setAttribute("aria-label", `Select: ${ask.title}`);
+  part.pick.setAttribute("aria-label", t("archive.select", ask));
   part.title.textContent = ask.title;
   part.title.href = archiveAddress(ask.id);
   part.from.textContent = ask.role;
@@ -202,14 +200,14 @@ function renderRow(row) {
 }
 
 function decisionOf(ask, answer) {
-  if (ask.removedAt) return "Removed by you";
-  if (!ask.settledAt) return ask.replacedBy ? "Replaced by the agent" : "Withdrawn by the agent";
-  if (!answer?.choice) return answer && !answer.note ? "In the template" : "In your own words";
-  return isOlder(answer, ask) ? ANSWERED_BEFORE : chosenText(ask, answer.choice);
+  if (ask.removedAt) return t("archive.removed");
+  if (!ask.settledAt) return t(ask.replacedBy ? "archive.replaced" : "archive.withdrawn");
+  if (!answer?.choice) return t(answer && !answer.note ? "archive.inTemplate" : "archive.ownWords");
+  return isOlder(answer, ask) ? t("tag.answeredBefore") : chosenText(ask, answer.choice);
 }
 
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
-  if (removedAt) return settledAt ? "" : "No agent has seen this yet. Until one does, it stays here.";
+  if (removedAt) return settledAt ? "" : t("archive.unseen");
   if (!settledAt) return withdrawReason ?? "";
   return [answer?.words && inSight(answer.words), answer?.note].filter(Boolean).join("\n");
 }
@@ -222,10 +220,10 @@ function renderArchive() {
   for (const row of rows.values()) renderRow(row);
   const more = [...(latest?.keys() ?? [])].filter((key) => !rows.has(key)).length;
   byId("archive-more").hidden = one || !more;
-  byId("archive-more").textContent = `Show ${more} more`;
+  byId("archive-more").textContent = t("archive.more", { n: more });
   byId("archive-table").hidden = one || !rows.size;
   byId("archive-empty").hidden = !latest || Boolean(one ? single : rows.size || more);
-  byId("archive-empty").textContent = one ? notHere(id) : "Nothing here. An ask comes here once it has ended.";
+  byId("archive-empty").textContent = one ? notHere(id) : t("archive.empty");
   byId("archive-actions").hidden = one ? !single : !rows.size;
   renderAll();
   renderEntry(one);
@@ -243,19 +241,17 @@ function renderAll() {
 // ---- one ask with its texts ----
 
 function notHere(id) {
-  return onBoard.get(id)
-    ? "This ask is open. It is with the open asks."
-    : "This ask is not on the board. It was deleted, or it left by itself after it had ended.";
+  return t(onBoard.get(id) ? "archive.isOpen" : "archive.notOnBoard");
 }
 
 function renderEntry(one) {
   const shown = one ? single : null;
-  const title = shown?.ask.title ?? (one && latest ? "Not in the archive" : "Archive");
+  const title = shown?.ask.title ?? t(one && latest ? "archive.notHere" : "archive.name");
   if (byId("archive-title").textContent !== title) byId("archive-title").textContent = title;
   byId("archive-about").hidden = one && !shown;
   byId("archive-about").textContent = shown
-    ? `From ${shown.ask.role}, asked ${ago(shown.ask.createdAt)}. Ended: ${dayAndTime(endTime(shown.ask))}.`
-    : ABOUT;
+    ? t("archive.one", { role: shown.ask.role, ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
+    : t("archive.about");
   const entry = byId("archive-entry");
   const drawn = shown ? JSON.stringify([shown.ask, shown.answer, refLinks]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
@@ -286,7 +282,7 @@ function entryOf({ ask, answer }) {
   part.reasonText.textContent = ask.withdrawReason ?? "";
   part.decision.hidden = !ask.settledAt || !answer;
   const older = isOlder(answer, ask);
-  part.decisionText.replaceChildren(older && answer.choice ? OLDER : decisionOf(ask, answer));
+  part.decisionText.replaceChildren(older && answer.choice ? t("archive.older") : decisionOf(ask, answer));
   showRecord(part.record, answer?.record);
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {
@@ -315,8 +311,8 @@ function renderActions(one) {
   byId("archive-reopen").disabled = Boolean(why);
   byId("archive-delete").disabled = !asks.length || !asks.every(canDelete);
   const count = one ? 0 : asks.length;
-  byId("archive-delete").textContent = one ? "Delete" : `Delete selected${count ? ` (${count})` : ""}`;
-  const text = `${count ? `${count} selected. ` : ""}${why}`.trim();
+  byId("archive-delete").textContent = one ? t("delete.do") : count ? t("delete.selectedMany", { n: count }) : t("delete.selected");
+  const text = [count && t("archive.selected", { n: count }), why].filter(Boolean).join(" ");
   // Written only when it changes: a screen reader would say it again.
   if (byId("archive-state").textContent !== text) byId("archive-state").textContent = text;
   byId("archive-state").hidden = byId("archive-actions").hidden || (one && !text);
@@ -324,19 +320,19 @@ function renderActions(one) {
 
 /** Why "Reopen" is off, or nothing. */
 function whyNotReopen([row, another]) {
-  if (!row) return "Select the asks to delete, or one to reopen.";
-  if (another) return "Only one ask at a time can be reopened.";
+  if (!row) return t("archive.selectSome");
+  if (another) return t("archive.onlyOne");
   if (row.gone) return row.gone;
   const { removedAt, settledAt } = row.ask;
-  if (removedAt && !settledAt) return "You have removed this ask, and no agent has seen that yet. Until one does, it stays here.";
+  if (removedAt && !settledAt) return t("archive.removedUnseen");
   if (settledAt && !removedAt) return "";
-  return `${endingOf(row.ask).slice(0, -1)}, so it can't be reopened.`;
+  return t(removedAt ? "archive.removedShut" : row.ask.replacedBy ? "archive.replacedShut" : "archive.withdrawnShut");
 }
 
 /** The titles of some asks, as texts of agents. */
 function named(asks) {
   const shown = asks.slice(0, MOST_NAMED).flatMap(({ title }, at) => [at ? ", " : "", quoted(title)]);
-  return asks.length > MOST_NAMED ? [...shown, ` and ${asks.length - MOST_NAMED} more`] : shown;
+  return asks.length > MOST_NAMED ? [...shown, t("archive.andMore", { n: asks.length - MOST_NAMED })] : shown;
 }
 
 /** The line above the table. What it says, or still waits for, holds until the owner goes on. */
@@ -354,14 +350,14 @@ function askToReopen() {
   const [{ key, ask }] = chosen();
   tellArchive("");
   askFirst({
-    title: "Reopen this ask?",
+    title: t("reopen.title"),
     items: [ask.title],
-    text: "Your answer then no longer counts, and the agent waits for a new one. What it has done with this answer already isn't undone, and it may be working on it now.",
-    yes: "Reopen",
-    busy: "Reopening…",
+    text: t("reopen.text"),
+    yes: t("reopen.do"),
+    busy: t("reopen.busy"),
   }, async () => {
     const path = `asks/${encodeURIComponent(ask.id)}/reopen`;
-    const { text, lost } = await change(path, { endedAt: boardEnd(ask) }, isDone, "It was not reopened.");
+    const { text, lost } = await change(path, { endedAt: boardEnd(ask) }, isDone, t("reopen.not"));
     // The sign-in has ended meanwhile, and the form says so.
     if (!signIn) return null;
     return () => {
@@ -384,23 +380,22 @@ function backToOpen() {
     return;
   }
   backToArchive();
-  if (latest.has(key)) tellArchive("It was not reopened. Try again.");
-  else if (!onBoard.has(id)) tellArchive(REFUSALS.not_found[0]);
-  else tellArchive(lost ? REFUSALS.end_moved[0] : "It was reopened, and has ended again since.");
+  if (latest.has(key)) tellArchive(t("reopen.notAgain"));
+  else if (!onBoard.has(id)) tellArchive(refused("not_found")[0]);
+  else tellArchive(lost ? refused("end_moved")[0] : t("reopen.endedAgain"));
 }
 
 function askToDelete() {
   const asks = chosen().map(({ key, ask }) => ({ key, id: ask.id, title: ask.title, endedAt: boardEnd(ask) }));
   const several = asks.length > 1;
-  const [leave, them] = several ? ["Their texts, your answers and their files leave", "them"] : ["Its text, your answer and its files leave", "it"];
-  const rest = asks.length > MOST_NAMED ? `And ${asks.length - MOST_NAMED} more. ` : "";
+  const rest = asks.length > MOST_NAMED && t("delete.rest", { n: asks.length - MOST_NAMED });
   tellArchive("");
   askFirst({
-    title: several ? `Delete these ${asks.length} asks for good?` : "Delete this ask for good?",
+    title: several ? t("delete.titleMany", { n: asks.length }) : t("delete.title"),
     items: asks.slice(0, MOST_NAMED).map(({ title }) => title),
-    text: `${rest}${leave} the board now. This can't be undone. The board's own backups keep ${them} for up to 8 more days as a rule. What the agent wrote down elsewhere stays.`,
-    yes: several ? `Delete ${asks.length}` : "Delete",
-    busy: "Deleting…",
+    text: [rest, t(several ? "delete.textMany" : "delete.text")].filter(Boolean).join(" "),
+    yes: several ? t("delete.many", { n: asks.length }) : t("delete.do"),
+    busy: t("delete.busy"),
     danger: true,
   }, () => deleteAll(asks));
 }
@@ -413,7 +408,7 @@ async function deleteAll(asks) {
     const part = asks.slice(from, from + MOST_AT_ONCE);
     const body = { asks: Object.fromEntries(part.map(({ id, endedAt }) => [id, endedAt])) };
     const taken = ({ status, data }) => status === 200 && Array.isArray(data?.kept) && data.kept;
-    const notDeleted = deleted.length ? "Not all were deleted." : "Nothing was deleted.";
+    const notDeleted = t(deleted.length ? "delete.some" : "delete.none");
     const { saved, ...rest } = await change("asks/delete", body, taken, notDeleted);
     if (saved) for (const ask of part) (saved.includes(ask.id) ? kept : deleted).push(ask);
     else failed = rest;
@@ -437,8 +432,8 @@ async function deleteAll(asks) {
 
 function tellDeleted(deleted, kept, ...rest) {
   const parts = [];
-  if (deleted.length) parts.push(deleted.length === 1 ? "1 ask deleted. " : `${deleted.length} asks deleted. `);
-  if (kept.length) parts.push("Not deleted, because reopened since: ", ...named(kept), ". ");
+  if (deleted.length) parts.push(t("delete.done", { n: deleted.length }), " ");
+  if (kept.length) parts.push(...tParts("delete.kept", { titles: named(kept) }), " ");
   tellArchive(...parts, ...rest);
 }
 
@@ -449,7 +444,7 @@ function settleDoubt() {
   const stayed = asks.filter(({ key }) => latest.has(key));
   const reopened = asks.filter(({ key, id }) => !latest.has(key) && onBoard.has(id));
   const gone = asks.filter(({ id }) => !onBoard.has(id));
-  tellDeleted([...deleted, ...gone], [...kept, ...reopened], ...(stayed.length ? ["Not deleted: ", ...named(stayed), ". Try again."] : []));
+  tellDeleted([...deleted, ...gone], [...kept, ...reopened], ...(stayed.length ? tParts("delete.stayed", { titles: named(stayed) }) : []));
 }
 
 // ---- its controls ----

@@ -16,10 +16,11 @@ The ask that uses it (an option's key is one letter):
 From its first line on, `ask`:
   ask.data      {"path": "a.png"} in it has become an address: use it as src, or fetch() it
   ask.options   [{key, label, detail}], ask.recommended (a key), ask.title, ask.question, ask.version
-  ask.current   {choice, words, data, askVersion}: what is marked, also when the ask is opened again
+  ask.current   {choice, words, data, askVersion}: what is marked
   ask.onchange = () => {...}  the owner changed that outside; not called for your own answer()
-  ask.answer({choice, words, data})  prepares the answer. The owner sees it beside Send, and sends it
-  ask.covers = ["a", "b"]  optional: what can be chosen in here. If it is all, the page folds its own list: show each `detail`
+  ask.answer({choice, words, data})  prepares the answer. The owner sees and sends it
+  ask.covers = ["a", "b"]  optional: what can be chosen in here. If all, the page folds its own list: show each `detail`
+  ask.labels    {recommended, before, after} in the page's language; an older board has none
 
 The answer:
 - `data` is an object for you and the template's memory, up to 16384 bytes as JSON (a Cyrillic letter is 2). Names beside ids: another session reads it.
@@ -29,14 +30,14 @@ The answer:
 - Draw everything from ask.current, at the start and in onchange: outside, the owner can choose, or take words and data away: "" and null.
 - ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items still exist. Nothing is sent, new marks too, before the owner confirms on the page. `try` plays it if ask.json is a list of two asks, before and after.
 - answer() returns {ok: true} or {ok: false, problem}. Other names are refused. Over a limit nothing can be sent: use maxlength.
-- It counts only while the owner clicks, drags or types in here, not at the start or from onchange.
+- It counts only while the owner clicks, drags or types in here, not from onchange.
 - `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB is there as dataBytes; `mine` with the id has it whole. The owner can send an option alone: show what is missing.
 
 Ready elements:
   <kb-media src="…" caption="…">  a picture (caption: its alt text) with full window and magnifier, a video or a sound
   <kb-compare caption="…"><kb-media …><kb-media …></kb-compare>  pictures to flip on one spot or side by side
   <kb-pick option="a">  a button with that option's label and detail. It calls answer({choice: "a"}) itself: onchange
-    doesn't hear of it, and words for another option stay. Listen for its click, or write your own button
+    doesn't hear of it, and words for another option stay. Listen for its click
   <kb-key option="a">  in your own button: the number that presses it
 A script may create them. After DOMContentLoaded, kb-media's `player` is its <video> or <audio>.
 

@@ -14,8 +14,9 @@ use super::text::shown;
 use super::{ClientError, Result};
 use crate::api;
 use crate::blobs::{path_in, stored_type};
+use crate::language::Language;
 use crate::store::check_unpushed;
-use crate::templates::document::{embedded, given, Document};
+use crate::templates::document::{embedded, given, speak, Document};
 use crate::templates::file::Sheet;
 use crate::templates::{as_data, data_lacks};
 
@@ -57,6 +58,7 @@ pub fn try_template(template: &Path, ask: Option<&Path>, out: Option<&Path>) -> 
     }
     let corrected = shown.get_mut(1).map(|second| second["ask"].take());
     let mut given = shown.swap_remove(0);
+    speak(&mut given, &html, Language::English);
     given["kinds"] = carried.kinds.into();
     given["carried"] = carried.files.into();
     let Document { before, after } = Document::of(&html);
