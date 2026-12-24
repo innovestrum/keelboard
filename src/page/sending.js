@@ -108,7 +108,7 @@ function settleSending() {
 
 const isRefused = ({ saved, lost }) => !saved && !lost;
 
-/** All of it, for a screen reader. On the screen each card says that its answer went. */
+/** All of it, for a screen reader. On the screen each row says that its answer went, and the ask who listens. */
 function outcomeWords() {
   const { all } = outcome;
   const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask.title);

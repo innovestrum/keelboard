@@ -174,7 +174,10 @@ class Card {
     again.addEventListener("click", () => this.useAgain());
     next.addEventListener("click", () => this.next());
     back.addEventListener("click", () => (this.undo?.by === "back" ? this.bringBack() : this.takeBack()));
-    later.addEventListener("click", () => this.postpone());
+    // The second click of a double click meets the next ask, which the owner hasn't read.
+    later.addEventListener("click", (event) => {
+      if (event.detail <= 1) this.postpone();
+    });
     dismiss.addEventListener("click", () => this.dismiss());
     // The second click of a double click must not confirm what the first one asked.
     remove.addEventListener("click", (event) => {
@@ -745,6 +748,7 @@ class Card {
     if (this.ask.removedAt) return ["", "Removed"];
     if (this.ask.withdrawnAt) return ["", this.ask.replacedBy ? "Replaced" : "Withdrawn"];
     if (this.sending === "answer") return ["ready", "Sending…"];
+    if (this.crossed) return ["warning", "Answered elsewhere"];
     if (this.prepared) return this.readyTag();
     if (this.draft && this.old.length && !this.postponed) return ["warning", "Check it first"];
     if (this.blocked) return ["warning", this.blocked === "long" ? "Too long" : "Check it first"];
@@ -938,7 +942,8 @@ class Card {
     this.item.remove();
     goneOnWith(this, false);
     if (opened === this) openCard(near);
-    if (held) (near?.part.heading ?? byId("name")).focus();
+    const isShown = near === opened && !place().archive;
+    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
     count();
   }
 }

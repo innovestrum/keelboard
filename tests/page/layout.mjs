@@ -282,6 +282,65 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
       return page;
     },
 
+    async "an ask answered on another device meanwhile says so in the list, also while another one is open"() {
+      const page = await show(["one", "two"]);
+      await prepare(page, "one", "a");
+      await go(page, "two");
+      await sendAnswer("one", { choice: "b" });
+      await page.until("its row says so", `${part("one", "head")}.innerText.includes("Answered elsewhere")`);
+      assert.equal((await answerTo("one")).choice, "b");
+      return page;
+    },
+
+    async "an ask that ends while the owner is in the archive opens there from the list"() {
+      const page = await show(["one", "two", "three"]);
+      await page.get(`location.hash = "#archive"`);
+      await page.until("the archive shows", `document.getElementById("archive-view").offsetParent !== null`);
+      for (const id of ["one", "two"]) {
+        await board("withdraw", { id });
+        await page.until(`${id} has ended`, `${cardOf(id)}.closed`);
+      }
+      await go(page, "two");
+      await page.until("it shows", `location.hash === "#archive/two" && document.getElementById("archive-title").innerText === "Title two"`);
+      await page.get(`document.getElementById("archive-back").click()`);
+      await page.until("the list of the archive shows", `location.hash === "#archive"`);
+      await go(page, "three");
+      assert.deepEqual([await page.get(opened), await page.get("cards.size"), await page.focused()], ["three", 1, "Title three"]);
+      // With the row that had the focus the keyboard goes on to the next one, and no ended ask opens by itself.
+      for (const id of ["four", "six"]) await push(id);
+      await page.until("they are there", `Boolean(${cardOf("four")} && ${cardOf("six")})`);
+      await board("withdraw", { id: "four" });
+      await page.until("it has ended", `${cardOf("four")}.closed`);
+      await page.get(`${part("four", "head")}.focus()`);
+      await comeBack(page);
+      await page.until("it has gone", "cards.size === 2");
+      assert.equal(await page.get(`document.activeElement === ${part("six", "head")}`), true, "the keyboard is lost");
+      await board("withdraw", { id: "six" });
+      await push("five");
+      await page.until("it is there", `Boolean(${cardOf("five")})`);
+      await board("withdraw", { id: "five" });
+      await page.until("it has ended", `${cardOf("five")}?.closed`);
+      await page.get(`${cardOf("three")}.remove()`);
+      await page.get(`${cardOf("three")}.remove()`);
+      await page.until("the last one is removed", `!${cardOf("three")}`);
+      await seconds(0.5);
+      assert.equal(await page.get(opened), null, "an ended ask has opened");
+      return page;
+    },
+
+    async "a double click on \"Later\" puts off one ask, and not the next one"() {
+      const page = await show(["one", "two", "three"]);
+      const twice = (detail) => `${part("two", "later")}.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: ${detail} }))`;
+      await page.get(`${part("one", "later")}.focus(); ${part("one", "later")}.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }))`);
+      await page.until("the next one is open", `${opened} === "two"`);
+      await page.get(twice(2));
+      await seconds(0.3);
+      assert.deepEqual([await page.get(opened), await answerTo("two")], ["two", null]);
+      await page.get(twice(1));
+      await page.until("the next one is open", `${opened} === "three"`);
+      return page;
+    },
+
     async "\"Send\" and \"Later\" go on to the next ask, and from the archive the owner stays there"() {
       const page = await show(["one", "two", "three", "four"]);
       await prepare(page, "one", "a");

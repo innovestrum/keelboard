@@ -174,7 +174,7 @@ Its files are in `src/page/`, built into the binary: `index.html` at `/`, one st
 - **A hidden tab doesn't poll,** so it holds no connection and shows a new ask only when the owner comes back to it. A failed poll is tried again after 1, 2, 5, 10, then every 30 s.
 - **The notice that backups have stopped** stands below the one about a new sign-in, so it never pushes that away. It has no button: it goes when a backup has worked. It doesn't move the text the owner is writing, and nothing of it is fixed to the screen.
 - "Later" sends the note with it, if there is one.
-- **"Why now" and "Waits for your answer"** stand under the question, if the ask says so.
+- **"Why now" and "Waits for your answer"** stand at the top of the description, if the ask says so (#67).
 - **A withdrawn ask** shows the agent's reason. A replaced one says that the agent has replaced it with a newer one.
 - **An answered card names the option by its text,** "Answered: Keep and repair them", because the options don't show their letters. Once the ask was corrected after the answer, it says "Answered before the question changed" (#96): the option may say something else now, or be gone. The archive says the same and marks no option.
 - It needs a browser from 2024 or newer (`AbortSignal.any`).
@@ -200,9 +200,10 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **From 760 px three columns,** each with its own scrolling: the list of asks; in the middle the description, the template and the files; and on the right the question, the options, the note and "Send". So a long text or a high picture never pushes the answer away. The outer two grow with the window up to 270 and 360 px, the middle has the rest.
 - **Below 760 px one column,** with the list as a strip to swipe on top. It scrolls away with the page.
 - **One ask is open.** The others are rows in the list, each with its state. What was marked in one stays when the owner goes to another, but its template stops (0017).
-- **"Send" and "Later" go on** to the next ask with nothing prepared, and so does "Next ask". What the page sends by itself moves nothing, and in the archive the owner stays in the archive.
+- **"Send" and "Later" go on** to the next ask with nothing prepared, and so does "Next ask". That an answer went is then in its row and on the button; whether an agent listens stands in the ask that opens, and in the one that was sent when the owner goes back. What the page sends by itself moves nothing, and in the archive the owner stays in the archive.
 - **The keyboard and a screen reader** have the order of the eye: list, question, answer, button. Opening an ask puts the focus on its title.
-- **What arrives moves nothing** that the owner reads or types: a new ask is a row in the list, and each column keeps its place. One exception: if the open ask is corrected after something was marked, the box that says so stands above the options and pushes them down. A text that is being written stays where it is.
+- **What arrives moves nothing** that the owner reads or types: a new ask is a row in the list, and each column keeps its place. Only what the board has to say of the open ask itself, or of the board, comes in above: after a correction of something marked, a box above the options, which pushes them down; how an ask has ended, above the question; and a notice, such as a new sign-in, above both columns. A text that is being written stays where it is even then.
+- **An answer from another device** to an ask that is prepared here shows in the list too, as "Answered elsewhere": sending would replace it.
 - **An open ask that leaves the board** stays, and says so, until the owner goes on. One with a text that wasn't sent says "Not sent" in the list.
 - **In one column a text of over about 13 lines folds** to 9, with "Show all of the text". The question, the options and what they lead to never fold. Beside the answer nothing does.
 

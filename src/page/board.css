@@ -402,7 +402,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 @media (width >= 760px) {
   /* The outer two get narrower with the window, so that the middle keeps what it can. Whole pixels, or a frame
      loses the last one of its picture. */
-  :root { --list: round(clamp(170px, 18.75vw, 270px), 1px); --answer: round(clamp(270px, 25vw, 360px), 1px); --edge: round(clamp(16px, 2vw, 28px), 1px); --inner: round(clamp(14px, 1.5vw, 20px), 1px); }
+  :root { --list: round(clamp(170px, 18.75vw, 270px), 1px); --answer: round(clamp(270px, 25vw, 360px), 1px); --edge: round(clamp(16px, 2vw, 28px), 1px); --inner: round(clamp(14px, 1.5vw, 20px), 1px); --end: max(var(--inner), env(safe-area-inset-right, 0px)); }
   body:not(.shut) { display: grid; grid-template: minmax(0, 1fr) auto / var(--list) minmax(0, 1fr); height: 100dvh; overflow: hidden; }
   body:not(.shut) > main { grid-area: 1 / 2 / 3 / 3; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) var(--answer); min-height: 0; }
 
@@ -415,7 +415,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #list li + li { margin-top: 4px; }
   #list > p { margin: 14px 0 4px; }
   .item[aria-current="true"] { cursor: default; }
-  #session { grid-area: 2 / 1; column-gap: 14px; padding: 2px 10px 10px max(20px, env(safe-area-inset-left, 0px)); background: var(--rail); font-size: 12px; }
+  #session { grid-area: 2 / 1; column-gap: 14px; padding: 2px 10px max(10px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); background: var(--rail); font-size: 12px; }
   #session button { padding-block: 0; font-size: 12px; }
   #signed-in { flex-basis: 100%; }
   /* It stands beside its button, over the question. */
@@ -428,7 +428,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #open > .card { grid-area: 1 / 1 / 3 / 3; }
   .column { min-width: 0; min-height: 0; padding: 22px var(--edge) calc(24px + var(--room, 0px)); overflow: auto; }
   .thing { grid-area: 1 / 1 / 3 / 2; }
-  .answer { grid-area: 1 / 2 / 2 / 3; padding-inline: var(--inner); border-left: 1px solid var(--line); background: var(--card); }
+  .answer { grid-area: 1 / 2 / 2 / 3; padding-inline: var(--inner) var(--end); border-left: 1px solid var(--line); background: var(--card); }
   .heading, #archive-title { font-size: 25px; }
   .more { display: none; }
   #nothing { grid-area: 2 / 1; padding: 22px var(--edge); }
@@ -443,11 +443,11 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #archive-entry .thing { grid-area: 1 / 1; }
 
   /* The end of the answer's column, in one place whatever the ask. */
-  #sending { grid-area: 3 / 2; position: relative; flex-direction: column; gap: 10px; padding: 12px var(--inner); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+  #sending { grid-area: 3 / 2; position: relative; flex-direction: column; gap: 10px; padding: 12px var(--end) max(12px, env(safe-area-inset-bottom, 0px)) var(--inner); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
   #send-trouble, #to-answer { display: none; }
   #send-both { width: 100%; margin: 0; }
   #send-all { flex: 1; }
-  #send-how { right: var(--inner); max-width: calc(100% - 2 * var(--inner)); }
+  #send-how { right: var(--end); max-width: calc(100% - var(--inner) - var(--end)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

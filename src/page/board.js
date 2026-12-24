@@ -48,7 +48,14 @@ function showNothing() {
 
 /** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
 function goToCard(card) {
-  if (place().archive) goTo("");
+  if (place().archive) {
+    // It has ended since the owner went there, and with this it goes from the open ones.
+    if (card.done) {
+      goTo(card.closed && !card.gone ? archiveAddress(card.ask.id) : "");
+      return;
+    }
+    goTo("");
+  }
   openCard(card);
   // In one column the page may stand anywhere.
   const { top } = card.root.getBoundingClientRect();
@@ -138,7 +145,7 @@ function showBoard(board) {
   const owner = [...cards.values()].find((card) => card.holds(focused));
   byId("name").textContent = board.name ?? "Board";
   clockAhead = Date.parse(board.now) - Date.now();
-  inPlace(() => showAsks(board), owner && focused);
+  inPlace(() => showAsks(board));
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
   started = true;
@@ -217,7 +224,7 @@ function bringBackDrafts(asks) {
 /** While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. */
 function openFirst() {
   const all = [...cards.values()];
-  const first = [(card) => card.draft && !card.prepared, isUntouched, () => true].map((is) => all.find(is)).find(Boolean);
+  const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => !card.done].map((is) => all.find(is)).find(Boolean);
   openCard(first ?? null);
 }
 
