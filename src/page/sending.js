@@ -387,6 +387,10 @@ byId("send-all").addEventListener("click", () => {
   if (these.length && busy !== "sending") deliver(these);
   else if (!busy) announce(byId("send-note").textContent);
 });
+// A key that is held down goes on where it has led: from "Done" to here, say.
+byId("send-all").addEventListener("keydown", (event) => {
+  if (event.repeat) event.preventDefault();
+});
 byId("by-itself").addEventListener("change", ({ target }) => wish(target.checked));
 byId("send-unchecked").addEventListener("click", () => {
   const [card] = uncheckedCards();

@@ -18,7 +18,7 @@ function chunk(type, data) {
 }
 
 /** A picture of one colour. */
-function png(width, height, colour) {
+export function png(width, height, colour) {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0);
   head.writeUInt32BE(height, 4);
@@ -40,7 +40,7 @@ function firstPixel(base64) {
 const isLike = (a, b) => a.every((value, n) => Math.abs(value - b[n]) < 40);
 
 /** A second of silence. */
-function wav() {
+export function wav() {
   const file = Buffer.alloc(44 + 8_000, 128);
   file.write("RIFF", 0);
   file.writeUInt32LE(file.length - 8, 4);

@@ -60,6 +60,8 @@ async function round(phone) {
   assert.ok(await page.get(`document.documentElement.scrollWidth <= innerWidth`), "it is wider than the screen");
   await until("its picture is there", () => inFrame(page, `document.querySelector("kb-media img")?.naturalWidth > 0`));
 
+  assert.equal(await inFrame(page, `document.documentElement.classList.contains("kb-keys")`), true, "the numbers of kb-key don't show");
+
   // The owner marks in the template and chooses outside it.
   await click(page, box("Row 1"));
   await page.until("the words are there", `document.getElementById("sent").textContent.includes("Row 1")`);

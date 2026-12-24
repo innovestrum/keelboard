@@ -43,6 +43,8 @@ export class Browser {
     // ports, and would hide whether the page's own policy does.
     const flags = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--disable-background-networking",
       "--disable-backgrounding-occluded-windows", "--disable-features=LocalNetworkAccessChecks",
+      // As on a computer with a mouse: a runner has none, and the page goes by that.
+      "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       // For the board behind an HTTPS address, `https.mjs`.
       `--host-resolver-rules=MAP ${HTTPS_NAME} 127.0.0.1`, "--ignore-certificate-errors"];
     const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {

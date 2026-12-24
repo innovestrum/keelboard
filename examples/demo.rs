@@ -21,10 +21,11 @@ use serde_json::{json, Value};
 
 #[path = "demo/sketch.rs"]
 mod sketch;
-use sketch::{Sketch, BUTTON, INK, LEAF, PALE};
+use sketch::{Sketch, BUTTON, INK, LEAF, PALE, WHITE};
 
 const LATE: Duration = Duration::from_secs(10);
 const CHART: &[u8] = include_bytes!("demo/checkout-errors.png");
+const CLIP: &[u8] = include_bytes!("../tests/page/clip.mp4");
 const PRICES: &[u8] =
     b"parcel,old price,new price\nup to 1.5 m,6.90,6.90\nover 1.5 m,14.90,29.90\n";
 
@@ -159,7 +160,7 @@ fn seed(db: &Path) -> Outcome<Store> {
         "data": {
             "caption": "What each way brings in a year",
             "head": ["Who pays", "Large orders", "Delivery cost", "Left for us"],
-            "rows": [["The shop pays", "140", "€2,100", "€7,800"], ["The customer pays", "96", "€0", "€8,640"], ["Stop selling them online", "30", "€0", "€2,700"]],
+            "rows": [["The shop pays", "110", "€1,650", "€8,250"], ["The customer pays", "96", "€0", "€8,640"], ["Stop selling them online", "30", "€0", "€2,700"]],
             "options": ["a", "b", "c"]
         },
         "options": [
@@ -228,7 +229,33 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
         "recommended": "b"
     });
     push(store, "basket", 5, basket)?;
-    push(store, "plant-page", 34, plant)
+    push(store, "plant-page", 34, plant)?;
+    seed_set(store)
+}
+
+/// A set to go through, with a clip in it, and options that stand beside it.
+fn seed_set(store: &mut Store) -> Outcome<()> {
+    let clip = store.put_blob(CLIP, "video/mp4")?.id.url();
+    let mut items = vec![json!({ "file": clip, "caption": "Watering, a short clip" })];
+    for (at, colour) in [LEAF, BUTTON, INK, WHITE].into_iter().enumerate() {
+        let photo = Sketch::new(480, 320)
+            .draw([0, 0, 480, 320], PALE)
+            .draw([60 + at * 60, 40, 160, 240], colour);
+        let photo = store.put_blob(&photo.png(), "image/png")?.id.url();
+        items.push(json!({ "file": photo, "caption": format!("Photo {}", at + 1) }));
+    }
+    let photos = json!({
+        "title": "Photos for the spring page",
+        "question": "Is this set good enough to publish?",
+        "role": "product",
+        "template": "gallery",
+        "data": { "items": items },
+        "options": [
+            { "key": "a", "label": "Publish all of them" },
+            { "key": "b", "label": "Take new ones", "detail": "The photographer comes next week." }
+        ]
+    });
+    push(store, "spring-photos", 41, photos)
 }
 
 /// A phone's screen: three things in the basket, and the button to pay at `pay`.

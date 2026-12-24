@@ -16,6 +16,8 @@ const MOST_HEARD = 1_000;
 const MOST_TOLD = 5;
 /** So long after a press in the frame another option can still be chosen there, as with a long drag. */
 const PRESS_LASTS = 30_000;
+/** So soon a template answers to a key that the page has told it of. */
+const KEY_LASTS = 1_000;
 /** So often a template without `onchange` is loaded anew, with no press in it and no change of the marks on the page in between. */
 const MOST_RESTARTS = 30;
 
@@ -137,6 +139,11 @@ class Stage {
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
+    /** What our keys can do in it, and the options whose number it shows, as it says. */
+    this.can = [];
+    this.numbers = [];
+    /** The last key of the page that it was told of. */
+    this.keyed = { code: "", at: -Infinity };
     if (running.froze(this.name)) this.fail(FROZE, { again: true });
     else this.start();
   }
@@ -163,6 +170,8 @@ class Stage {
     const marks = JSON.stringify(this.owner.marks());
     const frame = el("iframe", { title: `${this.files ? "Files from" : "Shown by"} the agent: ${title}` });
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
+    // Else Chrome lets a clip play only after a press in here. Not for an agent's code, which could begin by itself.
+    if (got.saved.ours === true) frame.allow = "autoplay";
     // Behind the `#`, so that they are there before its first line, and no server gets them.
     frame.src = `${got.saved.url}#${encodeURIComponent(marks)}`;
     Object.assign(frame.style, { display: "block", width: "100%", height: `${this.height || 80}px`, border: "0", borderRadius: "4px", outline: "none" });
@@ -219,6 +228,26 @@ class Stage {
     this.frame?.contentWindow?.postMessage({ keelboard: 1, ...message }, "*");
   }
 
+  /** A key on the page, for what this one shows. The focus stays on the page. F in the full window closes it, and asks for nothing. */
+  press(code) {
+    this.keyed = { code: this.giveBack && code === "KeyF" ? "" : code, at: performance.now() };
+    this.tell({ key: code });
+  }
+
+  isKeyed() {
+    return performance.now() - this.keyed.at < KEY_LASTS;
+  }
+
+  /**
+   * What the key asks for the template gets once: a hostile one would take the window again when the owner closes it.
+   * And not once the owner has pressed something else.
+   */
+  takeKey(code) {
+    if (this.keyed.code !== code || !this.isKeyed() || actedAt > this.keyed.at) return false;
+    this.keyed.code = "";
+    return true;
+  }
+
   /** Something was changed on the page, and the template has to show it. */
   sync() {
     if (this.giveBack) this.renderBar();
@@ -251,9 +280,16 @@ class Stage {
     return isPressed;
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full }, isPressed) {
+  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
-    if (begun) this.begun = true;
+    if (begun) {
+      this.begun = true;
+      this.tell(keysForFrame());
+    }
+    if (Array.isArray(can) && Array.isArray(numbers)) {
+      Object.assign(this, { can, numbers });
+      renderKeys();
+    }
     if (ready) {
       this.ready = true;
       this.sync();
@@ -275,10 +311,16 @@ class Stage {
     if (!this.frame) return;
     if (here) isHere();
     if (pressed && this.isOurGallery) leaveStages(this);
-    if (full === true) this.enlarge(isPressed);
+    if (full === true) this.enlarge(isPressed, this.takeKey("KeyF"));
     if (full === false) this.shrink();
-    if (Array.isArray(show) && show.every(Number.isFinite) && this.isInside()) this.scrollTo(show);
+    if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
+    // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
+    if (enter && this.takeKey("Space")) {
+      const { at } = this.keyed;
+      setTimeout(() => actedAt <= at && this.frame?.focus(), 2 * ON_ITS_WAY);
+    }
+    if (typeof key === "string" && this.isInside() && (TELLS ? isPressed : navigator.userActivation.isActive)) keyFromFrame(key);
   }
 
   startOver() {
@@ -413,13 +455,13 @@ class Stage {
   // ---- the full window ----
 
   barOf() {
-    const close = el("button", { type: "button", textContent: "Close" });
+    const close = el("button", { type: "button", className: "window-close", textContent: "Close" });
     close.addEventListener("click", () => {
       this.shrink();
       // Later than a template could take the focus by itself, see press.js.
-      setTimeout(() => document.activeElement === document.body && this.frame?.focus(), 2 * ON_ITS_WAY);
+      setTimeout(() => !this.from && document.activeElement === document.body && this.frame?.focus(), 2 * ON_ITS_WAY);
     });
-    return el("div", { className: "window-bar", hidden: true }, el("p"), close);
+    return el("div", { className: "window-bar", hidden: true }, el("p"), el("p", { className: "muted window-keys" }), close);
   }
 
   /** The page's own words: no template can draw or hide them. */
@@ -428,6 +470,7 @@ class Stage {
     const label = labelOf(this.ask, this.owner.marks().choice);
     const none = status === "open" && options?.length ? "Nothing chosen yet" : quoted(title);
     this.bar.firstChild.replaceChildren(...(label === null ? [none] : ["Chosen: ", quoted(label)]));
+    this.bar.children[1].replaceChildren(...windowKeys(this));
   }
 
   /**
@@ -435,14 +478,16 @@ class Stage {
    * whose press it was lets an agent's template wait, as with an answer, until it can't have been one on the page:
    * "Close", say.
    */
-  enlarge(isPressed) {
+  enlarge(isPressed, isKeyed = false) {
     if (this.giveBack) return;
     // What is pressed in the files uses up the word of the browser for them too.
-    if (!isPressed && (TELLS ? !this.isOurGallery : !this.ours)) {
+    if (!isPressed && !isKeyed && (TELLS ? !this.isOurGallery : !this.ours)) {
       if (!TELLS && unclearUntil() > performance.now() && (this.isInside() || this.isByFinger())) this.hold({ full: true });
       else this.tell({ full: false });
       return;
     }
+    // A key on the page has opened it, and the focus stays there.
+    this.from = isKeyed ? document.activeElement : null;
     // The page behind it keeps its place.
     this.root.style.height = `${this.root.offsetHeight}px`;
     this.window.classList.add("full");
@@ -467,6 +512,7 @@ class Stage {
     if (!this.giveBack) return;
     this.giveBack();
     this.giveBack = null;
+    this.from?.focus({ preventScroll: true });
     this.tell({ full: false });
     // "Back" on a phone has done this already.
     if (history.state?.full) history.back();

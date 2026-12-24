@@ -39,6 +39,7 @@ function openCard(card) {
   showNothing();
   showRow();
   renderWay();
+  renderKeys();
 }
 
 /** Without an open ask its place says so. */
@@ -90,15 +91,15 @@ function focusElsewhere(these) {
 // ---- the rows ----
 
 const GROUPS = ["waiting", "later", "sent", "ended"];
+const cardsIn = (group) => [...cards.values()].filter((card) => card.group === group);
 
 /** Each row in its group. The open one stays where it is on the screen, whatever comes in before it. */
 function arrange() {
-  const all = [...cards.values()];
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
   let moved = false;
   for (const group of GROUPS) {
-    const rows = all.filter((card) => card.group === group).map(({ item }) => item);
+    const rows = cardsIn(group).map(({ item }) => item);
     const shown = byId(`list-${group}`);
     if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
       shown.replaceChildren(...rows);
@@ -138,6 +139,7 @@ function count() {
   for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? "Next ask" : "Done";
   arrange();
   renderSending();
+  renderKeys();
 }
 
 function showBoard(board) {

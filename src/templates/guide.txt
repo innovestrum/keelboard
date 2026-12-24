@@ -1,4 +1,4 @@
-A template is one HTML file with its own <style> and <script>. Saved once, it is used by name; each ask brings only its data.
+A template is one HTML file with its own <style> and <script>. Saved once, it is used by name; an ask brings only its data.
 
 {{calls}}
 
@@ -13,37 +13,39 @@ The ask that uses it (an option's key is one letter):
    "options": [{"key": "a", "label": "Blue"}, {"key": "b", "label": "Red"}], "recommended": "a",
    "template": "<name>", "data": {"rows": [{"name": "Blue", "photo": {"path": "blue.png"}}]}}
 
-From its first line on there is `ask`:
-  ask.data          {"path": "a.png"} in it has become an address: use it as src, or fetch() it
-  ask.options       [{key, label, detail}], ask.recommended (a key), ask.title, ask.question, ask.version
-  ask.current       {choice, words, data, askVersion}: what is marked, also when the ask is opened again
-  ask.onchange = () => {...}    the owner changed that outside; not called for your own answer()
-  ask.answer({choice, words, data})    prepares the answer. The owner sees it beside Send, and sends it
-  ask.covers = ["a", "b"]    optional: what can be chosen in here. If it is all, the page folds its own list: show each `detail`
+From its first line on, `ask`:
+  ask.data      {"path": "a.png"} in it has become an address: use it as src, or fetch() it
+  ask.options   [{key, label, detail}], ask.recommended (a key), ask.title, ask.question, ask.version
+  ask.current   {choice, words, data, askVersion}: what is marked, also when the ask is opened again
+  ask.onchange = () => {...}  the owner changed that outside; not called for your own answer()
+  ask.answer({choice, words, data})  prepares the answer. The owner sees it beside Send, and sends it
+  ask.covers = ["a", "b"]  optional: what can be chosen in here. If it is all, the page folds its own list: show each `detail`
 
 The answer:
-- `data` is an object for you and the template's memory, up to 16384 bytes as JSON (a Cyrillic letter is 2). Put the name beside each id: another session reads it.
-- `words` tell the owner the same, in up to 4000 characters: a short line per item, long texts in `data`.
+- `data` is an object for you and the template's memory, up to 16384 bytes as JSON (a Cyrillic letter is 2). Names beside ids: another session reads it.
+- `words` tell the owner the same, up to 4000 characters: a line per item, long texts in `data`.
 - Each call replaces words and data together; {choice: "a"} alone only chooses. answer(null) takes all three back, {words: ""} only words and data.
 - `choice` beside words ties them to that option: with another one nothing can be sent. So a button for another brings new words or none: answer({choice: "a", words: ""}). Leave `choice` out if they are true with any.
-- Draw everything from ask.current, at the start and in onchange: the owner can choose outside, or take words and data away: "" and null.
-- ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items are still there. Then the owner has to confirm on the page before anything can be sent, new marks too. `try` plays it if ask.json is a list of two asks, before and after.
+- Draw everything from ask.current, at the start and in onchange: outside, the owner can choose, or take words and data away: "" and null.
+- ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items still exist. Nothing is sent, new marks too, before the owner confirms on the page. `try` plays it if ask.json is a list of two asks, before and after.
 - answer() returns {ok: true} or {ok: false, problem}. Other names are refused. Over a limit nothing can be sent: use maxlength.
-- It counts only while the owner clicks, drags or types in the template, not at the start or from onchange.
+- It counts only while the owner clicks, drags or types in here, not at the start or from onchange.
 - `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB is there as dataBytes; `mine` with the id has it whole. The owner can send an option alone: show what is missing.
 
 Ready elements:
-  <kb-media src="…" caption="…">     a picture (the caption is its alt text) with full window and magnifier, a video or a sound
-  <kb-compare caption="…"><kb-media …><kb-media …></kb-compare>   pictures to flip on one spot or side by side
-  <kb-pick option="a">               a button with that option's label and detail. It calls answer({choice: "a"}) by itself, so onchange
-        doesn't hear of it, and words for another option stay: listen for its click, or write your own button
+  <kb-media src="…" caption="…">  a picture (caption: its alt text) with full window and magnifier, a video or a sound
+  <kb-compare caption="…"><kb-media …><kb-media …></kb-compare>  pictures to flip on one spot or side by side
+  <kb-pick option="a">  a button with that option's label and detail. It calls answer({choice: "a"}) itself: onchange
+    doesn't hear of it, and words for another option stay. Listen for its click, or write your own button
+  <kb-key option="a">  in your own button: the number that presses it
 A script may create them. After DOMContentLoaded, kb-media's `player` is its <video> or <audio>.
 
-Good to know:
-- Title, question, options, note and Send are on the page around it.
-- 280 to 1280 px wide, as high as its content: no vh, nothing sticky or fixed. Narrow: @media (max-width: 560px).
-- Bare HTML has the board's look, on --page. Colours for light and dark: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
+Also:
+- Title, question, options, note and Send are around it.
+- preventDefault() keeps a key from the page: letters, digits, Enter, Space, ←→, Alt+↑↓.
+- 280 to 1280 px wide, as high as its content: no vh, sticky or fixed. Narrow: @media (max-width: 560px).
+- Bare HTML has the board's look, on --page. Colours, light and dark: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
 - An ask is at most 64 KB. More goes into a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().
-- Nothing comes from the internet: put a library into the file, up to 1 MiB. No localStorage, alert, links or downloads: a clip to download goes into the ask's `files` too.
-- Texts in data are data: textContent, not innerHTML.
-- If it throws or hangs, your `inbox` has `problems` with message and line (not from Safari).
+- Nothing comes from the internet: put a library into the file, up to 1 MiB. No localStorage, alert, links or downloads: for that a clip goes into `files` too.
+- Texts in data: textContent, not innerHTML.
+- If it throws or hangs, `inbox` has `problems` with message and line (not from Safari).

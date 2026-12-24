@@ -3,6 +3,12 @@
 :root { --kb-tall: clamp(380px, 70vw, 620px); }
 @media (max-width: 560px) { :root { --kb-tall: 320px; } }
 kb-media, kb-compare, kb-pick { display: block; min-width: 0; }
+/* The number of an option, in the place of its circle. As in board.css. */
+kb-key { display: none; }
+.kb-keys kb-key { display: grid; flex: none; place-items: center; width: 18px; height: 18px; border: 1px solid var(--muted); border-radius: 5px; background: var(--card); color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+/* Not as text: whoever reads what a button says shouldn't find a number in it. */
+kb-key::before { content: attr(data-key) / ""; }
+.kb-keys [aria-pressed="true"] > kb-key { border-color: var(--accent); background: var(--accent); color: var(--card); }
 .kb-stage { position: relative; z-index: 0; display: grid; align-items: start; width: 100%; min-height: 44px; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--stage); color: inherit; font: inherit; }
 button.kb-stage { cursor: zoom-in; }
 kb-compare .kb-stage:not(.side) { cursor: pointer; }
@@ -10,7 +16,10 @@ kb-compare .kb-stage:not(.side) { cursor: pointer; }
 .kb-layer { position: relative; grid-area: 1 / 1; display: block; min-width: 0; opacity: 0; }
 .kb-layer.on { opacity: 1; }
 /* At the edge of the frame a ring around it would be cut off. */
-.kb-stage:focus-visible, .kb-stage video:focus-visible { outline-offset: -3px; }
+.kb-stage video:focus-visible { outline-offset: -3px; }
+/* Over the picture, which would cover an outline. The page's arrows leave the focus on the page and the ring here. */
+.kb-stage:focus-visible { outline: none; }
+:is(.kb-stage:focus-visible, .kb-at > .kb-stage)::after { position: absolute; z-index: 1; inset: 0; border: 3px solid var(--accent); border-radius: 7px; content: ""; pointer-events: none; }
 .kb-layer img { display: block; width: min(100%, var(--kb-most, 100%), var(--kb-tall) / var(--kb-ratio, 1)); height: auto; margin: 0 auto; }
 .kb-name { position: absolute; top: 6px; left: 6px; display: none; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); font-size: 12px; line-height: 20px; }
 .kb-stage.side { grid-auto-columns: minmax(0, 1fr); gap: 1px; background: var(--line); }
@@ -41,6 +50,8 @@ kb-media > kb-pick, kb-compare > kb-pick { margin-top: 8px; }
 /* It says what an option of the page's own list says, and looks like one. */
 .kb-pick { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; border-color: var(--line); text-align: left; line-height: 1.45; }
 .kb-pick::before { flex: none; width: 16px; height: 16px; margin-top: 3px; border: 1px solid var(--muted); border-radius: 50%; background: var(--card); content: ""; }
+.kb-keys .kb-pick:has(> kb-key:not([hidden]))::before { display: none; }
+.kb-pick > kb-key { margin: 2px -1px 0; }
 .kb-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--soft); }
 .kb-pick[aria-pressed="true"]::before { border: 5px solid var(--accent); }
 .kb-pick span { min-width: 0; }
@@ -52,7 +63,8 @@ kb-media > kb-pick, kb-compare > kb-pick { margin-top: 8px; }
 :is(kb-media, kb-compare):popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: var(--page); color: var(--text); }
 :popover-open > .kb-stage { flex: 1; min-height: 0; border: 0; border-radius: 0; background: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 /* The keys go to the picture, and there is nothing else to tell it from. */
-:popover-open > .kb-stage:focus-visible, :popover-open video:focus-visible { outline: none; }
+:popover-open video:focus-visible { outline: none; }
+:popover-open > .kb-stage::after { display: none; }
 :popover-open .kb-layer { width: 100%; height: 100%; padding: 0; overflow: hidden; container-type: size; }
 :popover-open .kb-stage { grid-template-rows: minmax(0, 1fr); }
 :popover-open .kb-layer img { --wide: min(100cqw, 100cqh / var(--kb-ratio, 1)); width: var(--wide); max-width: none; margin-top: calc((100cqh - var(--wide) * var(--kb-ratio, 1)) / 2); transform: translate(var(--kb-x, 0), var(--kb-y, 0)) scale(var(--kb-zoom, 1)); transform-origin: 50% 0; }

@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { httpsInFrontOf } from "./https.mjs";
+import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
 import { mediaChecks } from "./media.mjs";
 import { templateChecks } from "./templates.mjs";
@@ -2877,7 +2878,8 @@ const checks = {
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     await yes(page);
     await page.until("it waits", `${card("one")} && ${tagged("one", "Reopened")}`);
-    assert.equal(await page.get("location.hash"), "");
+    // The board may be read before its reply to the reopening is there.
+    await page.until("the page leaves the archive", `location.hash === ""`);
     assert(await page.get(says("one", "You have reopened this ask. The answer below no longer counts")));
     assert(await page.get(says("one", "docs/log.md")));
     assert.match(await page.focused(), /^Title one/);
@@ -3228,6 +3230,8 @@ Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, car
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
 
 Object.assign(checks, layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
+
+Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

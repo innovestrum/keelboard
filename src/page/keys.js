@@ -1,0 +1,338 @@
+"use strict";
+
+// The page without a mouse (ADR-0009): a key for each thing the owner does in a sitting. Keys go by their place on
+// the keyboard, so they are the same in a Cyrillic layout. None does more than a press on the page would, and only
+// the button itself sends.
+
+/** To the previous and the next ask: the only ones with a modifier. The arrows alone scroll, and go through the options. */
+const ASK_KEYS = ["Alt+ArrowUp", "Alt+ArrowDown"];
+/** Where this browser keeps that the owner has turned them off. */
+const KEYS_OFF = "keelboard.keys-off";
+/** After such a pause in typing a key is meant for the page. */
+const PAUSE = 1_000;
+/** An ask that has been there for less wasn't read: a second L was meant for the one before. */
+const UNREAD = 500;
+
+const legend = byId("keys");
+const withMouse = matchMedia("(hover: hover) and (pointer: fine)");
+let keysOn = storedKeys();
+/** A tablet has a keyboard once such a key was pressed on it. */
+let keySeen = false;
+
+const hasKeyboard = () => withMouse.matches || keySeen;
+const showsKeys = () => keysOn && hasKeyboard();
+
+function storedKeys() {
+  try {
+    return localStorage.getItem(KEYS_OFF) !== "yes";
+  } catch {
+    return true;
+  }
+}
+
+function turnKeys(on) {
+  keysOn = on;
+  // Else a tablet that starts with the keys off would lose the legend with the press that turns them on.
+  keySeen = true;
+  try {
+    if (on) localStorage.removeItem(KEYS_OFF);
+    else localStorage.setItem(KEYS_OFF, "yes");
+  } catch {
+    // Storage is off: it lasts until the page is reloaded.
+  }
+  keysChanged();
+}
+
+/** What a frame has to know: whether the keys are on, and which of its own to pass on for another ask. */
+const keysForFrame = () => ({ keys: showsKeys(), askKeys: ASK_KEYS });
+
+function keysChanged() {
+  renderKeys();
+  for (const stage of stages) stage.tell(keysForFrame());
+}
+
+// ---- what each does ----
+
+/** The open ask, if it can be answered. */
+const askInHand = () => (opened && !place().archive && !opened.closed && !opened.gone ? opened : null);
+
+/** The one `by` places on, and round again at the end. */
+const along = (all, from, by) => all.at(from < 0 && by < 0 ? -1 : (from + by) % all.length);
+
+/** In the order of the list, or of the archive. */
+function goAlong(by) {
+  if (!place().archive) {
+    const inList = GROUPS.flatMap(cardsIn);
+    if (inList.length) goToCard(along(inList, inList.indexOf(opened), by));
+    return;
+  }
+  const all = [...rows.values()];
+  if (!all.length) return;
+  if (place().id !== null) goTo(archiveAddress(along(all, all.indexOf(single), by).ask.id));
+  else along(all, all.findIndex(({ root }) => root.contains(document.activeElement)), by).part.title.focus();
+}
+
+function toArchiveAndBack() {
+  if (!place().archive) {
+    goTo("#archive");
+    return;
+  }
+  goTo("");
+  opened?.part.heading.focus({ preventScroll: true });
+}
+
+/** After a key for this ask, Enter leads on, and presses no link, row or button where the focus was. */
+function focusAsk(card) {
+  if (!card.root.contains(document.activeElement) || document.activeElement.matches("a, button, summary")) card.part.heading.focus({ preventScroll: true });
+}
+
+/** No number chooses what the owner doesn't see: if the template shows none, the page's own list comes out first. */
+function chooseNumber(at) {
+  const card = askInHand();
+  const { key } = card.ask.options[at];
+  if (!fullStage()) focusAsk(card);
+  if (card.part.options.hidden && !card.stage?.numbers.includes(key)) {
+    card.unfold();
+    announce("The options are open now. Press the number again.");
+  } else {
+    // Pressed again it changes nothing, like a click: what has to be checked first isn't checked by that.
+    if (card.held.choice !== key) card.pick(key);
+    announce(`Chosen: ${labelOf(card.ask, key)}. ${card.prepared ? "Ready to send." : ""}`.trim());
+  }
+  if (!fullStage()) card.showOption(key);
+}
+
+function putOff() {
+  const card = askInHand();
+  if (!card || performance.now() - openedAt < UNREAD) return;
+  focusAsk(card);
+  card.postpone();
+}
+
+/** Only as far as the button: the next Enter is a press on it. */
+function toSending() {
+  const button = byId("send-all");
+  if (button.ariaDisabled === "true") announce(byId("send-note").textContent);
+  else button.focus({ preventScroll: true });
+}
+
+const toNote = () => askInHand()?.part.note.focus();
+
+const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)], ["KeyA", toArchiveAndBack]];
+const IN_ARCHIVE = new Map(MOVES);
+const AT_ASKS = new Map([...MOVES, ["KeyN", toNote], ["KeyL", putOff], ["Enter", toSending], ["NumpadEnter", toSending]]);
+/** What they do in a frame, by what the frame says that it can. */
+const PICTURES = new Map([["ArrowLeft", ["step"]], ["ArrowRight", ["step"]], ["Space", ["flip", "play"]], ["KeyS", ["side"]], ["KeyF", ["full"]]]);
+const IN_WINDOW = /^(Arrow(Left|Right|Up|Down)|Space|Key[SF]|Equal|Minus|Digit0|NumpadAdd|NumpadSubtract)$/;
+const NUMBER = /^Digit([1-9])$/;
+
+const isBefore = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
+/** Those on the screen, in the order in which they stand there: the template before the files. */
+const stagesShown = () => [...stages].filter(({ root }) => root.offsetParent).sort((a, b) => (isBefore(a.root, b.root) ? -1 : 1));
+
+/** `code` with "Alt+" before it, if that was held. */
+function actionOf(code) {
+  const full = fullStage();
+  const at = Number(NUMBER.exec(code)?.[1]) - 1;
+  const option = askInHand()?.ask.options?.[at];
+  if (full) {
+    if (IN_WINDOW.test(code)) return () => full.press(code);
+    return option && full.numbers.includes(option.key) ? () => chooseNumber(at) : null;
+  }
+  if (option) return () => chooseNumber(at);
+  const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
+  if (shown) return () => shown.press(code);
+  return (place().archive ? IN_ARCHIVE : AT_ASKS).get(code) ?? null;
+}
+
+// ---- whether a key is meant for the page ----
+
+/** The last key of a text that the owner hasn't ended by themselves: the rest of it may arrive here. */
+let typedAt = -Infinity;
+/** The focus is in the frame of a template, where the page sees no key. */
+let isInFrame = false;
+/** Where a template has put the focus, while it is still there. */
+let ledTo = null;
+/** The last key or press on the page: a template that answers to one before it comes too late. */
+let actedAt = -Infinity;
+/** The owner has gone to the button that sends by Tab, as to any other. */
+let isTabbed = false;
+
+const isTyping = () => performance.now() - typedAt < PAUSE;
+const isText = (node) => node.matches?.("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])");
+
+/** The page can't tell what the owner was doing in there, so it takes it for typing. */
+function noteReturn() {
+  if (!isInFrame || document.activeElement.matches(".stage .frame")) return;
+  isInFrame = false;
+  typedAt = performance.now();
+}
+
+function ownDoing() {
+  actedAt = performance.now();
+  typedAt = -Infinity;
+  isInFrame = false;
+  ledTo = null;
+}
+
+window.addEventListener("blur", () => setTimeout(() => {
+  if (document.activeElement?.matches(".stage .frame")) isInFrame = true;
+}));
+window.addEventListener("focusin", noteReturn);
+window.addEventListener("pointerdown", () => {
+  ownDoing();
+  isTabbed = false;
+}, true);
+const nameOf = ({ altKey, code }) => `${altKey ? "Alt+" : ""}${code}`;
+
+/**
+ * Where a template has put the focus, the rest of what the owner types must press and choose nothing, by the browser's
+ * own keys either. Space never presses the button that sends: in the template it belongs to a picture.
+ */
+function isMeantForTemplate(event) {
+  if (!ledTo || event.metaKey || event.ctrlKey || isText(event.target) || ASK_KEYS.includes(nameOf(event))) return false;
+  return isTyping() || (event.code === "Space" && event.target === ledTo && ledTo === byId("send-all"));
+}
+
+window.addEventListener("keydown", (event) => {
+  const { key, target, isComposing } = event;
+  noteReturn();
+  if (!event.repeat) actedAt = performance.now();
+  if (target !== byId("send-all") || key === "Tab") isTabbed = key === "Tab";
+  if (!isComposing && (key === "Tab" || key === "Escape")) {
+    ownDoing();
+    return;
+  }
+  if (isMeantForTemplate(event)) event.preventDefault();
+  else if (!isTyping() && document.activeElement !== ledTo) ledTo = null;
+  if (isText(target) || isTyping()) typedAt = performance.now();
+}, true);
+
+const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
+
+/** The control with the focus uses this key itself. */
+function isOfControl(control, code) {
+  // Where there are pictures, left and right are theirs, and choose no other option.
+  if (control?.type === "radio") return code === "Space";
+  // A key has led to the button that sends, and Space still means the picture. Only Enter sends from there.
+  if (control === byId("send-all") && code === "Space" && !isTabbed && actionOf(code)) return false;
+  return Boolean(control) && (code === "Space" || isEnter(code));
+}
+
+function pressed(event) {
+  const { code, target } = event;
+  if (event.defaultPrevented || !keysOn || !signIn || byId("question").open) return;
+  const name = nameOf(event);
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+  if (isText(target)) {
+    if (name !== "Escape" || !opened?.root.contains(target)) return;
+    event.preventDefault();
+    opened.part.heading.focus({ preventScroll: true });
+    return;
+  }
+  const control = target.closest?.("a, button, summary, input");
+  if (isOfControl(control, code)) return;
+  const act = actionOf(name);
+  if (!act) return;
+  event.preventDefault();
+  if (!keySeen) {
+    keySeen = true;
+    if (!withMouse.matches) keysChanged();
+  }
+  // To hold a key goes on only where it moves an enlarged picture.
+  if (event.repeat && !(fullStage() && !["Space", "KeyS", "KeyF"].includes(code))) return;
+  // To another ask, a key may lead at any time: nothing is marked by that.
+  if (isTyping() && !ASK_KEYS.includes(name)) return;
+  if (control === byId("send-all") && opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
+  act();
+}
+window.addEventListener("keydown", pressed);
+
+/**
+ * A browser may press a button only when Space comes up again. So that does nothing if it was held back on its way
+ * down, or if that was in a frame, where the page saw none of it.
+ */
+let isSpaceHeldBack = false;
+window.addEventListener("keydown", ({ code, defaultPrevented, repeat }) => {
+  if (code === "Space" && !repeat) isSpaceHeldBack = defaultPrevented;
+});
+window.addEventListener("keyup", (event) => {
+  if (event.code === "Space" && isSpaceHeldBack) event.preventDefault();
+}, true);
+window.addEventListener("blur", () => {
+  isSpaceHeldBack = true;
+});
+
+/**
+ * A key that was pressed in a template, which may have made it up: so it marks, writes and sends nothing. It opens
+ * another ask or moves the focus, and what is pressed there is the page's own.
+ */
+function keyFromFrame(code) {
+  if (!keysOn || fullStage()) return;
+  const card = askInHand();
+  const option = card?.ask.options?.[Number(NUMBER.exec(code)?.[1]) - 1];
+  if (option) {
+    card.unfold();
+    card.showOption(option.key).focus({ preventScroll: true });
+  } else if (code === "KeyL") card?.part.later.focus();
+  else (place().archive ? IN_ARCHIVE : AT_ASKS).get(code)?.();
+  ledTo = document.activeElement;
+}
+
+// ---- on the screen ----
+
+/** When the open ask came there. */
+let openedAt = -Infinity;
+let openedLast = null;
+
+/** The end of the column with the answer. */
+function placeOfLegend() {
+  // Once off, it stays to turn them on again, on a tablet too.
+  if (!signIn || !(hasKeyboard() || !keysOn)) return null;
+  if (place().archive) return byId("archive-entry").querySelector(".answer") ?? byId("archive-view");
+  return opened?.part.answer ?? null;
+}
+
+/** The legend has the keys that do something here, and no others. */
+function renderKeys() {
+  if (opened !== openedLast) [openedLast, openedAt] = [opened, performance.now()];
+  document.body.classList.toggle("keys", showsKeys());
+  const column = placeOfLegend();
+  legend.hidden = !column;
+  if (!column) return;
+  if (legend.parentElement !== column) column.append(legend);
+  legend.classList.toggle("off", !keysOn);
+  byId("keys-title").textContent = keysOn ? "Keys" : "Keys are off";
+  byId("keys-switch").textContent = keysOn ? "Turn off" : "Turn on";
+  const numbers = askInHand()?.ask.options?.length ?? 0;
+  byId("keys-numbers").textContent = numbers > 1 ? `1–${numbers}` : "1";
+  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...stagesShown().flatMap(({ can }) => can)]);
+  for (const row of legend.querySelectorAll("[data-for]")) row.hidden = !here.has(row.dataset.for);
+}
+
+/** What the keys do in the full window of this frame, for the page's bar above it. */
+function windowKeys({ can }) {
+  const uses = [["step", "← →", "pictures"], ["flip", "Space", "flip"], ["side", "S", "side by side"], ["full", "+ −", "zoom"]];
+  return uses.filter(([use]) => can.includes(use)).map(([, key, does]) => el("span", {}, el("kbd", { textContent: key }), ` ${does}`));
+}
+
+/** What is printed on the keys at these places. Only Chrome says it, and there also for a Cyrillic layout. */
+async function readLayout() {
+  const layout = await navigator.keyboard?.getLayoutMap?.().catch(() => null);
+  for (const node of legend.querySelectorAll("[data-code]")) {
+    const letter = layout?.get(node.dataset.code)?.toUpperCase() ?? "";
+    if (!/^[A-Z]$/.test(letter)) continue;
+    node.textContent = letter;
+    document.body.style.setProperty(`--${node.dataset.code}`, `"${letter}"`);
+  }
+}
+
+byId("keys-alt").textContent = /Mac|iP/.test(navigator.platform) ? "⌥" : "Alt";
+byId("keys-switch").addEventListener("click", () => turnKeys(!keysOn));
+withMouse.addEventListener("change", keysChanged);
+window.addEventListener("storage", ({ key }) => {
+  if (key !== KEYS_OFF && key !== null) return;
+  keysOn = storedKeys();
+  keysChanged();
+});
+readLayout();

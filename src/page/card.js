@@ -153,8 +153,7 @@ class Card {
       this.choose(this.form().choice);
     });
     showAll.addEventListener("click", () => {
-      this.unfolded = true;
-      this.render();
+      this.unfold();
       (options.querySelector("input:checked") ?? options.querySelector("input")).focus();
     });
     note.addEventListener("input", () => this.type(note.value));
@@ -612,6 +611,19 @@ class Card {
       text.classList.toggle("on", key === choice);
       return text;
     }));
+  }
+
+  unfold() {
+    this.unfolded = true;
+    this.render();
+  }
+
+  /** Brings it into sight, or the line that stands for all of them, and gives its button. */
+  showOption(choice) {
+    const { options, chosen } = this.part;
+    const button = [...options.querySelectorAll("input")].find(({ value }) => value === choice);
+    (options.hidden ? chosen : button.closest(".option")).scrollIntoView({ block: "nearest" });
+    return button;
   }
 
   whyBlocked() {
