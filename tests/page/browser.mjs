@@ -11,6 +11,8 @@ const CHROME =
   (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "google-chrome");
 /** How long anything here may take before the test calls it broken. */
 const PATIENCE = 15_000;
+/** How long a key or a press may stay unanswered: see `send`. */
+const INPUT_PATIENCE = 2_000;
 
 /** Asks until `probe` gives something truthy, and gives that back. */
 export async function until(what, probe, patience = PATIENCE) {
@@ -96,6 +98,10 @@ export class Browser {
     const id = ++this.#last;
     return new Promise((done, failed) => {
       this.#calls.set(id, { done, failed, call, to: sessionId });
+      // Chrome may never answer for a key that has taken the focus out of a frame. What it did, the check looks at itself.
+      const isInput = call.startsWith("Input.");
+      const giveUp = () => (isInput ? done({}) : failed(new Error(`${call} to ${this.#pages.get(sessionId)?.url ?? "the browser"}: no answer`)));
+      setTimeout(() => this.#calls.delete(id) && giveUp(), isInput ? INPUT_PATIENCE : 2 * PATIENCE).unref();
       this.#socket.send(JSON.stringify({ id, method: call, params, sessionId }));
     });
   }
