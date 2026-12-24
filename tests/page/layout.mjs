@@ -245,30 +245,35 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       return page;
     },
 
-    async "the question before removing stands where its button was, with an answer prepared too"() {
+    async "the question before removing stands where its button was, whatever else can be done"() {
       let last;
       for (const language of ["en", "uk", "ru"]) {
         await fresh({ language });
         await push("one");
+        // A note that went with "Later" can be made the answer, with one more button.
+        await push("two");
+        await sendAnswer("two", { choice: "later", note: "Some words" });
         await last?.close();
         const page = (last = await openTab());
         await page.load();
-        await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
-        const REMOVE = `${OPEN} [data-part=remove]`;
-        for (const width of [2000, 1440, 900, 375, 320]) {
-          await size(page, width, 995);
-          for (const choice of [null, "a"]) {
-            await page.get(`${cardOf("one")}.pick(${JSON.stringify(choice)})`);
-            const remove = part("one", "remove");
-            await page.get(`${remove}.scrollIntoView({ block: "center" })`);
-            const button = await at(page, REMOVE);
-            await page.get(`${remove}.click()`);
-            const armed = await at(page, REMOVE);
-            const [x, y] = [(button.left + button.right) / 2, (button.top + button.bottom) / 2];
-            const which = `${language}, ${width} px, ${choice ? "prepared" : "nothing prepared"}: ${JSON.stringify({ button, armed })}`;
-            assert(x > armed.left && x < armed.right && y > armed.top && y < armed.bottom, which);
-            assert(await page.get(`(({ scrollWidth, clientWidth, scrollHeight, clientHeight }) => scrollWidth <= clientWidth && scrollHeight <= clientHeight)(${remove})`), `${which}: cut`);
-            await page.get(`${cardOf("one")}.arm(false)`);
+        await page.until("the asks show", `document.querySelectorAll(".card").length === 2`);
+        const REMOVE = `document.querySelector("${OPEN} [data-part=remove]")`;
+        const place = `(({ left, right, top, bottom }) => ({ left, right, top, bottom }))(${REMOVE}.getBoundingClientRect())`;
+        for (const [id, choice] of [["one", null], ["one", "a"], ["two", null], ["two", "a"]]) {
+          for (const width of [2000, 1440, 900, 375, 330, 320]) {
+            await size(page, width, 995);
+            await go(page, id);
+            await page.get(`${cardOf(id)}.pick(${JSON.stringify(choice)})`);
+            assert.equal(await page.get(`document.querySelector("${OPEN} [data-part=again]").checkVisibility()`), id === "two" && !choice, "one more button");
+            await page.get(`${REMOVE}.scrollIntoView({ block: "center" })`);
+            const button = await page.get(place);
+            await page.get(`${REMOVE}.click()`);
+            const armed = await page.get(place);
+            const meets = await page.get(`document.elementFromPoint(${(button.left + button.right) / 2}, ${(button.top + button.bottom) / 2}) === ${REMOVE}`);
+            const isWhole = await page.get(`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(${REMOVE})`);
+            const isAsHigh = Math.abs(armed.bottom - armed.top - (button.bottom - button.top)) < 1;
+            assert(meets && isWhole && isAsHigh, `${language}, ${width} px, ${id}, ${choice}: ${JSON.stringify({ meets, isWhole, isAsHigh, button, armed })}`);
+            await page.get(`${cardOf(id)}.arm(false)`);
           }
         }
       }
@@ -304,7 +309,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
               // The letter of its key stands behind the word.
               const key = parseFloat(getComputedStyle(button, "::after").width) || 0;
               const room = button.clientWidth - letters.getBoundingClientRect().width - (key && key + 4);
-              if (room < 10 || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
+              if (room < 2 * parseFloat(getComputedStyle(button).paddingLeft) || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
               button.classList.remove("armed");
             }
             return { row, tight };

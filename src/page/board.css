@@ -412,6 +412,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .tight { column-gap: var(--xs); }
 .tight button { padding: var(--xs); font-size: 14px; white-space: nowrap; }
 .tight .quiet { margin: 0; }
+/* A row of its own, so that the others stand as they do without it. */
+.tight [data-part="again"] { flex-basis: 100%; }
 .tight [data-part="remove"] { margin-left: auto; }
 /* The question before removing stands where the button was, so a second press meets it. */
 .tight .armed { flex: 1 1 0; padding-block: 0; line-height: 17px; white-space: normal; }

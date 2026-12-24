@@ -222,7 +222,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **One set of sizes** for the room between things: 4, 8, 12, 16 and 24 px, `--xs` to `--xl` in `board.css`.
 - **One left and one right edge** in each column. What stands in a column has its width from the window and not from what a scrollbar leaves, so nothing moves when one comes or goes.
 - **The first lines of the three columns stand on one line,** and from 1280 px the list ends where the answer does.
-- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it. The question before removing stands where that button was, and "Take back" makes room for it.
+- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it. The question before removing stands where that button was, and "Take back" makes room for it. In one column they stand in a row as wide as their words, and "Same answer again" or "This is my answer" has a row of its own.
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.
