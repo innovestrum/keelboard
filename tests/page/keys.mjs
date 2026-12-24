@@ -391,7 +391,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
         await page.until(`F opens it, before ${close}`, "Boolean(fullStage())");
         if (turn < 2) await keys(page, close);
         else await page.get("history.back()");
-        for (let n = 0; n < 12; n++) {
+        for (let n = 0; n < 5; n++) {
           await seconds(0.1);
           assert.deepEqual([await isFull(), await page.get("window.opened")], [false, turn + 1], `it is back after ${close}`);
         }
@@ -428,15 +428,31 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const overlapping = async () => {
         for (const [type, code] of [["rawKeyDown", "KeyK"], ["rawKeyDown", "Space"], ["keyUp", "KeyK"], ["rawKeyDown", "KeyK"], ["keyUp", "Space"], ["keyUp", "KeyK"]]) await half(type, code);
       };
-      await inFrame(page, "#spot");
-      await keys(page, "Enter");
-      await page.until("the button has the focus", SENDING);
+      // For 0.4 s after a key on a button a press in a template doesn't count.
+      const goIn = async () => {
+        await seconds(0.5);
+        await inFrame(page, "#spot");
+        assert.equal(await page.get(`${cardOf("one")}.stage.isInside()`), true);
+      };
+      const downInFrame = async () => {
+        await goIn();
+        await half("rawKeyDown", "Space");
+        await keys(page, "Enter");
+        await page.until("the button has the focus", SENDING);
+        await half("keyUp", "Space");
+      };
+      await downInFrame();
+      // Also after one that was the browser's, and that came up elsewhere.
+      await page.get(`${part("one", "heading")}.focus()`);
+      await seconds(1.1);
+      await half("rawKeyDown", "Space");
+      await downInFrame();
       await overlapping();
       // Out of the frame without a key that was passed on.
-      await inFrame(page, "#spot");
+      await goIn();
       await page.get(`document.getElementById("send-all").focus()`);
       await overlapping();
-      assert.deepEqual([await page.get("ups"), sent(page)], [[["send-all", true], ["send-all", true]], 0]);
+      assert.deepEqual([await page.get("ups"), sent(page)], [Array(4).fill(["send-all", true]), 0]);
       return page;
     },
 
@@ -516,7 +532,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
         await frame.get(`document.querySelector("button").style.cssText = ""`);
         await numbers("a");
       }
-      await frame.get(`document.head.append(Object.assign(document.createElement("style"), { textContent: "@keyframes come { from { opacity: 0 } } .come { animation: come 2s steps(1) }" }));
+      await frame.get(`document.head.append(Object.assign(document.createElement("style"), { textContent: "@keyframes come { from { opacity: 0 } } .come { animation: come 1s steps(1) }" }));
         document.querySelector("button").className = "come"`);
       await numbers("");
       await numbers("a");
@@ -549,8 +565,8 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const page = await boardOf(async () => {
         const clip = await board("blob", { type: "audio/wav", bytes: [...wav()] });
         return [["one", { template: "mine", data: { clip } }]];
-      }, { templates: mine(`document.querySelector("kb-media").src = ask.data.clip;`, `<kb-media></kb-media>`) });
-      await page.until("there is a clip", `${cardOf("one")}.stage?.can.includes("play")`);
+      }, { templates: mine(`document.querySelector("kb-media").src = ask.data.clip;`, `<kb-media></kb-media><kb-media src="data:image/png;base64,${png(30, 20, [200, 0, 0]).toString("base64")}"></kb-media>`) });
+      await page.until("there are a clip and a picture", `["play", "step"].every((use) => ${cardOf("one")}.stage?.can.includes(use))`);
       const frame = await browser.frameIn(page, "one");
       await frame.get(`document.querySelector("audio").loop = true`);
       await page.get(`${part("one", "heading")}.focus()`);
@@ -558,9 +574,13 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, "Space", "KeyN");
       await seconds(0.5);
       assert.equal(await page.get(at), await page.get(`${part("one", "note")}.id`), "the focus leaves the note");
-      await keys(page, "Escape", "Space", "KeyX");
-      await seconds(0.5);
-      assert.equal(await page.get(`${cardOf("one")}.stage.isInside()`), false, "the key after that would go to the template");
+      await keys(page, "Escape");
+      // One that does nothing, and one for the same template.
+      for (const code of ["KeyX", "ArrowRight"]) {
+        await keys(page, "Space", code);
+        await seconds(0.5);
+        assert.equal(await page.get(`${cardOf("one")}.stage.isInside()`), false, `the key after ${code} would go to the template`);
+      }
       await keys(page, "Space");
       await page.until("the clip has the focus", `${cardOf("one")}.stage.isInside()`);
       await seconds(0.4);

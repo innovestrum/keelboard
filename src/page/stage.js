@@ -316,7 +316,10 @@ class Stage {
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
     // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
-    if (enter && this.takeKey("Space")) setTimeout(() => actedAt <= this.keyed.at && this.frame?.focus(), 2 * ON_ITS_WAY);
+    if (enter && this.takeKey("Space")) {
+      const { at } = this.keyed;
+      setTimeout(() => actedAt <= at && this.frame?.focus(), 2 * ON_ITS_WAY);
+    }
     if (typeof key === "string" && this.isInside() && (TELLS ? isPressed : navigator.userActivation.isActive)) keyFromFrame(key);
   }
 

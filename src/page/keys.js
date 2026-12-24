@@ -248,7 +248,10 @@ function pressed(event) {
 }
 window.addEventListener("keydown", pressed);
 
-/** A browser may press a button only when Space comes up again, though it was held back on its way down, wherever that was. */
+/**
+ * A browser may press a button only when Space comes up again. So that does nothing if it was held back on its way
+ * down, or if that was in a frame, where the page saw none of it.
+ */
 let isSpaceHeldBack = false;
 window.addEventListener("keydown", ({ code, defaultPrevented, repeat }) => {
   if (code === "Space" && !repeat) isSpaceHeldBack = defaultPrevented;
@@ -256,6 +259,9 @@ window.addEventListener("keydown", ({ code, defaultPrevented, repeat }) => {
 window.addEventListener("keyup", (event) => {
   if (event.code === "Space" && isSpaceHeldBack) event.preventDefault();
 }, true);
+window.addEventListener("blur", () => {
+  isSpaceHeldBack = true;
+});
 
 /**
  * A key that was pressed in a template, which may have made it up: so it marks, writes and sends nothing. It opens
