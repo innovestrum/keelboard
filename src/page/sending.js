@@ -64,7 +64,7 @@ async function deliver(these, byItself = false) {
 async function sendTogether(letters) {
   const answers = Object.fromEntries(letters.map(({ card, body }) => [card.ask.id, body]));
   const taken = ({ status, data }) => status === 200 && data?.saved && data.refused && data;
-  const { saved: reply, ...failed } = await change("answers", { answers }, taken, "Your answer was not saved.");
+  const { saved: reply, ...failed } = await change("answers", { answers }, taken, t("answer.notSaved"));
   if (reply) return letters.map((letter) => resultOf(letter, reply));
   // One long text must not hold up the others.
   if (failed.code !== "too_big" || letters.length === 1) return letters.map(() => failed);
@@ -75,7 +75,7 @@ async function sendTogether(letters) {
 function resultOf({ card, body }, { saved, refused }) {
   const { id } = card.ask;
   if (Object.hasOwn(saved, id) && saved[id].for === body.for) return { saved: saved[id] };
-  return refusal((Object.hasOwn(refused, id) && refused[id].code) || "unknown", "Your answer was not saved.");
+  return refusal((Object.hasOwn(refused, id) && refused[id].code) || "unknown", t("answer.notSaved"));
 }
 
 /** The open ask is done with if it went, and the next one takes its place. One that the owner writes on already stays. */
@@ -100,7 +100,7 @@ function settleSending() {
     if (!result.lost) return { card, ...result };
     const { answer } = card;
     const there = answer && answer.at !== before && answer.choice === form.choice && same(card.saved, form);
-    return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : "Not sent. Send it again." }) };
+    return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : t("send.again") }) };
   });
   showSent();
   announce(outcomeWords());
@@ -114,19 +114,19 @@ function outcomeWords() {
   const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask.title);
   const lost = all.filter((letter) => letter.lost).length;
   return [
-    sent.length && `${answers(sent.length)} sent${outcome.at ? " without a press" : ""}: ${sent.join(", ")}.`,
+    sent.length && t(outcome.at ? "send.sentTitlesByItself" : "send.sentTitles", { n: sent.length, titles: sent.join(", ") }),
     lost && unconfirmed(lost),
-    ...all.filter(isRefused).map(({ card, why }) => `Not sent: ${card.ask.title}. ${why}`),
+    ...all.filter(isRefused).map(({ card, why }) => t("send.notSentTitle", { title: card.ask.title, why })),
   ].filter(Boolean).join(" ");
 }
 
-const unconfirmed = (many) => `${answers(many)} not confirmed. Checking…`;
+const unconfirmed = (many) => t("send.unconfirmed", { n: many });
 
 /** What the owner has to see: what no reply came for, and what was refused. */
 function showSent() {
   const lost = outcome.all.filter((letter) => letter.lost).length;
   const not = outcome.all.filter(isRefused);
-  byId("sent-text").textContent = lost ? unconfirmed(lost) : not.length ? "Not sent:" : "";
+  byId("sent-text").textContent = lost ? unconfirmed(lost) : not.length ? t("send.notSent") : "";
   byId("sent-not").replaceChildren(...not.map(notSent));
   renderSending();
 }
@@ -155,8 +155,6 @@ function goneOnWith(card, edited) {
 
 // ---- the control ----
 
-const answers = (many) => (many === 1 ? "1 answer" : `${many} answers`);
-
 function renderSending() {
   const many = preparedCards().length;
   // One that has just been refused for it is named above already.
@@ -176,20 +174,19 @@ function renderSending() {
   renderNotice(unchecked);
   renderWay();
   byId("send-auto").hidden = !wanted;
-  byId("send-self-name").textContent = `Auto: send by itself, ${wanted ? "on" : "off"}`;
+  byId("send-self-name").textContent = t(wanted ? "send.byItselfOn" : "send.byItselfOff");
   byId("by-itself").checked = wanted;
-  byId("by-itself-text").textContent = `Send by itself after ${timeWords(quietTime)} without activity`;
+  byId("by-itself-text").textContent = t("send.byItselfAfter", { time: timeWords(quietTime) });
   renderTime();
 }
 
 /** With nothing prepared it says what went last, until the owner goes on. */
 function sendWords(many) {
-  if (busy === "sending") return "Sending…";
-  if (many) return `Send ${answers(many)}`;
+  if (busy === "sending") return t("send.busy");
+  if (many) return t("send.answers", { n: many });
   const sent = outcome?.all.filter(({ saved }) => saved).length;
-  if (!sent) return "Send";
-  const at = outcome.at?.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  return at ? `${sent} sent at ${at}` : `${answers(sent)} sent`;
+  if (!sent) return t("send.idle");
+  return outcome.at ? t("send.sentAt", { n: sent, time: clockTime(outcome.at) }) : t("send.sent", { n: sent });
 }
 
 /** Beside the button, and only while there is something to do or to know. */
@@ -197,8 +194,8 @@ function renderNotice(unchecked) {
   const told = Boolean(outcome?.all.some(({ saved }) => !saved));
   byId("sent-text").hidden = byId("sent-not").hidden = byId("sent-close").hidden = !told;
   byId("send-unchecked").hidden = !unchecked.length;
-  const why = unchecked.every((card) => card.old.length) ? "question changed" : "check it";
-  byId("send-unchecked").textContent = `${unchecked.length} not counted: ${why}`;
+  const why = unchecked.every((card) => card.old.length) ? "send.changed" : "send.check";
+  byId("send-unchecked").textContent = t(why, { n: unchecked.length });
   byId("sent").hidden = !told && !unchecked.length;
   renderTrouble(unchecked);
 }
@@ -207,12 +204,12 @@ function renderNotice(unchecked) {
 function renderTrouble(unchecked) {
   const all = outcome?.all ?? [];
   const kinds = [
-    ["no reply", all.filter(({ lost }) => lost)],
-    ["not sent", all.filter(isRefused)],
-    ["to check", unchecked],
+    ["send.few.lost", all.filter(({ lost }) => lost)],
+    ["send.few.refused", all.filter(isRefused)],
+    ["send.few.check", unchecked],
   ].filter(([, some]) => some.length);
   const many = kinds.reduce((sum, [, some]) => sum + some.length, 0);
-  byId("send-trouble").textContent = many ? `${many} ${kinds.length === 1 ? kinds[0][0] : "to check"}` : "";
+  byId("send-trouble").textContent = many ? t(kinds.length === 1 ? kinds[0][0] : "send.few.check", { n: many }) : "";
 }
 
 /** These cards in the order of the list. */
@@ -222,23 +219,20 @@ function troubled() {
   return [...new Set([...told, ...uncheckedCards()])].sort(follows);
 }
 
-const timeWords = (ms) => {
-  const [many, unit] = ms % 60_000 ? [ms / 1_000, "second"] : [ms / 60_000, "minute"];
-  return `${many} ${unit}${many === 1 ? "" : "s"}`;
-};
+const timeWords = (ms) => (ms % 60_000 ? t("time.forSeconds", { n: ms / 1_000 }) : t("time.forMinutes", { n: ms / 60_000 }));
 
 /** Quiet: by the minute, and in the last one by ten seconds. */
-const timeLeft = (ms) => (ms > 60_000 ? `${Math.ceil(ms / 60_000)} min` : `${Math.max(1, Math.ceil(ms / 10_000)) * 10} s`);
+const timeLeft = (ms) => (ms > 60_000 ? t("time.leftMinutes", { n: Math.ceil(ms / 60_000) }) : t("time.leftSeconds", { n: Math.max(1, Math.ceil(ms / 10_000)) * 10 }));
 
 function renderTime() {
   const many = preparedCards().length;
   const going = many ? goingByItself().length : 0;
   const gone = Date.now() - quietSince;
   let note = "";
-  if (!many && !busy) note = "Nothing is prepared yet.";
-  else if (wanted && many && !connected && !document.hidden) note = "Not by itself while there is no connection.";
-  else if (wanted && many && !going) note = "Not by itself: press the button.";
-  else if (wanted && going) note = `${going < many ? `Sends ${going} of ${many}` : "Sends"} in ${timeLeft(quietTime - gone)}`;
+  if (!many && !busy) note = t("send.nothing");
+  else if (wanted && many && !connected && !document.hidden) note = t("send.noLink");
+  else if (wanted && many && !going) note = t("send.press");
+  else if (wanted && going) note = t(going < many ? "send.someIn" : "send.in", { n: going, many, time: timeLeft(quietTime - gone) });
   if (byId("send-note").textContent !== note) byId("send-note").textContent = note;
   const filled = isCounting() ? Math.min(1, Math.max(0, gone / quietTime)) : 0;
   byId("send-both").style.setProperty("--filled", filled.toFixed(4));
@@ -304,7 +298,7 @@ function tick() {
   if (left <= 0) sendByItself();
   else if (left <= quietTime / 6 && !warned) {
     warned = true;
-    announce(`${answers(goingByItself().length)} will be sent in ${timeLeft(left)}. Press any key to wait.`);
+    announce(t("send.soon", { n: goingByItself().length, time: timeLeft(left) }));
   }
 }
 
@@ -428,14 +422,14 @@ function cardAbove() {
 function wayWords(card) {
   const { held: { choice, note, extra }, ask, old, blocked } = card;
   const told = outcome?.all.find((letter) => letter.card === card && !letter.saved);
-  if (told) return [told.lost ? "Not confirmed yet" : "Not sent: see why"];
-  if (old.length) return ["Question changed: check it"];
-  if (blocked) return [blocked === "long" ? "Too long to send" : "Not for this option"];
+  if (told) return [t(told.lost ? "way.lost" : "way.refused")];
+  if (old.length) return [t("way.changed")];
+  if (blocked) return [t(blocked === "long" ? "way.long" : "way.other")];
   const label = labelOf(ask, choice);
-  if (label !== null) return ["Chosen: ", quoted(label)];
-  if (note.trim()) return ["Your own words"];
-  if (extra) return ["From the template"];
-  return [ask.options?.length ? "To the options" : "To your answer"];
+  if (label !== null) return tParts("options.chosen", { option: quoted(label) });
+  if (note.trim()) return [t("way.words")];
+  if (extra) return [t("way.template")];
+  return [t(ask.options?.length ? "way.options" : "way.answer")];
 }
 
 /** Trouble in another ask comes first: that isn't on the screen at all. */

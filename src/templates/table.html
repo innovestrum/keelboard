@@ -70,7 +70,7 @@
     if (!option) return tr;
     // What the list of the page would say, because that folds: another label, "Recommended" and the detail.
     const says = make("span", null, first);
-    if (option.key === ask.recommended) says.append(" ", Object.assign(make("span", null, "Recommended"), { className: "tag" }));
+    if (option.key === ask.recommended) says.append(" ", Object.assign(make("span", null, ask.labels.recommended), { className: "tag" }));
     if (option.label !== first) says.append(make("small", null, option.label));
     if (option.detail) says.append(make("small", null, option.detail));
     const key = make("kb-key");

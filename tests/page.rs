@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
-use keelboard::{Access, Api, Backups, Config, Door, Limits, Role, Store, Templates};
+use keelboard::{Access, Api, Backups, Config, Door, Language, Limits, Role, Store, Templates};
 use serde_json::{json, Map, Value};
 
 #[path = "common/lost.rs"]
@@ -55,6 +55,7 @@ struct Bench {
     /// The shortest one that a setting takes is too long for a test.
     auto_send: Duration,
     ref_links: BTreeMap<String, String>,
+    language: Language,
 }
 
 /// So long after its start that the board knows whether somebody listens.
@@ -81,6 +82,7 @@ impl Bench {
             owner: Owner::of(&temp_dir()),
             auto_send: Config::default().auto_send,
             ref_links: BTreeMap::new(),
+            language: Language::default(),
         };
         bench.start();
         bench
@@ -92,6 +94,7 @@ impl Bench {
             door: Door::new(&self.owner.data_dir),
             auto_send: self.auto_send,
             ref_links: self.ref_links.clone(),
+            language: self.language,
             ..Api::from(&Config::default())
         };
         let policy = HostPolicy::new(&[HTTPS_NAME.into()]);
@@ -188,6 +191,9 @@ impl Bench {
                 self.know_templates(step["templates"].as_object());
                 self.ref_links =
                     serde_json::from_value(step["refLinks"].clone()).unwrap_or_default();
+                if let Some(code) = step["language"].as_str() {
+                    self.language = Language::from_code(code).unwrap();
+                }
                 if let Some(secs) = step["autoSend"].as_u64() {
                     self.auto_send = Duration::from_secs(secs);
                 }

@@ -101,7 +101,7 @@ function renderRoles() {
 }
 
 function chipOf(role) {
-  const chip = el("button", { type: "button" }, role ? quoted(role) : "All", " ", el("span", {}));
+  const chip = el("button", { type: "button" }, role ? quoted(role) : t("roles.all"), " ", el("span", {}));
   chip.dataset.role = role;
   chip.addEventListener("click", () => showOnly(role));
   return chip;

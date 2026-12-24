@@ -5,28 +5,6 @@
 
 /** A change to what a draft holds that this page can't read takes the next number: older ones are then left alone. */
 const DRAFTS = "keelboard.drafts.1";
-const REOPENED = "You have reopened this ask. The answer below no longer counts: send it again or give another one. What the agent has done already isn't undone.";
-/** Whether an agent listens, before the owner answers and once they have. */
-const BEFORE = {
-  yes: "An agent is listening for your answer.",
-  no: "No agent is listening right now. The board keeps your answer until one asks for it.",
-  unknown: "The board has just started and doesn't know yet whether an agent is listening.",
-};
-const AFTER = {
-  yes: "Sent. An agent is listening.",
-  no: "Sent. No agent is listening, so your answer waits here. Tell your agent to read the board.",
-  unknown: "Sent. The board has just started and doesn't know yet whether an agent is listening.",
-};
-
-const CHANGED = "The question has changed since you marked this. Check that it still fits:";
-/** Nothing has to be done: the agent is told `corrected` with that answer. */
-const CHANGED_AFTER = "The question has changed since your answer. The agent sees that it is for an older one. To answer the new one, check:";
-/** While what the template added keeps the answer here. */
-const BLOCKED = "It isn't sent like this: see above.";
-const UNCHECKED = "It isn't sent until you have checked what you marked.";
-const EMPTY = "Nothing is marked, so your earlier answer still counts.";
-const NOT_SENT = "Not sent. Your text is kept. Send it again.";
-
 // ---- unsent text, kept in the tab: a phone may reload one it had in the background ----
 
 /** Another board at this address, a restored one say, can hold another question under the id: another card. */
@@ -78,10 +56,8 @@ const isBlank = ({ choice, note, extra }) => choice === null && !note.trim() && 
 
 /** One old option: what it says now and, where that is known and another text, what it said then. */
 function optionLine(now, then) {
-  const option = (words, label) => [`${words} \u201C`, quoted(label), "\u201D"];
-  if (now === null) return [...(then ? option("the option", then) : ["the option you chose"]), " is no longer there: choose another one"];
-  if (!then) return option("the option you chose, which now says", now);
-  return [...option("the option", now), ...(then === now ? [] : option("; when you chose it, it said", then))];
+  const name = now === null ? (then ? "changed.optionThenGone" : "changed.optionGone") : !then ? "changed.optionNow" : then === now ? "changed.option" : "changed.optionThen";
+  return tParts(name, { now: quoted(now ?? ""), then: quoted(then ?? "") });
 }
 
 class Card {
@@ -376,7 +352,7 @@ class Card {
     this.undo = undo;
     this.render();
     this.part.extraUndo.focus();
-    announce("What the template added is removed.");
+    announce(t("extra.removed"));
   }
 
   /** Writing on doesn't mean that the owner has seen a change: it may have come in the middle of a word. */
@@ -391,8 +367,8 @@ class Card {
     const kept = { ...held, choice: labelOf(ask, held.choice) === null ? null : held.choice };
     this.edited(kept, madeNow(ask, kept), true);
     this.part.next.focus();
-    this.tell("Kept, and not sent yet.");
-    announce("Kept, and not sent yet.");
+    this.tell(t("changed.kept"));
+    announce(t("changed.kept"));
   }
 
   /** What the board has already is what the owner wants to send: after a reopening, or a "later" with a note. */
@@ -419,7 +395,7 @@ class Card {
     this.fill(this.held);
     this.undo = undo;
     this.render();
-    announce("Taken back.");
+    announce(t("answer.takenBack"));
   }
 
   bringBack() {
@@ -447,7 +423,7 @@ class Card {
     this.render();
     goneOnWith(this, true);
     count();
-    if (this.prepared !== was) announce(this.prepared ? "Ready to send." : this.blocked ? this.whyBlocked() : "Not marked any more.");
+    if (this.prepared !== was) announce(this.prepared ? t("answer.ready") : this.blocked ? this.whyBlocked() : t("answer.unmarked"));
   }
 
   /** Goes on to an ask that still has nothing prepared. Without one the focus goes to the button that sends. */
@@ -496,10 +472,10 @@ class Card {
       this.draft.over = answer?.at ?? null;
       this.holdBack();
     }
-    if (this.told === "lost") this.tell(answered ? "" : NOT_SENT, answered ? "" : "answer");
+    if (this.told === "lost") this.tell(answered ? "" : t("answer.notSent"), answered ? "" : "answer");
     if (this.closed && !wasClosed) this.freeze();
     // The card says the rest beside what is old.
-    if (this.told === "corrected" && this.old.length) this.tell("Your answer was not saved.", "answer");
+    if (this.told === "corrected" && this.old.length) this.tell(t("answer.notSaved"), "answer");
     this.render();
   }
 
@@ -509,7 +485,7 @@ class Card {
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
-        ? ["The agent has taken your earlier answer on.", "To send it, reopen the ask in the archive."]
+        ? [t("late.answered"), t("late.answered.next")]
         : [endingOf(this.ask)];
       this.tell(this.refusal || `${happened} ${this.lateWords} ${next}`.trim(), "late");
       this.sayUnseen();
@@ -521,7 +497,7 @@ class Card {
 
   get lateWords() {
     const { note, extra } = this.draft;
-    return `Your ${note.trim() || extra?.words ? "text" : extra ? "answer" : "choice"} was not sent.`;
+    return t(note.trim() || extra?.words ? "late.text" : extra ? "late.answer" : "late.choice");
   }
 
   /**
@@ -532,7 +508,7 @@ class Card {
     this.gone = true;
     if (!this.stranded && !this.refusal && !this.expanded) return false;
     if (!this.refusal) {
-      const [happened] = replaced ? REFUSALS.stale : REFUSALS.not_found;
+      const [happened] = refused(replaced ? "stale" : "not_found");
       this.tell(`${happened} ${this.stranded && this.lateWords}`.trim());
       this.sayUnseen();
     }
@@ -555,14 +531,14 @@ class Card {
     const label = labelOf(ask, held.choice);
     const lost = old.includes("choice") && label === null;
     keep.hidden = lost && !held.note.trim() && !held.extra;
-    keep.textContent = lost ? `Checked, keep only the ${held.extra ? "rest" : "note"}` : "Checked, keep it";
-    const names = { note: ["your note"], extra: ["what the template adds, below: it was made for the older question"] };
+    keep.textContent = t(!lost ? "changed.keep" : held.extra ? "changed.keepRest" : "changed.keepNote");
+    const names = { note: [t("changed.note")], extra: [t("changed.extra")] };
     const lines = old.map((part) => names[part] ?? optionLine(label, made.label));
     const shown = JSON.stringify([this.answered && !this.draft, old, label, made.label]);
     // Filled anew, a screen reader would read it out at each update.
     if (oldParts.dataset.shown === shown) return;
     oldParts.dataset.shown = shown;
-    correctedText.textContent = this.answered && !this.draft ? CHANGED_AFTER : CHANGED;
+    correctedText.textContent = this.answered && !this.draft ? t("changed.after") : t("changed.before");
     oldParts.replaceChildren(...lines.map((line) => el("li", {}, ...line)));
   }
 
@@ -581,9 +557,9 @@ class Card {
     const { wordsFor } = held.extra;
     const back = blocked === "other" ? labelOf(ask, wordsFor) : null;
     extraBack.hidden = back === null;
-    extraBack.replaceChildren("Back to \u201C", quoted(back ?? ""), "\u201D");
-    if (draft) extraTitle.textContent = blocked || this.old.length ? "The template adds:" : "Goes with your answer:";
-    else extraTitle.textContent = this.answered || this.closed ? "Went with your answer:" : "Kept from before:";
+    extraBack.replaceChildren(...tParts("extra.back", { option: quoted(back ?? "") }));
+    if (draft) extraTitle.textContent = blocked || this.old.length ? t("extra.adds") : t("extra.goes");
+    else extraTitle.textContent = this.answered || this.closed ? t("extra.went") : t("extra.kept");
     // Beside the button that says the same in words.
     extraRemove.hidden = frozen || Boolean(blocked);
     const shown = JSON.stringify([held.extra.words, held.extra.data]);
@@ -609,11 +585,11 @@ class Card {
     if (!folds) return;
     const { choice } = this.held;
     chosen.classList.toggle("some", choice !== null);
-    showAll.textContent = all.length === 1 ? "Show the option" : `Show all ${all.length} options`;
+    showAll.textContent = t("options.show", { n: all.length });
     // Each of them takes its room, so that the line is as high with any.
-    const texts = [{ key: null, label: "Nothing chosen yet" }, ...all];
+    const texts = [{ key: null, label: t("options.none") }, ...all];
     chosenTexts.replaceChildren(...texts.map(({ key, label }) => {
-      const text = el("span", {}, ...(key === null ? [label] : [el("span", { className: "unseen", textContent: "Chosen: " }), quoted(label)]));
+      const text = el("span", {}, ...(key === null ? [label] : [el("span", { className: "unseen", textContent: t("options.chosen", { option: "" }) }), quoted(label)]));
       text.classList.toggle("on", key === choice);
       return text;
     }));
@@ -634,10 +610,9 @@ class Card {
 
   whyBlocked() {
     const { choice, extra } = this.held;
-    if (this.blocked === "long") return `The template's answer doesn't fit: ${overIn(extra)}. Shorten it in the template, or remove it. Nothing is cut.`;
+    if (this.blocked === "long") return t("extra.tooLong", { why: overIn(extra) });
     const [tied, chosen] = [labelOf(this.ask, extra.wordsFor), labelOf(this.ask, choice)];
-    const made = `The template made this for ${tied === null ? "an option that is no longer there" : `the option \u201C${tied}\u201D`}`;
-    return `${made}, and ${chosen === null ? "that isn't chosen" : `you have chosen \u201C${chosen}\u201D`}. They don't go together.`;
+    return t(`extra.other${tied === null ? "Gone" : ""}${chosen === null ? "None" : ""}`, { tied, chosen });
   }
 
   /** It runs only while the card is open: `marks` is all that it has to find again. */
@@ -684,7 +659,7 @@ class Card {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
     if (outcome.hidden) return;
-    ending.textContent = this.reopened ? REOPENED : endingOf(this.ask);
+    ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask);
     showRecord(record, this.answer?.record);
     toArchive.hidden = !this.closed;
   }
@@ -717,12 +692,12 @@ class Card {
     part.unsent.hidden = !stranded;
     part.next.hidden = part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed);
-    part.again.textContent = this.reopened ? "Same answer again" : "This is my answer";
+    part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || undo?.by === "back");
-    part.back.textContent = undo?.by === "back" ? "Put it back" : "Take back";
+    part.back.textContent = t(undo?.by === "back" ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !gone && !stranded;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
-    part.hint.textContent = (unchecked && UNCHECKED) || (this.blocked && BLOCKED) || (emptied && EMPTY) || (BEFORE[this.heard] ?? "");
+    part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
     part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
     part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
     part.remove.hidden = frozen;
@@ -736,7 +711,7 @@ class Card {
   }
 
   renderAge() {
-    this.part.meta.textContent = `From ${this.ask.role}, ${ago(this.ask.createdAt)}`;
+    this.part.meta.textContent = t("ask.from", { role: this.ask.role, ago: ago(this.ask.createdAt) });
     const fate = this.fate();
     this.part.fate.textContent = fate;
     this.part.fate.hidden = !fate;
@@ -747,44 +722,44 @@ class Card {
   fate() {
     const { removedAt, settledAt, withdrawnAt, replacedBy } = this.ask;
     if (this.gone) return "";
-    if (removedAt) return `Removed by you ${ago(removedAt)}`;
-    if (this.closed && settledAt) return `Taken on by the agent ${ago(settledAt)}`;
-    if (this.closed) return `${replacedBy ? "Replaced" : "Withdrawn"} by the agent ${ago(withdrawnAt)}`;
-    if (this.crossed) return "Not sent yet. You have answered this somewhere else meanwhile, and sending replaces that.";
-    if (this.reopened) return this.prepared ? "Reopened: your new answer isn't sent yet" : "Reopened: waits for your new answer";
+    if (removedAt) return t("fate.removed", { ago: ago(removedAt) });
+    if (this.closed && settledAt) return t("fate.settled", { ago: ago(settledAt) });
+    if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
+    if (this.crossed) return t("fate.crossed");
+    if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
     if (!this.answered) return "";
-    if (this.prepared) return "Not sent yet. Until then your earlier answer counts.";
+    if (this.prepared) return t("fate.unsent");
     const { fetchedAt } = this.answer;
-    if (fetchedAt) return `Sent. An agent fetched it ${ago(fetchedAt)} and hasn't taken it on yet.`;
-    return AFTER[this.heard] ?? "Sent.";
+    if (fetchedAt) return t("fate.fetched", { ago: ago(fetchedAt) });
+    return this.heard ? t(`heard.after.${this.heard}`) : t("fate.sent");
   }
 
   /** Its colour, then what it says. */
   tag() {
-    if (this.stranded) return ["warning", "Not sent"];
-    if (this.gone) return ["", "Off the board"];
-    if (this.ask.removedAt) return ["", "Removed"];
-    if (this.ask.withdrawnAt) return ["", this.ask.replacedBy ? "Replaced" : "Withdrawn"];
-    if (this.sending === "answer") return ["ready", "Sending…"];
-    if (this.crossed) return ["warning", "Answered elsewhere"];
+    if (this.stranded) return ["warning", t("tag.notSent")];
+    if (this.gone) return ["", t("tag.off")];
+    if (this.ask.removedAt) return ["", t("tag.removed")];
+    if (this.ask.withdrawnAt) return ["", t(this.ask.replacedBy ? "tag.replaced" : "tag.withdrawn")];
+    if (this.sending === "answer") return ["ready", t("tag.sending")];
+    if (this.crossed) return ["warning", t("tag.crossed")];
     if (this.prepared) return this.readyTag();
-    if (this.draft && this.old.length && !this.postponed) return ["warning", "Check it first"];
-    if (this.blocked) return ["warning", this.blocked === "long" ? "Too long" : "Check it first"];
-    if (!this.answer) return this.closed ? ["", "Ended"] : ["waiting", "Waiting"];
+    if (this.draft && this.old.length && !this.postponed) return ["warning", t("tag.check")];
+    if (this.blocked) return ["warning", t(this.blocked === "long" ? "tag.long" : "tag.check")];
+    if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     const { choice } = this.answer;
-    if (this.reopened) return ["warning", "Reopened"];
-    if (choice === "later") return ["warning", "Later"];
+    if (this.reopened) return ["warning", t("tag.reopened")];
+    if (choice === "later") return ["warning", t("tag.later")];
     const tone = this.closed ? "" : "success";
-    if (!choice) return [tone, this.answer.note ? "Answered in your own words" : "Answered in the template"];
-    if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", ANSWERED_BEFORE];
-    return [tone, "Answered: ", chosenText(this.ask, choice)];
+    if (!choice) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
+    if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", t("tag.answeredBefore")];
+    return [tone, ...tParts("tag.answered", { option: chosenText(this.ask, choice) })];
   }
 
   /** Open, the ask shows the choice itself. */
   readyTag() {
     const { choice, note } = this.draft;
-    if (this.expanded) return ["ready", "Ready"];
-    return choice === null ? ["ready", `Ready: in ${note.trim() ? "your own words" : "the template"}`] : ["ready", "Ready: ", chosenText(this.ask, choice)];
+    if (this.expanded) return ["ready", t("tag.ready")];
+    return choice === null ? ["ready", t(note.trim() ? "tag.readyWords" : "tag.readyTemplate")] : ["ready", ...tParts("tag.readyOption", { option: chosenText(this.ask, choice) })];
   }
 
   /** "Later" is stored as an answer, but to the owner it isn't one. */
@@ -793,8 +768,8 @@ class Card {
   }
 
   removeText() {
-    if (!this.armed) return "Remove ask";
-    return this.answered ? "Remove with its answer?" : "Remove without answering?";
+    if (!this.armed) return t("answer.remove");
+    return t(this.answered ? "answer.removeAnswered" : "answer.removeUnanswered");
   }
 
   /** The line under the form; an empty one clears it. */
@@ -817,7 +792,7 @@ class Card {
     if (this.armed === armed) return;
     this.armed = armed;
     this.render();
-    announce(armed ? "Press again to remove the ask. Escape cancels." : "");
+    announce(armed ? t("answer.removeAgain") : "");
   }
 
   /** What the button takes along, and from now on it is on its way. */
@@ -855,8 +830,8 @@ class Card {
     const fits = extra && !old.includes("extra") && !overIn(extra) && (extra.wordsFor === null || labelOf(this.ask, extra.wordsFor) !== null);
     const body = { choice: "later", note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
     const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits) });
-    const { saved } = await this.write("answer", body, taken, "Your answer was not saved.");
-    if (saved) announce("Put off until later.");
+    const { saved } = await this.write("answer", body, taken, t("answer.notSaved"));
+    if (saved) announce(t("answer.putOff"));
     const went = saved && !this.accepted(saved, letter);
     this.render();
     count();
@@ -892,11 +867,11 @@ class Card {
       return;
     }
     const body = { for: this.ask.createdAt };
-    const { saved, code } = await this.write("remove", body, isDone, "Nothing was removed.", "Not removed. Try again.");
+    const { saved, code } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     this.arm(false);
     if (saved || code === "not_found") {
       this.discard();
-      announce("Ask removed.");
+      announce(t("answer.removed"));
     }
     this.render();
     readAgain();
@@ -905,7 +880,7 @@ class Card {
   /** The owner has reopened it in the archive. Another browser may have been faster, and have answered it. */
   returned() {
     goToCard(this);
-    announce(this.reopened ? "Ask reopened. It waits for your new answer." : "This ask was open already.");
+    announce(t(this.reopened ? "answer.reopenedNow" : "answer.openAlready"));
   }
 
   async write(action, body, taken, notSaved, lost) {

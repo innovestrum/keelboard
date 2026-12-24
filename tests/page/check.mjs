@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { httpsInFrontOf } from "./https.mjs";
+import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
 import { mediaChecks } from "./media.mjs";
@@ -3233,6 +3234,8 @@ Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settle
 Object.assign(checks, layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
 Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds }));
+
+Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 

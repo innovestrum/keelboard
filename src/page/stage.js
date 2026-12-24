@@ -87,12 +87,6 @@ window.addEventListener("keydown", (event) => {
 
 // ---- one frame ----
 
-const WITHOUT = "You can answer without it.";
-const HUNG = "The template of this ask hangs, so the board has stopped it.";
-const FLOODS = "The template of this ask never stops talking to the page, so the board has stopped it.";
-const FROZE = "The last time, this page stopped while the template of this ask was running, so it wasn't started again.";
-const NOT_THERE = "The template of this ask didn't load.";
-const NOT_ADDED = "What you have just marked was not added to your answer: there is a mistake in the template. The agent is told.";
 
 /** What the full window hides is out of reach for a keyboard and a screen reader too. */
 function hideAround(node) {
@@ -144,7 +138,7 @@ class Stage {
     this.numbers = [];
     /** The last key of the page that it was told of. */
     this.keyed = { code: "", at: -Infinity };
-    if (running.froze(this.name)) this.fail(FROZE, { again: true });
+    if (running.froze(this.name)) this.fail(t("stage.froze"), { again: true });
     else this.start();
   }
 
@@ -159,16 +153,16 @@ class Stage {
     const { id, createdAt, version, title } = this.ask;
     const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data;
     const path = `asks/${encodeURIComponent(id)}/frame`;
-    const what = this.files ? "files" : "template";
+    const what = `stage.${this.files ? "files" : "template"}`;
     const body = { for: createdAt, askVersion: version, ...(this.files && { files: true }) };
-    const got = await change(path, body, taken, `The ${what} can't be shown.`, `No reply from the board, so the ${what} can't be shown.`);
+    const got = await change(path, body, taken, t(`${what}Not`), t(`${what}Lost`));
     if (this.turn !== turn) return;
     if (!got.saved) {
       this.fail(got.text, { again: true });
       return;
     }
     const marks = JSON.stringify(this.owner.marks());
-    const frame = el("iframe", { title: `${this.files ? "Files from" : "Shown by"} the agent: ${title}` });
+    const frame = el("iframe", { title: t(this.files ? "stage.filesFrom" : "stage.shownBy", { title }) });
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     // Else Chrome lets a clip play only after a press in here. Not for an agent's code, which could begin by itself.
     if (got.saved.ours === true) frame.allow = "autoplay";
@@ -216,8 +210,8 @@ class Stage {
     this.heardNow = 0;
     running.note(this.name);
     if (this.asked > this.heard && ++this.silent >= MOST_SILENT) {
-      if (!this.begun) this.fail(NOT_THERE, { again: true });
-      else this.fail(HUNG, { again: true, what: "it hung, and was stopped. A loop without an end?" });
+      if (!this.begun) this.fail(t("stage.notThere"), { again: true });
+      else this.fail(t("stage.hung"), { again: true, what: "it hung, and was stopped. A loop without an end?" });
       return;
     }
     this.tell({ ping: ++this.asked });
@@ -268,7 +262,7 @@ class Stage {
   /** `activation`: whether there was a press in this very frame, in a browser that tells. */
   hear(message, activation) {
     if (++this.heardNow > MOST_HEARD) {
-      this.fail(FLOODS, { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
+      this.fail(t("stage.floods"), { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
       return;
     }
     this.act(message, this.notePress(activation));
@@ -300,11 +294,11 @@ class Stage {
     if (typeof error === "string") this.broke(error, line);
     if (typeof blocked === "string") {
       this.report(`wanted ${blocked}, and nothing comes from the internet`, line);
-      this.say(`The template wanted something from another address, and the board doesn't allow that: ${blocked.slice(0, 200)}`);
+      this.say(t("stage.elsewhere", { address: blocked.slice(0, 200) }));
     }
     if (typeof refused === "string") {
       this.report(refused, 0);
-      if (lost) this.say(NOT_ADDED);
+      if (lost) this.say(t("stage.notAdded"));
     }
     if (deaf && this.ready) this.startOver();
     // Stopped by now, so the rest comes from nobody.
@@ -325,7 +319,7 @@ class Stage {
 
   startOver() {
     if (++this.restarts <= MOST_RESTARTS) this.restart();
-    else this.fail(FLOODS, { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
+    else this.fail(t("stage.floods"), { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
   }
 
   settleCovers(covers) {
@@ -346,9 +340,9 @@ class Stage {
 
   broke(error, line) {
     this.report(error, line);
-    const text = `${error}${line > 0 ? ` (line ${line})` : ""}`.slice(0, 300);
-    if (this.ready) this.say(`Error in the template: ${text}`);
-    else this.fail(`The template of this ask is broken: ${text}.`);
+    const text = `${error}${line > 0 ? t("stage.line", { n: line }) : ""}`.slice(0, 300);
+    if (this.ready) this.say(t("stage.error", { text }));
+    else this.fail(t("stage.broken", { text }));
   }
 
   /** Whether the owner has just pressed something in here. A press on the page or in another frame isn't one. */
@@ -455,7 +449,7 @@ class Stage {
   // ---- the full window ----
 
   barOf() {
-    const close = el("button", { type: "button", className: "window-close", textContent: "Close" });
+    const close = el("button", { type: "button", className: "window-close", textContent: t("close") });
     close.addEventListener("click", () => {
       this.shrink();
       // Later than a template could take the focus by itself, see press.js.
@@ -468,8 +462,8 @@ class Stage {
   renderBar() {
     const { options, title, status } = this.ask;
     const label = labelOf(this.ask, this.owner.marks().choice);
-    const none = status === "open" && options?.length ? "Nothing chosen yet" : quoted(title);
-    this.bar.firstChild.replaceChildren(...(label === null ? [none] : ["Chosen: ", quoted(label)]));
+    const none = status === "open" && options?.length ? t("options.none") : quoted(title);
+    this.bar.firstChild.replaceChildren(...(label === null ? [none] : tParts("options.chosen", { option: quoted(label) })));
     this.bar.children[1].replaceChildren(...windowKeys(this));
   }
 
@@ -543,14 +537,14 @@ class Stage {
     if (what) this.report(what, 0);
     const wasInside = this.frame && this.isInside();
     this.stop();
-    const start = el("button", { type: "button", textContent: "Start it again" });
+    const start = el("button", { type: "button", textContent: t("stage.again") });
     start.addEventListener("click", () => {
       this.root.replaceChildren();
       this.start();
     });
-    const box = el("div", { className: "failed", role: "status", tabIndex: -1 }, el("p", { textContent: `${text} ${this.owner.take ? WITHOUT : ""}`.trim() }));
+    const box = el("div", { className: "failed", role: "status", tabIndex: -1 }, el("p", { textContent: `${text} ${this.owner.take ? t("stage.without") : ""}`.trim() }));
     if (again) box.append(start);
-    if (isObject(this.ask.data) && !this.files) box.append(dataView("What the agent wanted to show", this.ask.data));
+    if (isObject(this.ask.data) && !this.files) box.append(dataView(t("stage.wanted"), this.ask.data));
     inPlace(() => this.root.replaceChildren(box));
     this.root.hidden = false;
     this.covers = [];

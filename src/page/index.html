@@ -1,10 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{language}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Board</title>
+<title>{{board.name}}</title>
 <link rel="stylesheet" href="/board.css">
+<script src="/say.js" defer></script>
+<script src="/words.js" defer></script>
 <script src="/base.js" defer></script>
 <script src="/qr.js" defer></script>
 <script src="/door.js" defer></script>
@@ -22,43 +24,43 @@
 <script src="/board.js" defer></script>
 </head>
 <body>
-<button type="button" id="news-bar" hidden>New sign-in on another browser. <u>Show</u></button>
+<button type="button" id="news-bar" hidden>{{news.bar}} <u>{{news.show}}</u></button>
 <header id="rail">
-  <h1 id="name" tabindex="-1">Board</h1>
+  <h1 id="name" tabindex="-1">{{board.name}}</h1>
   <p id="link" class="muted">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
-    <span id="link-text" role="status">Updates by itself</span>
+    <span id="link-text" role="status">{{link.live}}</span>
   </p>
-  <div id="roles" role="group" aria-label="Whose asks" hidden></div>
-  <p id="count" class="muted">Loading…</p>
+  <div id="roles" role="group" aria-label="{{roles.name}}" hidden></div>
+  <p id="count" class="muted">{{list.loading}}</p>
   <!-- The roles say again what the elements are: as a strip to swipe they have no box of their own. -->
-  <nav id="list" aria-label="Asks">
+  <nav id="list" aria-label="{{list.name}}">
     <ul id="list-waiting" role="list" aria-labelledby="count"></ul>
-    <p id="title-others" class="muted">From other roles</p>
+    <p id="title-others" class="muted">{{list.others}}</p>
     <ul id="list-others" role="list" aria-labelledby="title-others"></ul>
-    <p id="title-later" class="muted">For later</p>
+    <p id="title-later" class="muted">{{list.later}}</p>
     <ul id="list-later" role="list" aria-labelledby="title-later"></ul>
-    <p id="title-sent" class="muted">Answers sent</p>
+    <p id="title-sent" class="muted">{{list.sent}}</p>
     <ul id="list-sent" role="list" aria-labelledby="title-sent"></ul>
-    <p id="title-ended" class="muted">Ended</p>
+    <p id="title-ended" class="muted">{{list.ended}}</p>
     <ul id="list-ended" role="list" aria-labelledby="title-ended"></ul>
   </nav>
-  <a id="archive-link" href="#archive" hidden>Archive <span id="archive-count" class="tag count"></span></a>
+  <a id="archive-link" href="#archive" hidden>{{archive.name}} <span id="archive-count" class="tag count"></span></a>
 </header>
 <main>
   <div id="notices">
     <section id="news" class="news" aria-labelledby="news-title" hidden>
       <h2 id="news-title" tabindex="-1"></h2>
-      <p>If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.</p>
+      <p>{{news.what}}</p>
       <p id="news-problem" class="problem" role="alert"></p>
       <div class="actions">
-        <button type="button" id="news-seen">It was me</button>
-        <button type="button" id="news-sign-out">Sign out everywhere</button>
+        <button type="button" id="news-seen">{{news.mine}}</button>
+        <button type="button" id="news-sign-out">{{signOut.everywhere}}</button>
       </div>
     </section>
     <section id="unused" class="news" hidden>
-      <p id="unused-text" tabindex="-1">This browser is signed in already, so it didn't use the link. It may still work on another device.</p>
-      <div class="actions"><button type="button" id="unused-close">OK</button></div>
+      <p id="unused-text" tabindex="-1">{{unusedLink}}</p>
+      <div class="actions"><button type="button" id="unused-close">{{ok}}</button></div>
     </section>
     <section id="backups" class="news" aria-labelledby="backups-title" hidden>
       <h2 id="backups-title"></h2>
@@ -67,19 +69,19 @@
     </section>
   </div>
   <section id="door" hidden>
-    <h2>Sign in</h2>
+    <h2>{{signIn.title}}</h2>
     <p id="ended" role="status"></p>
     <div id="offer">
-      <p>You opened a link from "Add a device". It signs this browser in to the board, without the owner's key.</p>
+      <p>{{signIn.offer}}</p>
       <p id="offer-problem" class="problem" role="alert"></p>
-      <button type="button" id="offer-send" class="primary">Sign in on this device</button>
+      <button type="button" id="offer-send" class="primary">{{signIn.offerDo}}</button>
     </div>
     <details id="make-key">
-      <summary id="make-key-title">Lost the key?</summary>
-      <p>Run this in your own terminal, not through an agent. It makes a new key and copies it:</p>
+      <summary id="make-key-title">{{signIn.lostKey}}</summary>
+      <p>{{signIn.run}}</p>
       <pre><code id="copy-command">docker exec keelboard keelboard owner-key --copy | pbcopy</code></pre>
       <div id="system-choice">
-        <label for="system">Your computer</label>
+        <label for="system">{{signIn.system}}</label>
         <select id="system" autocomplete="off">
           <option value="mac">macOS</option>
           <option value="wayland">Linux (Wayland)</option>
@@ -88,18 +90,18 @@
         </select>
       </div>
       <p id="copy-note" class="muted"></p>
-      <p>Then paste the key into "Owner's key" here, and save it in your password manager.</p>
-      <p class="muted">The first <code>keelboard</code> is the container's name. If yours has another name, put that there. <code>docker ps</code> lists them. Without Docker, leave out <code>docker exec keelboard</code> and set the board's own <code>KEELBOARD_DATA_DIR</code>.</p>
+      <p>{{signIn.then}}</p>
+      <p class="muted">{{signIn.docker}}</p>
       <p id="make-key-effect" class="muted"></p>
     </details>
     <!-- `post`, and no `name` on the key: if the script ever fails, the key still gets into no address. -->
     <form id="sign-in" method="post">
       <!-- For password managers, which save a key under a name. -->
       <input type="text" id="user" autocomplete="username" value="owner" readonly hidden>
-      <label for="key">Owner's key</label>
+      <label for="key">{{signIn.key}}</label>
       <input type="password" id="key" autocomplete="current-password" aria-describedby="sign-in-problem" spellcheck="false" autocapitalize="off">
       <p id="sign-in-problem" class="problem" role="alert"></p>
-      <button type="submit" id="sign-in-send" class="primary">Sign in</button>
+      <button type="submit" id="sign-in-send" class="primary">{{signIn.do}}</button>
     </form>
   </section>
   <div id="open"></div>
@@ -112,8 +114,8 @@
         <button type="button" id="archive-more" hidden></button>
       </div>
       <p id="archive-about" class="muted"></p>
-      <div id="archive-actions" class="actions" role="group" aria-label="What to do with it">
-        <button type="button" id="archive-reopen" aria-describedby="archive-state">Reopen</button>
+      <div id="archive-actions" class="actions" role="group" aria-label="{{archive.actions}}">
+        <button type="button" id="archive-reopen" aria-describedby="archive-state">{{reopen.do}}</button>
         <button type="button" id="archive-delete" class="delete" aria-describedby="archive-state"></button>
       </div>
       <p id="archive-state" class="muted" role="status"></p>
@@ -123,27 +125,27 @@
     <table id="archive-table" role="table" aria-labelledby="archive-title">
       <thead role="rowgroup">
         <tr role="row">
-          <th role="columnheader" class="pick"><label><input type="checkbox" id="archive-all"><span>Select all</span></label></th>
-          <th role="columnheader">Ask</th>
-          <th role="columnheader">Decision</th>
-          <th role="columnheader">When</th>
-          <th role="columnheader">Written down in</th>
+          <th role="columnheader" class="pick"><label><input type="checkbox" id="archive-all"><span>{{archive.selectAll}}</span></label></th>
+          <th role="columnheader">{{archive.ask}}</th>
+          <th role="columnheader">{{archive.decision}}</th>
+          <th role="columnheader">{{archive.when}}</th>
+          <th role="columnheader">{{archive.record}}</th>
         </tr>
       </thead>
       <tbody id="archive-rows" role="rowgroup"></tbody>
     </table>
-    <p id="archive-empty" class="muted">Nothing here. An ask comes here once it has ended.</p>
+    <p id="archive-empty" class="muted">{{archive.empty}}</p>
     <div id="archive-entry"></div>
   </section>
   <!-- It closes the column of the answer. In one column it is a zone of one row at the bottom of the screen. -->
-  <section id="sending" aria-label="Send your answers" hidden>
+  <section id="sending" aria-label="{{send.name}}" hidden>
     <div id="sent" hidden>
       <div id="sent-what">
         <p id="sent-text"></p>
         <ul id="sent-not"></ul>
         <button type="button" id="send-unchecked"></button>
       </div>
-      <button type="button" id="sent-close" aria-label="Close">
+      <button type="button" id="sent-close" aria-label="{{close}}">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
       </button>
     </div>
@@ -156,11 +158,11 @@
       <button type="button" id="send-all" aria-describedby="send-note"></button>
       <button type="button" id="send-self" aria-expanded="false" aria-controls="send-how">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
-        <span id="send-auto" aria-hidden="true" hidden>auto</span>
+        <span id="send-auto" aria-hidden="true" hidden>{{send.auto}}</span>
         <span id="send-self-name" class="unseen"></span>
       </button>
     </div>
-    <div id="send-how" role="group" aria-label="Send by itself" hidden>
+    <div id="send-how" role="group" aria-label="{{send.byItself}}" hidden>
       <label><input type="checkbox" id="by-itself"> <span id="by-itself-text"></span></label>
       <p id="send-note" class="muted"></p>
     </div>
@@ -169,52 +171,52 @@
 <!-- It moves to the end of the answer that is open. The first keys are `ASK_KEYS` in keys.js. -->
 <section id="keys" aria-labelledby="keys-title" hidden>
   <div class="keys-top">
-    <h4 id="keys-title">Keys</h4>
+    <h4 id="keys-title">{{keys.name}}</h4>
     <button type="button" id="keys-switch" class="quiet"></button>
   </div>
-  <p class="keys-writing">Now they are your text. <kbd>Esc</kbd> ends it.</p>
+  <p class="keys-writing">{{keys.areText}} <kbd>Esc</kbd> {{keys.endText}}</p>
   <dl>
-    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>previous, next</dd></div>
-    <div data-for="options"><dt><kbd id="keys-numbers"></kbd></dt><dd>choose</dd></div>
-    <div data-for="answer"><dt><kbd>↵</kbd> <kbd>↵</kbd></dt><dd>send all</dd></div>
-    <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>note</dd></div>
-    <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>later</dd></div>
-    <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>archive</dd></div>
-    <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>open asks</dd></div>
-    <div data-for="step"><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>pictures</dd></div>
-    <div data-for="full"><dt><kbd data-code="KeyF">F</kbd></dt><dd>full window</dd></div>
-    <div data-for="flip"><dt><kbd>Space</kbd></dt><dd>flip</dd></div>
-    <div data-for="play"><dt><kbd>Space</kbd></dt><dd>play</dd></div>
-    <div data-for="side"><dt><kbd data-code="KeyS">S</kbd></dt><dd>side by side</dd></div>
+    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{{keys.asks}}</dd></div>
+    <div data-for="options"><dt><kbd id="keys-numbers"></kbd></dt><dd>{{keys.choose}}</dd></div>
+    <div data-for="answer"><dt><kbd>↵</kbd> <kbd>↵</kbd></dt><dd>{{keys.send}}</dd></div>
+    <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>{{keys.note}}</dd></div>
+    <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>{{keys.later}}</dd></div>
+    <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.archive}}</dd></div>
+    <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.open}}</dd></div>
+    <div data-for="step"><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>{{keys.step}}</dd></div>
+    <div data-for="full"><dt><kbd data-code="KeyF">F</kbd></dt><dd>{{keys.full}}</dd></div>
+    <div data-for="flip"><dt><kbd>{{keys.space}}</kbd></dt><dd>{{keys.flip}}</dd></div>
+    <div data-for="play"><dt><kbd>{{keys.space}}</kbd></dt><dd>{{keys.play}}</dd></div>
+    <div data-for="side"><dt><kbd data-code="KeyS">S</kbd></dt><dd>{{keys.side}}</dd></div>
   </dl>
 </section>
 <footer id="session" class="muted" hidden>
   <span id="signed-in"></span>
-  <button type="button" id="add-device" class="quiet" aria-expanded="false" aria-controls="device">Add a device</button>
-  <button type="button" id="sign-out" class="quiet">Sign out</button>
-  <button type="button" id="sign-out-everywhere" class="quiet">Sign out everywhere</button>
+  <button type="button" id="add-device" class="quiet" aria-expanded="false" aria-controls="device">{{device.add}}</button>
+  <button type="button" id="sign-out" class="quiet">{{signOut.do}}</button>
+  <button type="button" id="sign-out-everywhere" class="quiet">{{signOut.everywhere}}</button>
   <p id="sign-out-problem" class="problem" role="alert"></p>
 </footer>
 <section id="device" aria-labelledby="device-title" hidden>
-  <h2 id="device-title" tabindex="-1">Add a device</h2>
+  <h2 id="device-title" tabindex="-1">{{device.add}}</h2>
   <div id="device-live" hidden>
     <p id="device-how"></p>
     <div id="device-qr"></div>
     <pre><code id="device-link"></code></pre>
-    <p><span id="device-left"></span> Whoever opens it first is signed in as you, so send it only to yourself.</p>
+    <p><span id="device-left"></span> {{device.onlyYou}}</p>
   </div>
   <p id="device-state" role="status"></p>
   <p id="device-problem" class="problem" role="alert"></p>
   <div class="actions">
-    <button type="button" id="device-copy" class="primary" hidden>Copy link</button>
-    <button type="button" id="device-new">Make a new link</button>
-    <button type="button" id="device-close">Close</button>
+    <button type="button" id="device-copy" class="primary" hidden>{{device.copy}}</button>
+    <button type="button" id="device-new">{{device.new}}</button>
+    <button type="button" id="device-close">{{close}}</button>
   </div>
 </section>
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
 <p id="backups-spoken" class="unseen" role="status"></p>
-<noscript>This page needs JavaScript.</noscript>
+<noscript>{{noScript}}</noscript>
 
 <template id="item">
   <li role="listitem">
@@ -236,8 +238,8 @@
     <section class="column answer" data-part="answer">
       <div class="outcome" data-part="outcome" hidden>
         <p data-part="ending"></p>
-        <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
-        <p><a data-part="toArchive">See it in the archive</a></p>
+        <p data-part="record" hidden><span class="muted">{{ask.record}}</span> <span data-part="recordText"></span></p>
+        <p><a data-part="toArchive">{{ask.toArchive}}</a></p>
       </div>
       <h3 class="question" data-part="question"></h3>
       <div data-part="form">
@@ -248,10 +250,10 @@
           </div>
           <div class="actions">
             <button type="button" data-part="keep"></button>
-            <button type="button" data-part="removeAll">Remove all</button>
+            <button type="button" data-part="removeAll">{{changed.removeAll}}</button>
           </div>
         </div>
-        <p class="corrected" data-part="undone" hidden>What you had marked is removed. <button type="button" data-part="undo">Undo</button></p>
+        <p class="corrected" data-part="undone" hidden>{{changed.removed}} <button type="button" data-part="undo">{{undo}}</button></p>
         <div role="radiogroup" data-part="options"></div>
         <div class="chosen" data-part="chosen" hidden>
           <p data-part="chosenTexts"></p>
@@ -262,21 +264,21 @@
             <p data-part="extraWhyText"></p>
             <div class="actions">
               <button type="button" data-part="extraBack"></button>
-              <button type="button" data-part="extraDrop">Remove what the template adds</button>
+              <button type="button" data-part="extraDrop">{{extra.remove}}</button>
             </div>
           </div>
           <div class="extra-top">
             <p class="muted" data-part="extraTitle"></p>
-            <button type="button" class="quiet" data-part="extraRemove" aria-label="Remove what the template adds">
+            <button type="button" class="quiet" data-part="extraRemove" aria-label="{{extra.remove}}">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
             </button>
           </div>
           <div data-part="extraWhat"></div>
         </div>
-        <p class="extra" data-part="extraGone" hidden>What the template added is removed. <button type="button" data-part="extraUndo">Bring it back</button></p>
+        <p class="extra" data-part="extraGone" hidden>{{extra.removed}} <button type="button" data-part="extraUndo">{{extra.bringBack}}</button></p>
         <div class="note-line">
-          <label class="muted" data-part="noteLabel">Add a note, or write your own answer</label>
-          <button type="button" class="quiet" data-part="clear">Clear choice</button>
+          <label class="muted" data-part="noteLabel">{{answer.note}}</label>
+          <button type="button" class="quiet" data-part="clear">{{answer.clear}}</button>
         </div>
         <textarea rows="2" data-part="note"></textarea>
       </div>
@@ -284,11 +286,11 @@
       <blockquote data-part="unsent" hidden></blockquote>
       <div class="actions tight">
         <button type="button" data-part="again" hidden></button>
-        <button type="button" data-part="next">Next ask</button>
-        <button type="button" data-part="later">Later</button>
+        <button type="button" data-part="next">{{answer.next}}</button>
+        <button type="button" data-part="later">{{answer.later}}</button>
         <button type="button" class="quiet" data-part="back" hidden></button>
-        <button type="button" data-part="dismiss" hidden>Dismiss</button>
-        <button type="button" class="quiet" data-part="remove">Remove ask</button>
+        <button type="button" data-part="dismiss" hidden>{{answer.dismiss}}</button>
+        <button type="button" class="quiet" data-part="remove">{{answer.remove}}</button>
       </div>
       <p class="muted fate" data-part="fate" hidden></p>
       <p class="muted hint" data-part="hint"></p>
@@ -299,8 +301,8 @@
 <template id="texts">
   <p class="refs" data-part="refs" hidden></p>
   <div class="story" data-part="story">
-    <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
-    <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
+    <p data-part="why" hidden><span class="muted">{{ask.why}}</span> <bdi></bdi></p>
+    <p data-part="blocks" hidden><span class="muted">{{ask.blocks}}</span> <bdi></bdi></p>
     <div data-part="context"></div>
   </div>
   <button type="button" class="more" data-part="more" aria-expanded="false"></button>
@@ -316,7 +318,7 @@
     <td role="cell"><a class="title" data-part="title"></a><span class="muted from" data-part="from"></span></td>
     <td role="cell"><bdi data-part="decision"></bdi><bdi class="muted" data-part="note"></bdi></td>
     <td role="cell" class="muted"><time data-part="when"></time></td>
-    <td role="cell"><span data-part="record"><span class="muted phone">Written down in:</span> <span data-part="recordText"></span></span><span class="muted" data-part="noRecord">—</span></td>
+    <td role="cell"><span data-part="record"><span class="muted phone">{{archive.recordPhone}}</span> <span data-part="recordText"></span></span><span class="muted" data-part="noRecord">—</span></td>
   </tr>
 </template>
 
@@ -328,18 +330,18 @@
     <div class="column answer">
       <div class="outcome">
         <p data-part="ending"></p>
-        <p data-part="reason" hidden><span class="muted">The agent's reason:</span> <bdi data-part="reasonText"></bdi></p>
-        <p data-part="decision" hidden><span class="muted">Your answer:</span> <span data-part="decisionText"></span></p>
-        <p data-part="record" hidden><span class="muted">Where the agent wrote it down:</span> <span data-part="recordText"></span></p>
+        <p data-part="reason" hidden><span class="muted">{{archive.reason}}</span> <bdi data-part="reasonText"></bdi></p>
+        <p data-part="decision" hidden><span class="muted">{{archive.answer}}</span> <span data-part="decisionText"></span></p>
+        <p data-part="record" hidden><span class="muted">{{ask.record}}</span> <span data-part="recordText"></span></p>
       </div>
       <h3 class="question" data-part="question"></h3>
-      <div role="radiogroup" aria-label="Options" data-part="options"></div>
+      <div role="radiogroup" aria-label="{{options.name}}" data-part="options"></div>
       <div class="extra" data-part="extra" hidden>
-        <p class="muted">Went with your answer:</p>
+        <p class="muted">{{extra.went}}</p>
         <div data-part="extraWhat"></div>
       </div>
       <div data-part="note" hidden>
-        <p class="muted">Your note</p>
+        <p class="muted">{{archive.note}}</p>
         <blockquote data-part="noteText"></blockquote>
       </div>
     </div>
@@ -351,7 +353,7 @@
   <ul id="question-items"></ul>
   <p id="question-text"></p>
   <div class="actions">
-    <button type="button" id="question-no">Cancel</button>
+    <button type="button" id="question-no">{{cancel}}</button>
     <button type="button" id="question-yes" class="primary"></button>
   </div>
 </dialog>

@@ -15,6 +15,7 @@ pub mod config;
 mod data_dir;
 pub mod error;
 pub mod http;
+mod language;
 pub mod listening;
 pub mod mcp;
 pub mod model;
@@ -31,6 +32,7 @@ pub use blobs::{Blob, BlobId, BlobMeta, Upload, Volume};
 pub use client::{Client, ClientError};
 pub use config::{ClientConfig, Config, ConfigError};
 pub use error::{Error, Result};
+pub use language::Language;
 pub use model::{
     Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Prepared, Problem, ProblemWhen,
     Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned,

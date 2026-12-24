@@ -4,11 +4,13 @@
 use serde_json::{json, Map, Value};
 
 use super::file::{interface_in, INTERFACE};
+use crate::language::Language;
 use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 
 /// In a function of their own, so that no name in them is in the way of a template's.
 const SCRIPT: &str = concat!(
     "(() => {",
+    include_str!("../page/say.js"),
     include_str!("../page/frame.js"),
     include_str!("../page/parts.js"),
     "})();"
@@ -70,6 +72,12 @@ pub(crate) fn given(id: &str, version: i64, ask: &Value, data: Value, files: &st
         "files": files,
         "limits": { "words": MAX_WORDS_CHARS, "data": MAX_ANSWER_DATA_BYTES },
     })
+}
+
+/// What is ours in the frame, in the owner's language. The ask and its template speak their own.
+pub(crate) fn speak(given: &mut Value, language: Language) {
+    given["language"] = language.code().into();
+    given["words"] = language.words_in_frame().into();
 }
 
 /// The interface that `html` was written for, if this program is too old for it. Saving refuses such a file, so

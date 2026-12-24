@@ -2,20 +2,8 @@
 
 // What the page tells the owner by itself: a sign-in they haven't seen, and backups that have stopped.
 
-const TRIED_AGAIN = "The board tries again every hour, and at once after a restart. With Docker: `docker restart keelboard`.";
-/** Why no backup can be made and what to do about it, by the board's `why`. Commands stand in backticks. */
-const BACKUPS = {
-  missing: ["The backup folder isn't there.", "With Docker, the container was started without it: replace the container with one that has the folder's `-v` line, as in \"Back up and restore\" in the README. Without Docker, make the folder, or connect the disk it is on. The board tries again every hour."],
-  notWritable: ["The board can't write to the backup folder.", `With Docker on Linux, give your folder to the board: \`sudo chown 10001 ~/keelboard-backups\`. Otherwise check that neither the folder nor its disk is read-only. ${TRIED_AGAIN}`],
-  full: ["The disk with the backup folder is full.", `Make some room there. ${TRIED_AGAIN}`],
-  stuck: ["One has been running for over two hours.", "Check that the disk it goes to still answers, then restart the board. With Docker: `docker restart keelboard`."],
-  failed: ["The board couldn't make one.", `The board's log says why. With Docker: \`docker logs keelboard\`. ${TRIED_AGAIN}`],
-};
-/** The default place, which the owner never chose. */
-const OWN_DISK = {
-  notWritable: ["The board can't write to `backups` in its data directory.", `With Docker, give it back to the board: \`docker exec -u 0 keelboard chown -R 10001 /data/backups\`. Otherwise check that neither it nor its disk is read-only. ${TRIED_AGAIN}`],
-  full: ["The board's own disk is full.", `Make some room there, or the board soon can't save your answers either. The README says under "Back up and restore" how to keep the backups in a folder of your computer. ${TRIED_AGAIN}`],
-};
+/** After these the board tries again by itself, and a restart makes it try at once. */
+const TRIED_AGAIN = new Set(["notWritable", "full", "failed"]);
 /** How many sign-ins the board had when this page last read it. */
 let signInsMade = null;
 
@@ -25,9 +13,7 @@ function showNews({ made, unseen, lastMade }) {
   const news = byId("news");
   const isNew = unseen > 0 && (news.hidden || made > signInsMade);
   signInsMade = made;
-  const text = unseen > 1
-    ? `${unseen} new sign-ins on other browsers, the last one ${ago(lastMade)}`
-    : `New sign-in on another browser, ${ago(lastMade)}`;
+  const text = t(unseen > 1 ? "news.many" : "news.one", { n: unseen, ago: ago(lastMade) });
   if (!unseen && news.contains(document.activeElement)) byId("name").focus();
   inPlace(() => {
     if (byId("news-title").textContent !== text) byId("news-title").textContent = text;
@@ -35,7 +21,7 @@ function showNews({ made, unseen, lastMade }) {
   });
   showNewsBar();
   showTitle();
-  if (isNew) byId("alarm").textContent = `${text}. What to do is at the top of the page.`;
+  if (isNew) byId("alarm").textContent = t("atTheTop", { title: text });
 }
 
 /** Points to the notice while that is scrolled out of view. */
@@ -51,7 +37,7 @@ async function seen() {
   problem.textContent = "";
   const { status, data } = await request("sign-ins/seen", SEND_LIMIT, post({ made: signInsMade })).catch(() => ({}));
   if (status === 204) readAgain();
-  else if (signIn) problem.textContent = `Not saved. ${whyNotSignedIn(status, data?.code)}`;
+  else if (signIn) problem.textContent = t("news.notSaved", { why: whyNotSignedIn(status, data?.code) });
 }
 
 // ---- backups that have stopped ----
@@ -73,25 +59,28 @@ function showBackups(health) {
     byId("backups-do").replaceChildren(...withCommands(todo));
     byId("backups").hidden = !stopped;
   });
-  byId("backups-spoken").textContent = stopped ? `${title}. What to do is at the top of the page.` : "";
+  byId("backups-spoken").textContent = stopped ? t("atTheTop", { title }) : "";
 }
 
+/** Why no backup can be made and what to do about it, by the board's `why`. Commands stand in backticks. */
 function backupWords({ why, newestDamaged, ownDisk, lastGood }) {
-  const words = ownDisk && Object.hasOwn(OWN_DISK, why) ? OWN_DISK : BACKUPS;
-  const [cause, todo] = Object.hasOwn(words, why) ? words[why] : BACKUPS.failed;
+  // The default place has words of its own, for the owner never chose it.
+  const names = [ownDisk && `backups.own.${why}`, `backups.${why}`, "backups.failed"];
+  const name = names.find((name) => name && Object.hasOwn(WORDS, `${name}.next`));
+  const again = TRIED_AGAIN.has(name.split(".").at(-1)) && t("backups.triesAgain");
   return {
-    title: newestDamaged ? "The newest backup can't be restored" : "Backups have stopped",
-    what: [newestDamaged && "No new one could be made.", cause, lastGoodBackup(lastGood)].filter(Boolean).join(" "),
-    todo: `${todo} This notice goes away when a backup has worked.`,
+    title: t(newestDamaged ? "backups.damaged" : "backups.stopped"),
+    what: [newestDamaged && t("backups.noNew"), t(name), lastGoodBackup(lastGood)].filter(Boolean).join(" "),
+    todo: [t(`${name}.next`), again, t("backups.goesAway")].filter(Boolean).join(" "),
   };
 }
 
 function lastGoodBackup(last) {
-  if (last === "none") return "There is no good backup of this board.";
+  if (last === "none") return t("backups.noneGood");
   // `"unknown"` is a string, and every string has a method `at`.
-  if (typeof last?.at !== "string") return "The board can't tell when the last good backup was made.";
-  const at = new Date(last.at).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" });
-  return `The last good backup is from ${at}. Nothing newer is backed up.`;
+  if (typeof last?.at !== "string") return t("backups.lastUnknown");
+  const at = new Date(last.at).toLocaleString(LOCALE, { dateStyle: "long", timeStyle: "short" });
+  return t("backups.lastGood", { at });
 }
 
 const withCommands = (text) => text.split("`").map((part, i) => (i % 2 ? el("code", { textContent: part }) : part));

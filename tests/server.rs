@@ -870,6 +870,9 @@ fn binary_refuses_to_start_on_bad_config_busy_port_or_bad_data_dir() {
     assert!(err.contains("KEELBOARD_PORT"), "{err}");
     let err = start_fails(binary(&dir).env("KEELBOARD_MAX_CONNECTIONS", "0"));
     assert!(err.contains("KEELBOARD_MAX_CONNECTIONS"), "{err}");
+    let err = start_fails(binary(&dir).env("KEELBOARD_LANGUAGE", "ua"));
+    assert!(err.contains("KEELBOARD_LANGUAGE"), "{err}");
+    assert!(err.contains("en, uk, ru"), "{err}");
     let lost = "issue=https://tracker.example/issues/";
     let err = start_fails(binary(&dir).env("KEELBOARD_REF_LINKS", lost));
     assert!(err.contains("KEELBOARD_REF_LINKS"), "{err}");

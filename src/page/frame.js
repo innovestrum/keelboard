@@ -15,7 +15,9 @@ const frame = (() => {
   const PRESS_LASTS = 30_000;
 
   const source = document.getElementById("keelboard-given");
-  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks } = JSON.parse(source.textContent);
+  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks, language, words } = JSON.parse(source.textContent);
+  const { t } = speaker(language, words);
+  document.documentElement.lang = language;
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();
@@ -24,7 +26,7 @@ const frame = (() => {
   const page = window.parent;
   /** What the parts need of this. They set the last four, for what the page says: `current` has changed, the
    *  full window is there or gone, the page has its keys on or off, and which one the owner has pressed there. */
-  const parts = { ask: given, kinds, marked: null, full: null, keys: null, key: null };
+  const parts = { ask: given, kinds, t, marked: null, full: null, keys: null, key: null };
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   parts.tell = tell;
@@ -147,7 +149,16 @@ const frame = (() => {
     held = [];
   }
 
-  window.ask = Object.assign(given, { current, answer, onchange: null });
+  /** What our own templates say around an ask's texts, in the language of the owner's page. */
+  const labels = {
+    recommended: t("frame.recommended"),
+    before: t("frame.before"),
+    after: t("frame.after"),
+    added: (caption) => (caption ? t("frame.newCaption", { caption }) : t("frame.new")),
+    files: (n) => t("frame.files", { n }),
+  };
+
+  window.ask = Object.assign(given, { current, answer, labels, onchange: null });
   /** The options that can be chosen in here. With all of them the page folds its own list. May be left out. */
   Object.defineProperty(given, "covers", { set: (keys) => tell({ covers: keys }) });
 

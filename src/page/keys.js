@@ -93,11 +93,11 @@ function chooseNumber(at) {
   if (!fullStage()) focusAsk(card);
   if (card.part.options.hidden && !card.stage?.numbers.includes(key)) {
     card.unfold();
-    announce("The options are open now. Press the number again.");
+    announce(t("options.pressAgain"));
   } else {
     // Pressed again it changes nothing, like a click: what has to be checked first isn't checked by that.
     if (card.held.choice !== key) card.pick(key);
-    announce(`Chosen: ${labelOf(card.ask, key)}. ${card.prepared ? "Ready to send." : ""}`.trim());
+    announce(`${t("options.chosen", { option: labelOf(card.ask, key) })}. ${card.prepared ? t("answer.ready") : ""}`.trim());
   }
   if (!fullStage()) card.showOption(key);
 }
@@ -302,8 +302,8 @@ function renderKeys() {
   if (!column) return;
   if (legend.parentElement !== column) column.append(legend);
   legend.classList.toggle("off", !keysOn);
-  byId("keys-title").textContent = keysOn ? "Keys" : "Keys are off";
-  byId("keys-switch").textContent = keysOn ? "Turn off" : "Turn on";
+  byId("keys-title").textContent = t(keysOn ? "keys.name" : "keys.areOff");
+  byId("keys-switch").textContent = t(keysOn ? "keys.turnOff" : "keys.turnOn");
   const numbers = askInHand()?.ask.options?.length ?? 0;
   byId("keys-numbers").textContent = numbers > 1 ? `1–${numbers}` : "1";
   const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...stagesShown().flatMap(({ can }) => can)]);
@@ -312,8 +312,8 @@ function renderKeys() {
 
 /** What the keys do in the full window of this frame, for the page's bar above it. */
 function windowKeys({ can }) {
-  const uses = [["step", "← →", "pictures"], ["flip", "Space", "flip"], ["side", "S", "side by side"], ["full", "+ −", "zoom"]];
-  return uses.filter(([use]) => can.includes(use)).map(([, key, does]) => el("span", {}, el("kbd", { textContent: key }), ` ${does}`));
+  const uses = [["step", "← →", "step"], ["flip", t("keys.space"), "flip"], ["side", "S", "side"], ["full", "+ −", "zoom"]];
+  return uses.filter(([use]) => can.includes(use)).map(([, key, does]) => el("span", {}, el("kbd", { textContent: key }), ` ${t(`keys.${does}`)}`));
 }
 
 /** What is printed on the keys at these places. Only Chrome says it, and there also for a Cyrillic layout. */

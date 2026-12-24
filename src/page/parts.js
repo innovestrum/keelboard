@@ -3,11 +3,7 @@
 // of an agent and goes in as text. A picture is drawn once: a flip, and the full window, load nothing.
 
 (() => {
-  const { ask, kinds, tell } = frame;
-  const MISSING = "This file is no longer on the board";
-  const UNSHOWN = "This browser can't show this file";
-  const NO_PICTURE = "This browser shows no picture for this file, only its sound";
-  const NOT_NOW = "This file can't be loaded now. Close the ask and open it again";
+  const { ask, kinds, tell, t } = frame;
   const ICONS = {
     full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
     back: "m15 6-6 6 6 6",
@@ -50,9 +46,9 @@
 
   /** The browser only says that it failed. */
   async function whyNot(src) {
-    if (!kinds[src]) return UNSHOWN;
+    if (!kinds[src]) return t("frame.unshown");
     const isThere = await fetch(src, { method: "HEAD" }).then(({ ok }) => ok, () => false);
-    return isThere ? UNSHOWN : NOT_NOW;
+    return isThere ? t("frame.unshown") : t("frame.notNow");
   }
 
   /** `sized` once it is there, `failed` with the reason if it never will be. */
@@ -120,7 +116,7 @@
       this.stage?.remove();
       this.bar?.remove();
       this.stage = stage;
-      const full = this.canOpen && iconButton("full", "Full window", () => view.open(this));
+      const full = this.canOpen && iconButton("full", t("frame.full"), () => view.open(this));
       if (full) full.classList.add("kb-full");
       this.bar = el("span", "kb-bar", this.caption && el("span", "kb-caption", this.caption), ...tools, full);
       this.bar.hidden = !this.bar.childElementCount;
@@ -162,13 +158,13 @@
       this.player = null;
       this.canOpen = kind === "picture" || kind === "video";
       this.dataset.kind = kind;
-      if (kind === "missing") return this.lose(MISSING);
-      if (kind === "download") return this.lose(UNSHOWN);
+      if (kind === "missing") return this.lose(t("frame.missing"));
+      if (kind === "download") return this.lose(t("frame.unshown"));
       const failed = (why) => this.lose(why);
       if (kind === "picture") {
         const layer = el("span", "kb-layer on", pictureOf({ src, caption }, () => this.size([layer]), failed));
         const stage = button("kb-stage", (event) => (this.isFull ? view.magnify(event) : view.open(this)), layer);
-        stage.ariaLabel = `${caption || "Picture"}: full window`;
+        stage.ariaLabel = t("frame.fullCaption", { caption: caption || t("frame.picture") });
         return this.put(stage);
       }
       this.player = playerOf({ src, caption }, kind, () => this.sizePlayer(), failed);
@@ -178,7 +174,7 @@
     sizePlayer() {
       const { videoWidth: width, videoHeight: height } = this.player;
       if (width) this.style.setProperty("--kb-ratio", height / width);
-      else if (this.dataset.kind === "video") this.bar.prepend(el("span", "kb-note", NO_PICTURE));
+      else if (this.dataset.kind === "video") this.bar.prepend(el("span", "kb-note", t("frame.noPicture")));
     }
 
     lose(why) {
@@ -203,7 +199,7 @@
       this.names = files.map(({ caption }, at) => caption || String(at + 1));
       this.layers = files.map((file, at) => this.layerOf(file, this.names[at]));
       this.switches = this.names.map((name, at) => button("", () => this.show(at), name));
-      this.switches.push(button("", () => this.turn(), "Side by side"));
+      this.switches.push(button("", () => this.turn(), t("frame.side")));
       this.switches.at(-1).title = "S";
       const stage = button("kb-stage", () => (this.isSide && !this.isFull ? view.open(this) : this.flip()), ...this.layers);
       const group = el("span", "kb-switch", ...this.switches);
@@ -221,7 +217,7 @@
 
     layerOf(file, name) {
       const failed = (why) => picture.replaceWith(lost(why, file.caption));
-      const picture = kindOf(file.src) === "missing" ? lost(MISSING, file.caption) : pictureOf(file, () => this.size(this.layers), failed);
+      const picture = kindOf(file.src) === "missing" ? lost(t("frame.missing"), file.caption) : pictureOf(file, () => this.size(this.layers), failed);
       return el("span", "kb-layer", picture, el("span", "kb-name", name));
     }
 
@@ -231,7 +227,7 @@
       this.layers.forEach((layer, n) => layer.classList.toggle("on", isSide || n === at));
       this.switches.forEach((node, n) => node.setAttribute("aria-pressed", n === this.names.length ? isSide : !isSide && n === at));
       const next = this.names[(at + 1) % this.names.length];
-      this.stage.ariaLabel = [this.caption, isSide ? `side by side: ${this.names.join(", ")}` : `${this.names[at]}. Press for ${next}`].filter(Boolean).join(": ");
+      this.stage.ariaLabel = [this.caption, isSide ? t("frame.sideNames", { names: this.names.join(", ") }) : t("frame.flip", { name: this.names[at], next })].filter(Boolean).join(": ");
       if (this.isFull) view.place();
     }
 
@@ -253,7 +249,7 @@
       this.hidden = !option;
       if (!option) return;
       const { key, label, detail } = option;
-      const text = el("span", "", el("b", "", label), ...(key === ask.recommended ? [" ", el("span", "kb-tag", "Recommended")] : []), detail && el("small", "", detail));
+      const text = el("span", "", el("b", "", label), ...(key === ask.recommended ? [" ", el("span", "kb-tag", t("frame.recommended"))] : []), detail && el("small", "", detail));
       this.replaceChildren(button("kb-pick", () => ask.answer({ choice: key }), Object.assign(el("kb-key"), { option: key }), text));
       this.mark();
     }
@@ -400,8 +396,8 @@
   };
 
   const count = el("span", "kb-count");
-  const steps = el("span", "kb-steps", iconButton("back", "Previous", () => view.step(-1)), count, iconButton("on", "Next", () => view.step(1)));
-  const zoom = iconButton("zoom", "Zoom", (event) => view.magnify(event));
+  const steps = el("span", "kb-steps", iconButton("back", t("frame.previous"), () => view.step(-1)), count, iconButton("on", t("frame.next"), () => view.step(1)));
+  const zoom = iconButton("zoom", t("frame.zoom"), (event) => view.magnify(event));
   const tools = el("span", "kb-tools", steps, zoom);
 
   frame.full = (isFull) => {

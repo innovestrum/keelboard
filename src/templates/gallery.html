@@ -62,7 +62,7 @@
 
   /** One stop for Tab, and the arrows between them: the options are never 25 presses away. */
   function goByArrows(all) {
-    main.after(part("p", {}, `${all.length} files. Press one to see it large.`));
+    main.after(part("p", {}, ask.labels.files(all.length)));
     const stops = all.map((media) => media.player ?? media.querySelector("button")).filter(Boolean);
     const only = (stop) => stops.forEach((other) => (other.tabIndex = other === stop ? 0 : -1));
     if (stops.length) only(stops[0]);
