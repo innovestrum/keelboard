@@ -44,8 +44,13 @@ function place() {
 /** Shows what the address names. Nothing of it stands beside the sign-in form. */
 function showPlace() {
   const { archive, id } = place();
-  byId("list").hidden = byId("archive-link").hidden = !signIn || archive;
+  byId("list").hidden = byId("archive-link").hidden = !signIn;
+  byId("open").hidden = !signIn || archive;
+  showNothing();
   byId("archive-view").hidden = !signIn || !archive;
+  byId("archive-view").classList.toggle("one", id !== null);
+  byId("archive-link").ariaCurrent = archive ? "page" : null;
+  opened?.renderPlace();
   byId("archive-back").textContent = id === null ? "Back to the open asks" : "Back to the archive";
   byId("archive-back").href = id === null ? "#" : "#archive";
   refreshRows();

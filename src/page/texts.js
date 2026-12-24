@@ -6,7 +6,7 @@
 /** An address comes from an ask, so only a stored file's ever becomes `src` or `href`. */
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 
-/** Fills the parts of the template `texts` and the options; `name` groups the options of one ask. */
+/** Fills the parts of the template `texts`, the question and the options; `name` groups the options of one ask. */
 function showTexts({ question, why, blocks, context, files, data, options }, ask, name) {
   question.textContent = ask.question;
   for (const [node, text] of [[why, ask.why], [blocks, ask.blocks]]) {
@@ -29,6 +29,28 @@ function optionView({ key, label, detail }, recommended, name) {
   return el("label", { className: "option" }, el("input", { type: "radio", name, value: key }), text);
 }
 
+/** A text far longer than this many lines folds to them in one column. In board.css they are `--lines`. */
+const FOLDED = 9;
+/** So many more it may have before that is worth a button. */
+const SPARE = 4;
+
+/** The question, the options and what each leads to stand outside it, and never fold. */
+function foldLong({ story, more }) {
+  const unfold = (all) => {
+    story.classList.toggle("all", all);
+    more.ariaExpanded = String(all);
+    more.textContent = all ? "Show less" : "Show all of the text";
+  };
+  unfold(false);
+  more.addEventListener("click", () => unfold(!story.classList.contains("all")));
+  story.style.setProperty("--lines", FOLDED);
+  // Its own height changes with that, what is in it doesn't.
+  new ResizeObserver(() => {
+    const lines = story.scrollHeight / parseFloat(getComputedStyle(story).lineHeight);
+    story.classList.toggle("long", lines > FOLDED + SPARE);
+  }).observe(story);
+}
+
 /** The ask was corrected after this answer, so what the owner chose may have said something else. */
 const isOlder = (answer, ask) => answer?.askVersion < ask.version;
 const ANSWERED_BEFORE = "Answered before the question changed";
@@ -42,6 +64,7 @@ function copyOf(id) {
   root.querySelector("[data-slot=texts]")?.replaceWith(byId("texts").content.cloneNode(true));
   const part = {};
   for (const node of root.querySelectorAll("[data-part]")) part[node.dataset.part] = node;
+  if (part.story) foldLong(part);
   return { root, part };
 }
 

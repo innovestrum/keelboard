@@ -49,14 +49,13 @@ async function deliver(these, byItself = false) {
   inPlace(() => {
     for (const { card, ...result } of all) card.arrive(result);
     if (!signIn) return;
-    if (!byItself) foldSent(all);
     outcome = { all, at: byItself ? new Date() : null };
     count();
     showSent();
-  }, readingAt(byItself ? [] : these));
+  });
   if (!signIn) return;
   // By itself it moves nothing: the owner may be reading.
-  if (!byItself && !focusElsewhere(these.filter((card) => !card.expanded))) byId("send-all").focus({ preventScroll: true });
+  if (!byItself) goOnFrom(all);
   announce(outcomeWords());
   readAgain();
 }
@@ -79,16 +78,17 @@ function resultOf({ card, body }, { saved, refused }) {
   return refusal((Object.hasOwn(refused, id) && refused[id].code) || "unknown", "Your answer was not saved.");
 }
 
-/** What the owner is most likely reading, the first open text in sight. `folding` are about to go. */
-function readingAt(folding) {
-  const texts = [...cards.values()].filter((card) => !folding.includes(card)).map(({ expanded, part, root }) => (expanded ? part.body : root));
-  return texts.find((text) => text.getBoundingClientRect().bottom > 0);
-}
-
-/** What went is done with, and so is what has ended. One that the owner writes on already stays open. */
-function foldSent(all) {
-  for (const { card, saved } of all) if (saved && !card.draft) card.toggle(false);
+/** The open ask is done with if it went, and the next one takes its place. One that the owner writes on already stays. */
+function goOnFrom(all) {
+  const from = opened;
+  const isDone = all.some(({ card, saved }) => card === from && saved && !card.draft);
+  // From the archive too it can be sent, and the owner stays there.
+  const next = isDone && !place().archive && nextAfter(from);
+  const goes = !focusElsewhere(isDone ? [from] : []);
+  if (next) showCard(next.key);
   tidy();
+  // The next answers may go with the same button.
+  if (goes || next) byId("send-all").focus({ preventScroll: true });
 }
 
 // ---- what came of it ----
@@ -100,7 +100,6 @@ function settleSending() {
     if (!result.lost) return { card, ...result };
     const { answer } = card;
     const there = answer && answer.at !== before && answer.choice === form.choice && same(card.saved, form);
-    if (there && !card.draft && !outcome.at) card.toggle(false);
     return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : "Not sent. Send it again." }) };
   });
   showSent();
@@ -109,7 +108,7 @@ function settleSending() {
 
 const isRefused = ({ saved, lost }) => !saved && !lost;
 
-/** All of it, for a screen reader. On the screen each card says that its answer went. */
+/** All of it, for a screen reader. On the screen each row says that its answer went, and the ask who listens. */
 function outcomeWords() {
   const { all } = outcome;
   const sent = all.filter(({ saved }) => saved).map(({ card }) => card.ask.title);
@@ -141,11 +140,7 @@ function notSent({ card, why }) {
 
 function showCard(key) {
   const card = cards.get(key);
-  if (!card) return;
-  if (place().archive) goTo("");
-  card.toggle(true);
-  card.root.scrollIntoView({ block: "start" });
-  card.part.head.focus({ preventScroll: true });
+  if (card) goToCard(card);
 }
 
 /** This card has been `edited` or has left, so what was said of it is over. The rest stays until all of it is. */
@@ -217,14 +212,13 @@ function renderTrouble(unchecked) {
     ["to check", unchecked],
   ].filter(([, some]) => some.length);
   const many = kinds.reduce((sum, [, some]) => sum + some.length, 0);
-  byId("send-trouble").hidden = !many;
-  byId("send-trouble").textContent = `${many} ${kinds.length === 1 ? kinds[0][0] : "to check"}`;
+  byId("send-trouble").textContent = many ? `${many} ${kinds.length === 1 ? kinds[0][0] : "to check"}` : "";
 }
 
-/** These cards in the order of the page. */
+/** These cards in the order of the list. */
 function troubled() {
   const told = outcome?.all.filter(({ saved }) => !saved).map(({ card }) => card) ?? [];
-  const follows = (a, b) => (a.root.compareDocumentPosition(b.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+  const follows = (a, b) => (a.item.compareDocumentPosition(b.item) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
   return [...new Set([...told, ...uncheckedCards()])].sort(follows);
 }
 
@@ -415,35 +409,54 @@ byId("send-trouble").addEventListener("click", () => {
   if (shown) showCard(shown.key);
 });
 
-// ---- the way to the options, from what stands above them ----
+// ---- the way to the answer, in one column ----
 
 const answerIn = ({ part }) => [part.options, part.chosen, part.note].find((node) => !node.hidden);
 
-/** The card that the owner is reading, if its options are still below the screen. */
+/** The open ask, if its answer is still below the screen. */
 function cardAbove() {
+  if (wide.matches || byId("sending").hidden || place().archive || !opened || opened.closed || opened.gone) return null;
   const end = innerHeight - byId("sending").offsetHeight;
-  return [...cards.values()].find((card) => card.expanded && !card.closed && !card.gone &&
-    card.root.getBoundingClientRect().top < end && answerIn(card).getBoundingClientRect().top > end - 44);
+  return answerIn(opened).getBoundingClientRect().top > end - 44 ? opened : null;
 }
 
+/** What is chosen, or why it can't go yet, in the ask's own text where it has one. */
+function wayWords(card) {
+  const { held: { choice, note, extra }, ask, old, blocked } = card;
+  const told = outcome?.all.find((letter) => letter.card === card && !letter.saved);
+  if (told) return [told.lost ? "Not confirmed yet" : "Not sent: see why"];
+  if (old.length) return ["Question changed: check it"];
+  if (blocked) return [blocked === "long" ? "Too long to send" : "Not for this option"];
+  const label = labelOf(ask, choice);
+  if (label !== null) return ["Chosen: ", quoted(label)];
+  if (note.trim()) return ["Your own words"];
+  if (extra) return ["From the template"];
+  return [ask.options?.length ? "To the options" : "To your answer"];
+}
+
+/** Trouble in another ask comes first: that isn't on the screen at all. */
 function renderWay() {
-  const way = byId("to-answer");
-  const card = byId("sending").hidden || !byId("send-trouble").hidden || place().archive ? null : cardAbove();
+  const [way, trouble] = [byId("to-answer"), byId("send-trouble")];
+  const card = trouble.textContent && troubled().some((other) => other !== opened) ? null : cardAbove();
   way.hidden = !card;
-  const words = card?.ask.options?.length ? "To the options" : "To your answer";
-  if (card && way.textContent !== words) way.textContent = words;
+  trouble.hidden = !trouble.textContent || Boolean(card);
+  if (!card) return;
+  const words = el("span", {}, ...wayWords(card));
+  if (way.textContent !== words.textContent) way.replaceChildren(words);
 }
 
 byId("to-answer").addEventListener("click", () => {
   const card = cardAbove();
   if (!card) return;
   const answer = answerIn(card);
-  (answer.querySelector("input:checked, input, button") ?? answer).focus({ preventScroll: true });
-  answer.scrollIntoView({ block: "nearest" });
+  const first = answer.querySelector("input:checked") ?? answer.querySelector("input, button") ?? answer;
+  first.focus({ preventScroll: true });
+  // The chosen one is in sight also where the list is longer than the screen.
+  for (const node of [answer, first.closest(".option") ?? first]) node.scrollIntoView({ block: "nearest" });
 });
 for (const sign of ["scroll", "resize"]) window.addEventListener(sign, renderWay, { passive: true });
 // A picture has come, or an ask was opened.
-new ResizeObserver(renderWay).observe(byId("list"));
+new ResizeObserver(renderWay).observe(byId("open"));
 
 // ---- the option, behind the small button ----
 

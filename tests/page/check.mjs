@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { httpsInFrontOf } from "./https.mjs";
+import { layoutChecks } from "./layout.mjs";
 import { mediaChecks } from "./media.mjs";
 import { templateChecks } from "./templates.mjs";
 
@@ -90,12 +91,15 @@ async function show(ids, options) {
 }
 
 /** Expressions for one card, found by the title the owner sees. */
-const card = (id) => `[...document.querySelectorAll(".card")].find((c) => c.querySelector("h2").innerText.includes("Title ${id}"))`;
-const text = (id) => `(${card(id)}?.innerText ?? "")`;
+const card = (id) => `[...document.querySelectorAll("#open > .card")].find((c) => c.querySelector("h2").textContent.includes("Title ${id}"))`;
+/** Its row in the list. */
+const listed = (id) => `[...document.querySelectorAll("#list button")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
+/** What the owner can read of it now: its row, and the rest only while it is the open one. */
+const text = (id) => `[${listed(id)}, ${card(id)}].filter((n) => n?.offsetParent).map((n) => n.innerText).join("\\n")`;
 const says = (id, what) => `${text(id)}.includes(${JSON.stringify(what)})`;
-const button = (id, name) => `[...(${card(id)}?.querySelectorAll("button") ?? [])].find((b) => b.offsetParent && b.innerText.includes(${JSON.stringify(name)}))`;
-const expanded = (id) => `${card(id)}.querySelector("h2 button").ariaExpanded === "true"`;
-const tagged = (id, tag) => `${card(id)}.querySelector("h2 .tag").innerText === ${JSON.stringify(tag)}`;
+const button = (id, name) => `[${listed(id)}, ...(${card(id)}?.querySelectorAll("button") ?? [])].find((b) => b?.offsetParent && b.innerText.includes(${JSON.stringify(name)}))`;
+const expanded = (id) => `(${listed(id)}.ariaCurrent === "true" && ${card(id)}.offsetParent !== null)`;
+const tagged = (id, tag) => `${listed(id)}?.querySelector(".tag").textContent === ${JSON.stringify(tag)}`;
 const note = (id) => `${card(id)}.querySelector("textarea").value`;
 const click = (page, id, name) => page.get(`${button(id, name)}.click()`);
 
@@ -139,9 +143,9 @@ const byItself = (page) => press(page, "by-itself");
 const LONG = 60;
 const away = (page, many) => page.get(`quietSince -= ${many * 1_000}; renderTime()`);
 
-/** Signs of the owner as the browser reports them, beside the asks: nothing there takes a click. */
-const BESIDE = { x: 5 };
-let pointerAt = 100;
+/** Signs of the owner as the browser reports them, below a short question: nothing there takes a click. */
+const BESIDE = { x: 600 };
+let pointerAt = 400;
 const SIGNS = {
   mouse: (page) => page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...BESIDE, y: (pointerAt += 3) }),
   wheel: (page) => page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...BESIDE, y: pointerAt, deltaX: 0, deltaY: 5 }),
@@ -156,6 +160,8 @@ const SIGNS = {
 
 const size = (page, width, height = 700) =>
   page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 640 });
+/** A window of a computer in which the page has one column. */
+const NARROW = 740;
 const ZONE = `document.getElementById("sending").getBoundingClientRect()`;
 const HEAD = `document.activeElement.getBoundingClientRect()`;
 const POPUP = `Boolean(document.getElementById("send-how").offsetParent)`;
@@ -452,14 +458,14 @@ const checks = {
     const page = await openTab({ phone: true });
     assert.deepEqual(await whatRan(page), []);
     assert.deepEqual(thief.got, [], "the sign-in left the page");
-    assert.equal(await page.get(`document.querySelector("h2 .tag").textContent`), `Answered: ${payload("label")}`);
-    await page.get(`document.querySelector("h2 button").click()`);
+    assert.equal(await page.get(`document.querySelector("#list .tag").textContent`), `Answered: ${payload("label")}`);
+    await page.get(`document.querySelector("#list button").click()`);
     const frame = await browser.frameIn(page);
     await frame.until("the picture loads", "document.images[0]?.naturalWidth === 1");
     assert.equal(await frame.get(`document.images.length + document.querySelectorAll("b").length`), 1, "only the picture itself");
     const shown = (await page.get("document.body.textContent")) + (await frame.get("document.body.textContent"));
     assert(shown.includes("Data from the agent"));
-    assert.equal(await page.get(`document.querySelectorAll("b, #list script, .card iframe").length`), 0);
+    assert.equal(await page.get(`document.querySelectorAll("b, #list script, #open script, .card iframe").length`), 0);
     assert.equal(await page.get(`document.images.length`), 0, "the page draws a file itself");
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     const all = shown + (await walkArchive(page));
@@ -488,7 +494,7 @@ const checks = {
     const page = await openTab();
     await page.intercept(`${base}/*`, replace([...scripts, "/"]));
     const all = await whatRan(page);
-    assert.equal(all.filter((field) => field === "label").length, 2, "in the option and in the card's heading");
+    assert(all.filter((field) => field === "label").length >= 2, "in the option and in the list");
     await walkArchive(page);
     const ran = new Set(await page.get("window.ran"));
     // The name of a picture shows only in the frame of the gallery: tests/page/media.mjs.
@@ -990,7 +996,7 @@ const checks = {
     await page.until("the ask shows", `document.querySelector(".card")`);
     await new Promise((done) => setTimeout(done, 500));
     assert.equal((await signInsOf(base)).code, null, "an ask made a code");
-    assert.equal(await page.get(`document.querySelectorAll("#list a:not([data-part=toArchive]), #list img, #list path[d^=M0], #list b").length`), 0);
+    assert.equal(await page.get(`document.querySelectorAll("#open a:not([data-part=toArchive]), #open img, #open path[d^=M0], :is(#list, #open) b").length`), 0);
     await press(page, "add-device");
     const link = await linkOn(page);
     await new Promise((done) => setTimeout(done, 200));
@@ -1002,7 +1008,6 @@ const checks = {
 
   async "a new sign-in is told at once, and neither covers nor moves what the owner writes"() {
     const page = await show(["one", "two", "three"], { phone: true });
-    for (const id of ["two", "three"]) await open(page, id);
     const field = `${card("one")}.querySelector("textarea")`;
     // Not -0, which the browser's tools give back as nothing.
     const top = `Math.round(${field}.getBoundingClientRect().top) + 0`;
@@ -1073,7 +1078,6 @@ const checks = {
     await board("on-disk");
     await page.load();
     await page.until("the asks show", card("three"));
-    for (const id of ["two", "three"]) await open(page, id);
     assert.equal(await page.get(BACKUPS), "", "nothing is known yet");
     const field = `${card("one")}.querySelector("textarea")`;
     // Not -0, which the browser's tools give back as nothing.
@@ -1224,6 +1228,8 @@ const checks = {
     assert(await page.get(says("newer", "Why now: The sale starts soon.")));
     assert(await page.get(says("newer", "Waits for your answer: The new page.")));
     const replaced = "The agent has replaced this ask with a newer one.";
+    await page.until("the list says that something wasn't sent", tagged("plain", "Not sent"));
+    await open(page, "plain");
     await page.until("the old one says so", says("plain", `${replaced} Your text was not sent.`));
     assert(await page.get(says("plain", "half a sentence")), "the text is lost");
     await click(page, "plain", "Dismiss");
@@ -1309,8 +1315,11 @@ const checks = {
     const find = async (role, name) => (await page.spoken()).find((n) => n.role === role && n.name.includes(name));
     assert(await find("radiogroup", "Question one?"));
     assert(await find("radio", "Keep Recommended"));
-    assert.equal((await find("button", "Title one")).expanded, true);
-    assert.equal((await find("button", "Title two")).expanded, false);
+    assert.deepEqual([await page.get(expanded("one")), await page.get(expanded("two"))], [true, false]);
+    // A list, the question's own heading, and what groups the answer.
+    assert(await find("list", "3 asks wait for you"));
+    assert(await find("heading", "Title one"));
+    assert(await find("region", "Question one?"));
     assert(await find("textbox", "Add a note, or write your own answer"));
 
     await page.tabTo("Send");
@@ -1320,6 +1329,8 @@ const checks = {
     // Backwards is the same path; from the top is simpler to read.
     await page.get("document.activeElement.blur(); document.getElementById('name').focus()");
     await page.tabTo("Title one");
+    await page.press("Enter");
+    assert.equal(await page.focused(), "Title one", "the focus stays in the list");
     await page.press("Tab", "Space", "ArrowDown");
     assert.equal(await page.get("document.activeElement.value"), "b");
     assert.equal(await page.get(`document.getElementById("announcer").textContent`), "Ready to send.");
@@ -1403,6 +1414,8 @@ const checks = {
     release(null);
     await page.until("the correction shows", `${card("corrected")}.querySelectorAll(".option").length === 1`);
     for (const id of ["closed", "removed", "gone"]) {
+      assert(await page.get(tagged(id, "Not sent")), `${id} looks as if it had gone`);
+      await open(page, id);
       assert(await page.get(says(id, `text for ${id}`)), `the text for ${id} is lost`);
       assert(await page.get(says(id, "Your answer was not saved.")), `${id} no longer says why`);
       assert.equal(await page.get(isReady(id)), false, `${id} can still be sent`);
@@ -1410,6 +1423,7 @@ const checks = {
     }
     assert.equal(await page.get(`Boolean(${card("closed")} || ${card("removed")})`), false, "they are in the archive");
     assert.equal(await page.get(note("corrected")), "text for corrected");
+    await open(page, "corrected");
     assert(await page.get(says("corrected", "the option “Remove” is no longer there: choose another one")));
     await page.get(`${card("corrected")}.querySelector("input").click()`);
     await click(page, "corrected", "Checked, keep it");
@@ -1513,9 +1527,11 @@ const checks = {
     await page.until("the board was read", tagged("corrected", "Check it first"));
     assert.equal(await page.get(note("corrected")), "text for corrected");
     // An option alone isn't lost without a word either.
+    await open(page, "closed");
     assert(await page.get(`${says("closed", "Your answer was not saved.")} && ${card("closed")}.querySelector("blockquote").innerText === "Remove"`));
+    await open(page, "removed");
     assert(await page.get(says("removed", "text for removed")));
-
+    await open(page, "corrected");
     assert(await page.get(says("corrected", "Your answer was not saved.")));
 
     // The way on: each press leads to the next one, and what is done with is no longer counted.
@@ -1527,12 +1543,15 @@ const checks = {
     }
     assert.deepEqual([...led.slice(0, 4)].sort(), ["closed", "corrected", "marked", "removed"]);
     assert.equal(led[4], led[0], "it doesn't start again");
-    const inOrder = await page.get(`[...document.querySelectorAll(".card h2")].map((h) => h.innerText.match(/Title (\\w+)/)[1])`);
+    const inOrder = await page.get(`[...document.querySelectorAll("#list .title")].map((h) => h.innerText.match(/Title (\\w+)/)[1])`);
     assert.deepEqual(led.slice(0, 4), inOrder.filter((id) => led.includes(id)), "not in the order of the page");
     assert.equal(await page.get(expanded("corrected")), true);
     await click(page, "corrected", "Checked, keep it");
     assert.equal(await page.get(TOLD), "3 to check");
-    for (const id of ["closed", "removed"]) await click(page, id, "Dismiss");
+    for (const id of ["closed", "removed"]) {
+      await open(page, id);
+      await click(page, id, "Dismiss");
+    }
     assert.equal(await page.get(TOLD), "1 to check");
     await tap(page, "send-trouble");
     assert.match(await page.focused(), /^Title marked/);
@@ -1560,24 +1579,28 @@ const checks = {
     await sendAll(page);
     await page.until("it is on its way", `${SEND} === "Sending…"`);
     await sendAll(page);
+    await open(page, "three");
     await page.get(`${card("three")}.querySelector("textarea").focus()`);
     await page.type(" and more");
     release(null);
     await page.until("the long one is named", `${HEARD}.startsWith("2 answers sent: Title one, Title three. Not sent: Title two. Your text is too long.")`);
-    assert.equal(await page.get(TOLD), "1 not sent");
+    assert.equal(await page.get(TOLD), "Not sent: Title two Your text is too long.");
+    assert.equal(await page.get(expanded("three")), true, "what the owner writes on has gone from the screen");
+    assert.equal(await page.get(`document.activeElement === ${card("three")}.querySelector("textarea")`), true, "the focus was taken");
+    await open(page, "two");
     assert(await page.get(says("two", "Your text is too long.")));
     assert.equal((await answerTo("one")).note, "text for one");
     assert.equal((await answerTo("three")).note, "text for three");
     assert.equal(await answerTo("two"), null);
     assert.equal(await page.get(`${note("two")}.length`), 300_000);
     assert.equal(await page.get(note("three")), "text for three and more");
-    assert.equal(await page.get(`document.activeElement === ${card("three")}.querySelector("textarea")`), true, "the focus was taken");
     assert.equal(await page.get(isReady("three")), true);
     return page;
   },
 
   async "what a lost reply saved is told by the board, and the rest is still there to send"() {
     const page = await show(["one", "two"]);
+    await size(page, NARROW);
     const signedIn = await board("signed-in");
     for (const id of ["one", "two"]) await prepare(page, id, "a", `text for ${id}`);
     const poll = await holdBoard(page, async ({ postData }) => {
@@ -1590,7 +1613,10 @@ const checks = {
     await sendAll(page);
     await page.until("it doesn't say more than it knows", `${HEARD} === "2 answers not confirmed. Checking…"`);
     assert.equal(await page.get(TOLD), "2 no reply");
-    for (const id of ["one", "two"]) assert(await page.get(says(id, NO_REPLY)), `${id} doesn't say why`);
+    for (const id of ["two", "one"]) {
+      await open(page, id);
+      assert(await page.get(says(id, NO_REPLY)), `${id} doesn't say why`);
+    }
     await oneRow(page, "without a reply");
     await page.get(`${card("one")}.querySelector("textarea").focus()`);
     await page.type(", and more");
@@ -1609,7 +1635,7 @@ const checks = {
   async "what is prepared outlives a reload, and leaving with it is asked about first"() {
     const page = await show(["one", "two"]);
     await page.tabTo("Title one");
-    await page.press("Tab", "Space");
+    await page.press("Enter", "Tab", "Space");
     await click(page, "one", "Next ask");
     assert.equal(await page.get(SEND), "Send 1 answer");
     await page.load();
@@ -1650,9 +1676,7 @@ const checks = {
     await away(page, LONG / 2);
     await page.get(`window.dispatchEvent(new PointerEvent("pointermove", { screenX: 7, screenY: 7 }))`);
     assert(await page.get(`Date.now() - quietSince >= ${LONG * 500}`), "the page's own move counts as the owner's");
-    // The first one folded, so that its words after the sending take more room above what is being read.
-    await click(page, "one", "Title");
-    await page.get(`${card("two")}.querySelector("h2 button").focus({ preventScroll: true }); ${card("two")}.querySelector("textarea").scrollIntoView()`);
+    await page.get(`${card("two")}.querySelector("h2").focus({ preventScroll: true }); ${card("two")}.querySelector("textarea").scrollIntoView()`);
     const reading = `${card("two")}.querySelector("textarea").getBoundingClientRect().top`;
     // Chrome keeps a text in its place by itself. Not every browser does.
     await page.get(`document.documentElement.style.overflowAnchor = "none"`);
@@ -1711,6 +1735,7 @@ const checks = {
     // That they were refused outlives a reload.
     await page.load();
     await page.until("the asks show", `${card("upgraded")} && ${tagged("upgraded", "Ready: Remove")}`);
+    await open(page, "upgraded");
     assert(await page.get(says("upgraded", "Not sent yet. Until then your earlier answer counts.")));
     for (const id of ["sensitive", "unchecked", "elsewhere"]) await prepare(page, id, "a");
     await push("unchecked", { options: SWAPPED });
@@ -1761,7 +1786,7 @@ const checks = {
     await prepare(page, "refused", "a");
     await page.intercept(`${base}/api/answers`, () => ({ status: 503, body: `{"code":"closing"}` }));
     await sendAll(page);
-    await page.until("it is refused", `${TOLD} === "1 not sent"`);
+    await page.until("it is refused", `${TOLD}.startsWith("Not sent: Title refused")`);
     assert.equal(await page.get(NOTE), waits);
     await click(page, "refused", "Take back");
     await click(page, "refused", "Put it back");
@@ -1799,7 +1824,7 @@ const checks = {
     await prepare(second, "one", "b");
     await poll.hold();
     await second.get("void sendByItself()");
-    await second.get(`${card("one")}.querySelector("h2 button").click()`);
+    await second.get(`${listed("one")}.click()`);
     poll.release();
     await second.until("it has read the board", "!busy");
     assert.equal(sendings(second), 0, "a click is no sign of the owner");
@@ -1891,7 +1916,6 @@ const checks = {
 
   async "the button is always in sight, over no field that is written in, and takes no room with a phone's keyboard open"() {
     const page = await show(["one", "two", "three"], { phone: true });
-    for (const id of ["two", "three"]) await open(page, id);
     const bar = `document.getElementById("sending").getBoundingClientRect()`;
     const seen = `document.getElementById("send-all").getBoundingClientRect().bottom <= innerHeight && ${bar}.top > 0`;
     for (const at of ["0", "document.body.scrollHeight / 2", "document.body.scrollHeight"]) {
@@ -1906,6 +1930,7 @@ const checks = {
     await press(page, "device-close");
     await page.get("scrollTo(0, 0)");
     for (const id of ["one", "two", "three"]) {
+      await open(page, id);
       await page.get(`${card(id)}.querySelector("textarea").focus()`);
       await page.type("words");
       await seconds(0.1);
@@ -1970,7 +1995,7 @@ const checks = {
     // What a keyboard gets to is scrolled clear of it, forwards and backwards; of a text field its first line.
     await open(page, "n5");
     const under = await page.get(`(() => {
-      const all = [...document.querySelectorAll("header button, #list button, #list input, #list textarea, #session button")].filter((n) => n.offsetParent);
+      const all = [...document.querySelectorAll("header button, #open button, #open input, #open textarea, #session button")].filter((n) => n.offsetParent);
       const under = [];
       for (const way of [all, [...all].reverse()]) for (const node of way) {
         node.focus();
@@ -1991,16 +2016,12 @@ const checks = {
 
   async "the first choice moves nothing"() {
     const page = await show(["one"], { phone: true });
-    // Its width decides where a title breaks, and which title is just too long depends on the font.
-    const width = `Math.round(${card("one")}.querySelector("h2 .tag").getBoundingClientRect().width)`;
-    const waiting = await page.get(width);
-    const place = `[${card("one")}.querySelector("textarea").getBoundingClientRect().top, document.documentElement.scrollHeight, ${ZONE}.top]`;
+    const place = `[${listed("one")}.offsetHeight, ${card("one")}.querySelector("textarea").getBoundingClientRect().top, document.documentElement.scrollHeight, ${ZONE}.top]`;
     const before = await page.get(place);
     await page.get(`${card("one")}.querySelector("input[value=a]").click()`);
     assert.equal(await page.get(SEND), "Send 1 answer");
     assert.deepEqual(await page.get(place), before);
     assert(await page.get(tagged("one", "Ready")));
-    assert(await page.get(width) <= waiting, "a longer title breaks anew");
     return page;
   },
 
@@ -2072,16 +2093,17 @@ const checks = {
     return phone;
   },
 
-  async "from 1260 px the control stands beside the asks, with a box for what wasn't sent"() {
+  async "from 760 px the control closes the column of the answer, with a box for what wasn't sent"() {
     const page = await show(["fine", "marked", "closed"]);
-    await size(page, 1259);
-    await oneRow(page, "1259 px");
-    await size(page, 1260);
+    await size(page, 759);
+    await oneRow(page, "759 px");
+    await size(page, 760);
     const beside = `[...document.querySelectorAll("#sending > *")].filter((n) => n.offsetParent).every((n) => {
       const { left, right, top, bottom } = n.getBoundingClientRect();
-      return left >= document.getElementById("list").getBoundingClientRect().right && right <= document.documentElement.clientWidth && top >= 0 && bottom <= innerHeight;
+      const answer = document.querySelector(".card:not([hidden]) .answer").getBoundingClientRect();
+      return left >= answer.left && right <= document.documentElement.clientWidth && (n.id === "send-how" || top >= answer.bottom) && top >= 0 && bottom <= innerHeight;
     })`;
-    assert.equal(await page.get(beside), true, "it is over the asks or off the screen");
+    assert.equal(await page.get(beside), true, "it is over the ask or off the screen");
 
     await prepare(page, "marked", "a");
     await push("marked", { options: SWAPPED });
@@ -2101,7 +2123,7 @@ const checks = {
     await page.until("the board was read", `${SEND} === "1 answer sent"`);
     await press(page, "send-self");
     assert.equal(await page.get(POPUP), true);
-    assert.equal(await page.get(beside), true, "the box or the popup is over the asks");
+    assert.equal(await page.get(beside), true, "the box is over the ask, or the popup off the screen");
     await page.press("Escape");
 
     // One that went, was written on and then corrected has to be checked too.
@@ -2111,10 +2133,10 @@ const checks = {
     await page.until("it is counted", `${TOLD} === "Not sent: Title closed The agent has closed this ask. 2 not counted: question changed"`);
 
     // A narrower window: the same in the zone's few words.
-    await size(page, 1259);
-    await oneRow(page, "with three to check, 1259 px");
+    await size(page, 759);
+    await oneRow(page, "with three to check, 759 px");
     assert.equal(await page.get(TOLD), "3 to check");
-    await size(page, 1260);
+    await size(page, 760);
     await page.get(`[...document.querySelectorAll("#sent-not button")].find((b) => b.innerText === "Title closed").click()`);
     assert.match(await page.focused(), /^Title closed/);
     await page.get(`document.getElementById("sent-close").focus()`);
@@ -2187,16 +2209,20 @@ const checks = {
     await click(page, "two", "Later");
     await page.until("so is \"later\"", says("two", "The question has changed since you opened it. Your answer was not saved."));
     poll.release();
-    await page.until("the new text shows", `${says("one", CHANGED)} && ${says("two", "Remove them all")}`);
+    await page.until("the new text shows", says("two", "Remove them all"));
+    await open(page, "one");
+    await page.until("and in the other one", says("one", CHANGED));
     assert(await page.get(says("one", "Your answer was not saved.")));
     assert.equal(await page.get(says("one", "since you opened it")), false, "it says the same twice");
     assert.equal(await page.get(isReady("one")), false);
     for (const id of ["one", "two"]) assert.equal(await answerTo(id), null, "the board took it");
 
     // Nothing is left to say about "later" once another device has answered.
+    await open(page, "two");
     await sendAnswer("two", { choice: "b" });
     await page.until("the other answer shows", `${tagged("two", "Answered: Keep")} && !${says("two", "Your answer was not saved.")}`);
 
+    await open(page, "one");
     await click(page, "one", "Remove all");
     const form = `[${card("one")}.querySelector("input:checked")?.value ?? null, ${note("one")}]`;
     assert.deepEqual(await page.get(form), [null, ""]);
@@ -2217,8 +2243,10 @@ const checks = {
     await prepare(page, "two", "b");
     for (const id of ["one", "two"]) await push(id, { options: OPTIONS.slice(0, 1) });
     const gone = "the option “Remove” is no longer there: choose another one";
-    await page.until("both say so", `${says("one", gone)} && ${says("two", gone)}`);
+    await page.until("it says so", says("two", gone));
     assert.equal(await page.get(`Boolean(${button("two", "Checked")})`), false, "there is nothing to keep");
+    await open(page, "one");
+    assert(await page.get(says("one", gone)));
     // Writing on doesn't make the lost option go unseen.
     await page.get(`${card("one")}.querySelector("textarea").focus()`);
     await page.type(", all of them");
@@ -2254,6 +2282,7 @@ const checks = {
     await page.until("that it was checked outlives a reload", `${card("one")} && ${SEND} === "Send 1 answer"`);
     await sendAll(page);
     await page.until("it is sent", tagged("one", "Answered: Remove them all"));
+    await open(page, "one");
     await board("settle", { id: "one" });
     await page.until("it is settled", says("one", "Taken on by the agent"));
     await reopenElsewhere("one");
@@ -2312,6 +2341,8 @@ const checks = {
     }`);
     for (const id of ["same", "other"]) await prepare(page, id, "a", `text for ${id}`);
     await sendAll(page);
+    await page.until("the reply is there", "!busy");
+    await open(page, "same");
     await page.until("it says what to do", says("same", "Your answer was not saved. Reload the page and try again."));
     assert.equal(await answerTo("same"), null);
     await page.get(`{
@@ -2352,9 +2383,13 @@ const checks = {
 
     release(null);
     await page.until("the new questions show", `document.querySelectorAll(".card").length === 4`);
-    assert(await page.get(says("replaced", "text for replaced")), "the text is lost");
+    // The old one has the same title, and stands with those that have ended.
+    const openOld = (id) => page.get(`[...document.querySelectorAll("#list-ended button")].find((b) => b.innerText.includes("Title ${id}")).click()`);
+    await openOld("replaced");
+    assert(await page.get(`document.querySelector(".card:not([hidden])").innerText.includes("text for replaced")`), "the text is lost");
     for (const id of ids) {
-      await click(page, id, "Dismiss");
+      await openOld(id);
+      await page.get(`[...document.querySelectorAll(".card:not([hidden]) button")].find((b) => b.innerText === "Dismiss").click()`);
       await open(page, id);
       assert(await page.get(says(id, "Another question?")));
       assert.equal(await page.get(note(id)), "", "the old text went to the new question");
@@ -2441,6 +2476,9 @@ const checks = {
     assert.equal(await page.get(send), before);
 
     await answer(page, "one", "b");
+    await page.until("it is sent", tagged("one", "Answered: Remove"));
+    assert.equal(await page.get(expanded("two")), true, "the next one doesn't open");
+    await open(page, "one");
     await page.until("nobody listens", says("one", "Sent. No agent is listening, so your answer waits here. Tell your agent to read the board."));
     assert.match(await page.get(`document.getElementById("announcer").textContent`), /^1 answer sent: Title one\. Sent\. No agent is listening/);
     assert.equal(await page.get(says("one", "fetched")), false);
@@ -2448,20 +2486,26 @@ const checks = {
     await page.until("a plain look is enough to fetch it", says("one", "Sent. An agent fetched it just now and hasn't taken it on yet."));
 
     const second = await eng.listen();
-    for (const id of ["two", "three"]) await open(page, id);
+    await open(page, "two");
     await page.until("one listens", says("two", LISTENS));
     await answer(page, "two", "a");
+    await page.until("it is sent", tagged("two", "Answered: Keep"));
+    await open(page, "two");
     await page.until("it is fetched", says("two", "Sent. An agent fetched it just now"));
     assert.equal((await second.heard).asks.length, 2);
+    await open(page, "three");
     await page.until("and gone with it", says("three", NOBODY));
     // Changed since: the agent has the answer before.
     await open(page, "two");
     await page.get(`${card("two")}.querySelector("input[value=b]").click()`);
     await sendAll(page);
+    await page.until("it is sent", tagged("two", "Answered: Remove"));
+    await open(page, "two");
     await page.until("the new one waits", says("two", "Sent. No agent is listening"));
     await open(page, "three");
     await click(page, "three", "Later");
     await page.until("it is put off", tagged("three", "Later"));
+    await open(page, "three");
     assert.equal(await page.get(says("three", "Sent.")), false, "\"later\" reaches no agent");
     return page;
   },
@@ -2487,13 +2531,15 @@ const checks = {
     const page = await show(["one", "two", "three"], { phone: true });
     await answer(page, "one", "b", "after spring");
     await page.until("it is sent", tagged("one", "Answered: Remove"));
-    for (const id of ["one", "two"]) await open(page, id);
+    await open(page, "two");
     await page.get(`${card("two")}.querySelector("textarea").focus({ preventScroll: true })`);
     const before = await top(page, "two");
     await board("settle", { id: "one", record: "https://example.org/issues/7#note-2" });
-    await page.until("it says so", says("one", "Taken on by the agent just now"));
+    await page.until("it stands with those that have ended", `${listed("one")}.closest("ul").id === "list-ended"`);
     assert(Math.abs(await top(page, "two") - before) <= 1, "the ask in use has moved");
-    assert(await page.get(expanded("one")), "it closed under the owner's eyes");
+    assert(await page.get(expanded("two")));
+    await open(page, "one");
+    assert(await page.get(says("one", "Taken on by the agent just now")));
     for (const words of ["The board doesn't hear when the work is done.", "Where the agent wrote it down: https://example.org/issues/7#note-2"]) {
       assert(await page.get(says("one", words)), words);
     }
@@ -2502,9 +2548,11 @@ const checks = {
     assert.deepEqual(link, { href: address, target: "_blank", rel: "noopener noreferrer", textContent: address });
     assert.equal(await page.get(COUNT), "Archive 1");
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
-    // One that another browser removes doesn't vanish either.
+    // One that another browser removes doesn't vanish under the owner's eyes either.
+    await open(page, "three");
     await board("remove", { id: "three" });
     await page.until("it says so", `${says("three", "Removed by you just now")} && ${tagged("three", "Removed")}`);
+    assert(await page.get(expanded("three")), "it closed under the owner's eyes");
 
     await comeBack(page);
     await page.until("they are in the archive only", `!${card("one")} && !${card("three")}`);
@@ -2860,7 +2908,9 @@ const checks = {
     await click(page, "words", "Clear choice");
     assert.equal(await page.get(SEND), "Send 1 answer", "the old words count again");
     await sendAll(page);
-    await page.until("the same answer again counts", `${tagged("one", "Answered: Keep")} && ${says("one", "Sent.")}`);
+    await page.until("the same answer again counts", tagged("one", "Answered: Keep"));
+    await open(page, "one");
+    await page.until("it says so", says("one", "Sent."));
     assert.equal((await answerTo("one")).reopened, undefined);
     return page;
   },
@@ -2879,6 +2929,7 @@ const checks = {
     await comeBack(page);
     await push("three");
     await page.until("the page has read the board", card("three"));
+    await open(page, "one");
     assert(await page.get(says("one", "only the small ones")), "the text is out of sight");
     await page.load();
     await page.until("it outlives a reload", `${card("one")} && ${says("one", "only the small ones")}`);
@@ -2889,7 +2940,7 @@ const checks = {
     const back = (id) => page.until("the text is back in its field", `${isReady(id)} && ${note(id)} === "only the small ones"`);
     await back("one");
     await sendAll(page);
-    await page.until("it is sent", says("one", "Sent."));
+    await page.until("it is sent", `!busy && ${tagged("one", "Answered: Keep")}`);
     assert.equal((await answerTo("one")).note, "only the small ones");
 
     await reopenElsewhere("two");
@@ -3153,13 +3204,14 @@ const checks = {
     assert.equal(await page.get(`getComputedStyle(document.querySelector("textarea")).fontSize`), "16px", "iOS zooms in");
     assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
 
-    const width = (id, part) => page.get(`Math.round(${card(id)}.querySelector("${part}").getBoundingClientRect().width)`);
     for (const long of ["many words ".repeat(40).trim(), "w".repeat(400)]) {
       await push("two", { options: [{ key: "a", label: long }] });
       await sendAnswer("two", { choice: "a" });
       await page.until("the whole option shows", tagged("two", `Answered: ${long}`));
-      assert(await width("two", ".lines") >= await width("one", ".lines"), "the answer squeezes the title");
-      const cut = `[...${card("two")}.querySelectorAll("h2 span, h2 bdi")].some((n) => n.scrollWidth > n.clientWidth && n.clientWidth)`;
+      // The list has a line for it, and the ask itself all of it.
+      assert.equal(await page.get(`${listed("two")}.offsetHeight`), await page.get(`${listed("one")}.offsetHeight`), "the answer makes the row higher");
+      await open(page, "two");
+      const cut = `[...${card("two")}.querySelectorAll("h2, .option, .option *")].some((n) => n.scrollWidth > n.clientWidth && n.clientWidth)`;
       assert.equal(await page.get(cut), false, "text is cut");
       assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
     }
@@ -3171,9 +3223,11 @@ const checks = {
   },
 };
 
-Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, SEND }));
+Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, NARROW, SEND }));
 
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
+
+Object.assign(checks, layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

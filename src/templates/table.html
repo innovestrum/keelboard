@@ -1,7 +1,7 @@
 <title>Numbers in rows and columns; a row can stand for an option</title>
 <script type="application/json" id="example">{"head": ["Who pays", "Orders a year", "Left for us"], "rows": [["The customer", "96", "86,400"], ["The shop", "140", "78,000"]], "options?": ["a", "b"], "caption?": "Per year", "note?": "Counted in autumn"}</script>
 <style>
-  table { width: 100%; border: 1px solid var(--line); border-radius: 8px; border-spacing: 0; font-size: 14px; line-height: 1.45; }
+  table { width: 100%; border: 1px solid var(--line); border-radius: 8px; border-spacing: 0; background: var(--card); font-size: 14px; line-height: 1.45; }
   caption { padding: 0 0 8px; font-size: 15px; font-weight: 600; text-align: left; }
   th, td { padding: 9px 12px; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; overflow-wrap: normal; }
   thead th { border-top: 0; color: var(--muted); font-size: 13px; vertical-align: bottom; }
@@ -22,8 +22,8 @@
   tr:last-child > :last-child { border-bottom-right-radius: 7px; }
 
   /* Too narrow for its columns: each row is a block, and each number has its heading beside it. */
-  .blocks { border: 0; }
-  .blocks tbody { border: 1px solid var(--line); border-radius: 8px; }
+  .blocks { border: 0; background: none; }
+  .blocks tbody { border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
   .blocks tr.on > :first-child { box-shadow: none; }
   .blocks, .blocks caption, .blocks tbody, .blocks tr, .blocks tbody :is(th, td) { display: block; }
   .blocks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
