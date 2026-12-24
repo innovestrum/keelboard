@@ -28,6 +28,8 @@ mod temp;
 #[path = "common/template.rs"]
 mod template;
 use template::{one_template, template_file};
+#[path = "common/unread.rs"]
+mod unread;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot really\0\xff";
 
@@ -1008,10 +1010,8 @@ fn a_reader_that_is_gone_is_an_error_and_no_panic() {
     board.has("q");
     board.answer("q", "a", "");
     let unread = |args: &[&str]| {
-        let (reader, writer) = std::io::pipe().unwrap();
-        drop(reader);
         let mut command = board.command("engineering", args);
-        let out = command.stdout(writer).output().unwrap();
+        let out = command.stdout(unread::unread()).output().unwrap();
         (out.status.code(), String::from_utf8(out.stderr).unwrap())
     };
     let (code, err) = unread(&["settle", "q", "--answer", "1"]);

@@ -13,6 +13,9 @@ use keelboard::{archive, Access, AccessError, Holder, Role, Store};
 
 #[path = "common/temp.rs"]
 mod temp;
+#[cfg(unix)]
+#[path = "common/unread.rs"]
+mod unread;
 
 const QUOTA: u64 = 1 << 20;
 const FILE: &str = "access.db";
@@ -206,17 +209,39 @@ fn a_token_that_cannot_be_written_out_is_a_failure_that_says_what_to_do() {
 
 /// The command on a terminal of its own, which `script` makes. The key and the messages come back
 /// mixed, as a person sees them.
+///
+/// The shell around the command stays until all it said has been read: when the last program on a
+/// terminal ends, macOS waits about half a second for a reader and then drops the output.
 fn on_a_terminal(data_dir: &Path, command: &str) -> Output {
+    const END: &str = "-- end --";
     let binary = env!("CARGO_BIN_EXE_keelboard");
+    let line = format!("'{binary}' {command}; code=$?; echo '{END}'; read -r _; exit $code");
     let mut cmd = configured("script", data_dir);
     cmd.env("PATH", "/usr/bin:/bin");
     if cfg!(target_os = "macos") {
-        cmd.args(["-q", "/dev/null", binary])
-            .args(command.split(' '));
+        cmd.args(["-q", "/dev/null", "/bin/sh", "-c", &line]);
     } else {
-        cmd.args(["-qec", &format!("'{binary}' {command}"), "/dev/null"]);
+        cmd.args(["-qec", &line, "/dev/null"]);
     }
-    cmd.output().unwrap()
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut shown = Vec::new();
+    while !String::from_utf8_lossy(&shown).contains(END) {
+        if out.read_until(b'\n', &mut shown).unwrap() == 0 {
+            break;
+        }
+    }
+    // Nobody takes it if `script` ended early, and then the output says why.
+    let _ = child.stdin.take().unwrap().write_all(b"\n");
+    out.read_to_end(&mut shown).unwrap();
+    let mut ended = child.wait_with_output().unwrap();
+    ended.stdout = shown;
+    ended
 }
 
 fn owner_key_on_a_terminal(data_dir: &Path) -> String {
@@ -280,11 +305,9 @@ fn copying_hands_over_the_key_alone_and_on_a_terminal_changes_nothing() {
 #[test]
 fn a_copy_that_nobody_takes_says_so_and_the_next_one_works() {
     let dir = Dir::new();
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
     let out = configured(env!("CARGO_BIN_EXE_keelboard"), &dir.board())
         .args(["owner-key", "--copy"])
-        .stdout(writer)
+        .stdout(unread::unread())
         .stderr(Stdio::piped())
         .output()
         .unwrap();

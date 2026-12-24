@@ -24,6 +24,8 @@ use proxy::{says, Act, Proxy};
 mod serving;
 #[path = "common/temp.rs"]
 mod temp;
+#[path = "common/unread.rs"]
+mod unread;
 
 const LONG: Duration = Duration::from_secs(20);
 
@@ -811,11 +813,9 @@ fn a_client_that_is_gone_takes_the_server_with_it() {
 fn a_client_that_reads_no_more_ends_the_server_too() {
     let board = Served::new();
     let mut command = board.command("engineering", &["mcp"]);
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
     let mut child = command
         .stdin(Stdio::piped())
-        .stdout(writer)
+        .stdout(unread::unread())
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
