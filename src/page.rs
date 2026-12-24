@@ -174,6 +174,8 @@ mod tests {
         let together = [
             of("backups.", &causes),
             of("backups.", &next.each_ref().map(String::as_str)),
+            of("backups.own.", &["notWritable", "notWritable.next"]),
+            of("backups.own.", &["full", "full.next"]),
             of("extra.other", &["", "None", "Gone", "GoneNone"]),
             of("heard.before.", &["yes", "no", "unknown"]),
             of("heard.after.", &["yes", "no", "unknown"]),

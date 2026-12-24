@@ -58,7 +58,7 @@ pub fn try_template(template: &Path, ask: Option<&Path>, out: Option<&Path>) -> 
     }
     let corrected = shown.get_mut(1).map(|second| second["ask"].take());
     let mut given = shown.swap_remove(0);
-    speak(&mut given, Language::English);
+    speak(&mut given, &html, Language::English);
     given["kinds"] = carried.kinds.into();
     given["carried"] = carried.files.into();
     let Document { before, after } = Document::of(&html);

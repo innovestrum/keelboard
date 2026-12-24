@@ -274,7 +274,7 @@ class Stage {
     return isPressed;
   }
 
-  act({ pong, begun, ready, height, error, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter }, isPressed) {
+  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) {
       this.begun = true;
@@ -291,7 +291,7 @@ class Stage {
     if (Array.isArray(covers)) this.covers = covers;
     if (this.ready) this.settleCovers(this.covers);
     if (height > 0) this.grow(height);
-    if (typeof error === "string") this.broke(error, line);
+    if (typeof error === "string") this.broke(error, line, says);
     if (typeof blocked === "string") {
       this.report(`wanted ${blocked}, and nothing comes from the internet`, line);
       this.say(t("stage.elsewhere", { address: blocked.slice(0, 200) }));
@@ -338,9 +338,10 @@ class Stage {
     inPlace(() => (this.frame.style.height = `${this.height}px`));
   }
 
-  broke(error, line) {
+  /** `says` is the same for the owner, if it is ours and not the template's. */
+  broke(error, line, says) {
     this.report(error, line);
-    const text = `${error}${line > 0 ? t("stage.line", { n: line }) : ""}`.slice(0, 300);
+    const text = `${typeof says === "string" ? says : error}${line > 0 ? t("stage.line", { n: line }) : ""}`.slice(0, 300);
     if (this.ready) this.say(t("stage.error", { text }));
     else this.fail(t("stage.broken", { text }));
   }

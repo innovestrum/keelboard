@@ -125,6 +125,11 @@ fn title_in(html: &str) -> Option<&str> {
     named(html, "title").next()?.content(html)
 }
 
+/// What the author says that the template speaks.
+pub(crate) fn language_in(html: &str) -> Option<&str> {
+    named(html, "html").find_map(|tag| tag.attribute("lang"))
+}
+
 fn meta_in(html: &str) -> Option<Tag<'_>> {
     named(html, "meta").find(|tag| tag.attribute("name") == Some(META))
 }

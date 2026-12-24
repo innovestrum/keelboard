@@ -16,7 +16,7 @@ const SAID = `(() => {
   return [...said].filter(Boolean);
 })()`;
 /** Names, which no language translates. */
-const NAMES = /\b(engineering|design|keelboard|Docker|Escape|Enter|Tab|OK|passkey|JavaScript|PowerShell|Windows|Mac|Linux|macOS|Wayland|X11|https?:\S+|docs\/\S+|tracker\.example|issue|KB)\b/g;
+const NAMES = /\b(engineering|design|keelboard|Docker|Escape|Enter|Tab|OK|passkey|JavaScript|PowerShell|Windows|Mac|Chrome|Linux|macOS|Wayland|X11|https?:\S+|docs\/\S+|tracker\.example|issue|KB)\b/g;
 /** What has no room. A row cuts its texts with a mark, because they are the ask's. */
 const CUT = `[...document.querySelectorAll("button, #count, #to-answer, dd")].filter((n) => n.checkVisibility() && (n.scrollWidth > n.clientWidth + 1 || n.getBoundingClientRect().right > (n.closest(".column")?.getBoundingClientRect().right ?? Infinity) + 1 || (n.matches(".tight button, #send-all") && n.offsetHeight > 46))).map((n) => n.innerText).concat(document.documentElement.scrollWidth > innerWidth ? ["the page is wider than the window"] : [])`;
 const COUNT = `document.getElementById("count").innerText`;
@@ -155,14 +155,35 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
       return page;
     },
 
+    async "language: what we say of a broken template is the owner's language, and the agent reads English"() {
+      // The first line of a template can go by the language already.
+      const speaks = `<title>For a check</title><script type="application/json" id="example">{}</script><p id="n"></p><script>
+        document.querySelector("#n").textContent = (1234.5).toLocaleString(document.documentElement.lang); addEventListener("click", () => dispatchEvent(new ErrorEvent("error", { message: "Script error." })));</script>`;
+      await fresh({ language: "uk", templates: { speaks } });
+      await push("one", ask({ template: "speaks", data: {} }));
+      const page = await openTab();
+      await page.load();
+      await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
+      const frame = await browser.frameIn(page, "one");
+      assert.match(await frame.get(`document.querySelector("#n").textContent`), /^1\s234,5$/);
+      let told;
+      await page.intercept("*/problem", (request) => ((told = request.postData), null));
+      // As WebKit tells of an error in there.
+      await frame.get(`document.body.click()`);
+      await page.until("the owner reads it", `document.body.innerText.includes("цей браузер не каже, яка саме")`);
+      await nothingEnglish(page, "an error without a name");
+      assert.match(told, /keeps to itself/);
+      return page;
+    },
+
     async "language: a template that names its own keeps it"() {
-      const its = `<html lang="de"><title>For a check</title><script type="application/json" id="example">{}</script><p>Hallo</p>`;
+      const its = `<html lang="de"><title>For a check</title><script type="application/json" id="example">{}</script><p>Hallo</p><script>window.first = document.documentElement.lang</script>`;
       await fresh({ templates: { its } });
       await push("one", { template: "its", data: {} });
       const page = await openTab();
       await page.load();
       await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
-      assert.equal(await (await browser.frameIn(page, "one")).get("document.documentElement.lang"), "de");
+      assert.equal(await (await browser.frameIn(page, "one")).get("[first, document.documentElement.lang].join()"), "de,de");
       return page;
     },
   };

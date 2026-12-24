@@ -3,7 +3,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::file::{interface_in, INTERFACE};
+use super::file::{interface_in, language_in, INTERFACE};
 use crate::language::Language;
 use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 
@@ -74,9 +74,11 @@ pub(crate) fn given(id: &str, version: i64, ask: &Value, data: Value, files: &st
     })
 }
 
-/// What is ours in the frame, in the owner's language. The ask and its template speak their own.
-pub(crate) fn speak(given: &mut Value, language: Language) {
+/// What is ours in the frame, in the owner's language. The ask and its template `html` speak their own: our `<html>`
+/// stands before the template's, so what that says of its language would be lost.
+pub(crate) fn speak(given: &mut Value, html: &str, language: Language) {
     given["language"] = language.code().into();
+    given["lang"] = language_in(html).unwrap_or(language.code()).into();
     given["words"] = language.words_in_frame().into();
 }
 

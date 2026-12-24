@@ -473,5 +473,7 @@
   "frame.flip": "{name}. Press for {next}",
   "frame.previous": "Previous",
   "frame.next": "Next",
-  "frame.zoom": "Zoom"
+  "frame.zoom": "Zoom",
+  "frame.mute": "an error, but this browser doesn't say which: open the ask in Chrome to see it",
+  "frame.tooNew": "it was written for a newer keelboard than this one (interface {n})"
 }

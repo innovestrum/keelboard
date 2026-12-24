@@ -6,8 +6,8 @@
 
 const frame = (() => {
   const NOT_NOW = "it counts only while the owner clicks or types in the template, so nothing was prepared";
-  /** WebKit keeps the text of an error in such a frame to itself. */
-  const MUTE = "an error, but this browser doesn't say which: open the ask in Chrome to see it";
+  /** For the agent. WebKit keeps the text of an error in such a frame to itself. */
+  const MUTE = "an error that the owner's browser keeps to itself. Chrome would name it";
   /** Below what the board can read, with room for what is around it. */
   const DEEPEST = 64;
   const TOLD_EVERY = 1_000;
@@ -15,10 +15,9 @@ const frame = (() => {
   const PRESS_LASTS = 30_000;
 
   const source = document.getElementById("keelboard-given");
-  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks, language, words } = JSON.parse(source.textContent);
+  const { ask: given, files, kinds, limits, tooNew, carried = {}, marks, language, lang, words } = JSON.parse(source.textContent);
   const { t } = speaker(language, words);
-  // A template that names a language of its own keeps it.
-  document.addEventListener("DOMContentLoaded", () => (document.documentElement.lang ||= language), { once: true });
+  document.documentElement.lang = lang;
   /** Lines above the template: an error names the one in the author's own file. */
   const ours = Number(source.dataset.lines);
   source.remove();
@@ -243,8 +242,9 @@ const frame = (() => {
   const lineIn = (stack) => lineOf(Number(/(?:\/_frame\/|about:srcdoc)[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
   addEventListener("error", ({ message, lineno, error }) => {
     if (!message) return;
-    const text = /^Script error\.?$/.test(message) ? MUTE : message.replace(/^Uncaught /, "");
-    tell({ error: text, line: lineOf(lineno) || lineIn(error?.stack), ready });
+    const isMute = /^Script error\.?$/.test(message);
+    const told = isMute ? { error: MUTE, says: t("frame.mute") } : { error: message.replace(/^Uncaught /, "") };
+    tell({ ...told, line: lineOf(lineno) || lineIn(error?.stack), ready });
   });
   addEventListener("unhandledrejection", ({ reason }) => {
     tell({ error: String(reason?.message ?? reason), line: lineIn(reason?.stack), ready });
@@ -264,6 +264,6 @@ const frame = (() => {
   });
   // The page then knows that the frame is there, and that a silence is the template's.
   tell({ begun: true });
-  if (tooNew) tell({ error: `it was written for a newer keelboard than this one (interface ${tooNew})` });
+  if (tooNew) tell({ error: `it needs interface ${tooNew}, and this board is older: a person has to update it`, says: t("frame.tooNew", { n: tooNew }) });
   return parts;
 })();

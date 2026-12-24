@@ -189,7 +189,7 @@ async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response 
     let data = ask.get("data");
     let data = data.map_or_else(|| json!({}), |data| at_base(data, &base));
     let mut given = document::given(&frame.ask, frame.version, &ask, data, &base);
-    document::speak(&mut given, stage.language);
+    document::speak(&mut given, &html, stage.language);
     let html = match document::too_new(&html) {
         // It could use something that isn't here. The page then says why it shows nothing.
         Some(interface) => {
