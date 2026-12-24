@@ -50,20 +50,30 @@
     main.strip.many .kb-stage { height: auto; }
   }
 
-  /* In the room beside the text: one as large as that allows, all of them on its spot, and the row below it. */
-  main.large { display: grid; grid-template: auto auto / minmax(0, 1fr); gap: 0; }
-  .large > kb-media:not([data-kind="sound"], :popover-open) { grid-area: 1 / 1 / 3 / 2; display: grid; grid-template-rows: subgrid; }
+  /* Where the board offers it a place (ADR-0009): one is large, all of them are on its spot, and the row stands below
+     or beside. The sizes are worked out below, and no picture that comes late changes them. */
+  main:is(.large, .line) > :not(:popover-open) > .kb-stage:not(.kb-sound) { height: var(--box); align-items: center; }
+  main.large { display: grid; grid-template: var(--box) auto auto / minmax(0, 1fr); gap: 0; }
+  main.large.aside { grid-template-columns: minmax(0, 1fr) var(--tile); column-gap: 12px; }
+  .large > kb-media { grid-column: 1; }
+  .large > kb-media:not([data-kind="sound"], :popover-open) { grid-row: 1 / 3; display: grid; grid-template-rows: subgrid; }
   .large > kb-media:not(.on, [data-kind="sound"], :popover-open) { visibility: hidden; }
   .large > kb-media:not([data-kind="sound"], :popover-open) > kb-pick { display: none; }
   .large > [data-kind="sound"] { margin-top: 12px; }
-  .large .kb-stage:not(.kb-sound) { align-items: center; }
-  .large > :not(:popover-open) video { width: min(100%, var(--wide), var(--kb-tall) / var(--kb-ratio, 1)); margin: 0 auto; }
+  .large > :not(:popover-open) > .kb-bar { align-self: start; }
+  main:is(.large, .line) > :not(:popover-open) video { width: min(100%, max(320px, var(--kb-most, 0px)), var(--kb-tall) / var(--kb-ratio, 1)); margin: 0 auto; }
   /* The row says which one it is. */
   .large > .kb-at > .kb-stage:not(:focus-visible)::after { display: none; }
 
   .row { grid-row: 3; display: grid; grid-template-rows: auto auto; grid-auto-flow: column; grid-auto-columns: var(--tile); gap: 0 12px; margin-top: 12px; }
-  .row.runs { padding-bottom: 8px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-  .row > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; min-width: 0; }
+  .row > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; align-content: start; min-width: 0; }
+  .row.runs { overflow: auto hidden; padding-bottom: 8px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .aside > .row { grid-area: 1 / 2 / 4 / 3; grid-template: none / minmax(0, 1fr); grid-auto: auto / none; grid-auto-flow: row; align-content: start; gap: 12px 0; margin: 0; }
+  .aside > .row > div { grid-row: auto; grid-template-rows: auto auto; }
+  .aside > .row.runs { height: var(--run); overflow: hidden auto; padding: 0; }
+  /* The option or the name beside its small picture, in a wide tile. */
+  .row.side { grid-template-rows: auto; }
+  .row.side > div { grid-row: auto; grid-template: auto / var(--thumb-wide) minmax(0, 1fr); column-gap: 8px; }
   .row button:focus-visible { outline-offset: -3px; }
   .thumb { position: relative; display: block; width: 100%; height: var(--thumb); min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); background: var(--stage); color: var(--muted); font-size: 12px; line-height: 1.4; }
   .thumb :is(img, video) { display: block; width: 100%; height: 100%; object-fit: scale-down; }
@@ -72,12 +82,19 @@
   .thumb[aria-current="true"]::after { position: absolute; inset: 0; border: 2px solid var(--text); border-radius: 7px; box-shadow: inset 0 0 0 2px var(--card); content: ""; }
   .play { position: absolute; inset: 0; display: grid; place-items: center; width: 32px; height: 32px; margin: auto; border-radius: 50%; background: var(--card); }
   .play::before { width: 12px; height: 14px; margin-left: 3px; background: var(--text); clip-path: polygon(0 0, 100% 50%, 0 100%); content: ""; }
-  .row p { margin: 4px 0 0; overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .row p { margin: 4px 0 0; overflow: hidden; font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+  .row.side p { display: -webkit-box; margin: 0; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  /* The name of the large one stands below that. */
+  .thumb[aria-current="true"] + p { visibility: hidden; }
   .row kb-pick { margin-top: 8px; }
+  .row.side kb-pick { margin-top: 0; }
   .row .kb-pick { height: 100%; }
   /* Too narrow for all that an option says. Then the page's own list has it. */
   .brief .kb-pick { gap: 8px; padding: 6px 8px; font-size: 13px; }
   .brief .kb-pick small { display: none; }
+  /* From below the digit on, so that the long word stays whole. */
+  .brief .kb-tag { display: block; margin-left: -26px; font-size: 11px; }
+  .probe { position: absolute; display: block; visibility: hidden; }
   .large ~ .hint { display: none; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 </style>
@@ -99,6 +116,11 @@
   main.append(...parts);
   ask.covers = known.filter(Boolean);
 
+  /** The page may offer them before the pictures stand here. */
+  let early = null;
+  let hear = (detail) => (early = detail);
+  addEventListener("kb-places", ({ detail }) => hear(detail));
+
   addEventListener("DOMContentLoaded", () => {
     const seen = parts.filter((media) => media.dataset.kind !== "sound");
     const isMany = seen.length >= MANY && !known.some(Boolean);
@@ -109,7 +131,8 @@
     const many = known.some(Boolean) ? parts.length : seen.length;
     const tile = isMany ? null : inTiles(many);
     if (isMany) goByArrows(seen);
-    if (seen.length) inTheRoom(seen, many, tile);
+    hear = seen.length ? inPlaces(seen, many, tile) : ({ take }) => take("");
+    if (early) hear(early);
   });
 
   /** As many columns as leave the last row full, or else the fewest empty places. */
@@ -134,6 +157,7 @@
     main.after(part("p", { class: "hint" }, ask.labels.files(all.length)));
     const stops = all.map((media) => media.player ?? media.querySelector("button")).filter(Boolean);
     const only = (stop) => stops.forEach((other) => (other.tabIndex = other === stop ? 0 : -1));
+    for (const { bar } of all) for (const button of bar.querySelectorAll("button")) button.tabIndex = -1;
     if (stops.length) only(stops[0]);
     main.addEventListener("focusin", ({ target }) => stops.includes(target) && only(target));
     main.addEventListener("keydown", (event) => {
@@ -148,36 +172,35 @@
   }
 
   /**
-   * Beside the text the page says how high all of it may be (`--kb-room`). There one is large and all stand in a row
-   * below it; or all stand in one row, if none would gain much by that: phone screenshots, small ones, or only one.
+   * The page offers places, below the text and beside it. This tries each with the row below the large picture and
+   * beside it, and takes the one in which the pictures are largest: all of them, not the one that is large just now.
    */
-  function inTheRoom(seen, many, tile) {
-    const [GAP, LOWEST_ROOM, LEAST_TILE, LEAST_WHOLE, MOST_IN_LINE] = [12, 420, 116, 180, 4];
-    /** Else its controls have no room. */
-    const LEAST_CLIP = 320;
-    const { body, documentElement: root } = document;
+  function inPlaces(seen, many, tile) {
+    const { body } = document;
     const isMany = !tile;
+    const textOf = (n) => {
+      const option = known[parts.indexOf(seen[n])];
+      return option ? part("kb-pick", { option }) : part("p", {}, seen[n].caption);
+    };
     const labelOf = (media) => media.caption || ask.options.find(({ key }) => key === known[parts.indexOf(media)])?.label || "";
     const row = part("div", { class: "row", role: "group", "aria-label": ask.labels.all });
+    // A browser makes a stop for Tab of what scrolls and has none in it.
+    if (isMany) row.tabIndex = -1;
     const said = part("p", { class: "unseen", role: "status" });
-    /** Made when there is room for them, so that a narrow window loads no picture twice. */
+    /** Made when there is a place for them, so that a phone loads no picture twice. */
     let thumbs = [];
     let on = null;
 
     function setRow() {
       if (!thumbs.length) {
         thumbs = seen.map(thumbOf);
-        row.append(...thumbs.map((thumb, n) => {
-          const option = known[parts.indexOf(seen[n])];
-          return part("div", {}, thumb, option ? part("kb-pick", { option }) : part("p", {}, seen[n].caption));
-        }));
+        row.append(...thumbs.map((thumb, n) => part("div", {}, thumb, textOf(n))));
       }
-      main.append(row);
+      seen.at(-1).after(row);
     }
 
     function thumbOf(media) {
-      const { kind } = media.dataset;
-      const isClip = kind === "video";
+      const isClip = media.dataset.kind === "video";
       const look = isClip ? part("video", { src: `${media.src}#t=0.001`, preload: "metadata", tabindex: -1 }) : part("img", { src: media.src, alt: "" });
       const thumb = part("button", { type: "button", class: "thumb", "aria-label": ask.labels.enlarge(labelOf(media)), title: media.caption });
       const isLost = () => media.querySelector(".kb-lost b")?.textContent;
@@ -194,12 +217,13 @@
       for (const other of seen) other.classList.toggle("on", other === media);
       thumbs.forEach((thumb, n) => {
         thumb.setAttribute("aria-current", seen[n] === media);
-        thumb.tabIndex = seen[n] === media ? 0 : -1;
+        // A set has one stop for Tab, which is the large one.
+        thumb.tabIndex = seen[n] === media && !isMany ? 0 : -1;
       });
       if (!row.isConnected) return;
-      const { left, right } = thumbs[seen.indexOf(media)].getBoundingClientRect();
-      const box = row.getBoundingClientRect();
-      if (left < box.left || right > box.right) row.scrollLeft += left - box.left - (box.width - right + left) / 2;
+      const [one, all] = [thumbs[seen.indexOf(media)].parentElement, row].map((node) => node.getBoundingClientRect());
+      if (one.left < all.left || one.right > all.right) row.scrollLeft += one.left - all.left - (all.width - one.width) / 2;
+      if (one.top < all.top || one.bottom > all.bottom) row.scrollTop += one.top - all.top - (all.height - one.height) / 2;
     }
 
     const showOption = (key) => {
@@ -216,8 +240,9 @@
     });
     row.addEventListener("click", ({ target }) => showOption(target.closest("kb-pick")?.option));
     row.addEventListener("keydown", (event) => {
-      const by = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
-      if (!by || event.altKey || !thumbs.includes(event.target)) return;
+      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      const isAlong = event.key.endsWith("t") || main.classList.contains("aside");
+      if (!by || !isAlong || event.altKey || !thumbs.includes(event.target)) return;
       event.preventDefault();
       const next = (thumbs.indexOf(event.target) + by + thumbs.length) % thumbs.length;
       show(seen[next]);
@@ -225,91 +250,213 @@
     });
     ask.onchange = () => showOption(ask.current.choice);
 
-    // ---- its size ----
+    // ---- how large each picture is by itself ----
 
-    const sizeOf = ({ player, stage }) => {
+    /** So long all of them are waited for. One that comes later gets into the room that there is then. */
+    const PATIENCE = 1_000;
+    const start = performance.now();
+    const failed = new Set();
+    const sizeOf = ({ player, stage, style }) => {
+      // Before the part itself knows it, the plain tiles can't be measured.
+      if (!style.getPropertyValue("--kb-ratio")) return null;
       const img = stage.querySelector("img");
       const [wide, high] = player ? [player.videoWidth, player.videoHeight] : [img?.naturalWidth, img?.naturalHeight];
-      return wide ? { wide: player ? Math.max(LEAST_CLIP, wide) : wide, ratio: high / wide } : null;
+      // Narrower than that the controls of a clip have no room.
+      return wide ? { wide: player ? Math.max(320, wide) : wide, ratio: high / wide } : null;
     };
+    const isSettled = (media) => Boolean(sizeOf(media)) || failed.has(media) || !(media.canOpen || media.player);
+    /** One that isn't here yet counts as a wide screen. */
+    const sizesNow = () => seen.filter((media) => !failed.has(media) && (media.canOpen || media.player)).map((media) => sizeOf(media) ?? { wide: 1600, ratio: 9 / 16 });
+
     /** In pixels of the picture at most: larger it would only be blurred. */
     const widthIn = ({ wide, ratio }, width, height) => Math.min(wide, width, height / ratio);
     const highest = (sizes, width) => Math.max(...sizes.map((size) => widthIn(size, width, Infinity) * size.ratio));
-    const heightOf = (nodes) => Math.max(...nodes.map((node) => node.offsetHeight));
-
-    /** By sizes that no layout changes, so that it can't go to and fro between the two. */
-    function fitsInLine(sizes, width, room) {
-      const share = (width + GAP) / many - GAP;
-      if (many > MOST_IN_LINE || share < LEAST_WHOLE) return false;
-      return sizes.every((size) => widthIn(size, share, 0.85 * room) >= 0.65 * widthIn(size, width, 0.7 * room));
-    }
-
-    /** As high as the ones that lie need it: a phone's screen beside them would leave a dark strip above and below each. */
-    function wanted(sizes, width, most) {
+    /** Among some that lie, one that stands gets no more height than they: it would leave a strip above and below them. */
+    const setting = (sizes) => {
       const lying = sizes.filter(({ ratio }) => ratio < 0.95);
-      return lying.length ? Math.max(highest(lying, width), Math.min(highest(sizes, width), most)) : highest(sizes, width);
+      return lying.length ? lying : sizes;
+    };
+    const areaIn = (sizes, width, height) => sizes.reduce((sum, size) => sum + widthIn(size, width, height) ** 2 * size.ratio, 0) / sizes.length;
+
+    // ---- how high the words around them are ----
+
+    let heights = new Map();
+    /** Laid out for the eye of nobody, and gone before anything is drawn. */
+    function measured(name, width, className, nodes) {
+      const key = `${name} ${Math.round(width)}`;
+      if (!heights.has(key)) {
+        const probe = part("div", { class: `probe ${className}` }, ...nodes());
+        probe.style.width = `${width}px`;
+        body.append(probe);
+        heights.set(key, [...probe.children].map((node) => node.offsetHeight));
+        probe.remove();
+      }
+      return heights.get(key);
+    }
+    const textsAt = (width, isBrief) => measured(isBrief ? "brief" : "whole", width, isBrief ? "row brief" : "row", () => seen.map((_, n) => textOf(n)));
+    const barAt = (width) => Math.max(...measured("bars", width, "", () => seen.map(({ bar }) => bar.cloneNode(true))));
+    const soundsAt = (width) => {
+      const sounds = parts.filter((media) => media.dataset.kind === "sound");
+      return sounds.length ? measured("sounds", width, "", () => sounds.map(({ src, caption }) => part("kb-media", { src, caption }))).reduce((sum, height) => sum + height + 12, 0) : 0;
+    };
+
+    // ---- the ways to stand in one place ----
+
+    const [GAP, BESIDE] = [12, 8];
+    const [LEAST_TILE, LEAST_WHOLE, LEAST_THUMB, LEAST_BOX] = [100, 180, 64, 160];
+    const range = (from, to, by) => Array.from({ length: Math.max(0, Math.floor((to - from) / by) + 1) }, (_, n) => from + n * by);
+    const isTied = known.some(Boolean);
+    const HOW = [false, ...(isTied ? [true] : [])];
+
+    /** The small ones in tiles of one width: above their words, or with `side` beside them. */
+    function tilesOf(sizes, width) {
+      const ratio = highest(setting(sizes), width) / width;
+      const isLying = ratio < 1;
+      const full = ratio * width;
+      const [least, most] = isLying ? [0.8 * full, full] : [84, Math.min(full, 260)];
+      const under = range(0, 4, 1).map((n) => most - ((most - least) * n) / 4).flatMap((thumb) => HOW.filter((isBrief) => isBrief || width >= LEAST_WHOLE || !isTied).map((isBrief) => ({
+        form: "under", isBrief, thumb, words: textsAt(width, isBrief).map((height, n) => height + (known[parts.indexOf(seen[n])] ? 8 : 4)),
+      })));
+      const shape = Math.max(...setting(sizes).map((size) => size.ratio));
+      const side = range(LEAST_THUMB, 240, 8).map((thumb) => ({ thumb, wide: thumb / shape })).filter(({ wide }) => width - wide - BESIDE >= 150)
+        .map(({ thumb, wide }) => ({ form: "side", isBrief: false, thumb, wide, words: isTied ? textsAt(width - wide - BESIDE, false) : [0] }));
+      return [...under, ...side].map((one) => ({ ...one, heights: one.words.map((height) => (one.form === "side" ? Math.max(one.thumb, height) : one.thumb + height)) }));
     }
 
-    /** What stands around the pictures has its height first, and they get the rest. */
-    function lineUp(room) {
-      tile();
-      const rest = body.offsetHeight - heightOf(seen.map(({ stage }) => stage));
-      main.style.setProperty("--kb-tall", `${Math.max(200, room - rest - 2)}px`);
-    }
-
-    function enlarge(sizes, width, room, isBrief) {
-      const all = (width + GAP) / seen.length - GAP;
+    function below({ width }, sizes, height) {
+      const share = (width + GAP) / seen.length - GAP;
       // One is cut at the edge, so that one sees that there are more.
-      const share = all >= LEAST_TILE ? all : (width + GAP) / (Math.floor((width + GAP) / (150 + GAP)) + 0.5) - GAP;
-      row.classList.toggle("runs", all < LEAST_TILE);
-      row.classList.toggle("brief", isBrief || share < LEAST_WHOLE);
-      row.style.setProperty("--tile", `${share}px`);
-      const rest = body.offsetHeight - heightOf(seen.map(({ stage }) => stage)) - heightOf(thumbs);
-      const want = wanted(sizes, width - 2, 0.3 * room) + 2;
-      const thumb = Math.min(wanted(sizes, share - 2, 84) + 2, 0.75 * share);
-      const small = Math.max(Math.min(84, thumb), Math.min(thumb, room - rest - want));
-      const tall = Math.min(want, room - rest - small);
-      if (tall < 0.6 * want && !row.classList.contains("brief") && row.querySelector("kb-pick")) return enlarge(sizes, width, room, true);
-      row.style.setProperty("--thumb", `${Math.floor(small)}px`);
-      main.style.setProperty("--kb-tall", `${Math.max(200, Math.floor(tall) - 2)}px`);
+      const cut = (about) => (width + GAP) / (Math.floor((width + GAP) / (about + GAP)) + 0.5) - GAP;
+      const runs = share < LEAST_TILE;
+      return (runs ? [180, 150, 120].map(cut) : [share]).flatMap((tile) => tilesOf(sizes, tile).filter(({ form }) => !runs || form === "under").map((one) =>
+        ({ ...one, kind: "below", tile, runs, large: width, box: height - barAt(width) - GAP - Math.max(...one.heights) - (runs ? 8 : 0) })));
     }
+
+    function aside({ width }, sizes, height) {
+      return range(120, Math.min(400, 0.45 * width), 20).flatMap((tile) => tilesOf(sizes, tile).map((one) => {
+        const large = width - tile - GAP;
+        const all = one.heights.reduce((sum, each) => sum + each + GAP, -GAP);
+        return { ...one, kind: "aside", tile, runs: all > height, large, box: height - barAt(large) };
+      })).filter(({ runs }) => !runs || seen.length > 6);
+    }
+
+    /** All in one row and equally large, with the words below each. */
+    function inLine({ width }, sizes, height) {
+      const tile = (width + GAP) / many - GAP;
+      if (many > 4 || (many > 1 && tile < LEAST_WHOLE)) return [];
+      const words = isTied ? Math.max(...textsAt(tile, false)) + 16 : 0;
+      return [{ kind: "line", form: "under", isBrief: false, thumb: 0, large: tile, box: height - barAt(tile) - words }];
+    }
+
+    function waysIn(place, sizes) {
+      const height = place.height - soundsAt(place.width) - 1;
+      const ways = [...inLine(place, sizes, height), ...(seen.length > 1 ? [...below(place, sizes, height), ...aside(place, sizes, height)] : [])];
+      return ways.filter(({ box }) => box >= LEAST_BOX).map((way) => {
+        const box = Math.floor(Math.min(way.box, Math.ceil(highest(setting(sizes), way.large - 2)) + 2));
+        return { ...way, place, box, area: areaIn(sizes, way.large - 2, box - 2) };
+      });
+    }
+
+    // ---- which of them ----
+
+    /** So near to the largest is as good, and then the first in this order: so asks don't differ for a few pixels. */
+    const TIE = 0.95;
+    const ORDER = ["above", "beside", "below", "aside", "under", "side"];
+    /** What an option leads to stands with its picture, unless that costs so much of it. */
+    const BRIEF = 0.8;
+    const worth = ({ area, isBrief }) => area * (isBrief ? BRIEF : 1);
+    const nameOf = ({ place, kind, form }) => `${place.at} ${kind} ${form}`;
+
+    function largest(ways) {
+      const most = Math.max(...ways.map(worth));
+      const rank = ({ place, kind, form, thumb }) => [...[place.at, kind, form].map((name) => ORDER.indexOf(name)), -thumb];
+      const isBefore = (a, b) => rank(a).map((n, at) => n - rank(b)[at]).find(Boolean) ?? 0;
+      return ways.filter((way) => worth(way) >= TIE * most).sort(isBefore)[0];
+    }
+
+    /** How large they would be in plain tiles, as in a frame that is offered no place. */
+    function plainArea(width) {
+      lay(null);
+      main.style.width = `${width}px`;
+      tile?.();
+      const areas = seen.map(({ player, stage }) => player ?? stage.querySelector("img")).filter(Boolean).map((node) => node.offsetWidth * node.offsetHeight);
+      return areas.reduce((sum, area) => sum + area, 0) / Math.max(1, areas.length);
+    }
+
+    function choose(places, sizes, kept) {
+      const all = places.filter(({ at }) => at).flatMap((place) => waysIn(place, sizes));
+      const again = all.filter((way) => kept && nameOf(way).startsWith(kept));
+      if (again.length) return largest(again);
+      const plain = TIE * plainArea(places.find(({ at }) => !at).width);
+      // A long text stands above only where there is no room beside it.
+      const tried = [all.filter(({ place }) => !place.isHigh), all].map((ways) => bestOf(ways, sizes));
+      return tried.find((way) => way && way.area >= plain) ?? null;
+    }
+
+    function bestOf(ways, sizes) {
+      const lines = ways.filter(({ kind }) => kind === "line");
+      const others = ways.filter(({ kind }) => kind !== "line");
+      const [line, large] = [lines, others].map((some) => (some.length ? largest(some) : null));
+      // None would gain much by being the large one: phone screenshots, small ones, or the only one.
+      const gains = (size) => widthIn(size, line.large - 2, line.box - 2) < 0.65 * widthIn(size, large.large - 2, large.box - 2);
+      return line && !(large && sizes.some(gains)) ? line : large;
+    }
+
+    // ---- as it is then ----
 
     let covered = "";
-    function fit() {
-      // The board lays out the one that has the full window.
-      if (document.querySelector(":popover-open")) return;
-      // The frame's height is a whole number, rounded up.
-      const room = (parseFloat(getComputedStyle(root).getPropertyValue("--kb-room")) || 0) - 1;
-      const sizes = seen.map(sizeOf).filter(Boolean);
-      const width = main.clientWidth;
-      const isRoom = room >= LOWEST_ROOM && sizes.length > 0;
-      const isLine = isRoom && fitsInLine(sizes, width, room);
-      const isLarge = isRoom && !isLine;
-      main.classList.toggle("line", isLine);
-      main.classList.toggle("large", isLarge);
-      main.classList.toggle("tiles", !isLarge && !isMany);
-      main.classList.toggle("many", !isLarge && isMany);
-      const isNew = isLarge && !row.isConnected;
-      if (isNew) setRow();
-      else if (!isLarge) row.remove();
-      for (const { player, style } of seen) if (player) style.setProperty("--wide", `${Math.max(LEAST_CLIP, player.videoWidth)}px`);
-      if (isLine) lineUp(room);
-      else if (isLarge) enlarge(sizes, width, room, false);
-      else {
-        main.style.removeProperty("--kb-tall");
-        tile?.();
+    function lay(way) {
+      const isLarge = Boolean(way) && way.kind !== "line";
+      const names = { large: isLarge, aside: way?.kind === "aside", line: way?.kind === "line", tiles: !isLarge && !isMany, many: !way && isMany };
+      for (const [name, isSo] of Object.entries(names)) main.classList.toggle(name, isSo);
+      const set = (node, name, pixels) => (pixels ? node.style.setProperty(name, `${pixels}px`) : node.style.removeProperty(name));
+      set(main, "width", way?.place.width);
+      set(main, "--box", way?.box);
+      set(main, "--kb-tall", way && way.box - 2);
+      set(main, "--tile", isLarge && way.tile);
+      if (way?.kind === "line") main.style.setProperty("--columns", many);
+      if (!isLarge) {
+        row.remove();
+        return;
       }
-      if (isNew) show(on);
-      const covers = isLarge && row.classList.contains("brief") ? [] : known.filter(Boolean);
+      row.className = `row ${way.form}${way.isBrief ? " brief" : ""}${way.runs ? " runs" : ""}`;
+      set(row, "--thumb", Math.floor(way.thumb));
+      set(row, "--thumb-wide", way.wide && Math.floor(way.wide));
+      set(row, "--run", way.runs && way.box + barAt(way.large));
+      if (!row.isConnected) setRow();
+      show(on);
+    }
+
+    let offer = null;
+    let sizes = [];
+    function settle() {
+      if (!offer || (!seen.every(isSettled) && performance.now() - start < PATIENCE)) return;
+      const { places, kept, take } = offer;
+      offer = null;
+      if (!kept || !sizes.length) sizes = sizesNow();
+      const way = places.length && sizes.length ? choose(places, sizes, kept) : null;
+      lay(way);
+      if (!way) tile?.();
+      const covers = way?.isBrief ? [] : known.filter(Boolean);
       if (covers.join() !== covered) ask.covers = covers;
       covered = covers.join();
+      take(way ? nameOf(way) : "");
     }
 
     main.after(said);
     show(seen.find((media) => ask.current.choice && known[parts.indexOf(media)] === ask.current.choice) ?? seen[0]);
-    addEventListener("resize", fit);
-    for (const sign of ["load", "loadedmetadata", "toggle"]) main.addEventListener(sign, fit, true);
-    new ResizeObserver(fit).observe(main);
-    fit();
+    for (const sign of ["load", "loadedmetadata", "error"]) {
+      main.addEventListener(sign, ({ target, type }) => {
+        const media = target.closest("kb-media");
+        if (type === "error" && media) failed.add(media);
+        // A picture tells its part of its size only after this.
+        setTimeout(settle);
+      }, true);
+    }
+    setTimeout(settle, PATIENCE + 10);
+    return (detail) => {
+      offer = detail;
+      settle();
+    };
   }
 </script>

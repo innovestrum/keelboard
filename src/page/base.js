@@ -106,9 +106,6 @@ const isDone = ({ status }) => status === 204;
 /** The list, the question and the answer beside each other, each scrolling by itself. As in board.css. */
 const wide = matchMedia("(width >= 760px)");
 
-/** There what is shown can stand beside the text, and hears how high it may be. As in board.css. */
-const roomy = matchMedia("(width >= 1720px)");
-
 /** What scrolls this: its column, or the page where there is only one. */
 const scrollerOf = (node) => (wide.matches && node.closest(".column")) || document.documentElement;
 

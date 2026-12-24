@@ -110,6 +110,9 @@ function hideAround(node) {
   };
 }
 
+/** Our gallery, and no other template or gallery with it: then its pictures are what the ask is about. */
+const isGalleryAlone = (ask, files) => (files ? !ask.template : ask.template === "gallery" && !hasShown(ask));
+
 /**
  * The template of `ask` in the element `root`, or with `files` its files, drawn by our gallery. `owner` has
  * `marks()`, and `take(parts, sure)` where it can be answered.
@@ -138,9 +141,9 @@ class Stage {
     this.numbers = [];
     /** The last key of the page that it was told of. */
     this.keyed = { code: "", at: -Infinity };
-    /** How many pictures and clips it shows. Until it says so, as many as the ask has for our gallery. */
-    this.pictures = (files ? ask.files.filter(isShown) : (ask.template === "gallery" && ask.data?.items) || []).length;
-    this.settlePictures();
+    // Until the board says whose it is, by the name.
+    if (isGalleryAlone(ask, files)) this.placement = new Placement(this);
+    else Placement.clear(root);
     if (running.froze(this.name)) this.fail(t("stage.froze"), { again: true });
     else this.start();
   }
@@ -182,8 +185,8 @@ class Stage {
     this.window = el("div", { className: "window" }, this.bar, place);
     this.root.replaceChildren(this.window, this.lines);
     this.root.hidden = false;
-    this.settlePictures();
-    this.watchRoom();
+    if (!this.ours) this.dropPlacement();
+    this.placement?.watch();
     stages.add(this);
     running.note(this.name);
     this.timer = setInterval(() => this.ping(), PING);
@@ -193,13 +196,18 @@ class Stage {
     this.turn = null;
     this.drop();
     clearInterval(this.timer);
-    this.sizes?.disconnect();
+    this.placement?.stop();
     suspects.delete(this);
     if (!stages.delete(this)) return;
     this.shrink();
     running.forget(this.name);
     this.shadow.host.remove();
     Object.assign(this, { frame: null, ready: false });
+  }
+
+  dropPlacement() {
+    this.placement?.drop();
+    this.placement = null;
   }
 
   restart() {
@@ -280,16 +288,13 @@ class Stage {
     return isPressed;
   }
 
-  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, pictures, key, enter }, isPressed) {
+  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter, layout }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) {
       this.begun = true;
       this.tell(keysForFrame());
-      // What was told before that, nobody has heard.
-      this.room = 0;
-      this.tellRoom();
+      this.placement?.offer(true);
     }
-    if (Number.isInteger(pictures)) this.settlePictures(pictures);
     if (Array.isArray(can) && Array.isArray(numbers)) {
       Object.assign(this, { can, numbers });
       renderKeys();
@@ -300,7 +305,8 @@ class Stage {
     }
     if (Array.isArray(covers)) this.covers = covers;
     if (this.ready) this.settleCovers(this.covers);
-    if (height > 0) this.grow(height);
+    if (typeof layout === "string") this.placement?.take(layout);
+    if (height > 0 && !this.placement?.holds(height)) this.grow(height);
     if (typeof error === "string") this.broke(error, line, says);
     if (typeof blocked === "string") {
       this.report(`wanted ${blocked}, and nothing comes from the internet`, line);
@@ -338,50 +344,6 @@ class Stage {
     if (all === this.coversAll) return;
     this.coversAll = all;
     this.owner.hasChanged?.();
-  }
-
-  // ---- the room it has ----
-
-  /** No other template or gallery stands with it. */
-  get isAlone() {
-    return this.files ? !this.ask.template : !hasShown(this.ask);
-  }
-
-  /** board.css gives the pictures of our gallery more of the width than what an agent's template shows. */
-  settlePictures(pictures = this.pictures) {
-    this.pictures = pictures;
-    const isGallery = (this.files || this.ask.template === "gallery") && (this.ours || !this.frame);
-    if (isGallery && this.isAlone && pictures) this.root.dataset.pictures = pictures > 1 ? "many" : "one";
-    else delete this.root.dataset.pictures;
-  }
-
-  /** The frame is as high as its content, and only the page knows how much of that the window can show. */
-  watchRoom() {
-    this.room = 0;
-    this.sizes = new ResizeObserver(() => this.tellRoom());
-    // Also the text above it, which can get higher with a correction.
-    for (const node of [this.root, scrollerOf(this.root), ...this.root.parentElement.parentElement.children]) this.sizes.observe(node);
-  }
-
-  tellRoom() {
-    if (!this.frame || this.giveBack) return;
-    const room = this.roomLeft();
-    if (room === this.room) return;
-    this.room = room;
-    this.tell({ room });
-  }
-
-  /** How high it may be without a reason to scroll, beside a text or below a short one. 0 in a narrower window. */
-  roomLeft() {
-    if (!roomy.matches || !this.isAlone) return 0;
-    const column = scrollerOf(this.root);
-    const side = this.root.parentElement;
-    const { paddingTop, paddingBottom } = getComputedStyle(column);
-    const isBeside = getComputedStyle(side).getPropertyValue("--held") === "sticky";
-    const start = column.getBoundingClientRect().top + parseFloat(paddingTop) - column.scrollTop;
-    const above = isBeside ? 0 : side.getBoundingClientRect().top - start;
-    const others = side.offsetHeight - this.frame.offsetHeight;
-    return Math.max(0, Math.floor(column.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) - above - others));
   }
 
   /** What the owner is writing below stays where it is. */
@@ -571,7 +533,7 @@ class Stage {
     this.giveBack = null;
     this.from?.focus({ preventScroll: true });
     this.tell({ full: false });
-    this.tellRoom();
+    this.placement?.offer();
     // "Back" on a phone has done this already.
     if (history.state?.full) history.back();
   }
@@ -601,6 +563,7 @@ class Stage {
     if (what) this.report(what, 0);
     const wasInside = this.frame && this.isInside();
     this.stop();
+    this.dropPlacement();
     const start = el("button", { type: "button", textContent: t("stage.again") });
     start.addEventListener("click", () => {
       this.root.replaceChildren();

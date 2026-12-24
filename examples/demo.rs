@@ -249,12 +249,12 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
 
 /// A set to go through, with a clip in it, and options that stand beside it.
 fn seed_set(store: &mut Store) -> Outcome<()> {
-    let clip = store.put_blob(CLIP, "video/mp4")?.id.url();
+    let clip = looks::clip(store)?;
     let mut items = vec![json!({ "file": clip, "caption": "Watering, a short clip" })];
     for (at, colour) in [LEAF, BUTTON, INK, WHITE].into_iter().enumerate() {
-        let photo = Sketch::new(480, 320)
-            .draw([0, 0, 480, 320], PALE)
-            .draw([60 + at * 60, 40, 160, 240], colour);
+        let photo = Sketch::new(1600, 900)
+            .draw([0, 0, 1600, 900], PALE)
+            .draw([240 + at * 240, 110, 480, 680], colour);
         let photo = store.put_blob(&photo.png(), "image/png")?.id.url();
         items.push(json!({ "file": photo, "caption": format!("Photo {}", at + 1) }));
     }
@@ -371,18 +371,25 @@ fn basket(pay: usize) -> Sketch {
 
 /// A wide page: the photo in one box, and lines of text that start with another.
 fn plant_page(photo: [usize; 4], [x, y, width, line]: [usize; 4]) -> Sketch {
+    const SCALE: usize = 2;
     let [left, top, wide, high] = photo;
-    Sketch::new(640, 400)
-        .draw([0, 0, 640, 50], INK)
-        .draw(photo, PALE)
-        .draw(
+    let boxes = [
+        ([0, 0, 640, 400], WHITE),
+        ([0, 0, 640, 50], INK),
+        (photo, PALE),
+        (
             [left + wide / 4, top + high / 5, wide / 2, high * 3 / 5],
             LEAF,
-        )
-        .draw([x, y, width / 2, line + 4], INK)
-        .draw([x, y + 28, width, line], PALE)
-        .draw([x, y + 48, width * 3 / 4, line], PALE)
-        .draw([x, y + 66, 130, 24], BUTTON)
+        ),
+        ([x, y, width / 2, line + 4], INK),
+        ([x, y + 28, width, line], PALE),
+        ([x, y + 48, width * 3 / 4, line], PALE),
+        ([x, y + 66, 130, 24], BUTTON),
+    ];
+    let page = Sketch::new(640 * SCALE, 400 * SCALE);
+    boxes.into_iter().fold(page, |page, (place, colour)| {
+        page.draw(place.map(|n| n * SCALE), colour)
+    })
 }
 
 /// One ask for each way to end.

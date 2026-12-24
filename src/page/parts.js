@@ -173,7 +173,7 @@
 
     sizePlayer() {
       const { videoWidth: width, videoHeight: height } = this.player;
-      if (width) this.style.setProperty("--kb-ratio", height / width);
+      if (width) for (const [name, value] of [["ratio", height / width], ["most", `${width}px`]]) this.style.setProperty(`--kb-${name}`, value);
       else if (this.dataset.kind === "video") this.bar.prepend(el("span", "kb-note", t("frame.noPicture")));
     }
 
@@ -510,7 +510,7 @@
   function tellUses() {
     clearTimeout(telling);
     telling = setTimeout(() => {
-      const now = { can: uses(), numbers: numbersSeen().map(({ option }) => option), pictures: shownParts().filter(({ canOpen }) => canOpen).length };
+      const now = { can: uses(), numbers: numbersSeen().map(({ option }) => option) };
       if (JSON.stringify(now) === told) return;
       told = JSON.stringify(now);
       tell(now);

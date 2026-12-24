@@ -603,20 +603,43 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 /* A long text would push it out of sight. From 2200 px a picture gets as high beside the text as below it, 620 px
    (`--kb-tall` in parts.css), so there it stands beside a short one too. */
 @media (width >= 1720px) {
-  :root { --words: round(max(440px, 0.4 * var(--middle)), 1px); }
-  .thing { --beside: var(--words) min(1280px, var(--middle) - var(--xl) - var(--words)); column-gap: var(--xl); align-items: start; }
+  :root { --words: round(max(440px, 0.4 * var(--middle)), 1px); --beside: var(--words) min(1280px, var(--middle) - var(--xl) - var(--words)); }
+  .thing { column-gap: var(--xl); align-items: start; }
   .thing:has([data-wordy]):has(.stage:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
 }
 @media (width >= 2200px) {
   :root { --words: round(min(680px, var(--middle) - var(--xl) - 886px), 1px); }
   .thing:has(.stage:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
 }
-/* Pictures get as much as leaves the text a column that can be read. One alone gets larger below a short text, with all of the width. */
-@media (width >= 1720px) {
-  .thing:has([data-pictures]:not([hidden])) { --words: round(max(360px, 0.284 * var(--middle)), 1px); }
-  .thing:has([data-pictures="many"]:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
-  .thing:has([data-pictures="one"]:not([hidden])):not(:has([data-wordy])) { grid-template-columns: var(--middle); --held: static; }
-  [data-pictures="one"] > .window:not(.full) > .frame { max-width: none; }
+/* Our gallery takes the place in which its pictures are largest (place.js): below a low strip with the text, or beside it. */
+@media (width >= 760px) {
+  .unplaced { opacity: 0; }
+  [data-place] > .window:not(.full) > .frame { max-width: none; }
+  .thing:has(.stage[data-place="beside"]:not([hidden])) {
+    --said: round(clamp(360px, 0.284 * var(--middle), 520px), 1px);
+    grid-template-columns: var(--said) calc(var(--middle) - var(--xl) - var(--said));
+    column-gap: var(--xl);
+    align-items: start;
+    --held: sticky;
+  }
+  .thing:has(.stage[data-place="above"]:not([hidden])) {
+    grid-template-columns: var(--middle);
+    --held: static;
+    .story { columns: 340px 2; column-gap: var(--xl); max-width: calc(2 * 72ch + var(--xl)); }
+    .refs { margin-bottom: var(--m); }
+  }
+  /* The title and the refs on the left, and the rest beside them from the first line on. */
+  .thing:has(.stage[data-strip="side"]:not([hidden])) .said {
+    display: grid;
+    grid-template: repeat(3, auto) 1fr / fit-content(40%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: calc(2 * var(--xl));
+    > * { grid-column: 1; }
+    /* How old the ask is gets wider with time, and must not push the text. */
+    > .first { width: 0; min-width: 100%; }
+    > .heading { min-width: 240px; margin-top: 0; }
+    > .story { grid-area: 1 / 2 / -1 / 3; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -191,16 +191,20 @@ const frame = (() => {
     if (typeof data.full === "boolean") parts.full?.(data.full);
     if (typeof data.keys === "boolean") parts.keys?.(data.keys, data.askKeys);
     if (typeof data.key === "string") parts.key?.(data.key);
-    if (Number.isFinite(data.room)) setRoom(data.room);
+    if (Array.isArray(data.places)) offer(data);
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
 
-  /** How high the template may be and still be seen whole without scrolling. 0 in a window that isn't wide. */
-  function setRoom(room) {
-    if (room > 0) document.documentElement.style.setProperty("--kb-room", `${room}px`);
-    else document.documentElement.style.removeProperty("--kb-room");
-    // For a script it is what a window of another size is.
-    dispatchEvent(new Event("resize"));
+  /**
+   * For our gallery: where it can stand, how wide and how high each place is, and what it took before in a window of
+   * this size. `take` says which one it takes now.
+   */
+  function offer({ places, kept }) {
+    const take = (layout) => tell({ layout, height: heightNow() });
+    const send = () => dispatchEvent(new CustomEvent("kb-places", { detail: { places, kept, take } }));
+    // Its script may not have been read yet.
+    if (document.readyState === "loading") addEventListener("DOMContentLoaded", send, { once: true });
+    else send();
   }
 
   // ---- the owner in here ----
@@ -264,10 +268,11 @@ const frame = (() => {
   addEventListener("securitypolicyviolation", ({ blockedURI, lineNumber }) => {
     if (/^(http|ws)s?:/.test(blockedURI)) tell({ blocked: blockedURI, line: lineOf(lineNumber) });
   });
-  const measure = () => {
+  const heightNow = () => {
     const { marginTop, marginBottom } = getComputedStyle(document.body);
-    tell({ height: Math.ceil(document.body.getBoundingClientRect().height + parseFloat(marginTop) + parseFloat(marginBottom)) });
+    return Math.ceil(document.body.getBoundingClientRect().height + parseFloat(marginTop) + parseFloat(marginBottom));
   };
+  const measure = () => tell({ height: heightNow() });
   addEventListener("load", () => {
     ready = true;
     new ResizeObserver(measure).observe(document.body);

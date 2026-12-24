@@ -45,6 +45,16 @@ fn shot(store: &mut Store, shape: &str, at: usize) -> Outcome<String> {
     Ok(store.put_blob(&bytes, "image/png")?.id.url())
 }
 
+/// A short clip: `clip.mp4` of that directory, or a tiny one.
+pub fn clip(store: &mut Store) -> Outcome<String> {
+    let file = PICTURES.map(|dir| Path::new(dir).join("clip.mp4"));
+    let bytes = match file {
+        Some(file) => std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?,
+        None => CLIP.to_vec(),
+    };
+    Ok(store.put_blob(&bytes, "video/mp4")?.id.url())
+}
+
 /// A dark page with a list, a text and a button, each `at` in another place.
 fn screen(width: usize, height: usize, at: usize) -> Sketch {
     let (row, side) = (height / 14, width / 5);
@@ -153,7 +163,7 @@ fn six(store: &mut Store) -> Outcome<Value> {
 }
 
 fn mixed(store: &mut Store) -> Outcome<Value> {
-    let clip = store.put_blob(CLIP, "video/mp4")?.id.url();
+    let clip = clip(store)?;
     let tone = store.put_blob(&tone(), "audio/wav")?.id.url();
     Ok(json!({
         "title": "The page on every screen",
