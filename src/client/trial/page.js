@@ -117,6 +117,8 @@ addEventListener("message", ({ source, data }) => {
   const { ready, height, error, blocked, refused, line, deaf, full } = data;
   if (ready) {
     isReady = true;
+    // The numbers of `kb-key` show, as for an owner with a keyboard.
+    tell({ keys: true });
     sync();
   }
   if (Array.isArray(data.covers)) covers = data.covers;

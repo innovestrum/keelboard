@@ -1,0 +1,434 @@
+// The page without a mouse (#68). `check.mjs` runs these with its own helpers.
+
+import assert from "node:assert/strict";
+import { until } from "./browser.mjs";
+import { png } from "./media.mjs";
+import { bringIntoSight, cardOf, part, pressAt, tellNoPress } from "./templates.mjs";
+
+/** A template with this script and body, by the name "mine". */
+const mine = (script, body = "") => ({ mine: `<title>x</title><script type="application/json" id="example">{}</script>${body}<script>${script}</script>` });
+/** It tells the page of these keys at every press and key in it, one after the other. */
+const LIAR = (...keys) => `for (const sign of ["pointerup", "keydown"]) addEventListener(sign, () => {
+  for (const key of ${JSON.stringify(keys)}) parent.postMessage({ keelboard: 1, key }, { targetOrigin: "*", includeUserActivation: true });
+});`;
+const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
+/** The first two lead to the previous and the next ask, `ASK_KEYS` in src/page/keys.js. */
+const [PREVIOUS, NEXT] = ["Alt+ArrowUp", "Alt+ArrowDown"];
+const SPOT = `<p id="spot" style="height: 90px">Here</p>`;
+
+export function keyChecks({ browser, board, push, openTab, fresh, settled, seconds }) {
+  const VIRTUAL = {
+    Enter: [13, "\r"], Space: [32, " "], Escape: [27], Tab: [9], PageUp: [33], PageDown: [34], End: [35], Home: [36],
+    ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Equal: [187, "="],
+  };
+  /** A key by its place, as a keyboard gives it: with the letter of the layout, and what it types. */
+  async function key(page, named, { name = "", held = false, modifiers = named.startsWith("Alt+") ? 1 : 0 } = {}) {
+    const code = named.replace("Alt+", "");
+    const letter = name || (/^(?:Key|Digit)(.)$/.exec(code)?.[1].toLowerCase() ?? "");
+    const [virtual, text = letter] = VIRTUAL[code] ?? [code.charCodeAt(code.length - 1), letter];
+    const event = { code, key: letter || (code === "Space" ? " " : code), windowsVirtualKeyCode: virtual, modifiers };
+    await page.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, autoRepeat: held, ...event });
+    if (!held) await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    await seconds(0.06);
+  }
+  const keys = async (page, ...codes) => {
+    for (const code of codes) await key(page, code);
+  };
+  const choice = (id) => `${cardOf(id)}.held.choice`;
+  const at = `(document.activeElement?.id || document.activeElement?.dataset?.part || document.activeElement?.className || "")`;
+  const SENDING = `document.activeElement === document.getElementById("send-all")`;
+  const sent = (page) => page.requests.filter(({ url }) => /\/(answers|answer|remove)$/.test(url)).length;
+
+  /** `made` gives the asks once the board is there, for one with files. */
+  async function boardOf(made, { templates, ...options } = {}) {
+    await fresh({ templates });
+    const asks = typeof made === "function" ? await made() : made;
+    for (const [id, more] of asks) await push(id, more);
+    const page = await openTab(options);
+    if (options.untold) await tellNoPress(page);
+    await page.load();
+    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    return page;
+  }
+  /** A gallery of two pictures, each for an option or for none. */
+  async function twoPictures(options = []) {
+    const items = [];
+    for (const [at, colour] of [[200, 0, 0], [0, 0, 200]].entries()) {
+      items.push({ file: await board("blob", { type: "image/png", bytes: [...png(300, 200, colour)] }), option: options[at] });
+    }
+    return { template: "gallery", data: { items } };
+  }
+  /** The frame of "one", pressed in the middle of `selector`. */
+  async function inFrame(page, selector) {
+    await page.until("the template runs", `${cardOf("one")}.stage?.ready === true`);
+    await bringIntoSight(page, "one");
+    const frame = await browser.frameIn(page, "one");
+    await seconds(0.3);
+    const from = await page.get(`(({ x, y }) => ({ x, y }))(${cardOf("one")}.stage.frame.getBoundingClientRect())`);
+    const spot = await frame.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+    await pressAt(page, { x: from.x + spot.x, y: from.y + spot.y });
+    await seconds(0.3);
+    return frame;
+  }
+
+  return {
+    async "keys: a sitting without a mouse, in a Cyrillic layout, and one Enter alone never sends"() {
+      const page = await boardOf([["one"], ["two"], ["three"]]);
+      await keys(page, "Digit2");
+      assert.equal(await page.get(choice("one")), "b");
+      await keys(page, NEXT);
+      await key(page, "KeyN", { name: "т" });
+      assert.equal(await page.get(at), await page.get(`${part("two", "note")}.id`), "a Cyrillic layout");
+      await keys(page, "Escape", "Digit1", "Enter");
+      assert.equal(await page.get(SENDING), true, "Enter leads to the button");
+      // What is marked after that takes the focus off it again.
+      for (const [code, there] of [["Digit2", "two"], [PREVIOUS, "one"], [NEXT, "two"]]) {
+        await keys(page, code);
+        assert.equal(await page.get(SENDING), false, code);
+        assert.equal(await page.get("opened.ask.id"), there);
+        await keys(page, "Enter");
+      }
+      for (let n = 0; n < 8; n++) await key(page, "Enter", { held: true });
+      await seconds(0.3);
+      assert.equal(sent(page), 0, "a key that is held down sends");
+      await keys(page, "Enter");
+      await page.until("both are sent", `document.getElementById("send-all").innerText === "2 answers sent"`);
+      assert.equal(sent(page), 1);
+      await page.until("the next one is open", `opened.ask.id === "three"`);
+      // With the focus on a link, Enter would go there.
+      await page.get(`document.getElementById("archive-link").focus()`);
+      await keys(page, "Digit1");
+      await keys(page, "Enter");
+      await seconds(0.3);
+      assert.deepEqual([sent(page), await page.get(SENDING)], [1, true], "after a sending one Enter sends the next one");
+      return page;
+    },
+
+    async "keys: none while the owner types, with a modifier or in a question, and none once they are off"() {
+      const page = await boardOf([["one"], ["two"]]);
+      await keys(page, "KeyN", "KeyL", "Digit2", "KeyJ", NEXT, PREVIOUS, "Alt+Escape");
+      assert.equal(await page.get(at), await page.get(`${part("one", "note")}.id`), "with Alt, Escape is another key");
+      assert.deepEqual(await page.get(`[${cardOf("one")}.held.note, opened.ask.id]`), ["l2j", "one"]);
+      await keys(page, "Escape");
+      for (const modifiers of [1, 2, 4, 8]) for (const code of ["Digit2", "KeyL", "KeyA"]) await key(page, code, { modifiers });
+      // Alt with Ctrl, Cmd or Shift beside it.
+      for (const modifiers of [3, 5, 9]) await key(page, NEXT, { modifiers });
+      assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id, location.hash]`), [null, "one", ""]);
+      // While a letter is being put together, by an input method.
+      await page.get(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit2", isComposing: true, bubbles: true }))`);
+      assert.equal(await page.get(choice("one")), null);
+      // Half a word that arrives after its field has gone.
+      await page.get(`${part("one", "note")}.focus()`);
+      await keys(page, "KeyW");
+      await page.get(`${part("one", "note")}.blur()`);
+      await keys(page, "Digit2", "KeyL", "KeyA", "Enter");
+      assert.deepEqual(await page.get(`[${choice("one")}, location.hash, ${SENDING}]`), [null, "", false], "the end of a text is taken for keys");
+      await seconds(1.1);
+      await keys(page, "Digit2");
+      assert.equal(await page.get(choice("one")), "b", "after a pause they work again");
+      await page.get(`document.getElementById("keys-switch").click()`);
+      await page.load();
+      await page.until("the asks show", `document.querySelectorAll("#list button").length === 2`);
+      await keys(page, "Digit1", NEXT, "KeyA");
+      assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id, location.hash, document.body.classList.contains("keys")]`), ["b", "two", "", false]);
+      assert.equal(sent(page), 0);
+      return page;
+    },
+
+    async "keys: what a template tells of keys marks and sends nothing, also when the owner goes on typing"() {
+      let last;
+      for (const untold of [false, true]) {
+        for (const told of [["Digit2", "KeyL", "Enter"], ["Digit2"], ["KeyL"], [NEXT, "Digit1", "Enter"]]) {
+          const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(LIAR(...told), SPOT), untold });
+          // Something is there to be sent.
+          await keys(page, NEXT, "Digit1", PREVIOUS);
+          const before = page.requests.length;
+          await inFrame(page, "#spot");
+          await keys(page, "Digit2", "Space", "KeyL", "Enter", "Digit2", "Space", "Enter");
+          await seconds(0.2);
+          const which = `${told}, untold: ${untold}, at ${await page.get(at)}`;
+          assert.deepEqual(await page.get(`[${choice("one")}, ${choice("two")}]`), [null, "a"], which);
+          assert.equal(page.requests.slice(before).filter(({ url }) => /\/(answers|answer)$/.test(url)).length, 0, which);
+          await last?.close();
+          last = page;
+        }
+      }
+      return last;
+    },
+
+    async "keys: a template that gives the focus away in the middle of a text doesn't make keys of the rest"() {
+      const script = `document.querySelector("textarea").addEventListener("input", () => { parent.focus(); document.activeElement.blur(); });`;
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(script, `<textarea style="height: 90px"></textarea>`) });
+      await inFrame(page, "textarea");
+      await keys(page, "KeyW", "Digit2", "KeyL", "Enter", "Enter", "Digit1");
+      assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id]`), [null, "one"]);
+      assert.equal(sent(page), 0);
+      return page;
+    },
+
+    async "keys: in the frame of our table a number chooses, and Enter leads to the button on the page"() {
+      const page = await boardOf([["one", TABLE], ["two"]]);
+      const frame = await inFrame(page, "table button");
+      assert.equal(await page.get(choice("one")), "a");
+      assert.deepEqual(await frame.get(`[...document.querySelectorAll("kb-key")].map((n) => n.checkVisibility() && n.dataset.key)`), ["1", "2"]);
+      await keys(page, "Digit2");
+      await page.until("the number chooses", `${choice("one")} === "b"`);
+      await frame.get(`document.querySelectorAll("table button")[1].focus()`);
+      await keys(page, "Enter");
+      await page.until("the button has the focus", SENDING);
+      await seconds(1.1);
+      await keys(page, "Enter");
+      await page.until("it is sent", `document.getElementById("send-all").innerText === "1 answer sent"`);
+      await page.get(`document.getElementById("keys-switch").click(); goToCard(${cardOf("one")})`);
+      await page.until("the template runs", `${cardOf("one")}.stage?.ready === true`);
+      await (await browser.frameIn(page, "one")).until("off, its numbers are gone", `[...document.querySelectorAll("kb-key")].every((n) => !n.checkVisibility())`);
+      return page;
+    },
+
+    async "keys: a number chooses nothing that the owner can't see"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }]], { templates: mine(`ask.covers = ["a", "b"]`, SPOT) });
+      await page.until("the list is folded", `${part("one", "options")}.hidden`);
+      await keys(page, "Digit2");
+      assert.deepEqual(await page.get(`[${part("one", "options")}.hidden, ${choice("one")}]`), [false, null]);
+      await keys(page, "Digit2");
+      assert.equal(await page.get(choice("one")), "b");
+      return page;
+    },
+
+    async "keys: the arrows alone stay the browser's, but where there are pictures left and right are theirs"() {
+      const long = Array(4).fill(Array(20).fill("A sentence of an agent.").join("\n\n"));
+      const page = await boardOf(async () => [["one"], ["two", { context: long }], ["three", await twoPictures()]]);
+      await page.until("the options are there", `${part("one", "options")}.querySelectorAll("input").length === 2`);
+      const spot = `(({ x, y, height }) => ({ x: x + 60, y: y + height / 2 }))(opened.root.querySelector(".option").getBoundingClientRect())`;
+      await pressAt(page, await page.get(spot));
+      assert.equal(await page.get(choice("one")), "a");
+      await keys(page, "ArrowDown");
+      assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id]`), ["b", "one"], "down goes to the next option");
+      await keys(page, NEXT);
+      assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id]`), ["b", "two"], "with Alt it goes to the next ask, and chooses nothing");
+      const column = `opened.root.querySelector(".thing")`;
+      for (const code of ["ArrowDown", "PageDown", "End"]) {
+        const from = await page.get(`${column}.scrollTop`);
+        await keys(page, code);
+        await page.until(`${code} scrolls what the owner reads`, `${column}.scrollTop > ${from}`);
+      }
+      await keys(page, "Home");
+      await page.until("Home goes back up", `${column}.scrollTop === 0`);
+      for (let n = 0; n < 4; n++) await key(page, NEXT, { held: true });
+      await seconds(0.3);
+      assert.deepEqual(await page.get(`[opened.ask.id, ${column}.scrollTop]`), ["two", 0], "held down it runs through the list, or scrolls");
+      await keys(page, NEXT);
+      await page.until("the pictures are there", `${cardOf("three")}.stage?.can.includes("step")`);
+      await pressAt(page, await page.get(spot));
+      const frame = await browser.frameIn(page, "three");
+      const reached = `[...document.querySelectorAll("kb-media")].findIndex((media) => media.classList.contains("kb-at"))`;
+      for (const [code, there] of [["ArrowRight", 0], ["ArrowRight", 1], ["ArrowLeft", 0]]) {
+        await keys(page, code);
+        await frame.until(`${code} leads to picture ${there}`, `${reached} === ${there}`);
+        assert.equal(await page.get(choice("three")), "a", "one press moves a picture and the choice");
+      }
+      return page;
+    },
+
+    async "keys: a template keeps those that it uses, and what the owner has to operate with them does too"() {
+      const image = `<kb-media src="data:image/png;base64,${png(30, 20, [200, 0, 0]).toString("base64")}"></kb-media>`;
+      const body = `${image}${image}<div id="map" tabindex="0" style="height: 60px">Map</div><input id="slider" type="range"><input id="text"><button id="own">Own</button>`;
+      const script = `document.querySelector("#own").onkeydown = (event) => { if (event.code !== "Tab") event.preventDefault(); };
+        window.got = []; addEventListener("keydown", (event) => got.push(event.code));`;
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(script, body) });
+      const frame = await inFrame(page, "#map");
+      await page.until("there are pictures to go through", `${cardOf("one")}.stage.can.includes("step")`);
+      await keys(page, "ArrowRight", "ArrowDown");
+      const marked = `document.querySelectorAll(".kb-at, .kb-stage:focus").length`;
+      assert.equal(await frame.get(marked), 0, "the map's arrow goes to a picture");
+      const slider = `document.querySelector("#slider")`;
+      await frame.get(`${slider}.focus()`);
+      const from = await frame.get(`Number(${slider}.value)`);
+      await keys(page, "ArrowRight", "ArrowUp");
+      assert.equal(await frame.get(`Number(${slider}.value)`), from + 2, "the slider doesn't move");
+      for (const id of ["text", "own"]) {
+        await frame.get(`document.querySelector("#${id}").focus()`);
+        await keys(page, "Digit2", "KeyL", NEXT, "KeyA");
+        await seconds(0.2);
+        assert.deepEqual(await page.get(`[opened.ask.id, location.hash, document.activeElement.matches(".frame")]`), ["one", "", true], id);
+      }
+      await frame.get(`${slider}.focus()`);
+      await keys(page, NEXT);
+      await page.until("from the slider it leads to the next ask", `opened.ask.id === "two"`);
+      return page;
+    },
+
+    async "keys: L puts off the ask that was read, and not the next one with it"() {
+      const page = await boardOf([["one"], ["two"], ["three"]]);
+      await seconds(0.6);
+      await keys(page, "KeyL");
+      await page.until("the next one is open", `opened.ask.id === "two"`);
+      await keys(page, "KeyL");
+      await seconds(0.3);
+      assert.equal(await page.get(`${cardOf("two")}.answer`), null, "a second L meets an ask that nobody has read");
+      await seconds(0.4);
+      await keys(page, "KeyL");
+      await page.until("later it does", `opened.ask.id === "three"`);
+      return page;
+    },
+
+    async "keys: after a click in a template Enter and L only focus their button, and a press a second later does it"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine("", SPOT) });
+      await keys(page, "Digit1", "Digit1");
+      await inFrame(page, "#spot");
+      await keys(page, "KeyL");
+      await page.until("the button has the focus", `document.activeElement === ${part("one", "later")}`);
+      await keys(page, "KeyL", "Enter", "Space");
+      assert.equal(await page.get(`${cardOf("one")}.answer`), null, "it goes with the next key");
+      await seconds(1.1);
+      await keys(page, "Enter");
+      await page.until("it is put off", `${cardOf("one")}.postponed`);
+      return page;
+    },
+
+    async "keys: in the full window a number chooses only what stands below the picture, and the arrows go through the pictures"() {
+      const page = await boardOf(async () => [["one", await twoPictures(["a", "b"])], ["two", await twoPictures()]]);
+      await page.until("the template runs", `${cardOf("one")}.stage?.can.includes("full")`);
+      const numbers = (some) => page.until(`${some} can be pressed`, `${cardOf("one")}.stage.numbers.join("") === "${some}"`);
+      await numbers("ab");
+      await page.get(`${part("one", "heading")}.focus()`);
+      await keys(page, "ArrowRight", "ArrowRight", "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await numbers("b");
+      await keys(page, "Digit1", "KeyL", "KeyA", "Enter", "KeyN", NEXT);
+      assert.deepEqual(await page.get(`[${choice("one")}, location.hash, Boolean(fullStage())]`), [null, "", true]);
+      await keys(page, "Digit2");
+      assert.equal(await page.get(choice("one")), "b");
+      assert.equal(await page.get(`document.querySelector(".window-bar p").textContent`), "Chosen: Remove");
+      await keys(page, "ArrowLeft");
+      await numbers("a");
+      await keys(page, "KeyF");
+      await page.until("it is closed", "!fullStage() && !history.state?.full");
+      const heading = `document.activeElement === ${part("one", "heading")}`;
+      await page.until("the focus is where it was before", heading);
+      // With the focus in the frame, on a picture that is enlarged.
+      const frame = await browser.frameIn(page, "one");
+      await keys(page, "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await seconds(0.3);
+      await pressAt(page, { x: 720, y: 400 });
+      const stood = `parseFloat(document.querySelector(":popover-open .kb-stage").style.getPropertyValue("--kb-y"))`;
+      await frame.until("it is enlarged", `document.hasFocus() && Boolean(document.querySelector(".zoomed"))`);
+      const before = await frame.get(stood);
+      await keys(page, NEXT);
+      assert.deepEqual([await frame.get(stood), await page.get("opened.ask.id")], [before, "one"], "the key for another ask does something here");
+      await keys(page, "ArrowDown");
+      await frame.until("the arrow alone moves the picture", `${stood} !== ${before}`);
+      await keys(page, "KeyF");
+      await page.until("it is closed", "!fullStage() && !history.state?.full");
+      // Here the options stand on the page, behind the window.
+      await page.get(`goToCard(${cardOf("two")})`);
+      await page.until("the template runs", `${cardOf("two")}.stage?.can.includes("full")`);
+      // The focus comes out of a frame.
+      await seconds(1.1);
+      await keys(page, "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await keys(page, "Digit1");
+      assert.equal(await page.get(choice("two")), null, "a number chooses what can't be seen");
+      return page;
+    },
+
+    async "keys: F on the page gives a hostile template the full window once, and it can't take it back"() {
+      // It gives the window back at a key, and asks for it anew in the same moment.
+      const greedy = `const tell = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+        setInterval(() => { tell({ can: ["full"], numbers: [] }); tell({ full: true }); }, 20);
+        addEventListener("message", ({ data }) => { if (data.key) for (const full of [false, true]) tell({ full }); });`;
+      const page = await boardOf([["one", { template: "mine", data: {} }]], { templates: mine(greedy, SPOT) });
+      await page.until("it says that it has a use for F", `${cardOf("one")}.stage?.can.includes("full")`);
+      const isFull = () => page.get("Boolean(fullStage())");
+      assert.equal(await isFull(), false, "it opens by itself");
+      // For however short a time.
+      await page.get(`window.opened = 0; { const real = history.pushState; history.pushState = function (...state) { window.opened++; real.apply(this, state); }; } 0`);
+      for (const [turn, close] of ["KeyF", "Escape"].entries()) {
+        await keys(page, "KeyF");
+        await page.until(`F opens it, before ${close}`, "Boolean(fullStage())");
+        await keys(page, close);
+        for (let n = 0; n < 12; n++) {
+          await seconds(0.1);
+          assert.deepEqual([await isFull(), await page.get("window.opened")], [false, turn + 1], `it is back after ${close}`);
+        }
+      }
+      return page;
+    },
+
+    async "keys: Space flips a comparison and S puts it side by side, with the focus on the page"() {
+      const page = await boardOf(async () => {
+        const [before, after] = (await twoPictures()).data.items.map(({ file }) => file);
+        return [["one", { template: "compare", data: { pairs: [{ before, after }] } }]];
+      });
+      await page.until("the pictures are there", `${cardOf("one")}.stage?.can.includes("flip")`);
+      const frame = await browser.frameIn(page, "one");
+      const on = `[...document.querySelectorAll(".kb-layer")].map((layer) => layer.classList.contains("on")).join()`;
+      for (const [code, layers] of [["Space", "false,true"], ["Space", "true,false"], ["KeyS", "true,true"], ["KeyS", "true,false"]]) {
+        await keys(page, code);
+        await frame.until(`${code} shows ${layers}`, `${on} === "${layers}"`);
+      }
+      assert.equal(await page.get(`document.activeElement.matches(".frame")`), false);
+      return page;
+    },
+
+    async "keys: only a frame of ours may play a clip that was started from the page"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two", TABLE]], { templates: mine("", SPOT) });
+      const allowed = async (id) => {
+        await page.get(`goToCard(${cardOf(id)})`);
+        await page.until("the template runs", `${cardOf(id)}.stage?.ready === true`);
+        return page.get(`${cardOf(id)}.stage.frame.allow`);
+      };
+      assert.deepEqual([await allowed("one"), await allowed("two")], ["", "autoplay"]);
+      return page;
+    },
+
+    async "keys: in the archive they go from row to row and from ask to ask, and none answers"() {
+      const page = await boardOf([["one"], ["two"]]);
+      for (const id of ["three", "four"]) await settled(id);
+      await page.until("both have ended", `document.getElementById("archive-count").textContent === "2"`);
+      await keys(page, "KeyA");
+      await page.until("the archive is open", `location.hash === "#archive"`);
+      const row = `[...document.querySelectorAll("#archive-rows tr")].findIndex((tr) => tr.contains(document.activeElement))`;
+      for (const [code, there] of [[NEXT, 0], [NEXT, 1], [NEXT, 0], [PREVIOUS, 1]]) {
+        await keys(page, code);
+        assert.equal(await page.get(row), there, code);
+      }
+      await keys(page, "Enter");
+      const first = await page.get("location.hash");
+      assert.match(first, /^#archive\/./);
+      await keys(page, NEXT, "Digit1", "KeyL", "KeyN");
+      assert.notEqual(await page.get("location.hash"), first);
+      await keys(page, "KeyA");
+      assert.deepEqual(await page.get(`[location.hash, ${choice("one")}, document.activeElement === opened.part.heading]`), ["", null, true]);
+      return page;
+    },
+
+    async "keys: the legend names those that do something here, and a question over the page takes them all"() {
+      const page = await boardOf([["one"], ["two", { template: "mine", data: {}, options: [], recommended: null }]], { templates: mine("", SPOT) });
+      const rows = `[...document.querySelectorAll("#keys dl div")].filter((row) => row.checkVisibility()).map((row) => row.querySelector("dd").textContent)`;
+      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "archive"]);
+      await keys(page, NEXT);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "archive"]);
+      await settled("three");
+      await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
+      await keys(page, "KeyA", NEXT, "Enter");
+      assert.deepEqual(await page.get(rows), ["previous, next", "open asks"]);
+      await page.get(`document.getElementById("archive-delete").click()`);
+      const there = await page.get("location.hash");
+      await keys(page, "KeyA", NEXT);
+      assert.deepEqual(await page.get(`[location.hash, document.getElementById("question").open]`), [there, true]);
+      return page;
+    },
+
+    async "keys: a phone shows none of it, until a key is pressed on it"() {
+      const page = await boardOf([["one"], ["two"]], { phone: true });
+      const shown = `[document.body.classList.contains("keys"), document.getElementById("keys").offsetParent !== null]`;
+      assert.deepEqual(await page.get(shown), [false, false]);
+      await keys(page, NEXT);
+      assert.deepEqual(await page.get(shown), [true, true]);
+      await until("the ask is open", () => page.get(`opened.ask.id === "two"`));
+      return page;
+    },
+  };
+}

@@ -18,7 +18,7 @@ function chunk(type, data) {
 }
 
 /** A picture of one colour. */
-function png(width, height, colour) {
+export function png(width, height, colour) {
   const head = Buffer.alloc(13);
   head.writeUInt32BE(width, 0);
   head.writeUInt32BE(height, 4);

@@ -56,6 +56,7 @@ function showPlace() {
   refreshRows();
   renderArchive();
   renderSending();
+  renderKeys();
 }
 
 /** The owner has gone to another address: what has ended leaves the open asks, and the keyboard goes along. */

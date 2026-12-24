@@ -1,5 +1,5 @@
 
-// Ready parts for a template to use or leave (ADR-0017): `kb-media`, `kb-compare` and `kb-pick`. A caption is text
+// Ready parts for a template to use or leave (ADR-0017): `kb-media`, `kb-compare`, `kb-pick` and `kb-key`. A caption is text
 // of an agent and goes in as text. A picture is drawn once: a flip, and the full window, load nothing.
 
 (() => {
@@ -110,6 +110,7 @@
   class Shown extends Part {
     disconnectedCallback() {
       if (view.part === this && !this.isConnected) view.close();
+      tellUses();
     }
 
     get isFull() {
@@ -125,6 +126,12 @@
       this.bar = el("span", "kb-bar", this.caption && el("span", "kb-caption", this.caption), ...tools, full);
       this.bar.hidden = !this.bar.childElementCount;
       this.prepend(stage, this.bar);
+      tellUses();
+    }
+
+    /** What the keyboard goes to. */
+    get stop() {
+      return this.player ?? this.stage;
     }
 
     /**
@@ -198,7 +205,7 @@
       this.names = files.map(({ caption }, at) => caption || String(at + 1));
       this.layers = files.map((file, at) => this.layerOf(file, this.names[at]));
       this.switches = this.names.map((name, at) => button("", () => this.show(at), name));
-      this.switches.push(button("", () => this.show(this.at, !this.isSide), "Side by side"));
+      this.switches.push(button("", () => this.turn(), "Side by side"));
       this.switches.at(-1).title = "S";
       const stage = button("kb-stage", () => (this.isSide && !this.isFull ? view.open(this) : this.flip()), ...this.layers);
       const group = el("span", "kb-switch", ...this.switches);
@@ -230,6 +237,10 @@
       if (this.isFull) view.place();
     }
 
+    turn() {
+      this.show(this.at, !this.isSide);
+    }
+
     flip() {
       this.show((this.at + 1) % this.names.length);
     }
@@ -245,7 +256,7 @@
       if (!option) return;
       const { key, label, detail } = option;
       const text = el("span", "", el("b", "", label), ...(key === ask.recommended ? [" ", el("span", "kb-tag", "Recommended")] : []), detail && el("small", "", detail));
-      this.replaceChildren(button("kb-pick", () => ask.answer({ choice: key }), text));
+      this.replaceChildren(button("kb-pick", () => ask.answer({ choice: key }), Object.assign(el("kb-key"), { option: key }), text));
       this.mark();
     }
 
@@ -253,6 +264,24 @@
       this.firstChild?.setAttribute("aria-pressed", ask.current.choice === this.option);
     }
   }
+
+  /** The number on the owner's keyboard for this option, while the page has its keys on. In a button, it presses it. */
+  class Key extends Part {
+    static observedAttributes = ["option"];
+
+    draw() {
+      const at = ask.options.findIndex(({ key }) => key === this.option);
+      this.hidden = at < 0;
+      this.dataset.key = at + 1;
+      this.ariaHidden = "true";
+      tellUses();
+    }
+
+    disconnectedCallback() {
+      tellUses();
+    }
+  }
+
   frame.marked = () => {
     for (const pick of document.querySelectorAll("kb-pick")) if (pick.drawn) pick.mark();
   };
@@ -298,7 +327,8 @@
       part.bar.hidden = false;
       part.bar.prepend(tools);
       this.place({ x: 0, y: 0, zoom: 1 });
-      (focused || part.player || part.stage).focus({ preventScroll: true });
+      if (!fromPage) (focused || part.stop).focus({ preventScroll: true });
+      tellUses();
     },
 
     /** Out of the full window. The keyboard goes on where the owner has got to. */
@@ -306,8 +336,8 @@
       const { part } = this;
       if (!part) return;
       this.leave();
-      (part.player ?? part.stage).focus({ preventScroll: true });
-      part.scrollIntoView({ block: "nearest", inline: "nearest" });
+      goTo(part);
+      tellUses();
     },
 
     leave() {
@@ -442,6 +472,8 @@
   const PANS = { ArrowLeft: [PAN, 0], ArrowRight: [-PAN, 0], ArrowUp: [0, PAN], ArrowDown: [0, -PAN] };
   const KEYS = {
     Escape: () => view.close(),
+    KeyF: () => view.close(),
+    Space: () => (view.part.names ? view.part.flip() : view.part.player ? playOrPause(view.part.player) : view.magnify({ detail: 0 })),
     ArrowLeft: () => view.step(-1),
     ArrowRight: () => view.step(1),
     Equal: () => view.scale(1.5),
@@ -451,26 +483,183 @@
     Digit0: () => view.place({ x: 0, y: 0, zoom: 1 }),
   };
 
-  addEventListener("keydown", (event) => {
-    const { code, target } = event;
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    if (target.matches?.("input, select, textarea, [contenteditable]")) return;
-    const comparison = view.part ?? target.closest?.("kb-compare");
-    if (code === "KeyS" && comparison?.names) comparison.show(comparison.at, !comparison.isSide);
-    else if (!view.part) return;
-    // They move the time of a clip that has the focus.
-    else if (target === view.part.player && code.startsWith("Arrow")) return;
+  /** Whether it did something. */
+  function inWindow(code) {
+    if (code === "KeyS" && view.part.names) view.part.turn();
     else if (view.look.zoom > 1 && PANS[code]) view.move(...PANS[code]);
     else if (KEYS[code]) KEYS[code]();
-    else return;
-    event.preventDefault();
-  });
+    else return pressNumber(code);
+    return true;
+  }
+
+  // ---- the page's keys: its own do in here what they do there, and the rest it is told of ----
+
+  /** The page has its keys on. */
+  let isOn = false;
+  /** Those that lead to another ask, as the page names them. */
+  let askKeys = [];
+  /** The last key was pressed on the page, so the focus stays there and a ring shows the picture. */
+  let fromPage = false;
+  /** Where the arrows have got to. */
+  let reached = null;
+
+  const shownParts = () => [...document.querySelectorAll("kb-media, kb-compare")].filter((part) => (part.canOpen || part.player) && part.checkVisibility());
+  const isSeen = (key) => key.drawn && key.checkVisibility() && (!view.part || view.part.contains(key));
+  const numbersSeen = () => [...document.querySelectorAll("kb-key")].filter(isSeen);
+
+  /** The page asks for no key that does nothing here, and chooses by no number that isn't here. */
+  function uses() {
+    const all = shownParts();
+    const able = { step: all.length > 1, flip: all.some(({ names }) => names), play: all.some(({ player }) => player), side: all.some(({ names }) => names), full: all.some(({ canOpen }) => canOpen) };
+    return Object.keys(able).filter((use) => able[use]);
+  }
+
+  let told = "";
+  let telling;
+  function tellUses() {
+    clearTimeout(telling);
+    telling = setTimeout(() => {
+      const now = { can: uses(), numbers: numbersSeen().map(({ option }) => option) };
+      if (JSON.stringify(now) === told) return;
+      told = JSON.stringify(now);
+      tell(now);
+    });
+  }
+
+  function goTo(part) {
+    reached?.classList.remove("kb-at");
+    reached = part;
+    if (fromPage) part.classList.add("kb-at");
+    else part.stop.focus({ preventScroll: true });
+    part.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const { top, bottom } = part.getBoundingClientRect();
+    tell({ show: [top, bottom] });
+  }
+
+  /** The one that the owner is at, if it can do this, or else the first that can. */
+  function partFor(can) {
+    const all = shownParts();
+    const at = (!fromPage && all.find((part) => part.contains(document.activeElement))) || all.find((part) => part === reached);
+    return at && can(at) ? at : all.find(can);
+  }
+
+  function step(by) {
+    const all = shownParts();
+    const at = partFor(() => true);
+    const isThere = at === reached || at?.contains(document.activeElement);
+    if (all.length > 1) goTo(isThere ? all[(all.indexOf(at) + by + all.length) % all.length] : all.at(by > 0 ? 0 : -1));
+    return all.length > 1;
+  }
+
+  /** A browser may play nothing before a press in here. Then the page brings the keyboard, and the next one is. */
+  function playOrPause(player) {
+    if (!player.paused) {
+      player.pause();
+      return;
+    }
+    player.play().catch(({ name }) => {
+      if (name !== "NotAllowedError") return;
+      player.focus({ preventScroll: true });
+      tell({ enter: true });
+    });
+  }
+
+  const doWith = (can, run) => () => {
+    const part = partFor(can);
+    if (!part) return false;
+    // Another one than the owner was at, perhaps: the ring says which.
+    if (shownParts().length > 1) goTo(part);
+    run(part);
+    return true;
+  };
+  const USES = {
+    ArrowLeft: () => step(-1),
+    ArrowRight: () => step(1),
+    Space: doWith(({ names, player }) => names || player, (part) => (part.names ? part.flip() : playOrPause(part.player))),
+    KeyS: doWith(({ names }) => names, (part) => part.turn()),
+    KeyF: doWith(({ canOpen }) => canOpen, (part) => view.open(part)),
+  };
+
+  /** As a click on what shows this number, so whatever listens for that hears it. */
+  function pressNumber(code) {
+    const key = numbersSeen().find(({ dataset }) => code === `Digit${dataset.key}`);
+    const place = isOn && key?.closest("button, label, a");
+    if (place) place.click();
+    return Boolean(place);
+  }
+
+  const TEXT = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])";
+  const CONTROL = "a, button, summary, input, video, audio, [tabindex]";
+  const FOR_PAGE = /^(Key[NAL]|Digit[1-9]|Enter|NumpadEnter)$/;
+
+  /** What needs the arrows itself, and what an author has made for the keyboard: a map, say. */
+  const OWN_ARROWS = "input[type=range], video, audio, [tabindex='0']:not(a, button, summary, input)";
+
+  /** What has the focus uses this key itself. */
+  function isOwn(target, code) {
+    const control = target.closest?.(CONTROL);
+    if (!control) return false;
+    if (code.startsWith("Arrow")) return control.matches(OWN_ARROWS);
+    // Chosen already, it has nothing more to say to Enter.
+    if (code.endsWith("Enter")) return !(control.ariaPressed === "true" && control.querySelector("kb-key"));
+    return code === "Space";
+  }
+
+  function pressed(event) {
+    const { code, target, repeat } = event;
+    const name = `${event.altKey ? "Alt+" : ""}${code}`;
+    const isForPage = askKeys.includes(name) || FOR_PAGE.test(name);
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.isComposing || (event.altKey && !isForPage)) return;
+    if (target.matches?.(TEXT) || (!event.altKey && isOwn(target, code))) return;
+    if (view.part) {
+      if (!event.altKey && inWindow(code)) event.preventDefault();
+      return;
+    }
+    const comparison = target.closest?.("kb-compare");
+    if (code === "KeyS" && comparison?.names) {
+      event.preventDefault();
+      if (!repeat) comparison.turn();
+      return;
+    }
+    if (!isOn || event.shiftKey) return;
+    if (repeat) {
+      if (USES[name] || isForPage) event.preventDefault();
+    } else if (USES[name]?.() || pressNumber(name)) event.preventDefault();
+    else if (isForPage) {
+      event.preventDefault();
+      tell({ key: name });
+    }
+  }
+
+  // Added at each key, it comes behind all that the template listens with, wherever and whenever that was added.
+  addEventListener("keydown", ({ isTrusted }) => {
+    if (isTrusted) fromPage = false;
+    addEventListener("keydown", pressed, { once: true });
+  }, true);
+  addEventListener("pointerdown", () => {
+    fromPage = false;
+    reached?.classList.remove("kb-at");
+  }, true);
+
+  frame.keys = (on, forAsks = []) => {
+    isOn = on;
+    askKeys = forAsks;
+    document.documentElement.classList.toggle("kb-keys", on);
+    if (!on) reached?.classList.remove("kb-at");
+    tellUses();
+  };
+  frame.key = (code) => {
+    fromPage = true;
+    if (view.part) inWindow(code);
+    else USES[code]?.();
+  };
   addEventListener("resize", () => view.part && view.place());
 
   // Once the template is read, so that a comparison finds its pictures in it, before they draw themselves.
   document.addEventListener("DOMContentLoaded", () => {
     customElements.define("kb-compare", Compare);
     customElements.define("kb-media", Media);
+    customElements.define("kb-key", Key);
     customElements.define("kb-pick", Pick);
   });
 })();

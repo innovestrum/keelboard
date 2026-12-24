@@ -153,8 +153,7 @@ class Card {
       this.choose(this.form().choice);
     });
     showAll.addEventListener("click", () => {
-      this.unfolded = true;
-      this.render();
+      this.unfold();
       (options.querySelector("input:checked") ?? options.querySelector("input")).focus();
     });
     note.addEventListener("input", () => this.type(note.value));
@@ -614,6 +613,19 @@ class Card {
     }));
   }
 
+  unfold() {
+    this.unfolded = true;
+    this.render();
+  }
+
+  /** Brings it into sight, or the line that stands for all of them, and gives its button. */
+  showOption(choice) {
+    const { options, chosen } = this.part;
+    const button = [...options.querySelectorAll("input")].find(({ value }) => value === choice);
+    (options.hidden ? chosen : button.closest(".option")).scrollIntoView({ block: "nearest" });
+    return button;
+  }
+
   whyBlocked() {
     const { choice, extra } = this.held;
     if (this.blocked === "long") return `The template's answer doesn't fit: ${overIn(extra)}. Shorten it in the template, or remove it. Nothing is cut.`;
@@ -640,7 +652,7 @@ class Card {
         hasChanged: () => inPlace(() => this.render()),
       });
       // As it was the last time, until the new one says: what stands below then moves less.
-      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
+      if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll), numbers: this.before?.numbers ?? [] });
     }
     this.stage.ask = ask;
     this.stage.sync();

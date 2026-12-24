@@ -22,8 +22,9 @@ const frame = (() => {
 
   /** A template may have a `parent` of its own. */
   const page = window.parent;
-  /** What the parts need of this. They set `marked`, for a change of `current`, and `full`, for the page's word on that. */
-  const parts = { ask: given, kinds, marked: null, full: null };
+  /** What the parts need of this. They set the last four, for what the page says: `current` has changed, the
+   *  full window is there or gone, the page has its keys on or off, and which one the owner has pressed there. */
+  const parts = { ask: given, kinds, marked: null, full: null, keys: null, key: null };
   /** With each message Chrome says whether there was a press in here, which the template can't make up. */
   const tell = (message) => page.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
   parts.tell = tell;
@@ -166,6 +167,8 @@ const frame = (() => {
     if (from !== page || data?.keelboard !== 1) return;
     if (data.ping) tell({ pong: data.ping });
     if (typeof data.full === "boolean") parts.full?.(data.full);
+    if (typeof data.keys === "boolean") parts.keys?.(data.keys, data.askKeys);
+    if (typeof data.key === "string") parts.key?.(data.key);
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
 

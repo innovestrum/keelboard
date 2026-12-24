@@ -17,6 +17,7 @@
 <script src="/question.js" defer></script>
 <script src="/archive.js" defer></script>
 <script src="/sending.js" defer></script>
+<script src="/keys.js" defer></script>
 <script src="/board.js" defer></script>
 </head>
 <body>
@@ -161,6 +162,28 @@
     </div>
   </section>
 </main>
+<!-- It moves to the end of the answer that is open. The first keys are `ASK_KEYS` in keys.js. -->
+<section id="keys" aria-labelledby="keys-title" hidden>
+  <div class="keys-top">
+    <h4 id="keys-title">Keys</h4>
+    <button type="button" id="keys-switch" class="quiet"></button>
+  </div>
+  <p class="keys-writing">Now they are your text. <kbd>Esc</kbd> ends it.</p>
+  <dl>
+    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>previous, next</dd></div>
+    <div data-for="options"><dt><kbd id="keys-numbers"></kbd></dt><dd>choose</dd></div>
+    <div data-for="answer"><dt><kbd>↵</kbd> <kbd>↵</kbd></dt><dd>send all</dd></div>
+    <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>note</dd></div>
+    <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>later</dd></div>
+    <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>archive</dd></div>
+    <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>open asks</dd></div>
+    <div data-for="step"><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>pictures</dd></div>
+    <div data-for="full"><dt><kbd data-code="KeyF">F</kbd></dt><dd>full window</dd></div>
+    <div data-for="flip"><dt><kbd>Space</kbd></dt><dd>flip</dd></div>
+    <div data-for="play"><dt><kbd>Space</kbd></dt><dd>play</dd></div>
+    <div data-for="side"><dt><kbd data-code="KeyS">S</kbd></dt><dd>side by side</dd></div>
+  </dl>
+</section>
 <footer id="session" class="muted" hidden>
   <span id="signed-in"></span>
   <button type="button" id="add-device" class="quiet" aria-expanded="false" aria-controls="device">Add a device</button>

@@ -11,6 +11,7 @@
 - Changed by #66, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)): `files` and `ours` on the route for a frame, and pictures, clips and sounds only in frames ([0017](0017-templates.md#our-own-templates))
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
+- Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -237,6 +238,32 @@ With "Send answer" on each card every press started an agent, on answers the own
 
 **One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. The one exception to one write: if everything together is over 256 KiB, the page sends it in halves, so a waiting agent can be woken with the first of them. Before, it became a new version, and an agent's `settle` of the first one was refused.
 
+### The keyboard (#68)
+
+The owner answers a sitting of asks without the mouse.
+
+| Key | Open asks | Archive | Full window |
+|---|---|---|---|
+| Alt (⌥) and ↑ ↓ | previous and next ask | previous and next row, or ended ask | |
+| 1–9 | choose that option | | the one that stands below the picture |
+| Enter | to "Send 2 answers"; there it sends | | |
+| N, and Escape out of it | the note | | |
+| L | later | | |
+| A | the archive | the open asks | |
+| ← → | pictures | pictures | pictures, or move an enlarged one |
+| Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
+
+- **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
+- **One Enter never sends.** It goes to the button, and the next one presses it. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" acts at once, as its button does, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
+- **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
+- **A held key does nothing more,** except that it goes on moving an enlarged picture.
+- **Half a sentence answers no ask.** If the field that the owner types in goes, or a template loses the focus, every key of the page waits until none was pressed for 1 s. Only the way to another ask is open at once, because it marks nothing.
+- **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.
+- **One press, one effect:** with the focus on an option ← → go through the pictures if there are any, and are the browser's own if not.
+- **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). The legend stands at the end of the answer and has only the keys that do something here.
+- **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed.
+- What a frame may tell of keys: [0017](0017-templates.md#keys-68).
+
 ### What becomes of an answer (#70)
 
 In their trial the owner answered on a board that no agent listened to, and the page didn't say so (#57). It now says what the board knows, and no more.
@@ -284,6 +311,9 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **Leaving out the note that has the caret** when sending by itself (#102). Nobody moves the caret out before they leave, so the last answer would nearly always stay behind.
 - **A bar over the whole width, with the option and the time in sight** (#102). Built first; the owner found it too large.
 - **The options always open beside the question** (#67), also where a template offers them all. Both were built; the owner chose one rule for every width: the options stand once.
+- **J and K, plain ↑ ↓ or ← → for another ask** (#68). The owner turned the letters down. ↑ ↓ scroll and go through the options, and ← → go through the pictures.
+- **Sending with one Enter** (#68). A second Enter on "Next ask" would then send everything.
+- **A second press of a number that takes the choice back** (#68). Whoever isn't sure that the first one counted would lose it.
 - **A floating button on a phone** (#102). It lies over what is read, and the page then had to scroll its buttons out from under it.
 - **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
@@ -302,4 +332,4 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67). `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67), and `tests/page/keys.mjs` for each one of [the keyboard](#the-keyboard-68). `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).
