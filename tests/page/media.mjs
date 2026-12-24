@@ -545,6 +545,50 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     },
 
+    async "in a gallery each row has its pictures, captions and options at one height, also while it is out of sight"() {
+      const options = ["a", "b", "c", "d"].map((key) => ({ key, label: `Option ${key}`, detail: key === "b" ? "A detail that is much longer than the others and so takes more lines. ".repeat(2) : "Short." }));
+      const LONG_TEXT = Array(4).fill("A sentence that an agent wrote to explain it. ".repeat(24));
+      for (const tied of [true, false]) {
+        await fresh();
+        const items = [
+          { file: await picture(480, 300, RED), caption: "One", option: "a" },
+          { file: await picture(480, 300, RED), caption: "Two, with a name that is so long that it takes a second line below its picture", option: "b" },
+          { file: await picture(480, 320, RED), caption: "Three" },
+          { file: await picture(480, 400, RED), caption: "Four" },
+          { file: await picture(300, 640, RED), caption: "Five", option: "c" },
+          { file: await store("audio/wav", wav()), option: "d" },
+        ];
+        await push("one", { template: "gallery", data: { items: tied ? items : items.slice(0, 5).map(({ option, ...item }) => item) }, options, context: LONG_TEXT });
+        const page = await openTab();
+        await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 850, deviceScaleFactor: 1, mobile: false });
+        await page.load();
+        await page.until("the frame runs", `document.querySelectorAll(".card").length > 0 && ${cardOf("one")}.stage?.ready === true`);
+        assert.equal(await page.get(`${cardOf("one")}.stage.frame.getBoundingClientRect().top > innerHeight`), true, "it is in sight from the start");
+        const frame = await browser.frameIn(page, "one");
+        await frame.until("each picture is there", `[...document.images].every((img) => img.complete)`);
+        const places = () => frame.get(`(() => {
+          const top = (node) => node && Math.round(node.getBoundingClientRect().top);
+          const rows = Object.values(Object.groupBy(document.querySelectorAll("kb-media"), top));
+          const parts = { stage: ".kb-stage", caption: ".kb-caption", option: ".kb-pick" };
+          return rows.map((row) => ({
+            many: row.length,
+            widths: new Set(row.map((one) => Math.round(one.offsetWidth))).size,
+            ...Object.fromEntries(Object.entries(parts).map(([name, part]) => [name, new Set(row.map((one) => one.querySelector(part)).filter((node) => node?.checkVisibility()).map((node) => (name === "caption" ? top(node) : [top(node), node.offsetHeight].join()))).size])),
+          }));
+        })()`);
+        const row = (many, option) => ({ many, widths: 1, stage: 1, caption: 1, option });
+        const wanted = tied ? [row(3, 1), row(3, 1)] : [row(3, 0), row(2, 0)];
+        assert.deepEqual(await places(), wanted, `tied: ${tied}, out of sight`);
+        const high = (at) => frame.get(`Math.round(document.images[${at}].getBoundingClientRect().height)`);
+        assert((await high(4)) < 2.2 * (await high(0)), `the one that stands is ${await high(4)} px high, its neighbour ${await high(0)}`);
+        await bringIntoSight(page, "one", "stage");
+        await drawn(page, frame);
+        assert.deepEqual(await places(), wanted, `tied: ${tied}, in sight`);
+        if (!tied) return page;
+        await page.close();
+      }
+    },
+
     async "where the middle is narrow a gallery stands in rows, and only a finger gets a strip to swipe"() {
       const options = ["a", "b", "c"].map((key) => ({ key, label: `Option ${key}` }));
       let last;

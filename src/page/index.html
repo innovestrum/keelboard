@@ -108,7 +108,7 @@
   <p id="nothing" class="muted" hidden></p>
   <section id="archive-view" aria-labelledby="archive-title" hidden>
     <div class="archive-head">
-      <a id="archive-back" class="back"></a>
+      <a id="archive-back" class="back first"></a>
       <div class="archive-top">
         <h2 id="archive-title" tabindex="-1"></h2>
         <button type="button" id="archive-more" hidden></button>
@@ -231,9 +231,12 @@
 <template id="card">
   <article class="card" hidden>
     <div class="column thing">
-      <p class="muted" data-part="meta"></p>
-      <h2 class="heading" data-part="heading" tabindex="-1"></h2>
-      <div data-slot="texts"></div>
+      <div class="said">
+        <p class="muted first" data-part="meta"></p>
+        <h2 class="heading" data-part="heading" tabindex="-1"></h2>
+        <div data-slot="texts"></div>
+      </div>
+      <div class="shown"><div data-slot="shown"></div></div>
     </div>
     <section class="column answer" data-part="answer">
       <div class="outcome" data-part="outcome" hidden>
@@ -306,6 +309,9 @@
     <div data-part="context"></div>
   </div>
   <button type="button" class="more" data-part="more" aria-expanded="false"></button>
+</template>
+
+<template id="shown">
   <div class="stage" data-part="stage" hidden></div>
   <div class="stage" data-part="gallery" hidden></div>
   <div class="files" data-part="files"></div>
@@ -325,7 +331,8 @@
 <template id="entry">
   <div class="card">
     <div class="column thing">
-      <div data-slot="texts"></div>
+      <div class="said"><div data-slot="texts"></div></div>
+      <div class="shown"><div data-slot="shown"></div></div>
     </div>
     <div class="column answer">
       <div class="outcome">

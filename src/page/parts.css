@@ -57,7 +57,7 @@ kb-media > kb-pick, kb-compare > kb-pick { margin-top: 8px; }
 .kb-pick span { min-width: 0; }
 .kb-pick b { font-weight: 500; }
 .kb-pick small { display: block; color: var(--muted); font-size: 13px; }
-.kb-tag { display: inline-block; padding: 0 8px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ok); color: var(--ok); font-size: 12px; }
+.kb-tag { color: var(--ok); font-size: 12px; font-weight: 500; }
 
 /* The full window: the frame is as large as it, and one part fills the frame. */
 :is(kb-media, kb-compare):popover-open { position: fixed; inset: 0; display: flex; flex-direction: column; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: var(--page); color: var(--text); }

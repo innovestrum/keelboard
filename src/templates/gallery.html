@@ -3,12 +3,29 @@
 <style>
   main { display: flex; flex-wrap: wrap; align-items: start; gap: 12px; --kb-tall: clamp(260px, 36vw, 400px); }
   main.few { --kb-tall: clamp(380px, 60vw, 560px); }
-  main > * { flex: 0 1 max(140px, var(--kb-tall) / var(--kb-ratio, 1)); }
-  main > [data-kind="missing"], main > [data-kind="download"] { flex-basis: 260px; }
+  main > :only-child { flex-grow: 1; }
   main > [data-kind="sound"] { flex: 1 0 100%; }
-  main > [data-kind="video"] { flex-basis: 300px; flex-grow: 1; }
-  main.few > :only-child { flex-grow: 1; }
-  main.tied { --kb-tall: clamp(260px, 50vw, 520px); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
+
+  /* Tiles of one size, and in each row the pictures, the captions and the options start at one height. One that
+     stands beside one that lies is held small, or it would be three times as high. */
+  @media not ((max-width: 560px) and (pointer: coarse)) {
+    main.tiles { --tile: calc((100vw + 12px) / var(--columns) - 12px); display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: 0 12px; margin-bottom: -12px; }
+    main.tiles:not(.few) { --kb-tall: min(1.6 * var(--tile), 520px); }
+    main.tiles:not(.few):has(.flat) { --kb-tall: min(1.2 * var(--tile), 520px); }
+    .tiles > * { margin-bottom: 12px; }
+    .tiles:not(.tied) > [data-kind="sound"] { grid-column: 1 / -1; }
+    /* The one that has the full window is laid out by the board. */
+    .tiles > :not(:popover-open) {
+      display: grid; grid-row: span 3; grid-template-rows: subgrid;
+      > .kb-stage { align-items: center; }
+      > .kb-bar { align-items: start; }
+      /* Its first line stands where the button beside it does, however many it has. */
+      .kb-caption { padding-top: 7px; }
+      /* Also below a sound without a caption, which has nothing in the second row. */
+      > kb-pick { grid-row: 3; padding-bottom: 8px; }
+      > kb-pick, .kb-pick { height: 100%; }
+    }
+  }
   p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 
   /* Small ones to find one, and the full window to look at it. */
@@ -58,7 +75,24 @@
     main.classList.toggle("strip", seen.length > 1);
     main.classList.toggle("many", isMany);
     if (isMany) goByArrows(seen);
+    else inTiles(known.some(Boolean) ? parts.length : seen.length);
   });
+
+  /** As many columns as leave the last row full, or else the fewest empty places. */
+  function inTiles(many) {
+    const [GAP, LEAST, MOST] = [12, 200, 4];
+    const empty = (columns) => (columns - (many % columns)) % columns;
+    const fit = () => {
+      const most = Math.max(1, Math.min(many, MOST, Math.floor((main.clientWidth + GAP) / (LEAST + GAP))));
+      let best = most;
+      for (let columns = most; columns > most / 2; columns--) if (empty(columns) < empty(best)) best = columns;
+      main.style.setProperty("--columns", best);
+    };
+    main.classList.add("tiles");
+    // At once too: out of sight a browser puts off what an observer has to say.
+    fit();
+    new ResizeObserver(fit).observe(main);
+  }
 
   /** One stop for Tab, and the arrows between them: the options are never 25 presses away. */
   function goByArrows(all) {
