@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#57 decision](https://github.com/innovestrum/keelboard/issues/57#issuecomment-7923895391))
 - Issue: #57
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): the rich parts of point 1 come as templates, and templates that agents write come before project pages; no extra confirm step (point 5)
+- Changed by #71, accepted (owner, 2026-12-24, [#71 decision](https://github.com/innovestrum/keelboard/issues/71#issuecomment-8049217109)): the passkey of point 5 comes with hosting (#20), not in step 3b
 - Moves: [0007](0007-universal-board.md), points 4 and 5, and names a risk for point 1. The rest of 0007 stands.
 
 ## Context
@@ -26,7 +27,7 @@ This record sets the direction, and nothing in it is built yet. Exact fields, li
 
 3. **A client records the decision, calls `settle`, then acts.** Until `settle` the owner can change the answer, and `settle` is refused if the answer has changed. "Reopen" on the page undoes the lock, and the ask comes back through `inbox`. It doesn't undo what the agent has already done.
 4. **A settled ask stays readable for 7 days, then goes.** The project still keeps the decision; the board has only a short memory.
-5. **An ordinary answer needs no confirmation on the default page. A `sensitive` ask needs the owner's passkey:** spending, a release, a deletion, a public statement. A project page keeps the confirm step of 0007, point 1.
+5. **An ordinary answer needs no confirmation on the default page. A `sensitive` ask needs the owner's passkey:** spending, a release, a deletion, a public statement. A project page keeps the confirm step of 0007, point 1. The passkey comes with hosting (#20). Until then the board refuses `sensitive` asks ([0008](0008-ask-format.md)), and these four are confirmed in chat (`AGENTS.md` §10).
 6. **One wake per role,** when the owner says "Done" or after a long quiet time. Each answer stays its own event ([0009](0009-default-page-and-api.md)). A wake carries no answers; the agent reads `inbox`.
 7. **Everything runs locally first.** Where a client's board is hosted is decided after that.
 
@@ -67,5 +68,8 @@ An agent that runs under the owner's user can write to the local database file. 
 
 - Each building PR changes its record from the table and ships a contract test for every new refusal.
 - A `sensitive` ask must never be answerable without the passkey: the PR that adds the field to 0008 ships it with that refusal, or refuses the whole ask while there is no passkey yet, and tests it in `tests/contract.rs`.
-- Browsers offer passkeys only over HTTPS or on `localhost`, and never for an IP address. The PR that builds them has to cover `http://127.0.0.1:8080` and a phone on a private network.
+- The PR that builds the passkey (#71) has to settle `http://127.0.0.1:8080` and a phone on a private network. What limits it ([looked up 2026-12-24](https://github.com/innovestrum/keelboard/issues/71#issuecomment-8044856811), not tried):
+  - Browsers offer passkeys only over HTTPS or on `localhost`, and never for an IP address.
+  - A passkey belongs to one host name, so the owner registers once for each name of the board.
+  - It doesn't stop a program under the owner's user on a local board (see the open risk).
 - Until hosting is decided, 0007 (point 1) and `docs/04-architecture.md` name the open risk where they say that only the owner answers.
