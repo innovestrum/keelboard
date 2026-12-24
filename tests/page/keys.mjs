@@ -34,7 +34,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   const keys = async (page, ...codes) => {
     for (const code of codes) await key(page, code);
   };
-  /** The pause after which a key is meant for the page, without waiting for it. */
+  /** The pause after which a key is meant for the page, without waiting for it. The check of our table does wait. */
   const pause = (page) => page.get("typedAt -= PAUSE; 0");
   const choice = (id) => `${cardOf(id)}.held.choice`;
   const at = `(document.activeElement?.id || document.activeElement?.dataset?.part || document.activeElement?.className || "")`;
@@ -178,7 +178,8 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await frame.get(`document.querySelectorAll("table button")[1].focus()`);
       await keys(page, "Enter");
       await page.until("the button has the focus", SENDING);
-      await pause(page);
+      // Really waited for, this once: it is a second, and not longer.
+      await seconds(1.1);
       await keys(page, "Enter");
       await page.until("it is sent", `document.getElementById("send-all").innerText === "1 answer sent"`);
       await page.get(`document.getElementById("keys-switch").click(); goToCard(${cardOf("one")})`);
