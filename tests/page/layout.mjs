@@ -367,7 +367,7 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
       assert.equal((await answerTo("four")).choice, "a");
       // A row of the list leads out of it.
       await go(page, "five");
-      assert.deepEqual([await page.get("location.hash"), await page.get(opened)], ["", "five"]);
+      assert.deepEqual([await page.get("place().archive"), await page.get(opened)], [false, "five"]);
       return page;
     },
   };

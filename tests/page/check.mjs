@@ -12,6 +12,7 @@ import { httpsInFrontOf } from "./https.mjs";
 import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
 import { mediaChecks } from "./media.mjs";
+import { roleChecks } from "./roles.mjs";
 import { templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -2879,7 +2880,7 @@ const checks = {
     await yes(page);
     await page.until("it waits", `${card("one")} && ${tagged("one", "Reopened")}`);
     // The board may be read before its reply to the reopening is there.
-    await page.until("the page leaves the archive", `location.hash === ""`);
+    await page.until("the page leaves the archive", `!place().archive`);
     assert(await page.get(says("one", "You have reopened this ask. The answer below no longer counts")));
     assert(await page.get(says("one", "docs/log.md")));
     assert.match(await page.focused(), /^Title one/);
@@ -3232,6 +3233,8 @@ Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settle
 Object.assign(checks, layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
 Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds }));
+
+Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
 /** Only some, while working on them (README, Develop). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

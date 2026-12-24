@@ -196,8 +196,14 @@ class Card {
     return this.root.contains(node) || this.item.contains(node);
   }
 
+  /** Something of the owner's in it hasn't got to the board, so nothing hides it. */
+  get isUnsent() {
+    return Boolean(this.sending || this.refusal || (this.draft && !isBlank(this.draft)));
+  }
+
   /** Where it stands in the list. */
   get group() {
+    if (!isOfRole(this)) return "others";
     if (this.closed || this.gone) return "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";

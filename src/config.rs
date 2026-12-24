@@ -1,7 +1,7 @@
 //! The process's configuration: `KEELBOARD_*` environment variables, parsed here and nowhere else.
 //! Unknown `KEELBOARD_*` names are ignored: `KEELBOARD_ROLE` belongs to the agent harness.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
@@ -28,6 +28,7 @@ pub const MAX_PUSH_MIB: &str = "KEELBOARD_MAX_PUSH_MIB";
 pub const PROJECT_NAME: &str = "KEELBOARD_PROJECT_NAME";
 pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
 pub const AUTO_SEND_SECS: &str = "KEELBOARD_AUTO_SEND_SECS";
+pub const REF_LINKS: &str = "KEELBOARD_REF_LINKS";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -81,6 +82,8 @@ pub struct Config {
     pub backup_dir: Option<PathBuf>,
     /// How long the owner has to be away before the page sends their answers by itself, if they want that.
     pub auto_send: Duration,
+    /// Where the refs of an ask lead, by their name: an address with `{}` in the place of the ref's text.
+    pub ref_links: BTreeMap<String, String>,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -112,6 +115,11 @@ pub enum ConfigError {
     BackupDir,
     #[error("{AUTO_SEND_SECS}={0:?} is not a whole number of seconds from {LEAST_AUTO_SEND_SECS}")]
     AutoSendSecs(String),
+    #[error(
+        "{REF_LINKS}: {0:?} is not a link such as issue=https://tracker.example/issues/{{}}: the name of a ref, \
+         and a web address with one {{}} behind its host. A space stands between two links"
+    )]
+    RefLink(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -133,6 +141,7 @@ impl Default for Config {
             project_name: None,
             backup_dir: None,
             auto_send: Duration::from_secs(DEFAULT_AUTO_SEND_SECS.into()),
+            ref_links: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +207,9 @@ impl Config {
             .get(PROJECT_NAME)
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty());
+        if let Some(v) = vars.get(REF_LINKS) {
+            config.ref_links = parse_ref_links(v)?;
+        }
         if let Some(v) = vars.get(BLOB_QUOTA_MIB) {
             let mib = v.parse::<u64>().ok().filter(|&n| n > 0);
             let bytes = mib.and_then(|n| n.checked_mul(MIB));
@@ -259,6 +271,38 @@ fn parse_hosts(list: &str) -> Result<Vec<String>, ConfigError> {
         .collect()
 }
 
+/// `issue=https://tracker.example/issues/{}`, with a space or a new line before the next one: no address has either.
+fn parse_ref_links(list: &str) -> Result<BTreeMap<String, String>, ConfigError> {
+    list.split_whitespace()
+        .map(|link| {
+            let known = link.split_once('=');
+            let known = known.filter(|(name, address)| is_ref_name(name) && takes_a_ref(address));
+            let (name, address) = known.ok_or_else(|| ConfigError::RefLink(link.into()))?;
+            Ok((name.to_owned(), address.to_owned()))
+        })
+        .collect()
+}
+
+/// As `refs` in `schema/question.schema.json` names its entries.
+fn is_ref_name(name: &str) -> bool {
+    name.len() <= 32
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The text of a ref comes from an agent, so it stands behind the host and can't change where the link leads.
+fn takes_a_ref(address: &str) -> bool {
+    let rest = address.strip_prefix("https://");
+    let Some(rest) = rest.or_else(|| address.strip_prefix("http://")) else {
+        return false;
+    };
+    let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let is_host = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
+    !host.is_empty() && host.chars().all(is_host) && path.matches("{}").count() == 1
+}
+
 fn is_dns_name(h: &str) -> bool {
     h.split('.').all(|label| {
         !label.is_empty()
@@ -290,6 +334,7 @@ mod tests {
         assert_eq!(c.project_name, None);
         assert_eq!(c.backup_dir, None);
         assert_eq!(c.auto_send, Duration::from_secs(180));
+        assert!(c.ref_links.is_empty());
     }
 
     #[test]
@@ -334,6 +379,39 @@ mod tests {
             let bad = Config::from_vars([(AUTO_SEND_SECS, v)]).unwrap_err();
             assert_eq!(bad, ConfigError::AutoSendSecs(v.into()));
         }
+    }
+
+    #[test]
+    fn a_ref_link_is_a_web_address_that_takes_the_ref_behind_its_host() {
+        let links = |v: &str| Config::from_vars([(REF_LINKS, v)]).map(|c| c.ref_links);
+        let two =
+            links(" issue=https://tracker.example/issues/{}\n pr=http://[::1]:3000/?pr={}#top ")
+                .unwrap();
+        assert_eq!(two["issue"], "https://tracker.example/issues/{}");
+        assert_eq!(two["pr"], "http://[::1]:3000/?pr={}#top");
+        assert_eq!(two.len(), 2);
+        assert_eq!(links(""), Ok(BTreeMap::new()));
+        for bad in [
+            "https://tracker.example/issues/{}",
+            "issue=https://tracker.example/issues/",
+            "issue=https://tracker.example/{}/{}",
+            "issue=https://{}.example/issues",
+            "issue=https://tracker.example:{}",
+            "issue=https://tracker.example@evil.example/{}",
+            "issue=https:///{}",
+            "issue=javascript:alert({})",
+            "issue=data:text/html,{}",
+            "issue=//tracker.example/{}",
+            "1issue=https://tracker.example/{}",
+            "=https://tracker.example/{}",
+        ] {
+            assert_eq!(links(bad), Err(ConfigError::RefLink(bad.into())), "{bad}");
+        }
+        let says = links("issue").unwrap_err().to_string();
+        assert!(
+            says.contains("issue=https://tracker.example/issues/{}"),
+            "{says}"
+        );
     }
 
     #[test]

@@ -12,6 +12,7 @@
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
 - Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
+- Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -68,6 +69,7 @@ The default page needs to read the board, learn about changes without a reload, 
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
   "autoSendSecs": 180,
+  "refLinks": { "issue": "https://tracker.example/issues/{}" },
   "signIns": {
     "count": 2,
     "latest": "2026-12-21T08:12:44.501Z",
@@ -95,6 +97,7 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
 - **`autoSendSecs`** is `KEELBOARD_AUTO_SEND_SECS`: how long the owner has to be away before the page sends by itself, if they want that (#102).
+- **`refLinks`** is `KEELBOARD_REF_LINKS`: [where a ref leads](#where-a-ref-leads), by its name (#69).
 - **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
 
 ### Long-poll
@@ -164,7 +167,7 @@ The Host and Origin refusals of 0004 come first and stay plain text.
 
 Its files are in `src/page/`, built into the binary: `index.html` at `/`, one stylesheet, and the scripts that page loads, one per part. Plain HTML, CSS and JavaScript, no framework and no build step.
 
-- **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a download. An agent's `record` can become a link, under [the rules below](#what-becomes-of-an-answer-70). Behind that stands a Content-Security-Policy: scripts, styles, requests and frames from the board itself only, no picture, clip or sound, since those are shown in frames (#66), no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
+- **Ask text is only ever text.** The script puts it in through `textContent`. File addresses come from asks too, so only `/_blob/<id>` becomes a download. An agent's `record` can become a link, under [the rules below](#what-becomes-of-an-answer-70), and so can [a ref](#where-a-ref-leads). Behind that stands a Content-Security-Policy: scripts, styles, requests and frames from the board itself only, no picture, clip or sound, since those are shown in frames (#66), no inline script, no HTML from a string (`require-trusted-types-for`), no frame around the page. It is the second barrier: a browser that doesn't know a rule ignores it.
 - **The page holds the sign-in, so this policy is what protects it.** A script that did run could read it, but not send it out by a request, a picture, a style, a frame or a form. It could still open another address with it, which no such policy prevents.
 - **Code of an agent runs only in the frame of a template,** which has no origin and so neither the sign-in nor the page ([0017](0017-templates.md#in-a-sandboxed-frame)).
 - **The form is an ordinary one for a password manager:** a password field with `current-password`, and a user name, "owner". The script sends the key, so `form-action 'none'` doesn't get in the way. The field has no `name` and the form is a `POST`, so the key can't get into an address if the script ever fails.
@@ -264,6 +267,28 @@ The owner answers a sitting of asks without the mouse.
 - **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed on the page. Once turned off, the legend stays there, so that they can be turned on again.
 - What a frame may tell of keys: [0017](0017-templates.md#keys-68).
 
+### Roles, topics, addresses and refs (#69)
+
+With several agents the page was one flat list. A role showed only while its ask waited, and nothing showed what the ask was about elsewhere.
+
+- **The role stands in every row,** also once the ask is answered, and in the archive. With one role on the board its name makes room for what became of the ask, as before.
+- **A filter by role** stands above the list: a button for each role, with the number of its asks that wait, and one for all. With one role there is none. Many of them scroll within four rows, so that the asks keep their room.
+- **It never hides the open ask or one that holds something the owner hasn't sent.** These stand under "From other roles". So "Send 3 answers" never counts one out of sight, and sending by itself needs no rule of its own.
+- **"Next ask", "Later" and Alt with ↑ ↓ go only through the list.** There is no new key.
+- **A new ask from a hidden role opens nothing.** The number of its role goes up, and a screen reader hears whose it is.
+- **Choosing a role opens its first ask that waits,** if the open one is of another role. A second press on the role shows all again.
+- **The filter lasts for the tab,** over a reload too. A new tab shows all, so no ask stays out of sight for days. If the role has nothing left in the list, the filter goes when the owner comes back to the page, and not under their eyes.
+- **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there.
+- **Asks with the same `refs.topic`** (0008) stand next to each other within their part of the list, under its name, at the place of the first one. In one column a line joins them instead.
+- **`#<id>` is the address of an ask.** It opens that ask, whatever the filter. One that has ended shows in the archive, which also says so if the board doesn't have it. The address follows the ask that the owner opens, without an entry for "Back" each time, so a reload stays there and it can be copied. If its ask has ended meanwhile, a reload opens what waits instead. An ask with the id `archive` has no address of its own: that one is the archive's.
+
+#### Where a ref leads
+
+- **To an address of the ask's own, or of the board's settings.** The ref is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name, with `{}` where the text of the ref goes. The board knows no tracker (0007). One that leads nowhere isn't shown.
+- **The text of a ref comes from an agent, so it can't change where the link leads.** The setting has `{}` behind its host or the board doesn't start, and the page puts the text there percent-encoded. `.` and `..` would still lead out of the path, so they make no link.
+- **`http` or `https` only,** without a user name, and not to this board, some of whose links do something. An agent's `record` stays `https` only.
+- **The owner sees the site before the click.** The host stands beside the name, whole; only what is behind it is cut. The link opens in a new tab, which learns nothing of this one (`noopener noreferrer`). Nothing is loaded before that.
+
 ### What becomes of an answer (#70)
 
 In their trial the owner answered on a board that no agent listened to, and the page didn't say so (#57). It now says what the board knows, and no more.
@@ -317,6 +342,8 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **A floating button on a phone** (#102). It lies over what is read, and the page then had to scroll its buttons out from under it.
 - **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
+- **A menu in place of the buttons for the roles** (#69). It takes one row with any number of them, but needs two presses and shows the number of one role only. Both were built; the owner took the buttons.
+- **Sending only what the filter shows, or all of it with a warning** (#69). The first leaves answers behind that the owner believes sent, the second sends what they don't see.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
 - **"Last seen 2 h ago" in place of listening or not** (#70). The owner wants to know whether to go to the chat, not when a program last called.
 - **Moving an ask that has ended after a pause** without a click. The owner may be reading, and a pause doesn't say.
@@ -328,8 +355,9 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - A crash or kill mid-operation: an answer, several sent together, or a removal is one transaction (0001). If the board fails in the middle of several, none is saved. A page whose reply was lost reads the board again and sees whether it was saved.
 - A concurrent or repeated call: the last answer wins, also between two devices. The same one again changes nothing. An answer to an ask that was corrected, replaced, settled, withdrawn or removed, or has left the board, is refused. A second removal, reopening or deletion changes nothing. Reopening and deleting name the end the owner saw, so an old page undoes no newer answer.
 - A hostile or malformed input: refused before the store, as in the table. The asks go out as JSON with `nosniff`; showing them as text is the page's job.
+- A hostile ref: `javascript:`, `data:`, a user name in the address, an address of this board or a text that tries to leave its place becomes no link, or one within the address of the settings (#69).
 - A resource exhausted: a read costs as much as the board is big. A settled or withdrawn ask leaves after 7 days (0012), so that is a week's asks, and the removed ones that no agent has seen; a board with many more needs a limit on the ended ones sent. A body is bounded in size and time. A poll holds one connection for up to 25 s, and `KEELBOARD_MAX_CONNECTIONS` bounds how many. A client that goes away frees its connection at once.
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67), and `tests/page/keys.mjs` for each one of [the keyboard](#the-keyboard-68). `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67), `tests/page/keys.mjs` for each one of [the keyboard](#the-keyboard-68), and `tests/page/roles.mjs` for each one of [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), hostile refs included. `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).

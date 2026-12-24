@@ -7,8 +7,10 @@
 const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 
 /** Fills the parts of the template `texts`, the question and the options; `name` groups the options of one ask. */
-function showTexts({ question, why, blocks, context, files, data, options }, ask, name) {
+function showTexts({ question, refs, why, blocks, context, files, data, options }, ask, name) {
   question.textContent = ask.question;
+  refs.replaceChildren(...Object.entries(ask.refs ?? {}).map(refView).filter(Boolean));
+  refs.hidden = !refs.childElementCount;
   for (const [node, text] of [[why, ask.why], [blocks, ask.blocks]]) {
     node.hidden = !text;
     node.querySelector("bdi").textContent = text ?? "";
@@ -69,13 +71,37 @@ function copyOf(id) {
 }
 
 /**
- * The address in an agent's `record`, if the whole of it is one a click may open: `https`, no user name that
- * looks like another host, and not this board, which acts on some links to itself.
+ * The address in a text of an agent, if the whole of it is one a click may open: no user name that looks like
+ * another host, and not this board, which acts on some links to itself.
  */
-function webAddress(text) {
+function webAddress(text, protocols = ["https:"]) {
   if (/\s/.test(text) || !URL.canParse(text)) return null;
   const { protocol, username, password, origin, href } = new URL(text);
-  return protocol === "https:" && !username && !password && origin !== location.origin ? href : null;
+  return protocols.includes(protocol) && !username && !password && origin !== location.origin ? href : null;
+}
+
+/** Where the board leads refs by their name, as it is configured: an address with `{}` for the ref's text. */
+let refLinks = {};
+
+/** The ref is an address itself, or the board knows where refs of this name lead. */
+function refAddress(name, text) {
+  const protocols = ["https:", "http:"];
+  const own = webAddress(text, protocols);
+  if (own || !Object.hasOwn(refLinks, name)) return own;
+  // As a part of a path they would lead out of it, also encoded.
+  if (/^\.\.?$/.test(text)) return null;
+  return webAddress(refLinks[name].replace("{}", () => encodeURIComponent(text)), protocols);
+}
+
+/** The host always shows, whole. A ref that leads nowhere is the agent's own, and the owner needn't see it. */
+function refView([name, text]) {
+  const href = refAddress(name, text);
+  if (!href) return null;
+  const { host, pathname, search, hash } = new URL(href);
+  const isOwn = webAddress(text, ["https:", "http:"]) === href;
+  const words = el("span", { className: "ref" }, isOwn ? name : quoted(`${name} ${text}`));
+  const where = el("span", { className: "muted" }, host, ...(isOwn ? [el("span", { textContent: pathname + search + hash })] : []));
+  return el("a", { href, target: "_blank", rel: "noopener noreferrer", title: href }, words, " ", where);
 }
 
 /** A link shows the address that it opens, whole and as the browser reads it. */

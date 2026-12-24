@@ -71,8 +71,9 @@ function clearBoard() {
   cards.clear();
   opened = null;
   byId("open").replaceChildren();
-  arrange();
   clearArchive();
+  renderRoles();
+  arrange();
   clearSending();
   cursor = null;
   arrived = true;

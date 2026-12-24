@@ -36,6 +36,8 @@ function openCard(card) {
   card?.toggle(true);
   // It stayed only because the owner looked at it.
   if (before?.gone && before.done) before.discard();
+  if (onlyRole) arrange();
+  if (place().ask !== null) nameAsk(card);
   showNothing();
   showRow();
   renderWay();
@@ -44,6 +46,7 @@ function openCard(card) {
 
 /** Without an open ask its place says so. */
 function showNothing() {
+  byId("nothing").textContent = onlyRole ? `There is no open ask from ${onlyRole}.` : "There is no open ask. A new one comes in here by itself.";
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
 }
 
@@ -58,6 +61,7 @@ function goToCard(card) {
     goTo("");
   }
   openCard(card);
+  nameAsk(card);
   // In one column the page may stand anywhere.
   const { top } = card.root.getBoundingClientRect();
   if (top < 0 || top > innerHeight / 2) card.root.scrollIntoView();
@@ -68,18 +72,18 @@ const isUntouched = (card) => card.waiting && !card.draft;
 
 /** Those behind `from`, and those before it. */
 function around(from) {
-  const all = [...cards.values()];
+  const all = ordered();
   const at = all.indexOf(from);
   return [all.slice(at + 1), all.slice(0, at)];
 }
 
 /** The next ask that nothing is prepared for, after `from` and then from the top, if there is one. */
-const nextAfter = (from) => around(from).flat().find(isUntouched);
+const nextAfter = (from) => around(from).flat().find((card) => isListed(card) && isUntouched(card));
 
 /** What opens in place of `from` when none waits. */
 function nearest(from) {
   const [behind, before] = around(from);
-  return [...behind, ...before.reverse()].find((card) => !card.done) ?? null;
+  return [...behind, ...before.reverse()].find((card) => isListed(card) && !card.done) ?? null;
 }
 
 /** Whether the owner is at something else than these cards: then the focus stays there. */
@@ -90,8 +94,8 @@ function focusElsewhere(these) {
 
 // ---- the rows ----
 
-const GROUPS = ["waiting", "later", "sent", "ended"];
-const cardsIn = (group) => [...cards.values()].filter((card) => card.group === group);
+const GROUPS = ["waiting", "others", "later", "sent", "ended"];
+const cardsIn = (group) => ordered().filter((card) => card.group === group && isListed(card));
 
 /** Each row in its group. The open one stays where it is on the screen, whatever comes in before it. */
 function arrange() {
@@ -99,7 +103,9 @@ function arrange() {
   const at = opened?.item.getBoundingClientRect();
   let moved = false;
   for (const group of GROUPS) {
-    const rows = cardsIn(group).map(({ item }) => item);
+    const those = cardsIn(group);
+    tie(those);
+    const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
     if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
       shown.replaceChildren(...rows);
@@ -129,14 +135,17 @@ function showRow() {
 /** After every change to what waits, is put off or is prepared. */
 function count() {
   const all = [...cards.values()];
-  const waiting = all.filter((card) => card.waiting).length;
-  const later = all.filter((card) => card.postponed).length;
+  const waiting = all.filter((card) => card.waiting && isOfRole(card)).length;
+  const later = all.filter((card) => card.postponed && isOfRole(card)).length;
+  const others = all.filter((card) => card.waiting && !isOfRole(card)).length;
   let text = `${waiting} asks wait for you`;
   if (waiting === 0) text = "Nothing waits for you";
   if (waiting === 1) text = "1 ask waits for you";
-  byId("count").textContent = later ? `${text} · ${later} for later` : text;
-  const untouched = all.filter(isUntouched);
+  const elsewhere = others ? [el("span", { textContent: ` · ${others} from other roles` })] : [];
+  byId("count").replaceChildren(later ? `${text} · ${later} for later` : text, ...elsewhere);
+  const untouched = all.filter((card) => isListed(card) && isUntouched(card));
   for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? "Next ask" : "Done";
+  renderRoles();
   arrange();
   renderSending();
   renderKeys();
@@ -147,6 +156,7 @@ function showBoard(board) {
   const owner = [...cards.values()].find((card) => card.holds(focused));
   byId("name").textContent = board.name ?? "Board";
   clockAhead = Date.parse(board.now) - Date.now();
+  refLinks = board.refLinks ?? {};
   inPlace(() => showAsks(board));
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
@@ -173,7 +183,7 @@ function showAsks({ asks, answers, listening = {} }) {
     if (known?.sending) continue;
     // What ended before is in the archive, unless text for it wasn't sent.
     if (!known && ask.status !== "open" && !drafts.has(keyOf(ask))) continue;
-    if (!known && ask.status === "open") fresh.push(ask.title);
+    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : `${ask.title} (from ${ask.role}, not in the list now)`);
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
     const heard = Object.hasOwn(listening, ask.role) ? listening[ask.role] : "unknown";
@@ -183,8 +193,11 @@ function showAsks({ asks, answers, listening = {} }) {
   tellWhoListens();
   if (!started) bringBackDrafts(asks);
   else if (fresh.length) announce(`New ask: ${fresh.join(", ")}`);
-  if (arrived) tidy();
-  if (!opened) openFirst();
+  if (arrived) {
+    tidy();
+    leaveEmptyRole();
+  }
+  if (!opened && !openNamed()) openFirst();
 }
 
 /** Of what has just been sent: whether an agent listens, once for all if they fare the same. */
@@ -225,7 +238,7 @@ function bringBackDrafts(asks) {
 
 /** While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. */
 function openFirst() {
-  const all = [...cards.values()];
+  const all = ordered().filter(isListed);
   const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => !card.done].map((is) => all.find(is)).find(Boolean);
   openCard(first ?? null);
 }

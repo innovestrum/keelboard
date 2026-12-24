@@ -14,6 +14,7 @@
 <script src="/press.js" defer></script>
 <script src="/stage.js" defer></script>
 <script src="/card.js" defer></script>
+<script src="/roles.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/archive.js" defer></script>
 <script src="/sending.js" defer></script>
@@ -28,10 +29,13 @@
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
     <span id="link-text" role="status">Updates by itself</span>
   </p>
+  <div id="roles" role="group" aria-label="Whose asks" hidden></div>
   <p id="count" class="muted">Loading…</p>
   <!-- The roles say again what the elements are: as a strip to swipe they have no box of their own. -->
   <nav id="list" aria-label="Asks">
     <ul id="list-waiting" role="list" aria-labelledby="count"></ul>
+    <p id="title-others" class="muted">From other roles</p>
+    <ul id="list-others" role="list" aria-labelledby="title-others"></ul>
     <p id="title-later" class="muted">For later</p>
     <ul id="list-later" role="list" aria-labelledby="title-later"></ul>
     <p id="title-sent" class="muted">Answers sent</p>
@@ -99,7 +103,7 @@
     </form>
   </section>
   <div id="open"></div>
-  <p id="nothing" class="muted" hidden>There is no open ask. A new one comes in here by itself.</p>
+  <p id="nothing" class="muted" hidden></p>
   <section id="archive-view" aria-labelledby="archive-title" hidden>
     <div class="archive-head">
       <a id="archive-back" class="back"></a>
@@ -214,6 +218,7 @@
 
 <template id="item">
   <li role="listitem">
+    <p class="topic muted" data-part="topic" hidden></p>
     <button type="button" class="item" data-part="head">
       <span class="title" data-part="title"></span>
       <span class="sub"><span class="muted" data-part="from"></span> <span class="tag" data-part="tag"></span></span>
@@ -292,6 +297,7 @@
 </template>
 
 <template id="texts">
+  <p class="refs" data-part="refs" hidden></p>
   <div class="story" data-part="story">
     <p data-part="why" hidden><span class="muted">Why now:</span> <bdi></bdi></p>
     <p data-part="blocks" hidden><span class="muted">Waits for your answer:</span> <bdi></bdi></p>
@@ -307,7 +313,7 @@
 <template id="row">
   <tr role="row">
     <td role="cell" class="pick"><label><input type="checkbox" data-part="pick"></label></td>
-    <td role="cell"><a class="title" data-part="title"></a></td>
+    <td role="cell"><a class="title" data-part="title"></a><span class="muted from" data-part="from"></span></td>
     <td role="cell"><bdi data-part="decision"></bdi><bdi class="muted" data-part="note"></bdi></td>
     <td role="cell" class="muted"><time data-part="when"></time></td>
     <td role="cell"><span data-part="record"><span class="muted phone">Written down in:</span> <span data-part="recordText"></span></span><span class="muted" data-part="noRecord">—</span></td>
