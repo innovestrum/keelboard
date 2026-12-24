@@ -421,7 +421,12 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .tight [data-part="remove"] { grid-column: -2 / -1; margin: 0; }
   .tight .armed { grid-column: -3 / -1; }
 }
-@media (width >= 1900px) { .tight { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (width >= 1900px) {
+  .tight { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  /* Room for the longest word of each language. The question before removing may take two lines, and is no higher. */
+  .tight button { font-size: 13px; }
+  .tight .armed { padding-block: 0; line-height: 16px; white-space: normal; }
+}
 @media (hover: hover) and (pointer: fine) {
   .tight button { min-height: 36px; }
   .window-close { min-height: 36px; }
@@ -516,12 +521,14 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   body:not(.shut) :is(#name, #link, #count, #list > p) { padding-inline: var(--s); }
   #count { margin-top: var(--xs); font-size: 12px; font-weight: 600; }
   #list { flex: 1 1 0; min-height: 120px; margin: 0 calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; }
-  #list > * { width: calc(var(--list) - var(--start) - var(--m)); }
+  body:not(.shut) > #rail > *, #list > * { width: calc(var(--list) - var(--start) - var(--m)); }
+  body:not(.shut) > #rail > :is(#list, #roles) { width: var(--list); }
   #list, #rail, .column, #archive-view { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   #list li + li { margin-top: var(--xs); }
   #list > p { margin: var(--m) 0 var(--xs); }
   /* Four rows, and a cut one that says there are more: the asks need the room. */
   #roles { flex: none; max-height: 154px; margin: var(--xs) calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; scrollbar-width: none; }
+  #roles button { padding-inline: calc(var(--s) - 1px); }
   .topic { padding: var(--xs) var(--s) 2px; }
   #list li { position: relative; }
   /* Beside the asks, which keep their edge. */

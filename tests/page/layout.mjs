@@ -2,6 +2,7 @@
 // these with its own helpers.
 
 import assert from "node:assert/strict";
+import { png } from "./media.mjs";
 import { cardOf, part } from "./templates.mjs";
 
 const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
@@ -13,7 +14,7 @@ const LONG = {
   options: "abcdef".split("").map((key) => ({ key, label: `Option ${key}`, detail: PARAGRAPH.slice(0, 180) })),
 };
 
-export function layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }) {
+export function layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }) {
   const at = (page, selector) => page.get(`(({ left, right, top, bottom, width }) => ({ left, right, top, bottom, width }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
   const OPEN = ".card:not([hidden])";
   const opened = `(opened?.ask.id ?? null)`;
@@ -21,15 +22,63 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
   const way = `(({ offsetParent, innerText }) => (offsetParent ? innerText : ""))(document.getElementById("to-answer"))`;
   const wheel = (page, { left, top }) => page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: left + 30, y: top + 60, deltaX: 0, deltaY: 90 });
 
-  /** The tab of an owner on a board with these asks: `[id, more]` each. */
+  /** The tab of an owner on a board with these asks: `[id, more]` each. What needs a file on that board is a function. */
   async function boardOf(asks, options) {
     await fresh();
-    for (const [id, more] of asks) await push(id, more);
+    for (const [id, more] of asks) await push(id, typeof more === "function" ? await more() : more);
     const page = await openTab(options);
     await page.load();
     await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
     return page;
   }
+
+  const picture = async (width, height) => board("blob", { type: "image/png", bytes: [...png(width, height, [30, 120, 60])] });
+  const gallery = async (many, width, height) => {
+    const file = await picture(width, height);
+    return { template: "gallery", data: { items: Array.from({ length: many }, (_, n) => ({ file, caption: `Photo ${n + 1}` })) } };
+  };
+
+  /**
+   * Where things stand in the window: for each name the left or right edges that have to be one, the lines that have
+   * to be one, and the sizes. `text`: where the letters begin, and not their box.
+   */
+  const EDGES = `(() => {
+    const shown = (selector) => [...document.querySelectorAll(selector)].filter((node) => node.checkVisibility());
+    const box = (selector) => shown(selector).map((node) => node.getBoundingClientRect());
+    const text = (selector) => shown(selector).map((node) => {
+      const range = document.createRange();
+      const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode() && !walk.currentNode.data.trim());
+      range.selectNodeContents(walk.currentNode);
+      return range.getBoundingClientRect().left;
+    });
+    const line = (selector) => shown(selector).slice(0, 1).map((node) => {
+      const mark = document.createElement("span");
+      mark.style.cssText = "display: inline-block; width: 0; height: 0";
+      node.prepend(mark);
+      const { bottom } = mark.getBoundingClientRect();
+      mark.remove();
+      return bottom;
+    });
+    const card = ".card:not([hidden])";
+    const left = (selector) => box(selector).map(({ left }) => left);
+    const right = (selector) => box(selector).map(({ right }) => right);
+    const [thing, heading] = [...box(card + " .thing"), ...box(card + " .heading")];
+    const inAnswer = [" .question", " .option", " textarea", " .tight", " #keys"].map((name) => card + " .answer" + name).join() + ", #send-both";
+    return {
+      "the first lines": [...line("#name"), ...line(card + " [data-part=meta]"), ...line(card + " .question")],
+      "the lines above the ends": [...box("#session"), ...box("#sending")].map(({ top }) => top),
+      "the texts of the list": text("#name, #count, .topic, .item .title, .item [data-part=from], #roles button:first-child, #archive-link, #signed-in, #add-device"),
+      "the boxes of the list, left": left(".item, #roles button:first-child, #archive-link"),
+      "the boxes of the list, right": right(".item, #archive-link"),
+      "the question, left": [...left(card + " :is(.heading, .refs, .story)"), ...text(card + " :is([data-part=meta], .refs)")],
+      "the question, right": [...right(card + " .stage"), thing.right - (heading.left - thing.left)],
+      "the answer, left": left(inAnswer),
+      "the answer, right": right(inAnswer),
+      "the widths of the actions": box(card + " .tight button").map(({ width }) => width),
+      "Recommended, from its box to its letters": [0, ...text(card + " .option .tag").map((at, n) => at - left(card + " .option .tag")[n])],
+    };
+  })()`;
 
   return {
     async "from 760 px the list, the question and the answer stand side by side, and each scrolls by itself"() {
@@ -76,6 +125,124 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
       assert(list.bottom <= question.top + 1 && question.bottom <= answer.top + 1 && [list, question, answer].every(({ width }) => width === whole), JSON.stringify({ list, question, answer }));
       assert.equal(await page.get("document.documentElement.scrollHeight > innerHeight && document.documentElement.scrollWidth === document.documentElement.clientWidth"), true);
       return page;
+    },
+
+    async "the three columns stand on one grid, whatever scrolls"() {
+      const spring = { role: "design", refs: { topic: "Spring", issue: "7" } };
+      await fresh({ refLinks: { issue: "https://tracker.example/{}" } });
+      await push("long", { ...LONG, ...spring, ...(await gallery(3, 400, 300)) });
+      await push("short", { ...spring, context: ["One line."] });
+      await push("other");
+      const page = await openTab();
+      await page.load();
+      await page.until("the asks show", `document.querySelectorAll("#list button").length === 3`);
+      const scrolls = (selector) => page.get(`(({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(document.querySelector(${JSON.stringify(selector)}))`);
+      const isOne = (all) => Math.max(...all) - Math.min(...all) < 0.6;
+      for (const [width, height] of [[1440, 850], [2000, 995], [2560, 1300]]) {
+        const places = [];
+        // In a low window the list scrolls too.
+        for (const [id, high] of [["short", height], ["long", height], ["short", 330]]) {
+          await size(page, width, high);
+          await go(page, id);
+          if (id === "long") await page.until("its pictures are there", `${cardOf(id)}.stage?.ready === true`);
+          const which = `${width} × ${high}, ${id}`;
+          assert.deepEqual([await scrolls(`${OPEN} .answer`), await scrolls("#list")], [id === "long" || high === 330, high === 330], `${which}: what scrolls`);
+          const edges = await page.get(EDGES);
+          for (const [name, all] of Object.entries(edges)) {
+            assert(all.length > (id === "long" ? 1 : 0) && isOne(all), `${which}: ${name}: ${all.map((place) => place.toFixed(1)).join(", ")}`);
+          }
+          places.push(Object.entries(edges).filter(([name]) => !name.startsWith("the lines above")).map(([, all]) => Math.round(all[0])).join());
+        }
+        assert.equal(new Set(places).size, 1, `${width} px: something has moved with a scrollbar\n${places.join("\n")}`);
+      }
+      return page;
+    },
+
+    async "pictures stand beside a long text where both fit, and a short text stays in one column of a readable width"() {
+      const withPictures = (more) => async () => ({ ...more, ...(await gallery(2, 400, 300)) });
+      const page = await boardOf([["long", withPictures(LONG)], ["short", withPictures({ context: ["One sentence.", "And one more."] })], ["words", LONG], ["few", { why: "One sentence.", context: ["And one more."] }]]);
+      const texts = `[...document.querySelectorAll("${OPEN} .story p")].filter((p) => p.checkVisibility()).flatMap((p) => [...p.getClientRects()])`;
+      const isBeside = `(([said, shown]) => shown.left > said.right && shown.top < 40 && shown.right <= innerWidth)([...document.querySelectorAll("${OPEN} .thing > *")].map((n) => n.getBoundingClientRect()))`;
+      for (const [width, beside] of [[1440, []], [1719, []], [1720, ["long"]], [2000, ["long"]], [2199, ["long"]], [2200, ["long", "short"]], [2560, ["long", "short"]]]) {
+        await size(page, width, 995);
+        for (const id of ["long", "short", "words", "few"]) {
+          await go(page, id);
+          const which = `${id} at ${width} px`;
+          if (["long", "short"].includes(id)) {
+            await page.until("its pictures are there", `${cardOf(id)}.stage?.ready === true`);
+            assert.equal(await page.get(isBeside), beside.includes(id), `${which}: beside the text`);
+          }
+          assert((await page.get(`Math.max(...${texts}.map(({ width }) => width))`)) <= 760, `${which}: too wide to read`);
+          const columns = await page.get(`new Set(${texts}.map(({ left }) => Math.round(left))).size`);
+          const alone = id === "words" || (id === "long" && !beside.includes(id));
+          assert.equal(columns, alone && width >= 1600 ? (width >= 2199 ? 3 : 2) : 1, `${which}: columns`);
+        }
+      }
+      return page;
+    },
+
+    async "the arrows bring a picture into sight that stands beside a longer text"() {
+      const page = await boardOf([["one", async () => ({ ...LONG, ...(await gallery(6, 300, 500)) })]]);
+      await size(page, 2000, 500);
+      await page.until("its pictures are there", `${cardOf("one")}.stage?.can.includes("step")`);
+      const frame = await browser.frameIn(page, "one");
+      const [text, pictures] = [await at(page, `${OPEN} .story`), await at(page, `${OPEN} .stage`)];
+      assert(pictures.left > text.right && pictures.bottom > 500 && text.bottom > pictures.bottom + 500, `they don't stand beside a longer text: ${JSON.stringify({ text, pictures })}`);
+      await page.get(`${part("one", "heading")}.focus()`);
+      const seen = [];
+      for (let presses = 0; presses < 6; presses++) {
+        for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
+        await frame.until("the next one is reached", `[...document.querySelectorAll("kb-media")].findIndex((one) => one.matches(".kb-at")) === ${presses}`);
+        await seconds(0.3);
+        const at = await frame.get(`(({ top, bottom }) => [top, bottom])(document.querySelector(".kb-at").getBoundingClientRect())`);
+        const top = await page.get(`${cardOf("one")}.stage.frame.getBoundingClientRect().top`);
+        seen.push(at.map((y) => Math.round(y + top)));
+      }
+      assert(seen.every(([top, bottom]) => top >= 0 && bottom <= 500), `out of sight: ${JSON.stringify(seen)}`);
+      assert(new Set(seen.map(String)).size > 1, "all of them were in sight from the start");
+      return page;
+    },
+
+    async "the longest word of each language has room in its button"() {
+      let last;
+      const WORDS = { next: ["next", "done"], later: ["later"], back: ["back", "putBack"], remove: ["remove"], dismiss: ["dismiss"], again: ["again", "mine"], armed: ["removeAnswered", "removeUnanswered"] };
+      for (const language of ["en", "uk", "ru"]) {
+        await fresh({ language });
+        await push("one");
+        const page = await openTab();
+        await page.load();
+        await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
+        for (const width of [2000, 1440, 900]) {
+          await size(page, width, 995);
+          const found = await page.get(`(() => {
+            const buttons = Object.fromEntries([...document.querySelectorAll("${OPEN} .tight button")].map((b) => [b.dataset.part, b]));
+            const only = (...names) => Object.entries(buttons).forEach(([name, b]) => (b.hidden = !names.includes(name)));
+            only("next", "later", "back", "remove");
+            const [first, ...rest] = [buttons.next, buttons.later, buttons.back, buttons.remove].map((b) => b.getBoundingClientRect());
+            const row = { inOneRow: rest.every(({ top }) => top === first.top), equal: rest.every(({ width }) => Math.abs(width - first.width) < 0.6) };
+            const tight = [];
+            for (const [name, words] of Object.entries(${JSON.stringify(WORDS)})) for (const word of words) {
+              const button = buttons[name === "armed" ? "remove" : name];
+              only("next", "later", name);
+              button.hidden = false;
+              button.classList.toggle("armed", name === "armed");
+              button.textContent = t("answer." + word);
+              const letters = document.createRange();
+              letters.selectNodeContents(button);
+              // The letter of its key stands behind the word.
+              const key = parseFloat(getComputedStyle(button, "::after").width) || 0;
+              const room = button.clientWidth - letters.getBoundingClientRect().width - (key && key + 4);
+              if (room < 10 || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
+              button.classList.remove("armed");
+            }
+            return { row, tight };
+          })()`);
+          assert.deepEqual(found, { row: { inOneRow: width === 2000, equal: true }, tight: [] }, `${language}, ${width} px`);
+        }
+        await last?.close();
+        last = page;
+      }
+      return last;
     },
 
     async "one ask is open at a time, and its question, its answer and the button stand in one place whatever the ask"() {

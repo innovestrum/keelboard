@@ -3231,7 +3231,7 @@ Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, car
 
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
 
-Object.assign(checks, layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
+Object.assign(checks, layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
 Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds }));
 
