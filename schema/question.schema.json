@@ -41,7 +41,7 @@
     },
     "refs": {
       "type": "object",
-      "description": "Labels of the project's own that come back with the answer, without the ask's text. Asks with the same `topic` are about the same thing; the board reads no other entry",
+      "description": "Labels of the project's own that come back with the answer, without the ask's text. Asks with the same `topic` are about the same thing, and the owner may see its text where they stand together. Any other entry the owner sees only if it leads somewhere: it is a web address itself, or the board is configured with one for its name",
       "maxProperties": 10,
       "propertyNames": { "pattern": "^[a-zA-Z][a-zA-Z0-9_-]{0,31}$" },
       "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 200 }

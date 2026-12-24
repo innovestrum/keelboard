@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
@@ -36,6 +37,13 @@ fn role() -> Role {
     Role::new("engineering").unwrap()
 }
 
+/// Whose ask this is: only that role may correct, settle or withdraw it.
+fn role_in(ask: &Value) -> Role {
+    ask["role"]
+        .as_str()
+        .map_or_else(role, |name| Role::new(name).unwrap())
+}
+
 /// The board the browser looks at. The script steers it with one JSON line per step.
 struct Bench {
     board: Board,
@@ -46,6 +54,7 @@ struct Bench {
     patience: Patience,
     /// The shortest one that a setting takes is too long for a test.
     auto_send: Duration,
+    ref_links: BTreeMap<String, String>,
 }
 
 /// So long after its start that the board knows whether somebody listens.
@@ -71,6 +80,7 @@ impl Bench {
             project_name: None,
             owner: Owner::of(&temp_dir()),
             auto_send: Config::default().auto_send,
+            ref_links: BTreeMap::new(),
         };
         bench.start();
         bench
@@ -81,6 +91,7 @@ impl Bench {
             project_name: self.project_name.clone(),
             door: Door::new(&self.owner.data_dir),
             auto_send: self.auto_send,
+            ref_links: self.ref_links.clone(),
             ..Api::from(&Config::default())
         };
         let policy = HostPolicy::new(&[HTTPS_NAME.into()]);
@@ -175,6 +186,8 @@ impl Bench {
                 self.stop();
                 self.project_name = step["name"].as_str().map(Into::into);
                 self.know_templates(step["templates"].as_object());
+                self.ref_links =
+                    serde_json::from_value(step["refLinks"].clone()).unwrap_or_default();
                 if let Some(secs) = step["autoSend"].as_u64() {
                     self.auto_send = Duration::from_secs(secs);
                 }
@@ -183,6 +196,7 @@ impl Bench {
             }
             // What a browser that signed in before has kept.
             "signed-in" => json!(self.owner.sign_in),
+            "address" => json!(format!("http://{}", self.addr)),
             "key" => json!(self.owner.key.reveal()),
             // As `owner-key` does it; with no key, as on a board from before there were any.
             "new-key" => {
@@ -202,7 +216,13 @@ impl Bench {
             "back-up" => json!(self.back_up(step)),
             "code-late" => json!(self.make_code_late()),
             "stop" => json!(self.stop()),
-            "start" => json!(self.start()),
+            "start" => {
+                if let Ok(links) = serde_json::from_value(step["refLinks"].clone()) {
+                    self.ref_links = links;
+                }
+                self.start();
+                Value::Null
+            }
             "blob" => {
                 let bytes: Vec<u8> = serde_json::from_value(step["bytes"].clone()).unwrap();
                 let ty = step["type"].as_str().unwrap().to_owned();
@@ -244,7 +264,7 @@ impl Bench {
                 let ask = step["ask"].clone();
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().map(|a| a.version);
-                    s.push(&role(), &id, ask, version).unwrap();
+                    s.push(&role_in(&ask), &id, ask, version).unwrap();
                 });
                 Value::Null
             }
@@ -253,7 +273,8 @@ impl Bench {
                 self.store(move |s| {
                     // None on a removed ask: its agent has seen the removal.
                     let answer = s.answer(&id).unwrap().map(|a| a.version);
-                    s.settle(&role(), &id, answer, record.as_deref()).unwrap();
+                    let role = role_in(&s.ask(&id).unwrap().unwrap().doc);
+                    s.settle(&role, &id, answer, record.as_deref()).unwrap();
                 });
                 Value::Null
             }

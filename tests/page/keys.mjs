@@ -650,7 +650,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, NEXT, "Digit1", "KeyL", "KeyN");
       assert.notEqual(await page.get("location.hash"), first);
       await keys(page, "KeyA");
-      assert.deepEqual(await page.get(`[location.hash, ${choice("one")}, document.activeElement === opened.part.heading]`), ["", null, true]);
+      assert.deepEqual(await page.get(`[place().archive, ${choice("one")}, document.activeElement === opened.part.heading]`), [false, null, true]);
       return page;
     },
 

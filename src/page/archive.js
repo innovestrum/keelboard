@@ -35,10 +35,40 @@ const canDelete = (row) => !row.gone && Boolean(boardEnd(row.ask));
 
 const archiveAddress = (id) => `#archive/${id}`;
 
-/** The address says what the page shows: the open asks, `#archive`, or one ask of it, `#archive/<id>`. */
+/** The address says what the page shows: the open asks, one of them, `#<id>`, `#archive`, or one ask of it, `#archive/<id>`. */
 function place() {
   const [archive, id] = /^#archive(?:\/(.*))?$/.exec(location.hash) ?? [];
-  return { archive: archive !== undefined, id: id || null };
+  const [, ask] = (archive === undefined && /^#([a-z0-9][a-z0-9-]{0,63})$/.exec(location.hash)) || [];
+  return { archive: archive !== undefined, id: id || null, ask: ask ?? null };
+}
+
+/**
+ * The address follows the owner to an open ask, so a reload stays there and it can be copied. An ask with the id
+ * `archive` has none.
+ */
+function nameAsk(card) {
+  if (place().archive || history.state?.full) return;
+  const address = card && !card.gone && card.ask.id !== "archive" ? `#${card.ask.id}` : "";
+  history.replaceState({ followed: true }, "", address || location.pathname + location.search);
+}
+
+/**
+ * Opens the ask that the address names. A link to one that isn't open leads into the archive, which says so if the
+ * board doesn't have it. The address that only followed the owner leads nowhere then: what waits comes first.
+ */
+function openNamed() {
+  const { ask: id } = place();
+  if (id === null) return false;
+  const card = [...cards.values()].find(({ ask, gone, done }) => ask.id === id && !gone && !done);
+  const isFollowed = Boolean(history.state?.followed);
+  // A page that is loaded again takes the focus nowhere.
+  if (card && isFollowed && !started) openCard(card);
+  else if (card) goToCard(card);
+  else {
+    history.replaceState(null, "", isFollowed ? location.pathname + location.search : archiveAddress(id));
+    showPlace();
+  }
+  return Boolean(card);
 }
 
 /** Shows what the address names. Nothing of it stands beside the sign-in form. */
@@ -65,10 +95,14 @@ function moved() {
   // It was about what stood behind it, unless its answer is on its way.
   if (!byId("question-no").disabled) closeQuestion();
   tellArchive("");
-  tidy();
+  const wasInArchive = !byId("archive-view").hidden;
   showPlace();
-  if (!signIn) return;
+  const isNamed = Boolean(signIn) && started && openNamed();
+  tidy();
+  if (!signIn || isNamed) return;
   const { archive, id } = place();
+  // Before the board has been read, a link still waits for its ask.
+  if (wasInArchive && !archive && started) nameAsk(opened);
   scrollTo(0, 0);
   if (!archive) byId("archive-link").focus();
   else ((id === null && rows.get(from)?.part.title) || byId("archive-title")).focus();
@@ -157,6 +191,7 @@ function renderRow(row) {
   part.pick.setAttribute("aria-label", `Select: ${ask.title}`);
   part.title.textContent = ask.title;
   part.title.href = archiveAddress(ask.id);
+  part.from.textContent = ask.role;
   part.decision.replaceChildren(decisionOf(ask, answer));
   part.note.textContent = gone || noteOf(ask, answer);
   part.note.hidden = !part.note.textContent;
@@ -222,7 +257,7 @@ function renderEntry(one) {
     ? `From ${shown.ask.role}, asked ${ago(shown.ask.createdAt)}. Ended: ${dayAndTime(endTime(shown.ask))}.`
     : ABOUT;
   const entry = byId("archive-entry");
-  const drawn = shown ? JSON.stringify([shown.ask, shown.answer]) : "";
+  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, refLinks]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;
@@ -432,5 +467,7 @@ byId("archive-more").addEventListener("click", () => {
 });
 byId("archive-reopen").addEventListener("click", askToReopen);
 byId("archive-delete").addEventListener("click", askToDelete);
+// Loaded again in the full window of a picture, which is gone with the old document.
+if (history.state?.full) history.replaceState({ followed: true }, "");
 // The door's own listener comes first and takes a device's code out of the address.
 window.addEventListener("hashchange", moved);

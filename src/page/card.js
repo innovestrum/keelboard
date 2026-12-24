@@ -196,8 +196,14 @@ class Card {
     return this.root.contains(node) || this.item.contains(node);
   }
 
+  /** Something of the owner's in it hasn't got to the board, so nothing hides it. */
+  get isUnsent() {
+    return Boolean(this.sending || this.refusal || (this.draft && !isBlank(this.draft)));
+  }
+
   /** Where it stands in the list. */
   get group() {
+    if (!isOfRole(this)) return "others";
     if (this.closed || this.gone) return "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";
@@ -453,7 +459,7 @@ class Card {
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
   show(ask, answer, heard) {
-    const text = JSON.stringify(ask);
+    const text = JSON.stringify([ask, refLinks]);
     const wasClosed = this.ask ? this.closed : false;
     const answered = answer?.at !== this.answer?.at;
     const { letter } = this;

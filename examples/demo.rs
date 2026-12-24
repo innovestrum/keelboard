@@ -24,6 +24,8 @@ mod sketch;
 use sketch::{Sketch, BUTTON, INK, LEAF, PALE, WHITE};
 
 const LATE: Duration = Duration::from_secs(10);
+/// Where a ref named `issue` leads, unless `KEELBOARD_REF_LINKS` says something else.
+const ISSUES: &str = "https://example.org/garden-shop/issues/{}";
 const CHART: &[u8] = include_bytes!("demo/checkout-errors.png");
 const CLIP: &[u8] = include_bytes!("../tests/page/clip.mp4");
 const PRICES: &[u8] =
@@ -48,6 +50,10 @@ fn run() -> Outcome<()> {
         bind: Ipv4Addr::LOCALHOST.into(),
         data_dir: std::env::temp_dir().join(format!("keelboard-demo-{}", std::process::id())),
         project_name: Some(env.project_name.clone().unwrap_or("Garden shop".into())),
+        ref_links: match env.ref_links.is_empty() {
+            true => [("issue".into(), ISSUES.into())].into(),
+            false => env.ref_links.clone(),
+        },
         ..env
     };
     // Before anything is written, so a taken port leaves nothing behind.
@@ -141,7 +147,7 @@ fn seed(db: &Path) -> Outcome<Store> {
         "role": "engineering",
         "why": "Half of last month's checkout errors came from guest orders, and the spring sale starts in two weeks.",
         "blocks": "The new checkout page.",
-        "refs": { "topic": "checkout" },
+        "refs": { "topic": "Checkout", "issue": "118", "resume": "agent-7" },
         "context": ["Repairing guest orders takes a week. Removing them takes an hour, but it changes what the shop offers."],
         "files": [{ "name": "Checkout errors by order type", "url": chart }],
         "options": [
@@ -154,6 +160,7 @@ fn seed(db: &Path) -> Outcome<Store> {
         "title": "Delivery price for large plants",
         "question": "Who pays the extra delivery cost for plants over 1.5 m?",
         "role": "product",
+        "refs": { "issue": "97" },
         "context": ["The carrier raised the price for large parcels. About one order in twenty is affected."],
         "files": [{ "name": "carrier-prices.csv", "url": prices }],
         "template": "table",
@@ -174,6 +181,7 @@ fn seed(db: &Path) -> Outcome<Store> {
         "title": "New payment provider",
         "question": "Can we add a second payment provider?",
         "role": "engineering",
+        "refs": { "topic": "Checkout", "issue": "121", "offer": "https://example.com/payments/offers/2027?plan=backup" },
         "context": ["The current one was down twice this month. A second one means a new contract and a monthly fee."],
         "options": [
             { "key": "a", "label": "Add it as a backup", "detail": "It is used only when the first one fails." },
@@ -198,6 +206,7 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
         "title": "The basket on a phone",
         "question": "Does the new basket go live?",
         "role": "engineering",
+        "refs": { "topic": "Checkout", "pr": "https://example.org/garden-shop/pull/124" },
         "why": "Four of ten buyers don't get as far as paying.",
         "context": ["The button to pay stands above the list now, not below it."],
         "template": "compare",
@@ -214,7 +223,8 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
     let plant = json!({
         "title": "The page of a plant",
         "question": "Which layout do we build?",
-        "role": "product",
+        "role": "design",
+        "refs": { "topic": "Spring page", "issue": "109" },
         "template": "gallery",
         "data": { "items": [
             { "file": sketch(plant_page([20, 70, 600, 210], [20, 300, 600, 10]))?, "caption": "One wide photo", "option": "a" },
@@ -247,7 +257,8 @@ fn seed_set(store: &mut Store) -> Outcome<()> {
     let photos = json!({
         "title": "Photos for the spring page",
         "question": "Is this set good enough to publish?",
-        "role": "product",
+        "role": "design",
+        "refs": { "topic": "Spring page" },
         "template": "gallery",
         "data": { "items": items },
         "options": [

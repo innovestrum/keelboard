@@ -4,6 +4,7 @@
 - Issue: #42
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer. With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): `templateVersion` on an ask, and `version` in the `template` of an answer
+- Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): the page shows [refs that lead somewhere](#decision). What a push may contain stays as it is
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -100,6 +101,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 - **`data` is stored and returned, never interpreted.** It comes back equal as JSON; key order isn't kept. A number beyond 64 bits loses precision: send it as text. **One exception:** the scan that keeps rotation away from the blobs of open asks and drafts ([0005](0005-blob-storage-and-rotation.md)) reads `data` too. A string value that is exactly a `/_blob/<id>` URL keeps that blob while the ask is open or a draft. A URL inside a longer text, or used as a key, keeps nothing. Neither does one in an answer. When a push brings files, a string value that is exactly `upload:<n>` is replaced by the URL of that file ([0014](0014-agent-calls.md#files)); without files it stays as it is.
 - **`refs` are labels, `data` is content.** `refs` come back with an answer without the ask's text; `data` travels only with the whole ask. An entry has a name of up to 32 letters, digits, `_` and `-`, starting with a letter, and a text of up to 200 characters. There are at most 10. Only texts, because `118` and `"118"` would look the same and not match.
 - **Two asks are on the same ref when their `refs.topic` is the same text.** The board compares no other entry, and an ask without a `topic` stands alone. `mine` (#63) and grouping on the page (#69) use this rule.
+- **The owner may see the `topic`,** above asks that share it and stand together in a wide window (#69). So it says nothing private, and nothing that the ask doesn't say as well. **Any other ref shows only if it leads somewhere:** its text is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name. The rest, such as the agent's own `resume`, isn't shown. How the page makes a link of it, and of which it makes none: [0009](0009-default-page-and-api.md#where-a-ref-leads).
 - **`why` and `blocks` are plain text,** shown at the top of the description as "Why now" and "Waits for your answer". Without them the page has no extra line. An empty one is refused.
 - **`sensitive` marks spending, a release, a deletion or a public statement.** Only the owner's passkey may answer such an ask ([0010](0010-tools-first.md), point 5). While the board has none, a push with `true` is refused whole, as a draft too (`NeedsPasskey`). An answer is refused as well, in case such an ask comes in through an archive.
 - **A push names only files that the board has,** and none that only asks of other roles name (`UnknownFile`, [0014](0014-agent-calls.md)). A file can still go missing later, for example on a damaged volume.
@@ -150,6 +152,7 @@ An older build refuses a migrated database, so going back needs an export made b
 - **Refusing old databases.** Little code saved, and boards lost.
 - **Any shared entry in `refs` makes two asks belong together.** One entry that every ask has, such as the repository, would join them all.
 - **Numbers in `refs`.** See above.
+- **A field of its own for the address of a ref** (#69). A text can be the address already, and a number needs one only once, in the board's settings.
 - **A hard limit at the comfortable length,** as `title` and `question` had. An agent would cut a sentence to pass, and the owner would read the worse text.
 - **Accepting `sensitive` and leaving the ask unanswerable.** The owner would see a question they can't answer, and the agent would wait.
 

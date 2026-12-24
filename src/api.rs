@@ -10,6 +10,7 @@
 //! HTTP to a name that isn't loopback. Programs outside a browser pass both: telling them from the
 //! owner is the [`Door`]'s job.
 
+use std::collections::BTreeMap;
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -70,6 +71,8 @@ pub struct Api {
     pub poll_wait: Duration,
     /// How long the owner has to be away before the page sends by itself, if they want that.
     pub auto_send: Duration,
+    /// Where the refs of an ask lead, by their name.
+    pub ref_links: BTreeMap<String, String>,
     pub door: Door,
 }
 
@@ -81,6 +84,7 @@ impl From<&Config> for Api {
             max_push: config.max_push,
             poll_wait: POLL_WAIT,
             auto_send: config.auto_send,
+            ref_links: config.ref_links.clone(),
             door: Door::new(&config.data_dir),
         }
     }
@@ -296,6 +300,7 @@ async fn read_board(
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
     view["autoSendSecs"] = json!(api.auto_send.as_secs());
+    view["refLinks"] = json!(api.ref_links);
     Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
 }
 
