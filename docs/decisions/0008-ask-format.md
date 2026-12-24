@@ -125,7 +125,7 @@ Counted in characters, so a Cyrillic text may be as long as an English one. Up t
 | an option's `detail` | 300 | 8 | 3000 |
 | a file's `name` | 100 | 3 | 1000 |
 
-The lines were measured on the default page at 375 px. Title, question, `why` and `blocks` at their comfortable length fit on one screen together.
+The lines were measured on the default page at 375 px. Title, question, `why` and `blocks` at their comfortable length fit on one screen together, if the ask has nothing between them: since #67 `context`, a template and files stand above the question there.
 
 Only a push checks lengths. An ask from before this rule can have longer texts: it migrates, imports, settles and reopens as before. A correction has to shorten them, and a repeated push of such an ask is refused too: its first push came from an older build. The 64 KiB for a whole ask stay, and they count bytes, because they protect the disk.
 

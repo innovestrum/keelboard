@@ -13,7 +13,7 @@ const LONG = {
   options: "abcdef".split("").map((key) => ({ key, label: `Option ${key}`, detail: PARAGRAPH.slice(0, 180) })),
 };
 
-export function layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }) {
+export function layoutChecks({ board, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }) {
   const at = (page, selector) => page.get(`(({ left, right, top, bottom, width }) => ({ left, right, top, bottom, width }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
   const OPEN = ".card:not([hidden])";
   const opened = `(opened?.ask.id ?? null)`;
@@ -307,13 +307,15 @@ export function layoutChecks({ board, push, openTab, fresh, show, size, settled,
       await go(page, "three");
       assert.deepEqual([await page.get(opened), await page.get("cards.size"), await page.focused()], ["three", 1, "Title three"]);
       // With the row that had the focus the keyboard goes on to the next one, and no ended ask opens by itself.
-      for (const id of ["four", "six"]) await push(id);
-      await page.until("they are there", `Boolean(${cardOf("four")} && ${cardOf("six")})`);
+      await push("four");
+      await page.until("it is there", `Boolean(${cardOf("four")})`);
       await board("withdraw", { id: "four" });
       await page.until("it has ended", `${cardOf("four")}.closed`);
       await page.get(`${part("four", "head")}.focus()`);
-      await comeBack(page);
-      await page.until("it has gone", "cards.size === 2");
+      await visit(page, true);
+      await push("six");
+      await visit(page, false);
+      await page.until("it has gone, and another one has come", `!${cardOf("four")} && Boolean(${cardOf("six")})`);
       assert.equal(await page.get(`document.activeElement === ${part("six", "head")}`), true, "the keyboard is lost");
       await board("withdraw", { id: "six" });
       await push("five");

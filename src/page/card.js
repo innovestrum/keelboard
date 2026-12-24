@@ -942,8 +942,9 @@ class Card {
     this.item.remove();
     goneOnWith(this, false);
     if (opened === this) openCard(near);
+    // An ask that has just come gets its row with this.
+    count();
     const isShown = near === opened && !place().archive;
     if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
-    count();
   }
 }
