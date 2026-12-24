@@ -76,8 +76,15 @@ function copyOf(id) {
  */
 function webAddress(text, protocols = ["https:"]) {
   if (/\s/.test(text) || !URL.canParse(text)) return null;
-  const { protocol, username, password, origin, href } = new URL(text);
-  return protocols.includes(protocol) && !username && !password && origin !== location.origin ? href : null;
+  const address = new URL(text);
+  const { protocol, username, password, href } = address;
+  return protocols.includes(protocol) && !username && !password && !isThisBoard(address) ? href : null;
+}
+
+/** Also by another name of this computer, on which the board answers to each. */
+function isThisBoard({ origin, hostname, port }) {
+  if (origin === location.origin) return true;
+  return port === location.port && [hostname, location.hostname].every((name) => THIS_COMPUTER.test(name));
 }
 
 /** Where the board leads refs by their name, as it is configured: an address with `{}` for the ref's text. */

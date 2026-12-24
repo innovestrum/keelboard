@@ -3054,7 +3054,7 @@ const checks = {
     await leaveDuring("delete", "one");
     reply(null);
     await page.until("it is gone", `!${ASKED} && ${COUNT} === "Archive 2"`);
-    assert.equal(await page.get("location.hash"), "");
+    assert.equal(await page.get("place().archive"), false);
     assert.match(await page.focused(), /^Archive/, "the focus is lost");
 
     // A lost reopening, and the owner has gone on to something else before the board is back.

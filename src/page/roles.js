@@ -94,7 +94,10 @@ function renderRoles() {
     chip.lastChild.textContent = waiting(role) || "";
     return chip;
   });
-  if (chips.length !== box.children.length || chips.some((chip, at) => chip !== box.children[at])) box.replaceChildren(...chips);
+  if (chips.length === box.children.length && chips.every((chip, at) => chip === box.children[at])) return;
+  const focused = document.activeElement;
+  box.replaceChildren(...chips);
+  if (chips.includes(focused)) focused.focus({ preventScroll: true });
 }
 
 function chipOf(role) {

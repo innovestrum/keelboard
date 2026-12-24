@@ -79,6 +79,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await page.until("it is open", `${OPENED} === "e2"`);
       assert.deepEqual(await page.get(LIST), { waiting: "d1,d2", others: "e1,e2,p1" });
       assert.equal(await page.get(`${part("e2", "head")}.ariaCurrent`), "true");
+      assert.equal(await page.get(`${part("e2", "next")}.innerText`), "Next ask");
       await go(page, "d2");
       assert.deepEqual(await page.get(LIST), others);
 
@@ -113,6 +114,16 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await go(page, "d1");
       await press(page, "d1", "next");
       assert.equal(await page.get(OPENED), "d2");
+      // With one that a link has opened the list is longer, and once that is left it isn't.
+      await prepare(page, "d2", "a");
+      await page.get(`location.hash = "#e2"`);
+      await page.until("it is open", `${OPENED} === "e2"`);
+      await push("p1", { ...product, title: "Title p1 again" });
+      await page.until("the board was read", `${cardOf("p1")}.ask.version === 2`);
+      assert.equal(await page.get(`${part("d1", "next")}.innerText`), "Next ask");
+      await go(page, "d1");
+      assert.equal(await page.get(`${part("d1", "next")}.innerText`), "Done", "the ask that it counts has left the list");
+      await press(page, "d2", "back");
       await prepare(page, "d1", "a");
       await press(page, "d1", "next");
       assert.equal(await page.get(OPENED), "d2");
@@ -138,6 +149,11 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       assert.equal(await page.get(HEARD), "New ask: Title e2 (from engineering, not in the list now)");
       await add(page, "d2", design);
       assert.deepEqual(await page.get(`[${LIST}, ${HEARD}]`), [{ waiting: "d1,d2" }, "New ask: Title d2"]);
+      // The first ask of a role brings a button, and takes the keyboard from none.
+      await choose(page, "design");
+      await choose(page, "design");
+      await add(page, "a1", { role: "art" });
+      assert.equal(await page.get(`[${FILTER}, document.activeElement.dataset.role].join(": ")`), "All 5 art 1 [design 2] engineering 2: design");
 
       // Not even where nothing is open. The page doesn't say then that there is no ask at all.
       for (const id of ["d1", "d2"]) {
@@ -147,7 +163,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       }
       assert.equal(await page.get(NOTHING), "There is no open ask from design.");
       await add(page, "p1", product);
-      assert.deepEqual(await page.get(`[${OPENED}, ${LIST}, ${FILTER}]`), [null, {}, "All 3 [design] engineering 2 product 1"]);
+      assert.deepEqual(await page.get(`[${OPENED}, ${LIST}, ${FILTER}]`), [null, {}, "All 4 art 1 [design] engineering 2 product 1"]);
       await choose(page, "All");
       assert.deepEqual(await page.get(`[${OPENED}, ${NOTHING}]`), ["e1", ""]);
       return page;
@@ -310,7 +326,9 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       assert.equal(await page.get(`${part("in", "refs")}.querySelector("img")`), null);
       assert.deepEqual(await page.get(hrefs("out")), []);
       // A link to this board does something here: with a device's code it asks to sign in.
-      await push("in", { refs: { here: `${page.base}/#kbd_abc`, there: "https://own.example/7" } });
+      const { port } = new URL(page.base);
+      const own = { here: `${page.base}/#kbd_abc`, alias: `http://localhost:${port}/#kbd_abc`, six: `http://[::1]:${port}/#kbd_abc` };
+      await push("in", { refs: { ...own, there: "https://own.example/7" } });
       await page.until("only the other one shows", `${hrefs("in")}.join() === "https://own.example/7"`);
       return page;
     },
@@ -326,6 +344,17 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await reload(page);
       await page.until("it is still open", `${OPENED} === "d2"`);
       assert.equal(await page.get("history.length"), entries, "each ask takes a press on Back");
+      await page.get(`location.hash = "#archive"`);
+      await page.until("the archive shows", `${ARCHIVED} === "Archive"`);
+      await page.get(`document.getElementById("archive-back").click()`);
+      await page.until("the ask is back, with its address", `${ARCHIVED} === null && ${HASH} === "#d2"`);
+
+      // Loaded again while a picture had the full window: the address goes on with the owner all the same.
+      await page.get(`history.pushState({ full: true }, "")`);
+      await reload(page);
+      await page.until("the ask is there", `${OPENED} === "d2"`);
+      await go(page, "e1");
+      assert.equal(await page.get(HASH), "#e1");
 
       const other = await tabAt(`${page.base}/#d1`, page);
       await other.until("the link opens it", `${OPENED} === "d1" && document.activeElement === opened.part.heading`);

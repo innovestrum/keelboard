@@ -36,7 +36,8 @@ function openCard(card) {
   card?.toggle(true);
   // It stayed only because the owner looked at it.
   if (before?.gone && before.done) before.discard();
-  if (onlyRole) arrange();
+  // It is in the list for as long as it is open.
+  if (onlyRole) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
   showRow();

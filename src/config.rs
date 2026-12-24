@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -120,6 +120,8 @@ pub enum ConfigError {
          and a web address with one {{}} behind its host. A space stands between two links"
     )]
     RefLink(String),
+    #[error("{REF_LINKS} says twice where {0} leads")]
+    RefLinkTwice(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -273,14 +275,16 @@ fn parse_hosts(list: &str) -> Result<Vec<String>, ConfigError> {
 
 /// `issue=https://tracker.example/issues/{}`, with a space or a new line before the next one: no address has either.
 fn parse_ref_links(list: &str) -> Result<BTreeMap<String, String>, ConfigError> {
-    list.split_whitespace()
-        .map(|link| {
-            let known = link.split_once('=');
-            let known = known.filter(|(name, address)| is_ref_name(name) && takes_a_ref(address));
-            let (name, address) = known.ok_or_else(|| ConfigError::RefLink(link.into()))?;
-            Ok((name.to_owned(), address.to_owned()))
-        })
-        .collect()
+    let mut links = BTreeMap::new();
+    for link in list.split_whitespace() {
+        let known = link.split_once('=');
+        let known = known.filter(|(name, address)| is_ref_name(name) && takes_a_ref(address));
+        let (name, address) = known.ok_or_else(|| ConfigError::RefLink(link.into()))?;
+        if links.insert(name.to_owned(), address.to_owned()).is_some() {
+            return Err(ConfigError::RefLinkTwice(name.into()));
+        }
+    }
+    Ok(links)
 }
 
 /// As `refs` in `schema/question.schema.json` names its entries.
@@ -298,9 +302,26 @@ fn takes_a_ref(address: &str) -> bool {
     let Some(rest) = rest.or_else(|| address.strip_prefix("http://")) else {
         return false;
     };
-    let (host, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
-    let is_host = |c: char| c.is_ascii_alphanumeric() || "-.:[]".contains(c);
-    !host.is_empty() && host.chars().all(is_host) && path.matches("{}").count() == 1
+    let (site, path) = rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    is_site(site) && path.matches("{}").count() == 1
+}
+
+/// A host with or without a port, as a browser reads it too: else no ref would ever become a link.
+fn is_site(site: &str) -> bool {
+    let (host, port) = match site.rsplit_once(':') {
+        Some((host, port)) if !port.ends_with(']') => (host, port),
+        _ => (site, "0"),
+    };
+    let ends_in_number = |h: &str| {
+        let last = h.rsplit('.').next().unwrap_or_default();
+        last.bytes().all(|b| b.is_ascii_digit())
+    };
+    let is_host = match host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
+        Some(ip) => ip.parse::<Ipv6Addr>().is_ok(),
+        None if ends_in_number(host) => host.parse::<Ipv4Addr>().is_ok(),
+        None => is_dns_name(host),
+    };
+    is_host && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok()
 }
 
 fn is_dns_name(h: &str) -> bool {
@@ -399,6 +420,13 @@ mod tests {
             "issue=https://tracker.example:{}",
             "issue=https://tracker.example@evil.example/{}",
             "issue=https:///{}",
+            "issue=https://:443/{}",
+            "issue=https://tracker.example:/{}",
+            "issue=https://tracker.example:99999/{}",
+            "issue=https://tracker.example:+80/{}",
+            "issue=https://[/{}",
+            "issue=http://::1/{}",
+            "issue=http://10.0.0.999/{}",
             "issue=javascript:alert({})",
             "issue=data:text/html,{}",
             "issue=//tracker.example/{}",
@@ -407,6 +435,14 @@ mod tests {
         ] {
             assert_eq!(links(bad), Err(ConfigError::RefLink(bad.into())), "{bad}");
         }
+        for site in ["localhost:3000", "10.0.0.7", "[::1]", "[::1]:3000"] {
+            assert!(
+                links(&format!("issue=http://{site}/{{}}")).is_ok(),
+                "{site}"
+            );
+        }
+        let twice = links("pr=https://a.example/{} pr=https://b.example/{}").unwrap_err();
+        assert_eq!(twice, ConfigError::RefLinkTwice("pr".into()));
         let says = links("issue").unwrap_err().to_string();
         assert!(
             says.contains("issue=https://tracker.example/issues/{}"),

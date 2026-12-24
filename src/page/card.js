@@ -459,7 +459,7 @@ class Card {
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
   show(ask, answer, heard) {
-    const text = JSON.stringify(ask);
+    const text = JSON.stringify([ask, refLinks]);
     const wasClosed = this.ask ? this.closed : false;
     const answered = answer?.at !== this.answer?.at;
     const { letter } = this;

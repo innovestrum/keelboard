@@ -95,11 +95,13 @@ function moved() {
   // It was about what stood behind it, unless its answer is on its way.
   if (!byId("question-no").disabled) closeQuestion();
   tellArchive("");
+  const wasInArchive = !byId("archive-view").hidden;
   showPlace();
   const isNamed = Boolean(signIn) && started && openNamed();
   tidy();
   if (!signIn || isNamed) return;
   const { archive, id } = place();
+  if (wasInArchive && !archive) nameAsk(opened);
   scrollTo(0, 0);
   if (!archive) byId("archive-link").focus();
   else ((id === null && rows.get(from)?.part.title) || byId("archive-title")).focus();
@@ -464,5 +466,7 @@ byId("archive-more").addEventListener("click", () => {
 });
 byId("archive-reopen").addEventListener("click", askToReopen);
 byId("archive-delete").addEventListener("click", askToDelete);
+// Loaded again in the full window of a picture, which is gone with the old document.
+if (history.state?.full) history.replaceState({ followed: true }, "");
 // The door's own listener comes first and takes a device's code out of the address.
 window.addEventListener("hashchange", moved);

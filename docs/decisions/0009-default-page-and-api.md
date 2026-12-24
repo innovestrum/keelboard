@@ -12,7 +12,7 @@
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
 - Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
-- Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69)
+- Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69)
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -280,13 +280,13 @@ With several agents the page was one flat list. A role showed only while its ask
 - **The filter lasts for the tab,** over a reload too. A new tab shows all, so no ask stays out of sight for days. If the role has nothing left in the list, the filter goes when the owner comes back to the page, and not under their eyes.
 - **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there.
 - **Asks with the same `refs.topic`** (0008) stand next to each other within their part of the list, under its name, at the place of the first one. In one column a line joins them instead.
-- **`#<id>` is the address of an ask.** It opens that ask, whatever the filter. One that has ended shows in the archive, which also says so if the board doesn't have it. The address follows the ask that the owner opens, without an entry for "Back" each time, so a reload stays there and it can be copied. If its ask has ended meanwhile, a reload opens what waits instead. An ask with the id `archive` has no address of its own: that one is the archive's.
+- **`#<id>` is the address of an ask.** It opens that ask, whatever the filter. One that has ended shows in the archive, which also says so if the board doesn't have it. The address follows the ask that the owner opens, also back from the archive, without an entry for "Back" each time, so a reload stays there and it can be copied. If its ask has ended meanwhile, a reload opens what waits instead. An ask with the id `archive` has no address of its own: that one is the archive's.
 
 #### Where a ref leads
 
-- **To an address of the ask's own, or of the board's settings.** The ref is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name, with `{}` where the text of the ref goes. The board knows no tracker (0007). One that leads nowhere isn't shown.
+- **To an address of the ask's own, or of the board's settings.** The ref is a web address itself, or `KEELBOARD_REF_LINKS` has one for its name, with `{}` where the text of the ref goes. The board knows no tracker (0007). One that leads nowhere isn't shown, but for the name of a topic above its asks.
 - **The text of a ref comes from an agent, so it can't change where the link leads.** The setting has `{}` behind its host or the board doesn't start, and the page puts the text there percent-encoded. `.` and `..` would still lead out of the path, so they make no link.
-- **`http` or `https` only,** without a user name, and not to this board, some of whose links do something. An agent's `record` stays `https` only.
+- **`http` or `https` only,** without a user name, and not to this board, some of whose links do something. The page knows the board by the address it is open at, and by the other names of this computer with the same port, not by those in `KEELBOARD_ALLOWED_HOSTS`. An agent's `record` stays `https` only.
 - **The owner sees the site before the click.** The host stands beside the name, whole; only what is behind it is cut. The link opens in a new tab, which learns nothing of this one (`noopener noreferrer`). Nothing is loaded before that.
 
 ### What becomes of an answer (#70)
