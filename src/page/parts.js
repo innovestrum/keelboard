@@ -510,7 +510,7 @@
   function tellUses() {
     clearTimeout(telling);
     telling = setTimeout(() => {
-      const now = { can: uses(), numbers: numbersSeen().map(({ option }) => option) };
+      const now = { can: uses(), numbers: numbersSeen().map(({ option }) => option), pictures: shownParts().filter(({ canOpen }) => canOpen).length };
       if (JSON.stringify(now) === told) return;
       told = JSON.stringify(now);
       tell(now);
@@ -522,7 +522,9 @@
   // Or by its style alone, as with tabs made of radio buttons.
   for (const sign of ["resize", "change", "click", "transitionend", "animationend"]) addEventListener(sign, tellUses);
 
+  /** A template that shows one of several on one spot brings it out when it hears of this. */
   function goTo(part) {
+    part.dispatchEvent(new Event("kb-go", { bubbles: true }));
     reached?.classList.remove("kb-at");
     reached = part;
     if (fromPage) part.classList.add("kb-at");
@@ -532,17 +534,21 @@
     tell({ show: [top, bottom] });
   }
 
-  /** The one that the owner is at, if it can do this, or else the first that can. */
+  const isInView = (part) => part.checkVisibility({ visibilityProperty: true });
+
+  /** The one that the owner is at, if it can do this, or else the first that can. Of several on one spot it is the one that shows. */
   function partFor(can) {
     const all = shownParts();
-    const at = (!fromPage && all.find((part) => part.contains(document.activeElement))) || all.find((part) => part === reached);
-    return at && can(at) ? at : all.find(can);
+    const seen = all.filter(isInView);
+    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find((part) => part === reached);
+    return at && can(at) ? at : (seen.find(can) ?? all.find(can));
   }
 
   function step(by) {
     const all = shownParts();
     const at = partFor(() => true);
-    const isThere = at === reached || at?.contains(document.activeElement);
+    // Where one shows for all of them, the owner is at that one from the start.
+    const isThere = at === reached || at?.contains(document.activeElement) || !all.every(isInView);
     if (all.length > 1) goTo(isThere ? all[(all.indexOf(at) + by + all.length) % all.length] : all.at(by > 0 ? 0 : -1));
     return all.length > 1;
   }

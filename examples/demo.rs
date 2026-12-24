@@ -19,6 +19,8 @@ use keelboard::server::serve;
 use keelboard::{Access, AnswerIn, Api, Config, Limits, Role, Store};
 use serde_json::{json, Value};
 
+#[path = "demo/looks.rs"]
+mod looks;
 #[path = "demo/sketch.rs"]
 mod sketch;
 use sketch::{Sketch, BUTTON, INK, LEAF, PALE, WHITE};
@@ -194,6 +196,7 @@ fn seed(db: &Path) -> Outcome<Store> {
     push(&mut store, "second-provider", 26 * 60, payment)?;
     seed_pictures(&mut store)?;
     seed_texts(&mut store)?;
+    looks::seed(&mut store)?;
     seed_archive(&mut store)?;
     Ok(store)
 }

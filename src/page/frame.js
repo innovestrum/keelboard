@@ -156,6 +156,9 @@ const frame = (() => {
     after: t("frame.after"),
     added: (caption) => (caption ? t("frame.newCaption", { caption }) : t("frame.new")),
     files: (n) => t("frame.files", { n }),
+    all: t("frame.all"),
+    enlarge: (caption) => t("frame.enlarge", { caption: caption || t("frame.picture") }),
+    enlarged: (caption, n, all) => t("frame.enlarged", { caption: caption || t("frame.picture"), n, all }),
   };
 
   window.ask = Object.assign(given, { current, answer, labels, onchange: null });
@@ -188,8 +191,17 @@ const frame = (() => {
     if (typeof data.full === "boolean") parts.full?.(data.full);
     if (typeof data.keys === "boolean") parts.keys?.(data.keys, data.askKeys);
     if (typeof data.key === "string") parts.key?.(data.key);
+    if (Number.isFinite(data.room)) setRoom(data.room);
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
+
+  /** How high the template may be and still be seen whole without scrolling. 0 in a window that isn't wide. */
+  function setRoom(room) {
+    if (room > 0) document.documentElement.style.setProperty("--kb-room", `${room}px`);
+    else document.documentElement.style.removeProperty("--kb-room");
+    // For a script it is what a window of another size is.
+    dispatchEvent(new Event("resize"));
+  }
 
   // ---- the owner in here ----
 

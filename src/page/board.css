@@ -603,13 +603,20 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 /* A long text would push it out of sight. From 2200 px a picture gets as high beside the text as below it, 620 px
    (`--kb-tall` in parts.css), so there it stands beside a short one too. */
 @media (width >= 1720px) {
-  :root { --words: round(max(440px, 0.4 * var(--middle)), 1px); --beside: var(--words) min(1280px, var(--middle) - var(--xl) - var(--words)); }
-  .thing { column-gap: var(--xl); align-items: start; }
+  :root { --words: round(max(440px, 0.4 * var(--middle)), 1px); }
+  .thing { --beside: var(--words) min(1280px, var(--middle) - var(--xl) - var(--words)); column-gap: var(--xl); align-items: start; }
   .thing:has([data-wordy]):has(.stage:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
 }
 @media (width >= 2200px) {
   :root { --words: round(min(680px, var(--middle) - var(--xl) - 886px), 1px); }
   .thing:has(.stage:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
+}
+/* Pictures get as much as leaves the text a column that can be read. One alone gets larger below a short text, with all of the width. */
+@media (width >= 1720px) {
+  .thing:has([data-pictures]:not([hidden])) { --words: round(max(360px, 0.284 * var(--middle)), 1px); }
+  .thing:has([data-pictures="many"]:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
+  .thing:has([data-pictures="one"]:not([hidden])):not(:has([data-wordy])) { grid-template-columns: var(--middle); --held: static; }
+  [data-pictures="one"] > .window:not(.full) > .frame { max-width: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
