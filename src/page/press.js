@@ -104,7 +104,8 @@ function actFor(milliseconds) {
 const isActed = ({ type, key, target }) =>
   (type === "pointerdown" || key === "Enter" || key === " ") && Boolean(target.closest?.("a, button"));
 
-for (const sign of ["pointerdown", "pointerup", "touchend", "keydown"]) {
+// The last one is for text without a key, as from dictation: for the browser that is a press as well.
+for (const sign of ["pointerdown", "pointerup", "touchend", "keydown", "input"]) {
   window.addEventListener(sign, (event) => {
     if (!event.isTrusted) return;
     if (event.key === "Tab") isLed = true;

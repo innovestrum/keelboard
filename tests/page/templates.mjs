@@ -702,6 +702,13 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await frame.get("grab()");
       await settle();
       assert.equal(await page.get(isAt("note")), true, "it takes the focus from somebody who has just pressed the note");
+      // Text without a key, as from dictation: for the browser that is a press too, and it is none in the template.
+      await seconds(1);
+      await page.type("spoken");
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isAt("note")), true, "it takes the focus from somebody who dictates");
       await page.press("Tab");
       assert.equal(await page.get(`${isAt("note")} || ${isInside}`), false, "Tab leads on on the page");
       await seconds(0.2);
