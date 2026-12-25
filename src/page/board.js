@@ -35,7 +35,7 @@ function openCard(card) {
   before?.toggle(false);
   card?.toggle(true);
   // It stayed only because the owner looked at it.
-  if (before?.gone && before.done) before.discard();
+  if (before?.done) restList();
   // It is in the list for as long as it is open.
   if (onlyRole) count();
   if (place().ask !== null) nameAsk(card);
@@ -103,8 +103,13 @@ function arrange() {
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
   let moved = false;
+  if (isAtList()) {
+    holdsEnded = true;
+    restList();
+  }
   for (const group of GROUPS) {
     const those = cardsIn(group);
+    for (const card of those) card.placedIn = group;
     tie(those);
     const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
@@ -211,9 +216,40 @@ function tellWhoListens() {
   for (const card of told) card.untold = false;
 }
 
-/** Takes away the cards of asks that have ended. Never by itself while the owner looks at them. */
+/** The owner goes on: what has ended leaves, the open one too. */
 function tidy() {
   for (const card of [...cards.values()]) if (card.done) card.discard();
+  dropLeftRoles();
+}
+
+/** So long the list rests before what has ended leaves it: after the end, and after the owner was last at the list. */
+const REST = 5_000;
+let resting;
+
+/** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
+let isPointedAt = false;
+const isAtList = () => isPointedAt || list.contains(document.activeElement);
+/** The owner is at the list or has just left it: an ended row keeps its place until the list has rested. */
+let holdsEnded = false;
+
+function restList() {
+  clearTimeout(resting);
+  resting = setTimeout(clearList, REST);
+}
+
+/** By itself, so the open ask stays, and nothing moves under the pointer or loses the focus. */
+function clearList() {
+  if (isAtList()) {
+    restList();
+    return;
+  }
+  holdsEnded = false;
+  for (const card of [...cards.values()]) {
+    if (!card.done || card === opened) continue;
+    keepRoleButton(card.ask.role);
+    card.discard();
+  }
+  arrange();
 }
 
 function dropGone(asks) {
@@ -221,7 +257,7 @@ function dropGone(asks) {
   const ids = new Set(asks.map((ask) => ask.id));
   for (const card of [...cards.values()]) {
     if (keys.has(card.key) || card.gone || card.sending) continue;
-    if (!card.leave(ids.has(card.ask.id))) card.discard();
+    card.leave(ids.has(card.ask.id));
   }
 }
 
@@ -317,6 +353,19 @@ async function watch() {
   }
 }
 
+// Of a finger that swipes the browser says that its pointer has left. Its touch goes on.
+for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
+  list.addEventListener(sign, ({ pointerType }) => {
+    if (pointerType !== "touch") isPointedAt = isOn;
+  }, { passive: true });
+}
+for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
+  list.addEventListener(sign, () => {
+    holdsEnded = true;
+    restList();
+  }, { passive: true });
+}
+list.addEventListener("scroll", restList, { passive: true });
 wide.addEventListener("change", () => {
   showRow();
   renderWay();

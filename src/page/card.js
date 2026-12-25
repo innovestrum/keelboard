@@ -75,6 +75,8 @@ class Card {
     this.gone = false;
     /** The board's refusal, when it was one of `FINAL`. */
     this.refusal = "";
+    /** The part of the list in which its row stands. */
+    this.placedIn = "";
     /** The write that is on its way: "answer", "remove" or none. */
     this.sending = "";
     /** The answer that went last and got no word yet: `{ form, body, stays }`. */
@@ -180,7 +182,7 @@ class Card {
   /** Where it stands in the list. */
   get group() {
     if (!isOfRole(this)) return "others";
-    if (this.closed || this.gone) return "ended";
+    if (this.closed || this.gone) return (holdsEnded && this.placedIn) || "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";
   }
@@ -493,6 +495,7 @@ class Card {
   /** It stays where it is and as open as it is: the owner may be reading it. */
   freeze() {
     this.arm(false);
+    restList();
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
@@ -512,19 +515,20 @@ class Card {
   }
 
   /**
-   * The ask left the board. True while the card has something the owner must still see, and while they look at it:
-   * another ask in its place would come under their hand.
+   * The ask left the board. True if the card has something the owner must still see, or while they look at it:
+   * another ask in its place would come under their hand. Its row leaves like that of any other that has ended.
    */
   leave(replaced) {
     this.gone = true;
-    if (!this.stranded && !this.refusal && !this.expanded) return false;
+    const isNeeded = Boolean(this.stranded || this.refusal || this.expanded);
     if (!this.refusal) {
       const [happened] = refused(replaced ? "stale" : "not_found");
       this.tell(`${happened} ${this.stranded && this.lateWords}`.trim());
-      this.sayUnseen();
+      if (isNeeded) this.sayUnseen();
     }
     this.render();
-    return true;
+    restList();
+    return isNeeded;
   }
 
   /** A screen reader says the line under the form only while that is on the screen. */
@@ -707,7 +711,7 @@ class Card {
     part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
-    part.dismiss.hidden = !gone && !stranded;
+    part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
     part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
@@ -928,12 +932,8 @@ class Card {
     else this.tell(text, code === "ask_corrected" ? "corrected" : action);
   }
 
-  /** The owner has seen what the card was kept for. A closed ask itself stays on the board. */
+  /** The owner has seen how it ended, and what the card was kept for. A closed ask itself stays on the board. */
   dismiss() {
-    if (this.gone) {
-      this.discard();
-      return;
-    }
     this.setDraft(null);
     this.refusal = "";
     this.tell("");
