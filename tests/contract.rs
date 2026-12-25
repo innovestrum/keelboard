@@ -543,8 +543,6 @@ fn an_answer_to_the_same_text_is_taken_whatever_else_has_moved_the_ask() {
     ));
 }
 
-/// A reply can get lost, and two tabs can send the same. A new version would refuse the `settle` of an agent
-/// that has read the first one, and wake it for nothing.
 /// ADR-0020. The owner who confirms what a program has sent gets a trace of their own.
 #[test]
 fn the_same_answer_by_another_way_is_a_new_one_and_from_another_browser_it_is_not() {
@@ -571,6 +569,8 @@ fn the_same_answer_by_another_way_is_a_new_one_and_from_another_browser_it_is_no
     assert!(matches!(late, Err(Error::AnswerMoved { .. })), "{late:?}");
 }
 
+/// A reply can get lost, and two tabs can send the same. A new version would refuse the `settle` of an agent
+/// that has read the first one, and wake it for nothing.
 #[test]
 fn the_same_answer_again_succeeds_and_changes_nothing() {
     let mut s = store();

@@ -44,7 +44,7 @@ An answer keeps three facts, and no more:
 ### What it doesn't show
 
 - **An agent in the owner's browser, or at their screen and mouse, looks like the owner.** The answer comes from the page then.
-- **A direct caller that sends the header, or an `Origin`,** isn't marked as one.
+- **A direct caller that sends the header, or an `Origin`,** isn't marked as one. With an `Origin` alone the archive says that it isn't known, and an open ask says nothing.
 - **The browser is what it says of itself.** An iPad says that it is a Mac, and Brave and Arc say Chrome.
 - **"On the board's computer" means the home door,** and that is all the board knows. A port published by mistake, or a tunnel that hides itself, comes in there too (0019).
 - **Removing, reopening and deleting** aren't answers and get no `via`. The event of a removal has `auth`, as before.
@@ -67,7 +67,7 @@ An answer that an agent passes on for the owner (#145) gets a `kind` of its own 
 | 0014 | `via` in what the owner said |
 | 0019 | "That each answer leaves a trace" is this |
 
-`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct` isn't the owner's word until they have confirmed it, on the page or in the chat.
+`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct`, or a new one with `unknown`, isn't the owner's word until they have confirmed it, on the page or in the chat.
 
 ## Rejected
 

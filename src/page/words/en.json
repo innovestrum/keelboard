@@ -198,6 +198,7 @@
   "tag.answeredTemplate": "Answered in the template",
   "tag.answeredBefore": "Answered before the question changed",
   "tag.direct": "Answered by a program",
+  "tag.directLater": "Put off by a program",
   "fate.removed": "Removed by you {ago}",
   "fate.settled": "Taken on by the agent {ago}",
   "fate.replaced": "Replaced by the agent {ago}",

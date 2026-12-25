@@ -53,12 +53,12 @@ curl http://192.168.1.5:8080/healthz      # your address: ipconfig getifaddr en0
 
 ### Who gave an answer
 
-The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent without the page is marked, in the archive and while the ask is still open; then "This is my answer" and "Send" confirm it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
+The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent by a direct call is marked, in the archive and while the ask is still open; then "This is my answer" and "Send" confirm it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
 
 **It shows slips, and stops nobody.**
 
 - An agent that uses your browser, or your screen and mouse, looks like you.
-- A program can pretend to be the page.
+- A program can pretend to be the page. One that pretends only to be a browser isn't marked either: the archive then says that how the answer came isn't known, and an ask that is still open says nothing.
 - "On the board's computer" means the home door. Whoever gets in there from elsewhere looks the same.
 - Removing, reopening and deleting an ask leave no such line.
 

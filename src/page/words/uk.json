@@ -205,6 +205,7 @@
   "tag.answeredTemplate": "Відповідь у шаблоні",
   "tag.answeredBefore": "Відповідь дано до зміни питання",
   "tag.direct": "Відповіла програма",
+  "tag.directLater": "Відклала програма",
   "fate.removed": "Ви прибрали це {ago}",
   "fate.settled": "Агент прийняв {ago}",
   "fate.replaced": "Агент замінив {ago}",

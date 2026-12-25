@@ -762,7 +762,7 @@ class Card {
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     const { choice } = this.answer;
     if (this.reopened) return ["warning", t("tag.reopened")];
-    if (this.isByProgram) return ["warning", t("tag.direct")];
+    if (this.isByProgram) return ["warning", t(choice === "later" ? "tag.directLater" : "tag.direct")];
     if (choice === "later") return ["warning", t("tag.later")];
     const tone = this.closed ? "" : "success";
     if (!choice) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
