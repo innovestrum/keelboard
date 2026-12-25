@@ -134,7 +134,16 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
       await page.until("the third too", `${part("many", "options")}.innerText.includes("Something else")`);
       await keys(page, "Digit1", "Digit2");
       assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["c", 1], "the text of the third has changed since");
+      // Off and on again is a look at the text of now.
+      await keys(page, "Digit2", "Digit3", "Digit3");
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["b,c", 0]);
+      await push("many", { ...ASK, options: [{ key: "a", label: "Every page, once more" }, OPTIONS[1], { key: "c", label: "One more text" }] });
+      await page.until("both are old again", `${cardOf("many")}.old.length === 1`);
+      await keys(page, "Digit2", "Digit2");
+      assert.equal(await page.get(`${cardOf("many")}.old.length`), 1, "the other one is still old");
       await keys(page, "Digit3");
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["b", 0]);
+      await keys(page, "Digit2");
       assert.equal(await page.get(boxes("many")), "");
       await keys(page, "Digit1");
       assert.equal(await page.get(`${cardOf("many")}.old.length`), 0, "marked anew, on the text of now");

@@ -2464,7 +2464,8 @@ const checks = {
         return "lost";
       });
       await answer(page, id, id === "four" ? "b" : null, "the same");
-      await page.until(`${id} wasn't sent`, `${SEND} !== "Sending…" && !${shows(`1 answer sent: Title ${id}.`)} && [...cards.values()].some((card) => card.root === ${card(id)} && (card.postponed || card.ask.removedAt))`);
+      await page.until(`the page says that ${id} wasn't sent`, `document.getElementById("sent-not").textContent.includes("Title ${id}")`);
+      assert.equal(await page.get(shows(`1 answer sent: Title ${id}.`)), false);
     }
     assert.deepEqual(page.problems.filter((text) => text.includes("TypeError")), []);
 

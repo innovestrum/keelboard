@@ -351,10 +351,10 @@ class Card {
   choose(choice) {
     const { held, made, ask, old } = this;
     // Boxes marked for an older text may still be among them, and the owner has to check these first.
-    // Those that were marked since this text came are for it. After another correction they are old too.
-    const marked = made.markedAt === ask.version ? made.marked : (held.choice ?? "");
-    const isOldLeft = ask.several && old.includes("choice") && [...(choice ?? "")].some((key) => marked.includes(key));
-    const at = isOldLeft ? { ...made, marked, markedAt: ask.version } : madeNow(ask, { choice });
+    // One that was marked, or turned off, since this text came is for it. After another correction all are old again.
+    const were = made.markedAt === ask.version ? made.marked : (held.choice ?? "");
+    const marked = [...were].filter((key) => choice?.includes(key)).join("");
+    const at = ask.several && old.includes("choice") && marked ? { ...made, marked, markedAt: ask.version } : madeNow(ask, { choice });
     // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
     const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
     this.edited({ ...held, choice }, { ...at, note: made.note, extra: made.extra }, again);
