@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 
 use super::file::{interface_in, language_in, INTERFACE};
 use crate::language::Language;
-use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
+use crate::store::{is_several, MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 
 /// In a function of their own, so that no name in them is in the way of a template's.
 const SCRIPT: &str = concat!(
@@ -21,7 +21,7 @@ const STYLE: &str = concat!(
     include_str!("../page/parts.css")
 );
 /// The fields of an ask that its template gets, beside `id`, `version` and `data`.
-const TEXTS: [&str; 4] = ["title", "question", "options", "recommended"];
+const TEXTS: [&str; 5] = ["title", "question", "options", "recommended", "several"];
 
 /// Around what stands ready for a template: that is JSON, see [`given`] and [`embedded`].
 pub(crate) struct Document {
@@ -66,6 +66,10 @@ pub(crate) fn given(id: &str, version: i64, ask: &Value, data: Value, files: &st
         .collect();
     shown.insert("id".into(), id.into());
     shown.insert("version".into(), version.into());
+    // A template marks one option. Several are chosen beside it, in the page's own list.
+    if is_several(ask) {
+        shown.remove("options");
+    }
     shown.entry("options").or_insert_with(|| json!([]));
     shown.insert("data".into(), data);
     json!({

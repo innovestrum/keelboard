@@ -7,6 +7,7 @@
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44). With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth call, [`template`](#template-46)
 - Changed by [0019](0019-two-doors.md) (#141, proposed): at the home door the role is the one the caller says, `Authorization: Role <name>`, with a refusal `no_role`. "A role token can't answer" becomes: an agent that says so can't
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh call, `relay`, and with it the refusal `no_evidence`. "A role token can't answer" holds for answers of its own
+- Changed by #149 (proposed): one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -71,6 +72,7 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 |---|---|---|
 | `choice` | an option: `choice` is its key, `label` its text | records, settles, acts |
 | `choice_with_note` | the same, and `note`, or `words` or `data` from a template | reads them first: they can limit the choice |
+| `choices` | the options of an ask with `several`, in `choices` and by name in `labels`; both empty: none of these ([0008](0008-ask-format.md#several-options-149)) | reads `note`, `words` and `data` first if they are there, as above |
 | `own_words` | no option, only `note`, `words` or `data` | reads it. It may be a question back: then a new ask that `replaces` can't be used, because this one is answered. Settle it and push a new one |
 | `removed` | the owner took the ask off the board | settles without `answerVersion`, never acts on it |
 | `reopened` | the owner undid the lock. The old answer is shown with its `record` | waits for the new one |

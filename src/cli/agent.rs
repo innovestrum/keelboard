@@ -38,6 +38,7 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
                              the board, settled. Only what they said, never what you conclude. "later"
                              in the reply is what they had written here before: read it first
        --choice <key>        the option they took; left out, the quote is the answer
+       --choices <a,c>       the same for an ask with "several"; "" is none of them
        --quote <text>        their own words
        --link <text>         where they said it. A quote, a link or both have to be there
        --record <text>       where the decision is written down. If a reply is lost, it tells your own
@@ -63,6 +64,7 @@ An ask, with an id of your own (lower-case letters, digits, -) that was never us
    "options": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No, keep the old one"}],
    "recommended": "a",
    "files": [{"name": "Before", "path": "before.png"}, {"name": "After", "path": "after.png"}]}
+With "several": true they may take any number of the options, and the answer has "choices", a list.
 "path" is a file on this computer, seen from the current directory. Its type comes from its
 name, or from "type" beside "path". {"path": "rows.json"} anywhere in the ask's "data" sends that
 file too. For a path that is only a text there, give the object a field besides "path" and "type".
@@ -170,7 +172,7 @@ pub(super) struct Arguments {
 }
 
 /// Every option, and whether a value comes after it.
-const OPTIONS: [(&str, bool); 17] = [
+const OPTIONS: [(&str, bool); 18] = [
     ("--version", true),
     ("--draft", false),
     ("--publish", false),
@@ -181,6 +183,7 @@ const OPTIONS: [(&str, bool); 17] = [
     ("--removed", false),
     ("--record", true),
     ("--choice", true),
+    ("--choices", true),
     ("--quote", true),
     ("--link", true),
     ("--reason", true),
@@ -352,17 +355,24 @@ fn settle(mut args: Arguments) -> Parsed {
 
 /// What has to be there beside the version, the board says.
 fn relay(mut args: Arguments) -> Parsed {
-    let form = "relay <id> --version <n> [--choice <key>] [--quote <text>] [--link <text>] [--record <text>]";
+    let form = "relay <id> --version <n> [--choice <key> | --choices <keys>] [--quote <text>] [--link <text>] [--record <text>]";
     let Some(version) = args.number("--version")? else {
         return wrong(format!("the command is: {form}"));
     };
     let (choice, quote) = (args.take("--choice"), args.take("--quote"));
+    // `--choices a,c`, and with nothing in it none of the options.
+    let choices = args.take("--choices");
+    let choices = choices.map(|keys| {
+        let keys = keys.split(',').map(str::trim);
+        keys.filter(|key| !key.is_empty()).map(Into::into).collect()
+    });
     let (link, record) = (args.take("--link"), args.take("--record"));
     let [id] = args.words(form)?;
     Ok(AgentCommand::Relay(Relayed {
         id,
         version,
         choice,
+        choices,
         quote,
         link,
         record,

@@ -58,10 +58,12 @@ function storable(value, levels = DEEPEST) {
  * is none.
  */
 function partsOf(sent, ask) {
-  const { choice, words, data } = sent;
+  const { words, data } = sent;
+  // Where several can be chosen that is done beside the template: to "take everything back" isn't about the boxes.
+  const choice = ask.several && sent.choice === null ? undefined : sent.choice;
   const parts = {};
   if (choice !== undefined) {
-    if (choice !== null && labelOf(ask, choice) === null) return null;
+    if (choice !== null && (ask.several || labelOf(ask, choice) === null)) return null;
     parts.choice = choice;
   }
   if (words === undefined && data === undefined) return parts;

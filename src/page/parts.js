@@ -628,7 +628,7 @@
 
   const TEXT = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])";
   const CONTROL = "a, button, summary, input, video, audio, [tabindex]";
-  const FOR_PAGE = /^(Key[NAL]|Digit[1-9]|Enter|NumpadEnter|Backspace)$/;
+  const FOR_PAGE = /^(Key[NAL]|Digit[0-9]|Enter|NumpadEnter|Backspace)$/;
   /** In the full window the page has only these. */
   const FOR_PAGE_IN_WINDOW = /^(KeyN|Backspace)$/;
 
@@ -662,7 +662,7 @@
     if (target.matches?.(TEXT) || isClosed(target) || (!event.altKey && isOwn(target, code))) return;
     if (view.part) {
       // Held down, the arrows and the zoom go on, and nothing else turns to and fro.
-      const isAgain = repeat && /^(Space|Key[SF]|Digit[1-9])$/.test(code);
+      const isAgain = repeat && /^(Space|Key[SF]|Digit[0-9])$/.test(code);
       if (!event.altKey && (isAgain ? isOn : inWindow(code))) event.preventDefault();
       else if (isOn && !event.shiftKey && FOR_PAGE_IN_WINDOW.test(name)) {
         event.preventDefault();

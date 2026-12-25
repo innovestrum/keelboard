@@ -86,6 +86,7 @@ fn ask(role: &Role, image: Option<BlobId>) -> Value {
 fn answer(choice: &str) -> AnswerIn {
     AnswerIn {
         choice: Some(choice.into()),
+        choices: None,
         note: "so said the owner".into(),
         for_created_at: T1.into(),
         ask_version: 1,

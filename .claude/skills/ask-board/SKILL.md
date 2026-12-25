@@ -59,7 +59,7 @@ With `--since` it doesn't end for what was already in that inbox, so work throug
 
 When the wait ends, at Start, and when the owner says they have answered: `keelboard inbox`. Per entry, by `kind`:
 
-- **`choice`, `choice_with_note`, `own_words`** (read the note first, it can limit the choice):
+- **`choice`, `choices`, `choice_with_note`, `own_words`** (read the note first, it can limit the choice):
   1. **Record:** comment `Owner (board, <id>, <at>): <key> — <label>. <note> Next: <the step>` on the issue. It is public: leave private details out. A line with this id and `at` that you didn't post in this session → another run stopped here or is at it: post your own all the same, `… as above`, because the link in `record` says who won.
   2. **Settle:** `keelboard settle <id> --answer <answerVersion> --record <the comment's URL>`. `answer_moved` → the owner changed it: steps 1 and 2 with the new `answer`; the last line counts. No `answerVersion` in it ("later") → comment that the line before is void, and wait. `already_settled` → go on only if `record` is a comment you posted in this session; otherwise another one has it: don't act, tell the owner if its `Next:` doesn't happen.
   3. **Act** on it: resume the agent in `refs.resume` with choice and note, or do the step. Then drop `needs-user`, unless another ask of the issue waits.

@@ -5,7 +5,7 @@ description: Ask the owner on their keelboard board. Use for a decision that is 
 
 The owner, a person, decides on a page of their own: http://127.0.0.1:8080, unless `KEELBOARD_URL` says otherwise.
 
-**A question with options, or in words:** use `AskUserQuestion`. It is in the chat and, by a hook, on the board for up to 8 hours: the first answer counts, and the question goes away in the other place. The hook adds the board's address: don't write it, and don't push the same one too. One with several options to choose, or previews, is in the chat only.
+**A question with options, or in words:** use `AskUserQuestion`. It is in the chat and, by a hook, on the board for up to 8 hours: the first answer counts, and the question goes away in the other place. The hook adds the board's address: don't write it, and don't push the same one too. One with previews is in the chat only.
 
 **What the chat can't show** (pictures, sound, a table, a form), or what you needn't wait for: the tool `push`, with what each option leads to and the one you recommend. Its reply has the address of the ask in `page`: give it to the owner in the chat, on a line of its own. Then `inbox`; write the decision into the project, `settle`, act. If the owner answers it in the chat, `relay` that in their words.
 

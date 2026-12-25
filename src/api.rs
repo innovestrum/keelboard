@@ -433,6 +433,7 @@ pub(crate) fn kind(stored: Option<&str>) -> &'static str {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct AnswerBody {
     choice: Option<String>,
+    choices: Option<Vec<String>>,
     #[serde(default)]
     note: String,
     #[serde(rename = "for")]
@@ -459,7 +460,7 @@ impl AnswerBody {
         let has_text = [&self.note, &self.words]
             .iter()
             .any(|t| !t.trim().is_empty());
-        self.choice.is_none() && !has_text && !has_data
+        self.choice.is_none() && self.choices.is_none() && !has_text && !has_data
     }
 
     /// The answer as the store takes it, given by the owner who is known by `auth`.
@@ -468,11 +469,12 @@ impl AnswerBody {
             return Err(Refused::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "empty",
-                "an answer carries a choice, a note, words or data",
+                "an answer carries a choice, choices, a note, words or data",
             ));
         }
         Ok(AnswerIn {
             choice: self.choice,
+            choices: self.choices,
             note: self.note,
             for_created_at: self.for_created_at,
             ask_version: self.ask_version,

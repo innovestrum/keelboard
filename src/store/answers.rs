@@ -1,12 +1,14 @@
 //! The owner's answers, with what the asks' templates made for them (ADR-0017): one, or in one write all that
 //! the owner has prepared (ADR-0009).
 
+use std::collections::HashSet;
+
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 
 use super::{
-    append, check_open, is_id, is_sensitive, name_auth, option_keys, pushed_version, read_answer,
-    shown_ask, stored_json, str_field, templates, Store,
+    append, check_open, is_id, is_sensitive, is_several, name_auth, option_keys, pushed_version,
+    read_answer, shown_ask, stored_json, str_field, templates, Store,
 };
 use crate::error::{Error, Result};
 use crate::model::{Actor, AnswerIn, LongText, Prepared, Versioned};
@@ -66,6 +68,7 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     let mut doc = json!({
         "choice": input.choice, "note": note, "at": now, "for": input.for_created_at, "askVersion": live.version
     });
+    put_choices(&mut doc, &live, input.choices.as_deref());
     name_way(&mut doc, &input)?;
     if let Some(prepared) = &input.prepared {
         check_prepared(&live, &input, prepared)?;
@@ -145,14 +148,52 @@ fn check_seen(tx: &Transaction, live: &Versioned, input: &AnswerIn) -> Result<i6
 }
 
 fn check_choice(live: &Versioned, input: &AnswerIn, note: &str) -> Result<()> {
-    match input.choice.as_deref() {
-        None if note.is_empty() && !input.prepared.as_ref().is_some_and(is_something) => Err(
-            Error::Invalid("an answer without a choice carries a note, words or data".into()),
-        ),
-        Some(c) if c != "later" && !option_keys(&live.doc).any(|k| k == c) => {
-            Err(Error::Invalid(format!("{} has no option {c}", live.id)))
+    match (input.choice.as_deref(), &input.choices) {
+        (Some("later"), None) => Ok(()),
+        (None, None) if note.is_empty() && !input.prepared.as_ref().is_some_and(is_something) => {
+            Err(Error::Invalid(
+                "an answer without a choice carries a note, words or data".into(),
+            ))
         }
-        _ => Ok(()),
+        (choice, choices) => check_chosen(live, choice, choices.as_deref()),
+    }
+}
+
+/// What is chosen fits the ask: one of its options, or any number of them, each once, if it takes `several`.
+pub(super) fn check_chosen(
+    live: &Versioned,
+    choice: Option<&str>,
+    choices: Option<&[String]>,
+) -> Result<()> {
+    let id = &live.id;
+    let invalid = |what: String| Err(Error::Invalid(format!("{id} {what}")));
+    match (is_several(&live.doc), choice, choices) {
+        (true, Some(_), _) => return invalid("takes several options: name them in choices".into()),
+        (false, _, Some(_)) => return invalid("takes one option: name it in choice".into()),
+        _ => {}
+    }
+    let chosen = choice.into_iter();
+    let chosen = chosen.chain(choices.into_iter().flatten().map(String::as_str));
+    let mut seen = HashSet::new();
+    for key in chosen {
+        if !option_keys(&live.doc).any(|known| known == key) {
+            return invalid(format!("has no option {key}"));
+        }
+        if !seen.insert(key) {
+            return invalid(format!("has option {key} chosen twice"));
+        }
+    }
+    Ok(())
+}
+
+/// In the order of the ask, so that the same choice is the same answer.
+pub(super) fn put_choices(doc: &mut Value, live: &Versioned, choices: Option<&[String]>) {
+    if let Some(choices) = choices {
+        let keys = option_keys(&live.doc);
+        let chosen: Vec<_> = keys
+            .filter(|key| choices.iter().any(|one| one == key))
+            .collect();
+        doc["choices"] = json!(chosen);
     }
 }
 

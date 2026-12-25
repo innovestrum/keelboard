@@ -34,8 +34,35 @@ function keepDraft(key, draft) {
 
 // ---- which version of the ask it was made for ----
 
-/** What an option says, or null once the ask doesn't have it. */
-const labelOf = ({ options }, choice) => options?.find(({ key }) => key === choice)?.label ?? null;
+/**
+ * What is chosen is one text here: the key of an option or, where the ask takes several, the keys of all of them, each
+ * one letter. Then "" is "None of these", and null is no word yet.
+ */
+const chosenIn = (answer) => answer?.choices?.join("") ?? answer?.choice ?? null;
+const sentChoice = ({ several }, choice) => (several && choice !== null ? { choice: null, choices: [...choice] } : { choice });
+/** Whether the option `key` is chosen, or with "" none of them. */
+const isChosen = ({ several }, key, choice) => (several && key && choice ? choice.includes(key) : key === choice);
+/** After a press on `key`: that one is on or off, in the order of the ask, and "None of these" stands alone. */
+function toggled({ options }, choice, key) {
+  if (key === "") return choice === "" ? null : "";
+  const isOn = (one) => (choice ?? "").includes(one) !== (one === key);
+  return options.map((option) => option.key).filter(isOn).join("") || null;
+}
+
+/** What is left of it in the ask as it stands. */
+function stillThere({ options = [], several }, choice) {
+  const left = options.filter(({ key }) => isChosen({ several }, key, choice)).map(({ key }) => key).join("");
+  return several && choice === "" ? "" : left || null;
+}
+
+/** What it says, or null once the ask doesn't have all of it. */
+function labelOf({ options, several }, choice) {
+  const label = (one) => options?.find(({ key }) => key === one)?.label ?? null;
+  if (!several || choice === null || choice === undefined) return label(choice);
+  if (choice === "") return t("options.noneOfThese");
+  const labels = [...choice].map(label);
+  return labels.includes(null) ? null : labels.join(", ");
+}
 
 /** All of it was made for the ask as it stands. The option's text of now is what the owner chose. */
 const madeNow = (ask, { choice }) => ({ choice: ask.version, label: labelOf(ask, choice), note: ask.version, extra: ask.version });
@@ -54,9 +81,11 @@ function madeThen({ ask, choice }, now) {
 const same = (a, b) => a.choice === b.choice && a.note.trim() === b.note.trim() && sameExtra(a.extra ?? null, b.extra ?? null);
 const isBlank = ({ choice, note, extra }) => choice === null && !note.trim() && !extra;
 
+const severalLine = (now, then) => (now === null ? (then ? "changed.severalThenGone" : "changed.severalGone") : then && then !== now ? "changed.severalThen" : "changed.several");
+
 /** One old option: what it says now and, where that is known and another text, what it said then. */
-function optionLine(now, then) {
-  const name = now === null ? (then ? "changed.optionThenGone" : "changed.optionGone") : !then ? "changed.optionNow" : then === now ? "changed.option" : "changed.optionThen";
+function optionLine(now, then, several) {
+  const name = several ? severalLine(now, then) : now === null ? (then ? "changed.optionThenGone" : "changed.optionGone") : !then ? "changed.optionNow" : then === now ? "changed.option" : "changed.optionThen";
   return tParts(name, { now: quoted(now ?? ""), then: quoted(then ?? "") });
 }
 
@@ -126,9 +155,9 @@ class Card {
     const { head, options, clear, note, again, next, back, later, dismiss, remove, keep, removeAll, undo } = this.part;
     const { extraBack, extraDrop, extraRemove, extraUndo, showAll } = this.part;
     head.addEventListener("click", () => goToCard(this));
-    options.addEventListener("change", () => {
+    options.addEventListener("change", ({ target }) => {
       this.unfolded = true;
-      this.choose(this.form().choice);
+      this.pick(this.ask.several ? toggled(this.ask, this.held.choice, target.value) : target.value);
     });
     showAll.addEventListener("click", () => {
       this.unfold();
@@ -225,7 +254,8 @@ class Card {
 
   /** What the form holds when the owner has changed nothing. */
   get saved() {
-    const { choice = null, note = "", wordsFor = null } = this.own ?? {};
+    const { note = "", wordsFor = null } = this.own ?? {};
+    const choice = chosenIn(this.own);
     return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.own ?? {}) };
   }
 
@@ -284,12 +314,13 @@ class Card {
   }
 
   form() {
-    const choice = this.part.options.querySelector("input:checked")?.value ?? null;
+    const chosen = [...this.part.options.querySelectorAll("input:checked")].map(({ value }) => value);
+    const choice = chosen.length ? chosen.join("") : null;
     return { choice, note: this.part.note.value, extra: this.held.extra };
   }
 
   fill({ choice, note }) {
-    for (const input of this.part.options.querySelectorAll("input")) input.checked = input.value === choice;
+    for (const input of this.part.options.querySelectorAll("input")) input.checked = isChosen(this.ask, input.value, choice);
     // Setting an equal value would still move the caret.
     if (this.part.note.value !== note) this.part.note.value = note;
   }
@@ -354,11 +385,16 @@ class Card {
     const { ask, held, made } = this;
     const { choice, extra } = held;
     return {
-      choice: this.isOverruled || labelOf(ask, choice) === null ? null : choice,
+      choice: ask.several || this.chosenLabel() === null ? null : choice,
       words: extra?.words ?? "",
       data: extra?.data ?? null,
       askVersion: extra ? made.extra : ask.version,
     };
+  }
+
+  /** The same in words, for the page's own line in the full window. */
+  chosenLabel() {
+    return this.isOverruled ? null : labelOf(this.ask, this.held.choice);
   }
 
   /** The words and the data of the template go, together. */
@@ -380,7 +416,7 @@ class Card {
   /** The owner has checked it: from now on it is for the ask as it stands. */
   keep() {
     const { held, ask } = this;
-    const kept = { ...held, choice: labelOf(ask, held.choice) === null ? null : held.choice };
+    const kept = { ...held, choice: stillThere(ask, held.choice) };
     this.edited(kept, madeNow(ask, kept), true);
     this.part.next.focus();
     this.tell(t("changed.kept"));
@@ -468,7 +504,7 @@ class Card {
     const { letter } = this;
     this.letter = null;
     // Saved after all, though its reply was lost.
-    if (answered && letter && answer.choice === letter.body.choice && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
+    if (answered && letter && chosenIn(answer) === chosenIn(letter.body) && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
       this.accepted(answer, letter);
     }
     this.ask = ask;
@@ -565,10 +601,11 @@ class Card {
     if (corrected.hidden) return;
     const label = labelOf(ask, held.choice);
     const lost = old.includes("choice") && label === null;
-    keep.hidden = lost && !held.note.trim() && !held.extra;
-    keep.textContent = t(!lost ? "changed.keep" : held.extra ? "changed.keepRest" : "changed.keepNote");
+    const isLeft = stillThere(ask, held.choice) !== null;
+    keep.hidden = lost && !isLeft && !held.note.trim() && !held.extra;
+    keep.textContent = t(!lost ? "changed.keep" : held.extra || isLeft ? "changed.keepRest" : "changed.keepNote");
     const names = { note: [t("changed.note")], extra: [t("changed.extra")] };
-    const lines = old.map((part) => names[part] ?? optionLine(label, made.label));
+    const lines = old.map((part) => names[part] ?? optionLine(label, made.label, ask.several));
     const shown = JSON.stringify([this.answered && !this.draft, old, label, made.label]);
     // Filled anew, a screen reader would read it out at each update.
     if (oldParts.dataset.shown === shown) return;
@@ -664,6 +701,7 @@ class Card {
     if (!this.stage) {
       this.stage = new Stage(this.part.stage, ask, {
         marks: () => this.marks(),
+        chosen: () => this.chosenLabel(),
         take: (parts, isSure) => this.take(parts, isSure),
         hasChanged: () => inPlace(() => this.render()),
         isTakenBack: () => this.isTakenBack,
@@ -686,7 +724,7 @@ class Card {
     this.part.gallery.hidden = !runs;
     if (!runs) return;
     const marks = () => ({ ...this.marks(), words: "", data: null });
-    this.gallery ??= new Stage(this.part.gallery, ask, { marks, isTakenBack: () => this.isTakenBack }, true);
+    this.gallery ??= new Stage(this.part.gallery, ask, { marks, chosen: () => this.chosenLabel(), isTakenBack: () => this.isTakenBack }, true);
     this.gallery.ask = ask;
     this.gallery.sync();
   }
@@ -703,8 +741,9 @@ class Card {
 
   /** What the agent had put here, to be read only. */
   relayedText() {
-    const { choice, note } = this.answer;
-    const option = choice && (isOlder(this.answer, this.ask) ? quoted(choice) : chosenText(this.ask, choice));
+    const { note } = this.answer;
+    const choice = chosenIn(this.answer);
+    const option = choice !== null && (isOlder(this.answer, this.ask) ? quoted(choice) : chosenText(this.ask, choice));
     return [option, option && note && ", ", note && quoted(t("archive.quoted", { note }))].filter(Boolean);
   }
 
@@ -796,12 +835,12 @@ class Card {
     if (this.draft && this.old.length && !this.postponed) return ["warning", t("tag.check")];
     if (this.blocked) return ["warning", t(this.blocked === "long" ? "tag.long" : "tag.check")];
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
-    const { choice } = this.answer;
+    const choice = chosenIn(this.answer);
     if (this.reopened) return ["warning", t("tag.reopened")];
     if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];
     if (choice === "later") return ["warning", t("tag.later")];
     const tone = this.closed ? "" : "success";
-    if (!choice) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
+    if (choice === null) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
     if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", t("tag.answeredBefore")];
     return [tone, ...tParts("tag.answered", { option: chosenText(this.ask, choice) })];
   }
@@ -863,7 +902,7 @@ class Card {
     this.arm(false);
     this.begin("answer");
     const { choice, note, extra } = form;
-    const body = { choice, note, for: createdAt, askVersion: version, ...sentAs(extra, this.ask) };
+    const body = { ...sentChoice(this.ask, choice), note, for: createdAt, askVersion: version, ...sentAs(extra, this.ask) };
     this.letter = { form, body, stays: false };
     return { card: this, ...this.letter };
   }

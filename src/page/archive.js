@@ -205,8 +205,8 @@ function decisionOf(ask, answer) {
   if (ask.removedAt) return t("archive.removed");
   if ((!ask.settledAt && saidInChat(ask)) || notCounted(ask, answer)) return t("archive.inChat");
   if (!ask.settledAt) return t(ask.replacedBy ? "archive.replaced" : "archive.withdrawn");
-  if (!answer?.choice) return t(answer && !answer.note ? "archive.inTemplate" : "archive.ownWords");
-  return isOlder(answer, ask) ? t("tag.answeredBefore") : chosenText(ask, answer.choice);
+  if (chosenIn(answer) === null) return t(answer && !answer.note ? "archive.inTemplate" : "archive.ownWords");
+  return isOlder(answer, ask) ? t("tag.answeredBefore") : chosenText(ask, chosenIn(answer));
 }
 
 /** The answer whose trace shows: where a decision of the owner's stands. */
@@ -274,15 +274,18 @@ function renderEntry(one) {
   const { root, part } = shown ? entryOf(shown) : {};
   entry.replaceChildren(...(root ? [root] : []));
   if (!shown) return;
-  const owner = { marks: () => marksIn(shown) };
+  const owner = { marks: () => marksIn(shown), chosen: () => labelOf(shown.ask, countedIn(shown)) };
   if (shown.ask.template) entry.stage = new Stage(part.stage, shown.ask, owner);
   if (hasShown(shown.ask)) entry.gallery = new Stage(part.gallery, shown.ask, owner, true);
 }
 
-/** What the template showed as marked. After a correction an option may stand for something else. */
+/** What was chosen, if that still counts. After a correction an option may stand for something else. */
+const countedIn = ({ ask, answer }) => (isOlder(answer, ask) || notCounted(ask, answer) ? null : chosenIn(answer));
+
+/** What the template showed as marked. */
 function marksIn({ ask, answer }) {
   const extra = extraOf(answer ?? {});
-  const choice = isOlder(answer, ask) || notCounted(ask, answer) || labelOf(ask, answer?.choice) === null ? null : answer.choice;
+  const choice = ask.several || labelOf(ask, chosenIn(answer)) === null ? null : countedIn({ ask, answer });
   return { choice, words: extra?.words ?? "", data: extra?.data ?? null, askVersion: answer?.askVersion ?? ask.version };
 }
 
@@ -295,13 +298,13 @@ function entryOf(row) {
   const overruled = Boolean(notCounted(ask, answer));
   part.decision.hidden = !ask.settledAt || !answer || overruled;
   const older = isOlder(answer, ask);
-  part.decisionText.replaceChildren(older && answer.choice ? t("archive.older") : decisionOf(ask, answer));
+  part.decisionText.replaceChildren(older && chosenIn(answer) !== null ? t("archive.older") : decisionOf(ask, answer));
   showTrace(part.trace, tracedIn(row));
   showOrigin(part.origin, tracedIn(row));
   showRecord(part.record, recordOf(ask, answer));
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {
-    input.checked = !older && !overruled && input.value === answer?.choice;
+    input.checked = !older && !overruled && isChosen(ask, input.value, chosenIn(answer));
     input.disabled = true;
   }
   part.note.hidden = !answer?.note || overruled;

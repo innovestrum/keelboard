@@ -50,6 +50,7 @@ fn ask(role: &Role, created: &str) -> Value {
 fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
     AnswerIn {
         choice: choice.map(String::from),
+        choices: None,
         note: note.into(),
         for_created_at: created.into(),
         ask_version: 1,
@@ -1315,7 +1316,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 7);
+    assert_eq!(v, 8);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2747,7 +2748,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 7, "an older build would open it");
+    assert_eq!(version, 8, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2835,6 +2836,175 @@ fn a_roles_cursor_moves_with_what_the_owner_does_to_its_asks_and_with_nothing_el
     s.push(&ENG, "r", ask(&ENG, T1), None).unwrap();
     s.remove("r", None).unwrap();
     assert!(moved(&s), "a removal");
+}
+
+// ---- several options in one answer (ADR-0008) ----
+
+fn several() -> Value {
+    let mut ask = ask(&ENG, T1);
+    ask["options"] = json!([
+        { "key": "a", "label": "Light" }, { "key": "b", "label": "Dark" }, { "key": "c", "label": "Both, by the hour" }
+    ]);
+    ask["several"] = json!(true);
+    ask
+}
+
+fn choosing(choices: &[&str], note: &str) -> AnswerIn {
+    AnswerIn {
+        choices: Some(choices.iter().copied().map(Into::into).collect()),
+        ..answer(None, note, T1)
+    }
+}
+
+#[test]
+fn an_ask_that_takes_several_gets_a_list_and_none_of_them_is_an_answer() {
+    let mut s = store();
+    s.push(&ENG, "q", several(), None).unwrap();
+    let saved = s.answer_ask("q", choosing(&["c", "a"], "")).unwrap();
+    assert_eq!(
+        saved.doc,
+        json!({
+            "choice": null, "choices": ["a", "c"], "note": "", "at": saved.doc["at"], "for": T1, "askVersion": 1
+        })
+    );
+    // The same boxes in another order are the same answer.
+    let again = s.answer_ask("q", choosing(&["a", "c"], "")).unwrap();
+    assert_eq!((again.version, s.cursor().unwrap()), (1, 2));
+    let none = s.answer_ask("q", choosing(&[], "")).unwrap();
+    assert_eq!((none.version, &none.doc["choices"]), (2, &json!([])));
+    // Neither of these says anything about the options.
+    for other in [answer(Some("later"), "", T1), answer(None, "All of it", T1)] {
+        let saved = s.answer_ask("q", other).unwrap();
+        assert_eq!(saved.doc.get("choices"), None);
+    }
+    assert!(matches!(
+        s.answer_ask("q", answer(None, "", T1)),
+        Err(Error::Invalid(_))
+    ));
+
+    // Reopened, the same answer counts anew.
+    s.answer_ask("q", choosing(&["b"], "")).unwrap();
+    s.settle(&ENG, "q", Some(5), None).unwrap();
+    s.reopen("q").unwrap();
+    assert_eq!(s.answer("q").unwrap().unwrap().doc["choices"], json!(["b"]));
+    let ask_version = pushed_version(&s, "q");
+    let same = AnswerIn {
+        ask_version,
+        ..choosing(&["b"], "")
+    };
+    let anew = s.answer_ask("q", same).unwrap();
+    assert_eq!(anew.doc.get("reopened"), None);
+    s.settle(&ENG, "q", Some(anew.version), None).unwrap();
+}
+
+#[test]
+fn choices_that_do_not_fit_the_ask_are_refused_and_write_nothing() {
+    let mut s = store();
+    s.push(&ENG, "one", ask(&ENG, T1), None).unwrap();
+    s.push(&ENG, "many", several(), None).unwrap();
+    let before = s.cursor().unwrap();
+    let both = AnswerIn {
+        choice: Some("later".into()),
+        ..choosing(&["a"], "")
+    };
+    for (id, given) in [
+        ("one", choosing(&["a"], "")),
+        ("one", choosing(&[], "")),
+        // What a page or a client from before this sends.
+        ("many", answer(Some("a"), "", T1)),
+        ("many", choosing(&["a", "z"], "")),
+        ("many", choosing(&["a", "a"], "")),
+        ("many", choosing(&["later"], "")),
+        ("many", both),
+    ] {
+        let told = format!("{id} {given:?}");
+        let refused = s.answer_ask(id, given.clone());
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{told}");
+        let relayed = Relayed {
+            choices: given.choices,
+            ..relayed(id, given.choice.as_deref(), "so I said")
+        };
+        let refused = s.relay(&ENG, relayed);
+        assert!(matches!(refused, Err(Error::Invalid(_))), "relayed: {told}");
+    }
+    let mut bare = several();
+    bare.as_object_mut().unwrap().remove("options");
+    let mut empty = several();
+    (empty["options"], empty["recommended"]) = (json!([]), Value::Null);
+    let mut odd = several();
+    odd["several"] = json!("yes");
+    for doc in [bare, empty, odd] {
+        assert!(matches!(
+            s.push(&ENG, "q", doc, None),
+            Err(Error::Invalid(_))
+        ));
+    }
+    assert_eq!(s.cursor().unwrap(), before);
+    // `false` is the ask as it always was.
+    let mut plain = ask(&ENG, T1);
+    plain["several"] = json!(false);
+    s.push(&ENG, "plain", plain, None).unwrap();
+    s.answer_ask("plain", answer(Some("a"), "", T1)).unwrap();
+}
+
+#[test]
+fn several_options_are_relayed_with_their_evidence() {
+    let mut s = store();
+    for id in ["q", "none"] {
+        s.push(&ENG, id, several(), None).unwrap();
+    }
+    let given = |id: &str, choices: &[&str]| Relayed {
+        choices: choosing(choices, "").choices,
+        ..relayed(id, None, "these")
+    };
+    let bare = Relayed {
+        quote: None,
+        ..given("q", &["a"])
+    };
+    assert!(matches!(s.relay(&ENG, bare), Err(Error::NoEvidence)));
+    let done = s.relay(&ENG, given("q", &["b", "a"])).unwrap();
+    let kept = done.answer.unwrap().doc;
+    assert_eq!(
+        (&kept["choice"], &kept["choices"], &kept["auth"]),
+        (&Value::Null, &json!(["a", "b"]), &json!("relayed"))
+    );
+    // A place is evidence too, and none of them needs no words.
+    let none = Relayed {
+        quote: None,
+        link: Some("the chat".into()),
+        ..given("none", &[])
+    };
+    let kept = s.relay(&ENG, none).unwrap().answer.unwrap().doc;
+    assert_eq!(kept["choices"], json!([]));
+}
+
+/// A build from before `choices` would drop them without a word, so it has to refuse the database.
+#[test]
+fn a_schema_7_board_keeps_all_it_has_and_shuts_out_the_build_before() {
+    let dir = blob_dir("v7");
+    common::schema_7_board(&dir);
+    let db = dir.join("board.db");
+    let rows = |sql: &str| -> Vec<String> {
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let mut stmt = conn.prepare(sql).unwrap();
+        let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let all = || {
+        [
+            "select id || version || status || doc from asks order by id",
+            "select id || version || doc from answers order by id",
+            "select seq || at || actor || kind || payload from events order by seq",
+        ]
+        .map(rows)
+    };
+    let before = all();
+    assert!(before.iter().all(|rows| !rows.is_empty()));
+    drop(Store::open(&db).unwrap());
+    assert_eq!(all(), before);
+    let number = "select cast(user_version as text) from pragma_user_version";
+    assert_eq!(rows(number), ["8"]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ---- an answer from elsewhere (ADR-0021) ----

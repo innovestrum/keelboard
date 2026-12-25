@@ -18,6 +18,7 @@ import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { roleChecks } from "./roles.mjs";
+import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -3398,6 +3399,8 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
+
+Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 

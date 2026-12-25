@@ -147,6 +147,9 @@ pub struct Relayed {
     /// The key of an option. Without it the quote is the answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
+    /// In its place on an ask that takes `several`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<String>>,
     /// The owner's own words. They stand in the answer as its note.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
@@ -161,6 +164,8 @@ pub struct Relayed {
 #[derive(Debug, Clone, Default)]
 pub struct AnswerIn {
     pub choice: Option<String>,
+    /// In its place on an ask that takes `several`: the keys, and none of them if it is empty.
+    pub choices: Option<Vec<String>>,
     pub note: String,
     /// The `createdAt` of the ask the owner saw.
     pub for_created_at: String,

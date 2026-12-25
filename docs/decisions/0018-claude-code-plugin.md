@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-25: [the plugin and its hook](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8071228917), [the chat and the board at the same time](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8071294483), [the other rules](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8076450480))
 - Issue: #146
+- Changed by #149 (proposed): a question that takes several options goes to the board too
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 
 ## Context
@@ -28,14 +29,15 @@ The first three run for `AskUserQuestion` only.
 ### The question on the board
 
 - **One question is one ask,** with a random id that begins with `claude-`, and the session and a hash of the call's questions in `refs`. All questions of a call go up together, and nothing is settled before each has an answer. An ask that the board refuses takes the others back.
-- **The answer** is the label, `Blue (note: …)`, or the owner's own words. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more. One that can't be settled isn't handed on.
+- **The answer** is the label, `Blue (note: …)`, or the owner's own words. Of a question that takes several (#149) it is all labels, joined with commas as Claude Code does it, `Red, "Blue, but calm"`: one with a comma in it stands in quotation marks. For none of them it is `None of these`. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more. One that can't be settled isn't handed on.
 - **An answer that a program gave** (`via` is `direct` or `unknown`, 0020) isn't handed on until the owner confirms it on the page or answers in the chat. If another agent settles it, the question is in the chat only.
 - **It takes only its own asks.** It waits with `inbox/peek`, so the page doesn't call another agent's answers fetched. An answer counts only if it is to the version of the ask that the hook put up: another agent that has corrected the ask has taken it over.
-- **Not on the board, with the whole call** (until [#149](https://github.com/innovestrum/keelboard/issues/149)): a question that takes several options, one with a `preview`, and a `type` other than a choice or words. An ask has one `choice`.
+- **Not on the board, with the whole call:** a question that has an option with a `preview`, and a `type` other than a choice or words. On a board from before #149 also one that takes several options: it refuses the field `several`.
 
 ### The chat is first
 
-- **The answer goes to the board with `relay`** ([0021](0021-relayed-answer.md), [#145](https://github.com/innovestrum/keelboard/issues/145)). The archive shows the choice as with any relayed answer: the option by its label, the note or the owner's own words as the quote, "Claude Code's chat in Garden Shop" as where they said it, and the session in `record`. The owner can reopen it.
+- **The answer goes to the board with `relay`** ([0021](0021-relayed-answer.md), [#145](https://github.com/innovestrum/keelboard/issues/145)). The archive shows the choice as with any relayed answer: the option by its label, or all of several, the note or the owner's own words as the quote, "Claude Code's chat in Garden Shop" as where they said it, and the session in `record`. The owner can reopen it.
+- **Several options are read out of the chat's answer** (#149), which is a list of labels or [one text](https://code.claude.com/docs/en/agent-sdk/user-input). If that text has other words in it, or can be read in two ways because a label has a comma, it goes to the board as the owner's own words: nothing is guessed.
 - **What the owner had written with "Later"** goes to Claude beside the tool's result, as text of the owner's, and not if a program wrote it (0020). It stays with the answer on the board.
 - **An ask that the owner has reopened, or that another agent has corrected,** is left alone.
 - **A board that can't relay it,** an older one, has the ask withdrawn with the reason "Answered in the chat: Blue (note: …)", cut at the 500 characters that a reason may have. The page knows that beginning and says it in the owner's language, as the agent's word: any agent can write such a reason. It never hides an answer on the board.

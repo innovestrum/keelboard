@@ -7,6 +7,7 @@
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): the page shows [refs that lead somewhere](#decision). What a push may contain stays as it is
 - Changed by [0020](0020-trace-of-an-answer.md) (#141): `via` in an answer
 - Changed by [0021](0021-relayed-answer.md) (#145): `relayed` as `auth` and as the `kind` of `via`
+- Changed by #149: [several options in one answer](#several-options-149), `several` on an ask and `choices` in an answer. The way is the owner's (2026-12-25, [#149](https://github.com/innovestrum/keelboard/issues/149), "Owner (board, q149-1)"), the details are proposed
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -91,6 +92,7 @@ An answer as stored. The owner's side sends all of it except `at`, `auth` and `v
 | `context`, `options`, `recommended` | the same | optional |
 | `images`, `audio` | `files` | optional list of `{name, url}`, each `url` a `/_blob/` URL |
 | `issue`, `pr`, `from`, `maps` | gone | a project that needs them puts them in `data` |
+| none | `several` | optional; with `true` the owner may choose [any number of the options](#several-options-149) |
 | none | `why`, `blocks` | optional texts: why the question comes now, and what waits for the answer |
 | none | `refs` | optional labels that come back with the answer |
 | none | `replaces` | optional id of an older ask that this one withdraws ([0012](0012-how-an-ask-ends.md#replacing)) |
@@ -114,7 +116,24 @@ An answer as stored. The owner's side sends all of it except `at`, `auth` and `v
 - **Roles:** `^[a-z][a-z0-9-]{0,31}$`. One spelling per name: no upper case, spaces or Unicode lookalikes. No `_`, so #16 can turn a name into a variable name without clashes. `owner` is refused because the event log writes the owner under that name. Until #16, a mistyped name creates a role nobody reads. Events carry `role`, no longer `coordinator`.
 - **`prune` is gone:** the core knows no issues. A settled or withdrawn ask leaves the board by itself (0012).
 - **64 KiB for a whole ask and 64 KiB for a whole answer,** measured on the stored JSON. Over it is `Error::TooBig { id, size, limit }`. The check runs on push and answer only, so an ask at the limit can still be settled, withdrawn and removed. Bigger data goes in as a file. Raising the limit later breaks nobody.
-- **`Invalid` now covers:** a push that carries a field only the board writes (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
+- **`Invalid` now covers:** a push that carries a field only the board writes (with `removedAt` the ask was stored as open and refused every answer), two options with one key, a `recommended` that names no option, `several` without options, and JSON nested deeper than the board can read back (128 levels). One such ask would fail every later `list`.
+
+### Several options (#149)
+
+```json
+{"title": "Pages to translate", "question": "Which pages do we translate first?", "several": true,
+ "options": [{"key": "a", "label": "Home page"}, {"key": "b", "label": "Plant pages"}, {"key": "c", "label": "Checkout"}]}
+
+{"choice": null, "choices": ["a", "c"], "note": "Checkout first.", …}
+```
+
+- **One field on the ask, one in the answer.** Without `several` nothing changes, for the owner or for a client.
+- **`choices` stands in place of `choice`:** a list of keys, each once, in the order of the ask. The board puts them in that order, so the same boxes are the same answer.
+- **An empty list is an answer: none of these.** The owner has to say so, with a row of its own on the page. An ask with nothing marked has no answer.
+- **"Later" and the owner's own words are as ever:** `choice: "later"`, or `choice: null` without `choices`. "Later" keeps the note and forgets the boxes, as it forgets a choice.
+- **The two don't mix.** `choice` with an option's key for an ask that takes several is refused (`Invalid`), and so is `choices` for any other, for an answer and for `relay`. Read as the other one, half of what the owner said would be lost.
+- **`recommended` still names one option.** There is no least and no most: the question can say it, and the owner can write a note.
+- **Its options are chosen in the page's own list only.** A template beside it shows its data and gets no options ([0017](0017-templates.md#the-options-stand-once)).
 
 ### Lengths
 
@@ -142,6 +161,8 @@ Migration 5 changes no data. It raises the schema number, so that an older build
 
 Migration 6 renames `project` to `data` in asks and answers, and migration 7 adds the table of saved templates and changes no ask ([0017](0017-templates.md)).
 
+Migration 8 changes no data either. An older build knows nothing of `choices`: it would drop them without a word and take the answer for one in the owner's own words. So the number goes up with the upgrade, and not with the first such answer: the backup before a migration is made at a start ([0013](0013-backups.md)), and nobody has to know which board has such an answer already.
+
 An older build refuses a migrated database, so going back needs an export made before the upgrade. The default page won't show pictures of migrated asks, because they are in `data`. An answer whose `marks` were nested to within a level or two of the 128-level limit wouldn't read back after the move. No command or route could store an ask or an answer before this, so either exists only in development.
 
 ## Rejected
@@ -158,6 +179,11 @@ An older build refuses a migrated database, so going back needs an export made b
 - **A field of its own for the address of a ref** (#69). A text can be the address already, and a number needs one only once, in the board's settings.
 - **A hard limit at the comfortable length,** as `title` and `question` had. An agent would cut a sentence to pass, and the owner would read the worse text.
 - **Accepting `sensitive` and leaving the ask unanswerable.** The owner would see a question they can't answer, and the agent would wait.
+
+- **A template with a box for each option** in place of `several` (#149). The format would have stayed as it is. Built and shown: the options stand in another place, the numbers don't reach them, the archive says "In your own words", an agent writes options in two ways, and there is no room for a table or pictures beside them.
+- **`choice` as a list, or as one text `"a,c"`** (#149). A client that knows one key would find no option of that name, or fail on the type. A field of its own shows that something is new.
+- **`choices` for every answer** (#149). Each client would have to change for asks that stay as they were.
+- **The answer in `words` and `data`** (#149). These are the template's, and one can stand beside the options.
 
 ## Failure and abuse cases
 

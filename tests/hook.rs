@@ -32,6 +32,11 @@ fn question(text: &str) -> Value {
     })
 }
 
+fn several(labels: &[&str]) -> Value {
+    let options: Vec<_> = labels.iter().map(|l| json!({ "label": l })).collect();
+    json!({ "question": COLOUR, "header": "Button", "multiSelect": true, "options": options })
+}
+
 /// As Claude Code sends it.
 fn call(questions: &[Value]) -> Value {
     json!({
@@ -257,6 +262,97 @@ fn the_questions_of_one_call_are_up_together_and_two_sessions_keep_theirs_apart(
     );
 }
 
+/// Claude Code takes one text for each question, also where it lets the owner choose several.
+#[test]
+fn several_options_go_back_as_one_text_that_can_be_read_in_one_way() {
+    let board = Served::new();
+    let asked = call(&[several(&["Red", "Blue, but calm", "Green"])]).to_string();
+    for (choices, note, words) in [
+        (&["a", "c"][..], "", "Red, Green"),
+        (&["b"], "", "\"Blue, but calm\""),
+        (
+            &["a", "b"],
+            "for now",
+            "Red, \"Blue, but calm\" (note: for now)",
+        ),
+        (&[], "", "None of these"),
+    ] {
+        let child = given(hook(&board, "30s"), &asked);
+        let open = || {
+            let mut asks = asks(&board).into_iter();
+            asks.find(|(_, ask)| ask["status"] == "open")
+        };
+        let (id, ask) = until(open);
+        assert_eq!(ask["several"], true);
+        let choices = Some(choices.iter().copied().map(String::from).collect());
+        board.store(move |s| {
+            let given = AnswerIn {
+                choices,
+                note: note.into(),
+                via: Some(Via::Page { browser: None }),
+                for_created_at: ask["createdAt"].as_str().unwrap().into(),
+                ask_version: 1,
+                ..AnswerIn::default()
+            };
+            s.answer_ask(&id, given).unwrap();
+        });
+        let (reply, err) = ended(child);
+        assert_eq!(answers(&reply), &json!({ COLOUR: words }), "{err}");
+    }
+}
+
+#[test]
+fn several_options_from_the_chat_are_marked_on_the_board() {
+    let board = Served::new();
+    // One label can be read as two others, so only the text says what was meant.
+    let several = several(&["Red", "Blue", "Red, Blue", "Green, dark"]);
+    let asked = call(std::slice::from_ref(&several)).to_string();
+    for (said, choices, note) in [
+        (json!("Blue"), json!(["b"]), ""),
+        (json!("Green, dark, Red"), json!(["a", "d"]), ""),
+        (json!("Red, Blue"), Value::Null, "Red, Blue"),
+        (json!("Red, or warm"), Value::Null, "Red, or warm"),
+        // A chat may also give a list, and that can be read in one way only.
+        (json!(["Red, Blue", "Red"]), json!(["a", "c"]), ""),
+        (json!([]), json!([]), ""),
+        (json!(["Red", "Teal"]), Value::Null, "Red, Teal"),
+    ] {
+        let child = given(hook(&board, "30s"), &asked);
+        let open = || {
+            let mut asks = asks(&board).into_iter();
+            asks.find(|(_, ask)| ask["status"] == "open")
+        };
+        let (id, _) = until(open);
+        let answers = json!({ "answers": { COLOUR: said } });
+        chat_went_on(&board, &told(std::slice::from_ref(&several), &answers));
+        ended(child);
+        assert_eq!(relayed(&board, &id), (Value::Null, json!(note)), "{said}");
+        assert_eq!(answer_of(&board, &id)["choices"], choices, "{said}");
+    }
+}
+
+/// It refuses the field that it doesn't know, and nothing of the call goes up.
+#[test]
+fn a_board_from_before_several_options_leaves_the_question_to_the_chat() {
+    let board = Served::new();
+    let refusal = "Additional properties are not allowed ('several' was unexpected)";
+    let refusal = json!({ "code": "invalid", "message": refusal }).to_string();
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        let is_push = request.starts_with("POST /api/agent/push");
+        match is_push && request.contains("\"several\":true") {
+            true => says_back("422 Unprocessable Content", &refusal),
+            false => Act::Pass,
+        }
+    });
+    let mut command = hook(&board, "30s");
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let two = call(&[question(PLACE), several(&["Red", "Blue"])]);
+    let (reply, err) = ended(given(command, &two.to_string()));
+    assert_eq!(reply, Value::Null);
+    assert!(err.contains("in the chat only"), "{err}");
+    assert_eq!(statuses(&board), ["withdrawn"]);
+}
+
 #[test]
 fn a_board_that_is_off_or_says_nothing_is_noticed_within_a_second() {
     let board = Served::new();
@@ -307,7 +403,6 @@ fn what_the_board_cannot_ask_is_left_to_the_chat_and_nothing_goes_up() {
         call(&[json!(7)]).to_string(),
         other_tool.to_string(),
         call(&[question(COLOUR), question(COLOUR)]).to_string(),
-        with("multiSelect", true.into()),
         with("type", "number".into()),
         with("options", json!([{ "label": "A", "preview": "<b>" }])),
         // These two break a limit of the board.

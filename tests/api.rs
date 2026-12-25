@@ -480,6 +480,49 @@ fn an_answer_takes_no_field_it_does_not_know() {
     stop(server);
 }
 
+#[test]
+fn several_options_are_answered_with_a_list_and_an_empty_one_counts() {
+    let (server, board) = board_with(|s| {
+        push(s, "one");
+        let mut ask = s.ask("one").unwrap().unwrap().doc;
+        ask["several"] = json!(true);
+        s.push(&role(), "many", ask, None).unwrap();
+    });
+    let to = |id: &str, more: Value| {
+        let mut sent = json!({ "choice": null, "for": T1, "askVersion": 1 });
+        for (name, value) in more.as_object().unwrap() {
+            sent[name] = value.clone();
+        }
+        post(server.addr, &format!("/api/asks/{id}/answer"), &sent)
+    };
+    for choices in [json!(["a", "b"]), json!([])] {
+        let saved = to("many", json!({ "choices": choices }));
+        assert_eq!(
+            (saved.0, &saved.2["choices"]),
+            (200, &choices),
+            "{}",
+            saved.2
+        );
+    }
+    assert_refused(&to("many", json!({})), 422, "empty", "nothing in it");
+    assert_refused(&to("many", json!({ "choice": "a" })), 422, "invalid", "one");
+    assert_refused(
+        &to("one", json!({ "choices": ["a"] })),
+        422,
+        "invalid",
+        "a list",
+    );
+    assert_refused(
+        &to("many", json!({ "choices": "a" })),
+        400,
+        "malformed",
+        "a text",
+    );
+    let kept = write(&board, |s| s.answer("many").unwrap()).unwrap();
+    assert_eq!(kept.doc["choices"], json!([]));
+    stop(server);
+}
+
 /// The page says so before it sends, and the board holds it for a page that gets it wrong.
 #[test]
 fn an_answer_is_refused_whole_if_what_a_template_made_does_not_fit() {
