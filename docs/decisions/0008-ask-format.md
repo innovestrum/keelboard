@@ -5,7 +5,7 @@
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer. With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): `templateVersion` on an ask, and `version` in the `template` of an answer
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): the page shows [refs that lead somewhere](#decision). What a push may contain stays as it is
-- Changed by [0020](0020-trace-of-an-answer.md) (#141, proposed): `via` in an answer
+- Changed by [0020](0020-trace-of-an-answer.md) (#141): `via` in an answer
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context

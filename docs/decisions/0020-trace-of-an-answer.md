@@ -1,6 +1,6 @@
 # 0020: Each answer says when, from where and how it came
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-25, [#141 decision](https://github.com/innovestrum/keelboard/issues/141#issuecomment-8073479176))
 - Issue: #141. What the owner decided is there: a trace in place of a lock, as small as possible
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0019](0019-two-doors.md). What it adds to them: [below](#what-this-moves)
 
@@ -35,7 +35,7 @@ An answer keeps three facts, and no more:
 - **In the event `ask.answered`,** beside `auth`.
 - **In `inbox`, `mine` and a refusal that brings the answer:** `via`, always there. In the list of `mine` it stands with "later", the one answer whose text that list has, together with `at` and `auth`.
 - **In the archive as one line,** in the table and with a single ask: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One from a direct call stands out in the colour of a warning, and says it in words.
-- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it: "This is my answer" makes it ready, and it goes with "Send" like any other. A "Later" by a program says that a program put it off; without a note there is nothing in it to confirm.
+- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it: "This is my answer" makes it ready, and it goes with "Send" like any other. A "Later" by a program says that a program put it off; without a note there is nothing in it to confirm. With one, "This is my answer" sends the note as the answer, and "Later" confirms the putting off.
 
 "Later" is an answer too, and keeps the same. Reopening changes nothing in it: the old answer shows how it came until a new one replaces it.
 
