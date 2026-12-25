@@ -44,19 +44,32 @@
   const kindOf = (src) => kinds[src] ?? /^data:(audio|video)\//.exec(src)?.[1].replace("audio", "sound") ?? "picture";
   const lost = (why, caption) => el("span", "kb-lost", el("b", "", why), caption);
 
+  /**
+   * Nothing stands at `needs`, a place in the data of one of our templates, or the name of a file that didn't come with
+   * the ask. The owner reads it where the picture would be, and the agent gets the place as a problem.
+   */
+  function unsent({ src, needs }) {
+    const named = `${needs ? `${needs}: ` : ""}${JSON.stringify(src.slice(0, 100))}`;
+    tell({ refused: src ? `${named} is no file of this ask. {"path": "a.png"} sends one, with no field beside it but "type"` : `${needs} has nothing to show` });
+    return t("frame.unsent");
+  }
+
+  /** What a template makes itself has such an address, and one on the internet is told as blocked. */
+  const isMade = (src) => /^(data|blob|https?):/.test(src);
+
   /** The browser only says that it failed. */
-  async function whyNot(src) {
-    if (!kinds[src]) return t("frame.unshown");
+  async function whyNot({ src, needs }) {
+    if (!kinds[src]) return isMade(src) ? t("frame.unshown") : unsent({ src, needs });
     const isThere = await fetch(src, { method: "HEAD" }).then(({ ok }) => ok, () => false);
     return isThere ? t("frame.unshown") : t("frame.notNow");
   }
 
   /** `sized` once it is there, `failed` with the reason if it never will be. */
-  function pictureOf({ src, caption }, sized, failed) {
+  function pictureOf({ src, caption, needs }, sized, failed) {
     // "sync": a flip never shows a picture that isn't decoded yet.
     const img = Object.assign(el("img"), { alt: caption, draggable: false, decoding: "sync" });
     img.addEventListener("load", sized);
-    img.addEventListener("error", async () => failed(await whyNot(src)));
+    img.addEventListener("error", async () => failed(await whyNot({ src, needs })));
     img.src = src;
     return img;
   }
@@ -64,7 +77,7 @@
   function playerOf({ src, caption }, kind, sized, failed) {
     const player = Object.assign(el(kind === "sound" ? "audio" : "video"), { controls: true, preload: "metadata", playsInline: true, ariaLabel: caption });
     player.addEventListener("loadedmetadata", sized);
-    player.addEventListener("error", async () => failed(await whyNot(src)));
+    player.addEventListener("error", async () => failed(await whyNot({ src })));
     // Two at once can't be compared.
     player.addEventListener("play", () => {
       for (const other of document.querySelectorAll("video, audio")) if (other !== player) other.pause();
@@ -148,21 +161,23 @@
 
   // ---- the parts ----
 
+  /** `needs`, in our own templates: where in the data its file stands. Without it one that has no `src` shows nothing. */
   class Media extends Shown {
     static observedAttributes = ["src", "caption"];
 
     draw() {
       const { src, caption } = this;
-      if (!src) return null;
-      const kind = kindOf(src);
+      const needs = this.getAttribute("needs");
+      if (!src && !needs) return null;
+      const kind = src ? kindOf(src) : "missing";
       this.player = null;
       this.canOpen = kind === "picture" || kind === "video";
       this.dataset.kind = kind;
-      if (kind === "missing") return this.lose(t("frame.missing"));
+      if (kind === "missing") return this.lose(src ? t("frame.missing") : unsent({ src, needs }));
       if (kind === "download") return this.lose(t("frame.unshown"));
       const failed = (why) => this.lose(why);
       if (kind === "picture") {
-        const layer = el("span", "kb-layer on", pictureOf({ src, caption }, () => this.size([layer]), failed));
+        const layer = el("span", "kb-layer on", pictureOf({ src, caption, needs }, () => this.size([layer]), failed));
         const stage = button("kb-stage", (event) => (this.isFull ? view.magnify(event) : view.open(this)), layer);
         stage.ariaLabel = t("frame.fullCaption", { caption: caption || t("frame.picture") });
         return this.put(stage);
@@ -190,7 +205,8 @@
   class Compare extends Shown {
     draw() {
       const all = [...this.querySelectorAll("kb-media")];
-      const files = all.map((media) => ({ media, src: media.src ?? media.getAttribute("src"), caption: media.getAttribute("caption") ?? "" })).filter(({ src }) => src);
+      // Before the part is defined, `src` is whatever the author has set.
+      const files = all.map((media) => ({ media, src: String(media.src ?? media.getAttribute("src") ?? ""), caption: media.getAttribute("caption") ?? "", needs: media.getAttribute("needs") })).filter(({ src }) => src);
       const isPicture = ({ src }) => ["picture", "missing"].includes(kindOf(src));
       // One alone is just that picture. Sounds and clips can't be flipped: they stand side by side.
       if (files.length < 2 || !files.every(isPicture)) return this.leave(files);
@@ -205,7 +221,16 @@
       const group = el("span", "kb-switch", ...this.switches);
       group.role = "group";
       this.put(stage, group);
-      return this.show(0);
+      this.show(0);
+      this.endIfLost();
+    }
+
+    /** With no picture left there is nothing to flip or to enlarge, only what became of each. */
+    endIfLost() {
+      if (this.stage.querySelector("img")) return;
+      if (this.isFull) view.close();
+      Object.assign(this, { canOpen: false, names: null });
+      this.put(el("div", "kb-stage", ...this.stage.querySelectorAll(".kb-lost")));
     }
 
     leave(files) {
@@ -216,7 +241,10 @@
     }
 
     layerOf(file, name) {
-      const failed = (why) => picture.replaceWith(lost(why, file.caption));
+      const failed = (why) => {
+        picture.replaceWith(lost(why, file.caption));
+        this.endIfLost();
+      };
       const picture = kindOf(file.src) === "missing" ? lost(t("frame.missing"), file.caption) : pictureOf(file, () => this.size(this.layers), failed);
       return el("span", "kb-layer", picture, el("span", "kb-name", name));
     }

@@ -468,6 +468,7 @@
   "frame.enlarge": "{caption}: show it large",
   "frame.enlarged": "Large: {caption}, {n} of {all}",
   "frame.missing": "This file is no longer on the board",
+  "frame.unsent": "The agent sent nothing to show here",
   "frame.unshown": "This browser can't show this file",
   "frame.noPicture": "This browser shows no picture for this file, only its sound",
   "frame.notNow": "This file can't be loaded now. Close the ask and open it again",

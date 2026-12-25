@@ -25,6 +25,8 @@ kb-compare .kb-stage:not(.side) { cursor: pointer; }
 .kb-stage.side { grid-auto-columns: minmax(0, 1fr); gap: 1px; background: var(--line); }
 .side > .kb-layer { grid-area: auto; grid-row: 1; height: 100%; padding-top: 32px; background: var(--stage); }
 .side .kb-name { display: block; }
+/* A frame has no right to the browser's full screen, and Chrome shows a dead button for it, `controlslist` or not. */
+video::-webkit-media-controls-fullscreen-button { display: none; }
 .kb-stage video { display: block; width: 100%; max-height: var(--kb-tall); background: #000; }
 .kb-stage.kb-sound { min-height: 0; border: 0; background: none; overflow: visible; }
 .kb-stage audio { display: block; width: 100%; height: 44px; }
