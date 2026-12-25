@@ -147,9 +147,24 @@ fn ask_of(board: &Served, id: &str) -> Value {
     board.store(move |s| s.ask(&id).unwrap().unwrap().doc)
 }
 
-fn record_of(board: &Served, id: &str) -> Value {
+fn answer_of(board: &Served, id: &str) -> Value {
     let id = id.to_owned();
-    board.store(move |s| s.answer(&id).unwrap().unwrap().doc["record"].clone())
+    board.store(move |s| s.answer(&id).unwrap().unwrap().doc)
+}
+
+fn record_of(board: &Served, id: &str) -> Value {
+    answer_of(board, id)["record"].clone()
+}
+
+/// The choice and the note of an answer from the chat, on an ask that has ended with it.
+fn relayed(board: &Served, id: &str) -> (Value, Value) {
+    assert_eq!(ask_of(board, id)["status"], "settled", "{id}");
+    let answer = answer_of(board, id);
+    let link = "Claude Code's chat in shop";
+    let via = json!({ "kind": "relayed", "role": "engineering", "link": link });
+    assert_eq!((&answer["via"], &answer["auth"]), (&via, &json!("relayed")));
+    assert_eq!(answer["record"], "Handed to Claude Code, session 5e55");
+    (answer["choice"].clone(), answer["note"].clone())
 }
 
 fn answers(reply: &Value) -> &Value {
@@ -401,8 +416,8 @@ fn the_question_in_the_chat_names_the_board_and_nobody_else_gets_that() {
         let (reply, _) = ended(given(command, &told(&marked, &said).to_string()));
         assert_eq!(reply["updatedToolOutput"], clean);
     }
-    let reason = ask_of(&board, &new[0])["withdrawReason"].clone();
-    assert_eq!(reason, "Answered in the chat: Blue (note: for now)");
+    assert_eq!(relayed(&board, &new[0]), (json!("b"), json!("for now")));
+    assert_eq!(relayed(&board, &new[1]), (json!("a"), json!("")));
     assert_eq!(ended(child).0, Value::Null);
 }
 
@@ -426,12 +441,7 @@ fn an_answer_in_the_chat_ends_the_asks_of_its_call_and_says_so_on_the_board() {
         "annotations": { COLOUR: { "notes": " for now\n" } },
     });
     chat_went_on(&board, &told(&two, &said));
-    let first = ask_of(&board, &ids[0]);
-    assert_eq!(first["status"], "withdrawn");
-    assert_eq!(
-        first["withdrawReason"],
-        "Answered in the chat: Blue (note: for now)"
-    );
+    assert_eq!(relayed(&board, &ids[0]), (json!("b"), json!("for now")));
     // This one had an answer on the board already.
     assert_eq!(ask_of(&board, &ids[1])["status"], "settled");
     let record = record_of(&board, &ids[1]);
@@ -449,6 +459,133 @@ fn an_answer_in_the_chat_ends_the_asks_of_its_call_and_says_so_on_the_board() {
     assert_eq!(answers(&ended(other).0), &json!({ "When?": "Red" }));
     signal("-TERM", elsewhere.id());
     ended(elsewhere);
+}
+
+#[test]
+fn the_owners_own_words_in_the_chat_are_on_the_board_and_so_is_what_they_had_put_off() {
+    let board = Served::new();
+    let two = [question(COLOUR), question(PLACE)];
+    let child = given(hook(&board, "30s"), &call(&two).to_string());
+    let ids = up(&board, 2);
+    says(&board, &ids[1], Some("later"), "Not before \"Friday\".");
+    let long = "x".repeat(5000);
+    let said = told(
+        &two,
+        &json!({ "answers": { COLOUR: long, PLACE: "Neither" } }),
+    );
+    let command = board.command("engineering", &["hook", "chat-went-on"]);
+    let (reply, err) = ended(given(command, &said.to_string()));
+    assert_eq!(err, "");
+    let context = reply["additionalContext"].as_str().unwrap();
+    let wrote = r#"[{"question":"Where does it go?","wrote":"Not before \"Friday\"."}]"#;
+    assert!(context.ends_with(wrote), "{context}");
+    let (choice, note) = relayed(&board, &ids[0]);
+    let note = note.as_str().unwrap();
+    assert_eq!((choice, note.chars().count()), (Value::Null, 4000));
+    assert!(note.ends_with("x…"));
+    assert_eq!(relayed(&board, &ids[1]), (Value::Null, json!("Neither")));
+    // Theirs again if they reopen the ask.
+    let later = &answer_of(&board, &ids[1])["later"];
+    assert_eq!(later["note"], "Not before \"Friday\".");
+    let (reply, err) = ended(child);
+    assert_eq!(reply, Value::Null);
+    assert!(err.contains("answered there first"), "{err}");
+}
+
+#[test]
+fn the_waiting_hook_leaves_the_rest_to_the_one_that_relays_and_to_nobody_else() {
+    let board = Served::new();
+    let two = call(&[question(COLOUR), question(PLACE)]).to_string();
+    let mut known: Vec<String> = Vec::new();
+    for (record, left) in [
+        ("Handed to Claude Code, session 5e55", "open"),
+        ("docs/log.md", "withdrawn"),
+    ] {
+        let child = given(hook(&board, "30s"), &two);
+        let mut ids = up(&board, known.len() + 2);
+        ids.retain(|id| !known.contains(id));
+        let relay = [
+            "relay",
+            &ids[0],
+            "--version",
+            "1",
+            "--choice",
+            "a",
+            "--link",
+            "chat",
+            "--record",
+            record,
+        ];
+        let done = board.command("engineering", &relay).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+        assert_eq!(ended(child).0, Value::Null);
+        assert_eq!(ask_of(&board, &ids[1])["status"], left, "{record}");
+        known.extend(ids);
+    }
+}
+
+#[test]
+fn a_board_that_cannot_relay_says_the_answer_in_the_reason() {
+    let board = Served::new();
+    for (status, code) in [
+        ("404 Not Found", "unknown_call"),
+        ("422 Unprocessable Content", "invalid"),
+    ] {
+        let reply = json!({ "code": code, "message": "x" }).to_string();
+        let proxy = Proxy::new(board.addr, move |_, request| {
+            match request.starts_with("POST /api/agent/relay") {
+                true => says_back(status, &reply),
+                false => Act::Pass,
+            }
+        });
+        let before = up(&board, 0);
+        let child = given(hook(&board, "30s"), &call(&[question(COLOUR)]).to_string());
+        let id = up(&board, before.len() + 1)
+            .into_iter()
+            .find(|id| !before.contains(id));
+        let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+        command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        let said = told(
+            &[question(COLOUR)],
+            &json!({ "answers": { COLOUR: "Blue" } }),
+        );
+        let (_, err) = ended(given(command, &said.to_string()));
+        let ask = ask_of(&board, &id.unwrap());
+        assert_eq!(
+            ask["withdrawReason"], "Answered in the chat: Blue",
+            "{code}: {err}"
+        );
+        assert_eq!(ended(child).0, Value::Null);
+    }
+}
+
+#[test]
+fn an_ask_that_the_owner_reopened_or_another_agent_corrected_is_left_to_them() {
+    let board = Served::new();
+    let asked = [question(COLOUR)];
+    let said = told(&asked, &json!({ "answers": { COLOUR: "Blue" } }));
+    let child = given(hook(&board, "30s"), &call(&asked).to_string());
+    let id = up(&board, 1).remove(0);
+    chat_went_on(&board, &said);
+    assert_eq!(relayed(&board, &id), (json!("b"), json!("")));
+    ended(child);
+    let reopened = id.clone();
+    board.store(move |s| s.reopen(&reopened).unwrap());
+    chat_went_on(&board, &said);
+    chat_went_on(&board, &over("Stop"));
+    assert_eq!(ask_of(&board, &id)["status"], "open");
+
+    let child = given(hook(&board, "30s"), &call(&asked).to_string());
+    let other = up(&board, 2).into_iter().find(|new| *new != id).unwrap();
+    let mut ask = ask_of(&board, &other);
+    ask["question"] = "Which shop is deleted?".into();
+    board.write("other.json", &ask);
+    let push = ["push", &other, "other.json", "--version", "1"];
+    let pushed = board.command("engineering", &push).output().unwrap();
+    assert!(pushed.status.success(), "{pushed:?}");
+    chat_went_on(&board, &said);
+    assert_eq!(ask_of(&board, &other)["status"], "open");
+    assert_eq!(ended(child).0, Value::Null);
 }
 
 #[test]

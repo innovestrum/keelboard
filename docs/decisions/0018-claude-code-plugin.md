@@ -20,7 +20,7 @@ The first form of the hook held the question back from the chat until the board 
 |---|---|---|
 | `PreToolUse` | `hook say-where` | adds the line "(Also on the board: http://127.0.0.1:8080)" to the question in the chat |
 | `PermissionRequest` | `hook ask-user-question --wait 8h` | puts the questions up, waits, and returns the owner's answers |
-| `PostToolUse` | `hook chat-went-on` | the chat was first: ends the asks of that call |
+| `PostToolUse` | `hook chat-went-on` | the chat was first: puts its answers on the board, which ends the asks of that call |
 | `Stop`, `Interrupt` | `hook chat-went-on` | ends what a question that was closed in the chat has left |
 
 The first three run for `AskUserQuestion` only.
@@ -35,11 +35,12 @@ The first three run for `AskUserQuestion` only.
 
 ### The chat is first
 
-- **The ask is withdrawn, and the board says what the owner chose**: the reason is "Answered in the chat: Blue (note: …)", cut at the 500 characters that a reason may have. The page knows that beginning and says it in the owner's language, in the ask and in the archive, as the agent's word: any agent can write such a reason. It never hides an answer on the board.
-- **Some answered on the board, then all in the chat: the chat counts**. An answer on the board can't be withdrawn, so that ask is settled, with the chat's answer as its `record`. If the two differ, the page doesn't show the board's answer as the decision: no option is marked, and it says "The agent has taken your answer from the chat, it says: Red. Your answer here on the board did not count: Blue." Both are named, so an agent that writes such a record hides nothing.
-- **The waiting hook hears nothing of it** from Claude Code. It sees on the board that its ask has ended, within 25 seconds, and ends.
-
-The call `relay` (0021) puts such an answer into the archive as a real one, with its choice and trace. `chat-went-on` is to use it in place of the withdrawal, as a next step ([#145](https://github.com/innovestrum/keelboard/issues/145)). It is refused for an ask that has an answer on the board already. The rule here stays all the same, as Claude has gone on with the chat's answer: the ask is settled as above, and the page says which one counted.
+- **The answer goes to the board with `relay`** ([0021](0021-relayed-answer.md), [#145](https://github.com/innovestrum/keelboard/issues/145)). The archive shows the choice as with any relayed answer: the option by its label, the note or the owner's own words as the quote, "Claude Code's chat in Garden Shop" as where they said it, and the session in `record`. The owner can reopen it.
+- **What the owner had written with "Later"** goes to Claude beside the tool's result, as text of the owner's, and stays with the answer on the board.
+- **An ask that the owner has reopened, or that another agent has corrected,** is left alone.
+- **A board that can't relay it,** an older one, has the ask withdrawn with the reason "Answered in the chat: Blue (note: …)", cut at the 500 characters that a reason may have. The page knows that beginning and says it in the owner's language, as the agent's word: any agent can write such a reason. It never hides an answer on the board.
+- **Some answered on the board, then all in the chat: the chat counts**. What is on the board wins in `relay`, which is refused then, and an answer there can't be withdrawn. But Claude has gone on with the chat's. So that ask is settled, with the chat's answer as its `record`. If the two differ, the page doesn't show the board's answer as the decision: no option is marked, and it says "The agent has taken your answer from the chat, it says: Red. Your answer here on the board did not count: Blue." Both are named, so an agent that writes such a record hides nothing.
+- **The waiting hook hears nothing of it** from Claude Code. It sees on the board that its ask has ended, within 25 seconds, and ends. It knows an answer from the chat by the session in `record`, and leaves the other asks of the call to the hook that relays them.
 
 ### The line in the chat
 
@@ -76,6 +77,7 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** after SIGKILL of the waiting hook, `Stop` takes the ask back at the end of the turn. If the board is off then too, the ask stays until the next turn's end. A session that is gone leaves it: the owner can remove it, and an answer waits in the inbox. An ask whose push lost its reply counts as up and is taken back.
+- **The hook that relays is killed,** or finds the board busy: `Stop` withdraws the ask at the end of the turn, and the archive hasn't the answer. Claude has it.
 - **A concurrent or repeated call:** random ids, and each hook ends only asks of its own session. If both places are answered in the same moment, the chat may win in Claude Code while the board says that its answer was handed on.
 - **A question closed in the chat while Claude goes on working** stays on the board until the turn ends, and an answer there in that time reaches nobody, though the board says that it was handed on. Claude Code tells no hook of that tool that it was closed.
 - **A hostile or malformed input:** a question is text for the page, checked by the board like every ask, and names no file. What isn't the JSON of these hooks is left alone. The owner's words go back as a JSON string.
