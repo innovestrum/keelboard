@@ -14,6 +14,7 @@
 - Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), and [the language](#the-language-69)
 - Changed by #118, accepted (owner, 2026-12-24, [#118 decision](https://github.com/innovestrum/keelboard/issues/118#issuecomment-8040939028)): [one grid, and the middle of a wide window](#one-grid-and-the-middle-of-a-wide-window-118), with wider outer columns than #67 had
+- Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -216,7 +217,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 
 #67 was judged on pictures of a window 1440 px wide. The owner's has about 2000: the text took half of the middle, the other half was empty, and the pictures began below the screen.
 
-- **From 1720 px what is shown stands beside a long text,** from 2200 px beside any. Below that a picture beside the text would be smaller than below it, so it goes beside only a text that would push it out of sight. Long is over about 13 lines, as where a text folds on a phone. The page counts letters for that, not lines as drawn: those depend on where the text stands.
+- **From 1720 px what is shown stands beside a long text** (for `gallery` and `files` see [below](#the-place-of-the-pictures-123)), from 2200 px beside any. Below that a picture beside the text would be smaller than below it, so it goes beside only a text that would push it out of sight. Long is over about 13 lines, as where a text folds on a phone. The page counts letters for that, not lines as drawn: those depend on where the text stands.
 - **Beside each other the shorter of the two stays in sight** while the other scrolls. One that is higher than the window goes along until its end is there, so all of it can be reached. One below the other, both scroll as any page does.
 - **A long text without pictures stands in columns** of a readable width, two from 1600 px and three from about 2140 px. A paragraph of up to 13 lines isn't split. A short text stays in one column: two sentences side by side are read as two things.
 - **One set of sizes** for the room between things: 4, 8, 12, 16 and 24 px, `--xs` to `--xl` in `board.css`.
@@ -226,6 +227,23 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.
+
+### The place of the pictures (#123)
+
+By the rules of #118 the pictures of an ask with three of them took a tenth of the middle in the owner's window of 2250 px, and the room below them was empty. The first fix, one large picture beside the text, was turned down on an ask with only a title: its empty column took a third of the middle.
+
+- **One picture is large, and a row of small ones stands with it.** ← →, a click on a small one, or the choice of its option brings another one out. Changing the large one chooses nothing. The options stand with their small pictures, and the caption of the large one only below that.
+- **The page looks for the place, for each ask.** It measures the room with the text in a low strip above (the title left and the text beside it, or both below each other) and with the text in a column beside. The gallery tries the row below the large picture and beside it in each, and one line of equal ones, and takes the arrangement in which the pictures are largest. It goes by all of them, so the next picture of another shape moves nothing.
+- **Within 5% of the area it is a tie.** Then the text goes above and the row below, so that asks don't differ for a few pixels.
+- **A text above is read whole, without scrolling in it.** One that would take over a quarter of the column's height stands beside, if the pictures are still larger there than in tiles. By size alone some long texts would go above; the owner wants those beside.
+- **One line of equal ones** stands in place of a large one if none would gain much by it: phone screenshots, small ones, a single one.
+- **The arrangement lasts for as long as the window has its size,** also when the ask is corrected or opened again. The text shows once its place is known: usually in under a tenth of a second, and after 1.5 s at the latest, in the place that it will most likely keep. A picture that isn't there after 1 s gets the room of a wide screen.
+- **From 760 px,** where there are three columns. Below that, and for everything but our own `gallery` alone in its ask, the rules of #118 stay: a table, `compare`, a template of an agent, `files` beside a template.
+- **The order for the keyboard and a screen reader** is the same whatever stands where: title, text, large picture, row, answer.
+
+Measured with five pictures of 16:9 under a title: 1126 × 633 at 1806 × 1018, and 1480 × 833 at 2250 × 1115, where the owner's three had 290 px each before.
+
+**Known limits:** No picture is drawn larger than its own pixels, so small ones and phone screenshots leave room around them. A long text gains the pictures little, and at 1440 px it leaves them 376 px. In small tiles an option shows its name only; the page's list has the rest. When a correction makes the text longer, the pictures move down at once and get their new height a moment later.
 
 ### One button for all that is prepared (#102)
 
@@ -266,12 +284,16 @@ The owner answers a sitting of asks without the mouse.
 | Alt (⌥) and ↑ ↓ | previous and next ask | previous and next row, or ended ask | |
 | 1–9 | choose that option | | the one that stands below the picture |
 | Enter | to "Send 2 answers"; there it sends | | |
-| N, and Escape out of it | the note | | |
+| N, and Escape out of it | the note | | closes it, to the note |
 | L | later | | |
+| Backspace (⌫) | "Take back", and again "Put it back" | | the same |
 | A | the archive | the open asks | |
 | ← → | pictures | pictures | pictures, or move an enlarged one |
 | Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
 
+- **Backspace is the button "Take back"** and does nothing where that isn't there, so it never reaches an answer that was sent. The bar of the full window says what it did. It isn't 0, which is the original size there (#123).
+- **A right click closes the full window** wherever it lands, once the button is up, so that nothing below is hit. Shift with it keeps the browser's menu, to save a picture. A finger that rests on the screen doesn't close it. "Close" shows both ways, Esc and a mouse, where there is a mouse (#123).
+- **The caps on the page:** N at the note, L on "Later", and ⌫ on "Take back" from 1440 to 1900 px. With all four actions in one row there is no room for it beside the longest words, so there only the legend has it.
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
 - **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" acts at once, as its button does, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
 - **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
@@ -369,6 +391,9 @@ The owner's trial had four ended asks take up half the page. A first version fol
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
 - **A menu in place of the buttons for the roles** (#69). It takes one row with any number of them, but needs two presses and shows the number of one role only. Both were built; the owner took the buttons.
 - **One centred column for a text without pictures** (#118). It leaves 280 px empty on each side at 2000 px, and more in a wider window.
+- **The text always beside the pictures, or always above** (#123). The first leaves an empty column beside a title, the second pushes the pictures down below a long text. Both by a width of the window or a number of letters fail at the next ask.
+- **The text in the answer's column, or the list folded away while there are pictures** (#123). Shown as drafts; the owner took the strip.
+- **0 to take an answer back** (#123). It is the original size in the full window.
 - **The language of the browser** (#69). The language is the project's, and a browser is often set to another one than its owner reads.
 - **Sending only what the filter shows, or all of it with a warning** (#69). The first leaves answers behind that the owner believes sent, the second sends what they don't see.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.
@@ -387,4 +412,4 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 ## Compliance
 
-`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67) and of [their grid](#one-grid-and-the-middle-of-a-wide-window-118), `tests/page/keys.mjs` for each one of [the keyboard](#the-keyboard-68), and `tests/page/roles.mjs` for each one of [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), hostile refs included. `tests/page/language.mjs` goes through the page in Ukrainian and in Russian and fails on any English word that is left on the screens it goes to: the sign-in, the list, an ask with a template, files and an answer, a device, the archive and a lost connection. For all others tests in `src/page.rs` hold that a script asks for no name that isn't there, and has no copy of a sentence from the files of words. A new sentence written into a script they don't see: that is for the review. `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).
+`tests/api.rs` drives each refusal over a real socket, and also: a change between two polls, a stop with a poll open, a client that leaves its poll, an oversized body, a trickling body, and a database held by another process. `tests/door.rs` drives every route with every kind of key, also with the store closed: the same refusals then show that no store call comes before the check. `tests/page/check.mjs` drives the page in Chrome: a hostile ask in every text field, with a copy of the page that uses `innerHTML` to prove that the check can fail, down to a stolen sign-in; signing in and out; a service on another port; each refusal; a restart; a lost reply; a correction before, during and after an answer, and a page from before versions; several answers with some refused, one too long or no reply; sending by itself, and each reason not to: a sleep, a lost connection, another tab; the archive with a keyboard, on a phone and as a screen reader gets it. A new `/api` route goes into `api::routes`, behind the same checks. `tests/page/layout.mjs` has a check for each rule of [the three columns](#the-list-the-question-and-the-answer-67) and of [their grid](#one-grid-and-the-middle-of-a-wide-window-118), `tests/page/pictures.mjs` for each one of [the place of the pictures](#the-place-of-the-pictures-123) and for the right button, `tests/page/keys.mjs` for each one of [the keyboard](#the-keyboard-68), and `tests/page/roles.mjs` for each one of [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), hostile refs included. `tests/page/language.mjs` goes through the page in Ukrainian and in Russian and fails on any English word that is left on the screens it goes to: the sign-in, the list, an ask with a template, files and an answer, a device, the archive and a lost connection. For all others tests in `src/page.rs` hold that a script asks for no name that isn't there, and has no copy of a sentence from the files of words. A new sentence written into a script they don't see: that is for the review. `tests/page/templates.mjs`, `tests/page/media.mjs` and `tests/frame.rs` do the same for templates (0017).
