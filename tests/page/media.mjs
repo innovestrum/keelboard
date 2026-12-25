@@ -2,6 +2,7 @@
 // these with its own helpers.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { until } from "./browser.mjs";
 import { bringIntoSight, cardOf, focusHead, part, pressAt, tab, tapAt, tellNoPress } from "./templates.mjs";
@@ -54,6 +55,9 @@ export function wav() {
   file.writeUInt32LE(8_000, 40);
   return file;
 }
+
+/** The file of our `gallery`, for an agent's template: the page offers that no place, so it keeps its tiles at any width. */
+export const GALLERY = readFileSync(new URL("../../src/templates/gallery.html", import.meta.url), "utf8");
 
 /** A template of an agent that wants the window all the time, and says how often it has asked. */
 const GREEDY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
@@ -545,11 +549,11 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     },
 
-    async "in a gallery each row has its pictures, captions and options at one height, also while it is out of sight"() {
+    async "in tiles each row has its pictures, captions and options at one height, also while it is out of sight"() {
       const options = ["a", "b", "c", "d"].map((key) => ({ key, label: `Option ${key}`, detail: key === "b" ? "A detail that is much longer than the others and so takes more lines. ".repeat(2) : "Short." }));
       const LONG_TEXT = Array(4).fill("A sentence that an agent wrote to explain it. ".repeat(24));
       for (const tied of [true, false]) {
-        await fresh();
+        await fresh({ templates: { mine: GALLERY } });
         const items = [
           { file: await picture(480, 300, RED), caption: "One", option: "a" },
           { file: await picture(480, 300, RED), caption: "Two, with a name that is so long that it takes a second line below its picture", option: "b" },
@@ -558,7 +562,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
           { file: await picture(300, 640, RED), caption: "Five", option: "c" },
           { file: await store("audio/wav", wav()), option: "d" },
         ];
-        await push("one", { template: "gallery", data: { items: tied ? items : items.slice(0, 5).map(({ option, ...item }) => item) }, options, context: LONG_TEXT });
+        await push("one", { template: "mine", data: { items: tied ? items : items.slice(0, 5).map(({ option, ...item }) => item) }, options, context: LONG_TEXT });
         const page = await openTab();
         await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 850, deviceScaleFactor: 1, mobile: false });
         await page.load();
@@ -589,19 +593,20 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       }
     },
 
-    async "where the middle is narrow a gallery stands in rows, and only a finger gets a strip to swipe"() {
+    async "where the middle is narrow tiles stand in rows, and only a finger gets a strip to swipe"() {
       const options = ["a", "b", "c"].map((key) => ({ key, label: `Option ${key}` }));
       let last;
-      for (const tied of [true, false]) for (const phone of [false, true]) {
-        await fresh();
+      // With a mouse our own `gallery` has a large one there too, see pictures.mjs. On a phone it has the strip.
+      for (const tied of [true, false]) for (const [phone, template] of [[false, "mine"], [true, "mine"], [true, "gallery"]]) {
+        await fresh({ templates: { mine: GALLERY } });
         const items = [];
         for (const { key } of options) items.push({ file: await picture(400, 300, RED), ...(tied && { option: key }) });
-        const { page, frame } = await shown({ template: "gallery", data: { items }, options }, { phone });
+        const { page, frame } = await shown({ template, data: { items }, options }, { phone });
         if (!phone) await wide(page, 900);
         await frame.until("it is narrow", "innerWidth <= 560");
         const rows = `new Set([...document.querySelectorAll("kb-media")].map((one) => Math.round(one.getBoundingClientRect().top))).size`;
         const scrolls = `document.querySelector("main").scrollWidth > document.querySelector("main").clientWidth`;
-        await frame.until(`tied: ${tied}, phone: ${phone}`, phone ? `${rows} === 1 && ${scrolls}` : `${rows} > 1 && !(${scrolls})`);
+        await frame.until(`tied: ${tied}, phone: ${phone}, ${template}`, phone ? `${rows} === 1 && ${scrolls}` : `${rows} > 1 && !(${scrolls})`);
         await last?.close();
         last = page;
       }

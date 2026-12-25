@@ -13,6 +13,7 @@ import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
 import { mediaChecks } from "./media.mjs";
+import { pictureChecks } from "./pictures.mjs";
 import { roleChecks } from "./roles.mjs";
 import { templateChecks } from "./templates.mjs";
 
@@ -3230,6 +3231,8 @@ const checks = {
 Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, NARROW, SEND }));
 
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
+
+Object.assign(checks, pictureChecks({ board, browser, push, openTab, fresh, seconds, size }));
 
 Object.assign(checks, layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
