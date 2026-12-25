@@ -26,10 +26,11 @@ function extraOf({ words = "", data = null, wordsFor = null, madeFor = null, ask
 }
 
 /** As a call to the board has it. Settling and reopening move the version of an answer past that of its ask. */
-function sentAs(extra, { version }) {
+function sentAs(extra, { version, several }) {
   if (!extra) return {};
   const { words, data, wordsFor, madeFor, template } = extra;
-  return { words, data, wordsFor, madeFor: Math.min(madeFor, version), template: template && { name: template } };
+  // Made when the ask still took one option, they go with any boxes.
+  return { words, data, wordsFor: several ? null : wordsFor, madeFor: Math.min(madeFor, version), template: template && { name: template } };
 }
 
 /** The board gives the fields of `data` back in another order. */
@@ -58,10 +59,12 @@ function storable(value, levels = DEEPEST) {
  * is none.
  */
 function partsOf(sent, ask) {
-  const { choice, words, data } = sent;
+  const { words, data } = sent;
+  // Where several can be chosen that is done beside the template: to "take everything back" isn't about the boxes.
+  const choice = ask.several && sent.choice === null ? undefined : sent.choice;
   const parts = {};
   if (choice !== undefined) {
-    if (choice !== null && labelOf(ask, choice) === null) return null;
+    if (choice !== null && (ask.several || labelOf(ask, choice) === null)) return null;
     parts.choice = choice;
   }
   if (words === undefined && data === undefined) return parts;

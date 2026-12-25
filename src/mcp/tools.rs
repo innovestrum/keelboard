@@ -159,6 +159,9 @@ fn settle(mut args: Arguments) -> Result<Value> {
 fn relay(mut args: Arguments) -> Result<Value> {
     let (id, version) = (args.text("id")?, args.number("version")?);
     let (choice, quote) = (args.text("choice")?, args.text("quote")?);
+    let choices = args.take("choices", "a list of keys", |keys| {
+        serde_json::from_value(keys).ok()
+    })?;
     let (link, record) = (args.text("link")?, args.text("record")?);
     args.no_more()?;
     let (Some(id), Some(version)) = (id, version) else {
@@ -168,6 +171,7 @@ fn relay(mut args: Arguments) -> Result<Value> {
         id,
         version,
         choice,
+        choices,
         quote,
         link,
         record,

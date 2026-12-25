@@ -339,6 +339,8 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 .option:has(:disabled) { cursor: default; }
 .option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
 .option > span { min-width: 0; }
+.many > p { margin: 0 0 var(--s); }
+.option.none { border-style: dashed; }
 .option .label, .option .muted { display: block; }
 .option .label { font-weight: 500; }
 /* Without a box it starts where the label does, also in a line of its own. */
@@ -394,7 +396,12 @@ kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"
 .keys .option:has(:enabled)::before { position: absolute; margin-top: 2px; background: var(--card); content: counter(option) / ""; }
 .keys .option:has(:enabled) input { width: 20px; opacity: 0; }
 .keys .option:has(:enabled):has(:checked)::before { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
-.option:has(:focus-visible)::before { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* Where several can be chosen the box stays, with its number beside it: nobody should take it for a choice of one. */
+.keys .many .option:has(:enabled) { gap: var(--s); }
+.keys .many .option:has(:enabled) input { order: -1; width: 18px; opacity: 1; }
+.keys .many .option:has(:enabled)::before { position: static; border-color: var(--line); background: var(--card); color: var(--muted); }
+.keys .many .option.none:has(:enabled)::before { content: "0" / ""; }
+.option:has([type="radio"]:focus-visible)::before { outline: 3px solid var(--accent); outline-offset: 2px; }
 
 #archive-view > #keys { max-width: 320px; }
 #keys { margin-top: var(--m); padding-top: var(--s); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }

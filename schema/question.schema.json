@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "keelboard ask",
-  "description": "What an agent pushes (docs/decisions/0008-ask-format.md). The board also refuses what a schema can't say: an ask over 64 KiB of JSON, two options with one key, a recommended key no option has, a file the board doesn't have or that only asks of other roles name, a `sensitive` ask while there is no passkey, a template the board doesn't have, and a push that isn't open or a draft or carries a readOnly field. A maxLength counts characters. Texts the owner reads are comfortable up to a tenth of it; a push takes a longer one and says so.",
+  "description": "What an agent pushes (docs/decisions/0008-ask-format.md). The board also refuses what a schema can't say: an ask over 64 KiB of JSON, two options with one key, a recommended key no option has, `several` without options, a file the board doesn't have or that only asks of other roles name, a `sensitive` ask while there is no passkey, a template the board doesn't have, and a push that isn't open or a draft or carries a readOnly field. A maxLength counts characters. Texts the owner reads are comfortable up to a tenth of it; a push takes a longer one and says so.",
   "type": "object",
   "required": ["title", "question", "status", "createdAt", "role"],
   "additionalProperties": false,
@@ -25,6 +25,7 @@
     },
     "context": { "type": "array", "items": { "type": "string", "maxLength": 6000 }, "maxItems": 4 },
     "options": { "type": "array", "maxItems": 9, "items": { "$ref": "#/$defs/option" } },
+    "several": { "type": "boolean", "description": "The owner may choose any number of the options, also none of them. The answer then has `choices`, a list of keys in the order of the options, in place of `choice`" },
     "recommended": { "type": ["string", "null"], "pattern": "^[a-z]$", "description": "The key of one option" },
     "files": {
       "type": "array",

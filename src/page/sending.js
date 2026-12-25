@@ -99,7 +99,7 @@ function settleSending() {
   outcome.all = outcome.all.map(({ card, form, before, ...result }) => {
     if (!result.lost) return { card, ...result };
     const { answer } = card;
-    const there = answer && answer.at !== before && answer.choice === form.choice && same(card.saved, form);
+    const there = answer && answer.at !== before && answer.choice !== "later" && chosenIn(answer) === form.choice && same(card.saved, form);
     return { card, ...(there ? { saved: answer } : { why: card.closed || card.gone ? card.part.problem.textContent : t("send.again") }) };
   });
   showSent();

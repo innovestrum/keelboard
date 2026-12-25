@@ -86,18 +86,29 @@ function focusAsk(card) {
   if (!card.root.contains(document.activeElement) || document.activeElement.matches("a, button, summary")) card.part.heading.focus({ preventScroll: true });
 }
 
+/**
+ * The option of a number or, where several can be chosen, with 0 the last row of the list: "None of these". 0 comes
+ * after 9 on the keyboard too.
+ */
+function optionAt(card, code) {
+  const number = NUMBER.exec(code)?.[1];
+  if (number === "0") return card?.ask.several ? { key: "" } : undefined;
+  return card?.ask.options?.[Number(number) - 1];
+}
+
 /** No number chooses what the owner doesn't see: if the template shows none, the page's own list comes out first. */
-function chooseNumber(at) {
+function chooseNumber({ key }) {
   const card = askInHand();
-  const { key } = card.ask.options[at];
   if (!fullStage()) focusAsk(card);
   if (card.part.options.hidden && !card.stage?.numbers.includes(key)) {
     card.unfold();
     announce(t("options.pressAgain"));
   } else {
-    // Pressed again it changes nothing, like a click: what has to be checked first isn't checked by that.
-    if (card.held.choice !== key) card.pick(key);
-    announce(`${t("options.chosen", { option: labelOf(card.ask, key) })}. ${card.prepared ? t("answer.ready") : ""}`.trim());
+    // Pressed again it changes nothing, like a click: what has to be checked first isn't checked by that. A box goes
+    // on and off, also like a click.
+    if (card.ask.several) card.pick(toggled(card.ask, card.held.choice, key));
+    else if (card.held.choice !== key) card.pick(key);
+    announce(`${card.held.choice === null ? t("options.none") : t("options.chosen", { option: labelOf(card.ask, card.held.choice) })}. ${card.prepared ? t("answer.ready") : ""}`.trim());
   }
   if (!fullStage()) card.showOption(key);
 }
@@ -143,7 +154,7 @@ const AT_ASKS = new Map([...MOVES, ["KeyN", toNote], ["KeyL", putOff], ["Enter",
 /** What they do in a frame, by what the frame says that it can. */
 const PICTURES = new Map([["ArrowLeft", ["step"]], ["ArrowRight", ["step"]], ["Space", ["flip", "play"]], ["KeyS", ["side"]], ["KeyF", ["full"]]]);
 const IN_WINDOW = /^(Arrow(Left|Right|Up|Down)|Space|Key[SF]|Equal|Minus|Digit0|NumpadAdd|NumpadSubtract)$/;
-const NUMBER = /^Digit([1-9])$/;
+const NUMBER = /^Digit([0-9])$/;
 
 const isBefore = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING;
 /** Those on the screen, in the order in which they stand there: the template before the files. */
@@ -155,15 +166,14 @@ const GOES_ON = /^(Arrow|Equal|Minus|Numpad)/;
 /** `code` with "Alt+" before it, if that was held. */
 function actionOf(code) {
   const full = fullStage();
-  const at = Number(NUMBER.exec(code)?.[1]) - 1;
-  const option = askInHand()?.ask.options?.[at];
+  const option = optionAt(askInHand(), code);
   if (full) {
     if (IN_WINDOW.test(code)) return () => full.press(code);
     if (code === "KeyN" && askInHand()) return toNote;
     if (code === "Backspace" && withBack()) return turnBack;
-    return option && full.numbers.includes(option.key) ? () => chooseNumber(at) : null;
+    return option && full.numbers.includes(option.key) ? () => chooseNumber(option) : null;
   }
-  if (option) return () => chooseNumber(at);
+  if (option) return () => chooseNumber(option);
   if (code === "Backspace") return withBack() ? turnBack : null;
   const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
   if (shown) return () => shown.press(code);
@@ -238,7 +248,7 @@ const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
 /** The control with the focus uses this key itself. */
 function isOfControl(control, code) {
   // Where there are pictures, left and right are theirs, and choose no other option.
-  if (control?.type === "radio") return code === "Space";
+  if (control?.matches(".option input")) return code === "Space";
   // A key has led to the button that sends, and Space still means the picture. Only Enter sends from there.
   if (control === byId("send-all") && code === "Space" && !isTabbed && actionOf(code)) return false;
   return Boolean(control) && (code === "Space" || isEnter(code));
@@ -304,7 +314,7 @@ function keyFromFrame(code) {
     return;
   }
   const card = askInHand();
-  const option = card?.ask.options?.[Number(NUMBER.exec(code)?.[1]) - 1];
+  const option = optionAt(card, code);
   if (option) {
     card.unfold();
     card.showOption(option.key).focus({ preventScroll: true });
@@ -339,7 +349,7 @@ function renderKeys() {
   byId("keys-title").textContent = t(keysOn ? "keys.name" : "keys.areOff");
   byId("keys-switch").textContent = t(keysOn ? "keys.turnOff" : "keys.turnOn");
   const numbers = askInHand()?.ask.options?.length ?? 0;
-  byId("keys-numbers").textContent = numbers > 1 ? `1–${numbers}` : "1";
+  byId("keys-numbers").textContent = (numbers > 1 ? `1–${numbers}` : "1") + (askInHand()?.ask.several ? ", 0" : "");
   const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...stagesShown().flatMap(({ can }) => can)]);
   for (const row of legend.querySelectorAll("[data-for]")) row.hidden = !here.has(row.dataset.for);
 }

@@ -9,6 +9,7 @@
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): `version` on an ask, `askVersion` in an answer, `ask_corrected`, and [what the page does when a question changes](#when-the-question-changes-96)
 - Changed by [0017](0017-templates.md) (#44), accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)): what an answer takes, the routes for problems and for a frame, `data` in what the page reads, `frame-src` in its policy
 - Changed by #66, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)): `files` and `ours` on the route for a frame, and pictures, clips and sounds only in frames ([0017](0017-templates.md#our-own-templates))
+- Changed by #149: [boxes where several options can be chosen](#several-options-149)
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
 - Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
@@ -286,6 +287,7 @@ The owner answers a sitting of asks without the mouse.
 |---|---|---|---|
 | Alt (⌥) and ↑ ↓ | previous and next ask | previous and next row, or ended ask | |
 | 1–9 | choose that option | | the one that stands below the picture |
+| 0 | "None of these", where [several can be chosen](#several-options-149) | | the original size |
 | Enter | to "Send 2 answers"; there it sends | | |
 | N, and Escape out of it | the note | | closes it, to the note |
 | L | later | | |
@@ -307,6 +309,16 @@ The owner answers a sitting of asks without the mouse.
 - **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). S on a comparison that has the focus, and the arrows, S, + − and 0 in the full window were there before and stay: they act only on what has the focus. The legend stands at the end of the answer and has only the keys that do something here.
 - **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed on the page. Once turned off, the legend stays there, so that they can be turned on again.
 - What a frame may tell of keys: [0017](0017-templates.md#keys-68).
+
+### Several options (#149)
+
+- **The options stay where they are and become boxes,** with "Choose as many as you like" above them and "None of these" as the last row. That row and the others take each other away. With nothing marked there is no answer.
+- **To be told at a glance from a choice of one,** the box is there also where the options have numbers, with the number beside it. In a choice of one the number stands in place of the circle.
+- **A number marks its option and takes the mark away again,** as a click on a box does. In a choice of one a second press still changes nothing.
+- **What was chosen is named everywhere:** in the list, in the archive, in the bar of the full window and to a screen reader, "Answered: Home page, Checkout" or "Answered: None of these".
+- **Sending by itself** begins its time anew with each box, as with anything the owner does. After the whole time away what is marked goes, one box too: the page can't know that the owner wanted another.
+- **After a correction a new box doesn't vouch for an old one.** As long as one that was marked before is still marked, the card asks for "Checked, keep it" and nothing goes. In a choice of one the new choice takes the place of the old.
+- **When an option of theirs goes in a correction,** "Checked, keep only the rest" keeps the boxes that are left.
 
 ### Roles, topics, addresses and refs (#69)
 
@@ -400,7 +412,7 @@ Until then the row of an ask that had ended stayed until the owner sent somethin
 - **The options always open beside the question** (#67), also where a template offers them all. Both were built; the owner chose one rule for every width: the options stand once.
 - **J and K, plain ↑ ↓ or ← → for another ask** (#68). The owner turned the letters down. ↑ ↓ scroll and go through the options, and ← → go through the pictures.
 - **Sending with one Enter** (#68). A second Enter on "Next ask" would then send everything.
-- **A second press of a number that takes the choice back** (#68). Whoever isn't sure that the first one counted would lose it. It changes nothing, like a second click.
+- **A second press of a number that takes the choice back** (#68). Whoever isn't sure that the first one counted would lose it. It changes nothing, like a second click. Only a box goes off again, also like a click (#149).
 - **A floating button on a phone** (#102). It lies over what is read, and the page then had to scroll its buttons out from under it.
 - **One time for both tabs and one of them sending for the other** (#102). What is prepared is kept in its tab, and the other one can't see it.
 - **SQLite's own wait for a lock.** It blocks the one connection. Each queued write could add 5 s to a health check, which the container gives 2 s.
@@ -409,6 +421,7 @@ Until then the row of an ask that had ended stayed until the owner sent somethin
 - **The text always beside the pictures, or always above** (#123). The first leaves an empty column beside a title, the second pushes the pictures down below a long text. Both by a width of the window or a number of letters fail at the next ask.
 - **The text in the answer's column, or the list folded away while there are pictures** (#123). Shown as drafts; the owner took the strip.
 - **0 to take an answer back** (#123). It is the original size in the full window.
+- **The filled number alone for a marked box** (#149). It looked the same as a choice of one.
 - **The language of the browser** (#69). The language is the project's, and a browser is often set to another one than its owner reads.
 - **Sending only what the filter shows, or all of it with a warning** (#69). The first leaves answers behind that the owner believes sent, the second sends what they don't see.
 - **Settings for the 25 s and the 64 KiB.** Nobody needs another value yet.

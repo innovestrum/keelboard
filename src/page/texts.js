@@ -27,15 +27,24 @@ function showTexts({ question, refs, story, why, blocks, context, files, data, o
   // With a template it is for that one, which shows it or stands in its place.
   data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView(t("ask.data"), ask.data)] : []));
   options.hidden = !ask.options?.length;
-  options.replaceChildren(...(ask.options ?? []).map((option) => optionView(option, option.key === ask.recommended, name)));
+  options.setAttribute("role", ask.several ? "group" : "radiogroup");
+  options.classList.toggle("many", ask.several === true);
+  const views = (ask.options ?? []).map((option) => optionView(option, option.key === ask.recommended, name, ask.several));
+  if (ask.several) {
+    const none = optionView({ key: "", label: t("options.noneOfThese") }, false, name, true);
+    none.classList.add("none");
+    views.unshift(el("p", { className: "muted", textContent: t("options.several") }));
+    views.push(none);
+  }
+  options.replaceChildren(...views);
 }
 
-function optionView({ key, label, detail }, recommended, name) {
+function optionView({ key, label, detail }, recommended, name, several = false) {
   const title = el("span", { className: "label" }, quoted(label));
   if (recommended) title.append(" ", el("span", { className: "tag success", textContent: t("frame.recommended") }));
   const text = el("span", {}, title);
   if (detail) text.append(el("span", { className: "muted", textContent: detail }));
-  return el("label", { className: "option" }, el("input", { type: "radio", name, value: key }), text);
+  return el("label", { className: "option" }, el("input", { type: several ? "checkbox" : "radio", name, value: key }), text);
 }
 
 /** A text far longer than this many lines folds to them in one column. In board.css they are `--lines`. */
@@ -81,8 +90,8 @@ function letStay(thing) {
 /** The ask was corrected after this answer, so what the owner chose may have said something else. */
 const isOlder = (answer, ask) => answer?.askVersion < ask.version;
 
-/** The option the owner chose. The agent may have taken it out of the ask since: then its letter. */
-const chosenText = ({ options }, choice) => quoted(options?.find(({ key }) => key === choice)?.label ?? choice);
+/** What the owner chose. The agent may have taken it out of the ask since: then its letter. */
+const chosenText = (ask, choice) => quoted(labelOf(ask, choice) ?? (ask.several ? [...choice].join(", ") : choice));
 
 /** A copy of a template, and its parts by name. */
 function copyOf(id) {
@@ -171,13 +180,17 @@ function saidInChat({ withdrawReason }, answer) {
 function notCounted(ask, answer) {
   const said = saidInChat(ask, answer);
   if (!said || !ask.settledAt || !answer) return "";
-  const { choice, note, words } = answer;
-  const option = isOlder(answer, ask) ? t("tag.answeredBefore") : choice && chosenText(ask, choice).textContent;
+  const { note, words } = answer;
+  const choice = chosenIn(answer);
+  const option = isOlder(answer, ask) ? t("tag.answeredBefore") : choice !== null && chosenText(ask, choice).textContent;
   const more = [words, note].filter(Boolean).join(" ");
-  // As the hook writes it.
   const here = option && more ? `${option} (note: ${more})` : option || more || t("archive.inTemplate");
+  // As the hook writes it: `NONE` is English in any language of the page, and a label with a comma has quotation marks.
+  const none = said.slice(0, "none of these".length);
+  const isNone = choice === "" && none.toLowerCase() === "none of these";
+  const asSaid = (isNone ? here.replace(option, none) : here).replaceAll('"', "");
   const isCut = said.endsWith("…") && charactersIn(IN_CHAT + said) === LONGEST_REMARK;
-  const isSame = isCut ? here.startsWith(said.slice(0, -1)) : here === said;
+  const isSame = isCut ? asSaid.startsWith(said.slice(0, -1).replaceAll('"', "")) : asSaid === said.replaceAll('"', "");
   return isSame ? "" : here;
 }
 /** Its letters may run the other way than the page's, but not turn the page's around. */

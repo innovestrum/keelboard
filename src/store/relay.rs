@@ -3,11 +3,11 @@
 use rusqlite::Transaction;
 use serde_json::{json, Value};
 
-use super::answers::{put_answer, MAX_WORDS_CHARS};
+use super::answers::{check_chosen, put_answer, put_choices, MAX_WORDS_CHARS};
 use super::ending::{
     change, log, own_ask, refuse_answered, refuse_settled, remark, MAX_REMARK_CHARS,
 };
-use super::{check_open, check_version, is_sensitive, option_keys, read_answer, Store};
+use super::{check_open, check_version, is_sensitive, read_answer, Store};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Relayed, Role, Versioned, Via};
 
@@ -23,10 +23,12 @@ impl Store {
             id,
             version,
             choice,
+            choices,
             quote,
             link,
             record,
         } = relayed;
+        let choices = choices.as_deref();
         let short = |what, text: Option<String>| {
             text.map(|text| remark(what, &text, MAX_REMARK_CHARS))
                 .transpose()
@@ -48,7 +50,7 @@ impl Store {
         refuse_answered(&tx, &live)?;
         refuse_reopened(&tx, before.as_ref(), &id)?;
         check_version(&live, version)?;
-        check_choice(&live, choice.as_deref(), quote.as_deref())?;
+        check_said(&live, choice.as_deref(), choices, quote.as_deref())?;
         let via = Via::Relayed {
             role: role.clone(),
             link,
@@ -57,6 +59,7 @@ impl Store {
             "choice": choice, "note": quote.unwrap_or_default(), "at": now, "for": live.doc["createdAt"],
             "askVersion": live.version, "auth": AUTH, "via": serde_json::to_value(via)?
         });
+        put_choices(&mut doc, &live, choices);
         if let Some(record) = record {
             doc["record"] = record.into();
         }
@@ -95,18 +98,19 @@ fn put_off_with(later: &Versioned) -> Option<Value> {
     is_more.then(|| later.doc.clone())
 }
 
-fn check_choice(live: &Versioned, choice: Option<&str>, quote: Option<&str>) -> Result<()> {
-    let id = &live.id;
+fn check_said(
+    live: &Versioned,
+    choice: Option<&str>,
+    choices: Option<&[String]>,
+    quote: Option<&str>,
+) -> Result<()> {
     if is_sensitive(&live.doc) {
-        return Err(Error::NeedsPasskey(id.clone()));
+        return Err(Error::NeedsPasskey(live.id.clone()));
     }
-    match choice {
-        None if quote.is_none() => Err(Error::Invalid(
+    if choice.is_none() && choices.is_none() && quote.is_none() {
+        return Err(Error::Invalid(
             "without an option the owner's own words are the answer: send them as the quote".into(),
-        )),
-        Some(key) if !option_keys(&live.doc).any(|known| known == key) => {
-            Err(Error::Invalid(format!("{id} has no option {key}")))
-        }
-        _ => Ok(()),
+        ));
     }
+    check_chosen(live, choice, choices)
 }

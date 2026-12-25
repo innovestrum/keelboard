@@ -5,7 +5,7 @@
 //! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
 //! [`chat_went_on`]. Whatever is in the way, the chat has the question.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -30,6 +30,8 @@ const PUSHED: i64 = 1;
 const IN_CHAT: &str = "Answered in the chat: ";
 /// Ends the text of a question in the chat, and goes no further: neither the board nor Claude gets it.
 const ALSO_ON: &str = "\n(Also on the board: ";
+/// For Claude, where the owner has said that they want none of several options.
+const NONE: &str = "None of these";
 /// Far more than four questions take.
 const MAX_INPUT: u64 = 4 << 20;
 /// For the first look at the board. Shorter than the pause before a second try: at the end of each turn a
@@ -359,18 +361,29 @@ impl Call {
         let n = id.rsplit('-').next()?.parse::<usize>().ok()?;
         let asked = self.questions().get(n.checked_sub(1)?)?;
         let question = asked["question"].as_str()?;
-        let answer = self.response["answers"][question].as_str()?.trim();
+        let given = &self.response["answers"][question];
         let note = self.response["annotations"][question]["notes"].as_str();
-        let said = with_note(answer, note);
-        let mut options = keyed_options(asked);
-        let choice =
-            options.find(|(_, option)| option["label"].as_str().map(str::trim) == Some(answer));
-        let quote = match choice {
-            Some(_) => note
+        let options = keyed_options(asked);
+        let options = options.map(|(key, o)| (key, o["label"].as_str().unwrap_or_default().trim()));
+        let options: Vec<_> = options.collect();
+        let is_several = asked["multiSelect"] == true;
+        let several = is_several.then(|| taken(given, &options)).flatten();
+        let answer = match (&several, given) {
+            // In the order of the board, which compares this with an answer that it has.
+            (Some(several), _) => joined(several.iter().map(|(_, label)| *label)),
+            (None, Value::Array(labels)) => joined(labels.iter().filter_map(Value::as_str)),
+            (None, text) => text.as_str()?.trim().to_owned(),
+        };
+        let said = with_note(&answer, note);
+        let choices = several.map(|all| all.iter().map(|(key, _)| (*key).into()).collect());
+        let mut options = options.into_iter().filter(|_| !is_several);
+        let choice = options.find(|(_, label)| *label == answer);
+        let quote = match choice.is_some() || choices.is_some() {
+            true => note
                 .map(str::trim)
                 .filter(|note| !note.is_empty())
                 .map(Into::into),
-            None => Some(said.clone()),
+            false => Some(said.clone()),
         };
         Some(Said {
             question,
@@ -379,6 +392,7 @@ impl Call {
                 id: id.into(),
                 version: PUSHED,
                 choice: choice.map(|(key, _)| key.into()),
+                choices,
                 quote: quote.map(|quote| cut(quote, MAX_WORDS_CHARS)),
                 link: Some(cut(
                     format!("Claude Code's chat in {}", self.place),
@@ -424,6 +438,68 @@ fn with_note(answer: &str, note: Option<&str>) -> String {
     match note.map(str::trim).filter(|note| !note.is_empty()) {
         Some(note) => format!("{answer} (note: {note})"),
         None => answer.into(),
+    }
+}
+
+/// As Claude Code joins them. One with a comma in it stands in quotation marks, or it would read as two.
+fn joined<'a>(labels: impl Iterator<Item = &'a str>) -> String {
+    let each = labels
+        .map(str::trim)
+        .map(|label| match label.contains(',') {
+            true => json!(label).to_string(),
+            false => label.to_owned(),
+        });
+    let all: Vec<_> = each.collect();
+    match all.is_empty() {
+        true => NONE.into(),
+        false => all.join(", "),
+    }
+}
+
+/// An option by its key and its label.
+type Known<'a> = (char, &'a str);
+
+/// The options that the answer of a chat consists of, in the order of the question. It is a list of labels, or
+/// one text with commas. `None` if there are other words in it, or if it can be read in two ways, because a
+/// label can have a comma too.
+fn taken<'a>(given: &Value, options: &[Known<'a>]) -> Option<Vec<Known<'a>>> {
+    let keys = match given {
+        Value::Array(labels) => {
+            let key_of = |label: &Value| {
+                let label = label.as_str()?.trim();
+                let option = options.iter().find(|(_, known)| *known == label)?;
+                Some(option.0)
+            };
+            labels.iter().map(key_of).collect::<Option<BTreeSet<_>>>()?
+        }
+        text => {
+            let mut found = BTreeSet::new();
+            read_as(text.as_str()?.trim(), options, &BTreeSet::new(), &mut found);
+            found.pop_first().filter(|_| found.is_empty())?
+        }
+    };
+    let chosen = options.iter().filter(|(key, _)| keys.contains(key));
+    Some(chosen.copied().collect())
+}
+
+/// Every way in which `rest` is the labels of options that aren't in `so_far`, with commas between them.
+fn read_as(
+    rest: &str,
+    options: &[Known],
+    so_far: &BTreeSet<char>,
+    found: &mut BTreeSet<BTreeSet<char>>,
+) {
+    for (key, label) in options.iter().filter(|(key, _)| !so_far.contains(key)) {
+        let Some(rest) = rest.strip_prefix(label) else {
+            continue;
+        };
+        let mut keys = so_far.clone();
+        keys.insert(*key);
+        if rest.is_empty() {
+            found.insert(keys);
+        } else if let Some(rest) = rest.strip_prefix(',') {
+            read_as(rest.trim_start(), options, &keys, found);
+        }
     }
 }
 
@@ -476,9 +552,6 @@ enum Standing {
 impl Asked {
     fn new(id: String, question: &Value) -> Result<Self, Left> {
         let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-        if question["multiSelect"] == true {
-            return unfit("an answer on the board has one choice, and this question takes several");
-        }
         // Other ways to answer than by a choice or in words, such as a number between two others.
         if !matches!(question["type"].as_str(), None | Some("choice" | "text")) {
             return unfit("the board has no such kind of question");
@@ -499,14 +572,19 @@ impl Asked {
         if title.is_empty() {
             title = "Claude Code".into();
         }
-        let question = text(&question["question"]);
-        if question.is_empty() {
+        let text = text(&question["question"]);
+        if text.is_empty() {
             return unfit("a question has no text");
+        }
+        let mut ask = json!({ "title": title, "question": text, "options": options });
+        // A board from before this refuses the field, and the chat has the question.
+        if question["multiSelect"] == true {
+            ask["several"] = true.into();
         }
         Ok(Asked {
             id,
-            ask: json!({ "title": title, "question": question, "options": options }),
-            question,
+            ask,
+            question: text,
             state: State::New,
         })
     }
@@ -514,6 +592,12 @@ impl Asked {
     /// The answer in the words that Claude gets.
     fn words_of(&self, answer: &Value) -> Option<String> {
         let note = answer["note"].as_str();
+        if let Some(labels) = answer["labels"].as_array() {
+            return Some(with_note(
+                &joined(labels.iter().filter_map(Value::as_str)),
+                note,
+            ));
+        }
         let Some(choice) = answer["choice"].as_str() else {
             return note.map(Into::into);
         };

@@ -119,17 +119,25 @@ fn show(store: Store, listener: TcpListener, config: &Config) -> Outcome<()> {
 async fn push_late(board: Board) {
     tokio::time::sleep(LATE).await;
     let ask = json!({
-        "title": "Winter opening hours",
-        "question": "Do we close the shop on Mondays in January?",
+        "title": "Pages to translate",
+        "question": "Which pages do we translate first?",
         "role": "product",
-        "context": ["Last January, Mondays brought 3% of the week's orders."],
+        "why": "The shop opens in Poland in March, and the translator starts on Monday.",
+        "template": "table",
+        "data": {
+            "head": ["Page", "Words", "Days", "Visitors a month"],
+            "rows": [["Home page", "400", "1", "9,100"], ["Plant pages", "38,000", "14", "6,400"], ["Checkout", "900", "2", "1,200"], ["Care guides", "15,000", "6", "3,800"]]
+        },
+        "several": true,
         "options": [
-            { "key": "a", "label": "Close on Mondays", "detail": "Saves one shift a week. Online orders go on." },
-            { "key": "b", "label": "Stay open", "detail": "Nothing changes." }
+            { "key": "a", "label": "Home page", "detail": "Everybody sees it first." },
+            { "key": "b", "label": "Plant pages", "detail": "The rest waits for two weeks then." },
+            { "key": "c", "label": "Checkout", "detail": "Buyers give up where they don't understand." },
+            { "key": "d", "label": "Care guides", "detail": "Search engines bring readers to them." }
         ],
-        "recommended": "a"
+        "recommended": "c"
     });
-    let pushed = board.call_once(|store| push(store, "winter-hours", 0, ask));
+    let pushed = board.call_once(|store| push(store, "translate-first", 0, ask));
     match pushed.await {
         Ok(Ok(())) => println!("One more ask is on the board."),
         Ok(Err(e)) => eprintln!("demo: the late ask: {e}"),
@@ -245,10 +253,10 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
     seed_set(store)
 }
 
-/// A set to go through, with a clip in it, and options that stand beside it.
+/// A set to go through, with a clip in it, of which the owner chooses several beside it.
 fn seed_set(store: &mut Store) -> Outcome<()> {
     let clip = store.put_blob(CLIP, "video/mp4")?.id.url();
-    let mut items = vec![json!({ "file": clip, "caption": "Watering, a short clip" })];
+    let mut items = Vec::new();
     for (at, colour) in [LEAF, BUTTON, INK, WHITE].into_iter().enumerate() {
         let photo = Sketch::new(1600, 900)
             .draw([0, 0, 1600, 900], PALE)
@@ -256,16 +264,21 @@ fn seed_set(store: &mut Store) -> Outcome<()> {
         let photo = store.put_blob(&photo.png(), "image/png")?.id.url();
         items.push(json!({ "file": photo, "caption": format!("Photo {}", at + 1) }));
     }
+    items.push(json!({ "file": clip, "caption": "Watering, a short clip" }));
     let photos = json!({
         "title": "Photos for the spring page",
-        "question": "Is this set good enough to publish?",
+        "question": "Which of them do we publish?",
         "role": "design",
         "refs": { "topic": "Spring page" },
         "template": "gallery",
         "data": { "items": items },
+        "several": true,
         "options": [
-            { "key": "a", "label": "Publish all of them" },
-            { "key": "b", "label": "Take new ones", "detail": "The photographer comes next week." }
+            { "key": "a", "label": "Photo 1" },
+            { "key": "b", "label": "Photo 2" },
+            { "key": "c", "label": "Photo 3" },
+            { "key": "d", "label": "Photo 4" },
+            { "key": "e", "label": "The clip" }
         ]
     });
     push(store, "spring-photos", 41, photos)
@@ -447,6 +460,7 @@ fn seed_archive(store: &mut Store) -> Outcome<()> {
         id: "wrapping".into(),
         version: 1,
         choice: Some("a".into()),
+        choices: None,
         quote: Some("Paper, but only until the frost comes.".into()),
         link: Some("https://chat.example.org/garden-shop/917".into()),
         record: Some("docs/decisions/14-wrapping.md".into()),

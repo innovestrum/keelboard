@@ -12,7 +12,7 @@
             "title": {"type": "string"},
             "question": {"type": "string"},
             "why": {"type": "string", "description": "Why now"},
-            "blocks": {"type": "string", "description": "What waits for the answer"},
+            "blocks": {"type": "string", "description": "What waits for it"},
             "context": {"type": "array", "items": {"type": "string"}, "description": "Paragraphs"},
             "options": {
               "type": "array",
@@ -26,6 +26,7 @@
                 "required": ["key", "label"]
               }
             },
+            "several": {"type": "boolean", "description": "Any number of them: the answer has `choices`"},
             "recommended": {"type": "string", "description": "Key of an option"},
             "files": {
               "type": "array",
@@ -42,7 +43,7 @@
             },
             "refs": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Come back with the answer. Asks with one `topic` belong together"},
             "replaces": {"type": "string", "description": "Your unanswered ask it replaces"},
-            "status": {"enum": ["open", "draft"], "description": "draft: for agents to review"},
+            "status": {"enum": ["open", "draft"], "description": "draft: agents review it"},
             "template": {"type": "string", "description": "Draws `data`, to choose in: see the tool `template`"},
             "data": {"type": "object", "description": "{\"path\": \"<absolute>\"} in it sends that file"}
           },
@@ -61,8 +62,8 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "waitSeconds": {"type": "integer", "maximum": 50, "description": "Wait for something to settle. For hours: `keelboard inbox --wait 8h` in the background"},
-        "since": {"type": "integer", "description": "With waitSeconds: for what comes after this cursor"}
+        "waitSeconds": {"type": "integer", "maximum": 50, "description": "For hours: `keelboard inbox --wait 8h` in the background"},
+        "since": {"type": "integer", "description": "With waitSeconds: after this cursor"}
       }
     },
     "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -74,7 +75,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
-        "answerVersion": {"type": "integer", "description": "Of the answer you recorded"},
+        "answerVersion": {"type": "integer", "description": "Of the answer recorded"},
         "removed": {"type": "boolean", "description": "Instead: note the owner's removal"},
         "record": {"type": "string", "description": "Where it is written down"}
       },
@@ -91,9 +92,10 @@
         "id": {"type": "string"},
         "version": {"type": "integer", "description": "Of the ask"},
         "choice": {"type": "string", "description": "Key of an option, unless the quote is the answer"},
+        "choices": {"type": "array", "description": "Keys, for `several`"},
         "quote": {"type": "string", "description": "Their own words. Give this or `link`"},
         "link": {"type": "string", "description": "Where they said it"},
-        "record": {"type": "string", "description": "Where it is written down"}
+        "record": {"type": "string"}
       },
       "required": ["id", "version"]
     },
@@ -101,7 +103,7 @@
   },
   {
     "name": "withdraw",
-    "description": "Take back an unanswered ask nobody needs any more.",
+    "description": "Take back an unanswered ask.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -120,14 +122,14 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
-        "dir": {"type": "string", "description": "With id: absolute folder for its files"}
+        "dir": {"type": "string", "description": "With id: absolute, for its files"}
       }
     },
     "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
     "name": "template",
-    "description": "Forms that draw an ask's `data`: before and after, gallery, table, saved ones. `list` has an example of each. If none fits, `guide` says how to write, try and save your own.",
+    "description": "Forms that draw an ask's `data`: before and after, gallery, table, saved ones. `list` has an example of each. None fits: `guide` says how to make one.",
     "inputSchema": {
       "type": "object",
       "properties": {

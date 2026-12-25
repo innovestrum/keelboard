@@ -142,8 +142,12 @@ create table templates(
 create unique index templates_current on templates(name) where is_current;
 ";
 
+/// Several options in one answer (ADR-0008) need no change to the data. The number alone keeps out an older build,
+/// which would drop `choices` without a word and take the answer for one in the owner's own words.
+const MIGRATION_8: &str = "";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 7] = [
+const MIGRATIONS: [&str; 8] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -151,8 +155,9 @@ const MIGRATIONS: [&str; 7] = [
     MIGRATION_5,
     MIGRATION_6,
     MIGRATION_7,
+    MIGRATION_8,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 7;
+pub(crate) const SCHEMA_VERSION: i64 = 8;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -304,6 +309,11 @@ fn check_options(doc: &Value) -> Result<()> {
     if let Some(twice) = option_keys(doc).find(|k| !seen.insert(*k)) {
         return Err(Error::Invalid(format!("two options have the key {twice}")));
     }
+    if is_several(doc) && seen.is_empty() {
+        return Err(Error::Invalid(
+            "several is there and no options to choose from".into(),
+        ));
+    }
     match str_field(doc, "recommended") {
         Some(key) if !seen.contains(key) => Err(Error::Invalid(format!(
             "recommended names no option: {key}"
@@ -318,6 +328,11 @@ fn option_keys(doc: &Value) -> impl Iterator<Item = &str> {
         .into_iter()
         .flatten()
         .filter_map(|o| str_field(o, "key"))
+}
+
+/// The owner may choose any number of the options.
+pub(crate) fn is_several(doc: &Value) -> bool {
+    doc.get("several") == Some(&Value::Bool(true))
 }
 
 fn is_sensitive(doc: &Value) -> bool {

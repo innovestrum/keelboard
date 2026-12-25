@@ -18,6 +18,7 @@ import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { roleChecks } from "./roles.mjs";
+import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -2452,6 +2453,22 @@ const checks = {
     await page.until("the board's word counts", `${tagged("one", "Answered: Remove")} && ${shows("1 answer sent: Title one.")}`);
     assert.equal(await page.get(shows("Not sent")), false);
 
+    // Neither was it saved if another device has put the ask off, or has taken the older answer away with it.
+    for (const id of ["three", "four"]) await push(id);
+    await sendAnswer("four", { choice: "a" });
+    await page.until("both are there", `${card("three")} && ${tagged("four", "Answered: Keep")}`);
+    const elsewhere = { three: () => sendAnswer("three", { choice: "later", note: "the same" }), four: () => board("remove", { id: "four" }) };
+    for (const [id, change] of Object.entries(elsewhere)) {
+      await page.intercept(`${base}/api/answers`, async () => {
+        await change();
+        return "lost";
+      });
+      await answer(page, id, id === "four" ? "b" : null, "the same");
+      await page.until(`the page says that ${id} wasn't sent`, `document.getElementById("sent-not").textContent.includes("Title ${id}")`);
+      assert.equal(await page.get(shows(`1 answer sent: Title ${id}.`)), false);
+    }
+    assert.deepEqual(page.problems.filter((text) => text.includes("TypeError")), []);
+
     await open(page, "two");
     await page.get(`${card("two")}.querySelector("textarea").focus()`);
     await page.type("still writing");
@@ -3398,6 +3415,8 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
+
+Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 

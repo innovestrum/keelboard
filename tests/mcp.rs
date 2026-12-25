@@ -468,6 +468,14 @@ fn an_ask_is_waited_for_and_settled_and_another_one_withdrawn() {
         (&json!("settled"), None)
     );
     eng.refused("relay", relay, "already_settled", "read code");
+    let mut several = ask();
+    several["several"] = true.into();
+    eng.done("push", json!({ "id": "many", "ask": several }));
+    let relay = json!({ "id": "many", "version": 1, "choices": ["b", "a"], "quote": "both" });
+    let odd = json!({ "id": "many", "version": 1, "choices": "ab", "quote": "both" });
+    eng.refused("relay", odd, "usage", "mend");
+    let relayed = eng.done("relay", relay);
+    assert_eq!(relayed["answer"]["choices"], json!(["a", "b"]));
 
     eng.done("push", json!({ "id": "moot", "ask": ask() }));
     let withdraw = json!({ "id": "moot", "version": 1, "reason": "Found it." });

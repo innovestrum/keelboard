@@ -362,6 +362,48 @@ fn an_ask_travels_to_the_owner_and_back() {
 }
 
 #[test]
+fn an_inbox_names_all_that_was_chosen_where_several_can_be() {
+    let board = Served::new();
+    let mut several = ask();
+    several["several"] = json!(true);
+    for (id, choices, note) in [
+        ("some", &["a", "b"][..], "soon"),
+        ("none", &[], ""),
+        ("moved", &["b"], ""),
+    ] {
+        assert_eq!(board.eng.push(id, several.clone()).0, 200);
+        let choices = Some(choices.iter().copied().map(String::from).collect());
+        board.store(move |s| {
+            let seen = s.ask(id).unwrap().unwrap();
+            let given = AnswerIn {
+                choices,
+                note: note.into(),
+                for_created_at: seen.doc["createdAt"].as_str().unwrap().into(),
+                ask_version: seen.version,
+                ..AnswerIn::default()
+            };
+            s.answer_ask(id, given).unwrap();
+        });
+    }
+    several["options"][1]["label"] = json!("Delete the shop");
+    let moved = json!({ "id": "moved", "version": 1, "ask": several });
+    board.eng.does("push", moved);
+    let mut inbox = board.eng.reads("inbox")["asks"].clone();
+    for entry in inbox.as_array_mut().unwrap() {
+        let entry = entry.as_object_mut().unwrap();
+        for field in ["at", "auth", "via"] {
+            entry.remove(field);
+        }
+    }
+    let want = json!([
+        { "id": "some", "kind": "choices", "answerVersion": 1, "choices": ["a", "b"], "labels": ["Keep", "Remove"], "note": "soon" },
+        { "id": "none", "kind": "choices", "answerVersion": 1, "choices": [], "labels": [] },
+        { "id": "moved", "kind": "choices", "answerVersion": 1, "choices": ["b"], "corrected": true },
+    ]);
+    assert_eq!(inbox, want);
+}
+
+#[test]
 fn an_inbox_says_what_kind_of_answer_it_is() {
     let board = Served::new();
     for id in [

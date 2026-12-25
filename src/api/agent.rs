@@ -642,7 +642,7 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
     if !matches!(kind, "later" | "reopened") {
         out["answerVersion"] = answer.version.into();
     }
-    for field in ["choice", "record"] {
+    for field in ["choice", "choices", "record"] {
         if let Some(value) = doc.get(field).filter(|v| !v.is_null()) {
             out[field] = value.clone();
         }
@@ -660,6 +660,9 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
         out["corrected"] = true.into();
     } else if let Some(label) = label(ask, doc) {
         out["label"] = label.clone();
+    } else if let Some(choices) = doc.get("choices").and_then(Value::as_array) {
+        let label = |key| label(ask, &json!({ "choice": key })).cloned();
+        out["labels"] = choices.iter().filter_map(label).collect();
     }
     out
 }
@@ -675,6 +678,8 @@ fn kind(answer: &Versioned) -> &'static str {
         // Whatever comes with a choice can limit it.
         Some(_) if has_more => "choice_with_note",
         Some(_) => "choice",
+        // An empty list is an answer too: none of them.
+        None if answer.doc.get("choices").is_some() => "choices",
         None => "own_words",
     }
 }

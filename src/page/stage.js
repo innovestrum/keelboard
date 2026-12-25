@@ -161,7 +161,7 @@ const isGalleryAlone = (ask, files) => (files ? !ask.template : ask.template ===
 
 /**
  * The template of `ask` in the element `root`, or with `files` its files, drawn by our gallery. `owner` has
- * `marks()`, and `take(parts, sure)` where it can be answered.
+ * `marks()`, `chosen()` for what the owner has chosen in words, and `take(parts, sure)` where it can be answered.
  */
 class Stage {
   constructor(root, ask, owner, files = false) {
@@ -462,8 +462,8 @@ class Stage {
   }
 
   settleCovers(covers) {
-    const { options } = this.ask;
-    const all = Boolean(options?.length) && options.every(({ key }) => covers.includes(key));
+    const { options, several } = this.ask;
+    const all = !several && Boolean(options?.length) && options.every(({ key }) => covers.includes(key));
     if (all === this.coversAll) return;
     this.coversAll = all;
     this.owner.hasChanged?.();
@@ -611,7 +611,7 @@ class Stage {
   /** The page's own words: no template can draw or hide them. */
   renderBar() {
     const { options, title, status } = this.ask;
-    const label = labelOf(this.ask, this.owner.marks().choice);
+    const label = this.owner.chosen();
     const none = status === "open" && options?.length ? t("options.none") : quoted(title);
     const chosen = label === null ? [none] : tParts("options.chosen", { option: quoted(label) });
     const isTakenBack = this.owner.isTakenBack?.();

@@ -501,6 +501,19 @@ fn an_answer_from_elsewhere_goes_up_with_its_evidence() {
         (&answer["auth"], &answer["record"]),
         (&json!("relayed"), &json!("docs/12.md"))
     );
+
+    for (id, keys, want) in [("many", "b, a", json!(["a", "b"])), ("no", "", json!([]))] {
+        board.has(id);
+        board.store(move |s| {
+            let mut ask = s.ask(id).unwrap().unwrap();
+            ask.doc["several"] = true.into();
+            let role = Role::new("engineering").unwrap();
+            s.push(&role, id, ask.doc, Some(1)).unwrap();
+        });
+        let relay = ["relay", id, "--version", "2", "--quote", "so I said"];
+        let done = board.eng(&[&relay[..], &["--choices", keys]].concat());
+        assert_eq!((done.code, &done.out["answer"]["choices"]), (0, &want));
+    }
 }
 
 #[test]

@@ -311,6 +311,7 @@ impl Bench {
                 let given = &step["given"];
                 let text = |name: &str| given[name].as_str().map(str::to_owned);
                 let [choice, quote, link, record] = ["choice", "quote", "link", "record"].map(text);
+                let choices = serde_json::from_value(given["choices"].clone()).unwrap();
                 self.store(move |s| {
                     let ask = s.ask(&id).unwrap().unwrap();
                     let role = role_in(&ask.doc);
@@ -318,6 +319,7 @@ impl Bench {
                         id,
                         version: ask.version,
                         choice,
+                        choices,
                         quote,
                         link,
                         record,
