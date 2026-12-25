@@ -1,6 +1,6 @@
 # Setup, once per computer
 
-The board runs already (README, Container). **Owner's yes** = ask in chat before the step; one question can cover all three.
+The board runs already (`docs/run.md`, Container). **Owner's yes** = ask in chat before the step; one question can cover all three.
 
 1. **Owner's yes (installs a program).** In the primary checkout on `main`: `cargo install --path . --locked`. It needs Rust, and `~/.cargo/bin` in the session's `PATH`. The same again after an upgrade of the board that brings `unknown_call` or a new option.
 2. **Owner's yes (makes a key; an earlier token of this role stops working at once).** The token goes straight into a file outside the repo, never onto the screen:
@@ -21,4 +21,4 @@ The board runs already (README, Container). **Owner's yes** = ask in chat before
    Then a new session. Until then, put `KEELBOARD_TOKEN_FILE=…` before each command.
 4. **Check:** `keelboard mine` prints `{"asks":[…]}`.
 
-The owner's own key isn't part of this: they make it in their own terminal (README, Keys).
+The owner's own key isn't part of this: they make it in their own terminal (`docs/run.md`, Keys).

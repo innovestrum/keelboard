@@ -38,7 +38,8 @@ docker exec keelboard keelboard <command>:
        keelboard revoke <role>        end the role's token
        keelboard roles                list the roles that have a token
 A new key or token ends the one before it. The server may run during all but import.
-KEELBOARD_* environment variables configure all of them (README, Configure).";
+KEELBOARD_* environment variables configure all of them. How to run a board, and what each variable does:
+https://github.com/innovestrum/keelboard/blob/main/docs/run.md";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -164,7 +165,7 @@ impl Command {
             Command::Agent(command) => return Ok(command.run()),
             Command::Mcp => {
                 if io::stdin().is_terminal() {
-                    eprintln!("keelboard: this is for an agent's client to start. It speaks MCP on standard input and output (README, MCP server)");
+                    eprintln!("keelboard: this is for an agent's client to start. It speaks MCP on standard input and output (https://github.com/innovestrum/keelboard/blob/main/docs/agents.md)");
                 }
                 mcp::serve(io::stdin().lock(), io::stdout()).map_err(CommandError::Mcp)?;
             }
