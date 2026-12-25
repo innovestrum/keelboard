@@ -365,7 +365,7 @@
     "other": "{n} new sign-ins on other browsers, the last one {ago}"
   },
   "news.what": "If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.",
-  "news.whatOutside": "It came in at the outside door. If it was you, there is nothing to do. If not, sign out everywhere: every browser outside then needs the owner's key again. If somebody else may have that key, make a new one as well, with `keelboard owner-key`.",
+  "news.whatOutside": "It came in at the outside door. If it was you, there is nothing to do. If not, sign out everywhere: every browser outside then needs the owner's key again. If somebody else may have that key, make a new one as well, with `docker exec -it keelboard keelboard owner-key`.",
   "news.mine": "It was me",
   "news.notSaved": "Not saved. {why}",
   "atTheTop": "{title}. What to do is at the top of the page.",

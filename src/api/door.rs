@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use tokio::task::spawn_blocking;
 
 use super::Refused;
-use crate::access::{self, files_key, is_agents, Access, AccessError, Holder, News, SignIns};
+use crate::access::{self, files_key, is_sign_in, Access, AccessError, Holder, News, SignIns};
 use crate::model::{OwnerAuth, Role};
 
 /// The files cookie's name, before the board's id. A cookie goes to every port of its host, so two
@@ -323,12 +323,12 @@ fn scheme_of(authorization: &HeaderValue) -> Option<(&str, &str)> {
     authorization.to_str().ok()?.split_once(' ')
 }
 
-/// In any form, a wrong one too: it is a slip that this has to stop, and an agent that wants to can leave
-/// the header out.
+/// The page at home sends no `Authorization`, and one from before the board had two doors its sign-in.
+/// Whoever sends another is an agent, also if what it says is no role: with an unset variable in a script it
+/// is `Role` or `Bearer` alone. It is a slip that this has to stop. An agent that wants to can leave it out.
 fn comes_as_agent(headers: &HeaderMap) -> bool {
-    let all = headers.get_all(header::AUTHORIZATION).iter();
-    all.filter_map(scheme_of)
-        .any(|(scheme, what)| scheme.eq_ignore_ascii_case("role") || is_agents(what))
+    let mut all = headers.get_all(header::AUTHORIZATION).iter();
+    all.any(|said| !scheme_of(said).is_some_and(|(_, what)| is_sign_in(what)))
 }
 
 fn files_cookies(headers: &HeaderMap) -> Vec<String> {

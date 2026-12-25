@@ -172,7 +172,11 @@ function whyNotSignedIn(status, code) {
 async function signOut(everywhere, problem) {
   problem.textContent = "";
   const { status } = await request("sign-out", SEND_LIMIT, post({ everywhere })).catch(() => ({}));
-  if (status === 204 && AT_HOME) readAgain();
+  if (status === 204 && AT_HOME) {
+    // The one it may have told of is out, so there is nothing left to say of it.
+    if (everywhere) tellAtHome(signInsMade);
+    readAgain();
+  }
   else if (status === 204) keepSignIn(null);
   // Still signed in: the board hasn't forgotten the sign-in, so the page mustn't look as if it had.
   else if (signIn) problem.textContent = t("signOut.not");

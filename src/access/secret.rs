@@ -64,9 +64,9 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Whether an agent would present this, a token that has ended or has a letter too few included.
-pub(crate) fn is_agents(presented: &str) -> bool {
-    presented.starts_with(Kind::Role.prefix())
+/// Whether a browser of the owner's presents this, whether or not it is still valid.
+pub(crate) fn is_sign_in(presented: &str) -> bool {
+    presented.starts_with(Kind::SignIn.prefix())
 }
 
 /// The files key that goes with `sign_in`. Derived, so that every page load can set the same cookie

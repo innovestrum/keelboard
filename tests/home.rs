@@ -408,6 +408,13 @@ fn an_agent_that_says_so_is_kept_from_what_is_the_owners() {
         &[&ended],
         &["Authorization: Role Not A Name"],
         &["Authorization: Bearer x", ENG],
+        // A variable that isn't set, and other slips.
+        &["Authorization: Role "],
+        &["Authorization: Bearer "],
+        &["Authorization: Role\tengineering"],
+        &["Authorization:  Bearer  kbr_0"],
+        &["Authorization: kbr_0"],
+        &["Authorization: "],
     ] {
         for (path, reply) in board.all(headers, JSON) {
             if !path.starts_with("/api/agent") {
@@ -415,7 +422,7 @@ fn an_agent_that_says_so_is_kept_from_what_is_the_owners() {
             }
         }
     }
-    // The push of `all`, by the name and by the token.
+    // The push of `all`, by the name and by the token, which is one and the same.
     assert_eq!(board.cursor(), before + 1);
     // What a page from before the upgrade still sends.
     let old_page = board.get("/api/board", &[&board.owner.header()]);
@@ -632,6 +639,24 @@ fn a_board_that_was_open_to_other_devices_starts_only_with_a_door_for_them() {
     );
     assert!(why.contains(&format!("bind 127.0.0.1:{port}")), "{why}");
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// Without Docker `KEELBOARD_BIND` is what lets the network in. `::1` in its place, so that no test does.
+#[test]
+fn an_address_for_the_network_is_the_outside_doors_only() {
+    let (dir, ..) = old_board();
+    let mut child = binary(&dir)
+        .env("KEELBOARD_BIND", "::1")
+        .env("KEELBOARD_OUTSIDE_PORT", "0")
+        .spawn()
+        .unwrap();
+    let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+    let [home, outside] = [(); 2].map(|()| doors::address(&mut out));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(home.ip().to_string(), "127.0.0.1", "the door without a key");
+    assert_eq!(outside.ip().to_string(), "::1");
 }
 
 #[test]

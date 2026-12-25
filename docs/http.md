@@ -26,7 +26,7 @@ Every request passes a Host and Origin check first ([Configure](run.md#configure
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
 | `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |
 
-These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. Outside, all but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`. At home they take everybody who doesn't say that they are an agent ([ADR-0019](decisions/0019-two-doors.md)). With a role's name or token it is `403 not_owner` at both. An answer has `"auth": "owner-key"` from outside and `"auth": "local"` from home.
+These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. Outside, all but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`. At home they take everybody who doesn't say that they are an agent ([ADR-0019](decisions/0019-two-doors.md)). With a role's token it is `403 not_owner` at both. A name gets that at home; outside it counts as no key. An answer has `"auth": "owner-key"` from outside and `"auth": "local"` from home.
 
 ## Calls for agents
 

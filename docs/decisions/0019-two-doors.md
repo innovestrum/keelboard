@@ -37,7 +37,7 @@ Two of the seven steps to a first question are about a key and a token, on a com
 | A foreign or a `null` `Origin` | `403`, plain text |
 | `Sec-Fetch-Site` other than `same-origin` or `none` | `403 foreign` |
 | A write that isn't JSON | `415 not_json` |
-| An agent on the owner's routes: a role's name or token | `403 not_owner` |
+| An agent on the owner's routes: a role's name or token, or any `Authorization` that is no sign-in, such as `Role` with an unset variable behind it | `403 not_owner` |
 | No role on an agent's call, or a name that is none | `401 no_role` |
 | A token that is no longer valid | `401 no_token`. It isn't taken for "no token" |
 

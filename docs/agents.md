@@ -108,7 +108,7 @@ If `KEELBOARD_ROLE_NAME` is exported in the terminal in which you start `claude`
 
 "Connected" says that the server runs, not that it reaches the board: ask the agent to read the inbox. With the settings only in the server, `claude mcp add keelboard --env KEELBOARD_ROLE_NAME=engineering -- keelboard mcp`, the tools work and the wait in the background, below, doesn't.
 
-**For everybody in a project,** `.mcp.json` in its root. The role can stand there too, as `"env": {"KEELBOARD_ROLE_NAME": "engineering"}`. A token can't: each person has their own, in `.claude/settings.local.json`:
+**For everybody in a project,** `.mcp.json` in its root. The role isn't in it: each person sets the name, or a token, in `.claude/settings.local.json`, and one beside the other is refused:
 
 ```json
 {"mcpServers": {"keelboard": {"command": "keelboard", "args": ["mcp"]}}}

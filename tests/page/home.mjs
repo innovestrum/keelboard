@@ -85,7 +85,7 @@ export function homeChecks({ board, browser, push, fresh, card, thief, answerTo,
 
       await enterOutside();
       await page.until("the notice is there", isShown("news"));
-      assert.match(await page.get(said("news")), /with keelboard owner-key\./);
+      assert.match(await page.get(said("news")), /with docker exec -it keelboard keelboard owner-key\./);
       await press(page, "news-seen");
       await page.until("it is seen", `!${isShown("news")}`);
       await page.reload();
@@ -97,6 +97,7 @@ export function homeChecks({ board, browser, push, fresh, card, thief, answerTo,
       await page.until("the next one is told", isShown("news"));
       await press(page, "news-sign-out");
       await page.until("nobody is left", `${said("signed-in")} === "No browser is signed in at the outside door"`);
+      assert.equal(await page.get(isShown("news")), false, "it goes on telling of one that is out");
       assert.equal(await page.get(card("one") + ".querySelectorAll('input').length > 0"), true, "home is out too");
       assert.equal(page.requests.filter(({ url }) => /device-code|seen/.test(url)).length, 0);
       return page;
