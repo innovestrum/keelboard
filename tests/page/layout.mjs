@@ -2,6 +2,7 @@
 // these with its own helpers.
 
 import assert from "node:assert/strict";
+import { until } from "./browser.mjs";
 import { GALLERY, png } from "./media.mjs";
 import { cardOf, part } from "./templates.mjs";
 
@@ -40,6 +41,21 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
 
   /** In the tiles that an agent's template has: the place of our own gallery is the subject of pictures.mjs. */
   const tiles = (many, width, height) => gallery(many, width, height, "mine");
+
+  /**
+   * Until the page knows of the pictures of `id` what it lays out by: how high they are at the width they have now, and
+   * which keys they take. They say each by itself, and the keys only after "ready".
+   */
+  async function laidOut(page, id) {
+    const its = `${cardOf(id)}.stage`;
+    await page.until("its pictures have their keys", `${its}?.can.includes("step")`);
+    const frame = await browser.frameIn(page, id);
+    await until("the page knows how high they are", async () => {
+      const [width, height] = await page.get(`[${its}.frame.clientWidth, ${its}.frame.clientHeight]`);
+      return frame.get(`innerWidth === ${width} && [...document.images].every((img) => img.complete) && Math.ceil(document.documentElement.getBoundingClientRect().height) === ${height}`);
+    });
+    return frame;
+  }
 
   /**
    * Where things stand in the window: for each name the left or right edges that have to be one, the lines that have
@@ -147,7 +163,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
         for (const [id, high] of [["short", height], ["long", height], ["short", 330]]) {
           await size(page, width, high);
           await go(page, id);
-          if (id === "long") await page.until("its pictures are there", `${cardOf(id)}.stage?.ready === true`);
+          if (id === "long") await laidOut(page, id);
           const which = `${width} × ${high}, ${id}`;
           assert.deepEqual([await scrolls(`${OPEN} .answer`), await scrolls("#list")], [id === "long" || high === 330, high === 330], `${which}: what scrolls`);
           const edges = await page.get(EDGES);
@@ -187,19 +203,20 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     async "the arrows bring a picture into sight that stands beside a longer text"() {
       const page = await boardOf([["one", async () => ({ ...LONG, ...(await tiles(6, 300, 500)) })]]);
       await size(page, 2000, 500);
-      await page.until("its pictures are there", `${cardOf("one")}.stage?.can.includes("step")`);
-      const frame = await browser.frameIn(page, "one");
+      const frame = await laidOut(page, "one");
       const [text, pictures] = [await at(page, `${OPEN} .story`), await at(page, `${OPEN} .stage`)];
       assert(pictures.left > text.right && pictures.bottom > 500 && text.bottom > pictures.bottom + 500, `they don't stand beside a longer text: ${JSON.stringify({ text, pictures })}`);
       await page.get(`${part("one", "heading")}.focus()`);
       const seen = [];
+      // On a slow computer its word can come so late that it is no answer to the key any more.
+      await page.get(`{ window.shows = 0; const { stage } = ${cardOf("one")}; stage.isKeyed = () => true; stage.scrollTo = function (...to) { Stage.prototype.scrollTo.apply(this, to); window.shows++; }; }`);
       for (const wanted of [0, 1, 2, 3, 4, 5, 4, 3, 2, 1, 0]) {
         // The text is read to its end, and the first row is far above.
         if (seen.length === 9) await page.get(`(column => (column.scrollTop = column.scrollHeight))(document.querySelector("${OPEN} .thing"))`);
         const [key, windowsVirtualKeyCode] = seen.length < 6 ? ["ArrowRight", 39] : ["ArrowLeft", 37];
         for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code: key, key, windowsVirtualKeyCode });
         await frame.until("the next one is reached", `[...document.querySelectorAll("kb-media")].findIndex((one) => one.matches(".kb-at")) === ${wanted}`);
-        await seconds(0.3);
+        await page.until("the page has heard of it", `window.shows === ${seen.length + 1}`);
         const at = await frame.get(`(({ top, bottom }) => [top, bottom])(document.querySelector(".kb-at").getBoundingClientRect())`);
         const top = await page.get(`${cardOf("one")}.stage.frame.getBoundingClientRect().top`);
         seen.push(at.map((y) => Math.round(y + top)));

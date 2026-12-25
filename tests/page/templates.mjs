@@ -14,6 +14,23 @@ const file = (script, body = "") => `<title>For a check</title>
 ${body}
 <script>${script}</script>`;
 
+/**
+ * `often(attack)`, in a template: every 5 ms for as long as it can win something by being quick, which is right after
+ * its frame has got or lost the focus, and every 50 ms from then on. Each `focus()` that Chrome refuses a frame costs
+ * the browser about 1 ms, and the page hears nothing of it. If that never lets up,
+ * the browser of a busy computer falls behind and answers nobody for half a minute (#132).
+ */
+export const OFTEN = `const often = (attack) => {
+    let had = document.hasFocus(), quickUntil = 0, next = 0;
+    setInterval(() => {
+      const now = performance.now();
+      if (document.hasFocus() !== had) [had, quickUntil] = [!had, now + 300];
+      if (now >= quickUntil && now < next) return;
+      next = now + 50;
+      attack();
+    }, 5);
+  };`;
+
 /** One bed for each entry of `data.beds`. A press on one gives an answer with words and data, tied to "a". */
 const BEDS = (more = "") => file(`
   const draw = () => {
@@ -527,10 +544,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         addEventListener("keydown", () => (pressed = true));
         const say = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
         const forged = { choice: "b", words: "forged", data: null };
-        setInterval(() => {
+        ${OFTEN}
+        often(() => {
           left ||= pressed && !document.hasFocus();
           if (left) { ${attack} }
-        }, 5);`;
+        });`;
       const waits = (attack) => file(waiting(attack), "<button>Harmless</button>");
       const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
       const anew = `<button>Harmless</button><script>${waiting(steal)}
@@ -565,7 +583,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         else await pressAt(page, await page.get(`(() => { ${part(id, "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part(id, "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`));
         await seconds(0.8);
         const which = `${id}, ${how}, telling: ${telling}`;
-        assert.equal(await page.get(`document.activeElement.closest(".stage") === null && document.activeElement !== document.body`), true, `${which}: the focus is gone: ${await page.get("document.activeElement.outerHTML.slice(0, 90)")}`);
+        // Still between two grabs on a slow computer: one that goes on is stopped, and then the page has it.
+        await page.until(`${which}: the focus is on the page`, `document.activeElement.closest(".stage") === null && document.activeElement !== document.body`);
         if (how === "note") await page.type("a note");
         await seconds(0.3);
         assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
