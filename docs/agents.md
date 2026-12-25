@@ -88,7 +88,7 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## Claude's own questions
 
-`keelboard hook ask-user-question --wait 55m` is for a [hook](https://code.claude.com/docs/en/hooks) of Claude Code on its tool `AskUserQuestion` ([ADR-0018](decisions/0018-claude-code-plugin.md)). It puts Claude's questions on the board and gives Claude the owner's answers. If there is no board or no answer in time, it prints nothing, and the chat asks as usual. Unlike the other commands it always ends with exit code 0, and says on standard error why the chat asks.
+`keelboard hook ask-user-question --wait 55m` is for a [hook](https://code.claude.com/docs/en/hooks) of Claude Code on its tool `AskUserQuestion` ([ADR-0018](decisions/0018-claude-code-plugin.md)). It puts Claude's questions on the board and gives Claude the owner's answers. If there is no board, or not every question has an answer in time, it makes no decision, and the chat asks as usual. Claude then also gets what the owner had said on the board by that time. Unlike the other commands it always ends with exit code 0, and says on standard error why the chat asks.
 
 ## MCP server
 

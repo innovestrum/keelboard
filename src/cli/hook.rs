@@ -1,6 +1,6 @@
 //! `keelboard hook`, which Claude Code's plugin starts (ADR-0018). Exit code 2 would make Claude Code refuse
 //! the question, and any other but 0 shows an error. So this always ends with 0, a wrong command included:
-//! without a reply on standard output the chat asks.
+//! without a decision on standard output the chat asks.
 
 use std::ffi::OsString;
 use std::io;
@@ -15,8 +15,8 @@ pub(super) const HELP: &str = "\
 usage: keelboard hook ask-user-question --wait <time>
 
 For Claude Code's plugin, which starts it. It reads the hook's JSON on standard input, puts the questions on
-the board and prints the owner's answers. It prints nothing if the chat is to ask, and says why on standard
-error. Keep --wait below the hook's own timeout, so that there is time to take the asks back.
+the board and prints the owner's answers. If the chat is to ask, it prints nothing, or only what the owner
+had said to some of them by then, and says why on standard error. Keep --wait below the hook's own timeout, so that there is time to take the asks back.
 ";
 
 pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {

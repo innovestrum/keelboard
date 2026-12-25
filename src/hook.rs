@@ -52,8 +52,8 @@ fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
 }
 
 /// Puts the questions of the call in `input` on the board and waits up to `wait` for the answers. What it
-/// returns is for Claude Code. With `Left` beside it, that is only what the owner had said by then, and the
-/// chat asks.
+/// returns is for Claude Code. With `Left` beside it, that is only what the owner had said by then, without
+/// a decision, and the chat asks.
 pub fn ask_user_question(input: impl Read, wait: Duration) -> (Option<Value>, Option<Left>) {
     let until = Instant::now() + wait;
     let prepared = Call::read(input).and_then(|call| {
@@ -172,8 +172,22 @@ enum State {
 /// What the board says about an ask that is up.
 enum Now {
     Waiting,
-    Said { version: i64, text: String },
+    /// `version` is the answer's, if it can still be locked.
+    Said {
+        version: Option<i64>,
+        text: String,
+    },
+    /// Nothing will come of it for Claude.
     Gone,
+}
+
+/// Where the questions of a call stand together.
+enum Standing {
+    Waiting,
+    /// Each answer is locked.
+    Answered,
+    /// To be read again.
+    Unclear,
 }
 
 impl Asked {
@@ -216,8 +230,15 @@ impl Asked {
         })
     }
 
-    /// The answer in the words that Claude gets. The label has to be the one that Claude gave that key:
-    /// another agent of the role may have corrected the ask.
+    /// Whether the owner has answered what Claude asked. Another agent of the role may have corrected the ask,
+    /// before the answer or after it, and has then taken it over.
+    fn is_the_same_in(&self, read: &Value) -> bool {
+        let same = |field| read["ask"][field] == self.ask[field];
+        ["title", "question", "options"].into_iter().all(same)
+            && read["answer"]["corrected"] != true
+    }
+
+    /// The answer in the words that Claude gets.
     fn words_of(&self, answer: &Value) -> Option<String> {
         let note = answer["note"].as_str().filter(|note| !note.is_empty());
         let Some(choice) = answer["choice"].as_str() else {
@@ -225,9 +246,7 @@ impl Asked {
         };
         let mut options = self.ask["options"].as_array()?.iter();
         let option = options.find(|option| option["key"] == choice)?;
-        let label = option["label"]
-            .as_str()
-            .filter(|l| answer["label"] == **l)?;
+        let label = option["label"].as_str()?;
         Some(match note {
             Some(note) => format!("{label} (note: {note})"),
             None => label.into(),
@@ -297,69 +316,76 @@ impl Round {
             let Some(moved) = self.client.owner_moves(cursor, until, AWAY)? else {
                 return Err(Left::TimeOver);
             };
-            match self.have_answers() {
-                Ok(true) => return Ok(()),
-                Ok(false) => cursor = moved,
-                // Gone since the last reply: with the old cursor the same comes again once it is back.
-                Err(Left::Board(e)) if e.class() == Class::Away => {}
-                Err(left) => return Err(left),
+            match self.standing()? {
+                Standing::Answered => return Ok(()),
+                Standing::Waiting => cursor = moved,
+                // With the old cursor the same comes again, at once or when the board is back.
+                Standing::Unclear => {}
             }
         }
     }
 
     /// Locks nothing before each has an answer: until then the owner can change the others.
-    fn have_answers(&self) -> Result<bool, Left> {
+    fn standing(&self) -> Result<Standing, Left> {
         let mut asks = self.lock();
         let open = asks.iter_mut();
         let open = open.filter(|ask| matches!(ask.state, State::Up(_)));
-        let (mut said, mut all) = (Vec::new(), true);
+        let (mut said, mut is_waiting) = (Vec::new(), false);
         for ask in open {
-            match self.now(ask)? {
-                Now::Waiting => all = false,
-                Now::Gone => return Err(Left::Gone(ask.id.clone())),
-                Now::Said { version, text } => said.push((ask, version, text)),
+            match self.now(ask) {
+                Ok(Now::Waiting) => is_waiting = true,
+                Ok(Now::Gone) => return Err(Left::Gone(ask.id.clone())),
+                Ok(Now::Said { version, text }) => said.push((ask, version, text)),
+                Err(e) if e.class() == Class::Away => return Ok(Standing::Unclear),
+                Err(e) => return Err(e.into()),
             }
         }
-        if !all {
-            return Ok(false);
+        if is_waiting {
+            return Ok(Standing::Waiting);
         }
         for (ask, version, text) in said {
-            all &= self.settle(ask, version, text);
+            match self.settle(ask, version, text) {
+                Ok(()) => {}
+                // The owner may have changed the answer since it was read.
+                Err(e) if matches!(e.class(), Class::Away | Class::Refused) => {
+                    return Ok(Standing::Unclear)
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
-        Ok(all)
+        Ok(Standing::Answered)
     }
 
     fn now(&self, ask: &Asked) -> Result<Now, ClientError> {
         let read = self.client.read(&ask.id)?;
         let answer = &read["answer"];
+        if !ask.is_the_same_in(&read) {
+            return Ok(Now::Gone);
+        }
         Ok(match read["state"].as_str().unwrap_or_default() {
             "open" | "later" | "reopened" => Now::Waiting,
-            // Another agent of the role may have been faster.
-            "answered" | "settled" => {
-                match (answer["answerVersion"].as_i64(), ask.words_of(answer)) {
-                    (version, Some(text)) => Now::Said {
-                        version: version.unwrap_or_default(),
-                        text,
-                    },
-                    _ => Now::Gone,
-                }
-            }
+            "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
+                version: answer["answerVersion"].as_i64(),
+                text,
+            }),
             _ => Now::Gone,
         })
     }
 
-    /// Whether `text` stands: the owner may have changed the answer since it was read.
-    fn settle(&self, ask: &mut Asked, version: i64, text: String) -> bool {
-        let settled = self
-            .client
-            .settle(&ask.id, Settles::Answer(version), Some(&self.record));
-        let moved = matches!(&settled, Err(ClientError::Refused(refusal))
-            if matches!(&*refusal.code, "answer_moved" | "not_answered" | "removed"));
-        if !moved {
-            // If the board can't lock it now, the owner has said it all the same.
-            ask.state = State::Answered(text);
+    /// Only an answer that is locked goes to Claude. One without a version is already: another agent of the
+    /// role was faster.
+    fn settle(
+        &self,
+        ask: &mut Asked,
+        version: Option<i64>,
+        text: String,
+    ) -> Result<(), ClientError> {
+        if let Some(version) = version {
+            let what = Settles::Answer(version);
+            self.client.settle(&ask.id, what, Some(&self.record))?;
         }
-        !moved
+        ask.state = State::Answered(text);
+        Ok(())
     }
 
     /// Nobody waits for these asks any more. An answer that is there already is locked if Claude gets it
@@ -383,7 +409,8 @@ impl Round {
             match &*refused {
                 "answered" if hands_on => {
                     if let Ok(Now::Said { version, text }) = self.now(ask) {
-                        self.settle(ask, version, text);
+                        // If that fails, the answer stays in the role's inbox.
+                        let _ = self.settle(ask, version, text);
                     }
                 }
                 // Or it would stay in the role's inbox.

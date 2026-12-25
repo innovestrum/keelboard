@@ -18,14 +18,14 @@ Claude Code [lets a `PreToolUse` hook answer that tool](https://code.claude.com/
 **The hook is a command of ours,** `keelboard hook ask-user-question --wait <time>`, so it needs no Python and no other program.
 
 - **One question is one ask,** with a random id that begins with `claude-`. All questions of a call go up together, and nothing is settled before each has an answer. An ask that the board refuses takes the others back.
-- **The answer** is the label, `Blue (note: …)`, or the owner's own words. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more.
-- **It takes only its own asks.** It waits with `inbox/peek`, so the page doesn't call another agent's answers fetched. A choice counts only if the board's label is the one that Claude gave this key: another agent of the role may have corrected the ask.
-- **Whatever is in the way, the chat asks.** The command prints nothing then and ends with 0, a wrong command line included. Claude Code reads exit code 2 as "refuse the question", and shows an error for any other. The reason goes to standard error, which Claude Code keeps for its debug log.
-- **A board that is off** is given up after one second. One that goes away later is waited for, because it may only restart, for one to two minutes.
+- **The answer** is the label, `Blue (note: …)`, or the owner's own words. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more. An answer that can't be settled isn't handed on; it stays in the role's inbox.
+- **It takes only its own asks.** It waits with `inbox/peek`, so the page doesn't call another agent's answers fetched. An answer counts only if the board still has the title, the question and the options that Claude gave. If another agent of the role has corrected the ask, that agent has taken it over: the chat asks, and the ask stays.
+- **Whatever is in the way, the chat asks.** The command makes no decision then and ends with 0, a wrong command line included. Claude Code reads exit code 2 as "refuse the question", and shows an error for any other. The reason goes to standard error, which Claude Code keeps for its debug log.
+- **A board that is off** is given up after one second. One that goes away or falls silent later is waited for, because it may only restart, for one to two minutes.
 - **The wait is 55 minutes, the hook's `timeout` 60.** Without a `timeout` Claude Code cancels at 10 minutes, too soon for an owner who is in a meeting. Longer, and somebody who only looks into the chat finds no question there. The 5 minutes between are for taking the asks back.
 - **Nobody waits any more:** the time is over, the owner removes an ask, SIGTERM, SIGINT or SIGHUP comes, or the parent process is gone. The open asks are withdrawn with a reason. Tried with Claude Code 2.1.358 too: when its own `timeout` cancels the hook, and when Claude Code itself is ended, the ask is withdrawn within seconds.
 - **Some answered, not all:** the chat asks all of them, as Claude Code can't ask a part. What was said on the board goes to Claude as `additionalContext`, with the note of a "later". After a signal there is nobody to tell, so an answer stays in the role's inbox.
-- **Left to the chat, with the whole call:** a question that takes several options (`multiSelect`), one with a `preview`, and a `type` other than a choice or words. An ask has one `choice`. To name several, the owner would have to write them into the note, and the page would show a form that takes only one. An own template can do it, and needs its own checks in the browser.
+- **Left to the chat, with the whole call:** a question that takes several options (`multiSelect`), one with a `preview`, and a `type` other than a choice or words. An ask has one `choice`. To name several, the owner would have to write them into the note, and the page would show a form that takes only one. A template can do it, and needs its own checks in the browser ([#149](https://github.com/innovestrum/keelboard/issues/149)).
 - **The line in `hooks.json`** first runs `keelboard hook --help`. Without the program, or with one from before this record, whose exit code would be 2, it ends quietly. Then `exec`: with a shell in between the program wouldn't notice the end of Claude Code.
 
 **The rule that only the owner answers** is in the skill. It is a rule and not a lock ([#141](https://github.com/innovestrum/keelboard/issues/141), Decided).
@@ -52,5 +52,4 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 
 ## Compliance
 
-- `tests/hook.rs` drives the command against a real board, each way out of the list above. `tests/plugin.rs` runs the line of `hooks.json` without the program and with an older one, holds the wait below the timeout, and the size of the skill.
-- By hand after a change in `plugin/`: `claude plugin validate .` and `claude plugin validate ./plugin`. The one warning is the missing `version`.
+- `tests/hook.rs` drives the command against a real board, each way out of the list above.

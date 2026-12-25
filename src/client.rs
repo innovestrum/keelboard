@@ -86,6 +86,8 @@ struct Watch {
     /// Why the board doesn't reply, while it doesn't.
     away: Option<ClientError>,
     pause: Duration,
+    /// A board that says nothing for so long is away.
+    reply_within: Duration,
 }
 
 /// Why a [`Watch`] stops.
@@ -252,8 +254,9 @@ impl Client {
     }
 
     /// Waits until the owner has done something after `since`, and returns the new cursor, or nothing once it
-    /// is `until`. No answer counts as fetched. A board that restarts is waited for; one that is away for
-    /// `patience`, or up to twice as long, is an error.
+    /// is `until`. No answer counts as fetched. A board that restarts is waited for; one that is away, or says
+    /// nothing, for `patience` or up to twice as long is an error. A half of it has to be longer than the board
+    /// lets a wait last, 25 s.
     pub fn owner_moves(
         &self,
         since: i64,
@@ -267,6 +270,7 @@ impl Client {
             resent: false,
             away: None,
             pause: FIRST_PAUSE,
+            reply_within: patience / 2,
         };
         loop {
             let was_away = watch.away.is_some();
@@ -296,6 +300,7 @@ impl Client {
             resent: first.resent,
             away: None,
             pause: FIRST_PAUSE,
+            reply_within: REPLY_WITHIN,
         })
     }
 
@@ -312,7 +317,7 @@ impl Client {
                 Some(_) => watch.call.into(),
                 None => format!("{}?since={}", watch.call, watch.cursor),
             };
-            match self.once(&get(read), left.min(REPLY_WITHIN)) {
+            match self.once(&get(read), left.min(watch.reply_within)) {
                 Ok(seen) => {
                     let back = watch.away.take().is_some();
                     if back {

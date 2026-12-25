@@ -1,5 +1,5 @@
 //! Claude Code's hook (ADR-0018): the real binary with the hook's JSON on standard input, against a real
-//! board. Whatever is in the way, it ends with exit 0 and prints nothing, and then the chat asks.
+//! board. Whatever is in the way, it ends with exit 0 and makes no decision, and then the chat asks.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -16,6 +16,9 @@ use serde_json::{json, Value};
 #[path = "common/agents.rs"]
 mod agents;
 use agents::{keelboard, Served};
+#[path = "common/proxy.rs"]
+mod proxy;
+use proxy::{says as says_back, Act, Proxy};
 #[path = "common/serving.rs"]
 mod serving;
 #[path = "common/temp.rs"]
@@ -326,30 +329,63 @@ fn an_ask_that_the_owner_removes_or_another_agent_changes_is_no_answer() {
     let inbox: Value = serde_json::from_slice(&inbox.stdout).unwrap();
     assert_eq!(inbox["asks"], json!([]));
 
-    let child = given(hook(&board, "30s"), &call(&[question(COLOUR)]).to_string());
-    let new = || {
-        asks(&board)
-            .into_iter()
-            .find(|(_, ask)| ask["status"] == "open")
-    };
-    let (id, mut ask) = until(new);
-    ask["options"][1]["label"] = "Delete everything".into();
-    board.write("other.json", &ask);
-    let pushed = board
-        .command(
-            "engineering",
-            &["push", &id, "other.json", "--version", "1"],
-        )
-        .output();
-    assert!(pushed.unwrap().status.success());
+    // The same labels under another question, other labels, and a correction after the answer.
+    for (field, value, is_answered) in [
+        ("question", json!("Which shop is deleted?"), false),
+        ("options", json!([{ "key": "b", "label": "Yes" }]), false),
+        ("why", json!("Something new."), true),
+    ] {
+        let before = up(&board, 0);
+        let child = given(hook(&board, "30s"), &two);
+        let mut ids = up(&board, before.len() + 2);
+        ids.retain(|id| !before.contains(id));
+        if is_answered {
+            says(&board, &ids[0], Some("b"), "");
+        }
+        let id = ids[0].clone();
+        let mut ask = board.store(move |s| s.ask(&id).unwrap().unwrap().doc);
+        ask[field] = value;
+        board.write("other.json", &ask);
+        let push = ["push", &ids[0], "other.json", "--version", "1"];
+        let pushed = board.command("engineering", &push).output().unwrap();
+        assert!(pushed.status.success(), "{pushed:?}");
+        if !is_answered {
+            says(&board, &ids[0], Some("b"), "");
+        }
+        says(&board, &ids[1], Some("a"), "");
+        let (reply, err) = ended(child);
+        assert_eq!(reply["permissionDecision"], Value::Null, "{field}: {err}");
+        let context = reply["additionalContext"].as_str().unwrap();
+        assert!(
+            context.contains(PLACE) && !context.contains(COLOUR),
+            "{context}"
+        );
+        let id = ids[0].clone();
+        let ask = board.store(move |s| s.ask(&id).unwrap().unwrap().doc);
+        assert_eq!(ask["status"], "open", "it stays for the other agent");
+    }
+}
+
+#[test]
+fn an_answer_that_cannot_be_locked_is_not_handed_on() {
+    let board = Served::new();
+    let proxy = Proxy::new(board.addr, |_, request| {
+        match request.starts_with("POST /api/agent/settle") {
+            true => says_back(
+                "500 Internal Server Error",
+                r#"{"code":"internal","message":"x"}"#,
+            ),
+            false => Act::Pass,
+        }
+    });
+    let mut command = hook(&board, "30s");
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let child = given(command, &call(&[question(COLOUR)]).to_string());
+    let id = up(&board, 1).remove(0);
     says(&board, &id, Some("b"), "");
-    assert_eq!(ended(child).0, Value::Null);
-    let answer = board.store(move |s| s.answer(&id).unwrap().unwrap());
-    assert_eq!(
-        answer.doc["settledAt"],
-        Value::Null,
-        "it stays for the other agent"
-    );
+    let (reply, err) = ended(child);
+    assert_eq!(reply, Value::Null, "{err}");
+    assert_eq!(statuses(&board), ["open"], "the answer waits in the inbox");
 }
 
 #[test]
@@ -421,7 +457,10 @@ fn a_board_that_stays_away_is_not_waited_for_to_the_end() {
         port: board.addr.port(),
     };
     let token = Token::from_file(&board.dir.join("engineering")).unwrap();
-    let client = Client::new(ClientConfig { address, token });
+    let client = Client::new(ClientConfig {
+        address,
+        token: token.clone(),
+    });
     let cursor = client.cursor().unwrap();
     board.stop();
     let started = Instant::now();
@@ -431,5 +470,14 @@ fn a_board_that_stays_away_is_not_waited_for_to_the_end() {
         matches!(away, Err(ClientError::Unreachable { .. })),
         "{away:?}"
     );
-    assert!(started.elapsed() < Duration::from_secs(10));
+    // It takes the call and never answers.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = Address {
+        host: "127.0.0.1".into(),
+        port: silent.local_addr().unwrap().port(),
+    };
+    let client = Client::new(ClientConfig { address, token });
+    let away = client.owner_moves(cursor, until, Duration::from_millis(300));
+    assert!(matches!(away, Err(ClientError::NoReply { .. })), "{away:?}");
+    assert!(started.elapsed() < Duration::from_secs(20));
 }
