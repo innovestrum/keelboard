@@ -22,6 +22,7 @@ Every request passes a Host and Origin check first ([Configure](run.md#configure
 | `POST /api/asks/{id}/problem` | Tells the ask's agent what went wrong in its template, `{"for", "askVersion", "problem": {"what", "line", "when"}}`. |
 | `POST /api/asks/{id}/frame` | `{"for", "askVersion"}`. Gives the address at which the ask's template runs, `{"url": "/_frame/<key>/", "ours"}`; `ours` if it is one of the three built in, and never for a file that an agent has saved, whatever its name. With `"files": true` the ask's `files` are shown there, as a gallery. |
 | `GET /_frame/{key}/` and `/_frame/{key}/{id}` | The template of one ask, for a sandboxed frame, and the files its `data` names. The key is the check: it takes no sign-in, and ends with the one it was made by. |
+| `GET /_frame/{key}/gate` | An empty document with the rules of the one above. It looks whether the browser lets the frame load anything, and if not, the page gives it the template and the files ([ADR-0017](decisions/0017-templates.md#a-browser-that-refuses-the-frame-every-request-147)). |
 | `POST /api/asks/{id}/remove` | Takes an open ask off the board, `{"for"}`. `204`. |
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
 | `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |
