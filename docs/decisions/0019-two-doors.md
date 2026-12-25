@@ -1,6 +1,6 @@
 # 0019: Two doors: no key on this computer, a key from outside
 
-- Status: Proposed
+- Status: Accepted for the doors (owner, 2026-12-25, [#141 decision](https://github.com/innovestrum/keelboard/issues/141#issuecomment-8071789128)); the audit and the set-up are still to be built
 - Issue: #141. What the owner decided is there: [no key at home](https://github.com/innovestrum/keelboard/issues/141), no setting or limit of its own for somebody else at the computer, `Host` and `Origin` checked at both doors, a rule and a trace in place of a lock
 - Builds on: [0009](0009-default-page-and-api.md), [0011](0011-keys-and-sign-in.md), [0014](0014-agent-calls.md), [0016](0016-mcp-server.md). What it changes in them: [below](#what-this-moves)
 - Built in three PRs: the doors (this text), then the audit of each answer, then the set-up of one project by its agent
