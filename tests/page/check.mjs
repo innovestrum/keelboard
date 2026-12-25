@@ -2686,6 +2686,15 @@ const checks = {
     await until("the owner's own answer is there", async () => (await answerTo("one")).choice === "b");
     const own = await answerTo("one");
     assert.deepEqual([own.note, own.via.kind], ["", "page"]);
+    // What they had put off with their own words is theirs again.
+    await push("three");
+    await sendAnswer("three", { choice: "later", note: "not before the sale" });
+    await relay("three", { choice: "a", quote: "yes" });
+    await reopenElsewhere("three");
+    await page.until("it is back", `${card("three")} && ${tagged("three", "Reopened")}`);
+    await open(page, "three");
+    await page.until("their note is back", `opened.reopened && opened.part.note.value === "not before the sale"`);
+    assert.deepEqual(await page.get(`[opened.part.options.querySelectorAll(":checked").length, opened.part.again.textContent, opened.prepared]`), [0, "This is my answer", false]);
     return page;
   },
 

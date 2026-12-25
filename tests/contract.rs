@@ -3038,13 +3038,18 @@ fn a_relayed_answer_keeps_what_the_owner_wrote_here_with_later() {
     let mut s = store();
     s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
     let mut later = answer(Some("later"), "not before the sale", T1);
-    later.prepared = with_data(json!({ "marks": [3] }));
+    later.prepared = with_data(json!({ "marks": [3] })).map(|made| Prepared {
+        words_for: Some("b".into()),
+        ..made
+    });
     let later = s.answer_ask("q", later).unwrap();
     s.relay(&ENG, relayed("q", Some("a"), "light")).unwrap();
     let kept = s.answer("q").unwrap().unwrap().doc["later"].clone();
-    let want =
-        json!({ "note": "not before the sale", "data": { "marks": [3] }, "at": later.doc["at"] });
-    assert_eq!(kept, want);
+    assert_eq!(
+        (&kept["note"], &kept["wordsFor"]),
+        (&json!("not before the sale"), &json!("b"))
+    );
+    assert_eq!(kept, later.doc);
 }
 
 /// The owner presses "Send" while an agent relays, and two sessions of a role relay the same.

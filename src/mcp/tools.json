@@ -84,14 +84,14 @@
   },
   {
     "name": "relay",
-    "description": "The owner answered your open ask elsewhere, say in this chat: put that on the board, settled. Only what they really said, never your own conclusion. The page names you, and they can reopen it.",
+    "description": "The owner answered your ask elsewhere, say in this chat: put it on the board, settled. Only what they really said, never your own conclusion. They can reopen it. `later` in the reply is what they wrote here before: read it first.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "id": {"type": "string"},
         "version": {"type": "integer", "description": "Of the ask"},
-        "choice": {"type": "string", "description": "Key of their option. Without it the quote is the answer"},
-        "quote": {"type": "string", "description": "Their own words. This or `link` has to be there"},
+        "choice": {"type": "string", "description": "Key of an option, unless the quote is the answer"},
+        "quote": {"type": "string", "description": "Their own words. Give this or `link`"},
         "link": {"type": "string", "description": "Where they said it"},
         "record": {"type": "string", "description": "Where it is written down"}
       },

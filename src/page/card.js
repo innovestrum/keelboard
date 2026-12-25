@@ -201,6 +201,11 @@ class Card {
     return !this.closed && Boolean(this.answer?.reopened);
   }
 
+  /** The answer as far as the owner has given it here. What an agent relayed must not go out as their own words. */
+  get own() {
+    return this.takenBackRelay ? (this.answer.later ?? null) : this.answer;
+  }
+
   get takenBackRelay() {
     return this.reopened && isRelayed(this.answer);
   }
@@ -215,10 +220,8 @@ class Card {
 
   /** What the form holds when the owner has changed nothing. */
   get saved() {
-    // An agent wrote it, and the owner has taken it back: it must not go out as their own words.
-    if (this.takenBackRelay) return { choice: null, note: "", extra: null };
-    const { choice = null, note = "", wordsFor = null } = this.answer ?? {};
-    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.answer ?? {}) };
+    const { choice = null, note = "", wordsFor = null } = this.own ?? {};
+    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.own ?? {}) };
   }
 
   /** What stands in the form, also an option that the ask no longer has. */
@@ -230,7 +233,7 @@ class Card {
   /** For which version each part of `held` was made. An answer from before `askVersion` existed can't tell. */
   get made() {
     const { version } = this.ask;
-    const answered = isOlder(this.answer, this.ask) ? this.answer.askVersion : version;
+    const answered = isOlder(this.own, this.ask) ? this.own.askVersion : version;
     return this.at ?? { choice: answered, label: null, note: answered, extra: answered };
   }
 
@@ -724,7 +727,7 @@ class Card {
     part.unsent.hidden = !stranded;
     part.next.hidden = part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
-    part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
+    part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !frozen;

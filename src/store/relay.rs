@@ -1,7 +1,7 @@
 //! An answer that the owner gave somewhere else, put on the board by the role that asked (ADR-0021).
 
 use rusqlite::Transaction;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use super::answers::{put_answer, MAX_WORDS_CHARS};
 use super::ending::{
@@ -87,20 +87,12 @@ fn refuse_reopened(tx: &Transaction, before: Option<&Versioned>, id: &str) -> Re
     }
 }
 
-/// What the owner has written here with "later". It is in no inbox, so the role may not know it, and it can
-/// say more than the relayed answer does.
+/// What the owner has said here with "later", if there is more to it than that. It is in no inbox, so the role
+/// may not know it, and a reopening gives it back to the owner.
 fn put_off_with(later: &Versioned) -> Option<Value> {
-    let said = |name: &&str| {
-        let value = later.doc.get(*name)?;
-        let is_empty = value.as_str() == Some("");
-        (!is_empty).then(|| ((*name).to_owned(), value.clone()))
-    };
-    let mut kept: Map<_, _> = ["note", "words", "data"].iter().filter_map(said).collect();
-    if kept.is_empty() {
-        return None;
-    }
-    kept.insert("at".into(), later.doc["at"].clone());
-    Some(kept.into())
+    let has = |name: &str| later.doc.get(name).is_some_and(|value| value != "");
+    let is_more = ["note", "words", "data"].into_iter().any(has);
+    is_more.then(|| later.doc.clone())
 }
 
 fn check_choice(live: &Versioned, choice: Option<&str>, quote: Option<&str>) -> Result<()> {
