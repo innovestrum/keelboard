@@ -16,9 +16,11 @@
    */
   function withLines(sent) {
     const html = sent.replace(/\r\n?/g, "\n");
+    /** As long as `html`, for the search. */
+    const tags = html.replace(/<\/script/gi, "<\/script");
     let [padded, at, from, lines] = ["", 0, 0, 0];
     for (const { text, type } of new DOMParser().parseFromString(html, "text/html").scripts) {
-      const start = html.indexOf(`>${text}<\/script`, from) + 1;
+      const start = tags.indexOf(`>${text}<\/script`, from) + 1;
       if (!text || !start) continue;
       from = start + text.length;
       if (!["", "module", "text/javascript"].includes(type)) continue;

@@ -113,7 +113,7 @@ const READER = `<title>x</title><script type="application/json" id="example">{}<
       setTimeout(() => { throw new Error("on line 11"); }); Promise.reject(new Error("here too"));
       window.got = [rows, [...paper.getImageData(5, 5, 1, 1).data].slice(0, 3).join()];
     })();
-  </script>`;
+  </SCRIPT>`;
 /** No browser counts a press for longer, `FRESH` in src/page/press.js. */
 const PRESS_IS_OVER = 5.4;
 
@@ -396,20 +396,35 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const [red, blue] = [await picture(300, 400, RED), await picture(30, 40, BLUE)];
       await push("one", { template: "gallery", data: { items: [{ file: red }, { file: blue }] } });
       const page = await openTab({ cutOff: true });
-      let lost = "document";
+      // `SEND_LIMIT` in src/page/base.js is too long for a check.
+      await page.before(`{ const real = setTimeout; window.setTimeout = (run, wait) => real(run, wait === 20_000 ? 400 : wait); }`);
+      let lost = { document: "lost" };
       await page.intercept("*/_frame/*", ({ url, headers }) => {
         const isForFrame = headers.Accept?.includes("text/html");
-        const what = url.endsWith("/") ? "document" : url.endsWith(blue.slice(-32)) ? "blue" : "";
-        return !isForFrame && what === lost ? "lost" : null;
+        const what = url.endsWith("/") ? "document" : url.endsWith(red.slice(-32)) ? "red" : "blue";
+        return isForFrame ? null : (lost[what] ?? null);
       });
       await page.load();
       const failed = `document.querySelector(".stage .failed")`;
       await page.until("it says that it didn't load", `${failed}?.innerText.includes("The template of this ask didn't load.")`);
-      lost = "blue";
+
+      const NOT_NOW = "This file can't be loaded now";
+      const shows = async (pictures, missing) => {
+        await page.until("it runs", `${cardOf("one")}.stage?.ready`);
+        const frame = await browser.frameIn(page, "one");
+        await frame.until(`${pictures} of its files came, and ${missing} say why not`,
+          `[...document.images].filter((img) => img.naturalWidth).length === ${pictures} && document.body.innerText.split("${NOT_NOW}").length === ${missing + 1}`);
+      };
+      // With none of them it runs too, and once.
+      lost = { red: new Promise(() => {}), blue: "lost" };
       await page.get(`${failed}.querySelector("button").click()`);
-      await page.until("it runs", `${cardOf("one")}.stage?.ready`);
-      const frame = await browser.frameIn(page, "one");
-      await frame.until("the one that came is there, and the other says why not", `document.images[0]?.naturalWidth === 300 && document.body.innerText.includes("This file can't be loaded now")`);
+      await shows(0, 2);
+      await page.get(`window.old = ${cardOf("one")}.stage.frame`);
+      await seconds(0.3);
+      assert.equal(await page.get(`${cardOf("one")}.stage.frame === window.old`), true, "it is started again and again");
+      lost = { blue: "lost" };
+      await page.get(`${cardOf("one")}.stage.restart()`);
+      await shows(1, 1);
       return page;
     },
 

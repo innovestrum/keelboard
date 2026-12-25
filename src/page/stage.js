@@ -26,8 +26,6 @@ const MOST_GRABS = 5;
 /** Whether the browser refuses a frame without an origin every request, as the pane of the Claude desktop app does (#147).
  *  Null until one has been tried without a template in it. */
 let isCutOff = null;
-/** So long one file may take that the page fetches for such a frame: 64 MiB, the default limit of a push, at 4.5 Mbit/s. */
-const FILE_LIMIT = 120_000;
 
 /** The files that the frame for `ask` may load, by their ids. From the ask itself: nothing in a frame can name one. */
 function filesIn(ask, files) {
@@ -301,14 +299,23 @@ class Stage {
   /** Gives the frame what it can't fetch: its document, and the files of this ask that its own key opens. */
   async handOver() {
     const { url, ask, files, frame } = this;
-    const { signal } = (this.fetching = new AbortController());
-    const read = async (path, how, limit) => {
-      const reply = await fetch(url + path, { signal: AbortSignal.any([signal, AbortSignal.timeout(limit)]) });
-      return reply.ok ? reply[how]() : null;
+    const loading = (this.fetching = new AbortController());
+    let idle;
+    /** A large clip may take its time. When nothing at all has come for so long, nothing will. */
+    const goesOn = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => loading.abort(), SEND_LIMIT);
     };
+    const read = async (path, how) => {
+      const { ok, body, headers } = await fetch(url + path, { signal: loading.signal });
+      const seen = new TransformStream({ transform: (part, on) => (goesOn(), on.enqueue(part)) });
+      return ok ? new Response(body.pipeThrough(seen), { headers })[how]() : null;
+    };
+    goesOn();
     const missing = filesIn(ask, files).filter((id) => !this.fetched[id]);
     // One that is gone stays out, and its place says so, as in a frame that fetches for itself.
-    const got = await Promise.all([read("", "text", SEND_LIMIT), ...missing.map(async (id) => [id, await read(id, "blob", FILE_LIMIT).catch(() => null)])]).catch(() => []);
+    const got = await Promise.all([read("", "text"), ...missing.map(async (id) => [id, await read(id, "blob").catch(() => null)])]).catch(() => []);
+    clearTimeout(idle);
     if (this.frame !== frame) return;
     const [html, ...blobs] = got;
     for (const [id, blob] of blobs) if (blob) this.fetched[id] = blob;
