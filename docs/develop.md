@@ -50,6 +50,25 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 
+## How light and fast it is
+
+The numbers in the README and in `assets/light.svg`, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. New ones go into this table, the picture (its bars and its `desc` too) and the README's text and `alt` in one change.
+
+| What | Value | How |
+|---|---|---|
+| Memory, keelboard | 3.8 to 3.9 MB just started, 4.7 to 4.9 with 100 asks without files | `footprint <pid>` on macOS, without Docker, 3 runs |
+| Memory, Claude Code 2.1.358 | 67 to 172 MB, 8 sessions, median 90 | `footprint <pid>`, the `claude` process alone, without what it starts |
+| Memory in the container | 5.2 MB with 100 asks without files; a board in use, at most 7.6 | `docker exec keelboard grep -E 'VmRSS\|VmHWM' /proc/1/status`. Another meter than `footprint`: never in one row with it |
+| Program on a Mac | 4.5 MB; Claude Code 340 MB | `ls -lL` on both files, `cargo build --release --locked` |
+| Image | 7.0 MB packed, 15.7 MB of files, 10.3 of them Alpine | `docker save keelboard \| gzip -c \| wc -c`; the files from `docker history` |
+| CPU of a board in use | 3.4 s in 43 minutes, 0.13% of one core; 1.25 s of it the board, the rest mostly Docker's health check | `docker exec keelboard head -1 /sys/fs/cgroup/cpu.stat`; the board alone: fields 14 and 15 of `/proc/1/stat`, in 1/100 s |
+| Start in Docker | 119 ms | from `docker start` until `/healthz` is 200, median of 10 |
+| Start without Docker | 10 ms | the same from the start of the program, on an empty board |
+| The owner's answer reaches a waiting agent | 2.9 ms, 95% within 6.2, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, median of 50 |
+| An agent puts up an ask | 3.9 ms in Docker, 0.5 without | `POST /api/agent/push`, median of 100 |
+
+Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The answer has no value in Docker yet: that needs an owner's sign-in, and a container gives its key to a terminal only. The demo prints one, so it can be timed there.
+
 ## The README and its pictures
 
 The README is for somebody who has never heard of keelboard: common words, short sentences, no fact that only a user of the board needs. Those go into these documents.
