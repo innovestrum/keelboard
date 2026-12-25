@@ -205,7 +205,8 @@
   class Compare extends Shown {
     draw() {
       const all = [...this.querySelectorAll("kb-media")];
-      const files = all.map((media) => ({ media, src: media.src ?? media.getAttribute("src"), caption: media.getAttribute("caption") ?? "", needs: media.getAttribute("needs") })).filter(({ src }) => src);
+      // Before the part is defined, `src` is whatever the author has set.
+      const files = all.map((media) => ({ media, src: String(media.src ?? media.getAttribute("src") ?? ""), caption: media.getAttribute("caption") ?? "", needs: media.getAttribute("needs") })).filter(({ src }) => src);
       const isPicture = ({ src }) => ["picture", "missing"].includes(kindOf(src));
       // One alone is just that picture. Sounds and clips can't be flipped: they stand side by side.
       if (files.length < 2 || !files.every(isPicture)) return this.leave(files);

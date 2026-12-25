@@ -1078,7 +1078,9 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
     },
 
     async "what an agent forgot to send says so in its place, takes nothing else along, and the agent hears which"() {
-      const mine = `<title>x</title><script type="application/json" id="example">{}</script><kb-media id="none" src=""></kb-media><kb-media src="old.png" caption="Old"></kb-media>`;
+      const mine = `<title>x</title><script type="application/json" id="example">{}</script><kb-media id="none" src=""></kb-media><kb-media src="old.png" caption="Old"></kb-media>
+        <kb-compare><kb-media></kb-media><kb-media></kb-media></kb-compare>
+        <script>document.querySelectorAll("kb-compare > kb-media").forEach((media, n) => (media.src = ask.data.pair[n]));</script>`;
       await fresh({ templates: { mine } });
       const [red, blue] = [await picture(400, 300, RED), await picture(400, 300, BLUE)];
       const NOTHING = "The agent sent nothing to show here";
@@ -1096,7 +1098,8 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         "items-some": ["gallery", { items: [{ file: red, caption: "One", option: "a" }, { caption: "Two", option: "b" }] }, 1, 1, [lacks("items[1].file")]],
         "rows-none": ["table", { head, rows: [], options: ["a", "b"], caption: "Per year" }, 1, 0, [lacks("rows")]],
         "rows-few": ["table", { head, rows: [["Keep them", 1], []], options: ["a", "z", "b"] }, 0, 0, null],
-        own: ["mine", {}, 1, 0, [isNone("", "old.png")]],
+        // With a field more than a file has, it stays an object.
+        own: ["mine", { pair: [{ path: "a.png", name: "A" }, red] }, 2, 1, [isNone("", "old.png"), isNone("", "[object Object]")]],
       };
       for (const [id, [template, data]] of Object.entries(cases)) await push(id, { template, data, options });
       const page = await openTab();
