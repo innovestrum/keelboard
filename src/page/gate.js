@@ -16,12 +16,14 @@
    */
   function withLines(sent) {
     const html = sent.replace(/\r\n?/g, "\n");
-    /** As long as `html`, for the search. */
-    const tags = html.replace(/<\/script/gi, "<\/script");
+    /** For the search: as long as before, however an author writes the tag. */
+    const lower = (text) => text.replace(/<\/script/gi, "<\/script");
+    const tags = lower(html);
     let [padded, at, from, lines] = ["", 0, 0, 0];
     for (const { text, type } of new DOMParser().parseFromString(html, "text/html").scripts) {
-      const start = tags.indexOf(`>${text}<\/script`, from) + 1;
-      if (!text || !start) continue;
+      if (!text) continue;
+      const start = tags.indexOf(`>${lower(text)}<\/script`, from) + 1;
+      if (!start) continue;
       from = start + text.length;
       if (!["", "module", "text/javascript"].includes(type)) continue;
       const before = html.slice(at, start);

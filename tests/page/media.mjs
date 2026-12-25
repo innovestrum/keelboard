@@ -396,8 +396,12 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const [red, blue] = [await picture(300, 400, RED), await picture(30, 40, BLUE)];
       await push("one", { template: "gallery", data: { items: [{ file: red }, { file: blue }] } });
       const page = await openTab({ cutOff: true });
-      // `SEND_LIMIT` in src/page/base.js is too long for a check.
-      await page.before(`{ const real = setTimeout; window.setTimeout = (run, wait) => real(run, wait === 20_000 ? 400 : wait); }`);
+      // The time without a sign of the board, `SEND_LIMIT` in src/page/base.js, is over when this check says so: `idle` runs it.
+      await page.before(`window.idle = null; window.begun = 0; {
+        const [set, clear] = [setTimeout, clearTimeout];
+        window.setTimeout = (run, wait) => (wait === 20_000 ? ((idle = run), begun++, -1) : set(run, wait));
+        window.clearTimeout = (id) => (id === -1 ? (idle = null) : clear(id));
+      }`);
       let lost = { document: "lost" };
       await page.intercept("*/_frame/*", ({ url, headers }) => {
         const isForFrame = headers.Accept?.includes("text/html");
@@ -418,13 +422,19 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       // With none of them it runs too, and once.
       lost = { red: new Promise(() => {}), blue: "lost" };
       await page.get(`${failed}.querySelector("button").click()`);
+      await page.until("the document is there", `performance.getEntriesByType("resource").some(({ initiatorType, name, decodedBodySize }) =>
+        initiatorType === "fetch" && decodedBodySize > 0 && name.endsWith(${cardOf("one")}.stage?.url))`);
+      await seconds(0.1);
+      assert.equal(await page.get(`${cardOf("one")}.stage.ready`), false, "it doesn't wait for its files");
+      await page.get("idle()");
       await shows(0, 2);
       await page.get(`window.old = ${cardOf("one")}.stage.frame`);
       await seconds(0.3);
       assert.equal(await page.get(`${cardOf("one")}.stage.frame === window.old`), true, "it is started again and again");
       lost = { blue: "lost" };
-      await page.get(`${cardOf("one")}.stage.restart()`);
+      await page.get(`window.begun = 0, ${cardOf("one")}.stage.restart()`);
       await shows(1, 1);
+      assert(await page.get("begun > 1 && idle === null"), "a load that goes on is given no more time, or its end isn't seen");
       return page;
     },
 
