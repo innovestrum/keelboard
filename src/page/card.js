@@ -201,6 +201,20 @@ class Card {
     return !this.closed && Boolean(this.answer?.reopened);
   }
 
+  /**
+   * The answer as far as the owner has given it here. After a reopening nothing marks what an agent relayed, or a
+   * "later" of a program, so neither may stand there as their own words.
+   */
+  get own() {
+    if (!this.takenBackRelay) return this.answer;
+    const { later = null } = this.answer;
+    return isDirect(later) ? null : later;
+  }
+
+  get takenBackRelay() {
+    return this.reopened && isRelayed(this.answer);
+  }
+
   get waiting() {
     return !this.gone && !this.closed && (!this.answer || this.reopened);
   }
@@ -211,8 +225,8 @@ class Card {
 
   /** What the form holds when the owner has changed nothing. */
   get saved() {
-    const { choice = null, note = "", wordsFor = null } = this.answer ?? {};
-    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.answer ?? {}) };
+    const { choice = null, note = "", wordsFor = null } = this.own ?? {};
+    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.own ?? {}) };
   }
 
   /** What stands in the form, also an option that the ask no longer has. */
@@ -224,7 +238,7 @@ class Card {
   /** For which version each part of `held` was made. An answer from before `askVersion` existed can't tell. */
   get made() {
     const { version } = this.ask;
-    const answered = isOlder(this.answer, this.ask) ? this.answer.askVersion : version;
+    const answered = isOlder(this.own, this.ask) ? this.own.askVersion : version;
     return this.at ?? { choice: answered, label: null, note: answered, extra: answered };
   }
 
@@ -499,7 +513,7 @@ class Card {
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
-        ? [t("late.answered"), t("late.answered.next")]
+        ? [isRelayed(this.answer) ? t("late.relayed", this.answer.via) : t("late.answered"), t("late.answered.next")]
         : [endingOf(this.ask)];
       this.tell(this.refusal || `${happened} ${this.lateWords} ${next}`.trim(), "late");
       this.sayUnseen();
@@ -675,9 +689,17 @@ class Card {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
     if (outcome.hidden) return;
-    ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask);
+    if (this.takenBackRelay) ending.replaceChildren(...tParts("answer.reopenedRelayed", { role: this.answer.via.role, said: this.relayedText() }));
+    else ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask, this.answer);
     showRecord(record, this.answer?.record);
     toArchive.hidden = !this.closed;
+  }
+
+  /** What the agent had put here, to be read only. */
+  relayedText() {
+    const { choice, note } = this.answer;
+    const option = choice && (isOlder(this.answer, this.ask) ? quoted(choice) : chosenText(this.ask, choice));
+    return [option, option && note && ", ", note && quoted(t("archive.quoted", { note }))].filter(Boolean);
   }
 
   render() {
@@ -703,12 +725,14 @@ class Card {
     part.clear.hidden = frozen || this.form().choice === null || !more;
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
+    const isQuote = closed && isRelayed(this.answer);
+    part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t("answer.note");
     part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
     part.next.hidden = part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
-    part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
+    part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !frozen;
@@ -739,6 +763,7 @@ class Card {
     const { removedAt, settledAt, withdrawnAt, replacedBy } = this.ask;
     if (this.gone) return "";
     if (removedAt) return t("fate.removed", { ago: ago(removedAt) });
+    if (this.closed && isRelayed(this.answer)) return t("fate.relayed", { ...this.answer.via, ago: ago(settledAt) });
     if (this.closed && settledAt) return t("fate.settled", { ago: ago(settledAt) });
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");

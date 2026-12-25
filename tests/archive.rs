@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use keelboard::archive::{export, import};
 use keelboard::blobs::OPAQUE;
 use keelboard::{
-    AnswerIn, ArchiveError, BlobId, Error, Event, Prepared, Problem, ProblemWhen, Role, Store,
-    Versioned,
+    AnswerIn, ArchiveError, BlobId, Error, Event, Prepared, Problem, ProblemWhen, Relayed, Role,
+    Store, Versioned,
 };
 use serde_json::{json, Value};
 
@@ -96,7 +96,7 @@ fn answer(choice: &str) -> AnswerIn {
 }
 
 /// Every kind of row: asks open, answered, settled, reopened, withdrawn, replaced, removed, an acknowledged
-/// removal, a draft and one that is gone, in both roles, and blobs.
+/// removal, a draft, one that is gone and one with a relayed answer, in both roles, and blobs.
 fn fill(s: &mut Store) {
     let shown = s.put_blob(b"shown", "image/png").unwrap();
     s.put_blob(b"<svg/>", "image/svg+xml").unwrap();
@@ -130,6 +130,15 @@ fn fill(s: &mut Store) {
     let mut newer = ask(&PROD, None);
     newer["replaces"] = json!("q5-2");
     s.push(&PROD, "q5-3", newer, None).unwrap();
+    s.push(&ENG, "q6-1", ask(&ENG, None), None).unwrap();
+    let relayed = Relayed {
+        id: "q6-1".into(),
+        version: 1,
+        choice: Some("a".into()),
+        link: Some("https://chat.example/7".into()),
+        ..Relayed::default()
+    };
+    s.relay(&ENG, relayed).unwrap();
 }
 
 type Contents = (
@@ -188,7 +197,7 @@ fn a_round_trip_restores_every_ask_answer_event_and_blob_and_goes_on_from_the_sa
 
     let mut to = dir.board("fresh");
     let (want, got) = (contents(&from), contents(&to));
-    assert_eq!(want.2.len(), 25);
+    assert_eq!(want.2.len(), 27);
     assert_eq!(imported.cursor, want.2.last().unwrap().seq);
     assert_eq!(got, want);
     for s in [&mut from, &mut to] {
@@ -815,7 +824,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("events: 25 (cursor 25)"), "{said}");
+    assert!(said.contains("events: 27 (cursor 27)"), "{said}");
 
     let live = keelboard(&dir.at("live"), &["import", file])
         .output()
@@ -836,7 +845,7 @@ fn the_binary_exports_a_running_board_and_imports_it_but_not_under_a_server() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(contents(&dir.board("fresh")).2.len(), 25);
+    assert_eq!(contents(&dir.board("fresh")).2.len(), 27);
 }
 
 #[cfg(unix)]
@@ -963,7 +972,7 @@ fn a_backup_the_board_made_by_itself_restores_it() {
     assert!(listed.status.success(), "{listed:?}");
     let listed = String::from_utf8(listed.stdout).unwrap();
     let name = newest.file_name().unwrap().to_str().unwrap();
-    assert!(listed.contains(&format!("{name}\tcursor 25")), "{listed}");
+    assert!(listed.contains(&format!("{name}\tcursor 27")), "{listed}");
 
     let newest = newest.to_str().unwrap();
     let restored = keelboard(&dir.at("fresh"), &["import", newest]).output();
@@ -971,7 +980,7 @@ fn a_backup_the_board_made_by_itself_restores_it() {
     let mut fresh = dir.board("fresh");
     assert_eq!(contents(&fresh), contents(&dir.board("live")));
     fresh.push(&ENG, "q9-1", ask(&ENG, None), None).unwrap();
-    assert_eq!(fresh.cursor().unwrap(), 26);
+    assert_eq!(fresh.cursor().unwrap(), 28);
 }
 
 #[cfg(unix)]

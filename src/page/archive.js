@@ -194,6 +194,7 @@ function renderRow(row) {
   part.note.textContent = gone || noteOf(ask, answer);
   part.note.hidden = !part.note.textContent;
   showTrace(part.trace, tracedIn(row));
+  showOrigin(part.origin, tracedIn(row));
   part.when.dateTime = endTime(ask);
   part.when.textContent = dayAndTime(endTime(ask));
   showRecord(part.record, answer?.record);
@@ -213,7 +214,9 @@ const tracedIn = ({ ask, answer }) => (ask.settledAt && !ask.removedAt ? answer 
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
   if (removedAt) return settledAt ? "" : t("archive.unseen");
   if (!settledAt) return withdrawReason ?? "";
-  return [answer?.words && inSight(answer.words), answer?.note].filter(Boolean).join("\n");
+  // In quotation marks: the owner hasn't typed it here.
+  const note = answer?.note && isRelayed(answer) ? t("archive.quoted", answer) : answer?.note;
+  return [answer?.words && inSight(answer.words), note].filter(Boolean).join("\n");
 }
 
 function renderArchive() {
@@ -282,13 +285,14 @@ function marksIn({ ask, answer }) {
 function entryOf(row) {
   const { ask, answer } = row;
   const { root, part } = copyOf("entry");
-  part.ending.textContent = endingOf(ask);
+  part.ending.textContent = endingOf(ask, answer);
   part.reason.hidden = !ask.withdrawReason;
   part.reasonText.textContent = ask.withdrawReason ?? "";
   part.decision.hidden = !ask.settledAt || !answer;
   const older = isOlder(answer, ask);
   part.decisionText.replaceChildren(older && answer.choice ? t("archive.older") : decisionOf(ask, answer));
   showTrace(part.trace, tracedIn(row));
+  showOrigin(part.origin, tracedIn(row));
   showRecord(part.record, answer?.record);
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {
@@ -296,6 +300,7 @@ function entryOf(row) {
     input.disabled = true;
   }
   part.note.hidden = !answer?.note;
+  part.noteWhose.textContent = isRelayed(answer) ? t("archive.quote", answer.via) : t("archive.note");
   part.noteText.textContent = answer?.note ?? "";
   const extra = extraOf(answer ?? {});
   part.extra.hidden = !extra;

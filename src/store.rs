@@ -26,6 +26,7 @@ mod ending;
 mod files;
 mod lengths;
 mod problems;
+mod relay;
 pub(crate) mod templates;
 
 pub use crate::templates::file::MAX_TEMPLATE_BYTES;

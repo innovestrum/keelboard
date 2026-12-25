@@ -128,6 +128,33 @@ pub enum Via {
     },
     /// A program did, without the page.
     Direct,
+    /// The owner gave it elsewhere, and this role has put it here (ADR-0021).
+    Relayed {
+        role: Role,
+        /// Where the owner said it: an address, or a text.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        link: Option<String>,
+    },
+}
+
+/// What a role says the owner has answered elsewhere, with its evidence: a quote, a link, or both.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Relayed {
+    pub id: String,
+    /// The version of the ask.
+    pub version: i64,
+    /// The key of an option. Without it the quote is the answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
+    /// The owner's own words. They stand in the answer as its note.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Where the decision was written down, as with a settling.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub record: Option<String>,
 }
 
 /// What the owner sends from the page.

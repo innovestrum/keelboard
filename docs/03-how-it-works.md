@@ -2,7 +2,7 @@
 
 This document follows one ask from an agent to the owner and back.
 
-**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, takes answers and removals, says whether an agent is listening, and reopens and deletes asks that have ended. Agents have five calls over HTTP: put up an ask, read the answers, settle one, withdraw an ask, list their own ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same five calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). An MCP server offers them to AI agents as tools ([decision record 0016](decisions/0016-mcp-server.md)). Every rule below is in the code. **What is not built:** waking an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23)).
+**What is built today:** the store, which is the part that keeps the asks and guards the rules. The owner's page is built too: it shows the asks, updates by itself, takes answers and removals, says whether an agent is listening, and reopens and deletes asks that have ended. Agents have seven calls over HTTP: put up an ask, read the answers, settle one, relay one that the owner gave elsewhere, withdraw an ask, list their own, and read or save templates ([decision record 0014](decisions/0014-agent-calls.md)). An ask brings its pictures and other files along. The same seven calls are commands in a terminal, and one of them waits until the owner has answered ([decision record 0015](decisions/0015-command-line-for-agents.md)). An MCP server offers them to AI agents as tools ([decision record 0016](decisions/0016-mcp-server.md)). Every rule below is in the code. **What is not built:** waking an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23)).
 
 ## The path of an ask
 
@@ -46,6 +46,7 @@ stateDiagram-v2
     Draft --> Gone: withdrawn, or 7 days
     Open --> Settled: agent settles
     Settled --> Open: owner reopens
+    Open --> Settled: agent relays your answer
     Open --> Withdrawn: agent withdraws
     Open --> Removed: owner removes
     Removed --> Settled: agent acknowledges
@@ -66,6 +67,8 @@ stateDiagram-v2
 | **Gone** | The ask, its answer and its files are deleted. Only their lines in the history remain, and the id is never used again. The owner can also delete a settled or withdrawn ask at once. |
 
 The answer **later** means "not now". The ask stays open, and the agent can still withdraw it.
+
+**An answer given elsewhere,** in a chat for example, can be put on the board by the agent that asked, with the owner's own words, a link to them, or both. The ask is then settled at once. The archive says which agent did it, and shows the words and the link. If the owner never said so, they reopen the ask, and from then on only an answer on the board counts ([decision record 0021](decisions/0021-relayed-answer.md)).
 
 When the owner **reopens** a settled ask, it waits for a new answer. The old one stays visible, but the agent can't settle it again. Reopening doesn't undo what the agent has already done.
 
@@ -91,6 +94,7 @@ The board checks every change. When it refuses one, nothing is changed, and the 
 | A second session settles an answer that is already settled. | Both would act on it. |
 | An old page reopens an ask that was reopened, answered and settled once more since. | The newer answer would be undone. When an old page deletes, that ask is left out. |
 | An agent withdraws an ask the owner has answered, or replaces it with a new one. | The answer would be lost. |
+| An agent brings an answer from elsewhere with neither the owner's words nor a link, or after the owner has answered on the board. | Nobody could look at where it comes from, or the owner's own answer would be lost. |
 | An agent publishes a draft that changed after it was reviewed. | The owner would get a text that nobody checked. |
 | A text is more than ten times as long as reads well on a phone. | Nobody would read it to the end. A text that is only a bit long is accepted, and the agent gets a warning. |
 | An ask is marked `sensitive`. | Only the owner's passkey may answer it, and the board can't check one yet. |

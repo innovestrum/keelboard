@@ -6,6 +6,7 @@
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`inbox/peek`](#peek-95), a wait that takes no answers
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44). With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth call, [`template`](#template-46)
 - Changed by [0019](0019-two-doors.md) (#141, proposed): at the home door the role is the one the caller says, `Authorization: Role <name>`, with a refusal `no_role`. "A role token can't answer" becomes: an agent that says so can't
+- Changed by [0021](0021-relayed-answer.md) (#145): a seventh call, `relay`, and with it the refusal `no_evidence`. "A role token can't answer" holds for answers of its own
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -24,6 +25,7 @@ The store has every move an ask can make, and until now only a program that uses
 | `push` | `POST /api/agent/push` | `{id, ask}`, and `version` for a correction. `{id, version, publish: true}` puts a draft up. With `uploads`, [files](#files) follow |
 | `inbox` | `GET /api/agent/inbox` | `?since=<cursor>` waits up to 25 s |
 | `settle` | `POST /api/agent/settle` | `{id, answerVersion, record}`. `record` is optional. Without `answerVersion` it acknowledges a removal |
+| `relay` | `POST /api/agent/relay` | `{id, version}`, and `choice`, `quote`, `link`, `record`: [0021](0021-relayed-answer.md) |
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
 | `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
 | `template` | `GET /api/agent/template` | the list, or `?name=<name>` and then `&version=<n>` for a file |
@@ -136,12 +138,13 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 409 | `closed` | does nothing: settled or withdrawn before |
 | 409 | `not_answered` | waits |
 | 409 | `answer_moved` | records `answer`, the new one, and settles that. If it has no `answerVersion` (`later`, `reopened`), there is nothing to record: it waits |
-| 409 | `answered` | settles `answer`, or waits if it is `reopened` |
+| 409 | `answered` | settles `answer`, or waits if it is `reopened`. For `relay` too: what the owner has said on the board counts, and after a reopening it waits, also if the answer is `later` |
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file; makes a template smaller than 1 MiB |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
 | 422 | `unknown_template` | names another one, or leaves `template` out: `message` has the ones there are |
+| 422 | `no_evidence` | says in `relay` where the owner's answer is from: a quote, a link, or both |
 | 422 | `newer_interface` | the template was written for a newer keelboard: a person has to update the board |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
 | 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |

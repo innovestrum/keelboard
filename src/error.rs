@@ -54,6 +54,11 @@ pub enum Error {
     },
     #[error("ask {0} has no answer to settle: none yet, only \"later\", or reopened by the owner")]
     NotAnswered(String),
+    /// The board takes a role's word for what the owner said elsewhere only with something to look at.
+    #[error(
+        "say where the answer is from: the owner's own words as the quote, a link to them, or both"
+    )]
+    NoEvidence,
     /// Somebody of the same role was first, perhaps this caller before it lost the reply: `record`
     /// tells. Only the first one may act on the answer.
     #[error("ask {id} was settled at {at}")]

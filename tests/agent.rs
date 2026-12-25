@@ -285,6 +285,11 @@ fn ask() -> Value {
     })
 }
 
+fn merge(body: &mut Value, more: Value) {
+    let more = more.as_object().unwrap().clone();
+    body.as_object_mut().unwrap().extend(more);
+}
+
 fn with(field: &str, value: Value) -> Value {
     let mut ask = ask();
     ask[field] = value;
@@ -1324,6 +1329,66 @@ fn a_withdrawal_never_loses_an_answer() {
     assert_refused(&withdraw("q", 2, "moot"), 409, "closed", "twice");
 }
 
+/// ADR-0021: the owner said it in a chat, and the agent brings it here with what shows that.
+#[test]
+fn an_answer_from_elsewhere_ends_the_ask_and_a_reopening_tells_the_agent() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("q", ask()).0, 200);
+    let relay = |more: Value| {
+        let mut body = json!({ "id": "q", "version": 1, "choice": "a" });
+        merge(&mut body, more);
+        board.eng.post("relay", &body)
+    };
+    let before = board.cursor();
+    assert_refused(&relay(json!({})), 422, "no_evidence", "no evidence");
+    for (more, code) in [
+        (json!({ "quote": "" }), "invalid"),
+        (json!({ "quote": "yes", "choice": "c" }), "invalid"),
+    ] {
+        assert_refused(&relay(more.clone()), 422, code, &more.to_string());
+    }
+    let old = relay(json!({ "quote": "yes", "version": 7 }));
+    assert_refused(&old, 409, "version_moved", "another version");
+    let sure = relay(json!({ "quote": "yes", "auth": "owner-key" }));
+    assert_refused(&sure, 400, "malformed", "it says who it is");
+    assert_eq!(board.cursor(), before);
+
+    let link = "https://chat.example/7";
+    let (status, _, done) =
+        relay(json!({ "quote": "Keep the small ones", "link": link, "record": "docs/12.md" }));
+    assert_eq!((status, &done["state"]), (200, &json!("settled")), "{done}");
+    let mut want = json!({
+        "kind": "choice_with_note", "answerVersion": 1, "choice": "a", "label": "Keep",
+        "note": "Keep the small ones", "record": "docs/12.md", "auth": "relayed",
+        "via": { "kind": "relayed", "role": "engineering", "link": link },
+    });
+    want["at"] = done["answer"]["at"].clone();
+    assert_eq!(done["answer"], want);
+    assert_eq!(board.eng.reads("mine?id=q"), done);
+    let again = relay(json!({ "quote": "Keep the small ones" }));
+    assert_refused(&again, 409, "already_settled", "its reply was lost");
+    assert_eq!(again.2["record"], "docs/12.md");
+
+    assert_eq!(board.eng.push("later", ask()).0, 200);
+    board.answer("later", Some("later"), "After Friday");
+    let body = json!({ "id": "later", "version": 1, "quote": "Neither" });
+    let told = board.eng.does("relay", body)["answer"].clone();
+    assert_eq!(told["later"]["note"], "After Friday");
+    assert_eq!(board.eng.reads("mine?id=later")["answer"], told);
+
+    let waiting = board.eng.waits(&board.eng.reads("inbox")["cursor"]);
+    std::thread::sleep(SETTLED);
+    board.reopen("q");
+    let woken = waiting.join().unwrap().2["asks"][0].clone();
+    assert_eq!(
+        (&woken["kind"], &woken["via"]),
+        (&json!("reopened"), &want["via"])
+    );
+    let refused = relay(json!({ "quote": "Keep the small ones", "version": 3 }));
+    assert_refused(&refused, 409, "answered", "the owner has asked for it back");
+    assert_eq!(refused.2["answer"]["kind"], "reopened");
+}
+
 #[test]
 fn a_role_neither_reads_nor_changes_another_roles_ask() {
     let board = Served::new();
@@ -1353,6 +1418,9 @@ fn a_role_neither_reads_nor_changes_another_roles_ask() {
             "withdraw",
             &json!({ "id": "q", "version": 1, "reason": "moot" }),
         ),
+        board
+            .prod
+            .post("relay", &json!({ "id": "q", "version": 1, "quote": "yes" })),
     ];
     for refused in tries {
         assert_refused(&refused, 403, "wrong_role", "another role's ask");

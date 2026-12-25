@@ -271,6 +271,10 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
             r#"{"id":"q","version":1,"publish":true}"#,
         ),
         ("/api/agent/settle", r#"{"id":"q","answerVersion":1}"#),
+        (
+            "/api/agent/relay",
+            r#"{"id":"q","version":1,"choice":"a","quote":"yes"}"#,
+        ),
         ("/api/agent/template", r#"{"name":"x","html":"x"}"#),
         ("/api/agent/template/remove", r#"{"name":"x","version":1}"#),
         (

@@ -83,6 +83,23 @@
     "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
+    "name": "relay",
+    "description": "The owner answered your ask elsewhere, say in this chat: put it on the board, settled. Only what they really said, never your own conclusion. They can reopen it. `later` in the reply is what they wrote here before: read it first.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "version": {"type": "integer", "description": "Of the ask"},
+        "choice": {"type": "string", "description": "Key of an option, unless the quote is the answer"},
+        "quote": {"type": "string", "description": "Their own words. Give this or `link`"},
+        "link": {"type": "string", "description": "Where they said it"},
+        "record": {"type": "string", "description": "Where it is written down"}
+      },
+      "required": ["id", "version"]
+    },
+    "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "withdraw",
     "description": "Take back an unanswered ask nobody needs any more.",
     "inputSchema": {

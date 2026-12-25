@@ -1,6 +1,6 @@
 # Connect an agent
 
-An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same six calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. A program of your own can use [HTTP](http.md#calls-for-agents).
+An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same seven calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. A program of your own can use [HTTP](http.md#calls-for-agents).
 
 ## Install it
 
@@ -57,6 +57,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 - **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
 - **`--quiet 60s`** beside it, `inbox --wait 8h --quiet 60s`, lets the owner finish: the wait then ends once something is there and the owner has done nothing new for 60 s. Several answers in a row are one wake, and an answer that was changed meanwhile comes as it is at the end. `--wait` stays the limit. Until the end the page doesn't say that an agent has fetched the answers. Without `--quiet` the first answer ends the wait. It needs a board of the same version or newer.
 - **Only the owner answers, and the board writes down how each answer came:** `at`, `auth` for the door, and `via`. `{"kind": "page"}` is the board's page. With `{"kind": "direct"}` a program has answered: have the owner confirm it before you act on it. With `{"kind": "unknown"}` nobody knows: it is from before this was written down, or a browser or a program sent it that names an `Origin` but not the page. An answer that came after the upgrade and says `unknown` is worth asking about. What it can't show: [who gave an answer](run.md#who-gave-an-answer).
+- **An answer that the owner gave elsewhere,** in the chat for example, goes on the board with `keelboard relay checkout-look --version 1 --choice a --quote "Yes, put it live" --record decisions.md`. The ask is settled then, and its archive entry says that your role relayed it. `--quote` is the owner's own words and `--link` the place where they said it: at least one has to be there. Without `--choice` the quote is the answer. `later` in the reply is what they had written on the board with "Later": read it before you act. **Only what they really said, never what you conclude.** An answer on the board wins, and once the owner has reopened the ask only they can answer it ([ADR-0021](decisions/0021-relayed-answer.md)).
 - **Each command prints one line of JSON,** a refusal too, with its `code`. Notes go to standard error. The exit code says what to do next:
 
 | Exit code | Means |
@@ -122,6 +123,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `push` | `id` and `ask`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up |
 | `inbox` | none, or `waitSeconds` up to 50, and `since` |
 | `settle` | `id`, and `answerVersion` or `removed: true`; `record` |
+| `relay` | `id`, `version`, and `quote`, `link` or both; `choice`, `record` |
 | `withdraw` | `id`, `version`, `reason` |
 | `mine` | none, or `id`, and `dir` to save its files in |
 | `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, and `version` to replace; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |

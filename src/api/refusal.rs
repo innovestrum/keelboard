@@ -107,6 +107,7 @@ impl From<Error> for Refused {
 fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
     Some(match e {
         Error::Invalid(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid"),
+        Error::NoEvidence => (StatusCode::UNPROCESSABLE_ENTITY, "no_evidence"),
         Error::TooLong { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "too_long"),
         Error::UnknownFile { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_file"),
         Error::UnknownTemplate { .. } => (StatusCode::UNPROCESSABLE_ENTITY, "unknown_template"),

@@ -138,8 +138,8 @@ function refView([name, text]) {
 }
 
 /** A link shows the address that it opens, whole and as the browser reads it. */
-function recordView(text) {
-  const href = webAddress(text);
+function recordView(text, protocols) {
+  const href = webAddress(text, protocols);
   return href ? el("a", { href, target: "_blank", rel: "noopener noreferrer", textContent: href }) : quoted(text);
 }
 
@@ -158,15 +158,18 @@ function fileLine(file) {
 }
 
 /** `settle` says no more than this: what the agent does with the answer, the board never hears. */
-function endingOf({ removedAt, settledAt, replacedBy }) {
+function endingOf({ removedAt, settledAt, replacedBy }, answer) {
   if (removedAt) return t("ending.removed");
+  if (settledAt && isRelayed(answer)) return t("ending.relayed", answer.via);
   if (settledAt) return t("ending.settled");
   return t(replacedBy ? "ending.replaced" : "ending.withdrawn");
 }
 
-/** Fills the line `record`, if the agent has said where it wrote the answer down. */
 /** A program has given it, without this page (ADR-0020). */
 const isDirect = (answer) => answer?.via?.kind === "direct";
+
+/** The owner gave it elsewhere, says the agent that has put it here (ADR-0021). */
+const isRelayed = (answer) => answer?.via?.kind === "relayed";
 
 /** When an answer came, from where and how, in one line. No more than the board has written down. */
 function showTrace(line, answer) {
@@ -178,6 +181,7 @@ function showTrace(line, answer) {
 
 function traceOf({ at, auth, via }) {
   const when = momentOf(at);
+  if (isRelayed({ via })) return [when, t("trace.relayed", via)];
   const isFromPage = via?.kind === "page";
   if (!isFromPage && !isDirect({ via })) return [when, t("trace.unknown")];
   const from = auth === "local" ? t("trace.local") : t("trace.outside");
@@ -185,9 +189,16 @@ function traceOf({ at, auth, via }) {
   return [when, from, via.browser ? t("trace.browser", via) : t("trace.page")];
 }
 
-function showRecord(line, written) {
+/** Fills the line `record`, if the agent has said where it wrote the answer down. */
+const showRecord = (line, written) => showSource(line, "recordText", written);
+
+/** Fills the line about where the owner gave an answer that was relayed, if the agent has named the place. */
+const showOrigin = (line, answer) => showSource(line, "originText", isRelayed(answer) && answer.via.link, ["https:", "http:"]);
+
+/** A line with an agent's text that may be an address. */
+function showSource(line, name, written, protocols) {
   line.hidden = !written;
-  const place = line.querySelector("[data-part=recordText]");
+  const place = line.querySelector(`[data-part=${name}]`);
   // A new link on each update would take the focus from the old one.
-  if (written && place.textContent !== (webAddress(written) ?? written)) place.replaceChildren(recordView(written));
+  if (written && place.textContent !== (webAddress(written, protocols) ?? written)) place.replaceChildren(recordView(written, protocols));
 }

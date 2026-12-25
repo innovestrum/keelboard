@@ -14,7 +14,9 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
-use keelboard::{Access, Api, Backups, Config, Door, Language, Limits, Role, Store, Templates};
+use keelboard::{
+    Access, Api, Backups, Config, Door, Language, Limits, Relayed, Role, Store, Templates,
+};
 use serde_json::{json, Map, Value};
 
 #[path = "common/lost.rs"]
@@ -302,6 +304,25 @@ impl Bench {
                     let answer = s.answer(&id).unwrap().map(|a| a.version);
                     let role = role_in(&s.ask(&id).unwrap().unwrap().doc);
                     s.settle(&role, &id, answer, record.as_deref()).unwrap();
+                });
+                Value::Null
+            }
+            "relay" => {
+                let given = &step["given"];
+                let text = |name: &str| given[name].as_str().map(str::to_owned);
+                let [choice, quote, link, record] = ["choice", "quote", "link", "record"].map(text);
+                self.store(move |s| {
+                    let ask = s.ask(&id).unwrap().unwrap();
+                    let role = role_in(&ask.doc);
+                    let relayed = Relayed {
+                        id,
+                        version: ask.version,
+                        choice,
+                        quote,
+                        link,
+                        record,
+                    };
+                    s.relay(&role, relayed).unwrap();
                 });
                 Value::Null
             }
