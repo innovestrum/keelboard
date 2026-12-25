@@ -61,41 +61,43 @@ flowchart LR
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page says when they have stopped. | Built |
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove, reopen, delete ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
-| **Agent routes** | The six calls for agents, each with the token of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
+| **Agent routes** | The six calls for agents, each under the name of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Says whether an agent is listening, and keeps what has ended in an archive. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **Templates** | Show the data of an ask in a closed frame of the board page, where the owner can choose. Three come with keelboard: before and after, a gallery and a table. Agents save more under names of their own, and an ask keeps the version it was sent with until it is corrected. The page draws every picture, clip and sound in such a frame, never by itself ([decision record 0017](decisions/0017-templates.md)). | Built |
 | **MCP server** | Gives agents their six calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
-| **Keys** | One for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
+| **Two doors** | One for this computer, without a key. One for other devices, with a key, only if the owner opens it ([decision record 0019](decisions/0019-two-doors.md)). | Built |
+| **Keys** | For the outside door: one for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
 | **Command-line tool** | Offers the same six calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#45](https://github.com/innovestrum/keelboard/issues/45) |
 
 ## Who can reach what
 
-By default, only programs on the same computer can connect. The owner can open the board to other devices, for example a phone on a private network, by changing the settings.
+The board has two doors, each a port of its own ([decision record 0019](decisions/0019-two-doors.md)).
 
-**Only the signed-in owner can read the whole board, open files, answer, remove, reopen and delete.** The owner makes a key with a command and pastes it on the page. A signed-in browser then signs the owner's other devices in with a link or a QR code. A new board, or one from an older version, stays closed until there is a key. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
+**The home door is for this computer, and asks for no key.** Whoever uses the computer can read and answer there. An agent says the name of its role, and is then kept from what is the owner's. That is a rule for honest agents, not a lock: one that says nothing passes for the owner.
 
-Before the key, the HTTP server checks two things in every request: which address the caller used (`Host`) and, if the browser says so, which website the request came from (`Origin`). This is what the check does and doesn't do:
+**The outside door is for other devices, for example a phone on a private network.** It is there only if the owner opens it. Only the signed-in owner can read the whole board there, open files, answer, remove, reopen and delete. The owner makes a key with a command and pastes it on the page. A signed-in browser then signs the owner's other devices in with a link or a QR code. Without a key this door stays closed. A role's token doesn't open any of this. It opens the agent routes, and there only the asks of its own role and the drafts of others, with their files ([decision record 0011](decisions/0011-keys-and-sign-in.md)).
 
-| Who is calling | Result today |
-|---|---|
-| A foreign website that sends a request and names itself in `Origin` | Stopped. |
-| A foreign website that points its own name at your computer | Stopped. |
-| A sandboxed page, which has no origin of its own (`Origin: null`) | Stopped, when the browser sends that header. It can only read what the secret address of its own frame opens. |
-| A link or a picture on a foreign website | Not stopped by this check, because browsers usually send no `Origin` for these. Without a sign-in it gets no ask and no file. |
-| Any program on the same computer, agents included | Not stopped by this check, because such programs send no `Origin`. Without a sign-in or a role's token it gets no ask and no file. |
-| Any device that can reach the port, once it is opened to a network | The same. |
+The board knows the door by its port, not by who calls: behind Docker, this computer and a phone in the same network look alike.
 
-The page routes and the files check two more things. They refuse a request that the browser marks as coming from another page, even one on the same computer. And they take changes only as JSON, which a foreign website can't send without the server's permission.
+At both doors the server checks every request: which address the caller used (`Host`), which website the request came from (`Origin`), and whether the browser marks it as coming from another page. It takes changes only as JSON, which a foreign website can't send without the server's permission. At home this is all that keeps others out:
 
-So these checks protect the owner's browser from other websites. The keys tell the owner, the roles and everybody else apart.
+| Who is calling | At home | Outside |
+|---|---|---|
+| A foreign website in the owner's browser: a request, a picture, a form, a link | Stopped. In a browser from before 2023 a picture's request gets an answer that the website can't read | Stopped |
+| A foreign website that points its own name at your computer | Stopped | Stopped |
+| A page on another port of this computer | Stopped | Stopped |
+| A template, which has no origin of its own | Stopped. It can only read what the secret address of its own frame opens | The same |
+| A tunnel or a proxy on this computer | Stopped by its name or by the headers it adds. **One that hides both isn't** | Needs a key |
+| Any program on this computer, agents and other containers included, and other user accounts | **Not stopped** | Needs a key |
+| A device in the network | Can't connect. If the port was opened to the network by mistake, its browser is stopped, **a program on it isn't** | Needs a key |
 
 Four more limits to know:
 
 - **The text of an ask is not trusted.** The page shows it as plain text and never runs it, and a policy in the browser blocks foreign scripts even if the page made a mistake. Stored files are served so that a browser doesn't run them.
 - **The data directory and the backups are not encrypted.** Anyone who can read them can read the whole board.
-- **A local board trusts the owner's user.** An agent that runs under the owner's user can write to the database file directly. The sign-in doesn't stop that, and the planned passkey won't either. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
-- **The code of a template is not trusted either.** It runs in a sandboxed frame without the owner's key, and only the owner sends an answer. It may load nothing from another website. In Chrome it can't send anything there either; in a browser that doesn't know the newest rules a hostile one still could, in small pieces. In Safari one that hangs can freeze the tab until it is closed ([decision record 0017](decisions/0017-templates.md)). A project page, in step 5 of the [roadmap](roadmap.md), will run the same way.
+- **A local board trusts the owner's user.** An agent that runs under the owner's user can answer at the home door, or write to the database file directly. The sign-in doesn't stop that, and the planned passkey won't either. Where a board is hosted is decided later, and until then this risk stays open ([decision record 0010](decisions/0010-tools-first.md)).
+- **The code of a template is not trusted either.** It runs in a sandboxed frame from which it can't reach the board, and only the owner sends an answer. It may load nothing from another website. In Chrome it can't send anything there either; in a browser that doesn't know the newest rules a hostile one still could, in small pieces. In Safari one that hangs can freeze the tab until it is closed ([decision record 0017](decisions/0017-templates.md)). A project page, in step 5 of the [roadmap](roadmap.md), will run the same way.
 
 Back to the [index](README.md).

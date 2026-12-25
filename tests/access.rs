@@ -4,13 +4,16 @@
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
 
 use keelboard::{archive, Access, AccessError, Holder, Role, Store};
 
+#[path = "common/doors.rs"]
+mod doors;
+use doors::address;
 #[path = "common/temp.rs"]
 mod temp;
 #[cfg(unix)]
@@ -66,27 +69,25 @@ fn keelboard(data_dir: &Path, args: &[&str]) -> Output {
 /// The binary serving a board, killed at the end.
 struct Server {
     child: Child,
-    addr: String,
+    /// Of the outside door, the one that asks for a key.
+    addr: SocketAddr,
 }
 
 impl Server {
     fn start(data_dir: &Path) -> Self {
         let mut child = configured(env!("CARGO_BIN_EXE_keelboard"), data_dir)
             .env("KEELBOARD_PORT", "0")
+            .env("KEELBOARD_OUTSIDE_PORT", "0")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap();
-        let mut line = String::new();
         let mut out = BufReader::new(child.stdout.take().unwrap());
-        out.read_line(&mut line).unwrap();
-        let after = line.split("listening on ").nth(1);
-        let addr = after.and_then(|a| a.split(' ').next()).unwrap_or_default();
-        let addr = addr.to_owned();
+        let [_home, addr] = [(); 2].map(|()| address(&mut out));
         Server { child, addr }
     }
 
     fn get(&self, path: &str) -> String {
-        let mut stream = TcpStream::connect(&self.addr).unwrap();
+        let mut stream = TcpStream::connect(self.addr).unwrap();
         write!(
             stream,
             "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"

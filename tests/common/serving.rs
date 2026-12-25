@@ -45,7 +45,7 @@ pub fn start_at(addr: SocketAddr, app: Router, board: Board, limits: Limits) -> 
                 let _ = stopped.await;
                 fired_tx.send(()).unwrap();
             };
-            serve(listener, app, &board, limits, shutdown).await
+            serve(vec![(listener, app)], &board, limits, shutdown).await
         });
         rt.shutdown_background();
         done_tx.send(result.unwrap()).unwrap();

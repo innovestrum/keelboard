@@ -1,5 +1,5 @@
-//! What a caller of the board needs from the environment, on the agent's machine: where the board is and
-//! the role's token (ADR-0015).
+//! What a caller of the board needs from the environment, on the agent's machine: where the board is, and the
+//! role's name or its token (ADR-0015, ADR-0019).
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -10,10 +10,13 @@ use serde_json::{json, Value};
 use thiserror::Error;
 
 use super::{variables, ConfigError};
-use crate::client::{Token, TokenError};
+use crate::client::{Caller, Token, TokenError};
 use crate::http::LOOPBACK;
+use crate::model::Role;
 
 pub const URL: &str = "KEELBOARD_URL";
+/// Not `KEELBOARD_ROLE`: that belongs to the agent harness of this repository.
+pub const ROLE_NAME: &str = "KEELBOARD_ROLE_NAME";
 pub const TOKEN: &str = "KEELBOARD_TOKEN";
 pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
 
@@ -29,7 +32,7 @@ pub struct Address {
 #[derive(Debug)]
 pub struct ClientConfig {
     pub address: Address,
-    pub token: Token,
+    pub caller: Caller,
 }
 
 #[derive(Debug, Error)]
@@ -38,6 +41,9 @@ pub enum ClientConfigError {
     Env(#[from] ConfigError),
     #[error(transparent)]
     Token(#[from] TokenError),
+    /// Not quoted: it can be a token.
+    #[error("{ROLE_NAME} is no name of a role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
+    RoleName,
     /// Not quoted: an address can have a password in it.
     #[error("{URL} is no address of a board: {DEFAULT_URL} is one, with nothing after the port")]
     Url,
@@ -106,13 +112,17 @@ impl ClientConfig {
         // An empty value is what an unset variable in a script leaves behind.
         let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
         let address = Address::parse(var(URL).unwrap_or(DEFAULT_URL))?;
-        let token = match (var(TOKEN_FILE), var(TOKEN)) {
-            (Some(_), Some(_)) => return Err(TokenError::Two.into()),
-            (Some(path), None) => Token::from_file(Path::new(path))?,
-            (None, Some(token)) => Token::parse(token, TOKEN)?,
-            (None, None) => return Err(TokenError::Missing.into()),
+        let caller = match (var(ROLE_NAME), var(TOKEN_FILE), var(TOKEN)) {
+            (None, None, None) => return Err(TokenError::Missing.into()),
+            (Some(name), None, None) => {
+                Caller::Role(Role::new(name).map_err(|_| ClientConfigError::RoleName)?)
+            }
+            (Some(_), _, _) => return Err(TokenError::NameAndToken.into()),
+            (None, Some(_), Some(_)) => return Err(TokenError::Two.into()),
+            (None, Some(path), None) => Caller::Token(Token::from_file(Path::new(path))?),
+            (None, None, Some(token)) => Caller::Token(Token::parse(token, TOKEN)?),
         };
-        Ok(ClientConfig { address, token })
+        Ok(ClientConfig { address, caller })
     }
 }
 
@@ -198,5 +208,28 @@ mod tests {
         assert!(matches!(refused(&both), TokenError::Two));
         let nowhere = [(TOKEN_FILE, "/no/such/file")];
         assert!(matches!(refused(&nowhere), TokenError::Unreadable { .. }));
+    }
+
+    #[test]
+    fn a_role_is_named_or_proven_and_never_both() {
+        let of = |vars: &[(&str, &str)]| {
+            let vars = vars.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+            ClientConfig::from_vars(&vars.collect())
+        };
+        for by_token in [(TOKEN, &*token()), (TOKEN_FILE, "t")] {
+            let both = [(ROLE_NAME, "engineering"), by_token];
+            let refused = of(&both).unwrap_err();
+            let ClientConfigError::Token(TokenError::NameAndToken) = refused else {
+                panic!("{refused}");
+            };
+        }
+        let named = of(&[(ROLE_NAME, " engineering "), (TOKEN, "")]).unwrap();
+        let role = Role::new("engineering").unwrap();
+        assert_eq!(named.caller, Caller::Role(role));
+        for bad in ["Engineering", "owner", "a b", &token()] {
+            let refused = of(&[(ROLE_NAME, bad)]).unwrap_err();
+            assert!(matches!(refused, ClientConfigError::RoleName), "{bad}");
+            assert!(!format!("{refused} {refused:?}").contains("kbr_"));
+        }
     }
 }

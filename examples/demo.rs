@@ -4,7 +4,7 @@
 //! cargo run --example demo
 //! ```
 //!
-//! It prints the owner's key to sign in with. The board lives in a temporary directory and goes away
+//! It needs no key, as every board on its own computer. The board lives in a temporary directory and goes away
 //! at Ctrl-C. A few seconds after the start one more ask arrives, without a reload.
 
 use std::error::Error;
@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::server::serve;
-use keelboard::{Access, AnswerIn, Api, Config, Limits, Role, Store};
+use keelboard::{AnswerIn, Api, Config, Door, Limits, Role, Store};
 use serde_json::{json, Value};
 
 #[path = "demo/looks.rs"]
@@ -49,7 +49,7 @@ fn run() -> Outcome<()> {
     let env = Config::from_env()?;
     let config = Config {
         // Samples only, and only for this computer, whatever the environment says.
-        bind: Ipv4Addr::LOCALHOST.into(),
+        home_bind: Ipv4Addr::LOCALHOST.into(),
         data_dir: std::env::temp_dir().join(format!("keelboard-demo-{}", std::process::id())),
         project_name: Some(env.project_name.clone().unwrap_or("Garden shop".into())),
         ref_links: match env.ref_links.is_empty() {
@@ -69,7 +69,7 @@ fn run() -> Outcome<()> {
 }
 
 fn listen(config: &Config) -> Outcome<TcpListener> {
-    let addr = SocketAddr::new(config.bind, config.port);
+    let addr = SocketAddr::new(config.home_bind, config.port);
     let listener = TcpListener::bind(addr).map_err(|e| match e.kind() {
         ErrorKind::AddrInUse => format!(
             "port {} is taken by another program. Choose another one, for example:\n  \
@@ -83,23 +83,21 @@ fn listen(config: &Config) -> Outcome<TcpListener> {
 }
 
 fn show(store: Store, listener: TcpListener, config: &Config) -> Outcome<()> {
-    let key = Access::open(&config.data_dir)?.new_owner_key()?;
     let board = Board::new(store);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
-        println!(
-            "Open http://{} and sign in with this key:",
-            listener.local_addr()?
-        );
-        println!("{}", key.reveal());
+        println!("Open http://{}", listener.local_addr()?);
         println!("One more ask arrives in {LATE:?}. Ctrl-C stops the demo.");
         let listener = tokio::net::TcpListener::from_std(listener)?;
         let app = router(
             board.clone(),
-            HostPolicy::new(&config.allowed_hosts),
-            Api::from(config),
+            HostPolicy::new(&[]),
+            Api {
+                door: Door::home(&config.data_dir, false),
+                ..Api::from(config)
+            },
         );
         let late = tokio::spawn(push_late(board.clone()));
         let stop = async {
@@ -107,7 +105,7 @@ fn show(store: Store, listener: TcpListener, config: &Config) -> Outcome<()> {
                 eprintln!("demo: can't wait for Ctrl-C: {e}");
             }
         };
-        serve(listener, app, &board, Limits::from(config), stop).await?;
+        serve(vec![(listener, app)], &board, Limits::from(config), stop).await?;
         late.abort();
         Outcome::Ok(())
     })?;

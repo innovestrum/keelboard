@@ -7,13 +7,12 @@
 //! `Sec-Fetch-Site` stops a page the browser itself calls foreign, another local port included. A
 //! write must be `application/json`, or the type of a push with files ([`upload`]), which no page of another
 //! origin can send without a preflight this server never approves; that holds where the browser sends no `Sec-Fetch-Site`, as over plain
-//! HTTP to a name that isn't loopback. Programs outside a browser pass both: telling them from the
-//! owner is the [`Door`]'s job.
+//! HTTP to a name that isn't loopback. Programs outside a browser pass both: what they need besides is up to
+//! the [`Door`] they came in at. At home, where no key is needed, these two are all that keeps foreign pages out.
 
 use std::collections::BTreeMap;
 use std::future::{poll_fn, Future};
 use std::pin::Pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, Bytes, HttpBody};
@@ -27,7 +26,6 @@ use axum::Router;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
-use tokio::sync::Semaphore;
 
 use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
@@ -53,6 +51,7 @@ pub(crate) use frame::{routes as frame_routes, Frames};
 pub(crate) use refusal::refusal_of;
 use refusal::Refused;
 pub(crate) use upload::CONTENT_TYPE as PUSH_TYPE;
+pub(crate) use upload::MAX_AT_ONCE as MAX_PUSHES;
 
 /// How long a poll waits for a change; well under the 60 s after which nginx, for one, cuts a silent request.
 const POLL_WAIT: Duration = Duration::from_secs(25);
@@ -88,6 +87,7 @@ impl From<&Config> for Api {
             auto_send: config.auto_send,
             ref_links: config.ref_links.clone(),
             language: config.language,
+            // The one that asks for a key, whoever forgets to say which.
             door: Door::new(&config.data_dir),
         }
     }
@@ -97,19 +97,11 @@ impl From<&Config> for Api {
 struct Shared {
     board: Board,
     api: Api,
-    /// One for each push whose files may be in memory at once.
-    pushes: Arc<Semaphore>,
     frames: Frames,
 }
 
 pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
-    let shared = Shared {
-        board,
-        api,
-        pushes: Arc::new(Semaphore::new(upload::MAX_AT_ONCE)),
-        frames,
-    };
-    let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
+    let shared = Shared { board, api, frames };
     let owners = Router::new()
         .route("/board", get(read_board))
         .route("/answers", post(answers::answer_all))
@@ -119,20 +111,32 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
         .route("/asks/{id}/remove", post(remove))
         .route("/asks/{id}/reopen", post(ended::reopen))
         .route("/asks/delete", post(ended::delete))
-        .route("/sign-out", post(sign_in::sign_out))
-        .route("/device-code", post(sign_in::device_code))
-        .route("/sign-ins/seen", post(sign_in::seen));
+        .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
     let agents = agents.merge(template::routes().with_state(shared.clone()));
     let templates = template::file_routes().with_state(shared.clone());
     let push = agent::push_route().with_state(shared.clone());
-    guarded(open.with_state(shared.clone()), Needs::Nothing, &api)
-        .merge(guarded(owners.with_state(shared), Needs::SignIn, &api))
+    let routes = guarded(owners.with_state(shared.clone()), Needs::SignIn, &api)
         .merge(guarded(agents, Needs::RoleToken, &api))
         .merge(guarded(push, Needs::RoleTokenFirst, &api))
         .merge(guarded(templates, Needs::RoleTokenBefore, &api))
-        .merge(guarded(agent::unknown_routes(), Needs::NoSuchCall, &api))
+        .merge(guarded(agent::unknown_routes(), Needs::NoSuchCall, &api));
+    // Home gives out nothing that opens the outside door.
+    if api.door.is_home() {
+        return routes;
+    }
+    let open = Router::new().route("/sign-in", get(sign_in::has_key).post(sign_in::sign_in));
+    let signed_in = Router::new()
+        .route("/device-code", post(sign_in::device_code))
+        .route("/sign-ins/seen", post(sign_in::seen));
+    routes
+        .merge(guarded(
+            open.with_state(shared.clone()),
+            Needs::Nothing,
+            &api,
+        ))
+        .merge(guarded(signed_in.with_state(shared), Needs::SignIn, &api))
 }
 
 fn json_response(body: &Value) -> Response {
@@ -250,6 +254,11 @@ async fn admit(State(guard): State<Guard>, request: Request, next: Next) -> Resp
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    // For a browser that sends no `Sec-Fetch-Site`: it drops what a foreign page asked for.
+    headers.insert(
+        "cross-origin-resource-policy",
+        HeaderValue::from_static("same-origin"),
+    );
     response
 }
 
@@ -270,18 +279,14 @@ async fn read_board(
     if let Some(known) = page_since(query.as_deref())? {
         // Read before the count, so that a sign-in made right after that still ends the wait.
         let beside = known.beside.unwrap_or_else(|| board.beside());
-        let made = api.door.ask(|access| access.sign_ins_made()).await?;
-        if known.sign_ins.is_none_or(|known| known == made) {
+        let made = api.door.sign_ins_made().await?;
+        if made.is_none() || known.sign_ins.is_none_or(|known| Some(known) == made) {
             let moved = board.moved_or_changed_beside(known.cursor, beside, api.poll_wait);
             moved.await;
         }
     }
     // Asks for the key again: it may have ended during the wait.
-    let Session {
-        sign_ins,
-        news,
-        cookie,
-    } = api.door.session(&headers).await?;
+    let Session { sign_ins, cookie } = api.door.session(&headers).await?;
     // Read first: what changes while the board is read ends the next wait at once.
     let beside = board.beside();
     let backups = board.backups();
@@ -289,22 +294,16 @@ async fn read_board(
     let mut view = board
         .call(move |store| view(store, &agents, api.project_name.as_deref()))
         .await??;
-    let code = news
-        .code
-        .map(|code| json!({ "expiresAt": code.expires_at, "used": code.used }));
-    view["signIns"] = json!({
-        "count": sign_ins.count,
-        "latest": sign_ins.latest,
-        "made": news.made,
-        "unseen": news.unseen,
-        "lastMade": news.last_made,
-        "code": code,
-    });
+    view["signIns"] = sign_ins;
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
     view["autoSendSecs"] = json!(api.auto_send.as_secs());
     view["refLinks"] = json!(api.ref_links);
-    Ok(([(header::SET_COOKIE, cookie)], json_response(&view)).into_response())
+    let mut response = json_response(&view);
+    if let Some(cookie) = cookie {
+        response.headers_mut().insert(header::SET_COOKIE, cookie);
+    }
+    Ok(response)
 }
 
 /// Strict, because a misspelt `since` would answer at once and turn a poll into a busy loop.

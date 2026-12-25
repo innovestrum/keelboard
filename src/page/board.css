@@ -539,6 +539,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 
   #rail { grid-area: 1 / 1 / 3 / 2; display: flex; flex-direction: column; gap: var(--xs); min-height: 0; padding: var(--l) var(--m) var(--m) var(--start); overflow: auto; }
   .shut #rail { padding: 0 0 var(--l); background: none; }
+  /* At home nothing stands below it. */
+  body:has(> #session[hidden]) > #rail { grid-row-end: 4; }
   /* The first lines of the three columns stand on one line, whatever their size: the largest gives it. */
   .first { min-height: 24px; line-height: 20px; }
   .first::before { font-size: 17px; line-height: 24px; content: "\200b" / ""; }

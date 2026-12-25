@@ -10,14 +10,17 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::Semaphore;
 
+use crate::http::LOOPBACK;
 use crate::language::Language;
 
 mod client;
 
 pub use client::{Address, ClientConfig, ClientConfigError};
 
-pub const BIND: &str = "KEELBOARD_BIND";
 pub const PORT: &str = "KEELBOARD_PORT";
+pub const HOME_BIND: &str = "KEELBOARD_HOME_BIND";
+pub const OUTSIDE_PORT: &str = "KEELBOARD_OUTSIDE_PORT";
+pub const BIND: &str = "KEELBOARD_BIND";
 pub const DATA_DIR: &str = "KEELBOARD_DATA_DIR";
 pub const ALLOWED_HOSTS: &str = "KEELBOARD_ALLOWED_HOSTS";
 pub const DRAIN_SECS: &str = "KEELBOARD_DRAIN_SECS";
@@ -58,11 +61,17 @@ pub const DB_FILE: &str = "board.db";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    pub bind: IpAddr,
-    /// `0` takes a free port; the startup line names it.
+    /// The home door's port (ADR-0019). `0` takes a free one; the startup line names it.
     pub port: u16,
+    /// Where the home door listens. It asks for no key, so only our image, whose port the host publishes on
+    /// its own loopback, has another address than that.
+    pub home_bind: IpAddr,
+    /// The outside door's port; without one that door isn't there.
+    pub outside_port: Option<u16>,
+    /// Where the outside door listens.
+    pub bind: IpAddr,
     pub data_dir: PathBuf,
-    /// Host names accepted besides the loopback ones, lowercased.
+    /// Host names that the outside door accepts besides the loopback ones, lowercased.
     pub allowed_hosts: Vec<String>,
     /// How long a stop waits for in-flight requests before cutting them.
     pub drain: Duration,
@@ -94,10 +103,16 @@ pub struct Config {
 /// One variant per variable, so the message names what to fix.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ConfigError {
-    #[error("{BIND}={0:?} is not an IP address")]
-    Bind(String),
     #[error("{PORT}={0:?} is not a port (0-65535)")]
     Port(String),
+    #[error("{HOME_BIND}={0:?} is not an IP address")]
+    HomeBind(String),
+    #[error("{OUTSIDE_PORT}={0:?} is not a port (0-65535)")]
+    OutsidePort(String),
+    #[error("{OUTSIDE_PORT} and {PORT} are both {0}: the door with a key and the one without need a port each")]
+    OnePort(u16),
+    #[error("{BIND}={0:?} is not an IP address")]
+    Bind(String),
     #[error("{DATA_DIR} is empty")]
     DataDir,
     #[error("{ALLOWED_HOSTS}: {0:?} is not a host name or IP address")]
@@ -136,8 +151,10 @@ pub enum ConfigError {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            bind: DEFAULT_BIND,
             port: DEFAULT_PORT,
+            home_bind: DEFAULT_BIND,
+            outside_port: None,
+            bind: DEFAULT_BIND,
             data_dir: PathBuf::from(DEFAULT_DATA_DIR),
             allowed_hosts: Vec::new(),
             drain: Duration::from_secs(DEFAULT_DRAIN_SECS),
@@ -172,12 +189,7 @@ impl Config {
             .map(|(k, v)| (k.into(), v.into()))
             .collect();
         let mut config = Config::default();
-        if let Some(v) = vars.get(BIND) {
-            config.bind = v.parse().map_err(|_| ConfigError::Bind(v.clone()))?;
-        }
-        if let Some(v) = vars.get(PORT) {
-            config.port = v.parse().map_err(|_| ConfigError::Port(v.clone()))?;
-        }
+        config.read_doors(&vars)?;
         if let Some(v) = vars.get(DATA_DIR) {
             if v.is_empty() {
                 return Err(ConfigError::DataDir);
@@ -189,9 +201,6 @@ impl Config {
                 return Err(ConfigError::BackupDir);
             }
             config.backup_dir = Some(PathBuf::from(v));
-        }
-        if let Some(v) = vars.get(ALLOWED_HOSTS) {
-            config.allowed_hosts = parse_hosts(v)?;
         }
         if let Some(v) = vars.get(DRAIN_SECS) {
             let secs = v.parse().map_err(|_| ConfigError::DrainSecs(v.clone()))?;
@@ -226,6 +235,35 @@ impl Config {
         }
         config.read_page(&vars)?;
         Ok(config)
+    }
+
+    fn read_doors(&mut self, vars: &HashMap<String, String>) -> Result<(), ConfigError> {
+        if let Some(v) = vars.get(PORT) {
+            self.port = v.parse().map_err(|_| ConfigError::Port(v.clone()))?;
+        }
+        if let Some(v) = vars.get(HOME_BIND) {
+            self.home_bind = v.parse().map_err(|_| ConfigError::HomeBind(v.clone()))?;
+        }
+        if let Some(v) = vars.get(OUTSIDE_PORT) {
+            let port = v.parse().map_err(|_| ConfigError::OutsidePort(v.clone()))?;
+            if port != 0 && port == self.port {
+                return Err(ConfigError::OnePort(port));
+            }
+            self.outside_port = Some(port);
+        }
+        if let Some(v) = vars.get(BIND) {
+            self.bind = v.parse().map_err(|_| ConfigError::Bind(v.clone()))?;
+        }
+        if let Some(v) = vars.get(ALLOWED_HOSTS) {
+            self.allowed_hosts = parse_hosts(v)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the board is meant for other devices and has no door for them.
+    pub(crate) fn lacks_outside_door(&self) -> bool {
+        let mut names = self.allowed_hosts.iter();
+        self.outside_port.is_none() && names.any(|name| !LOOPBACK.contains(&&**name))
     }
 
     /// What only the owner's page goes by.
@@ -365,8 +403,8 @@ mod tests {
     fn defaults_bind_loopback() {
         let c = Config::from_vars(Vec::<(String, String)>::new()).unwrap();
         assert_eq!(c, Config::default());
-        assert_eq!(c.bind, IpAddr::V4(Ipv4Addr::LOCALHOST));
-        assert_eq!(c.port, 8080);
+        assert_eq!((c.home_bind, c.port), (Ipv4Addr::LOCALHOST.into(), 8080));
+        assert_eq!((c.bind, c.outside_port), (Ipv4Addr::LOCALHOST.into(), None));
         assert_eq!(c.db_path(), PathBuf::from("./data/board.db"));
         assert_eq!(c.drain, Duration::from_secs(8));
         assert_eq!(c.header_timeout, Duration::from_secs(30));
@@ -382,7 +420,6 @@ mod tests {
     #[test]
     fn every_variable_overrides() {
         let c = Config::from_vars([
-            (BIND, "0.0.0.0"),
             (PORT, "0"),
             (DATA_DIR, "/data"),
             (ALLOWED_HOSTS, " Mac.Tailnet.ts.net, [::1],10.0.0.2 ,"),
@@ -398,7 +435,6 @@ mod tests {
             ("KEELBOARD_ROLE", "coordinator"),
         ])
         .unwrap();
-        assert_eq!(c.bind.to_string(), "0.0.0.0");
         assert_eq!(c.port, 0);
         assert_eq!(c.db_path(), PathBuf::from("/data/board.db"));
         assert_eq!(c.allowed_hosts, ["mac.tailnet.ts.net", "::1", "10.0.0.2"]);
@@ -482,6 +518,28 @@ mod tests {
             says.contains("issue=https://tracker.example/issues/{}"),
             "{says}"
         );
+    }
+
+    /// Whoever opened the board to their network without Docker had set `KEELBOARD_BIND`. That must not open
+    /// the door without a key.
+    #[test]
+    fn an_address_for_the_network_leaves_the_home_door_on_this_computer() {
+        let c = Config::from_vars([(BIND, "0.0.0.0"), (OUTSIDE_PORT, "0")]).unwrap();
+        assert_eq!(
+            (c.bind.to_string(), c.outside_port),
+            ("0.0.0.0".into(), Some(0))
+        );
+        assert!(c.home_bind.is_loopback());
+        let image = Config::from_vars([(HOME_BIND, "0.0.0.0")]).unwrap();
+        assert!(image.home_bind.is_unspecified() && image.bind.is_loopback());
+        for (name, bad) in [(HOME_BIND, "localhost"), (OUTSIDE_PORT, "")] {
+            let refused = Config::from_vars([(name, bad)]).unwrap_err().to_string();
+            assert!(refused.starts_with(name), "{refused}");
+        }
+        let one = Config::from_vars([(PORT, "8081"), (OUTSIDE_PORT, "8081")]).unwrap_err();
+        assert_eq!(one, ConfigError::OnePort(8081));
+        let one = Config::from_vars([(OUTSIDE_PORT, "8080")]).unwrap_err();
+        assert_eq!(one, ConfigError::OnePort(8080));
     }
 
     #[test]

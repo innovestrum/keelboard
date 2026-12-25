@@ -1,6 +1,7 @@
 "use strict";
 
-// Who is at the page (ADR-0011): signing in and out, and handing the sign-in on to another device.
+// Who is at the page: signing in and out, and handing the sign-in on to another device (ADR-0011). At the home
+// door the owner is in without any of it, and hears of the outside door while there is one (ADR-0019).
 
 /** Where this browser keeps its sign-in. A cookie would go to every other port of this address too. */
 const SIGN_IN = "keelboard.sign-in";
@@ -21,6 +22,8 @@ let entered = () => {};
 // ---- signing in and out ----
 
 function storedSignIn() {
+  // Never sent. One from before the board had two doors may be stored: it is for the outside door.
+  if (AT_HOME) return "at home";
   try {
     return localStorage.getItem(SIGN_IN);
   } catch {
@@ -86,7 +89,9 @@ function clearBoard() {
 function showDoor(shut) {
   byId("door").hidden = !shut;
   document.body.classList.toggle("shut", shut);
-  for (const id of ["count", "link", "session"]) byId(id).hidden = shut;
+  for (const id of ["count", "link"]) byId(id).hidden = shut;
+  // At home it comes with the outside door, in `showSignIns`.
+  byId("session").hidden = shut || AT_HOME;
   showPlace();
 }
 
@@ -167,13 +172,19 @@ function whyNotSignedIn(status, code) {
 async function signOut(everywhere, problem) {
   problem.textContent = "";
   const { status } = await request("sign-out", SEND_LIMIT, post({ everywhere })).catch(() => ({}));
-  if (status === 204) keepSignIn(null);
+  if (status === 204 && AT_HOME) readAgain();
+  else if (status === 204) keepSignIn(null);
   // Still signed in: the board hasn't forgotten the sign-in, so the page mustn't look as if it had.
   else if (signIn) problem.textContent = t("signOut.not");
 }
 
 function showSignIns({ count, latest }) {
-  const text = count > 1 ? t("signedIn.many", { n: count, ago: ago(latest) }) : t("signedIn.one");
+  byId("session").hidden = false;
+  byId("sign-out").hidden = AT_HOME;
+  byId("sign-out-everywhere").hidden = !count;
+  const none = t(AT_HOME ? "signedIn.outsideNone" : "signedIn.one");
+  const some = AT_HOME ? "signedIn.outside" : "signedIn.many";
+  const text = count > (AT_HOME ? 0 : 1) ? t(some, { n: count, ago: ago(latest) }) : none;
   if (byId("signed-in").textContent !== text) byId("signed-in").textContent = text;
 }
 
@@ -227,7 +238,9 @@ async function openDevice() {
   byId("device-title").focus();
   byId("device").scrollIntoView({ block: "nearest" });
   showDevice();
-  if (!handout || handout.ended) await makeLink();
+  // Home gives out nothing that opens the outside door.
+  if (AT_HOME) byId("device-state").textContent = t("device.outside");
+  else if (!handout || handout.ended) await makeLink();
 }
 
 /** The link stays good: the owner may have just sent it to their phone. */
@@ -325,6 +338,7 @@ function qrPicture(text) {
 window.addEventListener("storage", ({ key }) => {
   if (key === SIGN_IN || key === null) useSignIn(storedSignIn(), "");
 });
+byId("device-new").hidden = AT_HOME;
 byId("sign-in").addEventListener("submit", (event) => {
   event.preventDefault();
   sendKey();

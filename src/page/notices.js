@@ -9,7 +9,36 @@ let signInsMade = null;
 
 // ---- a sign-in the owner hasn't seen ----
 
-function showNews({ made, unseen, lastMade }) {
+/** How many sign-ins outside this browser has told of at home. For the others the board knows it. */
+const TOLD = "keelboard.sign-ins-told";
+let told = null;
+
+function toldAtHome() {
+  try {
+    return Number(localStorage.getItem(TOLD) ?? NaN);
+  } catch {
+    return told ?? NaN;
+  }
+}
+
+function tellAtHome(made) {
+  told = made;
+  try {
+    localStorage.setItem(TOLD, made);
+  } catch {
+    // Storage is off: it holds until the page is reloaded.
+  }
+}
+
+/** What was there before the first look at home is no news, nor is a board with new keys. */
+function unseenAtHome(made) {
+  const known = toldAtHome();
+  if (!(known <= made)) tellAtHome(made);
+  return known <= made ? made - known : 0;
+}
+
+function showNews({ made, unseen: unseenHere, lastMade }) {
+  const unseen = AT_HOME ? unseenAtHome(made) : unseenHere;
   const news = byId("news");
   const isNew = unseen > 0 && (news.hidden || made > signInsMade);
   signInsMade = made;
@@ -35,6 +64,11 @@ function showNewsBar() {
 async function seen() {
   const problem = byId("news-problem");
   problem.textContent = "";
+  if (AT_HOME) {
+    tellAtHome(signInsMade);
+    readAgain();
+    return;
+  }
   const { status, data } = await request("sign-ins/seen", SEND_LIMIT, post({ made: signInsMade })).catch(() => ({}));
   if (status === 204) readAgain();
   else if (signIn) problem.textContent = t("news.notSaved", { why: whyNotSignedIn(status, data?.code) });
@@ -85,6 +119,7 @@ function lastGoodBackup(last) {
 
 const withCommands = (text) => text.split("`").map((part, i) => (i % 2 ? el("code", { textContent: part }) : part));
 
+if (AT_HOME) byId("news-what").replaceChildren(...withCommands(t("news.whatOutside")));
 byId("news-seen").addEventListener("click", seen);
 byId("news-sign-out").addEventListener("click", () => signOut(true, byId("news-problem")));
 byId("news-bar").addEventListener("click", () => {

@@ -33,7 +33,7 @@ function announce(text) {
 async function request(path, limit, options) {
   const signals = [AbortSignal.timeout(limit), options.signal].filter(Boolean);
   const sent = signIn;
-  const headers = { ...options.headers, ...(sent && { Authorization: `Bearer ${sent}` }) };
+  const headers = { ...options.headers, ...(sent && !AT_HOME && { Authorization: `Bearer ${sent}` }) };
   const reply = await fetch(`/api/${path}`, { ...options, headers, cache: "no-store", signal: AbortSignal.any(signals) });
   const text = await reply.text();
   let data = null;
@@ -57,7 +57,8 @@ class Unreadable extends Error {}
 
 /** Waits until there is something new, or with `now` for nothing. */
 async function readBoard(signal, now = cursor === null) {
-  const known = signInsMade === null ? "" : `&signIns=${signInsMade}&beside=${beside}`;
+  // At home there may be no sign-ins to know of.
+  const known = beside === null ? "" : `&signIns=${signInsMade ?? 0}&beside=${beside}`;
   const query = now ? "" : `?since=${cursor}${known}`;
   const { status, data } = await request(`board${query}`, POLL_LIMIT, { signal }).catch(() => {
     throw new Unreadable(t("link.lost"));

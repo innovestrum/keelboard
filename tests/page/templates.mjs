@@ -100,6 +100,9 @@ const CALLS = {
   "the board": `fetch(ORIGIN + "/api/board").then((r) => r.text())`,
   "the board without a check": `fetch(ORIGIN + "/api/board", { mode: "no-cors" }).then((r) => "reply " + r.type)`,
   "an answer": `fetch(ORIGIN + "/api/answers", { method: "POST", body: "{}" }).then((r) => r.text())`,
+  "an answer as the page sends it": `fetch(ORIGIN + "/api/asks/one/answer", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: '{"choice":"a","for":"2026-12-21T09:00:00Z","askVersion":1}' }).then((r) => r.text())`,
+  "an ask as an agent": `fetch(ORIGIN + "/api/agent/mine", { headers: { Authorization: "Role engineering" } }).then((r) => r.text())`,
   "a file by its board address": `fetch(ORIGIN + ask.data.secret).then((r) => r.text())`,
   "another ask's file": `fetch(location.href.split("#")[0] + ask.data.other).then((r) => (r.ok ? "opened" : ""))`,
 };
@@ -226,8 +229,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
   const isRunning = (id) => `${cardOf(id)}?.stage?.ready === true`;
 
   return {
-    async "a hostile template reaches neither the sign-in, the page nor the board"() {
-      await fresh({ templates: { mine: file("") } });
+    ...Object.fromEntries([["", undefined], [", at home without a key neither", "alone"]].map(([where, home]) => [`a hostile template reaches neither the sign-in, the page nor the board${where}`, async () => {
+      await fresh({ templates: { mine: file("") }, home });
       const [secret, other] = [await board("blob", { type: "text/csv", bytes: [1] }), await board("blob", { type: "text/csv", bytes: [2] })];
       await push("one", { template: "mine", data: { secret, other: other.replace("/_blob/", ""), own: secret } });
       await push("two", { data: { other } });
@@ -249,8 +252,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       // The template's own file is there, so the checks above can fail.
       assert.equal(await call(`fetch(ask.data.own).then((r) => r.arrayBuffer()).then((b) => b.byteLength)`), 1);
       assert.equal(await frame.get("self.origin"), "null");
+      assert.equal(await board("answer", { id: "one" }), null);
       return page;
-    },
+    }])),
 
     async "a hostile template sends nothing to another address, by any way that this browser has"() {
       let datagrams = 0;

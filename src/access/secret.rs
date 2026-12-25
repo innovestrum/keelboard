@@ -64,6 +64,11 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// Whether an agent would present this, a token that has ended or has a letter too few included.
+pub(crate) fn is_agents(presented: &str) -> bool {
+    presented.starts_with(Kind::Role.prefix())
+}
+
 /// The files key that goes with `sign_in`. Derived, so that every page load can set the same cookie
 /// again although the board stores only hashes. It doesn't lead back, and the label keeps it apart
 /// from the hash in the file.

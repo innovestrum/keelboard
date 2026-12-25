@@ -87,6 +87,20 @@ impl Access {
         self.tell_apart(found)
     }
 
+    /// The same for the page at the home door, which has no sign-in: what it has told of it knows itself.
+    pub fn news_at_home(&self) -> Result<News> {
+        let sql = "select sign_ins_made, last_sign_in_at from board";
+        let found = self.conn.query_row(sql, [], |r| {
+            Ok(News {
+                made: r.get(0)?,
+                unseen: 0,
+                last_made: r.get(1)?,
+                code: None,
+            })
+        });
+        self.tell_apart(found)
+    }
+
     /// What the browser with `sign_in` should tell; `None` if that has ended.
     pub fn news(&self, sign_in: &str) -> Result<Option<News>> {
         let Some((Kind::SignIn, hash)) = secret::parse(sign_in) else {

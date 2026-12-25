@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
@@ -3242,6 +3243,8 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
+
+Object.assign(checks, homeChecks({ board, browser, push, fresh, card, thief, answerTo, seconds, press, sendAll }));
 
 /** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

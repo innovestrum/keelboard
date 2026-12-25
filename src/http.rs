@@ -5,7 +5,11 @@
 //! cross-site requests (a foreign `Origin`, or `Origin: null` from a sandboxed frame or a file).
 //! It lets through any client that sends no `Origin` (CLI, `wget`, MCP clients), and any `Origin`
 //! whose host is allowed whatever its port: a reverse proxy in front may rewrite `Host`, and telling
-//! local callers apart is the job of the keys (`api::Door`), not this guard's.
+//! callers apart is the job of the door (`api::Door`), not this guard's.
+//! At the home door (ADR-0019), which asks for no key, it also has to stop a tunnel or a proxy that was
+//! pointed there by mistake: by the name it was called at, or by the headers it adds. It lets through a
+//! proxy that rewrites `Host` and adds none, and a program elsewhere that writes `Host: localhost`, if the
+//! port was published to its network.
 //! One route has only the `Host` half of it, because the page that calls it has no origin: the frame of
 //! a template (`api::frame`). It is for reading only, and its address is a secret.
 
@@ -20,11 +24,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use thiserror::Error;
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{watch, Mutex, Semaphore};
 use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
-use crate::api::{self, Api, Frames, Needs};
+use crate::api::{self, Api, Frames, Needs, MAX_PUSHES};
 use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
 use crate::listening::{End, Fetched, Heard, Listening, Patience, ToldProblems};
@@ -41,6 +45,8 @@ use range::Wanted;
 pub struct Board {
     store: Arc<Mutex<Option<Store>>>,
     signals: Arc<watch::Sender<Signals>>,
+    /// One for each push whose files may be in memory at once, whichever door it came in at.
+    pub(crate) pushes: Arc<Semaphore>,
 }
 
 /// What a waiting poll wakes on.
@@ -90,6 +96,7 @@ impl Board {
         Board {
             store: Arc::new(Mutex::new(Some(store))),
             signals: Arc::new(watch::Sender::new(signals)),
+            pushes: Arc::new(Semaphore::new(MAX_PUSHES)),
         }
     }
 
@@ -299,10 +306,12 @@ fn announce(store: &Store, signals: &watch::Sender<Signals>) {
     signals.send_if_modified(|s| std::mem::replace(&mut s.seq, seq) != seq);
 }
 
-/// The names a request may address the board by: the loopback ones and `KEELBOARD_ALLOWED_HOSTS`.
+/// The names a request may address the board by: the loopback ones and, at the outside door,
+/// `KEELBOARD_ALLOWED_HOSTS`.
 #[derive(Clone, Debug)]
 pub struct HostPolicy {
     names: Arc<[String]>,
+    is_home: bool,
 }
 
 pub(crate) const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
@@ -312,6 +321,14 @@ impl HostPolicy {
         let names = LOOPBACK.iter().map(|n| (*n).to_owned());
         HostPolicy {
             names: names.chain(extra.iter().cloned()).collect(),
+            is_home: false,
+        }
+    }
+
+    fn home() -> Self {
+        HostPolicy {
+            is_home: true,
+            ..Self::new(&[])
         }
     }
 
@@ -358,9 +375,19 @@ enum Refusal {
     Origin,
 }
 
-impl IntoResponse for Refusal {
-    fn into_response(self) -> Response {
+/// For a person who opens the home door from elsewhere, or finds out that others can.
+const NOT_HOME: &str = "host not allowed
+
+This is the door of a keelboard for its own computer, http://127.0.0.1 or http://localhost. It asks for no key.
+If you see this from another device, or through a tunnel or a proxy, that door is open to more than its computer.
+Close it: publish the port on 127.0.0.1 only, and point the tunnel at the outside door, which asks for a key:
+https://github.com/innovestrum/keelboard/blob/main/docs/run.md#let-other-devices-in
+";
+
+impl Refusal {
+    fn reply(self, policy: &HostPolicy) -> Response {
         let (status, why) = match self {
+            Refusal::Host if policy.is_home => (StatusCode::MISDIRECTED_REQUEST, NOT_HOME),
             Refusal::Host => (StatusCode::MISDIRECTED_REQUEST, "host not allowed\n"),
             Refusal::Origin => (StatusCode::FORBIDDEN, "origin not allowed\n"),
         };
@@ -369,8 +396,21 @@ impl IntoResponse for Refusal {
     }
 }
 
-/// Exactly one `Host`, allowed, and the URI's authority too when the request names one.
+/// What proxies and tunnels add, each by its own habit.
+const PROXIED: [&str; 5] = [
+    "forwarded",
+    "via",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-real-ip",
+];
+
+/// Exactly one `Host`, allowed, and the URI's authority too when the request names one. At home also nothing
+/// that came through a proxy.
 fn check_host(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refusal> {
+    if policy.is_home && PROXIED.iter().any(|name| headers.contains_key(*name)) {
+        return Err(Refusal::Host);
+    }
     let mut hosts = headers.get_all(header::HOST).iter();
     let host = match (hosts.next(), hosts.next()) {
         (Some(h), None) => h.to_str().map_err(|_| Refusal::Host)?,
@@ -404,14 +444,14 @@ fn check(policy: &HostPolicy, headers: &HeaderMap, uri: &Uri) -> Result<(), Refu
 async fn guard(State(policy): State<HostPolicy>, request: Request, next: Next) -> Response {
     match check(&policy, request.headers(), request.uri()) {
         Ok(()) => next.run(request).await,
-        Err(refusal) => refusal.into_response(),
+        Err(refusal) => refusal.reply(&policy),
     }
 }
 
 async fn guard_host(State(policy): State<HostPolicy>, request: Request, next: Next) -> Response {
     match check_host(&policy, request.headers(), request.uri()) {
         Ok(()) => next.run(request).await,
-        Err(refusal) => refusal.into_response(),
+        Err(refusal) => refusal.reply(&policy),
     }
 }
 
@@ -514,8 +554,11 @@ pub(crate) fn inert() -> [(HeaderName, &'static str); 2] {
     ]
 }
 
-/// Every route, the fallback included, sits behind the guard.
+/// The board as one door shows it. Every route, the fallback included, sits behind the guard. `policy` is for
+/// the outside door: at home (`api.door`) only this computer's own names count.
 pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
+    let is_home = api.door.is_home();
+    let policy = if is_home { HostPolicy::home() } else { policy };
     let files = Router::new()
         .route("/_blob/{id}", get(blob))
         .with_state(board.clone());
@@ -530,7 +573,7 @@ pub fn router(board: Board, policy: HostPolicy, api: Api) -> Router {
     Router::new()
         .route("/healthz", get(health))
         .with_state(board.clone())
-        .merge(page::routes(api.language))
+        .merge(page::routes(api.language, is_home))
         .merge(files)
         .nest("/api", api::routes(board, api, frames))
         .layer(middleware::from_fn_with_state(policy, guard))

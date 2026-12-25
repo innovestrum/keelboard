@@ -130,7 +130,7 @@ mod tests {
     fn each_refusal_has_the_class_of_what_the_agent_does_next() {
         let table = [
             (400, "malformed bad_cursor bad_query", Class::Mend),
-            (401, "no_token", Class::Setup),
+            (401, "no_token no_role", Class::Setup),
             (403, "not_a_role needs_passkey", Class::Setup),
             (403, "wrong_role", Class::Refused),
             (404, "not_found", Class::Refused),

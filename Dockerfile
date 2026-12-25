@@ -29,13 +29,15 @@ RUN addgroup -S -g 10001 keelboard \
     && adduser -S -D -H -h /data -u 10001 -G keelboard keelboard \
     && install -d -o keelboard -g keelboard -m 0700 /data
 COPY --from=build /keelboard /usr/local/bin/keelboard
+# Both doors (ADR-0019) listen to everything in here: who gets to them is up to how the host publishes them.
 # SQLITE_TMPDIR: the bundled SQLite spills temp files to disk, and under --read-only only /data is writable.
-ENV KEELBOARD_BIND=0.0.0.0 \
+ENV KEELBOARD_HOME_BIND=0.0.0.0 \
+    KEELBOARD_BIND=0.0.0.0 \
     KEELBOARD_DATA_DIR=/data \
     SQLITE_TMPDIR=/data
 USER 10001:10001
 VOLUME /data
-EXPOSE 8080
+# No EXPOSE: `docker run -P` would publish the door without a key to the whole network.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --start-interval=1s \
     CMD wget -q -T 2 -O /dev/null "http://127.0.0.1:${KEELBOARD_PORT:-8080}/healthz" || exit 1
 # Exec form: keelboard is PID 1 and gets docker stop's SIGTERM itself.

@@ -12,18 +12,21 @@ cargo install --git https://github.com/innovestrum/keelboard --locked
 
 The same command again brings a newer one. On Linux it works too, or copy the program out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
 
-## Tell it where the token is
-
-Make the token as in [Keys](run.md#keys), then:
+## Say which role it is
 
 ```sh
-export KEELBOARD_TOKEN_FILE=~/engineering.token
+export KEELBOARD_ROLE_NAME=engineering
 ```
+
+That is all for a board on this computer. Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once for a project, so that it is the same in every call.
+
+A board's [outside door](run.md#let-other-devices-in) takes no name, only a token. Make one as in [Keys](run.md#keys), and set `KEELBOARD_TOKEN_FILE=~/engineering.token` in place of the name. It works at home too, so agents that have one need no change.
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `KEELBOARD_ROLE_NAME` | none | The role, at the home door. Refused beside a token: one of the two would be ignored. |
 | `KEELBOARD_TOKEN_FILE` | none | The file with the role's token. Refused if other users can open it: `chmod 600`. |
-| `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the two. |
+| `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the three. |
 | `KEELBOARD_URL` | `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |
 
 ## Command line
@@ -62,7 +65,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 | 2 | The command, the ask or a file is wrong |
 | 3 | Refused as things stand: read `code`, and `answer` if it is there |
 | 4 | No reply, or the board is busy: the same command again, later |
-| 5 | The token, the address or the board's version is wrong, or this isn't allowed: that takes a person |
+| 5 | The role, its token, the address or the board's version is wrong, or this isn't allowed: that takes a person |
 | 6 | `--wait`: the time is over, nothing new |
 
 ### Templates that agents write
@@ -88,12 +91,12 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## MCP server
 
-The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) and [make a token](run.md#keys) first.
+The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) first.
 
 **Claude Code, for you in one project.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
 
 ```json
-{"env": {"KEELBOARD_TOKEN_FILE": "/Users/me/engineering.token"}}
+{"env": {"KEELBOARD_ROLE_NAME": "engineering"}}
 ```
 
 ```sh
@@ -101,17 +104,17 @@ claude mcp add keelboard -- keelboard mcp
 claude mcp list                              # keelboard: … ✔ Connected
 ```
 
-If `KEELBOARD_TOKEN_FILE` is exported in the terminal in which you start `claude`, the first step isn't needed: the server and the agent's shell both get it from there. A client that you start in another way, such as a desktop app or an editor, doesn't see that variable.
+If `KEELBOARD_ROLE_NAME` is exported in the terminal in which you start `claude`, the first step isn't needed: the server and the agent's shell both get it from there. A client that you start in another way, such as a desktop app or an editor, doesn't see that variable.
 
-"Connected" says that the server runs, not that the token is right: ask the agent to read the inbox. With the settings only in the server, `claude mcp add keelboard --env KEELBOARD_TOKEN_FILE=/Users/me/engineering.token -- keelboard mcp`, the tools work and the wait in the background, below, doesn't.
+"Connected" says that the server runs, not that it reaches the board: ask the agent to read the inbox. With the settings only in the server, `claude mcp add keelboard --env KEELBOARD_ROLE_NAME=engineering -- keelboard mcp`, the tools work and the wait in the background, below, doesn't.
 
-**For everybody in a project,** `.mcp.json` in its root. It holds no token and no path, because each person has their own in `.claude/settings.local.json`:
+**For everybody in a project,** `.mcp.json` in its root. The role can stand there too, as `"env": {"KEELBOARD_ROLE_NAME": "engineering"}`. A token can't: each person has their own, in `.claude/settings.local.json`:
 
 ```json
 {"mcpServers": {"keelboard": {"command": "keelboard", "args": ["mcp"]}}}
 ```
 
-Another client gets the same command, `keelboard mcp`, and the variable `KEELBOARD_TOKEN_FILE`. Use the full path of the program if the client doesn't find it. Only Claude Code has been tried.
+Another client gets the same command, `keelboard mcp`, and the variable `KEELBOARD_ROLE_NAME`. Use the full path of the program if the client doesn't find it. Only Claude Code has been tried.
 
 | Tool | Arguments |
 |---|---|
@@ -126,4 +129,4 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 - **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
 - **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.
 - **To wait for hours,** the agent runs `keelboard inbox --wait 8h` in the background. Claude Code tells it when that ends. Allow it with `Bash(keelboard inbox:*)`.
-- **Without a token or a board** the server starts all the same, and each tool says what is missing. A new token in the same file counts at once; a changed variable needs a new session.
+- **Without a role or a board** the server starts all the same, and each tool says what is missing. A new token in the same file counts at once; a changed variable needs a new session.

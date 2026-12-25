@@ -8,9 +8,9 @@ Rust 1.89 or newer (`rust-version` in `Cargo.toml`). In a clone of the repositor
 cargo test
 cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cargo deny check          # cargo install cargo-deny
-cargo run --example demo                  # the page with sample asks: http://127.0.0.1:8080; prints the key to sign in with
+cargo run --example demo                  # the page with sample asks: http://127.0.0.1:8080
 KEELBOARD_DATA_DIR=/tmp/kb cargo run      # an empty board on the same address
-KEELBOARD_DATA_DIR=/tmp/kb cargo run -- owner-key   # the key to sign in to it with
+KEELBOARD_DATA_DIR=/tmp/kb KEELBOARD_OUTSIDE_PORT=8081 cargo run      # the same with an outside door, and -- owner-key makes the key for it
 curl http://127.0.0.1:8080/healthz        # ok
 ```
 
@@ -79,7 +79,7 @@ The README is for somebody who has never heard of keelboard: common words, short
 - Amber is the owner, blue the agent, coral what goes wrong, green the work that goes on.
 - No text under 18 px at a width of 800, or a phone can't show it.
 
-`assets/*.png` are the page of the demo at double density, light and dark: `page` in a window of 1200 × 860 px, high enough for the list of the keys, and, as `page-phone`, of 390 × 800 with touch in place of a mouse, or the options have numbers there too; the others are the middle column in a window of 1000 × 760. `form` is [free-delivery.html](examples/free-delivery.html), saved on the demo's board with a role token. A change that can be seen in them brings new ones.
+`assets/*.png` are the page of the demo at double density, light and dark: `page` in a window of 1200 × 860 px, high enough for the list of the keys, and, as `page-phone`, of 390 × 800 with touch in place of a mouse, or the options have numbers there too; the others are the middle column in a window of 1000 × 760. `form` is [free-delivery.html](examples/free-delivery.html), saved on the demo's board by an agent. A change that can be seen in them brings new ones.
 
 In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says.
 

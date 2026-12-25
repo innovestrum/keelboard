@@ -49,6 +49,9 @@ struct Bench {
     board: Board,
     server: Option<Running>,
     addr: SocketAddr,
+    /// Serves the home door in place of the outside one: `alone`, or `beside` that one.
+    home: Option<String>,
+    outside: Option<Running>,
     project_name: Option<String>,
     owner: Owner,
     patience: Patience,
@@ -78,6 +81,8 @@ impl Bench {
             patience: LONG_UP,
             server: None,
             addr: "127.0.0.1:0".parse().unwrap(),
+            home: None,
+            outside: None,
             project_name: None,
             owner: Owner::of(&temp_dir()),
             auto_send: Config::default().auto_send,
@@ -89,9 +94,24 @@ impl Bench {
     }
 
     fn start(&mut self) {
+        let outside = Door::new(&self.owner.data_dir);
+        let door = match self.home.as_deref() {
+            None => outside,
+            Some(how) => {
+                let beside = how == "beside";
+                self.outside = beside.then(|| self.serve("127.0.0.1:0".parse().unwrap(), outside));
+                Door::home(&self.owner.data_dir, beside)
+            }
+        };
+        let server = self.serve(self.addr, door);
+        self.addr = server.addr;
+        self.server = Some(server);
+    }
+
+    fn serve(&self, addr: SocketAddr, door: Door) -> Running {
         let api = Api {
             project_name: self.project_name.clone(),
-            door: Door::new(&self.owner.data_dir),
+            door,
             auto_send: self.auto_send,
             ref_links: self.ref_links.clone(),
             language: self.language,
@@ -100,15 +120,14 @@ impl Bench {
         let policy = HostPolicy::new(&[HTTPS_NAME.into()]);
         let app = router(self.board.clone(), policy, api);
         let limits = Limits::from(&Config::default());
-        let server = start_at(self.addr, app, self.board.clone(), limits);
-        self.addr = server.addr;
-        self.server = Some(server);
+        start_at(addr, app, self.board.clone(), limits)
     }
 
     /// Stops the server and keeps the store, as a restarted process finds it.
     fn stop(&mut self) {
         if let Some(server) = self.server.take() {
             stop(server);
+            self.outside.take().map(stop);
             let store = self.board.take().unwrap();
             self.hold(store);
         }
@@ -188,6 +207,7 @@ impl Bench {
                 *self = Bench::new();
                 self.stop();
                 self.project_name = step["name"].as_str().map(Into::into);
+                self.home = step["home"].as_str().map(Into::into);
                 self.know_templates(step["templates"].as_object());
                 self.ref_links =
                     serde_json::from_value(step["refLinks"].clone()).unwrap_or_default();
@@ -203,6 +223,7 @@ impl Bench {
             // What a browser that signed in before has kept.
             "signed-in" => json!(self.owner.sign_in),
             "address" => json!(format!("http://{}", self.addr)),
+            "outside" => json!(format!("http://{}", self.outside.as_ref().unwrap().addr)),
             "key" => json!(self.owner.key.reveal()),
             // As `owner-key` does it; with no key, as on a board from before there were any.
             "new-key" => {

@@ -2,20 +2,20 @@
 
 Every route of a board: those of its page, and the six calls for agents. An agent is better off with the [command line or the MCP server](agents.md), which count the bytes of a file, keep the token out of the process list and send again what may be sent twice.
 
-Every request passes a Host and Origin check first ([Configure](run.md#configure)).
+Every request passes a Host and Origin check first ([Configure](run.md#configure)). What it needs besides depends on the [door](run.md#who-gets-in) it comes in at: nothing at home, a key outside.
 
 ## The page and the files
 
 | Route | Answer |
 |---|---|
 | `GET /healthz` | `200 ok` once SQLite answers, `503` otherwise. For the container `HEALTHCHECK`: `wget -qO- http://127.0.0.1:8080/healthz`. |
-| `GET /_blob/{id}` | For the signed-in owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. With `Range: bytes=…`, one part of it: `206`, or `416` outside the file; several ranges get the whole file. Served as stored: png, jpeg, gif, webp, webm/mp4/ogg/mpeg/wav audio and webm/mp4 video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](decisions/0005-blob-storage-and-rotation.md)). |
+| `GET /_blob/{id}` | For the owner. The blob an ask names, `404` if unknown, rotated out or gone with its ask; the board also clears files over 7 days old that no ask names, once an hour. With `Range: bytes=…`, one part of it: `206`, or `416` outside the file; several ranges get the whole file. Served as stored: png, jpeg, gif, webp, webm/mp4/ogg/mpeg/wav audio and webm/mp4 video inline; anything else, SVG and HTML included, as an `application/octet-stream` download. Always `nosniff` and a sandboxing CSP ([ADR-0005](decisions/0005-blob-storage-and-rotation.md)). |
 | `GET /`, `/board.css` and the scripts `index.html` names | The owner's page, built into the binary. Open to anybody: it has the sign-in form and no board data. It loads nothing from another address, and its policy allows no inline script and no frame around it. |
-| `GET /api/sign-in` | Whether the board has an owner's key. Open to anybody. |
-| `POST /api/sign-in` | `{"key"}`, the owner's key, or `{"code"}`, a device code. Gives the browser its sign-in, and a cookie that opens files only. |
+| `GET /api/sign-in` | Outside only. Whether the board has an owner's key. Open to anybody. |
+| `POST /api/sign-in` | Outside only. `{"key"}`, the owner's key, or `{"code"}`, a device code. Gives the browser its sign-in, and a cookie that opens files only. |
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
-| `POST /api/device-code` | `{}`. A code that signs one other device in, once, for 5 minutes. |
-| `POST /api/sign-ins/seen` | `{"made"}`: how many sign-ins the notice told of. `204`. |
+| `POST /api/device-code` | Outside only. `{}`. A code that signs one other device in, once, for 5 minutes. |
+| `POST /api/sign-ins/seen` | Outside only. `{"made"}`: how many sign-ins the notice told of. `204`. |
 | `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
 | `POST /api/answers` | Saves all that the owner has prepared in one write, `{"answers": {"<id>": {…}}}`, each as in the next line. Replies with the `saved` and the `refused` ones by id; a refused one holds up no other. |
 | `POST /api/asks/{id}/answer` | Saves one answer, `{"choice", "note", "for", "askVersion"}`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. What a template made goes along as `words`, `data`, `wordsFor`, `template` and `madeFor` ([ADR-0017](decisions/0017-templates.md)). |
@@ -26,11 +26,11 @@ Every request passes a Host and Origin check first ([Configure](run.md#configure
 | `POST /api/asks/{id}/reopen` | Opens a settled ask for a new answer, `{"endedAt"}`: its `settledAt`. `204`. |
 | `POST /api/asks/delete` | Deletes asks that have ended, `{"asks": {"<id>": "<endedAt>"}}`. Replies with those it `kept`, because they no longer have that end. |
 
-These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. All but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`, with a role token `403 not_owner`. A program that runs as your user, or can use Docker, can still get around that ([ADR-0011](decisions/0011-keys-and-sign-in.md)).
+These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page-and-api.md) has the exact shapes and every refusal's status and `code`. Outside, all but `sign-in` take only the signed-in owner, `Authorization: Bearer <sign-in>`: without one it is `401 signed_out`. At home they take everybody who doesn't say that they are an agent ([ADR-0019](decisions/0019-two-doors.md)). With a role's name or token it is `403 not_owner` at both. An answer has `"auth": "owner-key"` from outside and `"auth": "local"` from home.
 
 ## Calls for agents
 
-With a role token, `Authorization: Bearer kbr_…`. The token says which role it is.
+At home, `Authorization: Role engineering`. Outside, and at home if you like, a role token, `Authorization: Bearer kbr_…`: it says which role it is. **Only the owner answers, on the page.** Nothing stops an agent from calling the routes above at home, so this is a rule.
 
 | Route | Answer |
 |---|---|
@@ -45,7 +45,7 @@ With a role token, `Authorization: Bearer kbr_…`. The token says which role it
 | `POST /api/agent/template/remove` | `{"name", "version"}`. No new ask can name it; those that are up keep it. |
 
 ```sh
-auth="Authorization: Bearer $(cat ~/engineering.token)"       # from run.md, Keys
+auth="Authorization: Role engineering"       # outside: "Authorization: Bearer $(cat ~/engineering.token)"
 curl -H "$auth" --json '{"id":"guest-orders","ask":{"title":"Guest orders","question":"Do we keep them?","options":[{"key":"a","label":"Keep"},{"key":"b","label":"Remove"}]}}' \
   http://127.0.0.1:8080/api/agent/push
 curl -H "$auth" 'http://127.0.0.1:8080/api/agent/inbox?since=0'     # answer it on the page meanwhile

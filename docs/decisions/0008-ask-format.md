@@ -76,7 +76,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 
 `words` to `template` are what the ask's template made ([0017](0017-templates.md)), and `madeFor` is there too if it was for an older version of the ask. `words` are for the owner, up to 4,000 characters, `data` is for the agent, up to 16 KiB, and `wordsFor` is the option they go with.
 
-`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
+`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)), or `local`, given on the board's own computer, where nobody is asked for a key ([0019](0019-two-doors.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
 | cruiso's field | Now | Rule |
 |---|---|---|
