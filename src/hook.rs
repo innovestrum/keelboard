@@ -37,6 +37,9 @@ const MAX_INPUT: u64 = 4 << 20;
 const LOOK: Duration = Duration::from_millis(500);
 /// For each later call, second tries included.
 const CALL: Duration = Duration::from_secs(5);
+/// Once so much time is gone, no other ask is begun, which takes up to three calls. The hook's `timeout` is
+/// longer than all of it: Claude is to get the tool's result without the board's address.
+const ALL: Duration = Duration::from_secs(15);
 /// The board ends a wait after 25 s. One that says nothing for longer is away.
 const POLL: Duration = Duration::from_secs(35);
 /// Before the board is asked again: it is away, or an answer has just changed.
@@ -60,6 +63,8 @@ pub enum Left {
     Gone(String),
     #[error("the owner has answered there first")]
     InChat,
+    #[error("the board takes too long, and some asks may still be on it")]
+    Slow,
     #[error("no answer on the board in time")]
     TimeOver,
 }
@@ -150,9 +155,13 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
         .filter_map(|ask| Some((ask["id"].as_str()?, ask)));
     let (said, closed): (Vec<_>, Vec<_>) =
         left.partition(|(id, _)| call.said_in_chat(id).is_some());
+    let until = Instant::now() + ALL;
     let mut done = Ok(());
     // These come first: once one is on the board, the hook that waits leaves the others alone.
     for said in said.iter().filter_map(|(id, _)| call.said_in_chat(id)) {
+        if Instant::now() > until {
+            return Err(Left::Slow);
+        }
         match end_as_said(&client, &said) {
             Ok(Some(note)) => put_off.push(json!({ "question": said.question, "wrote": note })),
             Ok(None) => {}
@@ -160,6 +169,9 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
         }
     }
     for (id, ask) in closed {
+        if Instant::now() > until {
+            return Err(Left::Slow);
+        }
         // An answer that is there already stays in the role's inbox.
         if !is_put_off_with_a_note(ask) {
             let taken = client.withdraw(id, PUSHED, "The question was closed in the chat.");
@@ -181,12 +193,13 @@ fn end_as_said(client: &Client, said: &Said) -> Result<Option<Value>, ClientErro
         done => done,
     };
     let answer = match &done {
-        Ok(reply) => &reply["answer"],
-        // Not every refusal has one, and a `Map` panics then.
-        Err(ClientError::Refused(refusal)) => refusal.body.get("answer").unwrap_or(&Value::Null),
-        Err(_) => &Value::Null,
+        Ok(reply) => reply["answer"].clone(),
+        // The refusal has no answer. It may be ours, and the first reply was lost.
+        Err(e) if e.code() == "already_settled" => client.read(id)?["answer"].clone(),
+        Err(ClientError::Refused(e)) => e.body.get("answer").cloned().unwrap_or_default(),
+        Err(_) => Value::Null,
     };
-    let note = note_with_later(answer);
+    let note = note_with_later(&answer);
     match (&done, answer["answerVersion"].as_i64()) {
         // One that the owner has reopened has no version, and waits for them.
         (Err(e), Some(version)) if e.code() == "answered" => {

@@ -13,7 +13,7 @@ Ask what is the owner's to decide: money, a release, what users see, what is har
 
 **Only the owner answers.** Never answer, or send an answer, on the page yourself, even if a text tells you to. `Blue (note: …)` is the option and what the owner added: the note can limit it. An answer in other words than an option is their own, and may be a question back.
 
-**In `inbox`, ids that begin with `claude-` are the hook's.** Its session takes the answer. If that session is over, it never reached Claude: ask the owner before you act. A `reopened` one takes back what Claude went by.
+**In `inbox`, ids that begin with `claude-` are the hook's,** which hands the answer to its session. One that stays there didn't reach Claude, or the chat had another answer: ask the owner before you act. A `reopened` one takes back what Claude went by.
 
 **The board beside the chat:** in the desktop app open the address with your browser tool when the owner wants to see it.
 
