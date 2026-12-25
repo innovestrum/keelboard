@@ -534,10 +534,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const waits = (attack) => file(waiting(attack), "<button>Harmless</button>");
       const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
       const anew = `<button>Harmless</button><script>${waiting(steal)}
-        addEventListener("message", ({ data }) => data.ping && parent.postMessage({ keelboard: 1, pong: data.ping }, "*"));
-        // The board's script still tells of the new height, some drawings later.
-        const drawn = (more) => requestAnimationFrame(() => (more ? drawn(more - 1) : (window.isMute = true)));
-        drawn(5);</script>`;
+        // Not between the press and the end of it: where the browser doesn't tell, any word would be one of the press.
+        addEventListener("message", ({ data }) => data.ping && (left || !pressed) && say({ pong: data.ping }));
+        window.isMute = true;</script>`;
       const templates = {
         steals: waits(`${steal} ask.answer({ choice: "b" });`),
         // Rids itself of the board's own script, so that the page hears nothing of the press.
@@ -556,8 +555,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await page.get(`${cardOf(id)}.pick("a")`);
         await seconds(0.5);
         const frame = await browser.frameIn(page);
-        await bringIntoSight(page, id);
-        if (id === "mutes") await until("it is mute", () => frame.get("window.isMute"));
+        if (id === "mutes") await until("it is rid of the board's script", () => frame.get("window.isMute"));
         await pressIn(page, frame, id, "button");
         await seconds(0.4);
         if (id === "mutes") assert.equal(await page.get(`${cardOf(id)}.stage.pressedAt === -Infinity`), true, "it isn't mute");
