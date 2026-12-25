@@ -2678,6 +2678,14 @@ const checks = {
     await press(page, "archive-reopen");
     await yes(page);
     await page.until("it waits for the owner", `${card("one")} && ${tagged("one", "Reopened")}`);
+    // What the agent wrote is there to be read, and never goes out as the owner's.
+    assert(await page.get(says("one", `What the agent engineering had put here no longer counts: Keep, “${hostile}”`)));
+    assert.deepEqual(await page.get(`(({ note, options, again }) => [note.value, options.querySelectorAll(":checked").length, again.hidden])(opened.part)`), ["", 0, true]);
+    await page.get(`${card("one")}.querySelector("input[value=b]").click()`);
+    await sendAll(page);
+    await until("the owner's own answer is there", async () => (await answerTo("one")).choice === "b");
+    const own = await answerTo("one");
+    assert.deepEqual([own.note, own.via.kind], ["", "page"]);
     return page;
   },
 

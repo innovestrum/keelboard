@@ -652,6 +652,10 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
         out["note"] = note.into();
     }
     put_prepared(&mut out, answer, detail);
+    // What the owner had written here before a relayed answer took its place (ADR-0021).
+    if let Some(later) = doc.get("later").filter(|_| detail == Detail::Whole) {
+        out["later"] = later.clone();
+    }
     if kind != "later" && corrected_since(ask, answer) {
         out["corrected"] = true.into();
     } else if let Some(label) = label(ask, doc) {

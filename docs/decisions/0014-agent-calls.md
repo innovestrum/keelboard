@@ -138,7 +138,7 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 409 | `closed` | does nothing: settled or withdrawn before |
 | 409 | `not_answered` | waits |
 | 409 | `answer_moved` | records `answer`, the new one, and settles that. If it has no `answerVersion` (`later`, `reopened`), there is nothing to record: it waits |
-| 409 | `answered` | settles `answer`, or waits if it is `reopened`. For `relay` too: what the owner has said on the board counts |
+| 409 | `answered` | settles `answer`, or waits if it is `reopened`. For `relay` too: what the owner has said on the board counts, and after a reopening it waits, also if the answer is `later` |
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file; makes a template smaller than 1 MiB |

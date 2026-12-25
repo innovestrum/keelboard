@@ -121,6 +121,7 @@
   "answer.empty": "Nothing is marked, so your earlier answer still counts.",
   "answer.notSent": "Not sent. Your text is kept. Send it again.",
   "answer.reopened": "You have reopened this ask. The answer below no longer counts: send it again or give another one. What the agent has done already isn't undone.",
+  "answer.reopenedRelayed": "You have reopened this ask. Only you can answer it now. What the agent has done already isn't undone. What the agent {role} had put here no longer counts: {said}",
   "answer.reopenedNow": "Ask reopened. It waits for your new answer.",
   "answer.openAlready": "This ask was open already.",
   "options.name": "Options",

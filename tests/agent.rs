@@ -1369,6 +1369,13 @@ fn an_answer_from_elsewhere_ends_the_ask_and_a_reopening_tells_the_agent() {
     assert_refused(&again, 409, "already_settled", "its reply was lost");
     assert_eq!(again.2["record"], "docs/12.md");
 
+    assert_eq!(board.eng.push("later", ask()).0, 200);
+    board.answer("later", Some("later"), "After Friday");
+    let body = json!({ "id": "later", "version": 1, "quote": "Neither" });
+    let told = board.eng.does("relay", body)["answer"].clone();
+    assert_eq!(told["later"]["note"], "After Friday");
+    assert_eq!(board.eng.reads("mine?id=later")["answer"], told);
+
     let waiting = board.eng.waits(&board.eng.reads("inbox")["cursor"]);
     std::thread::sleep(SETTLED);
     board.reopen("q");

@@ -28,7 +28,7 @@ POST /api/agent/relay     {"id":"guest-orders","version":1,"choice":"a","quote":
 - **Evidence is a quote, a link, or both.** Without either it is refused (`no_evidence`). The board checks that it is there, not that it is true.
 - **Only what the owner has really said,** never what an agent concludes from it. The command's help and the tool's text say so.
 - **Answered and settled in one write.** The agent has the answer already, so nothing is left to fetch. It writes the decision down first and acts after the call, as with `settle`.
-- **The quote is the answer's `note`.** So the page, `mine` and a reopened ask show it with no field of their own, and `kind` says by itself that it may limit the choice.
+- **The quote is the answer's `note`.** So the page and `mine` show it with no field of its own, and `kind` says by itself that it may limit the choice.
 
 ### How it is marked: `auth` and `via`
 
@@ -41,15 +41,16 @@ The two can't disagree: one function writes both, and no caller can send either.
 
 ### What wins
 
-- **An answer given on the board.** Relaying is then refused with that answer (`answered`). "Later" is no decision, so it doesn't stand in the way.
-- **A reopening.** "Reopen" is how the owner says "I never said that". The ask comes back through `inbox` as `reopened` and wakes an agent that waits. **Relaying is refused from then on:** otherwise an agent could lock the ask again with the same quote. The next answer is given on the board, also if the owner has said it in the chat once more.
-- **The first of two.** The second gets `already_settled` with the first one's `record`, as with `settle`. That is also how an agent whose reply was lost recognises its own.
+- **An answer given on the board.** Relaying is then refused with that answer (`answered`). "Later" is no decision, so it doesn't stand in the way. What the owner wrote with it isn't lost: it stands as `later` in the answer, in the reply and in `mine?id=`, because it is in no inbox and can say more than the answer from the chat. The agent reads it before it acts.
+- **A reopening.** "Reopen" is how the owner says "I never said that". The ask comes back through `inbox` as `reopened` and wakes an agent that waits. **Relaying is refused from then on:** otherwise an agent could lock the ask again with the same quote. That holds for the ask for good, also after a "later": the event log knows the reopening. The refusal is `answered`, and the agent waits. The next answer is given on the board, also if the owner has said it in the chat once more.
+- **The first of two.** The second gets `already_settled` with the first one's `record`, as with `settle`. That is also how an agent whose reply was lost recognises its own, so it should send a `record`. Without one it can't tell, and doesn't act.
 
 ### On the page
 
 - **The archive** shows the choice as with any answer, then the owner's words in quotation marks, "today, 09:12 · relayed by the agent engineering", and "Where you said it: …". The time is when it came to the board.
 - **`link` becomes a link only if it is a plain `http` or `https` address,** with no user name in it and not to this board. Otherwise it is text.
 - **An open ask that ends this way** says which agent has put an answer there, and that the owner can reopen it. What they were writing isn't lost ([0009](0009-default-page-and-api.md)).
+- **A reopened one** says what the agent had put there, to be read only. The form is empty and there is no "Same answer again": an agent's words must not go out as the owner's own.
 - **No warning colour.** A relayed answer is the agreed way; a direct one (0020) is a slip.
 
 ### Refusals

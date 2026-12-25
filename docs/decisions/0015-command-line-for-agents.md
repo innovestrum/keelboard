@@ -85,7 +85,7 @@ This is what a harness runs in the background to be told of an answer (#23, #72)
 
 If the board isn't reached, the reply doesn't come through whole, or it is `busy`, `stopping`, `502`, `503` without a code or `504`: the same bytes again after 0.5, 1, 2 and 4 s, as long as that is within 10 s of the first failure. Then exit code 4. No other refusal is sent again.
 
-That is safe because the board takes every call twice (0014). `settle` is the one where the second try is refused for what the first one did: `already_settled`, and the client adds `"resent": true`. It doesn't turn that into a success, because another session of the role may have been first. The agent compares `record` with its own link, as 0014 says.
+That is safe because the board takes every call twice (0014). `settle` and `relay` are the ones where the second try is refused for what the first one did: `already_settled`, and the client adds `"resent": true`. It doesn't turn that into a success, because another session of the role may have been first. The agent compares `record` with its own link, as 0014 says. Without a `--record` it can't tell, and doesn't act.
 
 If one of the tries may have reached the board, the failure is `no_reply` and says so, even if the last one didn't connect.
 

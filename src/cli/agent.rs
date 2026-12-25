@@ -34,11 +34,13 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
        --record <text>       where the decision is written down
   settle <id> --removed      take note that the owner removed the ask
   relay <id> --version <n>   the owner has answered your open ask elsewhere, say in a chat: put that on
-                             the board, settled. Only what they said, never what you conclude
+                             the board, settled. Only what they said, never what you conclude. "later"
+                             in the reply is what they had written here before: read it first
        --choice <key>        the option they took; left out, the quote is the answer
        --quote <text>        their own words
        --link <text>         where they said it. A quote, a link or both have to be there
-       --record <text>       where the decision is written down
+       --record <text>       where the decision is written down. If a reply is lost, it tells your own
+                             relaying from another session's
   withdraw <id> --version <n> --reason <text>     take back an ask nobody has answered
   mine                       your asks, and where each one stands
   mine <id>                  one ask with its texts: yours, or a draft of another role

@@ -1,6 +1,7 @@
 //! An answer that the owner gave somewhere else, put on the board by the role that asked (ADR-0021).
 
-use serde_json::json;
+use rusqlite::Transaction;
+use serde_json::{json, Map, Value};
 
 use super::answers::{put_answer, MAX_WORDS_CHARS};
 use super::ending::{
@@ -45,6 +46,7 @@ impl Store {
         }
         check_open(&live)?;
         refuse_answered(&tx, &live)?;
+        refuse_reopened(&tx, before.as_ref(), &id)?;
         check_version(&live, version)?;
         check_choice(&live, choice.as_deref(), quote.as_deref())?;
         let via = Via::Relayed {
@@ -58,6 +60,9 @@ impl Store {
         if let Some(record) = record {
             doc["record"] = record.into();
         }
+        if let Some(later) = before.as_ref().and_then(put_off_with) {
+            doc["later"] = later;
+        }
         let answer = put_answer(&tx, &id, before.as_ref(), doc)?;
         let patch = json!({ "status": "settled", "settledAt": now });
         let ask = change(&tx, live, patch)?;
@@ -68,6 +73,34 @@ impl Store {
         let answer = Some(answer);
         Ok(Exchange { ask, answer })
     }
+}
+
+/// Also once a "later" has taken the place of the answer that was marked. The log never forgets.
+fn refuse_reopened(tx: &Transaction, before: Option<&Versioned>, id: &str) -> Result<()> {
+    let sql = "select exists(select 1 from events where subject = ?1 and kind = 'ask.reopened')";
+    match before {
+        Some(answer) if tx.query_row(sql, [id], |r| r.get(0))? => Err(Error::Answered {
+            id: id.into(),
+            answer: Box::new(answer.clone()),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// What the owner has written here with "later". It is in no inbox, so the role may not know it, and it can
+/// say more than the relayed answer does.
+fn put_off_with(later: &Versioned) -> Option<Value> {
+    let said = |name: &&str| {
+        let value = later.doc.get(*name)?;
+        let is_empty = value.as_str() == Some("");
+        (!is_empty).then(|| ((*name).to_owned(), value.clone()))
+    };
+    let mut kept: Map<_, _> = ["note", "words", "data"].iter().filter_map(said).collect();
+    if kept.is_empty() {
+        return None;
+    }
+    kept.insert("at".into(), later.doc["at"].clone());
+    Some(kept.into())
 }
 
 fn check_choice(live: &Versioned, choice: Option<&str>, quote: Option<&str>) -> Result<()> {

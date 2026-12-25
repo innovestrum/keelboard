@@ -3014,14 +3014,37 @@ fn an_answer_of_the_owners_own_wins_over_a_relayed_one() {
         ..relayed("undone", Some("a"), "light")
     };
     assert!(matches!(s.relay(&ENG, again), Err(Error::Answered { .. })));
+    // Putting it off isn't giving in: the reopening is remembered.
+    let later = answer(Some("later"), "", T1);
+    s.answer_ask("undone", later).unwrap();
+    let again = Relayed {
+        version: open.version,
+        ..relayed("undone", Some("a"), "light")
+    };
+    assert!(matches!(s.relay(&ENG, again), Err(Error::Answered { .. })));
     // The same answer, now from the owner, is another one.
     let own = s
         .answer_ask("undone", answer(Some("a"), "light", T1))
         .unwrap();
     assert_eq!(
         (own.version, own.doc.get("auth"), own.doc.get("via")),
-        (2, None, None)
+        (3, None, None)
     );
+}
+
+/// "Later" is in no inbox, so the role may not have read what came with it.
+#[test]
+fn a_relayed_answer_keeps_what_the_owner_wrote_here_with_later() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    let mut later = answer(Some("later"), "not before the sale", T1);
+    later.prepared = with_data(json!({ "marks": [3] }));
+    let later = s.answer_ask("q", later).unwrap();
+    s.relay(&ENG, relayed("q", Some("a"), "light")).unwrap();
+    let kept = s.answer("q").unwrap().unwrap().doc["later"].clone();
+    let want =
+        json!({ "note": "not before the sale", "data": { "marks": [3] }, "at": later.doc["at"] });
+    assert_eq!(kept, want);
 }
 
 /// The owner presses "Send" while an agent relays, and two sessions of a role relay the same.

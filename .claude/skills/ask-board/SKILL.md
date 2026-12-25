@@ -37,7 +37,8 @@ Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows 
 - Not needed any more → `keelboard withdraw <id> --version <n> --reason <why, for the owner>`.
 - The owner decided it in chat → `Owner (chat, <date>): …` on the issue, then `keelboard relay <id> --version <n> --choice <key> --quote <their words> --record <the comment's URL>`, and act.
   - `--quote` is what they wrote, word for word, without what is private or a secret. No option fits → leave `--choice` out. Unclear which one → ask in chat, relay nothing.
-  - `answered` → what is on the board counts: **answers**. With `kind: reopened` in it the owner has undone it: they answer on the page.
+  - `answered` → what is on the board counts: **answers**. With `kind` `reopened` or `later` in it the owner had undone a settling: they answer on the page.
+  - `later` in the reply is what they had written on the board before. It says something else → ask in chat before acting.
   - Never for what belongs in chat (Store).
 
 ## wait

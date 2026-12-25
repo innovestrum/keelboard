@@ -201,6 +201,10 @@ class Card {
     return !this.closed && Boolean(this.answer?.reopened);
   }
 
+  get takenBackRelay() {
+    return this.reopened && isRelayed(this.answer);
+  }
+
   get waiting() {
     return !this.gone && !this.closed && (!this.answer || this.reopened);
   }
@@ -211,6 +215,8 @@ class Card {
 
   /** What the form holds when the owner has changed nothing. */
   get saved() {
+    // An agent wrote it, and the owner has taken it back: it must not go out as their own words.
+    if (this.takenBackRelay) return { choice: null, note: "", extra: null };
     const { choice = null, note = "", wordsFor = null } = this.answer ?? {};
     return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.answer ?? {}) };
   }
@@ -675,9 +681,17 @@ class Card {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
     if (outcome.hidden) return;
-    ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask, this.answer);
+    if (this.takenBackRelay) ending.replaceChildren(...tParts("answer.reopenedRelayed", { role: this.answer.via.role, said: this.relayedText() }));
+    else ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask, this.answer);
     showRecord(record, this.answer?.record);
     toArchive.hidden = !this.closed;
+  }
+
+  /** What the agent had put here, to be read only. */
+  relayedText() {
+    const { choice, note } = this.answer;
+    const option = choice && (isOlder(this.answer, this.ask) ? quoted(choice) : chosenText(this.ask, choice));
+    return [option, option && note && ", ", note && quoted(t("archive.quoted", { note }))].filter(Boolean);
   }
 
   render() {
@@ -703,7 +717,7 @@ class Card {
     part.clear.hidden = frozen || this.form().choice === null || !more;
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
-    const isQuote = isRelayed(this.answer) && (closed || !draft) && Boolean(this.saved.note);
+    const isQuote = closed && isRelayed(this.answer);
     part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t("answer.note");
     part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
