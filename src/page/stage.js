@@ -20,6 +20,8 @@ const PRESS_LASTS = 30_000;
 const KEY_LASTS = 1_000;
 /** So often a template without `onchange` is loaded anew, with no press in it and no change of the marks on the page in between. */
 const MOST_RESTARTS = 30;
+/** So often it may take the focus from the page, counted like the restarts. Between two of them a key of the owner's could go astray. */
+const MOST_GRABS = 5;
 
 window.addEventListener("message", ({ source, data, userActivation }) => {
   if (data?.keelboard !== 1) return;
@@ -151,6 +153,7 @@ class Stage {
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
     this.restarts = 0;
+    this.grabs = 0;
     this.waiting = null;
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
@@ -208,6 +211,7 @@ class Stage {
     if (!this.ours) this.dropPlacement();
     this.placement?.watch();
     stages.add(this);
+    if (stages.size === 1) endOpening();
     running.note(this.name);
     this.timer = setInterval(() => this.ping(), PING);
   }
@@ -289,6 +293,7 @@ class Stage {
     if (this.taking) return;
     if (this.drop()?.full) this.tell({ full: false });
     this.restarts = 0;
+    this.grabs = 0;
     this.tell({ current });
   }
 
@@ -305,7 +310,7 @@ class Stage {
 
   notePress(activation) {
     const isPressed = this.isPressed(activation);
-    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0 });
+    if (isPressed) Object.assign(this, { pressedAt: performance.now(), restarts: 0, grabs: 0 });
     return isPressed;
   }
 
@@ -351,7 +356,7 @@ class Stage {
     }
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
-    // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
+    // The browser plays a clip only for a press in there: the next one is, and it counts only once `ON_ITS_WAY` is over.
     if (enter && this.takeKey("Space")) {
       const { at } = this.keyed;
       setTimeout(() => actedAt <= at && this.frame?.focus(), 2 * ON_ITS_WAY);
@@ -362,6 +367,11 @@ class Stage {
   startOver() {
     if (++this.restarts <= MOST_RESTARTS) this.restart();
     else this.fail(t("stage.floods"), { again: true, what: `it had itself loaded anew more than ${MOST_RESTARTS} times in a row, and was stopped` });
+  }
+
+  /** It took the focus with no press of the owner's, and the page has it back. */
+  noteGrab() {
+    if (++this.grabs > MOST_GRABS) this.fail(t("stage.grabs"), { again: true, what: `it took the focus from the page more than ${MOST_GRABS} times in a row with no press of the owner's in it, and was stopped` });
   }
 
   settleCovers(covers) {
@@ -391,7 +401,9 @@ class Stage {
   /** Whether the owner has just pressed something in here. A press on the page or in another frame isn't one. */
   isPressed(activation) {
     if (performance.now() - this.leftAt < ON_ITS_WAY) return false;
-    if (TELLS) return activation?.isActive === true;
+    // A frame that is busy goes on saying so for seconds after the page has used that press up. The page itself doesn't,
+    // but it uses up each press in our gallery as well, and that one makes nothing up.
+    if (TELLS) return activation?.isActive === true && (this.isOurGallery || navigator.userActivation.isActive);
     if (!isSomeFramePressed()) return false;
     if (this.isByFinger()) {
       // A finger moves no focus in WebKit, so the page does, if it can only have been on this one.
