@@ -360,7 +360,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
-.keys [data-part="noteLabel"]::after { margin-left: var(--xs); vertical-align: 1px; content: var(--KeyN, "N") / ""; }
+.keys [data-part="noteLabel"]::after { margin: 1px 0 0 var(--xs); content: var(--KeyN, "N") / ""; }
 /* The key and the button of the mouse that close it, of one size. */
 .window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
 .right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
@@ -415,9 +415,13 @@ kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"
 .answer:has(textarea:focus) #keys dl { opacity: 0.45; }
 .window-bar .window-keys { flex: none; display: none; gap: var(--l); }
 
-.note-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--l); margin: var(--m) 0 var(--xs); }
+/* One row in every state, so the note stays where it is when the button comes. */
+.note-line { display: flex; align-items: center; justify-content: space-between; gap: var(--m); margin: var(--m) 0; }
+/* What has no room: first the key, which wraps out of sight, then the end of the words. */
+.note-line label { display: flex; flex-wrap: wrap; min-width: 0; height: 21px; overflow: hidden; }
+.note-line label span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A thumb gets 44 px of it, the line no more than its words. */
-.note-line button { margin-block: calc(-1 * var(--m)); font-size: 13px; }
+.note-line button { flex: none; margin-block: calc(-1 * var(--m)); font-size: 13px; }
 textarea, #key { display: block; width: 100%; min-height: 44px; padding: var(--s) var(--m); border: 1px solid var(--field); border-radius: 8px; background: var(--card); color: inherit; font: inherit; font-size: 16px; line-height: 1.5; }
 textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .column .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: var(--xs) 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
@@ -447,6 +451,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 }
 @media (hover: hover) and (pointer: fine) {
   .tight button { min-height: 36px; }
+  .note-line { margin-bottom: var(--xs); }
+  .note-line button { min-height: 28px; margin-block: calc(-1 * var(--xs)); padding-block: 0; }
   .window-close { min-height: 36px; }
   #session button { min-height: 24px; }
   #send-both button { min-height: 38px; }
