@@ -75,8 +75,8 @@ export function homeChecks({ board, browser, push, fresh, card, text, thief, ans
     async "each answer says when, from where and how it came, and one of a program's stands out"() {
       const page = await atHome("beside");
       for (const id of ["two", "three", "four"]) await push(id);
-      const answer = async (id, address, headers, choice = "a") => {
-        const body = JSON.stringify({ choice, for: T1, askVersion: 1 });
+      const answer = async (id, address, headers, choice = "a", note = "") => {
+        const body = JSON.stringify({ choice, note, for: T1, askVersion: 1 });
         const sent = { "Content-Type": "application/json", ...headers };
         const reply = await fetch(`${address}/api/asks/${id}/answer`, { method: "POST", headers: sent, body });
         assert.equal(reply.status, 200, await reply.text());
@@ -98,6 +98,10 @@ export function homeChecks({ board, browser, push, fresh, card, text, thief, ans
       await answer("two", home, {}, "later");
       await page.until("the new one is there", `document.querySelector("#list").innerText.includes("Put off by a program")`);
       assert.match(await page.get(text("two")), /Put off just now by a program, not on the board's page\./, "putting off is an answer too");
+      // With a note there is something to confirm.
+      await answer("two", home, {}, "later", "next week");
+      await page.until("the note is there", `${text("two")}.includes("This is my answer")`);
+      assert.match(await page.get(text("two")), /Put off just now by a program/);
       await answer("two", home, {});
       // One press makes it the owner's own.
       await answer("three", home, {});

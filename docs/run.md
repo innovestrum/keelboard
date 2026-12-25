@@ -58,7 +58,7 @@ The archive says of each answer when it came, from where and how: "today, 09:12 
 **It shows slips, and stops nobody.**
 
 - An agent that uses your browser, or your screen and mouse, looks like you.
-- A program can pretend to be the page. One that pretends only to be a browser isn't marked either: the archive then says that how the answer came isn't known, and an ask that is still open says nothing.
+- A program can pretend to be the page. One that sends only an `Origin`, as a browser does, isn't marked either: the archive then says that how the answer came isn't known, and an ask that is still open says nothing.
 - "On the board's computer" means the home door. Whoever gets in there from elsewhere looks the same.
 - Removing, reopening and deleting an ask leave no such line.
 

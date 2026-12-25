@@ -35,7 +35,7 @@ An answer keeps three facts, and no more:
 - **In the event `ask.answered`,** beside `auth`.
 - **In `inbox`, `mine` and a refusal that brings the answer:** `via`, always there. In the list of `mine` it stands with "later", the one answer whose text that list has, together with `at` and `auth`.
 - **In the archive as one line,** in the table and with a single ask: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One from a direct call stands out in the colour of a warning, and says it in words.
-- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it: "This is my answer" makes it ready, and it goes with "Send" like any other. A bare "Later" by a program has nothing to confirm, and the line says only who put it off.
+- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it: "This is my answer" makes it ready, and it goes with "Send" like any other. A "Later" by a program says that a program put it off; without a note there is nothing in it to confirm.
 
 "Later" is an answer too, and keeps the same. Reopening changes nothing in it: the old answer shows how it came until a new one replaces it.
 
@@ -67,7 +67,7 @@ An answer that an agent passes on for the owner (#145) gets a `kind` of its own 
 | 0014 | `via` in what the owner said |
 | 0019 | "That each answer leaves a trace" is this |
 
-`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct`, or a new one with `unknown`, isn't the owner's word until they have confirmed it, on the page or in the chat.
+`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct` isn't the owner's word until they have confirmed it, on the page or in the chat. Nor is a new one with `unknown`, which only the chat confirms: the page has no mark on it.
 
 ## Rejected
 

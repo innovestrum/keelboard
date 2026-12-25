@@ -739,8 +739,7 @@ class Card {
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
     if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
-    // A bare "later" is nothing that the owner could confirm.
-    if (this.isByProgram) return t(isBlank(this.saved) ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
+    if (this.isByProgram) return t(this.postponed ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");
     const { fetchedAt } = this.answer;
@@ -762,7 +761,7 @@ class Card {
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     const { choice } = this.answer;
     if (this.reopened) return ["warning", t("tag.reopened")];
-    if (this.isByProgram) return ["warning", t(choice === "later" ? "tag.directLater" : "tag.direct")];
+    if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];
     if (choice === "later") return ["warning", t("tag.later")];
     const tone = this.closed ? "" : "success";
     if (!choice) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
