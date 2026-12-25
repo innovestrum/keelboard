@@ -197,12 +197,13 @@ function renderRow(row) {
   showOrigin(part.origin, tracedIn(row));
   part.when.dateTime = endTime(ask);
   part.when.textContent = dayAndTime(endTime(ask));
-  showRecord(part.record, answer?.record);
-  part.noRecord.hidden = Boolean(answer?.record);
+  showRecord(part.record, recordOf(ask, answer));
+  part.noRecord.hidden = Boolean(recordOf(ask, answer));
 }
 
 function decisionOf(ask, answer) {
   if (ask.removedAt) return t("archive.removed");
+  if ((!ask.settledAt && saidInChat(ask)) || notCounted(ask, answer)) return t("archive.inChat");
   if (!ask.settledAt) return t(ask.replacedBy ? "archive.replaced" : "archive.withdrawn");
   if (!answer?.choice) return t(answer && !answer.note ? "archive.inTemplate" : "archive.ownWords");
   return isOlder(answer, ask) ? t("tag.answeredBefore") : chosenText(ask, answer.choice);
@@ -211,12 +212,15 @@ function decisionOf(ask, answer) {
 /** The answer whose trace shows: where a decision of the owner's stands. */
 const tracedIn = ({ ask, answer }) => (ask.settledAt && !ask.removedAt ? answer : null);
 
-function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
+function noteOf(ask, answer) {
+  const { removedAt, settledAt, withdrawReason } = ask;
   if (removedAt) return settledAt ? "" : t("archive.unseen");
-  if (!settledAt) return withdrawReason ?? "";
+  if (!settledAt) return saidInChat(ask) || (withdrawReason ?? "");
+  if (notCounted(ask, answer)) return endingOf(ask, answer);
+  const inChat = saidInChat(ask, answer) && endingOf(ask, answer);
   // In quotation marks: the owner hasn't typed it here.
   const note = answer?.note && isRelayed(answer) ? t("archive.quoted", answer) : answer?.note;
-  return [answer?.words && inSight(answer.words), note].filter(Boolean).join("\n");
+  return [answer?.words && inSight(answer.words), note, inChat].filter(Boolean).join("\n");
 }
 
 function renderArchive() {
@@ -278,7 +282,7 @@ function renderEntry(one) {
 /** What the template showed as marked. After a correction an option may stand for something else. */
 function marksIn({ ask, answer }) {
   const extra = extraOf(answer ?? {});
-  const choice = isOlder(answer, ask) || labelOf(ask, answer?.choice) === null ? null : answer.choice;
+  const choice = isOlder(answer, ask) || notCounted(ask, answer) || labelOf(ask, answer?.choice) === null ? null : answer.choice;
   return { choice, words: extra?.words ?? "", data: extra?.data ?? null, askVersion: answer?.askVersion ?? ask.version };
 }
 
@@ -286,20 +290,21 @@ function entryOf(row) {
   const { ask, answer } = row;
   const { root, part } = copyOf("entry");
   part.ending.textContent = endingOf(ask, answer);
-  part.reason.hidden = !ask.withdrawReason;
+  part.reason.hidden = !ask.withdrawReason || Boolean(saidInChat(ask));
   part.reasonText.textContent = ask.withdrawReason ?? "";
-  part.decision.hidden = !ask.settledAt || !answer;
+  const overruled = Boolean(notCounted(ask, answer));
+  part.decision.hidden = !ask.settledAt || !answer || overruled;
   const older = isOlder(answer, ask);
   part.decisionText.replaceChildren(older && answer.choice ? t("archive.older") : decisionOf(ask, answer));
   showTrace(part.trace, tracedIn(row));
   showOrigin(part.origin, tracedIn(row));
-  showRecord(part.record, answer?.record);
+  showRecord(part.record, recordOf(ask, answer));
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {
-    input.checked = !older && input.value === answer?.choice;
+    input.checked = !older && !overruled && input.value === answer?.choice;
     input.disabled = true;
   }
-  part.note.hidden = !answer?.note;
+  part.note.hidden = !answer?.note || overruled;
   part.noteWhose.textContent = isRelayed(answer) ? t("archive.quote", answer.via) : t("archive.note");
   part.noteText.textContent = answer?.note ?? "";
   const extra = extraOf(answer ?? {});

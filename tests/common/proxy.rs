@@ -1,5 +1,7 @@
 //! Stands between a client and the board, sees every request, and does to it what a test says.
 
+#![allow(dead_code)] // compiled into each test file that names it, and none of them needs all of it
+
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};

@@ -121,7 +121,7 @@ What each key does, also in the archive and in the full window: [ADR-0009](decis
 
 ## Configure
 
-Environment only; a bad value stops the start with a message naming the variable. In a container, each one is a `-e NAME=value` in the `docker run`. The variables on the agent's side are in [agents.md](agents.md#tell-it-where-the-token-is).
+Environment only; a bad value stops the start with a message naming the variable. In a container, each one is a `-e NAME=value` in the `docker run`. The variables on the agent's side are in [agents.md](agents.md#say-which-role-it-is).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -248,6 +248,8 @@ An agent needs that address in each project. Put `KEELBOARD_URL` and `KEELBOARD_
 docker rm -f keelboard && docker volume rm keelboard-data && docker rmi keelboard
 cargo uninstall keelboard            # the agents' program, unless you copied the file
 claude mcp remove keelboard          # in each project that had it
+claude plugin uninstall keelboard@keelboard      # if you installed the plugin, with the --scope it has
+claude plugin marketplace remove keelboard
 rm -f ~/engineering.token            # if you made one
 ```
 

@@ -20,6 +20,9 @@ pub const ROLE_NAME: &str = "KEELBOARD_ROLE_NAME";
 pub const TOKEN: &str = "KEELBOARD_TOKEN";
 pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
 
+/// The folder of the project, from Claude Code's plugin: without a name and a token the role is named after it.
+pub const PROJECT_DIR: &str = "KEELBOARD_PROJECT_DIR";
+
 const DEFAULT_URL: &str = "http://127.0.0.1:8080";
 
 /// A board on this computer. One behind HTTPS comes with hosting.
@@ -113,7 +116,10 @@ impl ClientConfig {
         let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
         let address = Address::parse(var(URL).unwrap_or(DEFAULT_URL))?;
         let caller = match (var(ROLE_NAME), var(TOKEN_FILE), var(TOKEN)) {
-            (None, None, None) => return Err(TokenError::Missing.into()),
+            (None, None, None) => match var(PROJECT_DIR) {
+                Some(dir) => Caller::Role(role_of(Path::new(dir))),
+                None => return Err(TokenError::Missing.into()),
+            },
             (Some(name), None, None) => {
                 Caller::Role(Role::new(name).map_err(|_| ClientConfigError::RoleName)?)
             }
@@ -124,6 +130,19 @@ impl ClientConfig {
         };
         Ok(ClientConfig { address, caller })
     }
+}
+
+/// `Garden Shop` is `garden-shop`. A name without a letter that a role can have leaves `claude`.
+fn role_of(dir: &Path) -> Role {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_ascii_lowercase();
+    let words = name.split(|c: char| !c.is_ascii_alphanumeric());
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    let name = words.join("-");
+    let name = name.trim_start_matches(|c: char| !c.is_ascii_lowercase());
+    let name = name[..name.len().min(32)].trim_end_matches('-');
+    let role = Role::new(name).or_else(|_| Role::new("claude"));
+    role.expect("this name is well-formed")
 }
 
 #[cfg(test)]
@@ -231,5 +250,39 @@ mod tests {
             assert!(matches!(refused, ClientConfigError::RoleName), "{bad}");
             assert!(!format!("{refused} {refused:?}").contains("kbr_"));
         }
+    }
+
+    #[test]
+    fn a_role_is_named_after_the_project_only_if_nothing_else_says_it() {
+        let of = |vars: &[(&str, &str)]| {
+            let vars = vars.iter().map(|(k, v)| ((*k).into(), (*v).into()));
+            match ClientConfig::from_vars(&vars.collect()).map(|config| config.caller) {
+                Ok(Caller::Role(role)) => role.to_string(),
+                other => format!("{other:?}"),
+            }
+        };
+        for (dir, role) in [
+            ("/Users/me/Garden Shop", "garden-shop"),
+            ("/work/146_plugin.v2/", "plugin-v2"),
+            ("/work/--x--", "x"),
+            ("/work/owner", "claude"),
+            ("/work/магазин", "claude"),
+            ("/", "claude"),
+            (
+                "/work/a-very-long-name-of-a-folder-that-goes-on",
+                "a-very-long-name-of-a-folder-tha",
+            ),
+            (
+                "/work/a-very-long-name-of-a-folder-at-x",
+                "a-very-long-name-of-a-folder-at",
+            ),
+        ] {
+            assert_eq!(of(&[(PROJECT_DIR, dir)]), role, "{dir}");
+        }
+        let named = [(PROJECT_DIR, "/work/shop"), (ROLE_NAME, "engineering")];
+        assert_eq!(of(&named), "engineering");
+        let token = token();
+        assert!(of(&[(PROJECT_DIR, "/work/shop"), (TOKEN, &token)]).contains("Token"));
+        assert!(of(&[(PROJECT_DIR, " ")]).contains("Missing"));
     }
 }

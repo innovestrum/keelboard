@@ -18,7 +18,7 @@ import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { roleChecks } from "./roles.mjs";
-import { templateChecks } from "./templates.mjs";
+import { cardOf, templateChecks } from "./templates.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 /** The check that runs now, and since when. Whatever ends this too early, a crash included, both are told. */
@@ -281,11 +281,12 @@ const QR_HASHES = [
 ];
 
 /** An answer that doesn't come from this tab, but from the page on another device, which has read the board just now. */
-async function sendAnswer(id, fields) {
+async function sendAnswer(id, fields, { byProgram = false } = {}) {
   const headers = { "Content-Type": "application/json", "Keelboard-Page": "1", Authorization: `Bearer ${await board("signed-in")}` };
   const { asks } = await (await fetch(`${base}/api/board`, { headers })).json();
   const { version } = asks.find((ask) => ask.id === id);
   const body = JSON.stringify({ ...fields, for: T1, askVersion: version });
+  if (byProgram) delete headers["Keelboard-Page"];
   const reply = await fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers, body });
   assert.equal(reply.status, 200);
 }
@@ -2704,6 +2705,84 @@ const checks = {
     await page.until("the other one is back", `${card("four")} && ${tagged("four", "Reopened")}`);
     await open(page, "four");
     assert.deepEqual(await page.get(`[opened.ask.id, opened.answer.later.note, opened.part.note.value, opened.part.again.hidden]`), ["four", "a program's", "", true]);
+    return page;
+  },
+
+  async "an ask that was answered in the chat says what was said there, by the agent's word"() {
+    base = await board("fresh");
+    const page = await openTab();
+    await page.load();
+    for (const id of ["chat", "same", "long", "short", "program", "both"]) await push(id);
+    await page.until("all show", `document.querySelectorAll("#open > .card").length === 6`);
+    await board("withdraw", { id: "chat", reason: "Answered in the chat: Small <b>(note: for now)" });
+    // These had an answer on the board, the last one another than in the chat.
+    await sendAnswer("same", { choice: "a", note: "mine" });
+    await board("settle", { id: "same", record: "Answered in the chat: Keep (note: mine)" });
+    const long = "n".repeat(600);
+    const cut = `Keep (note: ${"n".repeat(465)}…`;
+    await sendAnswer("long", { choice: "a", note: long });
+    await board("settle", { id: "long", record: `Answered in the chat: ${cut}` });
+    // The owner's own dots are no cut.
+    await sendAnswer("short", { choice: null, note: "Wait for the release" });
+    await board("settle", { id: "short", record: "Answered in the chat: Wait…" });
+    await sendAnswer("program", { choice: "b", note: "a\u202eb" }, { byProgram: true });
+    await board("settle", { id: "program", record: "Answered in the chat: Keep\u2069" });
+    await prepare(page, "both", null, "still writing");
+    await sendAnswer("both", { choice: "b", note: "mine" });
+    await page.until("the other answer shows", says("both", "You have answered this somewhere else meanwhile"));
+    await board("settle", { id: "both", record: "Answered in the chat: Keep" });
+
+    const isolated = (text) => `\u2068${text}\u2069`;
+    const inChat = (said) => `You answered this in the chat, says the agent: ${isolated(said)}`;
+    // It names both answers: what an agent writes may not hide the one on the board, nor may that one look as if it held.
+    const differs = `The agent has taken your answer from the chat, it says: ${isolated("Keep")}. Your answer here on the board did not count: ${isolated("Remove (note: mine)")}.`;
+    const program = `The agent has taken your answer from the chat, it says: ${isolated("Keep\\u2069")}. An answer that a program gave here on the board did not count: ${isolated("Remove (note: a\\u202eb)")}.`;
+    const short = `The agent has taken your answer from the chat, it says: ${isolated("Wait…")}. Your answer here on the board did not count: ${isolated("Wait for the release")}.`;
+    const words = { chat: inChat("Small <b>(note: for now)"), same: inChat("Keep (note: mine)"), long: inChat(cut), short, program, both: differs };
+    const shown = (node, text) => `${node}.textContent.includes(${JSON.stringify(text)})`;
+    await page.until("what wasn't sent is explained", says("both", `${differs} Your text was not sent.`));
+    for (const [id, text] of Object.entries(words)) {
+      await page.until(`the card ${id} says it`, shown(card(id), text));
+      const all = await page.get(`${card(id)}.textContent`);
+      assert.match(all, /Answered in the chat, says the agent, just now/);
+      assert.doesNotMatch(all, /taken your (earlier )?answer on|Taken on/);
+    }
+    assert.match(await page.get(`${listed("chat")}.textContent`), /Answered in the chat, says the agent/);
+    const options = (id) => page.get(`${card(id)}.querySelector("[data-part=options]").hidden`);
+    assert.deepEqual([await options("same"), await options("both")], [false, true]);
+    // What a template would show as marked.
+    const marks = (id) => page.get(`${cardOf(id)}.marks().choice`);
+    assert.deepEqual([await marks("same"), await marks("both")], ["a", null]);
+    await page.get(`${card("both")}.querySelector("[data-part=dismiss]").click()`);
+
+    await page.until("all have ended", `${COUNT} === "Archive 6"`);
+    await go(page, "#archive");
+    await page.until("the table shows", `${ROWS}.length === 6 && ${TITLES}`);
+    const seen = async (id) => (await page.get(cells(id))).map((c) => c.replace(/\s+/g, " "));
+    assert.equal((await seen("chat"))[1], "Answered in the chat, says the agent Small <b>(note: for now)");
+    assert.equal((await seen("same"))[1], `Keep mine ${words.same}`);
+    const [, decided, , where] = await seen("both");
+    assert.deepEqual([decided, where], [`Answered in the chat, says the agent ${differs}`, "—"]);
+    // How the answer on the board came stays there too.
+    assert.match(await page.get(`${row("both")}.textContent`), /on the board's computer|from outside/);
+    const entry = `document.querySelector("#archive-entry")`;
+    for (const [id, text] of Object.entries(words)) {
+      await go(page, `#archive/${id}`);
+      await page.until(`${id} is there alone`, shown(entry, text));
+      assert.equal(await page.get(`${entry}.querySelector("[data-part=reason]").hidden`), true);
+      const marked = await page.get(`${entry}.querySelector("input:checked")?.value ?? null`);
+      const isSame = ["same", "long"].includes(id);
+      assert.equal(marked, isSame ? "a" : null, id);
+      assert.equal(await page.get("marksIn(single).choice"), isSame ? "a" : null, id);
+      assert.equal(await page.get(`${entry}.querySelector("[data-part=decision]").hidden`), !isSame, id);
+    }
+    // A relayed one isn't an answer here that didn't count, and says itself whose word it is.
+    await push("relayed");
+    await board("relay", { id: "relayed", given: { choice: "a", quote: "yes", record: "Answered in the chat: Remove" } });
+    await page.until("one more has ended", `${COUNT} === "Archive 7"`);
+    await go(page, "#archive/relayed");
+    await page.until("it is there alone", shown(entry, "The agent engineering has put an answer here that you gave elsewhere."));
+    assert.equal(await page.get(`${entry}.querySelector("input:checked")?.value ?? null`), "a");
     return page;
   },
 

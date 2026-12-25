@@ -1,7 +1,7 @@
 [
   {
     "name": "push",
-    "description": "Ask the owner, a person, for a decision on the board's page. Give options, recommend one; short texts, for a phone. The same push again is safe.",
+    "description": "Ask the owner, a person, to decide on the board's page. Give options, recommend one; short texts, for a phone. Show them the reply's `page` link. The same push again is safe.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -33,7 +33,7 @@
                 "type": "object",
                 "properties": {
                   "name": {"type": "string", "description": "Caption"},
-                  "path": {"type": "string", "description": "Absolute. Shown: png jpg gif webp webm mp4 m4a ogg mp3 wav; others are downloads"},
+                  "path": {"type": "string", "description": "Absolute. Shown: png jpg gif webp webm mp4 m4a ogg mp3 wav; others download"},
                   "type": {"type": "string", "description": "If its name misleads: audio/webm for .webm sound"},
                   "url": {"type": "string", "description": "Or a file the board has"}
                 },
@@ -41,15 +41,15 @@
               }
             },
             "refs": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Come back with the answer. Asks with one `topic` belong together"},
-            "replaces": {"type": "string", "description": "Id of your unanswered ask it replaces"},
-            "status": {"enum": ["open", "draft"], "description": "draft: for other agents to review"},
+            "replaces": {"type": "string", "description": "Your unanswered ask it replaces"},
+            "status": {"enum": ["open", "draft"], "description": "draft: for agents to review"},
             "template": {"type": "string", "description": "Draws `data`, to choose in: see the tool `template`"},
             "data": {"type": "object", "description": "{\"path\": \"<absolute>\"} in it sends that file"}
           },
           "required": ["title", "question"]
         },
-        "version": {"type": "integer", "description": "Correct the ask at this version; send it whole"},
-        "publish": {"type": "boolean", "description": "Put up the reviewed draft at `version`; no `ask`"}
+        "version": {"type": "integer", "description": "Correct the ask at this version, sent whole"},
+        "publish": {"type": "boolean", "description": "Put up the draft at `version`; no `ask`"}
       },
       "required": ["id"]
     },
