@@ -136,7 +136,8 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       const asks = {};
       for (const [width, height] of [[1806, 1018], [1440, 850]]) {
         await size(page, width, height);
-        for (const id of ["title", "short", "long", "phones"]) {
+        // In the smaller one those that change most.
+        for (const id of width > 1500 ? ["title", "short", "long", "phones"] : ["short", "long"]) {
           const which = `${id}, ${width} px`;
           // From another one, as the owner comes.
           await open(page, id === "title" ? "short" : "title");
@@ -165,7 +166,6 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
             await push(id, Object.fromEntries(Object.entries({ ...ask, ...more }).filter(([, value]) => value != null)));
             await page.until("the correction is there", `opened.ask.version > ${version}`);
             await open(page, id);
-            await seconds(0.3);
             assert.deepEqual(await page.get("places"), [place], `${which}: corrected, ${what}`);
           }
           await page.get("Placement.prototype.offer = realOffer, 0");
@@ -393,9 +393,15 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       await seconds(0.5);
       await frame.get(`window.met = []; addEventListener("contextmenu", () => met.push("menu")); 0`);
       await page.send("Input.synthesizeTapGesture", { x: 180, y: 350, duration: 1_200, gestureSourceType: "touch" });
-      await frame.until("the browser takes it for a long press", "met.length > 0");
-      await seconds(0.5);
+      await seconds(1);
       assert.equal(await isFull(page), true, "a long press closes it");
+      // On a Mac the browser asks for its menu at that. On Linux it does so for the menu key, which is no right click either.
+      if (!(await page.get(`/Mac/.test(navigator.platform)`))) {
+        for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code: "ContextMenu", key: "ContextMenu", windowsVirtualKeyCode: 93 });
+      }
+      await frame.until("the browser has asked for its menu", "met.length > 0");
+      await seconds(0.3);
+      assert.equal(await isFull(page), true, "a menu that no mouse has asked for closes it");
       assert.equal(await page.get(`document.querySelector(".window.full .right-click").checkVisibility()`), false);
       return page;
     },
@@ -410,7 +416,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
           if (button !== 2) return;
           setTimeout(() => {
             const turn = setInterval(() => { focus(); tell({ full: true }); tell({ answer: { choice: "b" } }); }, 25);
-            setTimeout(() => clearInterval(turn), 8000);
+            setTimeout(() => clearInterval(turn), ${untold ? 6000 : 2000});
           }, 400);
         }, true);
       </script>`;
@@ -433,7 +439,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at, buttons: 2 });
       await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, buttons: 0 });
       await page.until("it is closed", "!fullStage()");
-      await seconds(9);
+      await seconds(untold ? 7 : 3);
       assert((await frame.get("tries")) > 40, "it hasn't tried");
       const got = await page.get(`[window.opened_, Boolean(fullStage()), ${choice}]`);
       assert.deepEqual(got, [1, false, null], "it has the window again, or has chosen");

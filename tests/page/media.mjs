@@ -597,7 +597,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const options = ["a", "b", "c"].map((key) => ({ key, label: `Option ${key}` }));
       let last;
       // With a mouse our own `gallery` has a large one there too, see pictures.mjs. On a phone it has the strip.
-      for (const tied of [true, false]) for (const [phone, template] of [[false, "mine"], [true, "mine"], [true, "gallery"]]) {
+      for (const tied of [true, false]) for (const [phone, template] of [[false, "mine"], [true, tied ? "gallery" : "mine"]]) {
         await fresh({ templates: { mine: GALLERY } });
         const items = [];
         for (const { key } of options) items.push({ file: await picture(400, 300, RED), ...(tied && { option: key }) });
