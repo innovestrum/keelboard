@@ -572,7 +572,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       assert.equal(await page.get(opened), "one");
       assert.equal(await page.get(`document.querySelector("${OPEN} [data-part=form]").offsetParent === null`), true, "it can still be answered");
       await go(page, "two");
-      assert.equal(await page.get(`Boolean(${cardOf("one")})`), false, "it is still there");
+      await page.until("then it leaves", `!${cardOf("one")}`);
 
       await board("withdraw", { id: "two" });
       await board("delete", { id: "two" });

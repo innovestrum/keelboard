@@ -493,6 +493,7 @@ class Card {
   /** It stays where it is and as open as it is: the owner may be reading it. */
   freeze() {
     this.arm(false);
+    restList();
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
@@ -517,14 +518,15 @@ class Card {
    */
   leave(replaced) {
     this.gone = true;
-    if (!this.stranded && !this.refusal && !this.expanded) return false;
+    const isNeeded = Boolean(this.stranded || this.refusal || this.expanded);
     if (!this.refusal) {
       const [happened] = refused(replaced ? "stale" : "not_found");
       this.tell(`${happened} ${this.stranded && this.lateWords}`.trim());
-      this.sayUnseen();
+      if (isNeeded) this.sayUnseen();
     }
     this.render();
-    return true;
+    restList();
+    return isNeeded;
   }
 
   /** A screen reader says the line under the form only while that is on the screen. */
@@ -707,7 +709,7 @@ class Card {
     part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
-    part.dismiss.hidden = !gone && !stranded;
+    part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
     part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
@@ -928,7 +930,7 @@ class Card {
     else this.tell(text, code === "ask_corrected" ? "corrected" : action);
   }
 
-  /** The owner has seen what the card was kept for. A closed ask itself stays on the board. */
+  /** The owner has seen how it ended, and what the card was kept for. A closed ask itself stays on the board. */
   dismiss() {
     if (this.gone) {
       this.discard();

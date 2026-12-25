@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { endedChecks } from "./ended.mjs";
 import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
@@ -3253,6 +3254,8 @@ Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled,
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
+
+Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 

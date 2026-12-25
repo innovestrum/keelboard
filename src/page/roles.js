@@ -76,10 +76,22 @@ function tie(group) {
 
 // ---- the filter ----
 
+/** Roles whose last ask has left the list by itself. Without their buttons all below would move under the owner's eyes. */
+const leftRoles = new Set();
+function keepRoleButton(role) {
+  if (!byId("roles").hidden) leftRoles.add(role);
+}
+
+function dropLeftRoles() {
+  if (!leftRoles.size) return;
+  leftRoles.clear();
+  renderRoles();
+}
+
 /** With one role there is nothing to choose, and its name says nothing new in a row. */
 function renderRoles() {
   const all = [...cards.values()];
-  const inList = new Set([...all.map(({ ask }) => ask.role), ...(onlyRole ? [onlyRole] : [])]);
+  const inList = new Set([...all.map(({ ask }) => ask.role), ...(onlyRole ? [onlyRole] : []), ...leftRoles]);
   const inArchive = [...(latest?.values() ?? [])].map(({ ask }) => ask.role);
   document.body.classList.toggle("roles", new Set([...inList, ...inArchive]).size > 1);
   const box = byId("roles");

@@ -35,7 +35,7 @@ function openCard(card) {
   before?.toggle(false);
   card?.toggle(true);
   // It stayed only because the owner looked at it.
-  if (before?.gone && before.done) before.discard();
+  if (before?.done) restList();
   // It is in the list for as long as it is open.
   if (onlyRole) count();
   if (place().ask !== null) nameAsk(card);
@@ -211,9 +211,35 @@ function tellWhoListens() {
   for (const card of told) card.untold = false;
 }
 
-/** Takes away the cards of asks that have ended. Never by itself while the owner looks at them. */
+/** The owner goes on: what has ended leaves, the open one too. */
 function tidy() {
   for (const card of [...cards.values()]) if (card.done) card.discard();
+  dropLeftRoles();
+}
+
+/** So long the list rests before what has ended leaves it: after the end, and after the owner was last at the list. */
+const REST = 5_000;
+let resting;
+
+/** A touch screen says of what was touched last that a pointer is over it. */
+const isAtList = () => (withMouse.matches && list.matches(":hover")) || list.contains(document.activeElement);
+
+function restList() {
+  clearTimeout(resting);
+  resting = setTimeout(clearList, REST);
+}
+
+/** By itself, so the open ask stays, and nothing moves under the pointer or loses the focus. */
+function clearList() {
+  if (isAtList()) {
+    restList();
+    return;
+  }
+  for (const card of [...cards.values()]) {
+    if (!card.done || card === opened) continue;
+    keepRoleButton(card.ask.role);
+    card.discard();
+  }
 }
 
 function dropGone(asks) {
@@ -221,7 +247,7 @@ function dropGone(asks) {
   const ids = new Set(asks.map((ask) => ask.id));
   for (const card of [...cards.values()]) {
     if (keys.has(card.key) || card.gone || card.sending) continue;
-    if (!card.leave(ids.has(card.ask.id))) card.discard();
+    if (!card.leave(ids.has(card.ask.id)) && !isAtList()) card.discard();
   }
 }
 
@@ -317,6 +343,7 @@ async function watch() {
   }
 }
 
+for (const sign of ["pointerleave", "pointerdown", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
 wide.addEventListener("change", () => {
   showRow();
   renderWay();
