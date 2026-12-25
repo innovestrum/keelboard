@@ -104,7 +104,9 @@ fn the_hook_notices_the_end_of_the_session_and_has_time_to_take_the_asks_back() 
 /// 15 s for its asks, the last of which takes up to three calls of 5 s. What Claude reads comes after them.
 #[test]
 fn the_hook_after_the_tool_has_time_for_a_slow_board() {
-    assert!(hook("PostToolUse")["timeout"].as_u64().unwrap() > 15 + 3 * 5);
+    for on in ["PostToolUse", "Stop", "Interrupt"] {
+        assert!(hook(on)["timeout"].as_u64().unwrap() > 15 + 3 * 5, "{on}");
+    }
 }
 
 #[test]

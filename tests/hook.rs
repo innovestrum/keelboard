@@ -628,6 +628,34 @@ fn what_a_program_put_off_is_not_the_owners_word_and_what_they_did_meanwhile_is(
     assert_eq!(ended(child).0, Value::Null);
 }
 
+/// Or Claude Code would end the hook, and Claude get the tool's result with the board's address in it.
+#[test]
+fn a_slow_board_is_given_up_before_the_hooks_own_time_is_over() {
+    let board = Served::new();
+    let five: Vec<_> = (0..5).map(|n| question(&format!("{n}?"))).collect();
+    let mut child = given(hook(&board, "60s"), &call(&five).to_string());
+    up(&board, 5);
+    // It would take the asks back itself.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let proxy = Proxy::new(board.addr, |_, request| {
+        if request.starts_with("POST /api/agent/withdraw") {
+            std::thread::sleep(Duration::from_secs(4));
+        }
+        Act::Pass
+    });
+    let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let started = Instant::now();
+    let (_, err) = ended(given(command, &over("Stop").to_string()));
+    assert!(err.contains("takes too long"), "{err}");
+    assert!(started.elapsed() < Duration::from_secs(25));
+    let open = statuses(&board)
+        .into_iter()
+        .filter(|status| status == "open");
+    assert_eq!(open.count(), 1);
+}
+
 /// A withdrawal that comes first would make the hook that waits take back the ask that is still to be relayed.
 #[test]
 fn answers_are_relayed_before_a_question_without_one_is_withdrawn() {
