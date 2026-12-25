@@ -52,4 +52,5 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 
 ## Compliance
 
-- `tests/hook.rs` drives the command against a real board, each way out of the list above.
+- `tests/hook.rs` drives the command against a real board, each way out of the list above. `tests/plugin.rs` runs the line of `hooks.json` without the program and with an older one, and holds the wait below the timeout and the size of the skill.
+- By hand after a change in `plugin/`: `claude plugin validate .` and `claude plugin validate ./plugin`. The one warning is the missing `version`.

@@ -1,6 +1,6 @@
 # Connect an agent
 
-An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same six calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. A program of your own can use [HTTP](http.md#calls-for-agents).
+An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same six calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. For Claude Code a [plugin](#claude-code-plugin) brings the MCP server, and Claude's own questions come to the board too. A program of your own can use [HTTP](http.md#calls-for-agents).
 
 ## Install it
 
@@ -86,7 +86,32 @@ keelboard push hall-friday ask.json                  # "template": "seats", "dat
 
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
-## Claude's own questions
+## Claude Code plugin
+
+With it, the questions that Claude asks by itself wait on the board, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). It brings the [MCP server](#mcp-server), a hook on Claude's tool `AskUserQuestion` and a short skill. It installs no program and makes no token: first [install the program](#install-it), a version from 2026-12-25 or later, and [tell it where the token is](#tell-it-where-the-token-is), for the desktop app in the project's [settings file](#mcp-server). Then, in the folder of the project:
+
+```sh
+claude plugin marketplace add innovestrum/keelboard
+claude plugin install keelboard@keelboard --scope local     # this project, only for you; without --scope: all your projects
+```
+
+A session that is open already needs `/reload-plugins`. An MCP server that you added with `claude mcp add keelboard -- keelboard mcp` may stay: Claude Code starts the same command once.
+
+| What Claude asks | What happens |
+|---|---|
+| One to four questions, one option each | They go on the board together. When all are answered, Claude goes on. It gets the option, the option and your note, or your own words |
+| You don't answer within 55 minutes, or remove an ask | The questions come up in the chat, and the asks leave the board. Claude also gets what you had answered by then |
+| You press Esc in the chat, or close the session | The asks are taken back. An answer that was there already stays in the agent's inbox |
+| A question where you may choose several options, or one with a preview | It comes up in the chat, together with the others of the same call ([#149](https://github.com/innovestrum/keelboard/issues/149)) |
+| No board, no token, no program | The questions come up in the chat, as without the plugin. A board that is off costs a second |
+
+- **While it waits, the chat shows only a line,** "Asking on the keelboard board". To answer in the chat instead, press Esc and write.
+- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. Sign in there yourself. Pictures of an ask don't load in that window yet ([#147](https://github.com/innovestrum/keelboard/issues/147)).
+- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "the chat asks".
+- **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
+- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. The program is updated [by itself](#install-it).
+
+### The hook's command
 
 `keelboard hook ask-user-question --wait 55m` is for a [hook](https://code.claude.com/docs/en/hooks) of Claude Code on its tool `AskUserQuestion` ([ADR-0018](decisions/0018-claude-code-plugin.md)). It puts Claude's questions on the board and gives Claude the owner's answers. If there is no board, or not every question has an answer in time, it makes no decision, and the chat asks as usual. Claude then also gets what the owner had said on the board by that time. Unlike the other commands it always ends with exit code 0, and says on standard error why the chat asks.
 

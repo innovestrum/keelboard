@@ -1,0 +1,18 @@
+{
+  "description": "Claude's own questions go to the board first. Without a board the chat asks them",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "keelboard hook --help >/dev/null 2>&1 || exit 0; exec keelboard hook ask-user-question --wait 55m",
+            "timeout": 3600,
+            "statusMessage": "Asking on the keelboard board. Esc stops it"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "keelboard",
+  "description": "Claude's questions wait for you on your keelboard board, and your answers go back to Claude. Needs the keelboard program and a board",
+  "author": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
+  "homepage": "https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#claude-code-plugin",
+  "repository": "https://github.com/innovestrum/keelboard",
+  "license": "MIT OR Apache-2.0"
+}

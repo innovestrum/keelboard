@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "keelboard": { "command": "keelboard", "args": ["mcp"] }
+  }
+}

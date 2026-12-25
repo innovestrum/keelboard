@@ -44,7 +44,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/http.rs`, `src/server.rs`, `src/config.rs` | The routes behind the Host and Origin check, start and stop, the environment ([ADR-0004](decisions/0004-axum-tokio-http-server.md)) |
 | `src/blobs.rs`, `src/archive.rs`, `src/backup.rs` | Files on the volume ([ADR-0005](decisions/0005-blob-storage-and-rotation.md)), a whole board in one file ([ADR-0006](decisions/0006-export-archive-format.md)), the board's own backups ([ADR-0013](decisions/0013-backups.md)) |
 | `src/client.rs`, `src/cli.rs`, `src/mcp.rs` | The agent's side: the calls, and the two ways to them ([ADR-0015](decisions/0015-command-line-for-agents.md), [ADR-0016](decisions/0016-mcp-server.md)). `src/cli.rs` also has the commands for the board itself |
-| `src/hook.rs` | Claude Code's own questions, through its hook ([ADR-0018](decisions/0018-claude-code-plugin.md)) |
+| `src/hook.rs`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hook; the plugin that starts it, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md)) |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts |
