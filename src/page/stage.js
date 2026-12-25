@@ -26,6 +26,8 @@ const MOST_GRABS = 5;
 /** Whether the browser refuses a frame without an origin every request, as the pane of the Claude desktop app does (#147).
  *  Null until one has been tried without a template in it. */
 let isCutOff = null;
+/** So long one file may take that the page fetches for such a frame: 64 MiB, the default limit of a push, at 4.5 Mbit/s. */
+const FILE_LIMIT = 120_000;
 
 /** The files that the frame for `ask` may load, by their ids. From the ask itself: nothing in a frame can name one. */
 function filesIn(ask, files) {
@@ -289,9 +291,10 @@ class Stage {
       isCutOff = isCut;
       if (isCut) this.handOver();
       else this.restart();
-    } else if (isCut && isCutOff === null && !this.seemsCutOff) {
+    } else if (isCut && isCutOff !== false) {
+      // Another frame may have found it out first. Or the template has loaded itself anew, which leads back to the gate.
       this.seemsCutOff = true;
-      this.restart();
+      this.startOver();
     }
   }
 
@@ -299,13 +302,13 @@ class Stage {
   async handOver() {
     const { url, ask, files, frame } = this;
     const { signal } = (this.fetching = new AbortController());
-    const read = async (path, how) => {
-      const reply = await fetch(url + path, { signal });
+    const read = async (path, how, limit) => {
+      const reply = await fetch(url + path, { signal: AbortSignal.any([signal, AbortSignal.timeout(limit)]) });
       return reply.ok ? reply[how]() : null;
     };
     const missing = filesIn(ask, files).filter((id) => !this.fetched[id]);
     // One that is gone stays out, and its place says so, as in a frame that fetches for itself.
-    const got = await Promise.all([read("", "text"), ...missing.map(async (id) => [id, await read(id, "blob").catch(() => null)])]).catch(() => []);
+    const got = await Promise.all([read("", "text", SEND_LIMIT), ...missing.map(async (id) => [id, await read(id, "blob", FILE_LIMIT).catch(() => null)])]).catch(() => []);
     if (this.frame !== frame) return;
     const [html, ...blobs] = got;
     for (const [id, blob] of blobs) if (blob) this.fetched[id] = blob;

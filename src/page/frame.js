@@ -289,7 +289,7 @@ const frame = (() => {
   tell({ begun: true });
   // The pane of the Claude desktop app refuses a frame without an origin every request (#147). Asked before the template
   // asks for anything, so that the page hears of it first.
-  if (Object.keys(kinds).length && !own.length) fetch(`${files}gate`, { method: "HEAD" }).catch(() => tell({ cut: true }));
+  if (Object.keys(kinds).length && !handed && files.startsWith("http")) fetch(`${files}gate`, { method: "HEAD" }).catch(() => tell({ cut: true }));
   if (tooNew) tell({ error: `it needs interface ${tooNew}, and this board is older: a person has to update it`, says: t("frame.tooNew", { n: tooNew }) });
   return parts;
 })();

@@ -18,12 +18,14 @@
     const html = sent.replace(/\r\n?/g, "\n");
     let [padded, at, from, lines] = ["", 0, 0, 0];
     for (const { text, type } of new DOMParser().parseFromString(html, "text/html").scripts) {
-      const start = html.indexOf(text, from);
-      if (!text || start < 0 || !["", "module", "text/javascript"].includes(type)) continue;
+      const start = html.indexOf(`>${text}<\/script`, from) + 1;
+      if (!text || !start) continue;
+      from = start + text.length;
+      if (!["", "module", "text/javascript"].includes(type)) continue;
       const before = html.slice(at, start);
       lines += before.split("\n").length - 1;
       padded += before + "\n".repeat(lines);
-      [at, from] = [start, start + text.length];
+      at = start;
     }
     return padded + html.slice(at);
   }

@@ -137,16 +137,24 @@ export class Browser {
 
   /**
    * As the pane of the Claude desktop app: a frame gets its document, and Chrome refuses it every request after that.
-   * `page.refused` has what they wanted.
+   * `page.refused` has what they wanted, and `page.refusing`, if a check sets it, can hold that up.
    */
   async #cutOff(page) {
     page.refused = [];
     page.onFrame = async (sessionId) => {
       const send = (call, params) => this.send(call, params, sessionId);
-      this.#pages.set(sessionId, { receive: (method, { requestId, request }) => {
+      this.#pages.set(sessionId, { receive: (method, { requestId, request, resourceType }) => {
         if (method !== "Fetch.requestPaused") return;
+        // One that loads itself anew.
+        if (resourceType === "Document") {
+          send("Fetch.continueRequest", { requestId }).catch(() => {});
+          return;
+        }
         page.refused.push(request.url);
-        send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+        // The frame, or the tab, may be gone meanwhile.
+        const refuse = () => send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+        if (page.refusing) page.refusing(request.url).then(refuse, refuse);
+        else refuse();
       } });
       await send("Fetch.enable", { patterns: [{ urlPattern: "http*" }] });
       await send("Runtime.runIfWaitingForDebugger");
