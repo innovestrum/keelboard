@@ -608,6 +608,7 @@ class Stage {
     const start = el("button", { type: "button", textContent: t("stage.again") });
     start.addEventListener("click", () => {
       this.root.replaceChildren();
+      Object.assign(this, { restarts: 0, grabs: 0 });
       this.start();
     });
     const box = el("div", { className: "failed", role: "status", tabIndex: -1 }, el("p", { textContent: `${text} ${this.owner.take ? t("stage.without") : ""}`.trim() }));

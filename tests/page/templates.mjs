@@ -670,7 +670,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const noteAt = `(() => { ${part("one", "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part("one", "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`;
 
       // Again and again, with no press in it at all.
-      let page = await show(`window.go = () => setInterval(() => { if (!document.hasFocus()) { ${grab} } }, 5);`);
+      let page = await show(`window.grab = () => { ${grab} };
+        window.go = () => setInterval(() => { if (!document.hasFocus()) grab(); }, 5);`);
       let frame = await older.frameIn(page);
       await pressAt(page, await page.get(noteAt));
       await frame.get("void go()");
@@ -679,6 +680,15 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.type("a note");
       assert.equal(await page.get(held("one")), JSON.stringify({ choice: null, note: "a note", extra: null }));
       await until("its agent is told", async () => (await (await agentAt(page)).asks()).find(({ id }) => id === "one").problems?.seen[0].what.startsWith("it took the focus from the page"));
+      // Started again it has all its tries again.
+      await page.get(`${part("one", "stage")}.querySelector(".failed button").click()`);
+      await page.until("it runs again", isRunning("one"));
+      frame = await older.frameIn(page, "one");
+      await pressAt(page, await page.get(noteAt));
+      await frame.get("grab()");
+      await page.until("it has tried", `${cardOf("one")}.stage.grabs > 0`);
+      await seconds(0.3);
+      assert.equal(await page.get(`${isStopped} || ${isInside}`), false, "it was stopped for one");
       await page.close();
 
       // Once at a time: what counts is what the owner did last.

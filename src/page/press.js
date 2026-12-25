@@ -152,6 +152,7 @@ window.addEventListener("blur", () => {
     if (from?.isConnected) from.focus({ preventScroll: true });
     // Nothing had it, or what had it can't have it any more.
     if (stage.isInside()) stage.frame.blur();
-    stage.noteGrab();
+    // While a button is waited for it may have been a press in there.
+    if (!acting) stage.noteGrab();
   });
 });
