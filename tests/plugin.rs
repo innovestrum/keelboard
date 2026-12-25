@@ -99,6 +99,8 @@ fn the_hook_notices_the_end_of_the_session_and_has_time_to_take_the_asks_back() 
     let hours: u64 = wait.strip_suffix('h').unwrap().parse().unwrap();
     assert!(hours * 3600 + 60 <= hook["timeout"].as_u64().unwrap());
     assert!(text("plugin/skills/ask/SKILL.md").contains(&format!("{hours} hours")));
+    // Four asks, 5 s each at the most, and what Claude reads comes after them.
+    assert!(hook("PostToolUse")["timeout"].as_u64().unwrap() > 21);
 }
 
 #[test]

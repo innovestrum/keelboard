@@ -139,40 +139,39 @@ pub fn chat_went_on(
 }
 
 /// `put_off` gets what the owner had written with "later" on an ask that they have answered in the chat now.
+/// What goes wrong with one ask doesn't keep the others.
 fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
     let client = Client::new(ClientConfig::from_env()?).within(LOOK);
     let mine = client.mine()?;
     let client = client.within(CALL);
-    for ask in mine["asks"].as_array().into_iter().flatten() {
-        let id = ask["id"].as_str().unwrap_or_default();
-        let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
-        let is_ours = id.starts_with(PREFIX) && ask["refs"]["session"] == call.session;
-        // At another version another agent has corrected it, and taken it over.
-        if !is_open || !is_ours || ask["version"] != PUSHED {
-            continue;
-        }
-        if call.is_over && ask["refs"]["call"] != call.key() {
-            continue;
-        }
-        match call.said_in_chat(id) {
-            Some(said) => {
-                end_as_said(&client, &said)?;
-                if is_put_off_with_a_note(ask) {
-                    put_off.push(json!({ "question": said.question, "wrote": ask["note"] }));
-                }
-            }
-            None if is_put_off_with_a_note(ask) => {}
-            // An answer that is there already stays in the role's inbox.
-            None => {
-                ignore_refusal(client.withdraw(id, PUSHED, "The question was closed in the chat."))?
-            }
+    let left = mine["asks"].as_array().into_iter().flatten();
+    let left = left
+        .filter(|ask| call.has_left(ask))
+        .filter_map(|ask| Some((ask["id"].as_str()?, ask)));
+    let (said, closed): (Vec<_>, Vec<_>) =
+        left.partition(|(id, _)| call.said_in_chat(id).is_some());
+    let mut done = Ok(());
+    // These come first: once one is on the board, the hook that waits leaves the others alone.
+    for said in said.iter().filter_map(|(id, _)| call.said_in_chat(id)) {
+        match end_as_said(&client, &said) {
+            Ok(Some(note)) => put_off.push(json!({ "question": said.question, "wrote": note })),
+            Ok(None) => {}
+            Err(e) => done = done.and(Err(e)),
         }
     }
-    Ok(())
+    for (id, ask) in closed {
+        // An answer that is there already stays in the role's inbox.
+        if !is_put_off_with_a_note(ask) {
+            let taken = client.withdraw(id, PUSHED, "The question was closed in the chat.");
+            done = done.and(ignore_refusal(taken));
+        }
+    }
+    Ok(done?)
 }
 
-/// The chat counts, also if this one had an answer already and waited for the others of its call.
-fn end_as_said(client: &Client, said: &Said) -> Result<(), ClientError> {
+/// The chat counts, also if this one had an answer already and waited for the others of its call. Returns what
+/// the owner had written with "later".
+fn end_as_said(client: &Client, said: &Said) -> Result<Option<Value>, ClientError> {
     let id = &said.relayed.id;
     let done = match client.relay(&said.relayed) {
         // An older board can't relay, and another one may take less than this program knows.
@@ -181,20 +180,32 @@ fn end_as_said(client: &Client, said: &Said) -> Result<(), ClientError> {
         }
         done => done,
     };
-    let answer = match done {
-        // One that the owner has reopened has no version, and waits for them.
-        Err(ClientError::Refused(refusal)) if refusal.code == "answered" => {
-            refusal.body["answer"]["answerVersion"].as_i64()
-        }
-        done => return ignore_refusal(done),
+    let answer = match &done {
+        Ok(reply) => &reply["answer"],
+        // Not every refusal has one, and a `Map` panics then.
+        Err(ClientError::Refused(refusal)) => refusal.body.get("answer").unwrap_or(&Value::Null),
+        Err(_) => &Value::Null,
     };
-    match answer {
-        Some(version) => {
+    let note = note_with_later(answer);
+    match (&done, answer["answerVersion"].as_i64()) {
+        // One that the owner has reopened has no version, and waits for them.
+        (Err(e), Some(version)) if e.code() == "answered" => {
             let what = Settles::Answer(version);
-            ignore_refusal(client.settle(id, what, Some(&said.reason)))
+            ignore_refusal(client.settle(id, what, Some(&said.reason)))?;
         }
-        None => Ok(()),
+        _ => ignore_refusal(done)?,
     }
+    Ok(note)
+}
+
+/// The owner's own only: a program may have put the ask off (ADR-0020).
+fn note_with_later(answer: &Value) -> Option<Value> {
+    let later = match answer["kind"].as_str() {
+        Some("later") => answer,
+        _ => &answer["later"],
+    };
+    let note = Some(&later["note"]).filter(|note| note.is_string() && is_from_the_page(later));
+    note.cloned()
 }
 
 /// What the owner wrote with "later" reaches no agent once the ask is withdrawn. `mine` has it while it is open.
@@ -311,6 +322,16 @@ impl Call {
         }
         let hash = texts.finalize();
         hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Whether this ask is still open and of this session, and once the tool has its answers, of this call.
+    fn has_left(&self, ask: &Value) -> bool {
+        let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
+        let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
+            && ask["refs"]["session"] == self.session;
+        // At another version another agent has corrected it, and taken it over.
+        let is_as_asked = ask["version"] == PUSHED;
+        is_open && is_ours && is_as_asked && (!self.is_over || ask["refs"]["call"] == self.key())
     }
 
     fn record(&self) -> String {
@@ -616,6 +637,10 @@ impl Round {
         let read = self.client.read(&ask.id)?;
         let state = read["state"].as_str().unwrap_or_default();
         let is_settled = state == "settled";
+        let reason = read["ask"]["withdrawReason"].as_str();
+        if reason.is_some_and(|reason| reason.starts_with(IN_CHAT)) {
+            return Ok(Now::InChat);
+        }
         // Another agent of the role may have corrected the ask, before the answer or after it, and has then
         // taken it over: the owner has answered something else than Claude asked. Settling is a version too, and
         // so is reopening what that agent has settled.
