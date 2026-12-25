@@ -2644,6 +2644,43 @@ const checks = {
     return page;
   },
 
+  async "a relayed answer shows the choice, the owner's words and where they are from, and a reopening undoes it"() {
+    const page = await show(["one", "two"], { phone: true });
+    await prepare(page, "two", null, "my own words");
+    await open(page, "one");
+    const relay = (id, given) => board("relay", { id, given });
+    const hostile = "Keep <img src=x onerror=pwn()> them";
+    await relay("one", { choice: "a", quote: hostile, link: "http://chat.example/7", record: "docs/log.md" });
+    const put = "The agent engineering has put an answer here that you gave elsewhere.";
+    await page.until("the open ask says so", says("one", `${put} If you gave none, reopen the ask in the archive.`));
+    assert(await page.get(says("one", "Relayed by the agent engineering just now")));
+    assert(await page.get(says("one", "Your words, as the agent engineering quotes them")));
+    await relay("two", { quote: "Neither", link: "javascript:pwn()" });
+    await open(page, "two");
+    await page.until("the text that was on its way is safe", says("two", `${put} Your text was not sent. To send it, reopen the ask in the archive.`));
+    assert(await page.get(says("two", "Your words, as the agent engineering quotes them")), "the quote stands there as the owner's own note");
+
+    await go(page, "#archive");
+    await page.until("both are in the table", `${ROWS}.length === 2`);
+    const decided = async (id) => (await page.get(`${row(id)}.cells[2].innerText`)).replace(/\s+/g, " ").trim();
+    const by = String.raw`today, \d\d:\d\d · relayed by the agent engineering Where you said it:`;
+    assert.match(await decided("one"), new RegExp(`^Keep “Keep <img src=x onerror=pwn\\(\\)> them” ${by} http://chat\\.example/7$`));
+    assert.match(await decided("two"), new RegExp(`^In your own words “Neither” ${by} javascript:pwn\\(\\)$`));
+    assert.deepEqual(await page.get(`[...document.querySelectorAll("#archive-rows [data-part=origin] a")].map((a) => [a.href, a.rel])`), [["http://chat.example/7", "noopener noreferrer"]]);
+    assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
+
+    await go(page, "#archive/one");
+    const entry = `document.getElementById("archive-entry").innerText`;
+    await page.until("the ask shows", `${entry}.includes(${JSON.stringify(put)})`);
+    for (const words of ["Your words, as the agent engineering quotes them", hostile, "http://chat.example/7", "docs/log.md"]) {
+      assert(await page.get(`${entry}.includes(${JSON.stringify(words)})`), words);
+    }
+    await press(page, "archive-reopen");
+    await yes(page);
+    await page.until("it waits for the owner", `${card("one")} && ${tagged("one", "Reopened")}`);
+    return page;
+  },
+
   async "on a phone each row of the archive is a block of its own, and still a table to a screen reader"() {
     const page = await showArchive(["one", "two"], { phone: true });
     await settled("wide", { title: `Title wide ${"w".repeat(880)}`, record: `https://example.org/${"r".repeat(400)}`, note: "n".repeat(400) });

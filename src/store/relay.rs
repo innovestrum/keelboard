@@ -1,0 +1,87 @@
+//! An answer that the owner gave somewhere else, put on the board by the role that asked (ADR-0021).
+
+use serde_json::json;
+
+use super::answers::{put_answer, MAX_WORDS_CHARS};
+use super::ending::{
+    change, log, own_ask, refuse_answered, refuse_settled, remark, MAX_REMARK_CHARS,
+};
+use super::{check_open, check_version, is_sensitive, option_keys, read_answer, Store};
+use crate::error::{Error, Result};
+use crate::model::{Actor, Exchange, Relayed, Role, Versioned, Via};
+
+/// In place of how the board knew the owner: it didn't, it has the role's word.
+const AUTH: &str = "relayed";
+
+impl Store {
+    /// Answers and settles an ask of `role` in one write, with evidence that the owner said so elsewhere. The
+    /// board checks that there is some, not that it is true. What the owner has decided here wins, and an
+    /// ask they reopened waits for them: the same relaying must not lock it again.
+    pub fn relay(&mut self, role: &Role, relayed: Relayed) -> Result<Exchange> {
+        let Relayed {
+            id,
+            version,
+            choice,
+            quote,
+            link,
+            record,
+        } = relayed;
+        let short = |what, text: Option<String>| {
+            text.map(|text| remark(what, &text, MAX_REMARK_CHARS))
+                .transpose()
+        };
+        let quote = quote.map(|text| remark("a quote", &text, MAX_WORDS_CHARS));
+        let (quote, link) = (quote.transpose()?, short("a link", link)?);
+        let record = short("a record", record)?;
+        if quote.is_none() && link.is_none() {
+            return Err(Error::NoEvidence);
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = own_ask(&tx, role, &id)?;
+        let before = read_answer(&tx, &id)?;
+        if live.doc.get("removedAt").is_none() {
+            refuse_settled(&live, before.as_ref())?;
+        }
+        check_open(&live)?;
+        refuse_answered(&tx, &live)?;
+        check_version(&live, version)?;
+        check_choice(&live, choice.as_deref(), quote.as_deref())?;
+        let via = Via::Relayed {
+            role: role.clone(),
+            link,
+        };
+        let mut doc = json!({
+            "choice": choice, "note": quote.unwrap_or_default(), "at": now, "for": live.doc["createdAt"],
+            "askVersion": live.version, "auth": AUTH, "via": serde_json::to_value(via)?
+        });
+        if let Some(record) = record {
+            doc["record"] = record.into();
+        }
+        let answer = put_answer(&tx, &id, before.as_ref(), doc)?;
+        let patch = json!({ "status": "settled", "settledAt": now });
+        let ask = change(&tx, live, patch)?;
+        // Neither quote nor link: the log outlives the ask, and holds no text (ADR-0012).
+        let payload = json!({ "version": ask.version, "answer": answer.version });
+        log(&tx, &now, Actor::Role(role), "ask.relayed", &ask, payload)?;
+        tx.commit()?;
+        let answer = Some(answer);
+        Ok(Exchange { ask, answer })
+    }
+}
+
+fn check_choice(live: &Versioned, choice: Option<&str>, quote: Option<&str>) -> Result<()> {
+    let id = &live.id;
+    if is_sensitive(&live.doc) {
+        return Err(Error::NeedsPasskey(id.clone()));
+    }
+    match choice {
+        None if quote.is_none() => Err(Error::Invalid(
+            "without an option the owner's own words are the answer: send them as the quote".into(),
+        )),
+        Some(key) if !option_keys(&live.doc).any(|known| known == key) => {
+            Err(Error::Invalid(format!("{id} has no option {key}")))
+        }
+        _ => Ok(()),
+    }
+}

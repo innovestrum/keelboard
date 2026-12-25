@@ -478,6 +478,30 @@ fn a_refusal_as_things_stand_is_3_and_brings_what_the_agent_needs() {
 }
 
 #[test]
+fn an_answer_from_elsewhere_goes_up_with_its_evidence() {
+    let board = Served::new();
+    board.has("q");
+    let bare = board.eng(&["relay", "q", "--version", "1", "--choice", "a"]);
+    refused(&bare, 2, "no_evidence");
+    let relay = ["relay", "q", "--version", "1", "--choice", "a"];
+    let evidence = [
+        "--quote",
+        "--yes, keep them",
+        "--link",
+        "the team's chat, 9:12",
+    ];
+    let done = board.eng(&[&relay[..], &evidence[..], &["--record", "docs/12.md"]].concat());
+    assert_eq!((done.code, &done.out["state"]), (0, &json!("settled")));
+    let answer = &done.out["answer"];
+    assert_eq!(answer["note"], "--yes, keep them");
+    assert_eq!(answer["via"]["link"], "the team's chat, 9:12");
+    assert_eq!(
+        (&answer["auth"], &answer["record"]),
+        (&json!("relayed"), &json!("docs/12.md"))
+    );
+}
+
+#[test]
 fn a_removal_is_acknowledged_only_when_said_so() {
     let board = Served::new();
     board.has("q");

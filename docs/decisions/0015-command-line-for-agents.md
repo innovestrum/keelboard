@@ -4,6 +4,7 @@
 - Issue: #17
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`--quiet`](#--quiet-time-95), a wait for the end of a sitting
 - Changed by #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): [`template`](#template-46)
+- Changed by [0021](0021-relayed-answer.md) (#145, proposed): `relay`, with `--choice`, `--quote`, `--link` and `--record`
 - Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
 
 ## Context

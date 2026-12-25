@@ -499,7 +499,7 @@ class Card {
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
-        ? [t("late.answered"), t("late.answered.next")]
+        ? [isRelayed(this.answer) ? t("late.relayed", this.answer.via) : t("late.answered"), t("late.answered.next")]
         : [endingOf(this.ask)];
       this.tell(this.refusal || `${happened} ${this.lateWords} ${next}`.trim(), "late");
       this.sayUnseen();
@@ -675,7 +675,7 @@ class Card {
     const { outcome, ending, record, toArchive } = this.part;
     outcome.hidden = this.gone || !(this.closed || this.reopened);
     if (outcome.hidden) return;
-    ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask);
+    ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask, this.answer);
     showRecord(record, this.answer?.record);
     toArchive.hidden = !this.closed;
   }
@@ -703,6 +703,8 @@ class Card {
     part.clear.hidden = frozen || this.form().choice === null || !more;
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
+    const isQuote = isRelayed(this.answer) && (closed || !draft) && Boolean(this.saved.note);
+    part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t("answer.note");
     part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
@@ -739,6 +741,7 @@ class Card {
     const { removedAt, settledAt, withdrawnAt, replacedBy } = this.ask;
     if (this.gone) return "";
     if (removedAt) return t("fate.removed", { ago: ago(removedAt) });
+    if (this.closed && isRelayed(this.answer)) return t("fate.relayed", { ...this.answer.via, ago: ago(settledAt) });
     if (this.closed && settledAt) return t("fate.settled", { ago: ago(settledAt) });
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");

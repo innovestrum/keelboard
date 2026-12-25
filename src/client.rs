@@ -19,6 +19,7 @@ use crate::model::is_name_byte;
 mod error;
 mod files;
 mod http;
+mod relay;
 pub mod text;
 mod token;
 mod trial;

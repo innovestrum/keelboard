@@ -29,6 +29,7 @@ Until now an agent closed an ask, wrote the decision down and dropped the ask. I
 | open | push other content, naming the version | role | open |
 | open | answer, "later" included | owner | open |
 | open, answered | settle, naming the answer | role | settled |
+| open, no answer or "later" | relay the owner's answer from elsewhere, naming the version ([0021](0021-relayed-answer.md)) | role | settled |
 | open, no answer or "later" | withdraw, with a reason | role | withdrawn |
 | open, no answer or "later" | a new ask that `replaces` it goes up | role | withdrawn |
 | open | remove; the answer goes | owner | removed |

@@ -17,6 +17,7 @@
 - Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
 - Changed by [0019](0019-two-doors.md) (#141): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
 - Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
+- Changed by [0021](0021-relayed-answer.md) (#145, proposed): an answer that an agent has relayed, in the archive and on an ask that ends with one
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 

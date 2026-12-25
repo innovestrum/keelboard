@@ -30,7 +30,8 @@ impl Store {
         answer: Option<i64>,
         record: Option<&str>,
     ) -> Result<Exchange> {
-        let record = record.map(|text| remark("a record", text)).transpose()?;
+        let record = record.map(|text| remark("a record", text, MAX_REMARK_CHARS));
+        let record = record.transpose()?;
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, id)?;
@@ -61,7 +62,7 @@ impl Store {
         version: i64,
         reason: &str,
     ) -> Result<Exchange> {
-        let reason = remark("a reason", reason)?;
+        let reason = remark("a reason", reason, MAX_REMARK_CHARS)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, id)?;
@@ -286,15 +287,8 @@ fn when_ended(doc: &Value) -> Option<&str> {
 }
 
 fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64>) -> Result<()> {
+    refuse_settled(live, current)?;
     let id = live.id.clone();
-    if let Some(at) = str_field(&live.doc, "settledAt") {
-        let record = current.and_then(|answer| str_field(&answer.doc, "record"));
-        return Err(Error::AlreadySettled {
-            id,
-            at: at.into(),
-            record: record.map(Into::into),
-        });
-    }
     // Only a caller that names no answer has understood that there is none.
     if live.doc.get("removedAt").is_some() && given.is_none() {
         return Ok(());
@@ -309,6 +303,19 @@ fn check_settle(live: &Versioned, current: Option<&Versioned>, given: Option<i64
         Some(answer) if is_decision(answer) && answer.doc.get("reopened").is_none() => Ok(()),
         _ => Err(Error::NotAnswered(id)),
     }
+}
+
+/// Of two callers the second learns the first one's record.
+pub(super) fn refuse_settled(live: &Versioned, current: Option<&Versioned>) -> Result<()> {
+    let Some(at) = str_field(&live.doc, "settledAt") else {
+        return Ok(());
+    };
+    let record = current.and_then(|answer| str_field(&answer.doc, "record"));
+    Err(Error::AlreadySettled {
+        id: live.id.clone(),
+        at: at.into(),
+        record: record.map(Into::into),
+    })
 }
 
 /// The answer so far, unless it is a decision: then the ask can't be taken away from under it.
@@ -328,13 +335,11 @@ pub(super) fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versio
     Ok(live)
 }
 
-/// What an agent tells the owner in passing; the limit keeps it a line, not another ask.
-fn remark(what: &str, text: &str) -> Result<String> {
+/// What an agent tells the owner beside an ask. With [`MAX_REMARK_CHARS`] it stays a line, not another ask.
+pub(super) fn remark(what: &str, text: &str, limit: usize) -> Result<String> {
     let text = text.trim();
-    if text.is_empty() || text.chars().count() > MAX_REMARK_CHARS {
-        return Err(Error::Invalid(format!(
-            "{what} is 1 to {MAX_REMARK_CHARS} characters"
-        )));
+    if text.is_empty() || text.chars().count() > limit {
+        return Err(Error::Invalid(format!("{what} is 1 to {limit} characters")));
     }
     Ok(text.into())
 }

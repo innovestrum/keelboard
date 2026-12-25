@@ -12,8 +12,8 @@ use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::browser::Browser;
 use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_TEMPLATE_BYTES, MAX_WORDS_CHARS};
 use keelboard::{
-    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Role,
-    Store, Templates, Upload, Via, Volume,
+    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Relayed,
+    Role, Store, Templates, Upload, Via, Volume,
 };
 use serde_json::{json, Value};
 
@@ -1774,6 +1774,7 @@ fn a_write_that_fails_halfway_leaves_the_board_as_it_was() {
             assert!(s.settle(&ENG, "answered", Some(1), Some("x")).is_err());
             assert!(s.withdraw(&ENG, "waiting", 1, "moot").is_err());
             assert!(s.reopen("settled").is_err());
+            assert!(s.relay(&ENG, relayed("waiting", Some("a"), "yes")).is_err());
         }
         assert!(s.delete_now("settled").is_err());
         // Two at once: the first is no more gone than the second.
@@ -2269,6 +2270,10 @@ fn a_sensitive_ask_is_refused_whole_while_there_is_no_passkey() {
     .unwrap();
     assert!(matches!(
         s.answer_ask("open", answer(Some("a"), "", T1)),
+        Err(Error::NeedsPasskey(_))
+    ));
+    assert!(matches!(
+        s.relay(&ENG, relayed("open", Some("a"), "yes")),
         Err(Error::NeedsPasskey(_))
     ));
     assert!(s.answer("open").unwrap().is_none());
@@ -2830,6 +2835,236 @@ fn a_roles_cursor_moves_with_what_the_owner_does_to_its_asks_and_with_nothing_el
     s.push(&ENG, "r", ask(&ENG, T1), None).unwrap();
     s.remove("r", None).unwrap();
     assert!(moved(&s), "a removal");
+}
+
+// ---- an answer from elsewhere (ADR-0021) ----
+
+fn relayed(id: &str, choice: Option<&str>, quote: &str) -> Relayed {
+    Relayed {
+        id: id.into(),
+        version: 1,
+        choice: choice.map(Into::into),
+        quote: Some(quote.into()),
+        ..Relayed::default()
+    }
+}
+
+#[test]
+fn a_relayed_answer_is_settled_at_once_and_is_never_the_owners_own() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    // Putting it off is no decision, and the owner has gone on since.
+    s.answer_ask("q", answer(Some("later"), "", T1)).unwrap();
+    let cursor = s.owner_cursor(&ENG).unwrap();
+    let given = Relayed {
+        link: Some("https://chat.example/walrus".into()),
+        record: Some(" docs/log.md ".into()),
+        ..relayed("q", Some("a"), " Light, but only by day ")
+    };
+    let done = s.relay(&ENG, given).unwrap();
+    assert_eq!(
+        (&done.ask.doc["status"], done.ask.version),
+        (&json!("settled"), 2)
+    );
+    let kept = done.answer.unwrap();
+    assert_eq!(
+        kept.doc,
+        json!({
+            "choice": "a", "note": "Light, but only by day", "at": done.ask.doc["settledAt"], "for": T1,
+            "askVersion": 1, "record": "docs/log.md", "auth": "relayed",
+            "via": { "kind": "relayed", "role": "engineering", "link": "https://chat.example/walrus" }
+        })
+    );
+    assert_eq!(
+        (kept.version, s.answer("q").unwrap().as_ref()),
+        (2, Some(&kept))
+    );
+    assert!(s.unsettled(&ENG).unwrap().is_empty());
+    assert_eq!(
+        s.owner_cursor(&ENG).unwrap(),
+        cursor,
+        "the owner did nothing here"
+    );
+    let last = s.events_since(0, 100).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("ask.relayed", "engineering"));
+    assert_eq!(
+        last.payload,
+        json!({ "version": 2, "answer": 2 }),
+        "the log keeps no text"
+    );
+
+    // Without an option the owner's words are the answer.
+    s.push(&ENG, "words", ask(&ENG, T1), None).unwrap();
+    let kept = s.relay(&ENG, relayed("words", None, "Neither")).unwrap();
+    let kept = kept.answer.unwrap().doc;
+    assert_eq!(
+        (&kept["choice"], &kept["note"]),
+        (&Value::Null, &json!("Neither"))
+    );
+}
+
+#[test]
+fn a_relayed_answer_without_evidence_is_refused_and_writes_nothing() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    let before = s.cursor().unwrap();
+    let bare = |choice: Option<&str>, link: Option<&str>| Relayed {
+        quote: None,
+        link: link.map(Into::into),
+        ..relayed("q", choice, "")
+    };
+    assert!(matches!(
+        s.relay(&ENG, bare(Some("a"), None)),
+        Err(Error::NoEvidence)
+    ));
+    let beside = |link: Option<&str>, record: Option<&str>| Relayed {
+        link: link.map(Into::into),
+        record: record.map(Into::into),
+        ..relayed("q", Some("a"), "yes")
+    };
+    let (long_quote, long_link) = ("q".repeat(MAX_WORDS_CHARS + 1), "l".repeat(501));
+    for given in [
+        relayed("q", Some("a"), ""),
+        relayed("q", Some("a"), " \n"),
+        relayed("q", Some("a"), &long_quote),
+        bare(Some("a"), Some(" ")),
+        bare(Some("a"), Some(&long_link)),
+        // An empty text beside good evidence is a mistake too.
+        beside(Some(""), None),
+        beside(None, Some("")),
+        relayed("q", Some("c"), "yes"),
+        relayed("q", Some("later"), "not now"),
+        // Nobody could say what the answer is.
+        bare(None, Some("https://chat.example/1")),
+    ] {
+        let told = format!("{given:?}");
+        assert!(
+            matches!(s.relay(&ENG, given), Err(Error::Invalid(_))),
+            "{told}"
+        );
+    }
+    assert_eq!(s.cursor().unwrap(), before);
+    assert!(s.answer("q").unwrap().is_none());
+}
+
+#[test]
+fn an_answer_is_relayed_only_to_an_open_ask_of_the_role_at_its_version() {
+    let mut s = store();
+    s.push(&PROD, "theirs", ask(&PROD, T1), None).unwrap();
+    for id in ["corrected", "removed", "acknowledged", "withdrawn"] {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    let mut other = ask(&ENG, T1);
+    other["options"][0]["label"] = json!("Something else");
+    s.push(&ENG, "corrected", other, Some(1)).unwrap();
+    s.push(&ENG, "draft", draft("d"), None).unwrap();
+    s.remove("removed", None).unwrap();
+    s.remove("acknowledged", None).unwrap();
+    s.settle(&ENG, "acknowledged", None, None).unwrap();
+    s.withdraw(&ENG, "withdrawn", 1, "moot").unwrap();
+    let before = s.cursor().unwrap();
+    for (id, why) in [
+        ("theirs", "WrongRole"),
+        ("corrected", "Conflict"),
+        ("draft", "NotOpen"),
+        ("removed", "Removed"),
+        ("acknowledged", "Removed"),
+        ("withdrawn", "NotOpen"),
+        ("nowhere", "NotFound"),
+    ] {
+        let refused = s.relay(&ENG, relayed(id, Some("a"), "yes")).unwrap_err();
+        let refused = format!("{refused:?}");
+        assert!(refused.starts_with(why), "{id}: {refused}");
+    }
+    assert_eq!(s.cursor().unwrap(), before);
+}
+
+/// What the owner says here counts, and one press of theirs undoes a relaying for good.
+#[test]
+fn an_answer_of_the_owners_own_wins_over_a_relayed_one() {
+    let mut s = store();
+    decided(&mut s, "q", ask(&ENG, T1));
+    let own = s.answer("q").unwrap().unwrap();
+    match s.relay(&ENG, relayed("q", Some("b"), "dark")) {
+        Err(Error::Answered { answer, .. }) => assert_eq!(*answer, own),
+        other => panic!("{other:?}"),
+    }
+    s.settle(&ENG, "q", Some(1), Some("docs/log.md")).unwrap();
+    assert!(matches!(
+        s.relay(&ENG, relayed("q", Some("b"), "dark")),
+        Err(Error::AlreadySettled { record: Some(r), .. }) if r == "docs/log.md"
+    ));
+
+    s.push(&ENG, "undone", ask(&ENG, T1), None).unwrap();
+    s.relay(&ENG, relayed("undone", Some("a"), "light"))
+        .unwrap();
+    let cursor = s.owner_cursor(&ENG).unwrap();
+    let open = s.reopen("undone").unwrap();
+    assert!(
+        s.owner_cursor(&ENG).unwrap() > cursor,
+        "the agent isn't told"
+    );
+    let told = s.unsettled(&ENG).unwrap().pop().unwrap().answer.unwrap();
+    assert_eq!(
+        (&told.doc["reopened"], &told.doc["auth"]),
+        (&json!(true), &json!("relayed"))
+    );
+    let again = Relayed {
+        version: open.version,
+        ..relayed("undone", Some("a"), "light")
+    };
+    assert!(matches!(s.relay(&ENG, again), Err(Error::Answered { .. })));
+    // The same answer, now from the owner, is another one.
+    let own = s
+        .answer_ask("undone", answer(Some("a"), "light", T1))
+        .unwrap();
+    assert_eq!(
+        (own.version, own.doc.get("auth"), own.doc.get("via")),
+        (2, None, None)
+    );
+}
+
+/// The owner presses "Send" while an agent relays, and two sessions of a role relay the same.
+#[test]
+fn of_an_answer_and_two_relayings_at_once_the_first_stands() {
+    let dir = blob_dir("relay-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let (one, two) = (format!("one{round}"), format!("two{round}"));
+        for id in [&one, &two] {
+            s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+        }
+        let (put, own) = at_once(
+            &db,
+            |s| s.relay(&ENG, relayed(&one, Some("a"), "light")),
+            |s| s.answer_ask(&one, answer(Some("b"), "", T1)),
+        );
+        let choice = s.answer(&one).unwrap().unwrap().doc["choice"].clone();
+        match (put, own) {
+            (Ok(_), Err(Error::NotOpen { .. })) => assert_eq!(choice, "a"),
+            (Err(Error::Answered { .. }), Ok(_)) => assert_eq!(choice, "b"),
+            other => panic!("{other:?}"),
+        }
+        let session = |record: &str| {
+            let given = Relayed {
+                record: Some(record.into()),
+                ..relayed(&two, Some("a"), "light")
+            };
+            move |s: &mut Store| s.relay(&ENG, given)
+        };
+        let (first, second) = at_once(&db, session("first"), session("second"));
+        let ((Ok(won), Err(lost)) | (Err(lost), Ok(won))) = (first, second) else {
+            panic!("both may act");
+        };
+        let won = won.answer.unwrap().doc["record"].clone();
+        assert!(
+            matches!(&lost, Error::AlreadySettled { record: Some(r), .. } if json!(r) == won),
+            "{lost:?}"
+        );
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ---- files that come with a push (ADR-0014) ----

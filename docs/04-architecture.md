@@ -18,7 +18,7 @@ flowchart LR
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(built)"]
       AP["Page routes: sign in, read,<br/>wait, answer, remove,<br/>reopen, delete (built)"]
-      AR["Agent routes: push, inbox,<br/>settle, withdraw, mine,<br/>template (built)"]
+      AR["Agent routes: push, inbox,<br/>settle, relay, withdraw,<br/>mine, template (built)"]
       H["Health check,<br/>file download<br/>(built)"]
       S["Store: asks,<br/>answers, events<br/>(built)"]
       E["Export and import<br/>(built)"]
@@ -61,13 +61,13 @@ flowchart LR
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page says when they have stopped. | Built |
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove, reopen, delete ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
-| **Agent routes** | The six calls for agents, each under the name of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
+| **Agent routes** | The seven calls for agents, each under the name of a role. A new ask brings its files in the same request ([decision record 0014](decisions/0014-agent-calls.md)). | Built |
 | **Board page** | Shows asks to the owner, updates by itself and takes answers. Says whether an agent is listening, and keeps what has ended in an archive. Part of the program: it loads nothing from the internet. | Built, as the default template |
 | **Templates** | Show the data of an ask in a closed frame of the board page, where the owner can choose. Three come with keelboard: before and after, a gallery and a table. Agents save more under names of their own, and an ask keeps the version it was sent with until it is corrected. The page draws every picture, clip and sound in such a frame, never by itself ([decision record 0017](decisions/0017-templates.md)). | Built |
-| **MCP server** | Gives agents their six calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
+| **MCP server** | Gives agents their seven calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
 | **Two doors** | One for this computer, without a key. One for other devices, with a key, only if the owner opens it ([decision record 0019](decisions/0019-two-doors.md)). | Built |
 | **Keys** | For the outside door: one for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
-| **Command-line tool** | Offers the same six calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
+| **Command-line tool** | Offers the same seven calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#45](https://github.com/innovestrum/keelboard/issues/45) |
 

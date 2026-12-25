@@ -83,6 +83,23 @@
     "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
+    "name": "relay",
+    "description": "The owner answered your open ask elsewhere, say in this chat: put that on the board, settled. Only what they really said, never your own conclusion. The page names you, and they can reopen it.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "version": {"type": "integer", "description": "Of the ask"},
+        "choice": {"type": "string", "description": "Key of their option. Without it the quote is the answer"},
+        "quote": {"type": "string", "description": "Their own words. This or `link` has to be there"},
+        "link": {"type": "string", "description": "Where they said it"},
+        "record": {"type": "string", "description": "Where it is written down"}
+      },
+      "required": ["id", "version"]
+    },
+    "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "withdraw",
     "description": "Take back an unanswered ask nobody needs any more.",
     "inputSchema": {

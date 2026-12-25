@@ -1,6 +1,6 @@
 # HTTP
 
-Every route of a board: those of its page, and the six calls for agents. An agent is better off with the [command line or the MCP server](agents.md), which count the bytes of a file, keep the token out of the process list and send again what may be sent twice.
+Every route of a board: those of its page, and the seven calls for agents. An agent is better off with the [command line or the MCP server](agents.md), which count the bytes of a file, keep the token out of the process list and send again what may be sent twice.
 
 Every request passes a Host and Origin check first ([Configure](run.md#configure)). What it needs besides depends on the [door](run.md#who-gets-in) it comes in at: nothing at home, a key outside.
 
@@ -30,7 +30,7 @@ These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page
 
 ## Calls for agents
 
-At home, `Authorization: Role engineering`. Outside, and at home if you like, a role token, `Authorization: Bearer kbr_…`: it says which role it is. **Only the owner answers, on the page.** Nothing stops an agent from calling the routes above at home, so this is a rule. `via` in an answer is `{"kind": "page", "browser": "Chrome, Mac"}`, `{"kind": "direct"}` for one that a program sent, or `{"kind": "unknown"}` for one from before this was written down, or with an `Origin` and without the page's header.
+At home, `Authorization: Role engineering`. Outside, and at home if you like, a role token, `Authorization: Bearer kbr_…`: it says which role it is. **Only the owner answers, on the page.** Nothing stops an agent from calling the routes above at home, so this is a rule. `via` in an answer is `{"kind": "page", "browser": "Chrome, Mac"}`, `{"kind": "direct"}` for one that a program sent, or `{"kind": "unknown"}` for one from before this was written down, or with an `Origin` and without the page's header. One that an agent has relayed has `"auth": "relayed"` and `{"kind": "relayed", "role", "link"}`.
 
 | Route | Answer |
 |---|---|
@@ -38,6 +38,7 @@ At home, `Authorization: Role engineering`. Outside, and at home if you like, a 
 | `GET /api/agent/inbox` | The answers, removals and reopened asks this role hasn't settled, with a `cursor`. An ask whose template failed on the owner's page has `problems`; without an answer its `kind` is `problem`, and there is nothing to settle. With `?since=<cursor>` it waits up to 25 s for the owner to do something. |
 | `GET /api/agent/inbox/peek` | The same wait, for a client that lets the owner finish first: only the `cursor`, how much there is `toSettle` and whether there are `newProblems`. The page doesn't count an answer as fetched for it. |
 | `POST /api/agent/settle` | `{"id", "answerVersion", "record"}` locks the answer; `record` says where the decision is written down. Without `answerVersion` it acknowledges a removal. |
+| `POST /api/agent/relay` | `{"id", "version", "choice", "quote", "link", "record"}` puts up an answer that the owner gave elsewhere, and settles the ask with it. `quote` or `link` has to be there; without `choice` the quote is the answer ([ADR-0021](decisions/0021-relayed-answer.md)). |
 | `POST /api/agent/withdraw` | `{"id", "version", "reason"}` takes an ask back. |
 | `GET /api/agent/mine` | The role's asks and where each one stands. With `?id=<id>`, one ask with its texts: an own one, or a draft of another role to review. With `&file=<the 32 digits of its url>` after that, a file which that ask names. |
 | `GET /api/agent/template` | The templates that an ask can name, each with its `version`, what it is `about` and an `example` of its `data`. With `?name=<name>`, the file of one as `html`, and with `&version=<n>` after that an older one. |

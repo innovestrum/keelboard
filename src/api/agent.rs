@@ -1,4 +1,4 @@
-//! Five of the agents' calls (ADR-0014): `push`, `inbox`, `settle`, `withdraw` and `mine`; the sixth is in
+//! The agents' calls (ADR-0014): `push`, `inbox`, `settle`, `relay`, `withdraw` and `mine`; `template` is in
 //! [`super::template`]. The role is the
 //! one the token was made for, never something a caller says. An agent reads the owner's answer in one
 //! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
@@ -21,7 +21,7 @@ use crate::blobs::BlobId;
 use crate::error::Error;
 use crate::http::{blob_response, Listener};
 use crate::listening::{Fetched, ToldProblems};
-use crate::model::{is_name_byte, Exchange, Problems, Role, Versioned};
+use crate::model::{is_name_byte, Exchange, Problems, Relayed, Role, Versioned};
 use crate::store::templates::{as_pushed, named_in};
 use crate::store::Store;
 
@@ -35,6 +35,7 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/inbox", get(inbox).fallback(unknown_call))
         .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
+        .route("/agent/relay", post(relay).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
         .route("/agent/mine", get(mine).fallback(unknown_call))
 }
@@ -400,7 +401,7 @@ fn inbox_entry(Exchange { ask, answer }: &Exchange, problems: Option<&Problems>)
     entry
 }
 
-// ---- settle and withdraw ----
+// ---- settle, relay and withdraw ----
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -423,6 +424,18 @@ async fn settle(
         .call(settle)
         .await??
         .map(|reply| json_response(&reply))
+}
+
+/// What the owner said elsewhere (ADR-0021): the one call by which a role puts an answer on the board.
+async fn relay(
+    State(Shared { board, .. }): State<Shared>,
+    Call(role, relayed): Call<Relayed>,
+) -> Result<Response, Refused> {
+    let relay = move |s: &mut Store| {
+        let out = s.relay(&role, relayed.clone());
+        or_answer(s, out.map(|locked| whole(&locked)))
+    };
+    board.call(relay).await??.map(|reply| json_response(&reply))
 }
 
 #[derive(Deserialize)]

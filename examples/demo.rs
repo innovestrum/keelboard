@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::server::serve;
-use keelboard::{AnswerIn, Api, Config, Door, Limits, Role, Store};
+use keelboard::{AnswerIn, Api, Config, Door, Limits, Relayed, Role, Store};
 use serde_json::{json, Value};
 
 #[path = "demo/looks.rs"]
@@ -418,6 +418,12 @@ fn seed_archive(store: &mut Store) -> Outcome<()> {
             "Do we sell gift cards this year?",
             ["Yes", "Not this year"],
         ),
+        (
+            "wrapping",
+            "Wrapping for small plants",
+            "What do we wrap small plants in?",
+            ["Paper", "A box"],
+        ),
     ] {
         let [a, b] = options.map(|label| json!(label));
         let options = json!([{ "key": "a", "label": a }, { "key": "b", "label": b }]);
@@ -437,6 +443,15 @@ fn seed_archive(store: &mut Store) -> Outcome<()> {
     let reason = "The newsletter tool can't send on Mondays, so there is nothing to choose.";
     store.withdraw(&role, "newsletter", 1, reason)?;
     store.remove("gift-cards", None)?;
+    let relayed = Relayed {
+        id: "wrapping".into(),
+        version: 1,
+        choice: Some("a".into()),
+        quote: Some("Paper, but only until the frost comes.".into()),
+        link: Some("https://chat.example.org/garden-shop/917".into()),
+        record: Some("docs/decisions/14-wrapping.md".into()),
+    };
+    store.relay(&role, relayed)?;
     Ok(())
 }
 

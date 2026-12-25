@@ -71,11 +71,27 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
         check_prepared(&live, &input, prepared)?;
         put_prepared(tx, &live, &mut doc, prepared, pushed)?;
     }
-    let json = stored_json(id, &doc)?;
     let before = read_answer(tx, id)?;
     if let Some(same) = before.as_ref().filter(|b| is_repeated(&b.doc, &doc)) {
         return Ok(same.clone());
     }
+    let answer = put_answer(tx, id, before.as_ref(), doc)?;
+    let mut payload = json!({ "version": answer.version });
+    name_way(&mut payload, &input)?;
+    let role = str_field(&live.doc, "role");
+    let (kind, subject) = ("ask.answered", Some(id));
+    append(tx, now, Actor::Owner, kind, subject, role, payload)?;
+    Ok(answer)
+}
+
+/// Writes `doc` in place of the answer `before`. The event is the caller's.
+pub(super) fn put_answer(
+    tx: &Transaction,
+    id: &str,
+    before: Option<&Versioned>,
+    doc: Value,
+) -> Result<Versioned> {
+    let json = stored_json(id, &doc)?;
     let version = before.map_or(1, |a| a.version + 1);
     tx.execute(
         "insert into answers(id, version, doc) values(?1, ?2, ?3)
@@ -84,11 +100,6 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     )?;
     // The answer before this one may have been the last thing made with its template.
     templates::sweep(tx)?;
-    let mut payload = json!({ "version": version });
-    name_way(&mut payload, &input)?;
-    let role = str_field(&live.doc, "role");
-    let (kind, subject) = ("ask.answered", Some(id));
-    append(tx, now, Actor::Owner, kind, subject, role, payload)?;
     Ok(Versioned {
         id: id.into(),
         version,

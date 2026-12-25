@@ -256,7 +256,7 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         let names = tools["result"]["tools"].as_array().unwrap().iter();
         assert_eq!(
             names.map(|tool| &tool["name"]).collect::<Vec<_>>(),
-            ["push", "inbox", "settle", "withdraw", "mine", "template"]
+            ["push", "inbox", "settle", "relay", "withdraw", "mine", "template"]
         );
         assert_eq!(tools["result"].get("resultType"), None, "{asked}");
         assert_eq!(client.done("mine", json!({})), json!({ "asks": [] }));
@@ -455,6 +455,20 @@ fn an_ask_is_waited_for_and_settled_and_another_one_withdrawn() {
     assert_eq!(settled.get("ask"), None, "the agent has just read it");
     assert_eq!(eng.done("mine", json!({}))["asks"][0]["state"], "settled");
 
+    eng.done("push", json!({ "id": "chat", "ask": ask() }));
+    let relay =
+        json!({ "id": "chat", "version": 1, "choice": "b", "quote": "Drop them", "link": null });
+    let relayed = eng.done("relay", relay.clone());
+    assert_eq!(
+        relayed["answer"]["via"],
+        json!({ "kind": "relayed", "role": "engineering" })
+    );
+    assert_eq!(
+        (&relayed["state"], relayed.get("ask")),
+        (&json!("settled"), None)
+    );
+    eng.refused("relay", relay, "already_settled", "read code");
+
     eng.done("push", json!({ "id": "moot", "ask": ask() }));
     let withdraw = json!({ "id": "moot", "version": 1, "reason": "Found it." });
     assert_eq!(eng.done("withdraw", withdraw)["state"], "withdrawn");
@@ -551,6 +565,8 @@ fn arguments_that_are_no_call_are_refused_here_and_repeated_nowhere() {
         ),
         ("settle", json!({ "id": "q", "removed": false })),
         ("settle", json!({ "id": "q", "removed": "true" })),
+        ("relay", json!({ "id": "q", "quote": "yes" })),
+        ("relay", json!({ "id": "q", "version": 1, "note": "yes" })),
         ("withdraw", json!({ "id": "q", "version": 1 })),
         ("mine", json!({ "dir": "/tmp" })),
         ("mine", json!({ "id": 7 })),
@@ -653,7 +669,7 @@ fn a_server_without_a_usable_token_starts_and_says_so() {
         let mut client = Session::start(&board, command);
         client.request("initialize", json!({ "protocolVersion": "2025-11-25" }));
         let tools = client.request("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
         let refusal = client.refused("inbox", json!({}), code, "a person");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains(hint), "{message}");
