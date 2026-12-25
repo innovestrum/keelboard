@@ -15,8 +15,8 @@
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), and [the language](#the-language-69)
 - Changed by #118, accepted (owner, 2026-12-24, [#118 decision](https://github.com/innovestrum/keelboard/issues/118#issuecomment-8040939028)): [one grid, and the middle of a wide window](#one-grid-and-the-middle-of-a-wide-window-118), with wider outer columns than #67 had
 - Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
-- Changed by [0019](0019-two-doors.md) (#141, proposed): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
-- Changed by #153 (proposed): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
+- Changed by [0019](0019-two-doors.md) (#141): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
+- Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 
@@ -374,7 +374,7 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 ### An ask that has ended leaves the list (#153)
 
-*Proposed.* Until now the row of an ask that had ended stayed until the owner sent something, went to the archive or came back to the tab. With the Claude Code plugin asks often go away again: Esc in the terminal, the end of a session. With the terminal beside the browser the tab is never hidden, so the list filled with ended asks until a reload.
+Until then the row of an ask that had ended stayed until the owner sent something, went to the archive or came back to the tab. With the Claude Code plugin asks often go away again: Esc in the terminal, the end of a session. With the terminal beside the browser the tab is never hidden, so the list filled with ended asks until a reload.
 
 - **The row leaves by itself after 5 s of rest:** 5 s after the end, and after the pointer, the focus or a finger was last on the list. While the pointer or the focus is in the list, and in the 5 s after, an ended row neither leaves by itself nor goes to "Ended": it says how it ended where it stands. So it moves nothing under a click, and the keyboard loses nothing. Nothing is announced.
 - **One rule for every end:** withdrawn, replaced, settled, removed in another browser, or gone from the board. After sending, "2 answers sent" stays on the button until the owner goes on, also when the asks have left.
