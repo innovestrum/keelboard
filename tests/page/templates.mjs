@@ -568,9 +568,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await seconds(0.3);
         assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
         // Back in the frame, but nothing is pressed there yet. What `type` puts in counts as a press without a key.
-        // Up to Chromium 157 it can go on taking the focus, and is stopped for that.
+        // One that goes on taking the focus is stopped: up to Chromium 157, or while it hasn't heard that the owner has left.
         const isStopped = await page.get(`${cardOf(id)}.stage.frame === null`);
-        assert.equal(isStopped && (await page.get("HOLDS")), false, `${which}: it was stopped`);
         if (id !== "reloads" && telling && !isStopped) {
           await page.get(`${cardOf(id)}.stage.frame.focus()`);
           await seconds(0.4);
@@ -654,7 +653,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await page.before(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await board("signed-in"))})`);
         await load(page);
         if (phone) await size(page, 375);
-        assert.equal(await page.get("HOLDS"), false, "this Chrome can't be made to let a frame take the focus");
+        const isRefused = await page.get(`document.featurePolicy.features().includes("focus-without-user-activation")`);
+        assert.equal(isRefused, false, "this Chrome can't be made to let a frame take the focus");
         // By a press, which is still fresh when the template starts. On a slow computer it would be long ago by then.
         await (phone ? tapAt : pressAt)(page, await page.get(`(() => { const row = [...document.querySelectorAll("#list button")].find((one) => one.textContent.includes("Title one")); const { x, y } = row.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
         await page.get("signAt = performance.now() + 15000");

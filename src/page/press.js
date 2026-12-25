@@ -7,8 +7,6 @@ const stages = new Set();
 
 /** Chrome says with a message whether its frame was pressed. A template can leave that out, but not make it up. */
 const TELLS = "userActivation" in MessageEvent.prototype;
-/** Whether the browser itself keeps a frame that wasn't pressed from taking the focus, as Chromium does from 158 on. */
-const HOLDS = document.featurePolicy?.features().includes("focus-without-user-activation") === true;
 /** No browser counts a press as fresh for longer. */
 const FRESH = 5_200;
 /** So long after the owner has left a frame may not have heard of it. */
@@ -135,7 +133,8 @@ window.addEventListener("focusout", ({ target }) => {
 });
 
 /**
- * A template that took the focus back. The owner goes in by Tab or by a press, of which the browser tells the page
+ * A template that took the focus back: up to Chromium 157 it can at any time, and in a newer one until it has heard
+ * that the owner has left, which on a slow computer takes a while. The owner goes in by Tab or by a press, of which the browser tells the page
  * before the focus moves, however slow all of it is. A screen reader goes in by neither, and looks just like a
  * template that waited: so this ends soon after what the owner did last on the page.
  */
@@ -147,7 +146,7 @@ window.addEventListener("blur", () => {
     const stage = [...stages].find((one) => one.isInside());
     if (!stage || isOwners || (isSpent && !acting && navigator.userActivation.isActive)) return;
     const now = performance.now();
-    const isAtWork = !HOLDS && isSpent && now - signAt < AT_WORK;
+    const isAtWork = isSpent && now - signAt < AT_WORK;
     if (!isAtWork && now - stage.leftAt >= ON_ITS_WAY) return;
     if (from?.isConnected) from.focus({ preventScroll: true });
     // Nothing had it, or what had it can't have it any more.
