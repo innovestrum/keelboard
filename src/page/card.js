@@ -182,7 +182,7 @@ class Card {
   /** Where it stands in the list. */
   get group() {
     if (!isOfRole(this)) return "others";
-    if (this.closed || this.gone) return (isAtList() && this.placedIn) || "ended";
+    if (this.closed || this.gone) return (holdsEnded && this.placedIn) || "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";
   }

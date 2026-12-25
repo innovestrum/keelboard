@@ -103,8 +103,12 @@ function arrange() {
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
   let moved = false;
-  // All of them first: a row that is put in anew has no focus for a moment, and the list seems left.
-  for (const [group, those] of GROUPS.map((group) => [group, cardsIn(group)])) {
+  if (isAtList()) {
+    holdsEnded = true;
+    restList();
+  }
+  for (const group of GROUPS) {
+    const those = cardsIn(group);
     for (const card of those) card.placedIn = group;
     tie(those);
     const rows = those.map(({ item }) => item);
@@ -224,8 +228,9 @@ let resting;
 
 /** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
 let isPointedAt = false;
-/** Until the owner has left it, no ended row leaves the list or goes to another place in it. */
 const isAtList = () => isPointedAt || list.contains(document.activeElement);
+/** The owner is at the list or has just left it: an ended row keeps its place until the list has rested. */
+let holdsEnded = false;
 
 function restList() {
   clearTimeout(resting);
@@ -238,11 +243,13 @@ function clearList() {
     restList();
     return;
   }
+  holdsEnded = false;
   for (const card of [...cards.values()]) {
     if (!card.done || card === opened) continue;
     keepRoleButton(card.ask.role);
     card.discard();
   }
+  arrange();
 }
 
 function dropGone(asks) {
@@ -346,8 +353,13 @@ async function watch() {
   }
 }
 
-for (const sign of ["pointerenter", "pointerleave"]) list.addEventListener(sign, () => (isPointedAt = sign === "pointerenter"));
-for (const sign of ["pointerleave", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
+// Of a finger that swipes the browser says that its pointer has left. Its touch goes on.
+for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
+  list.addEventListener(sign, ({ pointerType }) => {
+    if (pointerType !== "touch") isPointedAt = isOn;
+  }, { passive: true });
+}
+for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
 wide.addEventListener("change", () => {
   showRow();
   renderWay();

@@ -68,6 +68,15 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
       assert.equal(await phone.get(HEARD), heard, "a screen reader hears of it");
       assert.equal(await phone.get(BUTTONS), "all,design,engineering");
       assert.equal(await phone.get(`opened.root.getBoundingClientRect().top`), top, "the question has moved");
+      // A finger that swipes is still on the list.
+      const at = await middleOf(phone, "open");
+      const touch = (type, ...touchPoints) => phone.send("Input.dispatchTouchEvent", { type, touchPoints });
+      await touch("touchStart", at);
+      for (const by of [20, 40, 60, 80]) await touch("touchMove", { ...at, x: at.x + by });
+      await phone.until("the list is swiped", `list.scrollLeft < ${await phone.get("list.scrollWidth - list.clientWidth")}`);
+      assert.equal(await phone.get("isAtList()"), true);
+      await touch("touchEnd");
+      await phone.until("the finger has left", "!isAtList()");
       await seconds(0.7);
       for (const page of held) assert.deepEqual(await page.get(ROWS), rows, "something moved under the owner's hand");
       assert.equal(await typing.get(`document.activeElement === ${part("keys", "head")}`), true, "the keyboard is lost");
