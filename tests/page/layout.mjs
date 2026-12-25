@@ -331,6 +331,43 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       return last;
     },
 
+    async "\"Clear choice\" comes up beside the label of the note, over nothing, and the note stays where it is"() {
+      let last;
+      const [LABEL, CLEAR, NOTE] = ["noteLabel", "clear", "note"].map((name) => `${OPEN} [data-part=${name}]`);
+      const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      const shown = (page, selector) => page.get(`document.querySelector("${selector}").checkVisibility()`);
+      for (const language of ["en", "uk", "ru"]) {
+        for (const [phone, widths] of [[false, [2250, 1806, 1440, 1180, 760, NARROW]], [true, [390, 320]]]) {
+          await fresh({ language });
+          await push("one");
+          await last?.close();
+          const page = (last = await openTab({ phone }));
+          await page.load();
+          await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
+          for (const width of widths) {
+            await size(page, width, 1018);
+            await page.get(`${cardOf("one")}.pick("a"); ${part("one", "note")}.focus()`);
+            const before = await at(page, NOTE);
+            assert.equal(await shown(page, CLEAR), false, "there is nothing that it could leave");
+            await page.type("Some words");
+            assert.equal(await shown(page, CLEAR), true);
+            const [label, clear, note] = [await at(page, LABEL), await at(page, CLEAR), await at(page, NOTE)];
+            const which = `${language}, ${width} px: ${JSON.stringify({ before, label, clear, note })}`;
+            assert.deepEqual(note, before, `the note has moved, ${which}`);
+            assert(apart(label, clear) && apart(clear, note) && apart(label, note), `one lies over another, ${which}`);
+            // The key, which has no box to ask for, wraps below the label where it has no room.
+            assert.equal(await page.get(`getComputedStyle(document.querySelector("${LABEL}")).overflowY`), "hidden", `the key lies over the note, ${which}`);
+            assert(!phone || clear.bottom - clear.top >= 44, `too small for a thumb, ${which}`);
+            const isCut = await page.get(`(({ scrollWidth, clientWidth }) => scrollWidth > clientWidth)(document.querySelector("${LABEL} span"))`);
+            assert(width !== 2250 || !isCut, `the label is cut with room beside it, ${which}`);
+            await page.get(`${part("one", "note")}.select()`);
+            await page.press("Backspace");
+          }
+        }
+      }
+      return last;
+    },
+
     async "one ask is open at a time, and its question, its answer and the button stand in one place whatever the ask"() {
       const page = await boardOf([["plain", {}], ["table", TABLE], ["long", LONG]]);
       const places = [];
