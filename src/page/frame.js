@@ -229,7 +229,8 @@ const frame = (() => {
   for (const end of ["pointerup", "pointercancel", "touchend"]) {
     addEventListener(end, ({ isTrusted }) => {
       down = false;
-      if (isTrusted && !document.hasFocus()) focus();
+      // The end of a swipe is no press, and with it the page would take the focus back.
+      if (isTrusted && !document.hasFocus() && navigator.userActivation.isActive) focus();
       setTimeout(flush, 60);
     }, true);
   }

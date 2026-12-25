@@ -11,6 +11,10 @@ const TELLS = "userActivation" in MessageEvent.prototype;
 const FRESH = 5_200;
 /** So long after the owner has left a frame may not have heard of it. */
 const ON_ITS_WAY = 100;
+/** So long after a key or a press on the page the owner is still at work there. */
+const AT_WORK = 1_000;
+/** With one of these held a screen reader takes its own keys, which the page never sees. */
+const MODIFIERS = ["Control", "Alt", "Shift", "Meta", "CapsLock"];
 
 /**
  * A browser that doesn't say it tells the page only that there was a press, here or in some frame. `fresh` is on
@@ -48,8 +52,14 @@ if (!TELLS) setInterval(isSomeFramePressed, 200);
 
 /** Set while a link or a button is being pressed: it needs what the browser grants for that until it has acted. */
 let acting = null;
-let lastFocused = null;
-let tabbedAt = -Infinity;
+/** What loses the focus right now, if anything had it. */
+let losing = null;
+/** The owner has pressed Tab, or the page itself moves the focus, and it hasn't come to anything on the page since. */
+let isLed = false;
+/** The last key or press on the page itself, or the one that led out of a frame. */
+let signAt = -Infinity;
+/** The page has used up its own press, so from then on a fresh one is one in a frame. Safari and Firefox can't. */
+let isSpent = false;
 
 /**
  * For some seconds after a press in it a template could still take the focus to itself and choose. So every press
@@ -75,6 +85,12 @@ function useUp() {
   } catch {
     // Nothing is left.
   }
+  isSpent = !navigator.userActivation.isActive;
+}
+
+/** The press that has opened the ask isn't one in its template. With a second one there it could be the first one's. */
+function endOpening() {
+  if (!acting) useUp();
 }
 
 function actFor(milliseconds) {
@@ -88,10 +104,13 @@ function actFor(milliseconds) {
 const isActed = ({ type, key, target }) =>
   (type === "pointerdown" || key === "Enter" || key === " ") && Boolean(target.closest?.("a, button"));
 
-for (const sign of ["pointerdown", "pointerup", "touchend", "keydown"]) {
+// The last one is for text without a key, as from dictation: for the browser that is a press as well.
+for (const sign of ["pointerdown", "pointerup", "touchend", "keydown", "input"]) {
   window.addEventListener(sign, (event) => {
     if (!event.isTrusted) return;
-    if (event.key === "Tab") tabbedAt = performance.now();
+    if (event.key === "Tab") isLed = true;
+    else if (sign === "pointerdown") isLed = false;
+    if (!MODIFIERS.includes(event.key)) signAt = performance.now();
     if (isActed(event)) actFor(FRESH);
     leaveStages();
   }, { capture: true, passive: true });
@@ -102,14 +121,39 @@ window.addEventListener("click", () => acting && actFor(0), true);
 
 // Out of a frame by Tab the page sees no key.
 window.addEventListener("focusin", ({ target }) => {
-  if (target.matches(".stage .frame")) return;
-  lastFocused = target;
+  // A browser tells of this one only when the page itself has put the focus there.
+  isLed = target.matches(".stage .frame");
+  if (isLed) return;
+  // Tab out of a frame is a key that only the browser tells of. A screen reader's way out isn't one.
+  if (navigator.userActivation.isActive) signAt = performance.now();
   leaveStages();
 });
+window.addEventListener("focusout", ({ target }) => {
+  losing = target;
+  setTimeout(() => (losing = null));
+});
 
-/** A template that took the focus back before it heard that the owner had left. With Tab the owner goes in. */
-window.addEventListener("blur", () => setTimeout(() => {
-  const isJust = (at) => performance.now() - at < ON_ITS_WAY;
-  if (isJust(tabbedAt) || ![...stages].some((stage) => stage.isInside() && isJust(stage.leftAt))) return;
-  lastFocused?.focus({ preventScroll: true });
-}));
+/**
+ * A template that took the focus back: up to Chromium 157 it can at any time, and in a newer one after a press in it
+ * until the browser has heard from the page that the owner has left, which on a slow computer takes a while.
+ * The owner goes in by Tab or by a press, of which the browser tells the page before the focus moves, however slow all
+ * of it is. A screen reader goes in by neither, and looks just like a template that waited: so this ends soon after
+ * what the owner did last on the page.
+ */
+window.addEventListener("blur", () => {
+  const from = losing;
+  setTimeout(() => {
+    const isOwners = isLed;
+    isLed = false;
+    const stage = [...stages].find((one) => one.isInside());
+    if (!stage || isOwners || (isSpent && !acting && navigator.userActivation.isActive)) return;
+    const now = performance.now();
+    const isAtWork = isSpent && now - signAt < AT_WORK;
+    if (!isAtWork && now - stage.leftAt >= ON_ITS_WAY) return;
+    if (from?.isConnected) from.focus({ preventScroll: true });
+    // Nothing had it, or what had it can't have it any more.
+    if (stage.isInside()) stage.frame.blur();
+    // While a button is waited for it may have been a press in there.
+    if (!acting) stage.noteGrab();
+  });
+});

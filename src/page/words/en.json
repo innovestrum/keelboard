@@ -440,6 +440,7 @@
   "stage.without": "You can answer without it.",
   "stage.hung": "The template of this ask hangs, so the board has stopped it.",
   "stage.floods": "The template of this ask never stops talking to the page, so the board has stopped it.",
+  "stage.grabs": "The template of this ask keeps taking the keyboard away from the page, so the board has stopped it.",
   "stage.froze": "The last time, this page stopped while the template of this ask was running, so it wasn't started again.",
   "stage.notThere": "The template of this ask didn't load.",
   "stage.notAdded": "What you have just marked was not added to your answer: there is a mistake in the template. The agent is told.",

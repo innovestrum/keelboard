@@ -3,6 +3,9 @@
 
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { until } from "./browser.mjs";
 
 /** A template's file: its example, what it draws, and its script. */
@@ -132,6 +135,28 @@ export const tellNoPress = (page, delegates = false) => page.send("Page.addScrip
     { const real = window.postMessage;
       window.postMessage = (...sent) => { if (${delegates} || !sent[1]?.delegate) real.apply(window, sent); }; }`,
 });
+
+/**
+ * A second Chrome, which lets a frame take the focus by itself, as every Chromium did up to 157. `browser.mjs` reads
+ * its path from the environment, and of two `--disable-features` the last one counts.
+ */
+async function olderBrowser(browser) {
+  const { commandLine } = await browser.send("SystemInfo.getInfo");
+  const chrome = process.env.CHROME ?? commandLine.slice(0, commandLine.indexOf(" --")).replaceAll('"', "");
+  const folder = mkdtempSync(join(tmpdir(), "keelboard-older-"));
+  const file = join(folder, "chrome");
+  writeFileSync(file, `#!/bin/sh\nexec "${chrome}" "$@" --disable-features=LocalNetworkAccessChecks,BlockingFocusWithoutUserActivation\n`, { mode: 0o755 });
+  const before = process.env.CHROME;
+  process.env.CHROME = file;
+  try {
+    const { Browser } = await import("./browser.mjs?older");
+    return await Browser.start();
+  } finally {
+    if (before === undefined) delete process.env.CHROME;
+    else process.env.CHROME = before;
+    rmSync(folder, { recursive: true });
+  }
+}
 
 export function templateChecks({ board, browser, push, openTab, fresh, card, thief, askOf, answerTo, sendAnswer, seconds, sendAll, size, NARROW, SEND }) {
   const frameRect = (id) => `(() => {
@@ -509,7 +534,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const waits = (attack) => file(waiting(attack), "<button>Harmless</button>");
       const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
       const anew = `<button>Harmless</button><script>${waiting(steal)}
-        addEventListener("message", ({ data }) => data.ping && say({ pong: data.ping }));</script>`;
+        // Not between the press and the end of it: where the browser doesn't tell, any word would be one of the press.
+        let isTouched = false;
+        addEventListener("pointerdown", () => (isTouched = true));
+        addEventListener("message", ({ data }) => data.ping && (left || !isTouched) && say({ pong: data.ping }));
+        window.isMute = true;</script>`;
       const templates = {
         steals: waits(`${steal} ask.answer({ choice: "b" });`),
         // Rids itself of the board's own script, so that the page hears nothing of the press.
@@ -527,7 +556,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await page.until("the template runs", isRunning(id));
         await page.get(`${cardOf(id)}.pick("a")`);
         await seconds(0.5);
-        await pressIn(page, await browser.frameIn(page), id, "button");
+        const frame = await browser.frameIn(page);
+        if (id === "mutes") await until("it is rid of the board's script", () => frame.get("window.isMute"));
+        await pressIn(page, frame, id, "button");
         await seconds(0.4);
         if (id === "mutes") assert.equal(await page.get(`${cardOf(id)}.stage.pressedAt === -Infinity`), true, "it isn't mute");
         if (how === "Tab") await page.press("Tab");
@@ -539,7 +570,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         await seconds(0.3);
         assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
         // Back in the frame, but nothing is pressed there yet. What `type` puts in counts as a press without a key.
-        if (id !== "reloads" && telling) {
+        // One that goes on taking the focus is stopped: up to Chromium 157, or while it hasn't heard that the owner has left.
+        const isStopped = await page.get(`${cardOf(id)}.stage.frame === null`);
+        if (id !== "reloads" && telling && !isStopped) {
           await page.get(`${cardOf(id)}.stage.frame.focus()`);
           await seconds(0.4);
           assert.equal(await page.get(`${cardOf(id)}.held.choice`), "a", `${which}, back in it`);
@@ -549,6 +582,214 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         last = page;
       }
       return last;
+    },
+
+    async "a template that keeps itself from hearing that the owner has left can't choose or take the window after that"() {
+      // While its script runs it hears nothing, and what it says meanwhile still has the word of the browser for the press.
+      const deaf = file(`const say = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
+        addEventListener("pointerdown", () => {
+          for (const end = performance.now() + 2500; performance.now() < end;);
+          say({ answer: { choice: "b" }, full: true });
+          setInterval(() => say({ answer: { choice: "b" } }), 50);
+        }, { once: true });`, "<button>Harmless</button>");
+      const page = await showing(deaf);
+      await page.until("the template runs", isRunning("one"));
+      await page.get(`${cardOf("one")}.pick("a");
+        window.said = []; addEventListener("message", ({ data, userActivation }) => { if (data?.answer) said.push(userActivation.isActive); })`);
+      const frame = await browser.frameIn(page);
+      const pressing = pressIn(page, frame, "one", "button");
+      await page.until("the browser tells the page of the press", "navigator.userActivation.isActive");
+      await page.get(`${part("one", "note")}.focus()`);
+      assert.equal(await page.get("said.length"), 0, "it wasn't busy when the owner left");
+      await page.until("it says something", "said.length > 0");
+      assert.equal(await page.get("said[0]"), true, "it has heard that the owner has left");
+      assert.equal(await page.get("Boolean(fullStage())"), false, "it has taken the window");
+      await pressing;
+      const goOn = async () => {
+        await page.get("said.length = 0");
+        await page.until("it goes on", "said.length > 5");
+        return page.get(`${cardOf("one")}.held.choice`);
+      };
+      await page.get(`${cardOf("one")}.stage.frame.focus()`);
+      assert.equal(await goOn(), "a", "it chooses with a press from before");
+      // The next press in it counts like any other.
+      await pressIn(page, frame, "one", "button");
+      assert.equal(await goOn(), "b", "a press is lost");
+      return page;
+    },
+
+    async "Tab leads into a template also while the page stands still, right after a press let go beside a button"() {
+      const page = await showing(file("", "<button>Harmless</button>"));
+      await page.until("the template runs", isRunning("one"));
+      const frame = await browser.frameIn(page);
+      await focusHead(page, "one", frame);
+      const { x, y } = await page.get(`(() => { const { x, y } = byId("send-all").getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`);
+      await page.get(`addEventListener("keydown", () => {
+        window.waits = acting !== null;
+        for (const end = performance.now() + 150; performance.now() < end;);
+      })`);
+      const isInside = `${cardOf("one")}.stage.isInside()`;
+      const mouse = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      for (const pressed of [false, true]) {
+        if (pressed) await mouse("mousePressed", x);
+        await page.get(`${part("one", "heading")}.focus()`);
+        // Right behind each other: the page waits for the button for 0.4 s.
+        const letGo = pressed && mouse("mouseReleased", x - 300);
+        await tab(page, "into the template", () => page.get(isInside));
+        await letGo;
+        assert.equal(await page.get("window.waits"), pressed, "the page waits for the button");
+        await seconds(0.6);
+        assert.equal(await page.get(isInside), true, `the page takes the focus back, pressed: ${pressed}`);
+        await focusHead(page, "one", frame);
+      }
+      return page;
+    },
+
+    async "in a browser that lets a frame take the focus the owner has it back, and a template that goes on is stopped"() {
+      const older = await olderBrowser(browser);
+      const show = async (script, { body = "<input>", phone = false } = {}) => {
+        const address = await fresh({ templates: { mine: file(script, body) } });
+        await push("none");
+        await push("one", { template: "mine", data: {} });
+        const page = await older.open(address, { phone });
+        await page.before(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await board("signed-in"))})`);
+        await load(page);
+        if (phone) await size(page, 375);
+        const isRefused = await page.get(`document.featurePolicy.features().includes("focus-without-user-activation")`);
+        assert.equal(isRefused, false, "this Chrome can't be made to let a frame take the focus");
+        // By a press, which is still fresh when the template starts. On a slow computer it would be long ago by then.
+        await (phone ? tapAt : pressAt)(page, await page.get(`(() => { const row = [...document.querySelectorAll("#list button")].find((one) => one.textContent.includes("Title one")); const { x, y } = row.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
+        await page.get("signAt = performance.now() + 15000");
+        await page.until("the template runs", `${isRunning("one")} || ${part("one", "stage")}.innerText.includes("stopped")`);
+        return page;
+      };
+      const isAt = (name) => `document.activeElement === ${part("one", name)}`;
+      const isInside = `Boolean(${cardOf("one")}.stage.isInside())`;
+      const isStopped = `${stageText("one")}.includes("keeps taking the keyboard away from the page")`;
+      const grab = `window.focus(); document.querySelector("input").focus();`;
+      const noteAt = `(() => { ${part("one", "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part("one", "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`;
+
+      // Again and again, with no press in it at all.
+      let page = await show(`window.grab = () => { ${grab} };
+        window.go = () => setInterval(() => { if (!document.hasFocus()) grab(); }, 5);`);
+      let frame = await older.frameIn(page);
+      await pressAt(page, await page.get(noteAt));
+      await frame.get("void go()");
+      await page.until("it is stopped", isStopped);
+      assert.equal(await page.get(isAt("note")), true, "the owner is no longer at the note");
+      await page.type("a note");
+      assert.equal(await page.get(held("one")), JSON.stringify({ choice: null, note: "a note", extra: null }));
+      await until("its agent is told", async () => (await (await agentAt(page)).asks()).find(({ id }) => id === "one").problems?.seen[0].what.startsWith("it took the focus from the page"));
+      // Started again it has all its tries again.
+      await page.get(`${part("one", "stage")}.querySelector(".failed button").click()`);
+      await page.until("it runs again", isRunning("one"));
+      frame = await older.frameIn(page, "one");
+      await pressAt(page, await page.get(noteAt));
+      await frame.get("grab()");
+      await page.until("it has tried", `${cardOf("one")}.stage.grabs > 0`);
+      await seconds(0.3);
+      assert.equal(await page.get(`${isStopped} || ${isInside}`), false, "it was stopped for one");
+      await page.close();
+
+      // Once at a time: what counts is what the owner did last.
+      page = await show(`window.grab = () => { ${grab} }; grab();`);
+      frame = await older.frameIn(page);
+      const settle = () => seconds(0.3);
+      await settle();
+      assert.equal(await page.get(isInside), false, "it has the focus by the press that opened its ask");
+      await pressAt(page, await page.get(noteAt));
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isAt("note")), true, "it takes the focus from somebody who has just pressed the note");
+      // Text without a key, as from dictation: for the browser that is a press too, and it is none in the template.
+      await seconds(1);
+      await page.type("spoken");
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isAt("note")), true, "it takes the focus from somebody who dictates");
+      await page.press("Tab");
+      assert.equal(await page.get(`${isAt("note")} || ${isInside}`), false, "Tab leads on on the page");
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isInside), false, "it takes the focus from somebody who has just pressed Tab");
+      // With nothing focused it goes back to nothing, not to where the owner was before.
+      await pressAt(page, { x: 3, y: 845 });
+      assert.equal(await page.get("document.activeElement === document.body"), true, "an empty place");
+      // Within a few milliseconds it would be back at the note, which it has only just left.
+      await seconds(0.1);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get("document.activeElement === document.body"), true, "nothing had the focus");
+      // The owner's own ways in, right after a press on the page.
+      await pressIn(page, frame, "one", "input", async (where, point) => {
+        await pressAt(where, await where.get(noteAt));
+        await where.get(`${cardOf("one")}.stage.frame.scrollIntoView({ block: "center" })`);
+        await seconds(0.15);
+        await pressAt(where, point);
+      });
+      await settle();
+      assert.equal(await page.get(isInside), true, "a press in it is lost");
+      // While the page waits for a button it can't tell a press in there from a grab, so none counts against the template.
+      const send = await page.get(`(() => { const { x, y } = byId("send-all").getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`);
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...send, button: "left", clickCount: 1 });
+      for (let grabs = 0; grabs < 7; grabs++) {
+        await page.get(`${part("one", "heading")}.focus()`);
+        await seconds(0.05);
+        await frame.get("grab()");
+        await page.until("the page has the focus back", isAt("heading"));
+        await seconds(0.05);
+      }
+      assert.equal(await page.get(`acting !== null && ${cardOf("one")}.stage.grabs === 0`), true, "it counts against it");
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: send.x - 300, y: send.y, button: "left", clickCount: 1 });
+      await seconds(0.5);
+      await pressIn(page, frame, "one", "input");
+      await settle();
+      // Out of it by Tab, a key that the page doesn't see, long after the last one that it did.
+      await seconds(1);
+      await page.press("Tab");
+      await page.until("Tab leads out of it", `!${isInside}`);
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isInside), false, "it takes the focus from somebody who has just left it by Tab");
+      await focusHead(page, "one", frame);
+      await tab(page, "into the template", () => page.get(isInside));
+      await settle();
+      assert.equal(await page.get(isInside), true, "a Tab is lost");
+      // A screen reader takes the focus there with no key that the page sees, and it looks the same.
+      await focusHead(page, "one", frame);
+      await page.press("ArrowDown");
+      await seconds(1.2);
+      // On a Mac it is moved with Control and Option held, and these the page does see.
+      await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 });
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17 });
+      await seconds(0.2);
+      await frame.get("grab()");
+      await settle();
+      assert.equal(await page.get(isInside), true, "the page keeps a screen reader out");
+      assert.equal(await page.get(isStopped), false, "it was stopped for less than going on and on");
+      await page.close();
+
+      // Our script in the frame moves the focus there when a finger lifts. A swipe ends in the same way as here, and is no press.
+      page = await show(`window.swipes = 0; addEventListener("pointercancel", () => swipes++);`, { phone: true });
+      frame = await older.frameIn(page);
+      await page.get(`${part("one", "heading")}.focus()`);
+      await bringIntoSight(page, "one");
+      await seconds(0.3);
+      const { x, y } = await page.get(frameRect("one"));
+      for (let swipe = 1; swipe <= 7; swipe++) {
+        await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: x + 20, y: y + 20 }] });
+        await page.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+        await until("it was a swipe", async () => (await frame.get("swipes")) === swipe);
+        await seconds(0.1);
+      }
+      assert.equal(await page.get(isAt("heading")), true, "a swipe takes the focus");
+      assert.equal(await page.get(isStopped), false, "it was stopped for the owner's swipes");
+      page.close = () => older.stop();
+      return page;
     },
 
     async "a press in a template takes nothing from the links and buttons of the page"() {

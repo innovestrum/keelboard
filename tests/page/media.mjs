@@ -677,6 +677,12 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await page.press("Escape");
       await untilBack(page, gallery);
       assert.equal(await frame.get(`document.querySelectorAll("tr.on").length`), 1);
+      // The page uses up each press in there, and a key that comes with it still counts.
+      await pressIn(page, gallery, ".kb-stage", { which: "gallery" });
+      await untilFull(page, gallery);
+      await seconds(0.3);
+      await key(page, "KeyN", "n");
+      await page.until("N leads to the note", `document.activeElement === ${part("one", "note")}`);
       return page;
     },
 
