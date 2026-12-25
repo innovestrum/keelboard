@@ -41,6 +41,8 @@
      they stand in rows. */
   @media (max-width: 560px) and (pointer: coarse) {
     main.strip { display: flex; flex-wrap: nowrap; padding-bottom: 6px; overflow: auto hidden; scroll-snap-type: x proximity; overscroll-behavior-x: contain; }
+    /* Narrower the controls of a clip have no room. */
+    main:not(.strip) > [data-kind="video"] { flex: 1 1 320px; }
     main.strip > * { flex: 0 0 clamp(120px, var(--kb-tall) / var(--kb-ratio, 1), 86%); scroll-snap-align: start; }
     main.strip.few { --kb-tall: 268px; }
     main.strip.tied { --kb-tall: 220px; }
@@ -100,7 +102,8 @@
 </style>
 <main></main>
 <script>
-  const { items } = ask.data;
+  const isEmpty = !ask.data.items.length;
+  const items = isEmpty ? [{}] : ask.data.items;
   const MANY = 7;
   const main = document.querySelector("main");
   const part = (tag, attributes, ...children) => {
@@ -112,7 +115,7 @@
 
   const known = items.map(({ option }) => ask.options.find(({ key }) => key === option)?.key);
   const parts = items.map(({ file, caption }, at) =>
-    part("kb-media", { src: file, caption }, ...(known[at] ? [part("kb-pick", { option: known[at] })] : [])));
+    part("kb-media", { src: file, caption, needs: isEmpty ? "items" : `items[${at}].file` }, ...(known[at] ? [part("kb-pick", { option: known[at] })] : [])));
   main.append(...parts);
   ask.covers = known.filter(Boolean);
 
