@@ -36,7 +36,7 @@ pub use error::{Error, Result};
 pub use language::Language;
 pub use model::{
     Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Prepared, Problem, ProblemWhen,
-    Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned,
+    Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned, Via,
 };
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;

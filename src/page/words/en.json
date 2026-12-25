@@ -208,6 +208,7 @@
   "fate.unsent": "Not sent yet. Until then your earlier answer counts.",
   "fate.fetched": "Sent. An agent fetched it {ago} and hasn't taken it on yet.",
   "fate.direct": "Answered {ago} by a program, not on the board's page. Is it yours?",
+  "fate.directLater": "Put off {ago} by a program, not on the board's page.",
   "fate.sent": "Sent.",
   "ending.removed": "You have removed this ask.",
   "ending.settled": "The agent has taken your answer on, and that locks it. The board doesn't hear when the work is done.",

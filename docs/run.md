@@ -53,7 +53,7 @@ curl http://192.168.1.5:8080/healthz      # your address: ipconfig getifaddr en0
 
 ### Who gave an answer
 
-The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent without the page is marked, in the archive and while the ask is still open; then one press on "This is my answer" confirms it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
+The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent without the page is marked, in the archive and while the ask is still open; then "This is my answer" and "Send" confirm it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
 
 **It shows slips, and stops nobody.**
 

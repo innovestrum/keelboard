@@ -729,6 +729,7 @@ fn mine_says_where_each_ask_stands_and_who_else_asks() {
     let later = json!({
         "id": "later", "version": 1, "state": "later", "alsoAsked": false,
         "refs": { "topic": "later" }, "note": "after Friday",
+        "at": shown[1]["at"], "auth": "owner-key", "via": { "kind": "direct" },
     });
     assert_eq!(shown[1], &later);
     assert!(

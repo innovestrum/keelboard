@@ -97,7 +97,7 @@ export function homeChecks({ board, browser, push, fresh, card, text, thief, ans
       for (const id of ["three", "four"]) assert.doesNotMatch(await page.get(text(id)), /program/, id);
       await answer("two", home, {}, "later");
       await page.until("the new one is there", `document.querySelector("#list").innerText.includes("For later")`);
-      assert.match(await page.get(text("two")), /Answered by a program/, "putting off is an answer too");
+      assert.match(await page.get(text("two")), /Put off just now by a program, not on the board's page\./, "putting off is an answer too");
       await answer("two", home, {});
       // One press makes it the owner's own.
       await answer("three", home, {});

@@ -326,6 +326,19 @@ fn an_answer_says_from_where_and_how_it_came_and_nothing_more() {
         assert_eq!([&saved, &event, &read], [&want; 3], "{headers:?}");
     }
     let board = Served::new();
+    // Several at once, and one that puts it off: only the list of `mine` has that.
+    let several = |choice: &str, headers: &[&str]| {
+        let answer = json!({ "choice": choice, "note": "B", "for": T1, "askVersion": 1 });
+        let all = json!({ "answers": { "q": answer } });
+        board.post("/api/answers", headers, &all).json()["saved"]["q"]["via"]["kind"].clone()
+    };
+    assert_eq!(several("a", &[PAGE]), "page");
+    assert_eq!(several("a", &[]), "direct");
+    assert_eq!(several("later", &[]), "direct");
+    let mine = board.get("/api/agent/mine", &[ENG]).json()["asks"][0].clone();
+    assert_eq!([&mine["state"], &mine["note"]], ["later", "B"]);
+    assert_eq!([&mine["auth"], &mine["via"]["kind"]], ["local", "direct"]);
+    assert!(mine["at"].is_string());
     let pretended = json!({ "choice": "a", "for": T1, "askVersion": 1, "via": { "kind": "page" } });
     let pretended = board.post("/api/asks/q/answer", &[], &pretended);
     assert_eq!(pretended.refusal(), "400 malformed");

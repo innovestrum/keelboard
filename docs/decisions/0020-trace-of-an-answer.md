@@ -22,7 +22,7 @@ An answer keeps three facts, and no more:
 |---|---|
 | `{"kind": "page", "browser": "Chrome, Mac"}` | the board's own page sent it. No `browser` if the board doesn't know it |
 | `{"kind": "direct"}` | a call that neither the page nor a browser made |
-| `{"kind": "unknown"}` | nobody knows: an answer from before this record. It isn't stored, the agents' calls say it in place of a missing `via` |
+| `{"kind": "unknown"}` | nobody knows: an answer from before this record, or one with an `Origin` and without the page's sign (below). It isn't stored, the agents' calls say it in place of a missing `via` |
 
 **No address and no `User-Agent` is kept.** The board reads the browser's name out of the header with two short lists, seven browsers and seven systems, and stores only words of its own. An answer grows by at most about 60 bytes.
 
@@ -33,9 +33,9 @@ An answer keeps three facts, and no more:
 ### Where it shows
 
 - **In the event `ask.answered`,** beside `auth`.
-- **In `inbox`, `mine` and a refusal that brings the answer:** `via`, always there.
+- **In `inbox`, `mine` and a refusal that brings the answer:** `via`, always there. In the list of `mine` it stands with "later", the one answer whose text that list has, together with `at` and `auth`.
 - **In the archive as one line,** in the table and with a single ask: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One from a direct call stands out in the colour of a warning, and says it in words.
-- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it with one press: "This is my answer".
+- **On an ask that is still open,** a direct answer is marked in the list, and beside the answer. There the owner can still change it, before an agent takes it on, or confirm it: "This is my answer" makes it ready, and it goes with "Send" like any other. A bare "Later" by a program has nothing to confirm, and the line says only who put it off.
 
 "Later" is an answer too, and keeps the same. Reopening changes nothing in it: the old answer shows how it came until a new one replaces it.
 
@@ -61,11 +61,13 @@ An answer that an agent passes on for the owner (#145) gets a `kind` of its own 
 
 | Record | |
 |---|---|
+| 0001 | The same answer again changes nothing if it came the same way |
 | 0008 | `via` in an answer as stored |
+| 0009 | "This is my answer" on what a program has sent |
 | 0014 | `via` in what the owner said |
 | 0019 | "That each answer leaves a trace" is this |
 
-`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct` isn't the owner's word until they have confirmed it in the chat.
+`AGENTS.md` §10 and `ask-board` in this repository: an answer with `via.kind` `direct` isn't the owner's word until they have confirmed it, on the page or in the chat.
 
 ## Rejected
 

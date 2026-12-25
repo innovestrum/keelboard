@@ -739,7 +739,8 @@ class Card {
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
     if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
-    if (this.isByProgram) return t("fate.direct", { ago: ago(this.answer.at) });
+    // A bare "later" is nothing that the owner could confirm.
+    if (this.isByProgram) return t(isBlank(this.saved) ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");
     const { fetchedAt } = this.answer;

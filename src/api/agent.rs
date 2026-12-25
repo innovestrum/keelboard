@@ -523,6 +523,7 @@ fn list(store: &Store, role: &Role) -> crate::Result<Value> {
         }
         // "Later" is in no inbox, so what the owner wrote with it would reach nobody.
         if let Some(later) = answer.as_ref().filter(|_| state == "later") {
+            put_trace(&mut entry, later);
             if let Some(note) = note(later) {
                 entry["note"] = note.into();
             }
@@ -607,6 +608,18 @@ fn put_prepared(out: &mut Value, answer: &Versioned, detail: Detail) {
     }
 }
 
+/// When an answer came, from where and how (ADR-0020). What isn't known is said, and not left out: nobody
+/// should take an older answer for one that came from the page.
+fn put_trace(out: &mut Value, answer: &Versioned) {
+    for field in ["at", "auth"] {
+        if let Some(value) = answer.doc.get(field) {
+            out[field] = value.clone();
+        }
+    }
+    let via = answer.doc.get("via").cloned();
+    out["via"] = via.unwrap_or_else(|| json!({ "kind": "unknown" }));
+}
+
 /// What the owner said. A field that would be empty is left out, and so is `answerVersion` when there
 /// is nothing to settle.
 fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
@@ -616,14 +629,12 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
     if !matches!(kind, "later" | "reopened") {
         out["answerVersion"] = answer.version.into();
     }
-    for field in ["choice", "at", "auth", "record"] {
+    for field in ["choice", "record"] {
         if let Some(value) = doc.get(field).filter(|v| !v.is_null()) {
             out[field] = value.clone();
         }
     }
-    // Said, and not left out: nobody should take an older answer for one that came from the page.
-    let via = doc.get("via").cloned();
-    out["via"] = via.unwrap_or_else(|| json!({ "kind": "unknown" }));
+    put_trace(&mut out, answer);
     if let Some(note) = note(answer) {
         out["note"] = note.into();
     }

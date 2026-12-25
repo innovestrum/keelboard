@@ -100,7 +100,7 @@ The owner's page tells the board what went wrong in an ask's template. An entry 
 
 ### `mine`
 
-Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as it is on the board. `state` is `draft`, `open`, `later`, `answered`, `reopened`, `settled`, `withdrawn` or `removed`. What came with "later", a note or what a template made, is here, because it is in no inbox. `alsoAsked` is true if another role has an open ask with the same `refs.topic`; it doesn't say which role or which ask.
+Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as it is on the board. `state` is `draft`, `open`, `later`, `answered`, `reopened`, `settled`, `withdrawn` or `removed`. What came with "later", a note or what a template made, is here, with when and how it came (0020), because it is in no inbox. `alsoAsked` is true if another role has an open ask with the same `refs.topic`; it doesn't say which role or which ask.
 
 `mine?id=` gives one ask with its texts: any of the role's own, or another role's as long as it is a draft.
 
