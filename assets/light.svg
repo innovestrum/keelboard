@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 452" width="800" height="452" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 472" width="800" height="472" role="img" aria-labelledby="t d">
   <title id="t">How light and fast keelboard is</title>
-  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 4.5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. The whole container is 7 MB, packed.</desc>
+  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 4.5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. A board in use, in Docker, takes less than 0.2% of one processor core. The whole container is 7 MB, packed.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
       <stop offset="0" stop-color="#1d2e51"/>
@@ -24,9 +24,11 @@
     .c1 { animation: c1 16s linear infinite; }
     @keyframes c1 { 0%, 25% { opacity: 0; } 28%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .c2 { animation: c2 16s linear infinite; }
-    @keyframes c2 { 0%, 33% { opacity: 0; } 36%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes c2 { 0%, 32% { opacity: 0; } 35%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .c3 { animation: c3 16s linear infinite; }
-    @keyframes c3 { 0%, 41% { opacity: 0; } 44%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes c3 { 0%, 39% { opacity: 0; } 42%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .c4 { animation: c4 16s linear infinite; }
+    @keyframes c4 { 0%, 46% { opacity: 0; } 49%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .feather { animation: fall 16s ease-in-out infinite; }
     @keyframes fall {
       0%, 2% { transform: translate(-30px, -210px) rotate(-30deg); opacity: 1; }
@@ -38,8 +40,8 @@
     }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
   </style>
-  <clipPath id="card"><rect x="2" y="2" width="796" height="448" rx="21"/></clipPath>
-  <rect x="1" y="1" width="798" height="450" rx="22" fill="url(#sea)" stroke="#3a527f"/>
+  <clipPath id="card"><rect x="2" y="2" width="796" height="468" rx="21"/></clipPath>
+  <rect x="1" y="1" width="798" height="470" rx="22" fill="url(#sea)" stroke="#3a527f"/>
 
   <!-- ===== the feather: lies in the free corner beside the memory ===== -->
   <g clip-path="url(#card)">
@@ -75,24 +77,27 @@
 
   <!-- ===== fast and small ===== -->
   <g fill="#16243f" stroke="#4d6592" stroke-width="2">
-    <rect x="36" y="286" width="234" height="136" rx="14"/>
-    <rect x="283" y="286" width="234" height="136" rx="14"/>
-    <rect x="530" y="286" width="234" height="136" rx="14"/>
+    <rect x="36" y="286" width="358" height="72" rx="14"/>
+    <rect x="406" y="286" width="358" height="72" rx="14"/>
+    <rect x="36" y="370" width="358" height="72" rx="14"/>
+    <rect x="406" y="370" width="358" height="72" rx="14"/>
   </g>
   <g fill-opacity=".12" stroke-width="3">
-    <rect class="c1" x="36" y="286" width="234" height="136" rx="14" fill="#8ee0bb" stroke="#8ee0bb"/>
-    <rect class="c2" x="283" y="286" width="234" height="136" rx="14" fill="#f0bd68" stroke="#f0bd68"/>
-    <rect class="c3" x="530" y="286" width="234" height="136" rx="14" fill="#f3f7fc" stroke="#f3f7fc"/>
+    <rect class="c1" x="36" y="286" width="358" height="72" rx="14" fill="#8ee0bb" stroke="#8ee0bb"/>
+    <rect class="c2" x="406" y="286" width="358" height="72" rx="14" fill="#f0bd68" stroke="#f0bd68"/>
+    <rect class="c3" x="36" y="370" width="358" height="72" rx="14" fill="#f3f7fc" stroke="#f3f7fc"/>
+    <rect class="c4" x="406" y="370" width="358" height="72" rx="14" fill="#f3f7fc" stroke="#f3f7fc"/>
   </g>
-  <g text-anchor="middle">
-    <text x="153" y="336" font-size="40" class="b ok">120 ms</text>
-    <text x="153" y="372" font-size="20">the board starts</text>
-    <text x="153" y="402" font-size="18" class="soft">in Docker</text>
-    <text x="400" y="336" font-size="40" class="b owner">3 ms</text>
-    <text x="400" y="372" font-size="20">to send your answer</text>
-    <text x="400" y="402" font-size="18" class="soft">without Docker</text>
-    <text x="647" y="336" font-size="40" class="b">7 MB</text>
-    <text x="647" y="372" font-size="20">the whole container</text>
-    <text x="647" y="402" font-size="18" class="soft">packed</text>
-  </g>
+  <text x="116" y="335" font-size="36" text-anchor="middle" class="b ok">120 ms</text>
+  <text x="194" y="318" font-size="20">the board starts</text>
+  <text x="194" y="343" font-size="18" class="soft">in Docker</text>
+  <text x="486" y="335" font-size="36" text-anchor="middle" class="b owner">3 ms</text>
+  <text x="564" y="318" font-size="20">to send your answer</text>
+  <text x="564" y="343" font-size="18" class="soft">without Docker</text>
+  <text x="116" y="419" font-size="36" text-anchor="middle" class="b">&lt;0.2%</text>
+  <text x="194" y="402" font-size="20">of a processor core</text>
+  <text x="194" y="427" font-size="18" class="soft">in use, in Docker</text>
+  <text x="486" y="419" font-size="36" text-anchor="middle" class="b">7 MB</text>
+  <text x="564" y="402" font-size="20">the whole container</text>
+  <text x="564" y="427" font-size="18" class="soft">packed</text>
 </svg>
