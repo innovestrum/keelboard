@@ -9,10 +9,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, Mutex};
 
 use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
+use keelboard::browser::Browser;
 use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_TEMPLATE_BYTES, MAX_WORDS_CHARS};
 use keelboard::{
     AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Role,
-    Store, Templates, Upload, Volume,
+    Store, Templates, Upload, Via, Volume,
 };
 use serde_json::{json, Value};
 
@@ -54,6 +55,7 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         ask_version: 1,
         prepared: None,
         auth: None,
+        via: None,
     }
 }
 
@@ -539,6 +541,32 @@ fn an_answer_to_the_same_text_is_taken_whatever_else_has_moved_the_ask() {
             ..
         })
     ));
+}
+
+/// ADR-0020. The owner who confirms what a program has sent gets a trace of their own.
+#[test]
+fn the_same_answer_by_another_way_is_a_new_one_and_from_another_browser_it_is_not() {
+    let mut s = store();
+    s.push(&ENG, "q1-1", ask(&ENG, T1), None).unwrap();
+    let mut given = |via| {
+        let given = AnswerIn {
+            via,
+            ..answer(Some("a"), "", T1)
+        };
+        let saved = s.answer_ask("q1-1", given).unwrap();
+        (saved.version, saved.doc["via"].clone(), s.cursor().unwrap())
+    };
+    let page = |user_agent| Via::Page {
+        browser: Browser::named_in(user_agent),
+    };
+    let direct = json!({ "kind": "direct" });
+    let chrome = json!({ "kind": "page", "browser": "Chrome" });
+    assert_eq!(given(Some(Via::Direct)), (1, direct.clone(), 2));
+    assert_eq!(given(Some(Via::Direct)), (1, direct, 2));
+    assert_eq!(given(Some(page("Chrome/1"))), (2, chrome.clone(), 3));
+    assert_eq!(given(Some(page("Firefox/1"))), (2, chrome, 3));
+    let late = s.settle(&ENG, "q1-1", Some(1), None);
+    assert!(matches!(late, Err(Error::AnswerMoved { .. })), "{late:?}");
 }
 
 /// A reply can get lost, and two tabs can send the same. A new version would refuse the `settle` of an agent

@@ -9,6 +9,7 @@ pub mod api;
 pub mod archive;
 pub mod backup;
 pub mod blobs;
+pub mod browser;
 pub mod cli;
 pub mod client;
 pub mod config;
@@ -35,7 +36,7 @@ pub use error::{Error, Result};
 pub use language::Language;
 pub use model::{
     Actor, AnswerIn, Event, Exchange, LongText, OwnerAuth, Prepared, Problem, ProblemWhen,
-    Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned,
+    Problems, Pushed, Role, TemplateFile, TemplateInfo, Versioned, Via,
 };
 pub use server::{Limits, ServerError, Stopped};
 pub use store::Store;

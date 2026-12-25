@@ -165,6 +165,26 @@ function endingOf({ removedAt, settledAt, replacedBy }) {
 }
 
 /** Fills the line `record`, if the agent has said where it wrote the answer down. */
+/** A program has given it, without this page (ADR-0020). */
+const isDirect = (answer) => answer?.via?.kind === "direct";
+
+/** When an answer came, from where and how, in one line. No more than the board has written down. */
+function showTrace(line, answer) {
+  const text = line.querySelector("[data-part=traceText]");
+  line.hidden = !answer;
+  text.textContent = answer ? traceOf(answer).join(" · ") : "";
+  text.classList.toggle("direct", isDirect(answer));
+}
+
+function traceOf({ at, auth, via }) {
+  const when = momentOf(at);
+  const isFromPage = via?.kind === "page";
+  if (!isFromPage && !isDirect({ via })) return [when, t("trace.unknown")];
+  const from = auth === "local" ? t("trace.local") : t("trace.outside");
+  if (!isFromPage) return [when, from, t("trace.direct")];
+  return [when, from, via.browser ? t("trace.browser", via) : t("trace.page")];
+}
+
 function showRecord(line, written) {
   line.hidden = !written;
   const place = line.querySelector("[data-part=recordText]");

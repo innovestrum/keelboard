@@ -703,7 +703,7 @@ class Card {
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
     part.next.hidden = part.later.hidden = frozen;
-    part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed);
+    part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
@@ -727,7 +727,7 @@ class Card {
     const fate = this.fate();
     this.part.fate.textContent = fate;
     this.part.fate.hidden = !fate;
-    this.part.fate.classList.toggle("crossed", this.crossed);
+    this.part.fate.classList.toggle("crossed", this.crossed || this.isByProgram);
   }
 
   /** What has become of it, in a line at the end of the answer. No more than the board knows. */
@@ -739,6 +739,7 @@ class Card {
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
     if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
+    if (this.isByProgram) return t(this.postponed ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");
     const { fetchedAt } = this.answer;
@@ -760,6 +761,7 @@ class Card {
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     const { choice } = this.answer;
     if (this.reopened) return ["warning", t("tag.reopened")];
+    if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];
     if (choice === "later") return ["warning", t("tag.later")];
     const tone = this.closed ? "" : "success";
     if (!choice) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
@@ -777,6 +779,11 @@ class Card {
   /** "Later" is stored as an answer, but to the owner it isn't one. */
   get answered() {
     return Boolean(this.answer) && this.answer.choice !== "later" && !this.reopened;
+  }
+
+  /** What counts now was given without the page, and the owner can still change it. */
+  get isByProgram() {
+    return isDirect(this.answer) && !this.reopened && !this.prepared && !this.closed && !this.gone;
   }
 
   removeText() {

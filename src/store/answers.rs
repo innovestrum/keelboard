@@ -66,7 +66,7 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     let mut doc = json!({
         "choice": input.choice, "note": note, "at": now, "for": input.for_created_at, "askVersion": live.version
     });
-    name_auth(&mut doc, input.auth);
+    name_way(&mut doc, &input)?;
     if let Some(prepared) = &input.prepared {
         check_prepared(&live, &input, prepared)?;
         put_prepared(tx, &live, &mut doc, prepared, pushed)?;
@@ -85,7 +85,7 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     // The answer before this one may have been the last thing made with its template.
     templates::sweep(tx)?;
     let mut payload = json!({ "version": version });
-    name_auth(&mut payload, input.auth);
+    name_way(&mut payload, &input)?;
     let role = str_field(&live.doc, "role");
     let (kind, subject) = ("ask.answered", Some(id));
     append(tx, now, Actor::Owner, kind, subject, role, payload)?;
@@ -94,6 +94,15 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
         version,
         doc,
     })
+}
+
+/// From where it came and how (ADR-0020), in the answer and in its event.
+fn name_way(doc: &mut Value, input: &AnswerIn) -> Result<()> {
+    name_auth(doc, input.auth);
+    if let Some(via) = &input.via {
+        doc["via"] = serde_json::to_value(via)?;
+    }
+    Ok(())
 }
 
 /// The ask takes an answer, and is the one the owner saw. Returns the version of its last push.
@@ -219,13 +228,17 @@ fn put_prepared(
     Ok(())
 }
 
-/// The same answer to the same text, whenever it was given. One that the owner has reopened is marked, so
-/// that is another one.
+/// The same answer to the same text, whenever and in whichever browser it was given. One that the owner has
+/// reopened is marked, so that is another one. So is the same by another way: the owner may be confirming
+/// what a program has sent.
 fn is_repeated(before: &Value, now: &Value) -> bool {
-    let but_time = |doc: &Value| {
+    let but_when = |doc: &Value| {
         let mut fields = doc.as_object().cloned().unwrap_or_default();
         fields.remove("at");
+        if let Some(via) = fields.get_mut("via").and_then(Value::as_object_mut) {
+            via.remove("browser");
+        }
         fields
     };
-    but_time(before) == but_time(now)
+    but_when(before) == but_when(now)
 }

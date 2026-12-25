@@ -67,7 +67,7 @@ The default page needs to read the board, learn about changes without a reload, 
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "fetchedAt": "2026-12-21T09:40:10.131Z" }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "via": { "kind": "page", "browser": "Chrome, Mac" }, "fetchedAt": "2026-12-21T09:40:10.131Z" }
   },
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
@@ -250,7 +250,7 @@ Measured with five pictures of 16:9 under a title: 1126 × 633 at 1806 × 1018, 
 
 With "Send answer" on each card every press started an agent, on answers the owner might still change. The agent can wait for a quiet time (0015), but it can't tell reading from being done. The owner asked for one button in sight, and for sending by itself after 3 minutes away, if wanted.
 
-- **Prepared** is an option chosen, a note written, or both, for the ask as it stands and different from what the agent has. The card says "Ready", which takes no more room than "Waiting" did, so the first choice moves nothing. A changed answer counts; one that is the same as before doesn't, unless the owner says so: "Same answer again" on a reopened ask, "This is my answer" on a note that went with "Later", "Checked, keep it" after a correction. Choosing an option on a reopened ask says so too, also if it is the old one. "Take back" goes back to nothing or to what was sent, and the same button puts it back. "Clear choice" takes out only the option; it shows once there is a note or an earlier answer, because until then it would do the same.
+- **Prepared** is an option chosen, a note written, or both, for the ask as it stands and different from what the agent has. The card says "Ready", which takes no more room than "Waiting" did, so the first choice moves nothing. A changed answer counts; one that is the same as before doesn't, unless the owner says so: "Same answer again" on a reopened ask, "This is my answer" on a note that went with "Later" or on what a program has sent ([0020](0020-trace-of-an-answer.md)), "Checked, keep it" after a correction. Choosing an option on a reopened ask says so too, also if it is the old one. "Take back" goes back to nothing or to what was sent, and the same button puts it back. "Clear choice" takes out only the option; it shows once there is a note or an earlier answer, because until then it would do the same.
 - **"Next ask"** opens the next one with nothing prepared. With none left it says "Done" and leads to the button.
 - **The control is one shape of two buttons:** "Send 2 answers", and a clock that opens a small popup with the option to send by itself and the time left. It opens for a pointer, the keyboard focus, Enter and a tap, and closes on Escape and on a click beside it. With the option on, the clock is a full disc with the word "auto" beside it, and its name says so: somebody who can't see that it is on would be surprised by answers that leave.
 - **Below 760 px it has a zone of its own,** one row at the bottom of the screen in every state, also with nothing prepared, so it never makes the page jump. The page ends above it. What gets the focus is scrolled clear of it; of a text field that is the line being written.
@@ -274,7 +274,7 @@ With "Send answer" on each card every press started an agent, on answers the own
 - **The time is shown as text** in the popup, by the minute and at the end by ten seconds. The button fills slowly as well, but not for somebody who has asked for less motion: they see "auto" on the button, and the time in the popup. A screen reader hears it once, near the end. **Whoever reads with one without pressing a key** looks like somebody away, which is one reason why the option is off at first.
 - **The browser asks before it closes a tab** with something unsent. It asks at a reload too, though the text survives that: no browser tells the two apart. Safari on a phone never asks.
 
-**One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. The one exception to one write: if everything together is over 256 KiB, the page sends it in halves, so a waiting agent can be woken with the first of them. Before, it became a new version, and an agent's `settle` of the first one was refused.
+**One write.** Either every answer that isn't refused is saved, or none. The same answer to the same text again, by the same way ([0020](0020-trace-of-an-answer.md)), changes nothing, wakes nobody and is reported as saved, so a call whose reply was lost can be repeated. The one exception to one write: if everything together is over 256 KiB, the page sends it in halves, so a waiting agent can be woken with the first of them. Before, it became a new version, and an agent's `settle` of the first one was refused.
 
 ### The keyboard (#68)
 

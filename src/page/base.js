@@ -33,7 +33,8 @@ function announce(text) {
 async function request(path, limit, options) {
   const signals = [AbortSignal.timeout(limit), options.signal].filter(Boolean);
   const sent = signIn;
-  const headers = { ...options.headers, ...(sent && !AT_HOME && { Authorization: `Bearer ${sent}` }) };
+  // By this the board tells the page's own calls from those of a program (ADR-0020).
+  const headers = { ...options.headers, "Keelboard-Page": "1", ...(sent && !AT_HOME && { Authorization: `Bearer ${sent}` }) };
   const reply = await fetch(`/api/${path}`, { ...options, headers, cache: "no-store", signal: AbortSignal.any(signals) });
   const text = await reply.text();
   let data = null;
@@ -166,4 +167,10 @@ function dayAndTime(at) {
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(then).setHours(0, 0, 0, 0)) / 86_400_000);
   if (days > 1) return then.toLocaleDateString(LOCALE, { day: "numeric", month: "long" });
   return t(days === 1 ? "time.yesterdayAt" : "time.todayAt", { time: clockTime(then) });
+}
+
+/** The same with the time of an older day too: "20 December, 09:12". */
+function momentOf(at) {
+  const [day, time] = [dayAndTime(at), clockTime(new Date(at))];
+  return day.endsWith(time) ? day : `${day}, ${time}`;
 }

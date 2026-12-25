@@ -23,6 +23,12 @@ pub fn schema_6_board(dir: &Path) {
     old_board(dir, include_str!("../fixtures/schema-6.sql"));
 }
 
+/// The same with `tests/fixtures/schema-7.sql`, from before an answer said how it came (ADR-0020).
+#[allow(dead_code)] // nothing was migrated after it, so tests/contract.rs has no use for it
+pub fn schema_7_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-7.sql"));
+}
+
 fn old_board(dir: &Path, dump: &str) {
     fs::create_dir_all(dir.join("blobs")).unwrap();
     let conn = rusqlite::Connection::open(dir.join("board.db")).unwrap();

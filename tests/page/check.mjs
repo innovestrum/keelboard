@@ -279,9 +279,9 @@ const QR_HASHES = [
   [363, "14c576ae7384"], [412, "d3ed3fd39099"],
 ];
 
-/** An answer that doesn't come from this page, but from another device, which has read the board just now. */
+/** An answer that doesn't come from this tab, but from the page on another device, which has read the board just now. */
 async function sendAnswer(id, fields) {
-  const headers = { "Content-Type": "application/json", Authorization: `Bearer ${await board("signed-in")}` };
+  const headers = { "Content-Type": "application/json", "Keelboard-Page": "1", Authorization: `Bearer ${await board("signed-in")}` };
   const { asks } = await (await fetch(`${base}/api/board`, { headers })).json();
   const { version } = asks.find((ask) => ask.id === id);
   const body = JSON.stringify({ ...fields, for: T1, askVersion: version });
@@ -335,7 +335,8 @@ const COUNT = `document.getElementById("archive-link").innerText.replace(/\\s+/g
 const ROWS = `[...document.querySelectorAll("#archive-rows tr")]`;
 const TITLES = `(document.getElementById("archive-table").offsetParent ? ${ROWS}.map((r) => r.querySelector(".title").textContent).join() : "")`;
 const row = (id) => `${ROWS}.find((r) => r.querySelector(".title").textContent.includes("Title ${id}"))`;
-const cells = (id) => `[...${row(id)}.cells].slice(1).map((c) => c.innerText.trim())`;
+/** Without the line that says how the answer came: tests/page/home.mjs has that one. */
+const cells = (id) => `[...${row(id)}.cells].slice(1).map((c) => c.innerText.replace(c.querySelector(".trace")?.innerText ?? "", "").trim())`;
 const picked = (id) => `${row(id)}.querySelector("input").checked`;
 const pick = (page, id) => page.get(`${row(id)}.querySelector("input").click()`);
 const HEADING = `document.getElementById("archive-title").textContent`;
@@ -2329,7 +2330,7 @@ const checks = {
     assert.equal((await page.get(cells("one")))[1], "Answered before the question changed");
     await go(page, "#archive/one");
     const entry = `document.getElementById("archive-entry")`;
-    await page.until("the ask shows", `${entry}.innerText.includes("Your answer: given before the question changed.")`);
+    await page.until("the ask shows", `${entry}.innerText.includes("Answer: given before the question changed.")`);
     assert.equal(await page.get(marked(entry)), false, "the archive marks it");
     return page;
   },
@@ -2678,7 +2679,7 @@ const checks = {
     assert.equal(await page.focused(), `Title ${odd}`);
     const entry = `document.getElementById("archive-entry")`;
     const all = await page.get(`${entry}.innerText`);
-    for (const words of [`Question ${odd}?`, "because", "a paragraph", "One week of work.", "Your answer: Keep", "docs/log.md", "only the small ones", "The board doesn't hear when the work is done."]) {
+    for (const words of [`Question ${odd}?`, "because", "a paragraph", "One week of work.", "Answer: Keep", "docs/log.md", "only the small ones", "The board doesn't hear when the work is done."]) {
       assert(all.includes(words), words);
     }
     assert.deepEqual(await page.get(`[...${entry}.querySelectorAll("input")].map((i) => [i.value, i.checked, i.disabled])`), [["a", true, true], ["b", false, true]]);
@@ -3255,7 +3256,7 @@ Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
-Object.assign(checks, homeChecks({ board, browser, push, fresh, card, thief, answerTo, seconds, press, sendAll }));
+Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
 
 /** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));
