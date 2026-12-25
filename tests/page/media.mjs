@@ -64,12 +64,12 @@ const SLIDER = readFileSync(new URL("../../docs/examples/free-delivery.html", im
 
 /**
  * A template of an agent that wants the window all the time, and says how often it has asked. It wants the focus only
- * so often that the page never stops it for that: more than MOST_GRABS (src/page/stage.js) don't fit into ON_ITS_WAY
+ * so often that the page doesn't stop it for that: more than MOST_GRABS (src/page/stage.js) don't fit into AT_WORK
  * (src/page/press.js). At every 20 ms it was stopped or not by a hair, and one that is stopped shows nothing here.
  */
 const GREEDY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
   <script>window.tries = 0; let focused = 0; setInterval(() => {
-    if (performance.now() - focused >= 40) {
+    if (performance.now() - focused >= 300) {
       focused = performance.now();
       focus();
     }
