@@ -662,7 +662,7 @@ class Card {
     this.part.gallery.hidden = !runs;
     if (!runs) return;
     const marks = () => ({ ...this.marks(), words: "", data: null });
-    this.gallery ??= new Stage(this.part.gallery, ask, { marks }, true);
+    this.gallery ??= new Stage(this.part.gallery, ask, { marks, isTakenBack: () => this.isTakenBack }, true);
     this.gallery.ask = ask;
     this.gallery.sync();
   }

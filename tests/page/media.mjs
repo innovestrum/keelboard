@@ -383,7 +383,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await page.until("it has the window", FULL);
       assert.equal(await page.get(BAR), "Nothing chosen yet");
       const close = await middleOf(page, `document.querySelector(".window-bar button")`);
-      assert.equal(await page.get(`document.elementFromPoint(${close.x}, ${close.y}).textContent`), "Close", "the bar is covered");
+      assert.equal(await page.get(`document.elementFromPoint(${close.x}, ${close.y}).closest("button")?.textContent`), "Close", "the bar is covered");
       assert.equal(await page.get(`document.querySelector("#sending").inert && ${part("one", "head")}.closest("[inert]") !== null`), true, "Tab gets behind it");
       await drawn(page, frame);
       await pressAt(page, close);

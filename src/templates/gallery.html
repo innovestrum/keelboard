@@ -130,8 +130,8 @@
     main.classList.toggle("many", isMany);
     const many = known.some(Boolean) ? parts.length : seen.length;
     const tile = isMany ? null : inTiles(many);
-    if (isMany) goByArrows(seen);
-    hear = seen.length ? inPlaces(seen, many, tile) : ({ take }) => take("");
+    const stopAt = isMany ? goByArrows(seen) : () => {};
+    hear = seen.length ? inPlaces(seen, many, tile, stopAt) : ({ take }) => take("");
     if (early) hear(early);
   });
 
@@ -152,7 +152,7 @@
     return fit;
   }
 
-  /** One stop for Tab, and the arrows between them: the options are never 25 presses away. */
+  /** One stop for Tab, and the arrows between them: the options are never 25 presses away. Gives what moves that stop. */
   function goByArrows(all) {
     main.after(part("p", { class: "hint" }, ask.labels.files(all.length)));
     const stops = all.map((media) => media.player ?? media.querySelector("button")).filter(Boolean);
@@ -169,13 +169,17 @@
       next.closest("kb-media").dispatchEvent(new Event("kb-go", { bubbles: true }));
       next.focus();
     });
+    return (media) => {
+      const stop = stops.find((one) => media.contains(one));
+      if (stop) only(stop);
+    };
   }
 
   /**
    * The page offers places, below the text and beside it. This tries each with the row below the large picture and
    * beside it, and takes the one in which the pictures are largest: all of them, not the one that is large just now.
    */
-  function inPlaces(seen, many, tile) {
+  function inPlaces(seen, many, tile, stopAt) {
     const { body } = document;
     const isMany = !tile;
     const textOf = (n) => {
@@ -221,6 +225,7 @@
         thumb.tabIndex = seen[n] === media && !isMany ? 0 : -1;
       });
       if (!row.isConnected) return;
+      stopAt(media);
       const [one, all] = [thumbs[seen.indexOf(media)].parentElement, row].map((node) => node.getBoundingClientRect());
       if (one.left < all.left || one.right > all.right) row.scrollLeft += one.left - all.left - (all.width - one.width) / 2;
       if (one.top < all.top || one.bottom > all.bottom) row.scrollTop += one.top - all.top - (all.height - one.height) / 2;
@@ -404,7 +409,7 @@
 
     // ---- as it is then ----
 
-    let covered = "";
+    let covered = known.filter(Boolean).join();
     function lay(way) {
       const isLarge = Boolean(way) && way.kind !== "line";
       const names = { large: isLarge, aside: way?.kind === "aside", line: way?.kind === "line", tiles: !isLarge && !isMany, many: !way && isMany };

@@ -160,9 +160,7 @@ class Stage {
     this.numbers = [];
     /** The last key of the page that it was told of. */
     this.keyed = { code: "", at: -Infinity };
-    // Until the board says whose it is, by the name.
-    if (isGalleryAlone(ask, files)) this.placement = new Placement(this);
-    else Placement.clear(root);
+    this.placement = null;
     if (running.froze(this.name)) this.fail(t("stage.froze"), { again: true });
     else this.start();
   }
@@ -175,6 +173,9 @@ class Stage {
   /** `turn` tells this start from one after it. */
   async start() {
     const turn = (this.turn = {});
+    // Until the board says whose it is, by the name. Anew after a failure, which gave the place up.
+    if (!isGalleryAlone(this.ask, this.files)) Placement.clear(this.root);
+    else this.placement ??= new Placement(this);
     const { id, createdAt, version, title } = this.ask;
     const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data;
     const path = `asks/${encodeURIComponent(id)}/frame`;
@@ -227,6 +228,7 @@ class Stage {
   dropPlacement() {
     this.placement?.drop();
     this.placement = null;
+    Placement.clear(this.root);
   }
 
   restart() {

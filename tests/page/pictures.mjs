@@ -193,6 +193,16 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       const early = await page.get(`[opened.part.heading, opened.part.story].map((node) => { const { left, top, width, height } = node.getBoundingClientRect(); return [left, top, width, height].map(Math.round).join(" "); })`);
       await open(page, "short");
       assert.deepEqual([text(await last()), early], [text(asks["short, 1806 px"]), early], "the text has moved for pictures that came late");
+      // One whose frame was lost has its place again after "Start again".
+      let isLost = true;
+      await page.intercept("*/frame", () => (isLost ? "lost" : null));
+      await page.get(`goToCard(${cardOf("title")})`);
+      await page.until("it says that it was lost", `Boolean(opened.root.querySelector(".failed button")) && !document.querySelector(".unplaced")`);
+      assert.equal(await placeOf(page), "");
+      isLost = false;
+      await page.get(`opened.root.querySelector(".failed button").click()`);
+      await open(page, "title");
+      assert.equal(await placeOf(page), "above", "started again");
       return page;
     },
 
@@ -205,6 +215,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
         mixed: await askWith([[1920, 1080], [390, 844], [1920, 1080]]),
         many: await askWith(wide(25)),
         sound: await askWith(wide(2), SHORT),
+        tied: await askWith(wide(6), { tied: 6, ...LONG }),
         copy: { ...(await askWith(wide(3), SHORT)), template: "mine" },
         flip: { template: "compare", data: { pairs: [{ before: await picture(1920, 1080), after: await picture(1920, 1080, 1) }] } },
         table: { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } },
@@ -238,8 +249,13 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
         await key(page, "ArrowRight");
         await frame.until(`number ${n} of 25 is in sight in the row`, `${NOW}.join() === "${n},${n}" && ${inSight}`);
       }
+      // The one stop for Tab goes along, or it would stay on a picture that nobody sees.
+      await tab(page, "to number 12", () => frame.get(`document.hasFocus() && document.activeElement.closest("main > kb-media") === document.querySelectorAll("main > kb-media")[12]`));
 
       // Narrower windows: from 760 px on the page looks for the place, and on a phone there is a strip to swipe.
+      await size(page, 1440, 850);
+      const names = await (await open(page, "tied")).get(`[document.querySelector(".row").matches(".brief"), [...document.querySelectorAll(".row small")].some((one) => one.checkVisibility())]`);
+      assert.deepEqual([names, await page.get("opened.part.options.checkVisibility() && opened.part.options.innerText.includes('What it leads to.')")], [[true, false], true], "what an option leads to is nowhere");
       const which = {};
       for (const [width, id] of [[1440, "mixed"], [900, "mixed"], [900, "phones"], [740, "mixed"]]) {
         await size(page, width, 850);

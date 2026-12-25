@@ -457,6 +457,18 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, "Digit2", "Backspace");
       assert.deepEqual([await held("sent"), sent(page)], [["a", ""], before]);
 
+      // The files of an ask have a full window too.
+      await push("files", { files: [{ name: "a.png", url: await board("blob", { type: "image/png", bytes: [...png(300, 200, [0, 0, 200])] }) }] });
+      await page.until("it is there", `Boolean(${cardOf("files")})`);
+      await page.get(`goToCard(${cardOf("files")})`);
+      await page.until("its files show", `opened.gallery?.can.includes("full")`);
+      await seconds(0.6);
+      await keys(page, "Digit1", "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("files"), await bar()], [[null, ""], "Taken back."], "over the files");
+      await keys(page, "Escape");
+
       // In the archive, and with the keys off.
       await page.get(`${cardOf("two")}.pick("b"), goToCard(${cardOf("two")})`);
       await seconds(0.6);

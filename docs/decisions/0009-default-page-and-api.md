@@ -286,12 +286,12 @@ The owner answers a sitting of asks without the mouse.
 | Enter | to "Send 2 answers"; there it sends | | |
 | N, and Escape out of it | the note | | closes it, to the note |
 | L | later | | |
-| Backspace (⌫) | "Take back", and again "Put it back" | | the same |
+| Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
 | A | the archive | the open asks | |
 | ← → | pictures | pictures | pictures, or move an enlarged one |
 | Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
 
-- **Backspace is the button "Take back"** and does nothing where that isn't there, so it never reaches an answer that was sent. The bar of the full window says what it did. It isn't 0, which is the original size there (#123).
+- **Backspace is the button "Take back"** and does nothing where that isn't there, so it never reaches an answer that was sent. The bar of the full window says what it did. Where a click on a picture has opened the full window, the focus is in the frame, and what comes out of a frame takes nothing back (0017): Backspace then closes the window and leads to the button, and Enter there does it. It isn't 0, which is the original size there (#123).
 - **A right click closes the full window** wherever it lands, once the button is up, so that nothing below is hit. Shift with it keeps the browser's menu, to save a picture. A finger that rests on the screen doesn't close it. "Close" shows both ways, Esc and a mouse, where there is a mouse (#123).
 - **The caps on the page:** N at the note, L on "Later", and ⌫ on "Take back" from 1440 to 1900 px. With all four actions in one row there is no room for it beside the longest words, so there only the legend has it.
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
