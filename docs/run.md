@@ -185,11 +185,11 @@ docker run -d --name keelboard-shop --read-only -v keelboard-shop:/data -p 127.0
   -e KEELBOARD_PROJECT_NAME="Garden shop" keelboard
 ```
 
-Each has keys of its own: `docker exec keelboard-shop keelboard owner-key --copy | pbcopy`. An agent then needs another token and another address in each project, so put both into the project's `.claude/settings.local.json` ([MCP server](agents.md#mcp-server)) and not into your shell's profile.
+Each has keys of its own: `docker exec keelboard-shop keelboard owner-key --copy | pbcopy`. An agent then needs another token and another address in each project. Give the token a file of its own, such as `~/shop.token`, or it replaces the first board's, and put both into the project's `.claude/settings.local.json` ([MCP server](agents.md#mcp-server)) and not into your shell's profile.
 
 ## Remove
 
-**This deletes every ask and answer, and the backups on the volume.** To keep them, [export](#by-hand) the board first.
+**This deletes the board on that volume:** every ask and answer, the keys, and the backups that are there. To keep it, [export](#by-hand) it first.
 
 ```sh
 docker rm -f keelboard && docker volume rm keelboard-data && docker rmi keelboard
@@ -197,6 +197,8 @@ cargo uninstall keelboard            # the agents' program, unless you copied th
 claude mcp remove keelboard          # in each project that had it
 rm ~/engineering.token
 ```
+
+It leaves what you have put elsewhere, and that isn't encrypted: backups in a folder of your own, such as `~/keelboard-backups`, files you exported, and other volumes. After a [restore](#restore) the board is on `keelboard-restored`, and `keelboard-data` is the old one. `docker volume ls` lists them.
 
 ## A board with sample asks
 

@@ -15,6 +15,7 @@
   .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 </style>
 <output id="value" for="slider"></output>
+<div id="gone" role="status"></div>
 <input id="slider" type="range" min="0" step="1">
 <div class="ends"><span id="least"></span><span id="most"></span></div>
 <button type="button" id="take"></button>
@@ -40,16 +41,20 @@
   }
 
   function answer() {
+    byId("gone").textContent = "";
     show();
     const { value } = steps[slider.value];
     ask.answer({ words: `${label} ${euro(value)}`, data: { value } });
   }
 
-  const moveTo = (value) => (slider.value = Math.max(0, steps.findIndex((step) => step.value === value)));
+  const placeOf = (value) => steps.findIndex((step) => step.value === value);
 
-  /** What is marked, or the agent's suggestion while nothing is. */
+  /** What is marked, or the agent's suggestion while nothing is. A correction can take either out of the steps. */
   function draw() {
-    moveTo(ask.current.data?.value ?? suggested);
+    const marked = ask.current.data?.value;
+    const isGone = marked !== undefined && placeOf(marked) < 0;
+    byId("gone").textContent = isGone ? `${euro(marked)}, which you had marked, is no longer offered. Choose again.` : "";
+    slider.value = Math.max(0, placeOf(isGone ? suggested : (marked ?? suggested)));
     show();
   }
 
@@ -60,8 +65,9 @@
   slider.oninput = answer;
   // Without it, an owner who agrees would have to move the slider away and back.
   byId("take").textContent = `Take the agent's ${euro(suggested)}`;
+  byId("take").hidden = placeOf(suggested) < 0;
   byId("take").onclick = () => {
-    moveTo(suggested);
+    slider.value = placeOf(suggested);
     answer();
   };
   ask.onchange = draw;

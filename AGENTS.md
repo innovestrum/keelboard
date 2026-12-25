@@ -117,6 +117,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 - **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.
 - **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Bind to `127.0.0.1` by default, a token per role, Host and Origin checks (concept, Access).
 - **Failure-path tests:** a change to a write, a lifecycle (start, stop, recovery) or an auth path ships a test that drives the failure and fails on the defect.
+- **The README explains with pictures of its own,** `assets/*.svg`, in place of Mermaid (owner, #116): edited by hand, with a dark background that they bring along, so they read on both themes. Their rules: [`docs/develop.md`](docs/develop.md#the-readme-and-its-pictures).
 - Comments: the why, in as few lines as it needs. Cite an issue or record only when the why lives only there.
 
 ## 8 · Roadmap discipline

@@ -31,7 +31,7 @@ Working on keelboard, human or agent: [`AGENTS.md`](../AGENTS.md) holds the rule
 
 ## Layout
 
-Every source and test file says in its first lines what it is for and which decision record it follows. This is the way to the right one:
+Nearly every source and test file says in its first lines what it is for, and many name the decision record they follow. This is the way to the right one:
 
 | Where | What |
 |---|---|
@@ -54,7 +54,7 @@ Every source and test file says in its first lines what it is for and which deci
 
 The README is for somebody who has never heard of keelboard: common words, short sentences, no fact that only a user of the board needs. Those go into these documents.
 
-`assets/*.svg` are the one exception to Mermaid, drawn like [keelson's](https://github.com/innovestrum/keelson). They are edited by hand, and animated with CSS only: GitHub shows them through `<img>`, where scripts and web fonts don't run.
+`assets/*.svg` aren't Mermaid, an exception that [`AGENTS.md`](../AGENTS.md) §7 makes. They are drawn like [keelson's](https://github.com/innovestrum/keelson), edited by hand, and animated with CSS only: GitHub shows them through `<img>`, where scripts and web fonts don't run.
 
 - **Text never moves, fades or hides.** The styles without animation are the finished picture, and it stays for at least 5 seconds.
 - Amber is the owner, blue the agent, coral what goes wrong, green the work that goes on.
