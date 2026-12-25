@@ -60,7 +60,8 @@
   /** The browser only says that it failed. */
   async function whyNot({ src, needs }) {
     if (!kinds[src]) return isMade(src) ? t("frame.unshown") : unsent({ src, needs });
-    const isThere = await fetch(src, { method: "HEAD" }).then(({ ok }) => ok, () => false);
+    // What the frame has already it can't lose, and such an address takes no HEAD.
+    const isThere = src.startsWith("blob:") || (await fetch(src, { method: "HEAD" }).then(({ ok }) => ok, () => false));
     return isThere ? t("frame.unshown") : t("frame.notNow");
   }
 

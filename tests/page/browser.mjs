@@ -108,9 +108,9 @@ export class Browser {
 
   /**
    * A new tab, wide enough for the list, the question and the answer beside each other. `phone` gives it a 375 px
-   * touch screen. It shares no storage with other tabs, unless `beside` names one. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
+   * touch screen. It shares no storage with other tabs, unless `beside` names one. `cutOff`: see `#cutOff`. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
    */
-  async open(url, { phone = false, beside = null, ordinary = false } = {}) {
+  async open(url, { phone = false, beside = null, ordinary = false, cutOff = false } = {}) {
     const { browserContextId } = ordinary ? {} : (beside ?? (await this.send("Target.createBrowserContext")));
     const { targetId } = await this.send("Target.createTarget", {
       url: "about:blank", browserContextId, newWindow: true, // in one window only the last tab is visible
@@ -127,11 +127,39 @@ export class Browser {
     }
     // Else as on a computer, and not as large as this one's Chrome happens to open.
     else await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 850, deviceScaleFactor: 1, mobile: false });
+    if (cutOff) await this.#cutOff(page);
     page.browserContextId = browserContextId;
     page.phone = phone;
     page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
     page.url = url;
     return page;
+  }
+
+  /**
+   * As the pane of the Claude desktop app: a frame gets its document, and Chrome refuses it every request after that.
+   * `page.refused` has what they wanted, and `page.refusing`, if a check sets it, can hold that up.
+   */
+  async #cutOff(page) {
+    page.refused = [];
+    page.onFrame = async (sessionId) => {
+      const send = (call, params) => this.send(call, params, sessionId);
+      this.#pages.set(sessionId, { receive: (method, { requestId, request, resourceType }) => {
+        if (method !== "Fetch.requestPaused") return;
+        // One that loads itself anew.
+        if (resourceType === "Document") {
+          send("Fetch.continueRequest", { requestId }).catch(() => {});
+          return;
+        }
+        page.refused.push(request.url);
+        // The frame, or the tab, may be gone meanwhile.
+        const refuse = () => send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+        if (page.refusing) page.refusing(request.url).then(refuse, refuse);
+        else refuse();
+      } });
+      await send("Fetch.enable", { patterns: [{ urlPattern: "http*" }] });
+      await send("Runtime.runIfWaitingForDebugger");
+    };
+    await page.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
   }
 
   /** The frame of a template in `page`, which is a process of its own, once its document is there. `ask` tells it from others,
@@ -185,6 +213,8 @@ export class Page {
   }
 
   receive(method, params) {
+    // It may be gone again, with a template that was started anew.
+    if (method === "Target.attachedToTarget") this.onFrame?.(params.sessionId).catch(() => {});
     if (method === "Network.requestWillBeSent") this.requests.push(params.request);
     if (method === "Log.entryAdded") this.problems.push(params.entry.text);
     if (method === "Runtime.consoleAPICalled") this.problems.push(params.args.map((arg) => arg.value).join(" "));

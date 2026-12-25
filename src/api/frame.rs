@@ -33,6 +33,8 @@ use crate::templates::document::{self, Document};
 
 /// Far more than one owner has open. The page asks for a new key whenever it opens an ask.
 const MAX_KEYS: usize = 256;
+const GATE: &str = include_str!("../page/gate.js");
+const ANYBODY: HeaderValue = HeaderValue::from_static("*");
 /// What a key opens.
 #[derive(Clone, PartialEq)]
 struct Frame {
@@ -176,6 +178,7 @@ impl Stage {
 pub(crate) fn routes(board: Board, api: &Api, frames: Frames) -> Router {
     Router::new()
         .route("/_frame/{key}/", get(serve))
+        .route("/_frame/{key}/gate", get(gate))
         .route("/_frame/{key}/{file}", get(file))
         .with_state(Stage {
             board,
@@ -187,7 +190,7 @@ pub(crate) fn routes(board: Board, api: &Api, frames: Frames) -> Router {
 
 async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response {
     let Some((frame, ask, html)) = stage.enter(&key).await else {
-        return (StatusCode::NOT_FOUND, common(), inert(), "no such frame\n").into_response();
+        return no_frame();
     };
     let base = format!("{}/_frame/{key}/", frame.origin);
     let data = ask.get("data");
@@ -203,12 +206,35 @@ async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response 
         None => html,
     };
     given["kinds"] = kinds(&stage, ask, base.clone()).await;
+    let page = Document::of(&html).with(&given);
+    closed_in(&frame.origin, &base, page)
+}
+
+/// Finds out whether the browser lets the frame fetch anything, before a template is in it, and takes the template
+/// from the page if not. That one then runs in this very document, so it has the same rules.
+async fn gate(State(stage): State<Stage>, Path(key): Path<String>) -> Response {
+    let Some(frame) = stage.open(&key).await else {
+        return no_frame();
+    };
+    let base = format!("{}/_frame/{key}/", frame.origin);
+    let page = format!("<!doctype html><meta charset=\"utf-8\"><script>{GATE}</script>");
+    let mut response = closed_in(&frame.origin, &base, page);
+    // It asks for itself, and says nothing of the ask.
+    response
+        .headers_mut()
+        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, ANYBODY);
+    response
+}
+
+fn no_frame() -> Response {
+    (StatusCode::NOT_FOUND, common(), inert(), "no such frame\n").into_response()
+}
+
+/// `page` with all that keeps the code in it away from everything else.
+fn closed_in(origin: &str, base: &str, page: String) -> Response {
     let headers = [
         (header::CONTENT_TYPE, "text/html; charset=utf-8".to_owned()),
-        (
-            header::CONTENT_SECURITY_POLICY,
-            policy(&frame.origin, &base),
-        ),
+        (header::CONTENT_SECURITY_POLICY, policy(origin, base)),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
     ];
     // Without a process of its own a template that hangs takes the page along, and every later one.
@@ -216,7 +242,6 @@ async fn serve(State(stage): State<Stage>, Path(key): Path<String>) -> Response 
         ("document-isolation-policy", "isolate-and-credentialless"),
         ("connection-allowlist", "(response-origin)"),
     ];
-    let page = Document::of(&html).with(&given);
     (common(), headers, apart, page).into_response()
 }
 
@@ -236,10 +261,9 @@ async fn file(
         None => no_such_blob(),
     };
     // A template reads it with `fetch` or on a canvas. Whoever has the key may read it anyway.
-    let anybody = HeaderValue::from_static("*");
     response
         .headers_mut()
-        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, anybody);
+        .insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, ANYBODY);
     (common(), inert(), response).into_response()
 }
 

@@ -39,14 +39,18 @@ const frame = (() => {
     return root;
   };
   /** Files that came in this document: that is how `keelboard template try` works without a board. */
-  const own = Object.entries(carried).map(([id, { type, base64 }]) => {
+  const unpacked = Object.entries(carried).map(([id, { type, base64 }]) => {
     const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
-    return [`/_blob/${id}`, URL.createObjectURL(new Blob([bytes], { type }))];
+    return [id, new Blob([bytes], { type })];
   });
+  /** And those that the page has fetched, where the browser lets this frame fetch nothing (gate.js). */
+  const { keelboardFiles: handed } = window;
+  delete window.keelboardFiles;
+  const own = [...unpacked, ...Object.entries(handed ?? {})].map(([id, file]) => [files + id, URL.createObjectURL(file)]);
   /** The board keeps a file under one address, and the one here goes with this frame. */
   const outside = (data) => {
-    const text = JSON.stringify(data).replaceAll(files, "/_blob/");
-    return JSON.parse(own.reduce((text, [kept, here]) => text.replaceAll(here, kept), text));
+    const text = own.reduce((text, [kept, here]) => text.replaceAll(here, kept), JSON.stringify(data));
+    return JSON.parse(text.replaceAll(files, "/_blob/"));
   };
   const inside = (data) => {
     const text = JSON.stringify(data).replaceAll(/"\/_blob\/([0-9a-f]{32})"/g, `"${files}$1"`);
@@ -256,7 +260,8 @@ const frame = (() => {
   };
   let ready = false;
   const lineOf = (number) => (number > ours ? number - ours : 0);
-  const lineIn = (stack) => lineOf(Number(/(?:\/_frame\/|about:srcdoc)[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
+  /** The last name is for a document that was written (gate.js). */
+  const lineIn = (stack) => lineOf(Number(/(?:\/_frame\/|about:srcdoc|<anonymous>)[^\s)]*?:(\d+):\d+/.exec(stack ?? "")?.[1]));
   addEventListener("error", ({ message, lineno, error }) => {
     if (!message) return;
     const isMute = /^Script error\.?$/.test(message);
@@ -282,6 +287,9 @@ const frame = (() => {
   });
   // The page then knows that the frame is there, and that a silence is the template's.
   tell({ begun: true });
+  // The pane of the Claude desktop app refuses a frame without an origin every request (#147). Asked before the template
+  // asks for anything, so that the page hears of it first.
+  if (Object.keys(kinds).length && !handed && files.startsWith("http")) fetch(`${files}gate`, { method: "HEAD" }).catch(() => tell({ cut: true }));
   if (tooNew) tell({ error: `it needs interface ${tooNew}, and this board is older: a person has to update it`, says: t("frame.tooNew", { n: tooNew }) });
   return parts;
 })();

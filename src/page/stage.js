@@ -23,6 +23,16 @@ const MOST_RESTARTS = 30;
 /** So often it may take the focus from the page, counted like the restarts. Between two of them a key of the owner's could go astray. */
 const MOST_GRABS = 5;
 
+/** Whether the browser refuses a frame without an origin every request, as the pane of the Claude desktop app does (#147).
+ *  Null until one has been tried without a template in it. */
+let isCutOff = null;
+
+/** The files that the frame for `ask` may load, by their ids. From the ask itself: nothing in a frame can name one. */
+function filesIn(ask, files) {
+  const urls = files ? ask.files.filter(isShown).map(({ url }) => url) : (JSON.stringify(ask.data ?? null).match(/"\/_blob\/[0-9a-f]{32}"/g) ?? []);
+  return [...new Set(urls.map((url) => /[0-9a-f]{32}/.exec(url)[0]))];
+}
+
 /** The stage that a message counts for, if any: a template can put frames of its own into its frame, and these reach the page too. */
 function senderOf({ source, origin }) {
   for (let from = source; from; from = from.parent) {
@@ -172,6 +182,10 @@ class Stage {
     this.restarts = 0;
     this.grabs = 0;
     this.waiting = null;
+    /** It has been told that the browser refuses its frame every request, which a template can say too. */
+    this.seemsCutOff = false;
+    /** The files that the page has fetched for it, by their ids. */
+    this.fetched = {};
     /** The options that it says can be chosen in it, and whether these are all, once it is drawn. */
     this.covers = [];
     this.coversAll = false;
@@ -212,10 +226,11 @@ class Stage {
     frame.setAttribute("sandbox", "allow-scripts allow-forms");
     // Else Chrome lets a clip play only after a press in here. Not for an agent's code, which could begin by itself.
     if (got.saved.ours === true) frame.allow = "autoplay";
+    const isAtGate = isCutOff ?? this.seemsCutOff;
     // Behind the `#`, so that they are there before its first line, and no server gets them.
-    frame.src = `${got.saved.url}#${encodeURIComponent(marks)}`;
+    frame.src = `${got.saved.url}${isAtGate ? "gate" : ""}#${encodeURIComponent(marks)}`;
     Object.assign(frame.style, { display: "block", width: "100%", height: `${this.height || 80}px`, border: "0", borderRadius: "4px", outline: "none" });
-    Object.assign(this, { frame, ours: got.saved.ours === true, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
+    Object.assign(this, { frame, isAtGate, url: got.saved.url, ours: got.saved.ours === true, seen: marks, begun: false, ready: false, silent: 0, asked: 0, heard: 0, heardNow: 0 });
     this.lines = el("div", { className: "problems", role: "status" });
     // Out of `parent.frames`: from there another template could move the focus into this one.
     const place = el("div", { className: "frame" });
@@ -239,6 +254,9 @@ class Stage {
 
   stop() {
     this.turn = null;
+    this.fetching?.abort();
+    // The page may keep this one for its height, and a clip can be large.
+    this.fetched = {};
     this.drop();
     clearInterval(this.timer);
     this.placement?.stop();
@@ -256,9 +274,53 @@ class Stage {
     Placement.clear(this.root);
   }
 
+  /** The files that it has got stay with it. */
   restart() {
+    const { fetched } = this;
     this.stop();
+    this.fetched = fetched;
     this.start();
+  }
+
+  /** Its frame says whether the browser refuses it everything. Only the gate is believed: no code of an agent is in there. */
+  hearCut(isCut) {
+    if (this.isAtGate) {
+      this.isAtGate = false;
+      isCutOff = isCut;
+      if (isCut) this.handOver();
+      else this.restart();
+    } else if (isCut && isCutOff !== false) {
+      // Another frame may have found it out first. Or the template has loaded itself anew, which leads back to the gate.
+      this.seemsCutOff = true;
+      this.startOver();
+    }
+  }
+
+  /** Gives the frame what it can't fetch: its document, and the files of this ask that its own key opens. */
+  async handOver() {
+    const { url, ask, files, frame } = this;
+    const loading = (this.fetching = new AbortController());
+    let idle;
+    /** A large clip may take its time. When nothing at all has come for so long, nothing will. */
+    const goesOn = () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => loading.abort(), SEND_LIMIT);
+    };
+    const read = async (path, how) => {
+      const { ok, body, headers } = await fetch(url + path, { signal: loading.signal });
+      const seen = new TransformStream({ transform: (part, on) => (goesOn(), on.enqueue(part)) });
+      return ok ? new Response(body.pipeThrough(seen), { headers })[how]() : null;
+    };
+    goesOn();
+    const missing = filesIn(ask, files).filter((id) => !this.fetched[id]);
+    // One that is gone stays out, and its place says so, as in a frame that fetches for itself.
+    const got = await Promise.all([read("", "text"), ...missing.map(async (id) => [id, await read(id, "blob").catch(() => null)])]).catch(() => []);
+    clearTimeout(idle);
+    if (this.frame !== frame) return;
+    const [html, ...blobs] = got;
+    for (const [id, blob] of blobs) if (blob) this.fetched[id] = blob;
+    if (html) this.tell({ html, files: this.fetched });
+    else this.fail(t("stage.notThere"), { again: true });
   }
 
   ping() {
@@ -338,13 +400,14 @@ class Stage {
     return isPressed;
   }
 
-  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter, layout }, isPressed) {
+  act({ pong, begun, cut, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter, layout }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) {
       this.begun = true;
       this.tell(keysForFrame());
       this.placement?.offer(true);
     }
+    if (typeof cut === "boolean") this.hearCut(cut);
     if (Array.isArray(can) && Array.isArray(numbers)) {
       Object.assign(this, { can, numbers });
       renderKeys();

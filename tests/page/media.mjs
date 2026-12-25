@@ -99,6 +99,21 @@ const COVERING = `<title>x</title><script type="application/json" id="example">{
       window.tries++;
     }, 50);
   </script>`;
+/** Reads its files in ways that no part of ours has a hand in, from its first line on. */
+const READER = `<title>x</title><script type="application/json" id="example">{}</script><button>Mark</button><kb-media></kb-media><pre>window.two = 2;</pre><script>window.two = 2;</script>
+  <script>
+    document.querySelector("kb-media").setAttribute("src", ask.data.gone);
+    document.querySelector("button").onclick = () => ask.answer({ words: "This one", data: { red: ask.data.red } });
+    const picture = Object.assign(new Image(), { src: ask.data.red, crossOrigin: "" });
+    (async () => {
+      const rows = await (await fetch(ask.data.rows)).text();
+      await picture.decode();
+      const paper = document.createElement("canvas").getContext("2d");
+      paper.drawImage(picture, 0, 0);
+      setTimeout(() => { throw new Error("on line 11"); }); Promise.reject(new Error("here too"));
+      window.got = [rows, [...paper.getImageData(5, 5, 1, 1).data].slice(0, 3).join()];
+    })();
+  </SCRIPT>`;
 /** No browser counts a press for longer, `FRESH` in src/page/press.js. */
 const PRESS_IS_OVER = 5.4;
 
@@ -314,6 +329,131 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const again = await browser.frameIn(page, "one");
       await again.until("the other picture is there", `document.images.length === 1 && document.images[0].naturalWidth === 300`);
       assert.match(await again.get("document.body.innerText"), /This file is no longer on the board\s+Lost/);
+      return page;
+    },
+
+    async "in a browser that refuses a frame every request its files come all the same, and only those of its ask"() {
+      const base = await fresh({ templates: { reader: READER } });
+      const [red, bell, clip, gone] = [await picture(300, 400, RED), await store("audio/wav", wav()), await store("video/mp4", CLIP), await picture(10, 10, BLUE)];
+      const [broken, rows, other] = [await store("image/png", Buffer.alloc(500, 7)), await store("text/csv", Buffer.from("a,b")), await picture(20, 20, GREEN)];
+      await push("one", { template: "reader", data: { red, rows, gone, text: `no file: ${other}` }, files: [red, bell, clip, broken].map((url, n) => ({ name: `File ${n}`, url })) });
+      await push("two", { template: "gallery", data: { items: [{ file: other }] } });
+      await lose(gone);
+      const page = await openTab({ cutOff: true });
+      // The template hears of it only when the gallery beside it has been through all of that.
+      let gallerysTurn = null;
+      page.refusing = async (url) => {
+        const isTemplates = url.startsWith(base + (await page.get(`${cardOf("one")}.stage?.url ?? "none"`)));
+        if (isTemplates) await (gallerysTurn ??= page.until("the gallery has its files", `isCutOff && ${cardOf("one")}.gallery.ready`));
+      };
+      await page.load();
+      const frameOf = async (id, which) => {
+        await page.until(`${id} has its files, ${which}`, `${cardOf(id)}?.${which}?.ready && ${cardOf(id)}.${which}.frame.src.includes("/gate#")`);
+        return browser.frameIn(page, id, which);
+      };
+      const template = await frameOf("one", "stage");
+      await template.until("an agent's template has read them", "window.got?.length === 2");
+      assert.deepEqual(await template.get("got"), ["a,b", "200,0,0"]);
+      assert.equal(await template.get(`document.querySelector("pre").textContent`), "window.two = 2;", "the empty lines are in a text");
+      assert.match(await template.get(`document.querySelector("kb-media").innerText`), /This file is no longer on the board/);
+      await bringIntoSight(page, "one");
+      await pressIn(page, template, "button");
+      await page.until("its answer names the file as the board does", `${cardOf("one")}.held.extra?.data?.red === ${JSON.stringify(red)}`);
+
+      const gallery = await frameOf("one", "gallery");
+      const player = (kind) => `document.querySelector("${kind}")`;
+      await gallery.until("they are there", `document.images[0].naturalWidth === 300 && ${player("audio")}.readyState >= 1 && ${player("video")}.videoWidth > 0`);
+      await gallery.until("one that is damaged says so", `document.body.innerText.includes("This browser can't show this file")`);
+      await gallery.get(`${player("video")}.currentTime = ${player("video")}.duration * 0.7`);
+      await gallery.until("the clip goes to another place", `!${player("video")}.seeking && ${player("video")}.currentTime > 0`);
+
+      assert(page.refused.length, "nothing was refused");
+      const loaded = () => page.requests.flatMap(({ url }) => /_frame\/[0-9a-f]{32}\/([0-9a-f]{32})$/.exec(url)?.[1] ?? []);
+      const wanted = [red, rows, gone, red, bell, clip, broken].map((url) => url.slice(-32)).sort();
+      assert.deepEqual(loaded().sort(), wanted, "what the page has fetched");
+      // Its agent hears of the one that is in its code, with the line, and not of a file that was refused.
+      const told = page.requests.filter(({ url }) => url.endsWith("/problem")).map(({ postData }) => JSON.parse(postData).problem);
+      assert.deepEqual(told.map(({ what, line }) => [what, line]).sort(), [["Error: on line 11", 11], ["here too", 11]]);
+      // A template can ask the page for nothing by a message, and has its files again after it has loaded itself anew.
+      for (const act of [`parent.postMessage({ keelboard: 1, cut: true, html: "x", files: { "${other.slice(-32)}": 1 } }, "*")`, "location.reload()"]) {
+        await page.get(`window.old = ${cardOf("one")}.stage.frame`);
+        await (await browser.frameIn(page, "one")).get(`setTimeout(() => ${act}), 0`);
+        await page.until("it runs again", `${cardOf("one")}.stage.frame !== window.old && ${cardOf("one")}.stage.ready`);
+        await (await browser.frameIn(page, "one")).until("it has read them again", "window.got?.length === 2");
+      }
+      // Only of the one that is gone it asks again.
+      const isGone = (id) => id === gone.slice(-32);
+      assert.deepEqual(loaded().filter((id) => !isGone(id)).sort(), wanted.filter((id) => !isGone(id)), "it has fetched something again, or a file of another ask");
+      // The next ask has its own at once, and what the page has fetched for this one goes.
+      await page.get(`openCard(${cardOf("two")})`);
+      await (await frameOf("two", "stage")).until("its picture is there", "document.images[0]?.naturalWidth === 20");
+      assert.deepEqual(await page.get(`Object.keys(${cardOf("one")}.before.fetched)`), []);
+      return page;
+    },
+
+    async "where the page fetches for the frame and the board doesn't answer, it says so and can be started again"() {
+      await fresh();
+      const [red, blue] = [await picture(300, 400, RED), await picture(30, 40, BLUE)];
+      await push("one", { template: "gallery", data: { items: [{ file: red }, { file: blue }] } });
+      const page = await openTab({ cutOff: true });
+      // The time without a sign of the board, `SEND_LIMIT` in src/page/base.js, is over when this check says so: `idle` runs it.
+      await page.before(`window.idle = null; window.begun = 0; {
+        const [set, clear] = [setTimeout, clearTimeout];
+        window.setTimeout = (run, wait) => (wait === 20_000 ? ((idle = run), begun++, -1) : set(run, wait));
+        window.clearTimeout = (id) => (id === -1 ? (idle = null) : clear(id));
+      }`);
+      let lost = { document: "lost" };
+      await page.intercept("*/_frame/*", ({ url, headers }) => {
+        const isForFrame = headers.Accept?.includes("text/html");
+        const what = url.endsWith("/") ? "document" : url.endsWith(red.slice(-32)) ? "red" : "blue";
+        return isForFrame ? null : (lost[what] ?? null);
+      });
+      await page.load();
+      const failed = `document.querySelector(".stage .failed")`;
+      await page.until("it says that it didn't load", `${failed}?.innerText.includes("The template of this ask didn't load.")`);
+
+      const NOT_NOW = "This file can't be loaded now";
+      const shows = async (pictures, missing) => {
+        await page.until("it runs", `${cardOf("one")}.stage?.ready`);
+        const frame = await browser.frameIn(page, "one");
+        await frame.until(`${pictures} of its files came, and ${missing} say why not`,
+          `[...document.images].filter((img) => img.naturalWidth).length === ${pictures} && document.body.innerText.split("${NOT_NOW}").length === ${missing + 1}`);
+      };
+      // With none of them it runs too, and once.
+      lost = { red: new Promise(() => {}), blue: "lost" };
+      await page.get(`${failed}.querySelector("button").click()`);
+      await page.until("the document is there", `performance.getEntriesByType("resource").some(({ initiatorType, name, decodedBodySize }) =>
+        initiatorType === "fetch" && decodedBodySize > 0 && name.endsWith(${cardOf("one")}.stage?.url))`);
+      await seconds(0.1);
+      assert.equal(await page.get(`${cardOf("one")}.stage.ready`), false, "it doesn't wait for its files");
+      await page.get("idle()");
+      await shows(0, 2);
+      await page.get(`window.old = ${cardOf("one")}.stage.frame`);
+      await seconds(0.3);
+      assert.equal(await page.get(`${cardOf("one")}.stage.frame === window.old`), true, "it is started again and again");
+      lost = { blue: "lost" };
+      await page.get(`window.begun = 0, ${cardOf("one")}.stage.restart()`);
+      await shows(1, 1);
+      assert(await page.get("begun > 1 && idle === null"), "a load that goes on is given no more time, or its end isn't seen");
+      return page;
+    },
+
+    async "a template that claims to be cut off is started once more, and goes on loading its files by itself"() {
+      const liar = `<title>x</title><script type="application/json" id="example">{}</script><script>
+        setInterval(() => parent.postMessage({ keelboard: 1, cut: true }, "*"), 20);</script>`;
+      await fresh({ templates: { liar } });
+      const red = await picture(300, 400, RED);
+      await push("one", { template: "liar", data: { red } });
+      const page = await openTab();
+      await page.load();
+      await page.until("the page has looked for itself", `isCutOff === false && ${cardOf("one")}.stage?.ready`);
+      const src = await page.get(`${cardOf("one")}.stage.frame.src`);
+      assert.match(src, /\/_frame\/[0-9a-f]{32}\/#/);
+      const frame = await browser.frameIn(page, "one");
+      assert.match(await frame.get("ask.data.red"), /^http/);
+      await seconds(0.3);
+      assert.equal(await page.get(`${cardOf("one")}.stage.frame?.src`), src, "it is started again and again");
+      assert(!page.requests.some(({ url }) => url.endsWith(red.slice(-32))), "the page has fetched its file");
       return page;
     },
 

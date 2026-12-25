@@ -185,6 +185,36 @@ fn the_document_brings_its_ask_and_the_rules_for_the_code_in_it() {
     assert!(ours < theirs, "`ask` comes after the template's first line");
 }
 
+/// The template can run in either document, and a rule that only one of them has would be none.
+#[test]
+fn the_gate_has_the_rules_of_the_document_and_nothing_of_the_ask() {
+    let board = Served::new();
+    let url = board.frame("q", 1);
+    let foreign = ["Origin: null", "Sec-Fetch-Site: cross-site"];
+    let rules = |head: &str| -> Vec<String> {
+        let changes = ["content-length:", "date:", "access-control-allow-origin:"];
+        let lines = head.lines().map(str::to_owned);
+        let mut rules: Vec<_> = lines
+            .filter(|line| !changes.iter().any(|name| line.starts_with(name)))
+            .collect();
+        rules.sort();
+        rules
+    };
+    let (_, document, _) = board.get(&url, &foreign);
+    let (status, gate, body) = board.get(&format!("{url}gate"), &foreign);
+    assert_eq!(status, 200, "{gate}");
+    assert_eq!(rules(&gate), rules(&document));
+    // Its own question counts as answered only with this.
+    assert!(gate.contains("access-control-allow-origin: *"), "{gate}");
+    assert!(!document.contains("access-control-allow-origin"));
+    assert!(
+        body.contains("<script>") && !body.contains("Beds"),
+        "{body}"
+    );
+    let nobody = format!("/_frame/{}/gate", "0".repeat(32));
+    assert_eq!(board.get(&nobody, &foreign).0, 404);
+}
+
 #[test]
 fn a_key_opens_the_files_that_its_ask_names_in_data_and_nothing_else() {
     let board = Served::new();
@@ -279,6 +309,12 @@ fn a_key_ends_with_its_sign_in_a_correction_a_deletion_and_a_restart() {
         let file = board.get(&file, &[]).0;
         let document = board.get(url, &[]).0;
         assert_eq!(document, file, "the document and its file");
+        // Whether the ask is still the same the page learns from the document, which it fetches after that.
+        let gate = board.get(&format!("{url}gate"), &[]).0;
+        assert!(
+            document != 200 || gate == 200,
+            "the document without the gate"
+        );
         document == 200
     };
     let first = board.frame("q", 1);
