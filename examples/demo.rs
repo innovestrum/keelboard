@@ -249,7 +249,7 @@ fn seed_pictures(store: &mut Store) -> Outcome<()> {
 
 /// A set to go through, with a clip in it, and options that stand beside it.
 fn seed_set(store: &mut Store) -> Outcome<()> {
-    let clip = looks::clip(store)?;
+    let clip = store.put_blob(CLIP, "video/mp4")?.id.url();
     let mut items = vec![json!({ "file": clip, "caption": "Watering, a short clip" })];
     for (at, colour) in [LEAF, BUTTON, INK, WHITE].into_iter().enumerate() {
         let photo = Sketch::new(1600, 900)
