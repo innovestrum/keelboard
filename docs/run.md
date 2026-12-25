@@ -195,6 +195,8 @@ Each has keys of its own: `docker exec keelboard-shop keelboard owner-key --copy
 docker rm -f keelboard && docker volume rm keelboard-data && docker rmi keelboard
 cargo uninstall keelboard            # the agents' program, unless you copied the file
 claude mcp remove keelboard          # in each project that had it
+claude plugin uninstall keelboard@keelboard      # if you installed the plugin, with the --scope it has
+claude plugin marketplace remove keelboard
 rm ~/engineering.token
 ```
 

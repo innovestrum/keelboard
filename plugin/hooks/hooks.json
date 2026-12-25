@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "keelboard hook --help >/dev/null 2>&1 || exit 0; exec keelboard hook ask-user-question --wait 55m",
+            "command": "keelboard hook --help >/dev/null 2>&1 || { echo 'the chat asks: no keelboard program here that knows this hook' >&2; exit 0; }; exec keelboard hook ask-user-question --wait 55m",
             "timeout": 3600,
             "statusMessage": "Asking on the keelboard board. Esc stops it"
           }

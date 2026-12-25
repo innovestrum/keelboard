@@ -88,7 +88,7 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## Claude Code plugin
 
-With it, the questions that Claude asks by itself wait on the board, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). It brings the [MCP server](#mcp-server), a hook on Claude's tool `AskUserQuestion` and a short skill. It installs no program and makes no token: first [install the program](#install-it), a version from 2026-12-25 or later, and [tell it where the token is](#tell-it-where-the-token-is), for the desktop app in the project's [settings file](#mcp-server). Then, in the folder of the project:
+With it, the questions that Claude asks by itself wait on the board, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). It brings the [MCP server](#mcp-server), a hook on Claude's tool `AskUserQuestion` and a short skill. It installs no program and makes no token: first [install the program](#install-it), new enough that `keelboard hook --help` prints how it is used, and [tell it where the token is](#tell-it-where-the-token-is), for the desktop app in the project's [settings file](#mcp-server). Then, in the folder of the project:
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
@@ -106,10 +106,10 @@ A session that is open already needs `/reload-plugins`. An MCP server that you a
 | No board, no token, no program | The questions come up in the chat, as without the plugin. A board that is off costs a second |
 
 - **While it waits, the chat shows only a line,** "Asking on the keelboard board". To answer in the chat instead, press Esc and write.
-- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. Sign in there yourself. Pictures of an ask don't load in that window yet ([#147](https://github.com/innovestrum/keelboard/issues/147)).
-- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "the chat asks".
+- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. Sign in there yourself. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it. Pictures of an ask don't load in that window yet ([#147](https://github.com/innovestrum/keelboard/issues/147)).
+- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "the chat asks". "no keelboard program here" can also mean that the desktop app doesn't find it: it may not know the `PATH` of your terminal.
 - **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
-- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. The program is updated [by itself](#install-it).
+- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. This doesn't update the program: [install it](#install-it) again.
 
 ### The hook's command
 

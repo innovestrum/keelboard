@@ -26,7 +26,7 @@ Claude Code [lets a `PreToolUse` hook answer that tool](https://code.claude.com/
 - **Nobody waits any more:** the time is over, the owner removes an ask, SIGTERM, SIGINT or SIGHUP comes, or the parent process is gone. The open asks are withdrawn with a reason. Tried with Claude Code 2.1.358 too: when its own `timeout` cancels the hook, and when Claude Code itself is ended, the ask is withdrawn within seconds.
 - **Some answered, not all:** the chat asks all of them, as Claude Code can't ask a part. What was said on the board goes to Claude as `additionalContext`, with the note of a "later". After a signal there is nobody to tell, so an answer stays in the role's inbox.
 - **Left to the chat, with the whole call:** a question that takes several options (`multiSelect`), one with a `preview`, and a `type` other than a choice or words. An ask has one `choice`. To name several, the owner would have to write them into the note, and the page would show a form that takes only one. A template can do it, and needs its own checks in the browser ([#149](https://github.com/innovestrum/keelboard/issues/149)).
-- **The line in `hooks.json`** first runs `keelboard hook --help`. Without the program, or with one from before this record, whose exit code would be 2, it ends quietly. Then `exec`: with a shell in between the program wouldn't notice the end of Claude Code.
+- **The line in `hooks.json`** first runs `keelboard hook --help`. Without the program, or with one from before this record, whose exit code would be 2, it ends with 0 and a line for the debug log. Then `exec`: with a shell in between the program wouldn't notice the end of Claude Code.
 
 **The rule that only the owner answers** is in the skill. It is a rule and not a lock ([#141](https://github.com/innovestrum/keelboard/issues/141), Decided).
 
@@ -52,5 +52,5 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 
 ## Compliance
 
-- `tests/hook.rs` drives the command against a real board, each way out of the list above. `tests/plugin.rs` runs the line of `hooks.json` without the program and with an older one, and holds the wait below the timeout and the size of the skill.
+- `tests/hook.rs` drives the command against a real board, each way out of the list above. `tests/plugin.rs` runs the line of `hooks.json` without the program and with an older one, and holds its `exec`, the wait below the timeout and the size of the skill.
 - By hand after a change in `plugin/`: `claude plugin validate .` and `claude plugin validate ./plugin`. The one warning is the missing `version`.

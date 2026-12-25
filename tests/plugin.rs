@@ -65,9 +65,11 @@ fn the_texts_are_small_and_say_who_answers() {
 }
 
 #[test]
-fn the_hook_leaves_time_to_take_the_asks_back() {
+fn the_hook_notices_the_end_of_the_session_and_has_time_to_take_the_asks_back() {
     let hook = hook();
     let command = hook["command"].as_str().unwrap();
+    // With a shell in between it wouldn't notice the end of Claude Code.
+    assert!(command.contains("; exec keelboard hook ask-user-question "));
     let wait = command
         .split("--wait ")
         .nth(1)
@@ -88,12 +90,17 @@ fn without_the_program_or_with_an_older_one_the_chat_asks_and_no_error_shows() {
         let shell = shell.args(["-c", &line]).env_clear().env("PATH", &dir);
         shell.stdin(Stdio::null()).output().unwrap()
     };
-    let silent = |out: Output| (out.status.code(), out.stdout.len(), out.stderr.len());
-    assert_eq!(silent(run()), (Some(0), 0, 0), "no program");
+    // Standard error with exit code 0 goes to Claude Code's debug log only.
+    let left = |out: Output| {
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert!(err.contains("the chat asks: no keelboard program"), "{err}");
+        (out.status.code(), out.stdout.len())
+    };
+    assert_eq!(left(run()), (Some(0), 0), "no program");
     let program = dir.join("keelboard");
     fs::write(&program, "#!/bin/sh\necho 'unknown command' >&2\nexit 2\n").unwrap();
     mode(&program, 0o755);
-    assert_eq!(silent(run()), (Some(0), 0, 0), "an older program");
+    assert_eq!(left(run()), (Some(0), 0), "an older program");
     fs::remove_file(&program).unwrap();
     std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_keelboard"), &program).unwrap();
     let out = run();
