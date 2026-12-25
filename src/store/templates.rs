@@ -255,7 +255,9 @@ pub(super) fn sweep(tx: &Transaction) -> Result<()> {
            and not exists(select 1 from asks
              where doc ->> '$.template' = name and doc ->> '$.templateVersion' = templates.version)
            and not exists(select 1 from answers
-             where doc ->> '$.template.name' = name and doc ->> '$.template.version' = templates.version)",
+             where (doc ->> '$.template.name' = name and doc ->> '$.template.version' = templates.version)
+                or (doc ->> '$.later.template.name' = name
+                    and doc ->> '$.later.template.version' = templates.version))",
         [],
     )?;
     Ok(())

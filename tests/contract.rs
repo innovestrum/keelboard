@@ -4076,6 +4076,28 @@ fn an_older_version_goes_with_the_last_that_needs_it() {
     assert_eq!(versions(&s, "seats"), [5]);
 }
 
+/// The owner's marks from version 1 are kept beside the relayed answer, and come back with a reopening.
+#[test]
+fn a_version_stays_for_the_later_that_a_relayed_answer_took_the_place_of() {
+    let mut s = store();
+    s.save_template(&ENG, "seats", &seats("1"), None).unwrap();
+    s.push(&ENG, "q", seats_ask("One?"), None).unwrap();
+    let mut later = seats_answer(1, None);
+    later.choice = Some("later".into());
+    s.answer_ask("q", later).unwrap();
+    s.save_template(&ENG, "seats", &seats("2"), Some(1))
+        .unwrap();
+    s.push(&ENG, "q", seats_ask("Two?"), Some(1)).unwrap();
+    let given = Relayed {
+        version: 2,
+        ..relayed("q", Some("a"), "light")
+    };
+    s.relay(&ENG, given).unwrap();
+    assert_eq!(versions(&s, "seats"), [1, 2]);
+    s.delete_now("q").unwrap();
+    assert_eq!(versions(&s, "seats"), [2]);
+}
+
 /// Its agent has mended the template of an ask that is up, and has nothing to change in the ask.
 #[test]
 fn the_same_ask_at_its_version_takes_the_mended_template() {

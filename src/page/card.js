@@ -201,9 +201,14 @@ class Card {
     return !this.closed && Boolean(this.answer?.reopened);
   }
 
-  /** The answer as far as the owner has given it here. What an agent relayed must not go out as their own words. */
+  /**
+   * The answer as far as the owner has given it here. After a reopening nothing marks what an agent relayed, or a
+   * "later" of a program, so neither may stand there as their own words.
+   */
   get own() {
-    return this.takenBackRelay ? (this.answer.later ?? null) : this.answer;
+    if (!this.takenBackRelay) return this.answer;
+    const { later = null } = this.answer;
+    return isDirect(later) ? null : later;
   }
 
   get takenBackRelay() {

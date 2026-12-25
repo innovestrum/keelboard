@@ -2687,14 +2687,23 @@ const checks = {
     const own = await answerTo("one");
     assert.deepEqual([own.note, own.via.kind], ["", "page"]);
     // What they had put off with their own words is theirs again.
-    await push("three");
+    for (const id of ["three", "four"]) await push(id);
     await sendAnswer("three", { choice: "later", note: "not before the sale" });
-    await relay("three", { choice: "a", quote: "yes" });
-    await reopenElsewhere("three");
+    // A program put this one off, not the owner.
+    const direct = { "Content-Type": "application/json", Authorization: `Bearer ${await board("signed-in")}` };
+    const body = JSON.stringify({ choice: "later", note: "a program's", for: T1, askVersion: 1 });
+    assert.equal((await fetch(`${base}/api/asks/four/answer`, { method: "POST", headers: direct, body })).status, 200);
+    for (const id of ["three", "four"]) {
+      await relay(id, { choice: "a", quote: "yes" });
+      await reopenElsewhere(id);
+    }
     await page.until("it is back", `${card("three")} && ${tagged("three", "Reopened")}`);
     await open(page, "three");
     await page.until("their note is back", `opened.reopened && opened.part.note.value === "not before the sale"`);
     assert.deepEqual(await page.get(`[opened.part.options.querySelectorAll(":checked").length, opened.part.again.textContent, opened.prepared]`), [0, "This is my answer", false]);
+    await page.until("the other one is back", `${card("four")} && ${tagged("four", "Reopened")}`);
+    await open(page, "four");
+    assert.deepEqual(await page.get(`[opened.ask.id, opened.answer.later.note, opened.part.note.value, opened.part.again.hidden]`), ["four", "a program's", "", true]);
     return page;
   },
 
