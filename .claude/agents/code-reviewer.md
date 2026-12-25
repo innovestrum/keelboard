@@ -18,7 +18,7 @@ Hunt for defects that pass CI; skip style, which clippy and rustfmt hold. For ea
 4. **Failure paths.** A `?` that leaves partial state, a swallowed error, a panic reachable from input (`unwrap`, indexing, `expect` on data rather than an invariant).
 5. **Authz and abuse.** A client-controlled id, size or path trusted without a bound or ownership check; a missing Host/Origin or token check; unbounded request or blob size; board text rendered as HTML or treated as an instruction.
 6. **Secrets and infra.** A secret in code, logs or an image; a workflow using `pull_request_target`, a `self-hosted` runner, or unpinned third-party actions with write permissions.
-7. **Claims vs code.** A comment, doc comment, README line or decision record that says something the code doesn't do, including the doc `AGENTS.md` §3 says the change should have updated.
+7. **Claims vs code.** A comment, doc comment, line in the README or `docs/`, or decision record that says something the code doesn't do, including the doc `AGENTS.md` §3 says the change should have updated.
 8. **Tests.** A write, lifecycle or auth change needs a test that drives the failure and would fail on the defect. A test that pins a defect as correct is a finding.
 9. **Suppressions.** A new `#[allow]` without a comment at the site saying why the lint is wrong there.
 10. **Cost.** A new dependency the diff adds without need; allocation or a query per row in a hot loop; an index the new query needs.

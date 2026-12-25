@@ -77,7 +77,7 @@ Two codes are the server's own: `usage` for arguments that are no call, and `bus
 
 A longer wait would break in the first two. In all of them the agent's turn stays open while it waits, so this is for an owner who is at the board now.
 
-**For hours there is `keelboard inbox --wait 8h`,** run in the background, and the tool says so. Tried in a `claude -p` session: the agent had ended its turn, got another one when the command ended, and settled the answer. A session at a terminal, and how long Claude Code lets such a command run, are for #72. The command needs the same `KEELBOARD_*` variables as the server, so the README sets them for the whole session.
+**For hours there is `keelboard inbox --wait 8h`,** run in the background, and the tool says so. Tried in a `claude -p` session: the agent had ended its turn, got another one when the command ended, and settled the answer. A session at a terminal, and how long Claude Code lets such a command run, are for #72. The command needs the same `KEELBOARD_*` variables as the server, so [agents.md](../agents.md#mcp-server) sets them for the whole session.
 
 **Waking isn't built here.** #72 can start from that command. #23 would call `Client::wait` in a command of its own: Claude Code's channels don't work with a server that speaks `2026-07-28`, as its docs say.
 

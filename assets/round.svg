@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 480" width="800" height="480" role="img" aria-labelledby="t d">
+  <title id="t">The way of one question</title>
+  <desc id="d">1: the agent asks, do we keep guest orders? 2: on the board you see two options, keep them, which the agent recommends, and remove them. You choose to keep them. 3: the agent gets your answer and goes on.</desc>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
+      <stop offset="0" stop-color="#1d2e51"/>
+      <stop offset="1" stop-color="#0f1c34"/>
+    </linearGradient>
+  </defs>
+  <style>
+    /* Text never moves or hides. Base styles are the final frame; every animation shares one 16s loop:
+       step 1 at 0.6s, step 2 at 4s, step 3 at 9s, then the finished picture for 5.7s. */
+    text { font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: #f3f7fc; }
+    .soft { fill: #b9c8e2; } .owner { fill: #f0bd68; } .agent { fill: #a9c4f5; } .ok { fill: #8ee0bb; } .ink { fill: #241a0b; }
+    .b { font-weight: 700; }
+    .lit { stroke-dasharray: 100 100; }
+    .dot { stroke-dasharray: 0.1 200; opacity: 0; }
+    .s1 { animation: s1 16s linear infinite; }
+    @keyframes s1 { 0%, 4% { opacity: 0; } 7%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .l1 { animation: l1 16s linear infinite; }
+    @keyframes l1 { 0%, 16% { stroke-dashoffset: 100; opacity: 1; } 24%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    .l1d { animation: l1d 16s linear infinite; }
+    @keyframes l1d { 0%, 15.9% { stroke-dashoffset: 0; opacity: 0; } 16% { stroke-dashoffset: 0; opacity: 1; } 24% { stroke-dashoffset: -100; opacity: 1; } 25%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+    .s2 { animation: s2 16s linear infinite; }
+    @keyframes s2 { 0%, 25% { opacity: 0; } 28%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .pick { animation: pick 16s linear infinite; }
+    @keyframes pick { 0%, 38% { opacity: 0; } 41%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .l2 { animation: l2 16s linear infinite; }
+    @keyframes l2 { 0%, 48% { stroke-dashoffset: 100; opacity: 1; } 56%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    .l2d { animation: l2d 16s linear infinite; }
+    @keyframes l2d { 0%, 47.9% { stroke-dashoffset: 0; opacity: 0; } 48% { stroke-dashoffset: 0; opacity: 1; } 56% { stroke-dashoffset: -100; opacity: 1; } 57%, 100% { stroke-dashoffset: -100; opacity: 0; } }
+    .s3 { animation: s3 16s linear infinite; }
+    @keyframes s3 { 0%, 57% { opacity: 0; } 60%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="1" y="1" width="798" height="478" rx="22" fill="url(#sea)" stroke="#3a527f"/>
+
+  <!-- ===== 1: the agent asks ===== -->
+  <rect x="36" y="30" width="286" height="176" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
+  <rect class="s1" x="36" y="30" width="286" height="176" rx="16" fill="#a9c4f5" fill-opacity=".16" stroke="#a9c4f5" stroke-width="3"/>
+  <circle cx="74" cy="66" r="15" fill="#a9c4f5"/>
+  <text x="74" y="73" font-size="20" text-anchor="middle" class="b ink">1</text>
+  <text x="100" y="74" font-size="22" class="b agent">The agent asks</text>
+  <text x="60" y="122" font-size="22" class="b">Do we keep</text>
+  <text x="60" y="150" font-size="22" class="b">guest orders?</text>
+  <text x="60" y="184" font-size="20" class="soft">They cause many errors.</text>
+
+  <path d="M322,118 H376" fill="none" stroke="#4d6592" stroke-width="3"/>
+  <path class="l1 lit" pathLength="100" d="M322,118 H376" fill="none" stroke="#a9c4f5" stroke-width="4"/>
+  <path class="l1d dot" pathLength="100" d="M322,118 H376" fill="none" stroke="#a9c4f5" stroke-width="15" stroke-linecap="round"/>
+
+  <path d="M370,110 L379,118 L370,126" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s2" d="M370,110 L379,118 L370,126" fill="none" stroke="#a9c4f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- ===== 2: the board ===== -->
+  <rect x="386" y="30" width="378" height="420" rx="16" fill="#16243f" stroke="#9fb6e0" stroke-width="2"/>
+  <rect class="s2" x="386" y="30" width="378" height="420" rx="16" fill="#f0bd68" fill-opacity=".1" stroke="#f0bd68" stroke-width="3"/>
+  <circle cx="424" cy="66" r="15" fill="#f0bd68"/>
+  <text x="424" y="73" font-size="20" text-anchor="middle" class="b ink">2</text>
+  <text x="450" y="74" font-size="22" class="b owner">You choose</text>
+  <text x="410" y="124" font-size="24" class="b">Guest orders at checkout</text>
+  <rect x="406" y="148" width="338" height="100" rx="12" fill="#263963" stroke="#4d6592" stroke-width="2"/>
+  <rect class="pick" x="406" y="148" width="338" height="100" rx="12" fill="#f0bd68" fill-opacity=".16" stroke="#f0bd68" stroke-width="3"/>
+  <circle cx="432" cy="180" r="10" fill="none" stroke="#b9c8e2" stroke-width="2"/>
+  <g class="pick"><circle cx="432" cy="180" r="12" fill="#f0bd68"/><path d="M426,180 l4,5 l8,-10" fill="none" stroke="#241a0b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>
+  <text x="456" y="187" font-size="22" class="b">Keep them</text>
+  <text x="730" y="186" font-size="18" text-anchor="end" class="agent">recommended</text>
+  <text x="456" y="222" font-size="20" class="soft">a week of work</text>
+  <rect x="406" y="262" width="338" height="100" rx="12" fill="#263963" stroke="#4d6592" stroke-width="2"/>
+  <circle cx="432" cy="294" r="10" fill="none" stroke="#b9c8e2" stroke-width="2"/>
+  <text x="456" y="301" font-size="22" class="b">Remove them</text>
+  <text x="456" y="336" font-size="20" class="soft">everyone needs an account</text>
+  <rect x="406" y="382" width="338" height="48" rx="24" fill="#f0bd68"/>
+  <text x="575" y="413" font-size="22" text-anchor="middle" class="b ink">Send</text>
+
+  <path d="M386,362 H332" fill="none" stroke="#4d6592" stroke-width="3"/>
+  <path class="l2 lit" pathLength="100" d="M386,362 H332" fill="none" stroke="#f0bd68" stroke-width="4"/>
+  <path class="l2d dot" pathLength="100" d="M386,362 H332" fill="none" stroke="#f0bd68" stroke-width="15" stroke-linecap="round"/>
+
+  <path d="M338,354 L329,362 L338,370" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s3" d="M338,354 L329,362 L338,370" fill="none" stroke="#f0bd68" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- ===== 3: the agent goes on ===== -->
+  <rect x="36" y="274" width="286" height="176" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
+  <rect class="s3" x="36" y="274" width="286" height="176" rx="16" fill="#8ee0bb" fill-opacity=".16" stroke="#8ee0bb" stroke-width="3"/>
+  <circle cx="74" cy="310" r="15" fill="#8ee0bb"/>
+  <text x="74" y="317" font-size="20" text-anchor="middle" class="b ink">3</text>
+  <text x="100" y="318" font-size="22" class="b ok">The agent goes on</text>
+  <text x="60" y="366" font-size="22" class="b">Answer: keep them</text>
+  <text x="60" y="400" font-size="20" class="soft">It writes this down</text>
+  <text x="60" y="428" font-size="20" class="soft">and repairs them.</text>
+</svg>

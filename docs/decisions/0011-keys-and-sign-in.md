@@ -42,7 +42,7 @@ The owner wanted one short command, without `grep`: `docker exec keelboard keelb
 - **On a terminal it is refused,** before a key is made. Plain `owner-key` is still refused everywhere else, and its refusal doesn't name `--copy`: an agent that ran it by mistake would follow the hint and print the key.
 - **A forgotten pipe is noticed only on a terminal.** `docker exec` without `-t` gives the program a pipe whether or not another program follows, and so does an agent that captures the output, with or without Docker. There `--copy` alone prints the key: on the owner's screen, or into the agent's output. The message beside it says to run the whole command again, which ends that key.
 - **If the program after the pipe is missing,** the new key is lost and the old one has ended, and docker doesn't pass on what the board said about it. The next run makes another. So the page names the package that a Linux system may lack, and says to run the command again.
-- **Tried:** `wl-copy` and `xclip` in Linux containers. On macOS, the command with `cat` in place of `pbcopy`; `pbcopy` itself took a key on 2026-12-22, before there was `--copy` (#83). `clip` on Windows hasn't been tried, and the page and the README say so.
+- **Tried:** `wl-copy` and `xclip` in Linux containers. On macOS, the command with `cat` in place of `pbcopy`; `pbcopy` itself took a key on 2026-12-22, before there was `--copy` (#83). `clip` on Windows hasn't been tried, and the page and [run.md](../run.md#keys) say so.
 
 ### The check (second PR)
 

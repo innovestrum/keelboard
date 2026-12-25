@@ -78,7 +78,7 @@ status() {
   curl -s -o /dev/null -w '%{http_code}' "$@"
 }
 
-# Signs in with the commands of README's "Keys". The sign-in goes to curl in a file, so none is printed
+# Signs in with the commands of docs/run.md, "Keys". The sign-in goes to curl in a file, so none is printed
 # or in the process list.
 sign_in() {
   docker exec "$name" keelboard owner-key --copy 2>"$work/said" | cat >"$work/owner" || fail "owner-key --copy failed"
@@ -176,11 +176,11 @@ wait_healthy
 backup="$(own_backup)"
 modes="$(docker exec "$name" stat -c '%a %u' /data/backups "/data/backups/$backup" | tr '\n' ' ')"
 [ "$modes" = "700 $uid 600 $uid " ] || fail "others can read the backups: $modes"
-# From here to the import, the commands of README's "By hand".
+# From here to the import, the commands of docs/run.md, "By hand".
 docker exec "$name" keelboard export /data/board.keelboard
 docker cp -q "$name:/data/board.keelboard" "$work/board.keelboard"
 docker exec "$name" rm /data/board.keelboard
-# The commands of README's "Keys". No key is printed here, not even a dead one.
+# The commands of docs/run.md, "Keys". No key is printed here, not even a dead one.
 docker exec "$name" keelboard role-token engineering >"$work/token"
 grep -qxE 'kbr_[0-9a-f]{64}' "$work/token" || fail "role-token printed no token"
 [ "$(wc -l <"$work/token")" -eq 1 ] || fail "role-token printed more than the token"
@@ -193,7 +193,7 @@ sign_in
 sed 's/^/Authorization: Bearer /' "$work/token" >"$work/role"
 [ "$(status -H "@$work/signed-in" "http://127.0.0.1:$port/api/board")" = 200 ] || fail "the owner can't read the board"
 [ "$(status -H "@$work/role" "http://127.0.0.1:$port/api/board")" = 403 ] || fail "a role token reads the owner's board"
-# README's "An ask with pictures", as a draft, and its file read back.
+# "An ask with pictures" of docs/http.md, as a draft, and its file read back.
 printf '\211PNG\r\n\032\n\0' >"$work/shot.png"
 {
   echo '{"id":"smoke-files","ask":{"title":"t","question":"q","status":"draft","files":[{"name":"n","url":"upload:0"}]},"uploads":[{"type":"image/png","size":'"$(wc -c <"$work/shot.png")"'}]}'
@@ -216,7 +216,7 @@ opens_to_a_new_key
 stop_clean
 same_as_seeded
 
-# README's "Back up and restore": what the board made by itself, from its volume and from a folder of the
+# "Back up and restore" of docs/run.md: what the board made by itself, from its volume and from a folder of the
 # host, which the container's user can write on Linux only if everybody can.
 volume="$name-backup"
 docker run --rm -v "$name-seeded:/old:ro" --entrypoint ls "$image" /old/backups | grep -qx "$backup" || fail "no $backup"

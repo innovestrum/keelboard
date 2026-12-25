@@ -6,8 +6,8 @@ The engineering standards (§7) are written into this file and apply as written 
 
 ## 1 · Source of truth
 
-- [`README.md`](README.md): what keelboard is, the quickstart, the layout. An executable quickstart: clone → working dev loop in under 10 minutes.
-- [`docs/README.md`](docs/README.md): the platform in short documents: vision, concepts, how an ask travels, architecture.
+- [`README.md`](README.md): what keelboard is and how to start, for somebody who has never seen it. Its install steps run as written, up to an answered ask, in under 10 minutes.
+- [`docs/README.md`](docs/README.md): the way into the documents. For use: [`run.md`](docs/run.md), [`agents.md`](docs/agents.md), [`http.md`](docs/http.md). For work on it: [`develop.md`](docs/develop.md), with the dev loop, the layout and the rules for the README's pictures. The platform in short: vision, concepts, how an ask travels, architecture.
 - [`docs/roadmap.md`](docs/roadmap.md): the steps, each a GitHub milestone with an exit criterion.
 - [`docs/decisions/`](docs/decisions/): why things are the way they are.
 - [`schema/question.schema.json`](schema/question.schema.json): the ask shape. The format is keelboard's own ([ADR-0008](docs/decisions/0008-ask-format.md)).
@@ -31,8 +31,11 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 |---|---|
 | A refusal or store rule | its test in `tests/contract.rs`, the rules list in ADR-0001 |
 | The ask shape | `schema/question.schema.json` and [ADR-0008](docs/decisions/0008-ask-format.md); the format is keelboard's own, a client adapts to it, nothing is mirrored to cruiso |
-| An interface: HTTP route, MCP tool, CLI command, env var | `README.md` |
-| Build, run or container | `README.md` quickstart |
+| An HTTP route | `docs/http.md` |
+| An MCP tool, a CLI command for agents, an env var on their side | `docs/agents.md` |
+| A CLI command for the board, an env var, running it, the container | `docs/run.md` |
+| Building, testing, the layout | `docs/develop.md` |
+| An install step, or what the page looks like in a picture | `README.md`, `assets/` |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
 | A step's scope or exit | `docs/roadmap.md` |
 | The harness (`AGENTS.md`, `.claude/**`) | ADR-0003 when it changes what was ported or why |

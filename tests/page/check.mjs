@@ -3242,7 +3242,7 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
-/** Only some, while working on them (README, Develop). */
+/** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));
 assert(chosen.length, "PAGE_CHECK names no check");
 

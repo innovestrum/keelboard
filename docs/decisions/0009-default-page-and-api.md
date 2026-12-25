@@ -110,7 +110,7 @@ The default page needs to read the board, learn about changes without a reload, 
 - After a failed poll the page reads the whole board, so it says at once when the connection is back.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
-- Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so the README asks for at least 2.
+- Each waiting poll holds one connection. With `KEELBOARD_MAX_CONNECTIONS=1` a page could delay its own answer by 25 s, so [run.md](../run.md#configure) asks for at least 2.
 
 ### One answer is one event
 
