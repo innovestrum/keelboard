@@ -2,7 +2,6 @@
 // runs these with its own helpers.
 
 import assert from "node:assert/strict";
-import { until } from "./browser.mjs";
 import { cardOf, part } from "./templates.mjs";
 
 /** The rows of each group in the list, as the owner sees them. */
@@ -49,13 +48,6 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
     page.url = address;
     await page.load();
     return page;
-  }
-  /** As the owner does it: at the address that the tab has now. */
-  async function reload(page) {
-    await page.get("window.isBefore = true");
-    await page.send("Page.reload");
-    // Between the two documents there is none to ask.
-    await until("it is loaded anew", () => page.get(`!window.isBefore && document.readyState === "complete"`).catch(() => false));
   }
   const MIXED = [["d1", design], ["e1", {}], ["d2", design], ["e2", {}], ["p1", product]];
 
@@ -347,7 +339,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await alt(page, NEXT);
       assert.equal(await page.get(HASH), "#d2");
       const entries = await page.get("history.length");
-      await reload(page);
+      await page.reload();
       await page.until("it is still open", `${OPENED} === "d2"`);
       assert.equal(await page.get("history.length"), entries, "each ask takes a press on Back");
       await page.get(`location.hash = "#archive"`);
@@ -357,7 +349,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
 
       // Loaded again while a picture had the full window: the address goes on with the owner all the same.
       await page.get(`history.pushState({ full: true }, "")`);
-      await reload(page);
+      await page.reload();
       await page.until("the ask is there", `${OPENED} === "d2"`);
       await go(page, "e1");
       assert.equal(await page.get(HASH), "#e1");
@@ -393,7 +385,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await sendAnswer("e2", { choice: "a" });
       await board("settle", { id: "e2" });
       await page.until("it has ended", `${cardOf("e2")}.closed`);
-      await reload(page);
+      await page.reload();
       await page.until("the one that waits is open", `${OPENED} === "e1"`);
       assert.deepEqual(await page.get(`[${ARCHIVED}, ${HASH}]`), [null, ""]);
       return page;
@@ -410,7 +402,6 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       });
       slow.url = `${first.base}/#archive`;
       await slow.load();
-      await slow.until("the page runs", `typeof started !== "undefined"`);
       await slow.get(`location.hash = "#e2"`);
       await seconds(0.2);
       isRead = true;

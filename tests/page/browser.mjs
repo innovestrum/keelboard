@@ -119,6 +119,7 @@ export class Browser {
     const page = new Page((call, params) => this.send(call, params, sessionId));
     this.#pages.set(sessionId, page);
     for (const domain of ["Page", "Runtime", "Network", "Log", "Accessibility"]) await page.send(`${domain}.enable`);
+    await page.send("Page.setLifecycleEventsEnabled", { enabled: true });
     if (phone) {
       const screen = { width: 375, height: 700, deviceScaleFactor: 2, mobile: true };
       await page.send("Emulation.setDeviceMetricsOverride", screen);
@@ -173,6 +174,10 @@ export class Page {
   /** What the browser asked before it left the page. The answer is always yes. */
   asked = [];
   #answer = null;
+  /** What the tab shows. The browser names each document by its loader. `broke` are the errors that ended a script of it at the start. */
+  #document = { loader: null, hasRun: false, broke: [] };
+  /** The frame that each script context belongs to. */
+  #contexts = new Map();
 
   constructor(send) {
     this.send = send;
@@ -182,7 +187,14 @@ export class Page {
     if (method === "Network.requestWillBeSent") this.requests.push(params.request);
     if (method === "Log.entryAdded") this.problems.push(params.entry.text);
     if (method === "Runtime.consoleAPICalled") this.problems.push(params.args.map((arg) => arg.value).join(" "));
-    if (method === "Runtime.exceptionThrown") this.problems.push(params.exceptionDetails.exception?.description);
+    if (method === "Runtime.exceptionThrown") this.#fail(params.exceptionDetails);
+    if (method === "Runtime.executionContextCreated") this.#contexts.set(params.context.id, params.context.auxData.frameId);
+    if (method === "Page.frameNavigated" && !params.frame.parentId) {
+      this.#document = { loader: params.frame.loaderId, frame: params.frame.id, hasRun: false, broke: [] };
+    }
+    if (method === "Page.lifecycleEvent" && params.name === "DOMContentLoaded" && params.loaderId === this.#document.loader) {
+      this.#document.hasRun = true;
+    }
     if (method === "Fetch.requestPaused") this.#reply(params);
     if (method === "Page.javascriptDialogOpening") {
       this.asked.push(params.type);
@@ -191,10 +203,59 @@ export class Page {
     }
   }
 
-  /** Comes back once the document is parsed, so that a check never looks at half of it. */
+  #fail({ text, exception, executionContextId }) {
+    const what = exception?.description ?? text;
+    this.problems.push(what);
+    // Neither a promise, which may fail at any time, nor a template in a frame.
+    const isStart = text === "Uncaught" && !this.#document.hasRun && this.#contexts.get(executionContextId) === this.#document.frame;
+    if (isStart) this.#document.broke.push(what);
+  }
+
+  /** Comes back once the new document is there and its scripts have run, the deferred ones too. An error that ended one of them is thrown. */
   async load() {
-    await this.send("Page.navigate", { url: this.url });
-    await until("the document is parsed", () => this.get(`document.readyState !== "loading"`));
+    await this.#go(this.url);
+    this.#assertWhole();
+  }
+
+  /** The same for the address that the tab has now. */
+  async reload() {
+    const { loader: old } = this.#document;
+    await this.send("Page.reload");
+    await this.#hasRun("the page loaded anew", (loader) => loader !== old);
+    this.#assertWhole();
+  }
+
+  /** To an empty document. The next `load` then loads, also where only the hash is another. */
+  async leave() {
+    await this.#go("about:blank");
+  }
+
+  async #go(url) {
+    const { loaderId, errorText } = await this.send("Page.navigate", { url });
+    if (errorText) throw new Error(`${url} doesn't load: ${errorText}`);
+    if (!loaderId) throw new Error(`${url} is in the document that the tab shows already, so nothing is loaded`);
+    await this.#hasRun(url, (loader) => loader === loaderId);
+  }
+
+  /** By what the browser tells. `readyState` is "interactive" before the deferred scripts, and a question may be lost with the old document. */
+  async #hasRun(what, isNew) {
+    try {
+      await until(`${what} has run its scripts`, () => isNew(this.#document.loader) && this.#document.hasRun);
+    } catch (cause) {
+      throw await this.#withPage(cause);
+    }
+  }
+
+  #assertWhole() {
+    const { broke } = this.#document;
+    if (broke.length) throw new Error(`${this.url} breaks at the start:\n${broke.join("\n")}`);
+  }
+
+  async #withPage({ message }) {
+    const text = await this.get("document.body.innerText").catch((cause) => `nothing: ${cause.message}`);
+    // A hostile template may say one thing thousands of times.
+    const console = [...new Set(this.problems)].slice(-20).join("\n") || "nothing";
+    return new Error(`${message}\nThe page says:\n${text}\nIts console:\n${console}`);
   }
 
   /** Runs `source` in every document this tab loads from now on, before the page's own script. */
@@ -237,7 +298,7 @@ export class Page {
     try {
       return await until(what, () => this.get(expression), patience);
     } catch (cause) {
-      throw new Error(`${cause.message}\nThe page says:\n${await this.get("document.body.innerText")}`);
+      throw await this.#withPage(cause);
     }
   }
 
