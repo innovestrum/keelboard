@@ -116,7 +116,26 @@ function toSending() {
   else button.focus({ preventScroll: true });
 }
 
-const toNote = () => askInHand()?.part.note.focus();
+/** Out of the full window too: the note is behind it. */
+function toNote() {
+  const card = askInHand();
+  if (!card) return;
+  closeFull();
+  card.part.note.focus();
+}
+
+/** The ask in hand, if its button takes something back or brings it back. */
+function withBack() {
+  const card = askInHand();
+  return card && !card.part.back.hidden ? card : null;
+}
+
+function turnBack() {
+  if (performance.now() - openedAt < UNREAD) return;
+  const card = withBack();
+  if (!fullStage()) focusAsk(card);
+  card.turnBack();
+}
 
 const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)], ["KeyA", toArchiveAndBack]];
 const IN_ARCHIVE = new Map(MOVES);
@@ -130,6 +149,9 @@ const isBefore = (a, b) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION
 /** Those on the screen, in the order in which they stand there: the template before the files. */
 const stagesShown = () => [...stages].filter(({ root }) => root.offsetParent).sort((a, b) => (isBefore(a.root, b.root) ? -1 : 1));
 
+/** Held down, these go on. */
+const GOES_ON = /^(Arrow|Equal|Minus|Numpad)/;
+
 /** `code` with "Alt+" before it, if that was held. */
 function actionOf(code) {
   const full = fullStage();
@@ -137,9 +159,12 @@ function actionOf(code) {
   const option = askInHand()?.ask.options?.[at];
   if (full) {
     if (IN_WINDOW.test(code)) return () => full.press(code);
+    if (code === "KeyN" && askInHand()) return toNote;
+    if (code === "Backspace" && withBack()) return turnBack;
     return option && full.numbers.includes(option.key) ? () => chooseNumber(at) : null;
   }
   if (option) return () => chooseNumber(at);
+  if (code === "Backspace") return withBack() ? turnBack : null;
   const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
   if (shown) return () => shown.press(code);
   return (place().archive ? IN_ARCHIVE : AT_ASKS).get(code) ?? null;
@@ -240,7 +265,7 @@ function pressed(event) {
     if (!withMouse.matches) keysChanged();
   }
   // To hold a key goes on only where it moves an enlarged picture.
-  if (event.repeat && !(fullStage() && !["Space", "KeyS", "KeyF"].includes(code))) return;
+  if (event.repeat && !(fullStage() && GOES_ON.test(code))) return;
   // To another ask, a key may lead at any time: nothing is marked by that.
   if (isTyping() && !ASK_KEYS.includes(name)) return;
   if (control === byId("send-all") && opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
@@ -268,7 +293,16 @@ window.addEventListener("blur", () => {
  * another ask or moves the focus, and what is pressed there is the page's own.
  */
 function keyFromFrame(code) {
-  if (!keysOn || fullStage()) return;
+  // In the full window the page has only these two, and both lead out of it.
+  if (!keysOn || (fullStage() && !["KeyN", "Backspace"].includes(code))) return;
+  if (code === "Backspace") {
+    const { back } = withBack()?.part ?? {};
+    if (!back) return;
+    closeFull();
+    back.focus();
+    ledTo = back;
+    return;
+  }
   const card = askInHand();
   const option = card?.ask.options?.[Number(NUMBER.exec(code)?.[1]) - 1];
   if (option) {

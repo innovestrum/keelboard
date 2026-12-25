@@ -156,6 +156,9 @@ const frame = (() => {
     after: t("frame.after"),
     added: (caption) => (caption ? t("frame.newCaption", { caption }) : t("frame.new")),
     files: (n) => t("frame.files", { n }),
+    all: t("frame.all"),
+    enlarge: (caption) => t("frame.enlarge", { caption: caption || t("frame.picture") }),
+    enlarged: (caption, n, all) => t("frame.enlarged", { caption: caption || t("frame.picture"), n, all }),
   };
 
   window.ask = Object.assign(given, { current, answer, labels, onchange: null });
@@ -185,11 +188,24 @@ const frame = (() => {
   addEventListener("message", ({ source: from, data }) => {
     if (from !== page || data?.keelboard !== 1) return;
     if (data.ping) tell({ pong: data.ping });
-    if (typeof data.full === "boolean") parts.full?.(data.full);
+    if (typeof data.full === "boolean") parts.full?.(data.full, data.onPage);
     if (typeof data.keys === "boolean") parts.keys?.(data.keys, data.askKeys);
     if (typeof data.key === "string") parts.key?.(data.key);
+    if (Array.isArray(data.places)) offer(data);
     if (data.current) change({ ...data.current, data: inside(data.current.data) });
   });
+
+  /**
+   * For our gallery: where it can stand, how wide and how high each place is, and what it took before in a window of
+   * this size. `take` says which one it takes now.
+   */
+  function offer({ places, kept }) {
+    const take = (layout) => tell({ layout, height: heightNow() });
+    const send = () => dispatchEvent(new CustomEvent("kb-places", { detail: { places, kept, take } }));
+    // Its script may not have been read yet.
+    if (document.readyState === "loading") addEventListener("DOMContentLoaded", send, { once: true });
+    else send();
+  }
 
   // ---- the owner in here ----
 
@@ -252,10 +268,11 @@ const frame = (() => {
   addEventListener("securitypolicyviolation", ({ blockedURI, lineNumber }) => {
     if (/^(http|ws)s?:/.test(blockedURI)) tell({ blocked: blockedURI, line: lineOf(lineNumber) });
   });
-  const measure = () => {
+  const heightNow = () => {
     const { marginTop, marginBottom } = getComputedStyle(document.body);
-    tell({ height: Math.ceil(document.body.getBoundingClientRect().height + parseFloat(marginTop) + parseFloat(marginBottom)) });
+    return Math.ceil(document.body.getBoundingClientRect().height + parseFloat(marginTop) + parseFloat(marginBottom));
   };
+  const measure = () => tell({ height: heightNow() });
   addEventListener("load", () => {
     ready = true;
     new ResizeObserver(measure).observe(document.body);

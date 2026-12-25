@@ -19,7 +19,7 @@ const SPOT = `<p id="spot" style="height: 90px">Here</p>`;
 export function keyChecks({ browser, board, push, openTab, fresh, settled, seconds }) {
   const VIRTUAL = {
     Enter: [13, "\r"], Space: [32, " "], Escape: [27], Tab: [9], PageUp: [33], PageDown: [34], End: [35], Home: [36],
-    ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Equal: [187, "="],
+    Backspace: [8], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Equal: [187, "="],
   };
   /** A key by its place, as a keyboard gives it: with the letter of the layout, and what it types. */
   async function key(page, named, { name = "", held = false, modifiers = named.startsWith("Alt+") ? 1 : 0 } = {}) {
@@ -323,7 +323,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, "ArrowRight", "ArrowRight", "KeyF");
       await page.until("it is full", "Boolean(fullStage())");
       await numbers("b");
-      await keys(page, "Digit1", "KeyL", "KeyA", "Enter", "KeyN", NEXT);
+      await keys(page, "Digit1", "KeyL", "KeyA", "Enter", NEXT);
       assert.deepEqual(await page.get(`[${choice("one")}, location.hash, Boolean(fullStage())]`), [null, "", true]);
       await keys(page, "Digit2");
       assert.equal(await page.get(choice("one")), "b");
@@ -372,6 +372,152 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await seconds(0.3);
       assert.equal(await page.get("Boolean(fullStage())"), true, "F closes it though the keys are off");
       return page;
+    },
+
+    async "keys: N leads to the note from the full window too, and types nothing into it"() {
+      const page = await boardOf(async () => [["one", await twoPictures(["a", "b"])]]);
+      await page.until("the template runs", `${cardOf("one")}.stage?.can.includes("full")`);
+      const frame = await browser.frameIn(page, "one");
+      const cap = () => page.get(`getComputedStyle(${part("one", "noteLabel")}, "::after").content`);
+      assert.match(await cap(), /^"N"/, "the field names its key");
+      await page.get(`${part("one", "heading")}.focus()`);
+      for (const from of ["the page", "the frame"]) {
+        await keys(page, "Digit1", "KeyF");
+        await page.until("it is full", "Boolean(fullStage())");
+        await frame.until("the picture has it", `Boolean(document.querySelector(":popover-open"))`);
+        if (from === "the frame") {
+          await seconds(0.3);
+          await pressAt(page, { x: 720, y: 300 });
+          await frame.until("the focus is in it", "document.hasFocus()");
+          await seconds(0.3);
+        }
+        await key(page, "KeyN", { name: "т" });
+        await page.until(`the note has the focus, from ${from}`, `document.activeElement === ${part("one", "note")} && !fullStage() && !history.state?.full`);
+        await seconds(0.3);
+        assert.deepEqual(await page.get(`[document.activeElement === ${part("one", "note")}, ${part("one", "note")}.value, ${choice("one")}]`), [true, "", "a"], from);
+        await keys(page, "KeyX");
+        assert.equal(await page.get(`${part("one", "note")}.value`), "x", from);
+        await page.get(`(({ note }) => ((note.value = ""), note.dispatchEvent(new Event("input", { bubbles: true }))))(${cardOf("one")}.part)`);
+        await keys(page, "Escape");
+      }
+      await page.get(`document.getElementById("keys-switch").click()`);
+      assert.equal(await cap(), "none", "with the keys off");
+      return page;
+    },
+
+    async "keys: Backspace takes back what is prepared, and pressed again brings it back, in the full window too"() {
+      const page = await boardOf(async () => [["one", await twoPictures(["a", "b"])], ["two"], ["sent"]]);
+      const held = (id) => page.get(`(({ held: { choice, note } }) => [choice, note])(${cardOf(id)})`);
+      await page.until("the template runs", `${cardOf("one")}.stage?.can.includes("full")`);
+      /** Whether the browser keeps the key for itself. */
+      await page.get(`window.kept = []; addEventListener("keydown", (event) => event.code === "Backspace" && kept.push(event.defaultPrevented)); 0`);
+      await page.get(`${part("one", "heading")}.focus()`);
+      await seconds(0.6);
+      await keys(page, "Backspace");
+      assert.deepEqual(await page.get("kept"), [false], "with nothing to take back the key is the browser's");
+      await keys(page, "Digit2", "KeyN", "KeyO", "KeyK");
+      await keys(page, "Backspace");
+      assert.deepEqual(await held("one"), ["b", "o"], "in the note it takes a letter");
+      // Half a word whose field has gone.
+      await page.get(`${part("one", "note")}.blur()`);
+      await keys(page, "Backspace");
+      assert.deepEqual(await held("one"), ["b", "o"], "the end of a text is taken for a key");
+      await pause(page);
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("one"), await page.get(`${part("one", "back")}.textContent`), await page.get(`${cardOf("one")}.prepared`)], [[null, ""], "Put it back", false]);
+      await key(page, "Backspace", { held: true });
+      assert.deepEqual(await held("one"), [null, ""], "a held key brings it back");
+      for (const modifiers of [1, 2, 4, 8]) await key(page, "Backspace", { modifiers });
+      assert.deepEqual(await held("one"), [null, ""], "with a modifier");
+      await keys(page, "Backspace");
+      assert.deepEqual(await held("one"), ["b", "o"]);
+
+      const bar = () => page.get(`document.querySelector(".window.full .window-bar p").textContent`);
+      await keys(page, "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      assert.equal(await bar(), "Chosen: Remove");
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("one"), await bar()], [[null, ""], "Taken back."]);
+      await key(page, "Backspace", { held: true });
+      assert.deepEqual([await held("one"), await bar()], [[null, ""], "Taken back."], "a held key");
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("one"), await bar(), await page.get("Boolean(fullStage())")], [["b", "o"], "Chosen: Remove", true]);
+      await keys(page, "Escape");
+
+      // What was sent stays: only what is prepared on top of it goes.
+      await page.get(`${cardOf("sent")}.pick("a"), goToCard(${cardOf("sent")})`);
+      await page.get(`${cardOf("one")}.takeBack()`);
+      await page.get(`document.getElementById("send-all").click()`);
+      await page.until("it is sent", `${cardOf("sent")}.answered && !${cardOf("sent")}.prepared`);
+      await page.get(`goToCard(${cardOf("sent")})`);
+      await seconds(0.6);
+      const before = sent(page);
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("sent"), await page.get("kept.at(-1)")], [["a", ""], false], "a sent answer is out of its reach");
+      await keys(page, "Digit2", "Backspace");
+      assert.deepEqual([await held("sent"), sent(page)], [["a", ""], before]);
+
+      // The files of an ask have a full window too.
+      await push("files", { files: [{ name: "a.png", url: await board("blob", { type: "image/png", bytes: [...png(300, 200, [0, 0, 200])] }) }] });
+      await page.until("it is there", `Boolean(${cardOf("files")})`);
+      await page.get(`goToCard(${cardOf("files")})`);
+      await page.until("its files show", `opened.gallery?.can.includes("full")`);
+      await seconds(0.6);
+      await keys(page, "Digit1", "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await keys(page, "Backspace");
+      assert.deepEqual([await held("files"), await bar()], [[null, ""], "Taken back."], "over the files");
+      await keys(page, "Escape");
+
+      // In the archive, and with the keys off.
+      await page.get(`${cardOf("two")}.pick("b"), goToCard(${cardOf("two")})`);
+      await seconds(0.6);
+      await keys(page, "KeyA");
+      await page.until("the archive shows", "place().archive");
+      await keys(page, "Backspace");
+      assert.deepEqual(await held("two"), ["b", ""], "in the archive");
+      await keys(page, "KeyA");
+      await page.get(`document.getElementById("keys-switch").click()`);
+      await keys(page, "Backspace");
+      assert.deepEqual(await held("two"), ["b", ""], "with the keys off");
+      return page;
+    },
+
+    async "keys: Backspace told by a template leads to its button and takes nothing back, out of the full window too"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(LIAR("Backspace"), SPOT) });
+      const back = `document.activeElement === ${part("one", "back")}`;
+      await inFrame(page, "#spot");
+      assert.equal(await page.get(back), false, "there is nothing to take back yet");
+      await page.get(`${cardOf("one")}.pick("b")`);
+      await inFrame(page, "#spot");
+      await page.until("the button has the focus", back);
+      assert.equal(await page.get(choice("one")), "b");
+      // Whoever goes on typing in the template presses nothing with it.
+      await keys(page, "KeyX", "Enter", "Space");
+      assert.equal(await page.get(choice("one")), "b", "the rest of a text presses it");
+      await pause(page);
+      await keys(page, "Enter");
+      assert.equal(await page.get(choice("one")), null, "the button takes it back");
+
+      await fresh();
+      await push("one", await twoPictures(["a", "b"]));
+      const own = await openTab();
+      await own.load();
+      await own.until("the ask shows", `document.querySelectorAll("#list button").length === 1`);
+      await own.until("the template runs", `${cardOf("one")}.stage?.can.includes("full")`);
+      const frame = await browser.frameIn(own, "one");
+      await own.get(`${part("one", "heading")}.focus()`);
+      await keys(own, "Digit1", "KeyF");
+      await own.until("it is full", "Boolean(fullStage())");
+      await seconds(0.3);
+      await pressAt(own, { x: 720, y: 300 });
+      await frame.until("the focus is in it", "document.hasFocus()");
+      await seconds(0.3);
+      await keys(own, "Backspace");
+      await own.until("it leads to the button", `${back} && !fullStage()`);
+      assert.equal(await own.get(choice("one")), "a", "a frame's key takes it back");
+      await page.close();
+      return own;
     },
 
     async "keys: F on the page gives a hostile template the full window once, and it can't take it back"() {
@@ -657,9 +803,9 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     async "keys: the legend names those that do something here, and a question over the page takes them all"() {
       const page = await boardOf([["one"], ["two", { template: "mine", data: {}, options: [], recommended: null }]], { templates: mine("", SPOT) });
       const rows = `[...document.querySelectorAll("#keys dl div")].filter((row) => row.checkVisibility()).map((row) => row.querySelector("dd").textContent)`;
-      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "take back", "archive"]);
       await keys(page, NEXT);
-      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "take back", "archive"]);
       await settled("three");
       await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
       await keys(page, "KeyA", NEXT, "Enter");

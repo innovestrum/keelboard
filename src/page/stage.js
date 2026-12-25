@@ -84,6 +84,25 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
   fullStage().bar.lastChild.click();
 });
+const closeFull = () => fullStage()?.bar.lastChild.click();
+onRightClick(() => Boolean(fullStage()), closeFull);
+
+/** As the page draws its other icons (index.html): a mouse with its right button filled. */
+function rightButton() {
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(NS, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("class", "icon");
+  for (const [name, d] of [["", "M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7M5 10h14M12 2v8"], ["pressed", "M12 2a7 7 0 0 1 7 7v1h-7z"]]) {
+    const path = document.createElementNS(NS, "path");
+    path.setAttribute("class", name);
+    path.setAttribute("d", d);
+    icon.append(path);
+  }
+  const hint = el("span", { className: "right-click", ariaHidden: "true" }, icon);
+  hint.dataset.name = t("window.right");
+  return hint;
+}
 
 // ---- one frame ----
 
@@ -109,6 +128,9 @@ function hideAround(node) {
     hidden.forEach((other) => (other.inert = false));
   };
 }
+
+/** Our gallery, and no other template or gallery with it: then its pictures are what the ask is about. */
+const isGalleryAlone = (ask, files) => (files ? !ask.template : ask.template === "gallery" && !hasShown(ask));
 
 /**
  * The template of `ask` in the element `root`, or with `files` its files, drawn by our gallery. `owner` has
@@ -138,6 +160,7 @@ class Stage {
     this.numbers = [];
     /** The last key of the page that it was told of. */
     this.keyed = { code: "", at: -Infinity };
+    this.placement = null;
     if (running.froze(this.name)) this.fail(t("stage.froze"), { again: true });
     else this.start();
   }
@@ -150,6 +173,9 @@ class Stage {
   /** `turn` tells this start from one after it. */
   async start() {
     const turn = (this.turn = {});
+    // Until the board says whose it is, by the name. Anew after a failure, which gave the place up.
+    if (!isGalleryAlone(this.ask, this.files)) Placement.clear(this.root);
+    else this.placement ??= new Placement(this);
     const { id, createdAt, version, title } = this.ask;
     const taken = ({ status, data }) => status === 200 && FRAME_URL.test(data?.url) && data;
     const path = `asks/${encodeURIComponent(id)}/frame`;
@@ -179,6 +205,8 @@ class Stage {
     this.window = el("div", { className: "window" }, this.bar, place);
     this.root.replaceChildren(this.window, this.lines);
     this.root.hidden = false;
+    if (!this.ours) this.dropPlacement();
+    this.placement?.watch();
     stages.add(this);
     running.note(this.name);
     this.timer = setInterval(() => this.ping(), PING);
@@ -188,12 +216,19 @@ class Stage {
     this.turn = null;
     this.drop();
     clearInterval(this.timer);
+    this.placement?.stop();
     suspects.delete(this);
     if (!stages.delete(this)) return;
     this.shrink();
     running.forget(this.name);
     this.shadow.host.remove();
     Object.assign(this, { frame: null, ready: false });
+  }
+
+  dropPlacement() {
+    this.placement?.drop();
+    this.placement = null;
+    Placement.clear(this.root);
   }
 
   restart() {
@@ -274,11 +309,12 @@ class Stage {
     return isPressed;
   }
 
-  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter }, isPressed) {
+  act({ pong, begun, ready, height, error, says, blocked, refused, lost, line, deaf, here, pressed, show, answer, covers, full, can, numbers, key, enter, layout }, isPressed) {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) {
       this.begun = true;
       this.tell(keysForFrame());
+      this.placement?.offer(true);
     }
     if (Array.isArray(can) && Array.isArray(numbers)) {
       Object.assign(this, { can, numbers });
@@ -290,7 +326,8 @@ class Stage {
     }
     if (Array.isArray(covers)) this.covers = covers;
     if (this.ready) this.settleCovers(this.covers);
-    if (height > 0) this.grow(height);
+    if (typeof layout === "string") this.placement?.take(layout);
+    if (height > 0 && !this.placement?.holds(height)) this.grow(height);
     if (typeof error === "string") this.broke(error, line, says);
     if (typeof blocked === "string") {
       this.report(`wanted ${blocked}, and nothing comes from the internet`, line);
@@ -306,7 +343,12 @@ class Stage {
     if (here) isHere();
     if (pressed && this.isOurGallery) leaveStages(this);
     if (full === true) this.enlarge(isPressed, this.takeKey("KeyF"));
-    if (full === false) this.shrink();
+    if (full === false && this.giveBack) {
+      // The press that closed it is as good as one on "Close": no reason to open it again or to choose. Where the
+      // browser doesn't say whose press it was, that holds up the next one too, so not for our own code.
+      if (TELLS || !this.ours) leaveStages();
+      this.shrink();
+    }
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
     if (isObject(answer)) this.answer([answer], isPressed);
     // The browser plays a clip only for a press in there: the next one is. Later than press.js would take the focus back.
@@ -458,7 +500,7 @@ class Stage {
   // ---- the full window ----
 
   barOf() {
-    const close = el("button", { type: "button", className: "window-close", textContent: t("close") });
+    const close = el("button", { type: "button", className: "window-close", title: t("window.rightButton") }, t("close"), rightButton());
     close.addEventListener("click", () => {
       this.shrink();
       // Later than a template could take the focus by itself, see press.js.
@@ -472,7 +514,10 @@ class Stage {
     const { options, title, status } = this.ask;
     const label = labelOf(this.ask, this.owner.marks().choice);
     const none = status === "open" && options?.length ? t("options.none") : quoted(title);
-    this.bar.firstChild.replaceChildren(...(label === null ? [none] : tParts("options.chosen", { option: quoted(label) })));
+    const chosen = label === null ? [none] : tParts("options.chosen", { option: quoted(label) });
+    const isTakenBack = this.owner.isTakenBack?.();
+    // Of an answer that the agent has already, the bar goes on to say what that is.
+    this.bar.firstChild.replaceChildren(...(isTakenBack ? [t("answer.takenBack"), ...(label === null ? [] : [" ", ...chosen])] : chosen));
     this.bar.children[1].replaceChildren(...windowKeys(this));
   }
 
@@ -516,7 +561,8 @@ class Stage {
     this.giveBack();
     this.giveBack = null;
     this.from?.focus({ preventScroll: true });
-    this.tell({ full: false });
+    this.tell({ full: false, onPage: Boolean(this.from) });
+    this.placement?.offer();
     // "Back" on a phone has done this already.
     if (history.state?.full) history.back();
   }
@@ -546,6 +592,7 @@ class Stage {
     if (what) this.report(what, 0);
     const wasInside = this.frame && this.isInside();
     this.stop();
+    this.dropPlacement();
     const start = el("button", { type: "button", textContent: t("stage.again") });
     start.addEventListener("click", () => {
       this.root.replaceChildren();

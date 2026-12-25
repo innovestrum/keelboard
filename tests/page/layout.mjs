@@ -2,7 +2,7 @@
 // these with its own helpers.
 
 import assert from "node:assert/strict";
-import { png } from "./media.mjs";
+import { GALLERY, png } from "./media.mjs";
 import { cardOf, part } from "./templates.mjs";
 
 const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
@@ -24,7 +24,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
 
   /** The tab of an owner on a board with these asks: `[id, more]` each. What needs a file on that board is a function. */
   async function boardOf(asks, options) {
-    await fresh();
+    await fresh({ templates: { mine: GALLERY } });
     for (const [id, more] of asks) await push(id, typeof more === "function" ? await more() : more);
     const page = await openTab(options);
     await page.load();
@@ -33,10 +33,13 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
   }
 
   const picture = async (width, height) => board("blob", { type: "image/png", bytes: [...png(width, height, [30, 120, 60])] });
-  const gallery = async (many, width, height) => {
+  const gallery = async (many, width, height, template = "gallery") => {
     const file = await picture(width, height);
-    return { template: "gallery", data: { items: Array.from({ length: many }, (_, n) => ({ file, caption: `Photo ${n + 1}` })) } };
+    return { template, data: { items: Array.from({ length: many }, (_, n) => ({ file, caption: `Photo ${n + 1}` })) } };
   };
+
+  /** In the tiles that an agent's template has: the place of our own gallery is the subject of pictures.mjs. */
+  const tiles = (many, width, height) => gallery(many, width, height, "mine");
 
   /**
    * Where things stand in the window: for each name the left or right edges that have to be one, the lines that have
@@ -159,7 +162,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     },
 
     async "pictures stand beside a long text where both fit, and a short text stays in one column of a readable width"() {
-      const withPictures = (more) => async () => ({ ...more, ...(await gallery(2, 400, 300)) });
+      const withPictures = (more) => async () => ({ ...more, ...(await tiles(2, 400, 300)) });
       const page = await boardOf([["long", withPictures(LONG)], ["short", withPictures({ context: ["One sentence.", "And one more."] })], ["words", LONG], ["reason", { why: PARAGRAPH.repeat(5) }], ["few", { why: "One sentence.", context: ["And one more."] }]]);
       const texts = `[...document.querySelectorAll("${OPEN} .story p")].filter((p) => p.checkVisibility()).flatMap((p) => [...p.getClientRects()])`;
       const isBeside = `(([said, shown]) => shown.left > said.right && shown.top < 40 && shown.right <= innerWidth)([...document.querySelectorAll("${OPEN} .thing > *")].map((n) => n.getBoundingClientRect()))`;
@@ -182,7 +185,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     },
 
     async "the arrows bring a picture into sight that stands beside a longer text"() {
-      const page = await boardOf([["one", async () => ({ ...LONG, ...(await gallery(6, 300, 500)) })]]);
+      const page = await boardOf([["one", async () => ({ ...LONG, ...(await tiles(6, 300, 500)) })]]);
       await size(page, 2000, 500);
       await page.until("its pictures are there", `${cardOf("one")}.stage?.can.includes("step")`);
       const frame = await browser.frameIn(page, "one");
@@ -207,11 +210,17 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     },
 
     async "what is shown never slides over the text, and beside a longer one its end comes into sight before that of the text"() {
-      const withPictures = (many, more) => async () => ({ ...more, ...(await gallery(many, 300, 500)) });
-      const page = await boardOf([["long", withPictures(6, LONG)], ["short", withPictures(6, { why: "One sentence." })], ["few", withPictures(1, { context: Array(4).fill(Array(4).fill(PARAGRAPH).join("\n\n")) })]]);
+      const withPictures = (many, more, some = tiles) => async () => ({ ...more, ...(await some(many, 300, 500)) });
+      const page = await boardOf([
+        ["long", withPictures(6, LONG)], ["short", withPictures(6, { why: "One sentence." })], ["few", withPictures(1, { context: Array(4).fill(Array(4).fill(PARAGRAPH).join("\n\n")) })],
+        ["ours", withPictures(6, LONG, gallery)], ["brief", withPictures(6, { why: "One sentence." }, gallery)],
+      ]);
       const sides = `[...document.querySelectorAll("${OPEN} .thing > *")].map((n) => (({ left, right, top, bottom }) => ({ left, right, top, bottom }))(n.getBoundingClientRect()))`;
       const column = `document.querySelector("${OPEN} .thing")`;
-      for (const [id, width, height, beside] of [["long", 1440, 850, false], ["long", 900, 700, false], ["short", 2000, 500, false], ["long", 2000, 500, true], ["few", 2000, 995, true]]) {
+      for (const [id, width, height, beside] of [
+        ["long", 1440, 850, false], ["long", 900, 700, false], ["short", 2000, 500, false], ["long", 2000, 500, true], ["few", 2000, 995, true],
+        ["ours", 1440, 850, true], ["ours", 2000, 995, true], ["ours", 2000, 500, true], ["ours", 900, 700, false], ["brief", 1440, 300, false],
+      ]) {
         await size(page, width, height);
         await go(page, id);
         await page.until("its pictures are there", `${cardOf(id)}.stage?.ready === true`);

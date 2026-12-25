@@ -357,9 +357,18 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 /* ---- the keys, while they are on and there is a keyboard ---- */
 
-kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
-.keys .window-close::after { margin-left: var(--s); content: "Esc" / ""; }
+.keys .window-close::after { content: "Esc" / ""; }
+.keys [data-part="noteLabel"]::after { margin-left: var(--xs); vertical-align: 1px; content: var(--KeyN, "N") / ""; }
+/* The key and the button of the mouse that close it, of one size. */
+.window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
+.right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.right-click .icon { width: 20px; height: 20px; stroke-width: 1.8; }
+.right-click .pressed { fill: currentColor; }
+.right-click::after { content: attr(data-name) / ""; }
+@media (hover: hover) and (pointer: fine) { .right-click { display: inline-flex; } }
+@media (width < 1100px) { .right-click::after { display: none; } }
 /* On the buttons only where there is room for them. */
 @media (width >= 760px) {
   .keys #archive-link { justify-content: flex-start; }
@@ -370,6 +379,11 @@ kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"
 @media (width >= 1440px) {
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
 }
+/* With four in one row the longest words have no room for it. The legend has it at every width. */
+@media (1440px <= width < 1900px) {
+  .keys [data-part="back"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; font-size: 13px; content: "⌫" / ""; }
+}
+#keys .erase { font-size: 13px; }
 
 /* The number stands where the circle was, which is still there for the pointer and a screen reader. */
 .keys [data-part="options"] { counter-reset: option; }
@@ -610,6 +624,36 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 @media (width >= 2200px) {
   :root { --words: round(min(680px, var(--middle) - var(--xl) - 886px), 1px); }
   .thing:has(.stage:not([hidden])) { grid-template-columns: var(--beside); --held: sticky; }
+}
+/* Our gallery takes the place in which its pictures are largest (place.js): below a low strip with the text, or beside it. */
+@media (width >= 760px) {
+  .unplaced { opacity: 0; }
+  [data-place] > .window:not(.full) > .frame { max-width: none; }
+  .thing:has(.stage[data-place="beside"]:not([hidden])) {
+    --said: round(clamp(360px, 0.284 * var(--middle), 520px), 1px);
+    grid-template-columns: var(--said) calc(var(--middle) - var(--xl) - var(--said));
+    column-gap: var(--xl);
+    align-items: start;
+    --held: sticky;
+  }
+  .thing:has(.stage[data-place="above"]:not([hidden])) {
+    grid-template-columns: var(--middle);
+    --held: static;
+    .story { columns: 340px 2; column-gap: var(--xl); max-width: calc(2 * 72ch + var(--xl)); }
+    .refs { margin-bottom: var(--m); }
+  }
+  /* The title and the refs on the left, and the rest beside them from the first line on. */
+  .thing:has(.stage[data-strip="side"]:not([hidden])) .said {
+    display: grid;
+    grid-template: repeat(3, auto) 1fr / fit-content(40%) minmax(0, 1fr);
+    align-items: start;
+    column-gap: calc(2 * var(--xl));
+    > * { grid-column: 1; }
+    /* How old the ask is gets wider with time, and must not push the text. */
+    > .first { width: 0; min-width: 100%; }
+    > .heading { min-width: 240px; margin-top: 0; }
+    > .story { grid-area: 1 / 2 / -1 / 3; }
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

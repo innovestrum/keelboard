@@ -173,7 +173,7 @@
 
     sizePlayer() {
       const { videoWidth: width, videoHeight: height } = this.player;
-      if (width) this.style.setProperty("--kb-ratio", height / width);
+      if (width) for (const [name, value] of [["ratio", height / width], ["most", `${width}px`]]) this.style.setProperty(`--kb-${name}`, value);
       else if (this.dataset.kind === "video") this.bar.prepend(el("span", "kb-note", t("frame.noPicture")));
     }
 
@@ -400,11 +400,15 @@
   const zoom = iconButton("zoom", t("frame.zoom"), (event) => view.magnify(event));
   const tools = el("span", "kb-tools", steps, zoom);
 
-  frame.full = (isFull) => {
+  /** `onPage`: the focus was there when it opened, and is there again. */
+  frame.full = (isFull, onPage = false) => {
+    if (onPage) fromPage = true;
     if (isFull && view.wanted?.isConnected) view.show(view.wanted);
     else view.hide();
     view.wanted = null;
   };
+
+  onRightClick(() => Boolean(view.part), () => view.close());
 
   // ---- fingers, wheel and keys in it ----
 
@@ -522,7 +526,9 @@
   // Or by its style alone, as with tabs made of radio buttons.
   for (const sign of ["resize", "change", "click", "transitionend", "animationend"]) addEventListener(sign, tellUses);
 
+  /** A template that shows one of several on one spot brings it out when it hears of this. */
   function goTo(part) {
+    part.dispatchEvent(new Event("kb-go", { bubbles: true }));
     reached?.classList.remove("kb-at");
     reached = part;
     if (fromPage) part.classList.add("kb-at");
@@ -532,17 +538,21 @@
     tell({ show: [top, bottom] });
   }
 
-  /** The one that the owner is at, if it can do this, or else the first that can. */
+  const isInView = (part) => part.checkVisibility({ visibilityProperty: true });
+
+  /** The one that the owner is at, if it can do this, or else the first that can. Of several on one spot it is the one that shows. */
   function partFor(can) {
     const all = shownParts();
-    const at = (!fromPage && all.find((part) => part.contains(document.activeElement))) || all.find((part) => part === reached);
-    return at && can(at) ? at : all.find(can);
+    const seen = all.filter(isInView);
+    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find((part) => part === reached);
+    return at && can(at) ? at : (seen.find(can) ?? all.find(can));
   }
 
   function step(by) {
     const all = shownParts();
     const at = partFor(() => true);
-    const isThere = at === reached || at?.contains(document.activeElement);
+    // Where one shows for all of them, the owner is at that one from the start.
+    const isThere = at === reached || at?.contains(document.activeElement) || !all.every(isInView);
     if (all.length > 1) goTo(isThere ? all[(all.indexOf(at) + by + all.length) % all.length] : all.at(by > 0 ? 0 : -1));
     return all.length > 1;
   }
@@ -589,7 +599,9 @@
 
   const TEXT = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])";
   const CONTROL = "a, button, summary, input, video, audio, [tabindex]";
-  const FOR_PAGE = /^(Key[NAL]|Digit[1-9]|Enter|NumpadEnter)$/;
+  const FOR_PAGE = /^(Key[NAL]|Digit[1-9]|Enter|NumpadEnter|Backspace)$/;
+  /** In the full window the page has only these. */
+  const FOR_PAGE_IN_WINDOW = /^(KeyN|Backspace)$/;
 
   /** What needs the arrows itself, and what an author has made for the keyboard: a map, say. */
   const OWN_ARROWS = "input[type=range], video, audio, [tabindex='0']:not(a, button, summary, input)";
@@ -623,6 +635,10 @@
       // Held down, the arrows and the zoom go on, and nothing else turns to and fro.
       const isAgain = repeat && /^(Space|Key[SF]|Digit[1-9])$/.test(code);
       if (!event.altKey && (isAgain ? isOn : inWindow(code))) event.preventDefault();
+      else if (isOn && !event.shiftKey && FOR_PAGE_IN_WINDOW.test(name)) {
+        event.preventDefault();
+        if (!repeat) tell({ key: name });
+      }
       return;
     }
     const comparison = target.closest?.("kb-compare");

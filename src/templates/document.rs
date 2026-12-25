@@ -11,6 +11,7 @@ use crate::store::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 const SCRIPT: &str = concat!(
     "(() => {",
     include_str!("../page/say.js"),
+    include_str!("../page/right.js"),
     include_str!("../page/frame.js"),
     include_str!("../page/parts.js"),
     "})();"

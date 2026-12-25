@@ -148,7 +148,7 @@ class Card {
     extraUndo.addEventListener("click", () => this.bringBack());
     again.addEventListener("click", () => this.useAgain());
     next.addEventListener("click", () => this.next());
-    back.addEventListener("click", () => (this.undo?.by === "back" ? this.bringBack() : this.takeBack()));
+    back.addEventListener("click", () => this.turnBack());
     // The second click of a double click meets the next ask, which the owner hasn't read.
     later.addEventListener("click", (event) => {
       if (event.detail <= 1) this.postpone();
@@ -398,6 +398,17 @@ class Card {
     announce(t("answer.takenBack"));
   }
 
+  /** One button for both. */
+  turnBack() {
+    if (this.isTakenBack) this.bringBack();
+    else this.takeBack();
+  }
+
+  /** What the owner has just taken back can still be brought back. */
+  get isTakenBack() {
+    return this.undo?.by === "back";
+  }
+
   bringBack() {
     const { choice, note, extra = null, at, again, over, waits, by } = this.undo;
     this.edited({ choice, note, extra }, at, again);
@@ -631,6 +642,7 @@ class Card {
         marks: () => this.marks(),
         take: (parts, isSure) => this.take(parts, isSure),
         hasChanged: () => inPlace(() => this.render()),
+        isTakenBack: () => this.isTakenBack,
       });
       // As it was the last time, until the new one says: what stands below then moves less.
       if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
@@ -650,7 +662,7 @@ class Card {
     this.part.gallery.hidden = !runs;
     if (!runs) return;
     const marks = () => ({ ...this.marks(), words: "", data: null });
-    this.gallery ??= new Stage(this.part.gallery, ask, { marks }, true);
+    this.gallery ??= new Stage(this.part.gallery, ask, { marks, isTakenBack: () => this.isTakenBack }, true);
     this.gallery.ask = ask;
     this.gallery.sync();
   }
@@ -679,7 +691,7 @@ class Card {
     this.setGallery();
     this.foldOptions();
     const unchecked = this.old.length > 0;
-    const { draft, undo } = this;
+    const { draft } = this;
     for (const input of part.options.querySelectorAll("input")) input.disabled = frozen;
     part.form.hidden = gone;
     // On an ask without a note or an earlier answer "Take back" does the same.
@@ -693,8 +705,8 @@ class Card {
     part.next.hidden = part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed);
     part.again.textContent = t(this.reopened ? "answer.again" : "answer.mine");
-    part.back.hidden = frozen || unchecked || !(draft || undo?.by === "back");
-    part.back.textContent = t(undo?.by === "back" ? "answer.putBack" : "answer.back");
+    part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
+    part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !gone && !stranded;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
