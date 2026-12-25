@@ -150,7 +150,6 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
     })()`);
     await press(page, { x: at.x + spot.x, y: at.y + spot.y });
   }
-  /** Until then the page's own names aren't there. */
   async function load(page) {
     await page.load();
     await page.until("the asks show", `document.querySelectorAll(".card").length > 0`);
@@ -984,8 +983,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
 
       // Through a load, and what is kept says for which question it was made.
       await mark("deaf");
-      await page.get(`location.href = "about:blank"`);
-      await page.until("it has left", `location.href === "about:blank"`);
+      await page.leave();
       await agent.push("deaf", of("deaf", newer), 1);
       await load(page);
       await isOld("deaf");

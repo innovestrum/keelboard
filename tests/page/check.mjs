@@ -12,6 +12,7 @@ import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
+import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { roleChecks } from "./roles.mjs";
@@ -510,7 +511,7 @@ const checks = {
     const guarded = await openTab();
     await guarded.before("window.ran = []; window.pwn = (f) => window.ran.push(f);");
     await guarded.intercept(`${base}/*`, replace(scripts));
-    await guarded.load();
+    await assert.rejects(guarded.load(), /TrustedHTML/);
     await until("the policy refuses", () => guarded.problems.some((problem) => /TrustedHTML/.test(problem)));
     assert.deepEqual(await guarded.get("window.ran"), []);
     await page.close();
@@ -955,7 +956,7 @@ const checks = {
     await phone.until("the form shows", DOOR);
     await phone.get(`localStorage.setItem("keelboard.sign-in", "kbs_${"0".repeat(64)}")`);
     phone.url = link;
-    await phone.send("Page.navigate", { url: "about:blank" });
+    await phone.leave();
     await phone.load();
     await phone.until("the link is offered", `${OFFER} && ${shows("Your sign-in has ended.")}`);
     await noCodeLeft(phone, link);
@@ -2680,9 +2681,7 @@ const checks = {
       assert(all.includes(words), words);
     }
     assert.deepEqual(await page.get(`[...${entry}.querySelectorAll("input")].map((i) => [i.value, i.checked, i.disabled])`), [["a", true, true], ["b", false, true]]);
-    await page.get("window.old = true");
-    await page.send("Page.reload");
-    await page.until("it is loaded anew", "!window.old");
+    await page.reload();
     await page.until("a reload stays there", `${HEADING} === "Title ${odd}"`);
     await page.get("history.back()");
     await page.until("back leads to the table", TITLES);
@@ -3241,6 +3240,8 @@ Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled,
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
+
+Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
 /** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));
