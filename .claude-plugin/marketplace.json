@@ -1,0 +1,12 @@
+{
+  "name": "keelboard",
+  "description": "keelboard, a board on your own computer where the questions of your agents wait for you",
+  "owner": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
+  "plugins": [
+    {
+      "name": "keelboard",
+      "source": "./plugin",
+      "description": "Claude's questions are in the chat and on your keelboard board, and the first answer counts"
+    }
+  ]
+}

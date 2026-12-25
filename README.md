@@ -105,6 +105,9 @@ an agent in a desktop app or an editor, there is [a settings file](docs/agents.m
 claude mcp add keelboard -- keelboard mcp
 ```
 
+Or take the [plugin](docs/agents.md#claude-code-plugin): then the questions that Claude asks by itself are on
+the board too, and you answer there or in the chat.
+
 Any other agent that has a terminal can use keelboard too: tell it to read `keelboard --help`. So far
 only Claude Code has been tried.
 

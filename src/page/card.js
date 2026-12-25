@@ -354,7 +354,7 @@ class Card {
     const { ask, held, made } = this;
     const { choice, extra } = held;
     return {
-      choice: labelOf(ask, choice) === null ? null : choice,
+      choice: this.isOverruled || labelOf(ask, choice) === null ? null : choice,
       words: extra?.words ?? "",
       data: extra?.data ?? null,
       askVersion: extra ? made.extra : ask.version,
@@ -513,14 +513,20 @@ class Card {
     if (this.stranded) {
       const { removedAt, settledAt } = this.ask;
       const [happened, next = ""] = settledAt && !removedAt
-        ? [isRelayed(this.answer) ? t("late.relayed", this.answer.via) : t("late.answered"), t("late.answered.next")]
-        : [endingOf(this.ask)];
+        ? [this.lateAnswer(), t("late.answered.next")]
+        : [endingOf(this.ask, this.answer)];
       this.tell(this.refusal || `${happened} ${this.lateWords} ${next}`.trim(), "late");
       this.sayUnseen();
       return;
     }
     this.setDraft(null);
     if (!this.refusal) this.tell("");
+  }
+
+  /** What the agent has gone by, while the owner had something unsent. */
+  lateAnswer() {
+    if (isRelayed(this.answer)) return t("late.relayed", this.answer.via);
+    return saidInChat(this.ask, this.answer) ? endingOf(this.ask, this.answer) : t("late.answered");
   }
 
   get lateWords() {
@@ -609,7 +615,7 @@ class Card {
     // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
     if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
     const folds = covered && !this.unfolded;
-    options.hidden = !all.length || folds;
+    options.hidden = !all.length || folds || this.isOverruled;
     chosen.hidden = !folds;
     if (!folds) return;
     const { choice } = this.held;
@@ -691,7 +697,7 @@ class Card {
     if (outcome.hidden) return;
     if (this.takenBackRelay) ending.replaceChildren(...tParts("answer.reopenedRelayed", { role: this.answer.via.role, said: this.relayedText() }));
     else ending.textContent = this.reopened ? t("answer.reopened") : endingOf(this.ask, this.answer);
-    showRecord(record, this.answer?.record);
+    showRecord(record, recordOf(this.ask, this.answer));
     toArchive.hidden = !this.closed;
   }
 
@@ -724,7 +730,7 @@ class Card {
     const more = this.held.note.trim() || this.saved.choice !== null;
     part.clear.hidden = frozen || this.form().choice === null || !more;
     part.note.readOnly = frozen;
-    part.note.hidden = part.noteLabel.hidden = frozen && !this.saved.note;
+    part.note.hidden = part.noteLabel.hidden = frozen && (!this.saved.note || this.isOverruled);
     const isQuote = closed && isRelayed(this.answer);
     part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t("answer.note");
     part.problem.hidden = frozen && !part.problem.textContent;
@@ -764,6 +770,7 @@ class Card {
     if (this.gone) return "";
     if (removedAt) return t("fate.removed", { ago: ago(removedAt) });
     if (this.closed && isRelayed(this.answer)) return t("fate.relayed", { ...this.answer.via, ago: ago(settledAt) });
+    if (this.closed && saidInChat(this.ask, this.answer)) return t("fate.inChat", { ago: ago(settledAt ?? withdrawnAt) });
     if (this.closed && settledAt) return t("fate.settled", { ago: ago(settledAt) });
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
@@ -781,6 +788,7 @@ class Card {
     if (this.stranded) return ["warning", t("tag.notSent")];
     if (this.gone) return ["", t("tag.off")];
     if (this.ask.removedAt) return ["", t("tag.removed")];
+    if (saidInChat(this.ask) || this.isOverruled) return ["", t("archive.inChat")];
     if (this.ask.withdrawnAt) return ["", t(this.ask.replacedBy ? "tag.replaced" : "tag.withdrawn")];
     if (this.sending === "answer") return ["ready", t("tag.sending")];
     if (this.crossed) return ["warning", t("tag.crossed")];
@@ -803,6 +811,11 @@ class Card {
     const { choice, note } = this.draft;
     if (this.expanded) return ["ready", t("tag.ready")];
     return choice === null ? ["ready", t(note.trim() ? "tag.readyWords" : "tag.readyTemplate")] : ["ready", ...tParts("tag.readyOption", { option: chosenText(this.ask, choice) })];
+  }
+
+  /** The agent has gone by another answer, from the chat: then the one here isn't shown as chosen. */
+  get isOverruled() {
+    return this.closed && Boolean(notCounted(this.ask, this.answer));
   }
 
   /** "Later" is stored as an answer, but to the owner it isn't one. */

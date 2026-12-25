@@ -1,0 +1,655 @@
+//! Claude Code's hooks around its tool `AskUserQuestion` (ADR-0018). Claude's own questions are in the chat, and
+//! on the board as well: the first answer counts, and the question goes away in the other place.
+//!
+//! One hook adds the board's address to the question in the chat, [`say_where`]. The next puts the questions up
+//! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
+//! [`chat_went_on`]. Whatever is in the way, the chat has the question.
+
+use std::collections::HashSet;
+use std::io::{self, Read};
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+use thiserror::Error;
+
+use crate::client::{Class, Client, ClientError, Settles};
+use crate::config::{ClientConfig, ClientConfigError};
+use crate::store::{check_unpushed, MAX_REMARK_CHARS};
+
+const TOOL: &str = "AskUserQuestion";
+/// Every ask of a hook has an id that begins with it.
+const PREFIX: &str = "claude-";
+/// The page knows a reason that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
+const IN_CHAT: &str = "Answered in the chat: ";
+/// Ends the text of a question in the chat, and goes no further: neither the board nor Claude gets it.
+const ALSO_ON: &str = "\n(Also on the board: ";
+/// Far more than four questions take.
+const MAX_INPUT: u64 = 4 << 20;
+/// For the first look at the board. Shorter than the pause before a second try: at the end of each turn a
+/// board that is off costs nothing.
+const LOOK: Duration = Duration::from_millis(500);
+/// For each later call, second tries included.
+const CALL: Duration = Duration::from_secs(5);
+/// The board ends a wait after 25 s. One that says nothing for longer is away.
+const POLL: Duration = Duration::from_secs(35);
+/// Before the board is asked again: it is away, or an answer has just changed.
+const PAUSE: Duration = Duration::from_secs(1);
+const PARENT_CHECK: Duration = Duration::from_secs(1);
+
+/// Why the board has no answer for Claude. The chat has the question.
+#[derive(Debug, Error)]
+pub enum Left {
+    #[error("{0}")]
+    Unfit(String),
+    #[error("standard input: {0}")]
+    Input(io::Error),
+    #[error(transparent)]
+    Setup(#[from] ClientConfigError),
+    #[error(transparent)]
+    Board(#[from] ClientError),
+    #[error("the end of the session can't be watched for: {0}")]
+    Unwatched(io::Error),
+    #[error("the ask {0} has ended on the board, or another agent has changed it")]
+    Gone(String),
+    #[error("no answer on the board in time")]
+    TimeOver,
+}
+
+fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
+    Err(Left::Unfit(why.into()))
+}
+
+/// Returns the call in `input` with the board's address in its questions, if they can go up there.
+pub fn say_where(input: impl Read) -> Result<Value, Left> {
+    let call = Call::read(input)?;
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    client.cursor()?;
+    let mark = format!("{ALSO_ON}{})", client.page());
+    Round::new(client, &call)?;
+    let mut input = call.input;
+    for question in list_in(&mut input, "questions") {
+        let text = question["question"].as_str().unwrap_or_default();
+        question["question"] = format!("{text}{mark}").into();
+    }
+    // Without a decision, auto mode could refuse a call that a hook has changed. This tool asks anyway.
+    let output = json!({ "permissionDecision": "ask", "updatedInput": input });
+    Ok(call_output(&call.event, output))
+}
+
+/// Puts the questions of the call in `input` on the board, waits up to `wait` for the answers and returns them
+/// for Claude Code.
+pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left> {
+    let until = Instant::now() + wait;
+    let call = Call::read(input)?;
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let cursor = client.cursor()?;
+    let round = Arc::new(Round::new(client.within(CALL), &call)?);
+    end_with_the_session(&round).map_err(Left::Unwatched)?;
+    let done = round.answered(cursor, until);
+    let mut asks = round.lock();
+    if let Err(left) = done {
+        let reason = match left {
+            Left::TimeOver => "It wasn't answered here in time. The question is in the chat.",
+            _ => "The question is in the chat only: not all of its asks could be answered here.",
+        };
+        round.take_back(&mut asks, reason);
+        return Err(left);
+    }
+    Ok(call.answered(&asks))
+}
+
+/// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, and
+/// says there what the owner has answered in the chat. `reply` gets what Claude is to read in place of the
+/// tool's result, also without a board.
+pub fn chat_went_on(
+    input: impl Read,
+    reply: impl FnOnce(&Value) -> io::Result<()>,
+) -> Result<(), Left> {
+    let call = Call::read(input)?;
+    if call.was_marked {
+        let output = json!({ "updatedToolOutput": call.response });
+        reply(&call_output(&call.event, output)).map_err(Left::Input)?;
+    }
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let mine = client.mine()?;
+    let client = client.within(CALL);
+    for ask in mine["asks"].as_array().into_iter().flatten() {
+        let id = ask["id"].as_str().unwrap_or_default();
+        let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
+        let is_ours = id.starts_with(PREFIX) && ask["refs"]["session"] == call.session;
+        if !is_open || !is_ours || (call.is_over && ask["refs"]["call"] != call.key()) {
+            continue;
+        }
+        let version = ask["version"].as_i64().unwrap_or_default();
+        match call.said_in_chat(id) {
+            Some(reason) => end_as_said(&client, id, version, &reason)?,
+            None if is_put_off_with_a_note(ask) => {}
+            // An answer that is there already stays in the role's inbox.
+            None => ignore_refusal(client.withdraw(
+                id,
+                version,
+                "The question was closed in the chat.",
+            ))?,
+        }
+    }
+    Ok(())
+}
+
+/// The chat counts, also if this one had an answer already and waited for the others of its call.
+fn end_as_said(client: &Client, id: &str, version: i64, reason: &str) -> Result<(), ClientError> {
+    let answer = match client.withdraw(id, version, reason) {
+        Err(ClientError::Refused(refusal)) if refusal.code == "answered" => {
+            refusal.body["answer"]["answerVersion"].as_i64()
+        }
+        done => return ignore_refusal(done),
+    };
+    match answer {
+        Some(version) => ignore_refusal(client.settle(id, Settles::Answer(version), Some(reason))),
+        None => Ok(()),
+    }
+}
+
+/// What the owner wrote with "later" reaches no agent once the ask is withdrawn. `mine` has it while it is open.
+fn is_put_off_with_a_note(ask: &Value) -> bool {
+    ask["state"] == "later" && ask["note"].is_string()
+}
+
+/// The hook that waits, or the owner, was faster.
+fn ignore_refusal(done: Result<Value, ClientError>) -> Result<(), ClientError> {
+    match done {
+        Err(e) if e.class() != Class::Refused => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn call_output(event: &str, mut output: Value) -> Value {
+    output["hookEventName"] = event.into();
+    json!({ "hookSpecificOutput": output })
+}
+
+fn list_in<'a>(object: &'a mut Map<String, Value>, name: &str) -> &'a mut [Value] {
+    let list = object.get_mut(name).and_then(Value::as_array_mut);
+    list.map(Vec::as_mut_slice).unwrap_or_default()
+}
+
+/// Takes the board's address out of the questions of a tool's input or its result, and says if there was one.
+fn unmark(object: &mut Map<String, Value>) -> bool {
+    let plain = |text: &str| {
+        let (plain, address) = text.rsplit_once(ALSO_ON)?;
+        address.ends_with(')').then(|| plain.to_owned())
+    };
+    let mut was_marked = false;
+    for question in list_in(object, "questions") {
+        if let Some(text) = question["question"].as_str().and_then(plain) {
+            question["question"] = text.into();
+            was_marked = true;
+        }
+    }
+    for name in ["answers", "annotations"] {
+        let Some(Value::Object(by_question)) = object.get_mut(name) else {
+            continue;
+        };
+        let texts = std::mem::take(by_question).into_iter();
+        *by_question = texts
+            .map(|(text, said)| (plain(&text).unwrap_or(text), said))
+            .collect();
+    }
+    was_marked
+}
+
+/// What Claude Code hands to a hook.
+struct Call {
+    event: String,
+    /// The tool has its answers.
+    is_over: bool,
+    input: Map<String, Value>,
+    response: Value,
+    /// The questions had the board's address in them.
+    was_marked: bool,
+    session: String,
+    /// The name of the directory Claude works in: the owner may have several sessions.
+    place: String,
+}
+
+impl Call {
+    fn read(input: impl Read) -> Result<Self, Left> {
+        let mut text = Vec::new();
+        let read = input.take(MAX_INPUT).read_to_end(&mut text);
+        read.map_err(Left::Input)?;
+        let Ok(Value::Object(mut hook)) = serde_json::from_slice(&text) else {
+            return unfit("standard input isn't the JSON of a hook");
+        };
+        let mut take = |name: &str| hook.remove(name).unwrap_or_default();
+        let text = |value: Value| value.as_str().unwrap_or_default().to_owned();
+        if !matches!(take("tool_name").as_str(), None | Some(TOOL)) {
+            return unfit(format!("this hook is for {TOOL} only"));
+        }
+        let event = text(take("hook_event_name"));
+        let session: String = text(take("session_id")).chars().take(100).collect();
+        if session.is_empty() {
+            return unfit("the session has no id");
+        }
+        let place = Path::new(&text(take("cwd"))).file_name().map_or_else(
+            || "a session".into(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut input = serde_json::from_value(take("tool_input")).unwrap_or_default();
+        let mut response = take("tool_response");
+        let mut was_marked = unmark(&mut input);
+        if let Some(response) = response.as_object_mut() {
+            was_marked |= unmark(response);
+        }
+        Ok(Call {
+            is_over: event == "PostToolUse",
+            event,
+            input,
+            response,
+            was_marked,
+            session,
+            place,
+        })
+    }
+
+    fn questions(&self) -> &[Value] {
+        let questions = self.input.get("questions").and_then(Value::as_array);
+        questions.map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// The same before and after the tool. Claude Code gives the first hook no id of the call.
+    fn key(&self) -> String {
+        let mut texts = Sha256::new();
+        for question in self.questions() {
+            texts.update(question["question"].to_string());
+        }
+        let hash = texts.finalize();
+        hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// For the owner, who looks at the board later. The id ends with the number of the question.
+    fn said_in_chat(&self, id: &str) -> Option<String> {
+        if !self.is_over {
+            return None;
+        }
+        let n = id.rsplit('-').next()?.parse::<usize>().ok()?;
+        let question = self.questions().get(n.checked_sub(1)?)?["question"].as_str()?;
+        let answer = self.response["answers"][question].as_str()?;
+        let note = self.response["annotations"][question]["notes"].as_str();
+        let said = with_note(answer, note);
+        let reason = format!("{IN_CHAT}{said}");
+        Some(match reason.char_indices().nth(MAX_REMARK_CHARS - 1) {
+            Some((end, _)) if reason.chars().count() > MAX_REMARK_CHARS => {
+                format!("{}…", &reason[..end])
+            }
+            _ => reason,
+        })
+    }
+
+    /// The tool's input with the answers in it.
+    fn answered(&self, asks: &[Asked]) -> Value {
+        let mut input = self.input.clone();
+        let answers = asks.iter().filter_map(|ask| match &ask.state {
+            State::Answered(text) => Some((ask.question.clone(), text.clone().into())),
+            _ => None,
+        });
+        input.insert("answers".into(), Value::Object(answers.collect()));
+        let decision = json!({ "behavior": "allow", "updatedInput": input });
+        call_output(&self.event, json!({ "decision": decision }))
+    }
+}
+
+/// As Claude understands it, and the owner.
+fn with_note(answer: &str, note: Option<&str>) -> String {
+    let answer = answer.trim();
+    match note.map(str::trim).filter(|note| !note.is_empty()) {
+        Some(note) => format!("{answer} (note: {note})"),
+        None => answer.into(),
+    }
+}
+
+/// One question on the board.
+struct Asked {
+    id: String,
+    question: String,
+    ask: Value,
+    state: State,
+}
+
+enum State {
+    New,
+    /// Sent to the board, at this version.
+    Up(i64),
+    /// Locked, in the words for Claude.
+    Answered(String),
+    Ended,
+}
+
+/// What the board says about an ask that is up.
+enum Now {
+    Waiting,
+    /// `version` is the answer's, if it can still be locked.
+    Said {
+        version: Option<i64>,
+        text: String,
+    },
+    /// Nothing will come of it for Claude.
+    Gone,
+}
+
+/// Where the questions of a call stand together.
+#[derive(PartialEq, Eq)]
+enum Standing {
+    Waiting,
+    /// Each answer is locked.
+    Answered,
+    /// To be read again.
+    Unclear,
+}
+
+impl Asked {
+    fn new(id: String, question: &Value) -> Result<Self, Left> {
+        let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+        if question["multiSelect"] == true {
+            return unfit("an answer on the board has one choice, and this question takes several");
+        }
+        // Other ways to answer than by a choice or in words, such as a number between two others.
+        if !matches!(question["type"].as_str(), None | Some("choice" | "text")) {
+            return unfit("the board has no such kind of question");
+        }
+        let mut options = Vec::new();
+        for (key, option) in ('a'..='z').zip(question["options"].as_array().into_iter().flatten()) {
+            if !option["preview"].is_null() {
+                return unfit("an option has a preview, and the board wouldn't show it");
+            }
+            let mut shown = json!({ "key": key, "label": text(&option["label"]) });
+            let detail = text(&option["description"]);
+            if !detail.is_empty() {
+                shown["detail"] = detail.into();
+            }
+            options.push(shown);
+        }
+        let mut title = text(&question["header"]);
+        if title.is_empty() {
+            title = "Claude Code".into();
+        }
+        let question = text(&question["question"]);
+        if question.is_empty() {
+            return unfit("a question has no text");
+        }
+        Ok(Asked {
+            id,
+            ask: json!({ "title": title, "question": question, "options": options }),
+            question,
+            state: State::New,
+        })
+    }
+
+    /// The answer in the words that Claude gets.
+    fn words_of(&self, answer: &Value) -> Option<String> {
+        let note = answer["note"].as_str();
+        let Some(choice) = answer["choice"].as_str() else {
+            return note.map(Into::into);
+        };
+        let mut options = self.ask["options"].as_array()?.iter();
+        let option = options.find(|option| option["key"] == choice)?;
+        Some(with_note(option["label"].as_str()?, note))
+    }
+}
+
+/// The questions of one call.
+struct Round {
+    client: Client,
+    /// Locked while a call changes one of them, so that the end of the session doesn't come in between.
+    asks: Mutex<Vec<Asked>>,
+    record: String,
+}
+
+impl Round {
+    fn new(client: Client, call: &Call) -> Result<Self, Left> {
+        let questions = call.questions();
+        let mut random = [0; 8];
+        getrandom::fill(&mut random).map_err(|e| Left::Unfit(e.to_string()))?;
+        let random = u64::from_ne_bytes(random);
+        let numbered = questions.iter().zip(1..);
+        let asks = numbered
+            .map(|(question, n)| Asked::new(format!("{PREFIX}{random:016x}-{n}"), question));
+        let mut asks = asks.collect::<Result<Vec<_>, _>>()?;
+        let different: HashSet<_> = asks.iter().map(|ask| &ask.question).collect();
+        // Claude Code tells the answers apart by the question.
+        if asks.is_empty() || different.len() < asks.len() {
+            return unfit("there is no question, or the same one twice");
+        }
+        let mut waits = format!(
+            "Claude Code in {}. The question is in its chat too, and the first answer counts.",
+            call.place
+        );
+        if asks.len() > 1 {
+            waits += &format!(
+                " Here it takes an answer to all {} of its asks.",
+                asks.len()
+            );
+        }
+        for ask in &mut asks {
+            ask.ask["blocks"] = waits.clone().into();
+            ask.ask["refs"] = json!({ "session": call.session, "call": call.key() });
+            // Before the chat names the board, and before one of several is up.
+            let fields = ask.ask.as_object().cloned().unwrap_or_default();
+            check_unpushed(fields).map_err(|e| Left::Unfit(e.to_string()))?;
+        }
+        Ok(Round {
+            client,
+            asks: Mutex::new(asks),
+            record: format!("Handed to Claude Code, session {}", call.session),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Vec<Asked>> {
+        self.asks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts all of them up, and returns once each has an answer that is locked.
+    fn answered(&self, mut cursor: i64, until: Instant) -> Result<(), Left> {
+        let count = self.lock().len();
+        for n in 0..count {
+            let ask = &mut self.lock()[n];
+            let fields = ask.ask.as_object().cloned().unwrap_or_default();
+            // Before the call: if its reply is lost, the ask may be up all the same.
+            ask.state = State::Up(1);
+            let reply = self.client.push(&ask.id, fields, None)?;
+            ask.state = State::Up(reply["version"].as_i64().unwrap_or(1));
+        }
+        loop {
+            let asked = Instant::now();
+            let left = until.saturating_duration_since(asked);
+            if left.is_zero() {
+                return Err(Left::TimeOver);
+            }
+            let standing = match self.client.next_cursor(cursor, left.min(POLL)) {
+                Ok(moved) => {
+                    let standing = self.standing()?;
+                    // With the old cursor the same comes again.
+                    if standing == Standing::Waiting {
+                        cursor = moved;
+                    }
+                    standing
+                }
+                // Nobody waits for the board: the chat has the question.
+                Err(e) if e.class() == Class::Away => Standing::Unclear,
+                Err(e) => return Err(e.into()),
+            };
+            if standing == Standing::Answered {
+                return Ok(());
+            }
+            // A board that is stopping ends a wait at once.
+            if standing == Standing::Unclear || asked.elapsed() < Duration::from_millis(50) {
+                thread::sleep(PAUSE.min(until.saturating_duration_since(Instant::now())));
+            }
+        }
+    }
+
+    /// Locks nothing before each has an answer: until then the owner can change the others.
+    fn standing(&self) -> Result<Standing, Left> {
+        let mut asks = self.lock();
+        let open = asks.iter_mut();
+        let open = open.filter(|ask| matches!(ask.state, State::Up(_)));
+        let (mut said, mut is_waiting) = (Vec::new(), false);
+        for ask in open {
+            match self.now(ask) {
+                Ok(Now::Waiting) => is_waiting = true,
+                Ok(Now::Gone) => return Err(Left::Gone(ask.id.clone())),
+                Ok(Now::Said { version, text }) => said.push((ask, version, text)),
+                Err(e) if e.class() == Class::Away => return Ok(Standing::Unclear),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if is_waiting {
+            return Ok(Standing::Waiting);
+        }
+        for (ask, version, text) in said {
+            match self.settle(ask, version, text) {
+                Ok(()) => {}
+                // The owner may have changed the answer since it was read.
+                Err(e) if matches!(e.class(), Class::Away | Class::Refused) => {
+                    return Ok(Standing::Unclear)
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(Standing::Answered)
+    }
+
+    fn now(&self, ask: &Asked) -> Result<Now, ClientError> {
+        let read = self.client.read(&ask.id)?;
+        let state = read["state"].as_str().unwrap_or_default();
+        let is_settled = state == "settled";
+        // Another agent of the role may have corrected the ask, before the answer or after it, and has then
+        // taken it over: the owner has answered something else than Claude asked. Settling is a version too, and
+        // so is reopening what that agent has settled.
+        let State::Up(pushed) = ask.state else {
+            return Ok(Now::Gone);
+        };
+        if read["version"] != pushed + i64::from(is_settled) {
+            return Ok(Now::Gone);
+        }
+        let answer = &read["answer"];
+        Ok(match state {
+            "open" | "later" => Now::Waiting,
+            // Not known to be the owner's until they confirm it on the page (ADR-0020).
+            "answered" if !is_from_the_page(answer) => Now::Waiting,
+            // Another agent has taken it on.
+            "settled" if !is_from_the_page(answer) => Now::Gone,
+            "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
+                version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
+                text,
+            }),
+            _ => Now::Gone,
+        })
+    }
+
+    /// Only an answer that is locked goes to Claude. One without a version is already: by another agent of the
+    /// role, or by a call of ours whose reply was lost.
+    fn settle(
+        &self,
+        ask: &mut Asked,
+        version: Option<i64>,
+        text: String,
+    ) -> Result<(), ClientError> {
+        if let Some(version) = version {
+            let what = Settles::Answer(version);
+            self.client.settle(&ask.id, what, Some(&self.record))?;
+        }
+        ask.state = State::Answered(text);
+        Ok(())
+    }
+
+    /// Nobody waits for these asks any more. An answer that is there already stays in the role's inbox. Without
+    /// the board nothing can be done.
+    fn take_back(&self, asks: &mut [Asked], reason: &str) {
+        for ask in asks {
+            let State::Up(version) = ask.state else {
+                continue;
+            };
+            match self.end(&ask.id, version, reason) {
+                // Or it would stay in the role's inbox.
+                Err(ClientError::Refused(refusal)) if refusal.code == "removed" => {
+                    let _ = self.client.settle(&ask.id, Settles::Removal, None);
+                }
+                // The same would come of the others.
+                Err(e) if e.class() == Class::Away => return,
+                _ => {}
+            }
+            ask.state = State::Ended;
+        }
+    }
+
+    fn end(&self, id: &str, version: i64, reason: &str) -> Result<(), ClientError> {
+        let read = self.client.read(id)?;
+        let mut ask = read["answer"].clone();
+        ask["state"] = read["state"].clone();
+        if !is_put_off_with_a_note(&ask) {
+            self.client.withdraw(id, version, reason)?;
+        }
+        Ok(())
+    }
+}
+
+/// An older board doesn't say how an answer came.
+fn is_from_the_page(answer: &Value) -> bool {
+    matches!(answer["via"]["kind"].as_str(), None | Some("page"))
+}
+
+/// From now on a signal to end, or the end of Claude Code itself, takes the asks back and ends the program.
+fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let end = {
+        let _inside = runtime.enter();
+        end_of_session()?
+    };
+    let round = Arc::clone(round);
+    thread::spawn(move || {
+        runtime.block_on(end);
+        // Kept until the exit, so that no other ask goes up.
+        let mut asks = round.lock();
+        round.take_back(
+            &mut asks,
+            "The session that asked has ended or was interrupted.",
+        );
+        std::process::exit(0);
+    });
+    Ok(())
+}
+
+#[cfg(unix)]
+fn end_of_session() -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
+    use std::os::unix::process::parent_id;
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut hangup = signal(SignalKind::hangup())?;
+    let parent = parent_id();
+    let orphaned = async move {
+        while parent_id() == parent {
+            tokio::time::sleep(PARENT_CHECK).await;
+        }
+    };
+    Ok(async move {
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = interrupt.recv() => {}
+            _ = hangup.recv() => {}
+            () = orphaned => {}
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn end_of_session() -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
+    Ok(async {
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}

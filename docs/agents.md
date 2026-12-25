@@ -1,6 +1,6 @@
 # Connect an agent
 
-An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same seven calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. A program of your own can use [HTTP](http.md#calls-for-agents).
+An agent puts up asks and reads the answers with the `keelboard` program, on the computer where it works. There are two ways, and both use the same seven calls: a [command line](#command-line), for any agent with a terminal, and an [MCP server](#mcp-server), which shows the calls to Claude Code and other clients as tools. For Claude Code a [plugin](#claude-code-plugin) brings the MCP server, and Claude's own questions are on the board too. A program of your own can use [HTTP](http.md#calls-for-agents).
 
 ## Install it
 
@@ -40,12 +40,13 @@ cat > ask.json <<'EOF'
  "template": "compare",
  "data": {"pairs": [{"before": {"path": "before.png"}, "after": {"path": "after.png"}}], "options": ["b", "a"]}}
 EOF
-keelboard push checkout-look ask.json        # {"id":"checkout-look","long":[],"state":"open","version":1}
+keelboard push checkout-look ask.json        # {"id":"checkout-look",…,"page":"http://127.0.0.1:8080/#checkout-look"}
 keelboard inbox --wait 8h                    # ends when the owner has answered, and prints the answer
 echo "The new button goes live." >> decisions.md
 keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
+- **`page` in the reply is the address of the ask.** The agent gives it to the owner in the chat. A draft has none.
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
 - **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. Agents [save templates of their own](#templates-that-agents-write); three are there from the start:
   - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
@@ -90,6 +91,38 @@ keelboard push hall-friday ask.json                  # "template": "seats", "dat
 - **`template read table --out mine.html`** is a way to start from one of ours. It writes over no file that has something else in it, and only one whose name ends in `.html`.
 
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
+
+## Claude Code plugin
+
+With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). The first answer counts, and the question goes away in the other place. The plugin brings the [MCP server](#mcp-server), hooks around Claude's tool `AskUserQuestion` and a short skill. It installs no program: first [install it](#install-it), new enough that `keelboard hook --help` prints how it is used. Then, in the folder of the project:
+
+```sh
+claude plugin marketplace add innovestrum/keelboard
+claude plugin install keelboard@keelboard --scope local     # this project, only for you; without --scope: all your projects
+```
+
+**A board on http://127.0.0.1:8080 needs no settings.** The role is then named after the project's folder: `Garden Shop` is `garden-shop`. A name or a token in the project's [settings file](#mcp-server) goes before it. Set a name there if two projects have folders of the same name, or if the agent runs `keelboard` in its shell too, which doesn't get the folder's name.
+
+A session that is open already needs `/reload-plugins`. An MCP server that you added with `claude mcp add keelboard -- keelboard mcp` may stay: Claude Code starts the same command once, yours, with your settings.
+
+| | What happens |
+|---|---|
+| Claude asks one to four questions, one option each | They are in the chat, with the board's address below, and on the board together. Once all are answered in one of the two, Claude goes on. It gets the option, the option and your note, or your own words |
+| You answer in the chat | The asks leave the board, which then says "You answered this in the chat" and what. If some had an answer on the board already, the chat counts, and the board says so with both answers |
+| You close the question in the chat, press Esc or end the session | The asks are taken back, at the latest at the end of Claude's turn. An answer that was there already stays in the agent's inbox, and an ask that you put off with a note stays open, for `mine` |
+| Nobody answers for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
+| A question where you may choose several options, or one with a preview | It is in the chat only, together with the others of the same call ([#149](https://github.com/innovestrum/keelboard/issues/149)) |
+| No board or no program | The questions are in the chat only, as without the plugin |
+
+- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it. Pictures of an ask don't load in that window yet ([#147](https://github.com/innovestrum/keelboard/issues/147)).
+- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "in the chat only". "no keelboard program here" can also mean that the desktop app doesn't find it: it may not know the `PATH` of your terminal.
+- **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
+- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. This doesn't update the program: [install it](#install-it) again.
+- **Tried with** Claude Code 2.1.355 and 2.1.358. Taking the asks back at Esc needs 2.1.335 or newer.
+
+### The hooks' commands
+
+`keelboard hook say-where`, `hook ask-user-question --wait 8h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they always end with exit code 0, and say on standard error what was in the way. They read one variable more than the others, `KEELBOARD_PROJECT_DIR`: the folder that the role is named after if neither a name nor a token is set.
 
 ## MCP server
 

@@ -157,10 +157,43 @@ function fileLine(file) {
   return el("a", { className: "file", href: url, download: name }, ...tParts("ask.download", { name: quoted(name) }));
 }
 
+/** Claude Code's hook begins a reason or a record so, when the chat had the answer first (ADR-0018). */
+const IN_CHAT = "Answered in the chat: ";
+/** `MAX_REMARK_CHARS` of the store, to which the hook cuts one that is longer. */
+const LONGEST_REMARK = 500;
+/** What the owner said there, or nothing. Any agent can write that, so the page says whose word it is. */
+function saidInChat({ withdrawReason }, answer) {
+  // A relayed answer isn't the owner's here, and says itself whose word it is.
+  const text = withdrawReason ?? (isRelayed(answer) ? "" : answer?.record);
+  return text?.startsWith(IN_CHAT) ? text.slice(IN_CHAT.length) : "";
+}
+/** The owner's answer on this board, if the agent has taken another one from the chat. It names both, and hides neither. */
+function notCounted(ask, answer) {
+  const said = saidInChat(ask, answer);
+  if (!said || !ask.settledAt || !answer) return "";
+  const { choice, note, words } = answer;
+  const option = isOlder(answer, ask) ? t("tag.answeredBefore") : choice && chosenText(ask, choice).textContent;
+  const more = [words, note].filter(Boolean).join(" ");
+  // As the hook writes it.
+  const here = option && more ? `${option} (note: ${more})` : option || more || t("archive.inTemplate");
+  const isCut = said.endsWith("…") && charactersIn(IN_CHAT + said) === LONGEST_REMARK;
+  const isSame = isCut ? here.startsWith(said.slice(0, -1)) : here === said;
+  return isSame ? "" : here;
+}
+/** Its letters may run the other way than the page's, but not turn the page's around. */
+const isolated = (text) => `\u2068${inSight(text)}\u2069`;
+/** Where the answer was written down. */
+const recordOf = (ask, answer) => (saidInChat(ask, answer) ? null : answer?.record);
+
 /** `settle` says no more than this: what the agent does with the answer, the board never hears. */
-function endingOf({ removedAt, settledAt, replacedBy }, answer) {
+function endingOf(ask, answer) {
+  const { removedAt, settledAt, replacedBy } = ask;
   if (removedAt) return t("ending.removed");
   if (settledAt && isRelayed(answer)) return t("ending.relayed", answer.via);
+  const said = saidInChat(ask, answer);
+  const here = notCounted(ask, answer);
+  if (here) return t(isDirect(answer) ? "ending.programNotCounted" : "ending.notCounted", { said: isolated(said), here: isolated(here) });
+  if (said) return t("ending.inChat", { said: isolated(said) });
   if (settledAt) return t("ending.settled");
   return t(replacedBy ? "ending.replaced" : "ending.withdrawn");
 }

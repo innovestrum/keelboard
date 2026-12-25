@@ -21,7 +21,8 @@ pub const HELP: &str = r#"usage: keelboard <command>
 
 For agents: ask the owner, and read the answer. Each prints one line of JSON, errors too.
 
-  push <id> <ask.json>       put up an ask; - in place of the file reads standard input
+  push <id> <ask.json>       put up an ask; - in place of the file reads standard input. "page" in the
+                             reply is its address: give it to the owner in the chat
        --version <n>         correct the ask, which is at this version
        --draft               only for other agents, to review; the owner doesn't see it
   push <id> --publish --version <n>     put up the draft that was reviewed
@@ -253,7 +254,7 @@ impl Arguments {
         }
     }
 
-    fn time(&mut self, name: &str) -> Result<Option<Duration>, UsageError> {
+    pub fn time(&mut self, name: &str) -> Result<Option<Duration>, UsageError> {
         let Some(value) = self.take(name) else {
             return Ok(None);
         };
@@ -272,7 +273,7 @@ impl Arguments {
     }
 
     /// Ends the parsing: whatever is left over would be dropped unseen.
-    fn words<const N: usize>(self, form: &str) -> Result<[String; N], UsageError> {
+    pub fn words<const N: usize>(self, form: &str) -> Result<[String; N], UsageError> {
         match (self.words.try_into(), self.options.is_empty()) {
             (Ok(words), true) => Ok(words),
             _ => wrong(format!("the command is: {form}")),
@@ -533,7 +534,7 @@ fn refuse(json: &Value, message: &str, class: Class) -> ExitCode {
 }
 
 /// Not `println!`, which panics when nobody reads any more.
-fn say(value: &Value) -> io::Result<()> {
+pub(super) fn say(value: &Value) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "{}", json_line(value))?;
     out.flush()

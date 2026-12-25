@@ -32,6 +32,8 @@ pub use token::{Caller, Token, TokenError};
 pub(crate) use trial::ask_paths;
 pub use trial::try_template;
 
+/// A wait that takes no answers.
+const PEEK: &str = "inbox/peek";
 const JSON: &str = "application/json";
 /// How long a reply may show no progress. The board lets an inbox wait 25 s, and a push with files 30 s
 /// for its turn.
@@ -55,6 +57,7 @@ pub struct Client {
     host: String,
     caller: Caller,
     notice: Box<dyn Fn(&str) + Send + Sync>,
+    limit: Option<Duration>,
 }
 
 /// What a `settle` acknowledges.
@@ -113,12 +116,19 @@ impl Client {
             dial: Box::new(Loopback(config.address)),
             caller: config.caller,
             notice: Box::new(|_| {}),
+            limit: None,
         }
     }
 
     /// Gets a line whenever a call takes longer because the board is away. No text of the board is in it.
     pub fn on_notice(mut self, notice: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.notice = Box::new(notice);
+        self
+    }
+
+    /// From now on a call that isn't a wait gives up after `limit`, second tries included.
+    pub fn within(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
         self
     }
 
@@ -136,7 +146,7 @@ impl Client {
             call["version"] = version.into();
         }
         if files.is_empty() {
-            return self.post("push", &call);
+            return Ok(self.with_page(id, self.post("push", &call)?));
         }
         call["uploads"] = files.announced();
         let line = call.to_string() + "\n";
@@ -149,15 +159,26 @@ impl Client {
             body,
         })?;
         files.name_downloads(&mut reply);
-        Ok(reply)
+        Ok(self.with_page(id, reply))
+    }
+
+    /// Where the owner sees the ask: whoever put it up can hand them the link.
+    fn with_page(&self, id: &str, mut reply: Value) -> Value {
+        if reply["state"] == "open" {
+            reply["page"] = format!("{}/#{id}", self.page()).into();
+        }
+        reply
+    }
+
+    /// The address of the owner's page.
+    pub fn page(&self) -> String {
+        format!("http://{}", self.host)
     }
 
     /// Puts up the draft whose `version` was reviewed.
     pub fn publish(&self, id: &str, version: i64) -> Result<Value> {
-        self.post(
-            "push",
-            &json!({ "id": checked(id)?, "version": version, "publish": true }),
-        )
+        let call = json!({ "id": checked(id)?, "version": version, "publish": true });
+        Ok(self.with_page(id, self.post("push", &call)?))
     }
 
     /// Everything the owner did that this role hasn't settled, and the cursor it stands at.
@@ -205,7 +226,7 @@ impl Client {
         quiet: Duration,
     ) -> Result<Waited> {
         let until = Instant::now() + limit;
-        let mut watch = self.watch("inbox/peek", until)?;
+        let mut watch = self.watch(PEEK, until)?;
         let has_work = self.to_settle(&watch.seen)? > 0 || watch.seen["newProblems"] == true;
         let mut news = since.map_or(has_work, |since| since != watch.cursor);
         loop {
@@ -234,6 +255,20 @@ impl Client {
                     };
                 }
             }
+        }
+    }
+
+    /// The last thing the owner did to an ask of this role. No answer counts as fetched for it.
+    pub fn cursor(&self) -> Result<i64> {
+        self.cursor_of(&self.call(&get(PEEK.into()))?)
+    }
+
+    /// The same, once the owner has done something after `since`, or when the board ends the wait, after 25 s.
+    /// There is no second try: a board that says nothing for `limit` is away.
+    pub fn next_cursor(&self, since: i64, limit: Duration) -> Result<i64> {
+        match self.once(&get(format!("{PEEK}?since={since}")), limit) {
+            Ok(peeked) => self.cursor_of(&peeked),
+            Err(Failed::ForGood(error) | Failed::Passing { error, .. }) => Err(error),
         }
     }
 
@@ -432,6 +467,7 @@ impl Client {
     /// twice (ADR-0014): it changes nothing, or is refused with what the first one did. No try goes on
     /// after `until`.
     fn patiently(&self, request: &Request, until: Option<Instant>) -> Result<Reply> {
+        let until = until.or_else(|| self.limit.map(|limit| Instant::now() + limit));
         let left = || until.map(|until| until.saturating_duration_since(Instant::now()));
         let mut first_failure = None;
         let mut pause = FIRST_PAUSE;

@@ -139,9 +139,11 @@ fn an_ask_with_two_files_goes_up_is_waited_for_and_settled() {
     board.write("ask.json", &showing(files));
     let up = board.eng(&["push", "look", "ask.json"]);
     assert_eq!((up.code, &*up.err), (0, ""), "{up:?}");
+    // What an agent hands to the owner in the chat.
+    let page = format!("http://{}/#look", board.addr);
     assert_eq!(
         up.out,
-        json!({ "id": "look", "version": 1, "state": "open", "long": [] })
+        json!({ "id": "look", "version": 1, "state": "open", "long": [], "page": page })
     );
 
     let nothing = board.eng(&["inbox"]);

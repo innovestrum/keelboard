@@ -2,7 +2,8 @@
 //!
 //! The store holds asks, the owner's answers and the event log they project from; the server puts
 //! it behind HTTP, with the attachments asks name. `page` is the owner's default page and `api` what
-//! it calls. `client` makes the agents' calls, for the command line in `cli` and the MCP server in `mcp`.
+//! it calls. `client` makes the agents' calls, for the command line in `cli`, the MCP server in `mcp` and
+//! Claude Code's hook in `hook`.
 
 pub mod access;
 pub mod api;
@@ -15,6 +16,7 @@ pub mod client;
 pub mod config;
 mod data_dir;
 pub mod error;
+pub mod hook;
 pub mod http;
 mod language;
 pub mod listening;

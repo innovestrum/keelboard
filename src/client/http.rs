@@ -17,7 +17,8 @@ const MAX_HEADERS: usize = 64;
 const MAX_BODY: u64 = 1 << 30;
 
 pub(super) trait Dial: Send + Sync {
-    fn dial(&self) -> io::Result<Box<dyn Stream>>;
+    /// Within `limit` for each address, but no longer than [`CONNECT_WITHIN`].
+    fn dial(&self, limit: Duration) -> io::Result<Box<dyn Stream>>;
 }
 
 /// A connection to the board.
@@ -32,14 +33,16 @@ pub(super) trait Stream: Read + Write {
 pub(super) struct Loopback(pub Address);
 
 impl Dial for Loopback {
-    fn dial(&self) -> io::Result<Box<dyn Stream>> {
+    fn dial(&self, limit: Duration) -> io::Result<Box<dyn Stream>> {
+        // Zero would be refused.
+        let limit = limit.clamp(Duration::from_millis(1), CONNECT_WITHIN);
         let mut last = io::Error::other("the name has no address on this computer");
         // `localhost` is whatever the computer's own list says, so each address is looked at too.
         for addr in (&*self.0.host, self.0.port).to_socket_addrs()? {
             if !addr.ip().is_loopback() {
                 continue;
             }
-            match TcpStream::connect_timeout(&addr, CONNECT_WITHIN) {
+            match TcpStream::connect_timeout(&addr, limit) {
                 Ok(stream) => return Ok(Box::new(stream)),
                 Err(e) => last = e,
             }
@@ -103,7 +106,7 @@ pub(super) fn exchange(
     request: &Request,
     limit: Duration,
 ) -> Result<Reply, Broken> {
-    let mut stream = dial.dial().map_err(Broken::NotConnected)?;
+    let mut stream = dial.dial(limit).map_err(Broken::NotConnected)?;
     stream.give(limit).map_err(Broken::Lost)?;
     // A failed write isn't the end: a board that refuses a push answers first and closes later.
     let sent = send(&mut *stream, host, caller, request);
@@ -237,7 +240,7 @@ mod tests {
     }
 
     impl Dial for &'static str {
-        fn dial(&self) -> io::Result<Box<dyn Stream>> {
+        fn dial(&self, _: Duration) -> io::Result<Box<dyn Stream>> {
             Ok(Box::new(Said(self.as_bytes().to_vec())))
         }
     }

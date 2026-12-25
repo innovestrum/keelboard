@@ -1,0 +1,65 @@
+{
+  "description": "Claude's own questions are on the board as well as in the chat, and the first answer counts",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook say-where",
+            "timeout": 20,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook ask-user-question --wait 8h",
+            "timeout": 29100,
+            "onFailure": "continue"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}
