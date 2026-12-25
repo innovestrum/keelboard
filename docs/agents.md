@@ -114,7 +114,7 @@ A session that is open already needs `/reload-plugins`. An MCP server that you a
 | A question where you may choose several options, or one with a preview | It is in the chat only, together with the others of the same call ([#149](https://github.com/innovestrum/keelboard/issues/149)) |
 | No board or no program | The questions are in the chat only, as without the plugin |
 
-- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it. Pictures of an ask don't load in that window yet ([#147](https://github.com/innovestrum/keelboard/issues/147)).
+- **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
 - **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "in the chat only". "no keelboard program here" can also mean that the desktop app doesn't find it: it may not know the `PATH` of your terminal.
 - **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. This doesn't update the program: [install it](#install-it) again.
