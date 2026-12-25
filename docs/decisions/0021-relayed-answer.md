@@ -1,6 +1,6 @@
 # 0021: An agent relays an answer that the owner gave elsewhere
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-25, [#145 decision](https://github.com/innovestrum/keelboard/issues/145#issuecomment-8076442303))
 - Issue: #145. What the owner decided is there: an agent confirms nothing without them, but it may put up an answer they have given in another chat or channel, with evidence
 - Builds on: [0012](0012-how-an-ask-ends.md), [0014](0014-agent-calls.md), [0020](0020-trace-of-an-answer.md). What it changes in them: [below](#what-this-moves)
 

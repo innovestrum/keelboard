@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-22, [#15 decision](https://github.com/innovestrum/keelboard/issues/15#issuecomment-7952723051))
 - Issue: #15
 - Changed by #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth tool, `template`
-- Changed by [0021](0021-relayed-answer.md) (#145, proposed): a seventh tool, `relay`
+- Changed by [0021](0021-relayed-answer.md) (#145): a seventh tool, `relay`
 - Changed by [0019](0019-two-doors.md) (#141, proposed): `KEELBOARD_ROLE_NAME` in place of a token at the home door, and one line in the introduction: only the owner answers
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
