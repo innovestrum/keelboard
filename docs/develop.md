@@ -52,13 +52,13 @@ Nearly every source and test file says in its first lines what it is for, and ma
 
 ## How light and fast it is
 
-The numbers in the README and in `assets/light.svg`, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. New ones go into this table, the picture (its bars and its `desc` too) and the README's text and `alt` in one change.
+The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
 
 | What | Value | How |
 |---|---|---|
 | Memory, keelboard | 3.8 to 3.9 MB just started, 4.7 to 4.9 with 100 asks without files | `footprint <pid>` on macOS, without Docker, 3 runs |
 | Memory, Claude Code 2.1.358 | 67 to 172 MB, 8 sessions, median 90 | `footprint <pid>`, the `claude` process alone, without what it starts |
-| Memory in the container | 5.2 MB with 100 asks without files; at most 6.5 with 100 pictures and 20 agents waiting; at most 7.6 on the board in use | `docker exec keelboard grep -E 'VmRSS\|VmHWM' /proc/1/status`. Another meter than `footprint`: never in one row with it |
+| Memory in the container | 5.2 MB with 100 asks without files; at most 6.5 with 100 pictures and 20 agents waiting; at most 7.6 on the board in use. The board's process alone: what Docker itself needs isn't counted | `docker exec keelboard grep -E 'VmRSS\|VmHWM' /proc/1/status`. Another meter than `footprint`: never in one row with it |
 | Program on a Mac | 4.5 MB; Claude Code 340 MB | `ls -lL` on both files, `cargo build --release --locked` |
 | Image | 7.0 MB packed, 15.7 MB of files, 10.3 of them Alpine | `docker save keelboard \| gzip -c \| wc -c`; the files from `docker history` |
 | CPU in Docker | 0.08% of one core with 100 asks and nobody there, over 9 minutes; 0.13% on the board in use, over 43. The board alone 0.01% and 0.05%, the rest mostly Docker's health check | `docker exec keelboard head -1 /sys/fs/cgroup/cpu.stat`; the board alone: fields 14 and 15 of `/proc/1/stat`, in 1/100 s. Read them twice and divide by the time between |
