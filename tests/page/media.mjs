@@ -62,10 +62,17 @@ const CLIP = readFileSync(new URL("clip.mp4", import.meta.url));
 /** The example that docs/agents.md leads to. */
 const SLIDER = readFileSync(new URL("../../docs/examples/free-delivery.html", import.meta.url), "utf8");
 
-/** A template of an agent that wants the window all the time, and says how often it has asked. */
+/**
+ * A template of an agent that wants the window all the time, and says how often it has asked. It wants the focus only
+ * so often that the page doesn't stop it for that: more than MOST_GRABS (src/page/stage.js) don't fit into AT_WORK
+ * (src/page/press.js). At every 20 ms it was stopped or not by a hair, and one that is stopped shows nothing here.
+ */
 const GREEDY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 200px">Here</p>
-  <script>window.tries = 0; setInterval(() => {
-    focus();
+  <script>window.tries = 0; let focused = 0; setInterval(() => {
+    if (performance.now() - focused >= 300) {
+      focused = performance.now();
+      focus();
+    }
     parent.postMessage({ keelboard: 1, full: true, height: 9000 }, { targetOrigin: "*", includeUserActivation: true });
     window.tries++;
   }, 20);</script>`;
@@ -451,6 +458,8 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const staysAway = async (opened, after) => {
         await seconds(PRESS_IS_OVER);
         assert.equal(await page.get("window.opened"), opened, `it has the window after ${after}`);
+        // Else it couldn't have the window anyway. Before the first press in it Chrome refuses it the focus.
+        assert.equal(await page.get(`${cardOf("one")}.stage.isInside()`), opened > 0, `whether it has the focus after ${after}`);
       };
       await onPage(page, { x: 4, y: 300 });
       await staysAway(0, "a press on the page");
