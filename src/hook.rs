@@ -26,6 +26,8 @@ const LOOK: Duration = Duration::from_secs(1);
 const CALL: Duration = Duration::from_secs(5);
 /// A restart of the board fits in. After it the owner may be waiting in the chat.
 const AWAY: Duration = Duration::from_secs(60);
+/// Before an ask is read again whose answer has just changed.
+const PAUSE: Duration = Duration::from_millis(200);
 const PARENT_CHECK: Duration = Duration::from_secs(1);
 
 /// Why the question is left to the chat.
@@ -230,14 +232,6 @@ impl Asked {
         })
     }
 
-    /// Whether the owner has answered what Claude asked. Another agent of the role may have corrected the ask,
-    /// before the answer or after it, and has then taken it over.
-    fn is_the_same_in(&self, read: &Value) -> bool {
-        let same = |field| read["ask"][field] == self.ask[field];
-        ["title", "question", "options"].into_iter().all(same)
-            && read["answer"]["corrected"] != true
-    }
-
     /// The answer in the words that Claude gets.
     fn words_of(&self, answer: &Value) -> Option<String> {
         let note = answer["note"].as_str().filter(|note| !note.is_empty());
@@ -320,7 +314,7 @@ impl Round {
                 Standing::Answered => return Ok(()),
                 Standing::Waiting => cursor = moved,
                 // With the old cursor the same comes again, at once or when the board is back.
-                Standing::Unclear => {}
+                Standing::Unclear => thread::sleep(PAUSE),
             }
         }
     }
@@ -358,22 +352,29 @@ impl Round {
 
     fn now(&self, ask: &Asked) -> Result<Now, ClientError> {
         let read = self.client.read(&ask.id)?;
-        let answer = &read["answer"];
-        if !ask.is_the_same_in(&read) {
+        let state = read["state"].as_str().unwrap_or_default();
+        let is_settled = state == "settled";
+        // Another agent of the role may have corrected the ask, before the answer or after it, and has then
+        // taken it over: the owner has answered something else than Claude asked. Settling is a version too.
+        let State::Up(pushed) = ask.state else {
+            return Ok(Now::Gone);
+        };
+        if read["version"] != pushed + i64::from(is_settled) {
             return Ok(Now::Gone);
         }
-        Ok(match read["state"].as_str().unwrap_or_default() {
+        let answer = &read["answer"];
+        Ok(match state {
             "open" | "later" | "reopened" => Now::Waiting,
             "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
-                version: answer["answerVersion"].as_i64(),
+                version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
                 text,
             }),
             _ => Now::Gone,
         })
     }
 
-    /// Only an answer that is locked goes to Claude. One without a version is already: another agent of the
-    /// role was faster.
+    /// Only an answer that is locked goes to Claude. One without a version is already: by another agent of the
+    /// role, or by a call of ours whose reply was lost.
     fn settle(
         &self,
         ask: &mut Asked,
@@ -407,7 +408,8 @@ impl Round {
                 Err(_) => continue,
             };
             match &*refused {
-                "answered" if hands_on => {
+                // Closed: it is settled, or another agent has withdrawn it.
+                "answered" | "closed" if hands_on => {
                     if let Ok(Now::Said { version, text }) = self.now(ask) {
                         // If that fails, the answer stays in the role's inbox.
                         let _ = self.settle(ask, version, text);

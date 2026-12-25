@@ -333,7 +333,8 @@ fn an_ask_that_the_owner_removes_or_another_agent_changes_is_no_answer() {
     for (field, value, is_answered) in [
         ("question", json!("Which shop is deleted?"), false),
         ("options", json!([{ "key": "b", "label": "Yes" }]), false),
-        ("why", json!("Something new."), true),
+        ("why", json!("Something new."), false),
+        ("why", json!("Something newer."), true),
     ] {
         let before = up(&board, 0);
         let child = given(hook(&board, "30s"), &two);
@@ -364,6 +365,46 @@ fn an_ask_that_the_owner_removes_or_another_agent_changes_is_no_answer() {
         let ask = board.store(move |s| s.ask(&id).unwrap().unwrap().doc);
         assert_eq!(ask["status"], "open", "it stays for the other agent");
     }
+}
+
+#[test]
+fn an_answer_that_is_locked_already_is_handed_on() {
+    let board = Served::new();
+    let two = call(&[question(COLOUR), question(PLACE)]).to_string();
+    let child = given(hook(&board, "30s"), &two);
+    let ids = up(&board, 2);
+    says(&board, &ids[0], Some("b"), "");
+    let settle = [
+        "settle",
+        &ids[0],
+        "--answer",
+        "1",
+        "--record",
+        "another agent",
+    ];
+    let settled = board.command("engineering", &settle).output().unwrap();
+    assert!(settled.status.success(), "{settled:?}");
+    says(&board, &ids[1], Some("a"), "");
+    let started = Instant::now();
+    let answers = ended(child).0["updatedInput"]["answers"].clone();
+    assert_eq!(answers, json!({ COLOUR: "Blue", PLACE: "Red" }));
+    assert!(started.elapsed() < Duration::from_secs(10));
+
+    // The board does it, and no reply comes through.
+    let proxy = Proxy::new(board.addr, |_, request| {
+        match request.starts_with("POST /api/agent/settle") {
+            true => Act::Cut(9),
+            false => Act::Pass,
+        }
+    });
+    let mut command = hook(&board, "60s");
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let child = given(command, &call(&[question(COLOUR)]).to_string());
+    let mut new = up(&board, 3);
+    new.retain(|id| !ids.contains(id));
+    says(&board, &new[0], Some("b"), "");
+    let answers = ended(child).0["updatedInput"]["answers"].clone();
+    assert_eq!(answers, json!({ COLOUR: "Blue" }));
 }
 
 #[test]
