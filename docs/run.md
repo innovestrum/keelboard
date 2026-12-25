@@ -189,7 +189,7 @@ Each has keys of its own: `docker exec keelboard-shop keelboard owner-key --copy
 
 ## Remove
 
-**This deletes the board on that volume:** every ask and answer, the keys, and the backups that are there. To keep it, [export](#by-hand) it first.
+**This deletes the board on that volume:** every ask and answer, the keys, and the backups that are there. To keep the asks and answers, [export](#by-hand) the board first. An export has no keys and none of the older backups.
 
 ```sh
 docker rm -f keelboard && docker volume rm keelboard-data && docker rmi keelboard
