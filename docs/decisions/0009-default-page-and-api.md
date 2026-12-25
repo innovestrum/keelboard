@@ -376,10 +376,10 @@ The owner's trial had four ended asks take up half the page. A first version fol
 
 *Proposed.* Until now the row of an ask that had ended stayed until the owner sent something, went to the archive or came back to the tab. With the Claude Code plugin asks often go away again: Esc in the terminal, the end of a session. With the terminal beside the browser the tab is never hidden, so the list filled with ended asks until a reload.
 
-- **The row leaves by itself after 5 s of rest:** 5 s after the end, and after the pointer, the focus or a finger was last on the list. While the pointer or the focus is in the list, no ended row leaves by itself, so nothing moves under a click and the keyboard loses nothing. Nothing is announced.
+- **The row leaves by itself after 5 s of rest:** 5 s after the end, and after the pointer, the focus or a finger was last on the list. While the pointer or the focus is in the list, an ended row neither leaves by itself nor goes to "Ended": it says how it ended where it stands. So it moves nothing under a click, and the keyboard loses nothing. Nothing is announced.
 - **One rule for every end:** withdrawn, replaced, settled, removed in another browser, or gone from the board. After sending, "2 answers sent" stays on the button until the owner goes on, also when the asks have left.
 - **These stay:** the open ask, and one with something the owner hasn't sent.
-- **The open ask has "Dismiss",** which so far only one with unsent text had. The next ask opens, or the page says that there is none. If the owner goes to another ask instead, the row leaves like the others.
+- **The open ask has "Dismiss",** which so far only one with unsent text or off the board had. The next ask opens, or the page says that there is none. If the owner goes to another ask instead, the row leaves like the others.
 - **What the owner does still takes them all at once,** the open one too: to send, to dismiss, to go to the archive, to come back to the tab.
 - **A role whose last ask has left this way keeps its button** until then. On a phone the question would otherwise move up under the owner's eyes.
 - **To come back to the window isn't to come back to the tab.** The owner mostly does it by a click into the page, and another ask or row would then stand under that click.

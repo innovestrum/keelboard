@@ -75,6 +75,8 @@ class Card {
     this.gone = false;
     /** The board's refusal, when it was one of `FINAL`. */
     this.refusal = "";
+    /** The part of the list in which its row stands. */
+    this.placedIn = "";
     /** The write that is on its way: "answer", "remove" or none. */
     this.sending = "";
     /** The answer that went last and got no word yet: `{ form, body, stays }`. */
@@ -180,7 +182,7 @@ class Card {
   /** Where it stands in the list. */
   get group() {
     if (!isOfRole(this)) return "others";
-    if (this.closed || this.gone) return "ended";
+    if (this.closed || this.gone) return (isAtList() && this.placedIn) || "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";
   }
@@ -513,8 +515,8 @@ class Card {
   }
 
   /**
-   * The ask left the board. True while the card has something the owner must still see, and while they look at it:
-   * another ask in its place would come under their hand.
+   * The ask left the board. True if the card has something the owner must still see, or while they look at it:
+   * another ask in its place would come under their hand. Its row leaves like that of any other that has ended.
    */
   leave(replaced) {
     this.gone = true;
@@ -932,10 +934,6 @@ class Card {
 
   /** The owner has seen how it ended, and what the card was kept for. A closed ask itself stays on the board. */
   dismiss() {
-    if (this.gone) {
-      this.discard();
-      return;
-    }
     this.setDraft(null);
     this.refusal = "";
     this.tell("");

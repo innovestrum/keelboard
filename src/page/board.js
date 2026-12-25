@@ -103,8 +103,9 @@ function arrange() {
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
   let moved = false;
-  for (const group of GROUPS) {
-    const those = cardsIn(group);
+  // All of them first: a row that is put in anew has no focus for a moment, and the list seems left.
+  for (const [group, those] of GROUPS.map((group) => [group, cardsIn(group)])) {
+    for (const card of those) card.placedIn = group;
     tie(those);
     const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
@@ -221,8 +222,10 @@ function tidy() {
 const REST = 5_000;
 let resting;
 
-/** A touch screen says of what was touched last that a pointer is over it. */
-const isAtList = () => (withMouse.matches && list.matches(":hover")) || list.contains(document.activeElement);
+/** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
+let isPointedAt = false;
+/** Until the owner has left it, no ended row leaves the list or goes to another place in it. */
+const isAtList = () => isPointedAt || list.contains(document.activeElement);
 
 function restList() {
   clearTimeout(resting);
@@ -247,7 +250,7 @@ function dropGone(asks) {
   const ids = new Set(asks.map((ask) => ask.id));
   for (const card of [...cards.values()]) {
     if (keys.has(card.key) || card.gone || card.sending) continue;
-    if (!card.leave(ids.has(card.ask.id)) && !isAtList()) card.discard();
+    card.leave(ids.has(card.ask.id));
   }
 }
 
@@ -343,7 +346,8 @@ async function watch() {
   }
 }
 
-for (const sign of ["pointerleave", "pointerdown", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
+for (const sign of ["pointerenter", "pointerleave"]) list.addEventListener(sign, () => (isPointedAt = sign === "pointerenter"));
+for (const sign of ["pointerleave", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
 wide.addEventListener("change", () => {
   showRow();
   renderWay();

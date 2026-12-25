@@ -22,12 +22,12 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
     // All of it at once, for each wait is one of seconds.
     async "an ask that ends leaves the list by itself, and nothing moves under the pointer, the keyboard or a finger"() {
       await fresh();
-      for (const id of ["open", "note", "plain", "keys", "off", "last"]) await push(id);
+      for (const id of ["open", "note", "plain", "old", "keys", "off", "last"]) await push(id);
       await push("sent", { role: "design" });
       const tab = async (options) => {
         const page = await openTab(options);
         await page.load();
-        await page.until("the asks show", `document.querySelectorAll("#list button").length === 7`);
+        await page.until("the asks show", `document.querySelectorAll("#list button").length === 8`);
         await page.get("window.isSame = true");
         return page;
       };
@@ -45,31 +45,37 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
       await sendAll(phone);
       await phone.until("it is sent", `${SEND} === "1 answer sent" && ${OPENED} === "open"`);
 
+      const [all, held] = [[away, pointing, typing, phone], [pointing, typing]];
+      for (const page of held) await page.until("the answer shows", `${cardOf("sent")}.group === "sent"`);
+      await push("new", { replaces: "old" });
+      for (const page of all) await page.until("the newer one is there", `${part("old", "tag")}.textContent === "Replaced"`);
+      const rows = await pointing.get(ROWS);
+
       for (const id of ["open", "note", "plain", "keys", "off"]) await board("withdraw", { id });
       await board("settle", { id: "sent" });
-      const all = [away, pointing, typing, phone];
-      for (const page of all) await page.until("the list says that it has ended", `${ENDED}.includes("plain") && ${ENDED}.includes("sent")`);
+      for (const page of [away, phone]) await page.until("the list says that it has ended", `${ENDED}.includes("plain") && ${ENDED}.includes("sent")`);
       await board("delete", { id: "off" });
-      await pointing.until("its row says that it is off the board", `${part("off", "tag")}.textContent === "Off the board"`);
-      const [rows, heard, top] = [await pointing.get(ROWS), await phone.get(HEARD), await phone.get(`opened.root.getBoundingClientRect().top`)];
+      for (const page of all) await page.until("its row says that it is off the board", `${part("off", "tag")}.textContent === "Off the board"`);
+      for (const page of held) assert.equal(await page.get(`${part("plain", "tag")}.textContent`), "Withdrawn");
+      const [heard, top] = [await phone.get(HEARD), await phone.get(`opened.root.getBoundingClientRect().top`)];
 
       // The open one says how it ended, and the note isn't lost.
-      await away.until("the list has only what waits, is open or wasn't sent", `${LISTED} === "last,open,note"`);
+      await away.until("the list has only what waits, is open or wasn't sent", `${LISTED} === "last,new,open,note"`);
       assert.match(await away.get(SHOWN), /The agent has withdrawn this ask\./);
       assert.equal(await away.get(`${part("note", "tag")}.textContent`), "Not sent");
-      await phone.until("a phone's too", `${LISTED} === "last,open"`);
+      await phone.until("a phone's too", `${LISTED} === "last,new,open"`);
       assert.equal(await phone.get(SEND), "1 answer sent", "the owner doesn't see any more that it went");
       assert.equal(await phone.get(HEARD), heard, "a screen reader hears of it");
       assert.equal(await phone.get(BUTTONS), "all,design,engineering");
       assert.equal(await phone.get(`opened.root.getBoundingClientRect().top`), top, "the question has moved");
       await seconds(0.7);
-      assert.deepEqual(await pointing.get(ROWS), rows, "something moved under the pointer");
+      for (const page of held) assert.deepEqual(await page.get(ROWS), rows, "something moved under the owner's hand");
       assert.equal(await typing.get(`document.activeElement === ${part("keys", "head")}`), true, "the keyboard is lost");
 
       // One press, and the next one is there with the keyboard.
       assert.equal(await away.get(`Boolean(${part("open", "dismiss")}.offsetParent)`), true, "it has no button to go on");
       await away.get(`${part("open", "dismiss")}.focus(); ${part("open", "dismiss")}.click()`);
-      assert.deepEqual(await away.get(`[${OPENED}, document.activeElement === ${part("last", "heading")}, ${LISTED}]`), ["last", true, "last,note"]);
+      assert.deepEqual(await away.get(`[${OPENED}, document.activeElement === ${part("last", "heading")}, ${LISTED}]`), ["last", true, "last,new,note"]);
       await away.get(`${part("note", "head")}.click()`);
       assert.match(await away.get(SHOWN), /The agent has withdrawn this ask\. Your text was not sent\.[^]*my own words/);
 
@@ -79,11 +85,18 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
       await pressRow(pointing, "last");
       await pointing.until("the last one is open", `${OPENED} === "last"`);
       assert.deepEqual(await pointing.get(ROWS), rows, "something moved under the pointer");
-      await pointAt(pointing, { x: 700, y: 600 });
-      await typing.get(`opened.part.heading.focus()`);
-      await pointing.until("they leave once the pointer has", `${LISTED} === "last"`);
-      await typing.until("and once the keyboard has", `${LISTED} === "last,open"`);
-      assert.equal(await typing.get(`document.activeElement === opened.part.heading`), true, "the keyboard is lost");
+      // They rest once more after that, and don't leave the moment the pointer is off them.
+      const goneAfter = async (page, leave, rest) => {
+        const start = Date.now();
+        await leave();
+        await page.until("they leave once the owner has left the list", `${LISTED} === "${rest}"`);
+        assert(Date.now() - start > 4_500, `after ${Date.now() - start} ms`);
+      };
+      await Promise.all([
+        goneAfter(pointing, () => pointAt(pointing, { x: 700, y: 600 }), "last,new"),
+        goneAfter(typing, () => typing.get(`opened.part.heading.focus()`), "last,new,open"),
+      ]);
+      assert.deepEqual(await typing.get(`[${ENDED}, document.activeElement === opened.part.heading]`), ["open", true]);
 
       for (const page of all) assert.equal(await page.get("window.isSame"), true, "it was loaded anew");
       for (const page of all.slice(1)) await page.close();
