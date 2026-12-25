@@ -535,7 +535,9 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
       const anew = `<button>Harmless</button><script>${waiting(steal)}
         // Not between the press and the end of it: where the browser doesn't tell, any word would be one of the press.
-        addEventListener("message", ({ data }) => data.ping && (left || !pressed) && say({ pong: data.ping }));
+        let isTouched = false;
+        addEventListener("pointerdown", () => (isTouched = true));
+        addEventListener("message", ({ data }) => data.ping && (left || !isTouched) && say({ pong: data.ping }));
         window.isMute = true;</script>`;
       const templates = {
         steals: waits(`${steal} ask.answer({ choice: "b" });`),
@@ -723,6 +725,21 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       });
       await settle();
       assert.equal(await page.get(isInside), true, "a press in it is lost");
+      // While the page waits for a button it can't tell a press in there from a grab, so none counts against the template.
+      const send = await page.get(`(() => { const { x, y } = byId("send-all").getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`);
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...send, button: "left", clickCount: 1 });
+      for (let grabs = 0; grabs < 7; grabs++) {
+        await page.get(`${part("one", "heading")}.focus()`);
+        await seconds(0.05);
+        await frame.get("grab()");
+        await page.until("the page has the focus back", isAt("heading"));
+        await seconds(0.05);
+      }
+      assert.equal(await page.get(`acting !== null && ${cardOf("one")}.stage.grabs === 0`), true, "it counts against it");
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: send.x - 300, y: send.y, button: "left", clickCount: 1 });
+      await seconds(0.5);
+      await pressIn(page, frame, "one", "input");
+      await settle();
       // Out of it by Tab, a key that the page doesn't see, long after the last one that it did.
       await seconds(1);
       await page.press("Tab");

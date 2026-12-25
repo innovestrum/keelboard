@@ -133,10 +133,11 @@ window.addEventListener("focusout", ({ target }) => {
 });
 
 /**
- * A template that took the focus back: up to Chromium 157 it can at any time, and in a newer one until it has heard
- * that the owner has left, which on a slow computer takes a while. The owner goes in by Tab or by a press, of which the browser tells the page
- * before the focus moves, however slow all of it is. A screen reader goes in by neither, and looks just like a
- * template that waited: so this ends soon after what the owner did last on the page.
+ * A template that took the focus back: up to Chromium 157 it can at any time, and in a newer one after a press in it
+ * until the browser has heard from the page that the owner has left, which on a slow computer takes a while.
+ * The owner goes in by Tab or by a press, of which the browser tells the page before the focus moves, however slow all
+ * of it is. A screen reader goes in by neither, and looks just like a template that waited: so this ends soon after
+ * what the owner did last on the page.
  */
 window.addEventListener("blur", () => {
   const from = losing;
