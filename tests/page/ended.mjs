@@ -53,10 +53,10 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
 
       for (const id of ["open", "note", "plain", "keys", "off"]) await board("withdraw", { id });
       await board("settle", { id: "sent" });
-      for (const page of [away, phone]) await page.until("the list says that it has ended", `${ENDED}.includes("plain") && ${ENDED}.includes("sent")`);
+      await away.until("the list says that it has ended", `${ENDED}.includes("plain") && ${ENDED}.includes("sent")`);
       await board("delete", { id: "off" });
       for (const page of all) await page.until("its row says that it is off the board", `${part("off", "tag")}.textContent === "Off the board"`);
-      for (const page of held) assert.equal(await page.get(`${part("plain", "tag")}.textContent`), "Withdrawn");
+      for (const page of all) assert.equal(await page.get(`${part("plain", "tag")}.textContent`), "Withdrawn");
       const [heard, top] = [await phone.get(HEARD), await phone.get(`opened.root.getBoundingClientRect().top`)];
 
       // The open one says how it ended, and the note isn't lost.
@@ -106,6 +106,13 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
         goneAfter(typing, () => typing.get(`opened.part.heading.focus()`), "last,new,open"),
       ]);
       assert.deepEqual(await typing.get(`[${ENDED}, document.activeElement === opened.part.heading]`), ["open", true]);
+
+      // Nothing came from the board while the pointer was there, and it has only just left.
+      await pointAt(away, await middleOf(away, "last"));
+      await pointAt(away, { x: 700, y: 600 });
+      await board("withdraw", { id: "new" });
+      await away.until("its row says so", `${part("new", "tag")}.textContent === "Withdrawn"`);
+      assert.equal(await away.get(ENDED), "note", "it went elsewhere at once");
 
       for (const page of all) assert.equal(await page.get("window.isSame"), true, "it was loaded anew");
       for (const page of all.slice(1)) await page.close();

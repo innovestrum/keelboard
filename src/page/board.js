@@ -359,7 +359,13 @@ for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["t
     if (pointerType !== "touch") isPointedAt = isOn;
   }, { passive: true });
 }
-for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout", "scroll"]) list.addEventListener(sign, restList, { passive: true });
+for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
+  list.addEventListener(sign, () => {
+    holdsEnded = true;
+    restList();
+  }, { passive: true });
+}
+list.addEventListener("scroll", restList, { passive: true });
 wide.addEventListener("change", () => {
   showRow();
   renderWay();
