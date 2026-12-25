@@ -134,9 +134,11 @@ class Placement {
     this.show();
   }
 
-  /** Until the next frame stands here, as after a correction, its room is kept. */
+  /** Until the next frame stands here, after a correction or when the owner comes back to the ask, its room is kept. */
   stop() {
-    if (this.kept && this.root.offsetHeight) this.root.style.minHeight = `${this.root.offsetHeight}px`;
+    // Of an ask that the owner has left nothing is laid out any more.
+    const height = this.root.offsetHeight || this.stage.height;
+    if (this.kept && height) this.root.style.minHeight = `${height}px`;
     this.sizes?.disconnect();
     this.show();
   }

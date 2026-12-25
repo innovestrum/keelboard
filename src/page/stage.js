@@ -84,7 +84,8 @@ window.addEventListener("keydown", (event) => {
   event.preventDefault();
   fullStage().bar.lastChild.click();
 });
-onRightClick(() => Boolean(fullStage()), () => fullStage().bar.lastChild.click());
+const closeFull = () => fullStage()?.bar.lastChild.click();
+onRightClick(() => Boolean(fullStage()), closeFull);
 
 /** As the page draws its other icons (index.html): a mouse with its right button filled. */
 function rightButton() {
@@ -341,11 +342,9 @@ class Stage {
     if (pressed && this.isOurGallery) leaveStages(this);
     if (full === true) this.enlarge(isPressed, this.takeKey("KeyF"));
     if (full === false && this.giveBack) {
-      // It was closed by a press in there, which is no reason to open it again or to choose.
-      if (TELLS) {
-        Object.assign(this, { pressedAt: -Infinity, leftAt: performance.now() });
-        useUp();
-      }
+      // The press that closed it is as good as one on "Close": no reason to open it again or to choose. Where the
+      // browser doesn't say whose press it was, that holds up the next one too, so not for our own code.
+      if (TELLS || !this.ours) leaveStages();
       this.shrink();
     }
     if (Array.isArray(show) && show.every(Number.isFinite) && (this.isInside() || this.isKeyed())) this.scrollTo(show);
@@ -513,7 +512,10 @@ class Stage {
     const { options, title, status } = this.ask;
     const label = labelOf(this.ask, this.owner.marks().choice);
     const none = status === "open" && options?.length ? t("options.none") : quoted(title);
-    this.bar.firstChild.replaceChildren(...(label === null ? [none] : tParts("options.chosen", { option: quoted(label) })));
+    const chosen = label === null ? [none] : tParts("options.chosen", { option: quoted(label) });
+    const isTakenBack = this.owner.isTakenBack?.();
+    // Of an answer that the agent has already, the bar goes on to say what that is.
+    this.bar.firstChild.replaceChildren(...(isTakenBack ? [t("answer.takenBack"), ...(label === null ? [] : [" ", ...chosen])] : chosen));
     this.bar.children[1].replaceChildren(...windowKeys(this));
   }
 

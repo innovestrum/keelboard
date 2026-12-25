@@ -73,7 +73,7 @@
   .aside > .row.runs { height: var(--run); overflow: hidden auto; padding: 0; }
   /* The option or the name beside its small picture, in a wide tile. */
   .row.side { grid-template-rows: auto; }
-  .row.side > div { grid-row: auto; grid-template: auto / var(--thumb-wide) minmax(0, 1fr); column-gap: 8px; }
+  .row.side > div { grid-row: auto; grid-template: auto / var(--thumb-wide) minmax(0, 1fr); column-gap: 8px; align-content: stretch; }
   .row button:focus-visible { outline-offset: -3px; }
   .thumb { position: relative; display: block; width: 100%; height: var(--thumb); min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); background: var(--stage); color: var(--muted); font-size: 12px; line-height: 1.4; }
   .thumb :is(img, video) { display: block; width: 100%; height: 100%; object-fit: scale-down; }

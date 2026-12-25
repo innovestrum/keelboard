@@ -357,9 +357,10 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 /* ---- the keys, while they are on and there is a keyboard ---- */
 
-kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
+.keys [data-part="noteLabel"]::after { margin-left: var(--xs); vertical-align: 1px; content: var(--KeyN, "N") / ""; }
 /* The key and the button of the mouse that close it, of one size. */
 .window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
 .right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
@@ -378,6 +379,11 @@ kbd, .keys .option::before, .keys #archive-link::after, .keys [data-part="later"
 @media (width >= 1440px) {
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
 }
+/* With four in one row the longest words have no room for it. The legend has it at every width. */
+@media (1440px <= width < 1900px) {
+  .keys [data-part="back"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; font-size: 13px; content: "⌫" / ""; }
+}
+#keys .erase { font-size: 13px; }
 
 /* The number stands where the circle was, which is still there for the pointer and a screen reader. */
 .keys [data-part="options"] { counter-reset: option; }
