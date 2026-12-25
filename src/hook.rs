@@ -355,7 +355,8 @@ impl Round {
         let state = read["state"].as_str().unwrap_or_default();
         let is_settled = state == "settled";
         // Another agent of the role may have corrected the ask, before the answer or after it, and has then
-        // taken it over: the owner has answered something else than Claude asked. Settling is a version too.
+        // taken it over: the owner has answered something else than Claude asked. Settling is a version too, and
+        // so is reopening what that agent has settled.
         let State::Up(pushed) = ask.state else {
             return Ok(Now::Gone);
         };
@@ -364,7 +365,7 @@ impl Round {
         }
         let answer = &read["answer"];
         Ok(match state {
-            "open" | "later" | "reopened" => Now::Waiting,
+            "open" | "later" => Now::Waiting,
             "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
                 version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
                 text,

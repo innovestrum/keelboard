@@ -390,7 +390,27 @@ fn an_answer_that_is_locked_already_is_handed_on() {
     assert_eq!(answers, json!({ COLOUR: "Blue", PLACE: "Red" }));
     assert!(started.elapsed() < Duration::from_secs(10));
 
+    // Also if the other question gets no answer.
+    let child = given(hook(&board, "3s"), &two);
+    let mut late = up(&board, 4);
+    late.retain(|id| !ids.contains(id));
+    says(&board, &late[0], Some("b"), "");
+    let settle = [
+        "settle",
+        &late[0],
+        "--answer",
+        "1",
+        "--record",
+        "another agent",
+    ];
+    let settled = board.command("engineering", &settle).output().unwrap();
+    assert!(settled.status.success(), "{settled:?}");
+    let (reply, err) = ended(child);
+    let context = reply["additionalContext"].as_str().unwrap_or(&err);
+    assert!(context.contains("Blue"), "{context}");
+
     // The board does it, and no reply comes through.
+    let ids = up(&board, 4);
     let proxy = Proxy::new(board.addr, |_, request| {
         match request.starts_with("POST /api/agent/settle") {
             true => Act::Cut(9),
@@ -400,7 +420,7 @@ fn an_answer_that_is_locked_already_is_handed_on() {
     let mut command = hook(&board, "60s");
     command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
     let child = given(command, &call(&[question(COLOUR)]).to_string());
-    let mut new = up(&board, 3);
+    let mut new = up(&board, 5);
     new.retain(|id| !ids.contains(id));
     says(&board, &new[0], Some("b"), "");
     let answers = ended(child).0["updatedInput"]["answers"].clone();
