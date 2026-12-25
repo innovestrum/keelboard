@@ -120,11 +120,22 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
 
       // A box marked now doesn't vouch for one that was marked before the text changed, on an answer that was sent too.
       await push("many", { ...ASK, options: [{ key: "a", label: "Every page, and the shop" }, OPTIONS[1]] });
-      await page.until("the answer is for an older text", `${lines} !== ""`);
+      await page.until("the answer is for an older text", `${cardOf("many")}.old.length === 1`);
       await keys(page, "Digit2");
       assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.includes("choice"), ${cardOf("many")}.prepared]`), ["a,b", true, false]);
+      await keys(page, "Digit1");
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["b", 0], "the old one is off, and the new one still waits");
+      // The same with a second correction: now both of them were marked before.
+      await keys(page, "Digit1", "Digit2", "Digit2");
+      await push("many", { ...ASK, options: [{ key: "a", label: "Every page, once more" }, OPTIONS[1], OPTIONS[2]] });
+      await page.until("both are old", `${cardOf("many")}.old.length === 1`);
+      await keys(page, "Digit3");
+      await push("many", { ...ASK, options: [{ key: "a", label: "Every page, once more" }, OPTIONS[1], { key: "c", label: "Something else" }] });
+      await page.until("the third too", `${part("many", "options")}.innerText.includes("Something else")`);
       await keys(page, "Digit1", "Digit2");
-      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["", 0]);
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["c", 1], "the text of the third has changed since");
+      await keys(page, "Digit3");
+      assert.equal(await page.get(boxes("many")), "");
       await keys(page, "Digit1");
       assert.equal(await page.get(`${cardOf("many")}.old.length`), 0, "marked anew, on the text of now");
       await keys(page, "Digit1");

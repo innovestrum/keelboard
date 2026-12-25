@@ -350,9 +350,11 @@ class Card {
   /** An option chosen now is for the ask as it stands. The note stays as old as it was. */
   choose(choice) {
     const { held, made, ask, old } = this;
-    // Boxes marked for an older text are still among them: the owner has to check these first.
-    const isOldLeft = ask.several && old.includes("choice") && [...(choice ?? "")].some((key) => held.choice.includes(key));
-    const at = isOldLeft ? made : madeNow(ask, { choice });
+    // Boxes marked for an older text may still be among them, and the owner has to check these first.
+    // Those that were marked since this text came are for it. After another correction they are old too.
+    const marked = made.markedAt === ask.version ? made.marked : (held.choice ?? "");
+    const isOldLeft = ask.several && old.includes("choice") && [...(choice ?? "")].some((key) => marked.includes(key));
+    const at = isOldLeft ? { ...made, marked, markedAt: ask.version } : madeNow(ask, { choice });
     // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
     const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
     this.edited({ ...held, choice }, { ...at, note: made.note, extra: made.extra }, again);
@@ -507,7 +509,7 @@ class Card {
     const { letter } = this;
     this.letter = null;
     // Saved after all, though its reply was lost.
-    if (answered && letter && answer.choice === letter.body.choice && chosenIn(answer) === chosenIn(letter.body) && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
+    if (answered && letter && answer?.choice === letter.body.choice && chosenIn(answer) === chosenIn(letter.body) && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
       this.accepted(answer, letter);
     }
     this.ask = ask;

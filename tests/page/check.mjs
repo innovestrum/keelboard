@@ -2453,6 +2453,21 @@ const checks = {
     await page.until("the board's word counts", `${tagged("one", "Answered: Remove")} && ${shows("1 answer sent: Title one.")}`);
     assert.equal(await page.get(shows("Not sent")), false);
 
+    // Neither was it saved if another device has put the ask off, or has taken the older answer away with it.
+    for (const id of ["three", "four"]) await push(id);
+    await sendAnswer("four", { choice: "a" });
+    await page.until("both are there", `${card("three")} && ${tagged("four", "Answered: Keep")}`);
+    const elsewhere = { three: () => sendAnswer("three", { choice: "later", note: "the same" }), four: () => board("remove", { id: "four" }) };
+    for (const [id, change] of Object.entries(elsewhere)) {
+      await page.intercept(`${base}/api/answers`, async () => {
+        await change();
+        return "lost";
+      });
+      await answer(page, id, id === "four" ? "b" : null, "the same");
+      await page.until(`${id} wasn't sent`, `${SEND} !== "Sending…" && !${shows(`1 answer sent: Title ${id}.`)} && [...cards.values()].some((card) => card.root === ${card(id)} && (card.postponed || card.ask.removedAt))`);
+    }
+    assert.deepEqual(page.problems.filter((text) => text.includes("TypeError")), []);
+
     await open(page, "two");
     await page.get(`${card("two")}.querySelector("textarea").focus()`);
     await page.type("still writing");
