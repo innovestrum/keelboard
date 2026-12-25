@@ -21,7 +21,7 @@ POST /api/agent/relay     {"id":"guest-orders","version":1,"choice":"a","quote":
 |---|---|
 | `id`, `version` | the ask as the agent knows it. The owner has answered that text |
 | `choice` | the key of an option. Without it and `choices` the quote is the answer |
-| `choices` | in place of `choice` for an ask with `several`: a list of keys, empty for none of them (#149, proposed) |
+| `choices` | in place of `choice` for an ask with `several`: a list of keys, empty for none of them (#149) |
 | `quote` | the owner's own words, up to 4,000 characters |
 | `link` | where they said it, up to 500 characters: an address, or a text such as "the team's chat, 9:12" |
 | `record` | where the decision is written down, as with `settle` |
