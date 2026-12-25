@@ -66,7 +66,7 @@ The outside door refuses what the board refused until now, and a role's name is 
 - **A typing mistake makes a new role.** Its asks come up under that name, where the owner sees it, and the answers come back to it, because it is the same setting. If it is mended later, the asks under the old name stay there: `mine` and `inbox` no longer have them until the old name is set again.
 - **Names keep honest agents apart, as tokens did** under one user (0011). An agent can name another role. `keelboard revoke` ends a token, not a name.
 
-**Only the owner answers.** Since nothing stops an agent at home, `keelboard --help` and the MCP server say it in one line. That each answer leaves a trace comes with the second PR.
+**Only the owner answers.** Since nothing stops an agent at home, `keelboard --help` and the MCP server say it in one line. That each answer leaves a trace is [0020](0020-trace-of-an-answer.md).
 
 ### `auth`
 

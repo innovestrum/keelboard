@@ -39,7 +39,7 @@ POST /api/agent/push      {"id":"guest-orders","ask":{"title":"Guest orders at c
                           {"id":"guest-orders","version":1,"state":"open","long":[]}
 
 GET  /api/agent/inbox?since=0
-                          {"cursor":2,"asks":[{"id":"guest-orders","kind":"choice_with_note","answerVersion":1,"choice":"a","label":"Keep and repair them","note":"Only for orders under 500.","at":"2026-12-22T09:42:10.123Z","auth":"owner-key","refs":{"topic":"checkout"}}]}
+                          {"cursor":2,"asks":[{"id":"guest-orders","kind":"choice_with_note","answerVersion":1,"choice":"a","label":"Keep and repair them","note":"Only for orders under 500.","at":"2026-12-22T09:42:10.123Z","auth":"owner-key","via":{"kind":"page","browser":"Chrome, Mac"},"refs":{"topic":"checkout"}}]}
 
    the agent writes the decision down in the project's own records
 
@@ -77,7 +77,7 @@ It looks the same in `inbox`, in `mine?id=`, in the replies and in the refusals 
 
 - **`answerVersion` is there only if the answer can be settled.**
 - **`corrected: true` replaces `label`** when the role changed the ask after the owner had answered. The option may say something else than the owner chose, and the board doesn't keep the old text.
-- **`auth`** is how the board knew the owner (0011).
+- **`auth`** is how the board knew the owner (0011), and **`via`** how the answer came, always there ([0020](0020-trace-of-an-answer.md), proposed).
 - **`words` and `data` are what the ask's template made** ([0017](0017-templates.md)), and `note` stays what the owner typed. Beside them stand `askVersion`, `template` and, if the owner kept them through a correction, `madeFor`. Everything comes whole, but in the two lists, `inbox` and `mine`, `data` over 2 KiB is only announced, as `dataBytes`, and so is that of a reopened answer: `mine?id=` has it.
 
 ### `inbox`

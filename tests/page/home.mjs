@@ -29,7 +29,7 @@ const TRIES = {
   "a socket": `new Promise((done) => { const s = new WebSocket(at.replace("http", "ws") + "/api/board"); s.onopen = () => done("open"); s.onerror = () => done(""); })`,
 };
 
-export function homeChecks({ board, browser, push, fresh, card, thief, answerTo, seconds, press }) {
+export function homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press }) {
   /** A tab as a browser opens it that has never signed in, with the ask "one". */
   async function atHome(home) {
     const base = await fresh({ home });
@@ -69,6 +69,72 @@ export function homeChecks({ board, browser, push, fresh, card, thief, answerTo,
       await push("two");
       await page.until("a new ask comes in", card("two"));
       assert.equal(await page.get("forms"), 0);
+      return page;
+    },
+
+    async "each answer says when, from where and how it came, and one of a program's stands out"() {
+      const page = await atHome("beside");
+      for (const id of ["two", "three", "four"]) await push(id);
+      const answer = async (id, address, headers, choice = "a") => {
+        const body = JSON.stringify({ choice, for: T1, askVersion: 1 });
+        const sent = { "Content-Type": "application/json", ...headers };
+        const reply = await fetch(`${address}/api/asks/${id}/answer`, { method: "POST", headers: sent, body });
+        assert.equal(reply.status, 200, await reply.text());
+      };
+      const [home, outside] = [page.url, await board("outside")].map((address) => new URL(address).origin);
+      await answer("two", home, {});
+      const iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) Version/26.1 Safari/604.1";
+      const signIn = `Bearer ${await board("signed-in")}`;
+      const asOwnerOutside = (id) => answer(id, outside, { Authorization: signIn, "Keelboard-Page": "1", "User-Agent": iphone });
+      await asOwnerOutside("three");
+      // As a page of an older build, which doesn't say that it is the page.
+      await answer("four", home, { Origin: home });
+
+      // While it can still be changed, the ask itself warns of a program's answer.
+      await page.until("the list marks it", `${text("two")}?.includes("Answered by a program")`);
+      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title two")).click()`);
+      assert.match(await page.get(text("two")), /Answered just now by a program, not on the board's page\. Is it yours\?/);
+      for (const id of ["three", "four"]) assert.doesNotMatch(await page.get(text(id)), /program/, id);
+      await answer("two", home, {}, "later");
+      await page.until("the new one is there", `document.querySelector("#list").innerText.includes("For later")`);
+      assert.match(await page.get(text("two")), /Answered by a program/, "putting off is an answer too");
+      await answer("two", home, {});
+      // One press makes it the owner's own.
+      await answer("three", home, {});
+      await page.until("another one is marked", `${text("three")}.includes("Answered by a program")`);
+      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title three")).click()`);
+      await page.get(`[...${card("three")}.querySelectorAll("button")].find((b) => b.innerText === "This is my answer").click()`);
+      await press(page, "send-all");
+      await until("it is confirmed", async () => (await answerTo("three")).via.kind === "page");
+      await page.until("the mark is gone", `!${text("three")}.includes("program")`);
+      await asOwnerOutside("three");
+
+      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title one")).click()`);
+      await page.get(`${card("one")}.querySelector("input").click()`);
+      await press(page, "send-all");
+      await until("the answer is there", async () => Boolean(await answerTo("one")));
+      const { via } = await answerTo("one");
+      assert.equal(via.kind, "page");
+      assert.match(via.browser, /^(Headless )?Chrome, (Mac|Linux)$/);
+
+      for (const id of ["one", "two", "three", "four"]) await board("settle", { id });
+      await page.until("all have ended", `${said("archive-count")} === "4"`);
+      await press(page, "archive-link");
+      const line = (id) => page.get(`[...document.querySelectorAll("#archive-rows tr")].find((r) => r.innerText.includes("Title ${id}")).querySelector(".trace").innerText`);
+      const today = String.raw`today, \d\d:\d\d · `;
+      const want = {
+        one: `${today}on the board's computer · the page in ${via.browser}`,
+        two: `${today}on the board's computer · a program, not the board's page`,
+        three: `${today}from outside, with your key · the page in Safari, iPhone`,
+        four: `${today}where from and how isn't known`,
+      };
+      for (const [id, words] of Object.entries(want)) assert.match(await line(id), new RegExp(`^${words}$`), id);
+      assert.equal(await page.get(`document.querySelectorAll("#archive-rows .direct").length`), 1);
+      for (const [id, words] of Object.entries(want)) {
+        await page.get(`location.hash = "#archive/${id}"`);
+        await page.until(`${id} is shown`, `document.getElementById("archive-title").textContent.includes("Title ${id}")`);
+        assert.match(await page.get(`document.querySelector("#archive-entry .trace").innerText`), new RegExp(`^Received: ${words}$`), id);
+      }
       return page;
     },
 

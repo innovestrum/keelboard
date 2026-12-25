@@ -51,6 +51,17 @@ curl http://192.168.1.5:8080/healthz      # your address: ipconfig getifaddr en0
 - **On Linux, use Docker 28 or newer.** With an older one, computers in the same network segment reach a port that is published on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
 - **Not supported: somebody else at this computer.** Another person, another user account, or a program, in another container too, can answer for you at the home door.
 
+### Who gave an answer
+
+The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent without the page is marked, in the archive and while the ask is still open; then one press on "This is my answer" confirms it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
+
+**It shows slips, and stops nobody.**
+
+- An agent that uses your browser, or your screen and mouse, looks like you.
+- A program can pretend to be the page.
+- "On the board's computer" means the home door. Whoever gets in there from elsewhere looks the same.
+- Removing, reopening and deleting an ask leave no such line.
+
 ### Let other devices in
 
 For a phone or another computer, open the outside door on a port of its own, and allow the name or the address under which they reach it. A new container knows none of the old one's settings, so take along every `-v` and `-e` you use:
@@ -171,6 +182,8 @@ Then run your `docker run` again, with every `-v` and `-e` you use: a new contai
 - **Look at your `-p` first.** With `-p 127.0.0.1:8080:8080` there is nothing to do. With `-p 8080:8080` that port is open to your network, now without a key: put `127.0.0.1:` before it.
 - **With `KEELBOARD_ALLOWED_HOSTS`** the board doesn't start until it has a door for those names: [let other devices in](#let-other-devices-in), and move the tunnel to the new port.
 - `KEELBOARD_BIND` without Docker is about the outside door now. The home door stays on `127.0.0.1`.
+
+**A board from before [the line about each answer](#who-gave-an-answer)** keeps all it has, and nothing in it is changed. Its old answers say that where from and how isn't known. Reload a tab that was open during the upgrade: until then the board can't tell how its answers come either.
 
 **To go back to an older build,** import a backup from before the upgrade into a fresh volume, with that build's image: it refuses a newer one. A build from before the two doors asks for the key on port 8080 again. Don't go back to one from before sign-in: it ignores the keys, and anybody who reaches the port can read and answer.
 

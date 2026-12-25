@@ -1,5 +1,6 @@
 use std::fmt;
 
+use crate::browser::Browser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -116,6 +117,19 @@ impl OwnerAuth {
     }
 }
 
+/// How an answer came (ADR-0020). An answer without it is from a board that didn't write it down yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Via {
+    /// The board's own page sent it, or a caller that says so.
+    Page {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        browser: Option<Browser>,
+    },
+    /// A program did, without the page.
+    Direct,
+}
+
 /// What the owner sends from the page.
 #[derive(Debug, Clone, Default)]
 pub struct AnswerIn {
@@ -130,6 +144,8 @@ pub struct AnswerIn {
     pub prepared: Option<Prepared>,
     /// Never from what was sent. `None` is a caller in this process that asked for no key.
     pub auth: Option<OwnerAuth>,
+    /// `None` if it isn't known.
+    pub via: Option<Via>,
 }
 
 /// What a template adds to the owner's answer (ADR-0017): words and data that belong together.

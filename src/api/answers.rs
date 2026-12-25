@@ -10,7 +10,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use serde_json::{json, Map};
 
-use super::{from_json, json_response, AnswerBody, Refused, Shared};
+use super::{from_json, json_response, via, AnswerBody, Refused, Shared};
 use crate::model::OwnerAuth;
 
 /// By the id of its ask, so none gets two.
@@ -31,7 +31,7 @@ pub(super) async fn answer_all(
     let (mut saved, mut refused) = (Map::new(), Map::new());
     let mut given = Vec::new();
     for (id, answer) in body.answers {
-        match answer.given(auth) {
+        match answer.given(auth, via(&headers)) {
             Ok(answer) => given.push((id, answer)),
             Err(why) => drop(refused.insert(id, why.body())),
         }

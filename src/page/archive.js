@@ -193,6 +193,7 @@ function renderRow(row) {
   part.decision.replaceChildren(decisionOf(ask, answer));
   part.note.textContent = gone || noteOf(ask, answer);
   part.note.hidden = !part.note.textContent;
+  showTrace(part.trace, tracedIn(row));
   part.when.dateTime = endTime(ask);
   part.when.textContent = dayAndTime(endTime(ask));
   showRecord(part.record, answer?.record);
@@ -205,6 +206,9 @@ function decisionOf(ask, answer) {
   if (!answer?.choice) return t(answer && !answer.note ? "archive.inTemplate" : "archive.ownWords");
   return isOlder(answer, ask) ? t("tag.answeredBefore") : chosenText(ask, answer.choice);
 }
+
+/** The answer whose trace shows: where a decision of the owner's stands. */
+const tracedIn = ({ ask, answer }) => (ask.settledAt && !ask.removedAt ? answer : null);
 
 function noteOf({ removedAt, settledAt, withdrawReason }, answer) {
   if (removedAt) return settledAt ? "" : t("archive.unseen");
@@ -275,7 +279,8 @@ function marksIn({ ask, answer }) {
   return { choice, words: extra?.words ?? "", data: extra?.data ?? null, askVersion: answer?.askVersion ?? ask.version };
 }
 
-function entryOf({ ask, answer }) {
+function entryOf(row) {
+  const { ask, answer } = row;
   const { root, part } = copyOf("entry");
   part.ending.textContent = endingOf(ask);
   part.reason.hidden = !ask.withdrawReason;
@@ -283,6 +288,7 @@ function entryOf({ ask, answer }) {
   part.decision.hidden = !ask.settledAt || !answer;
   const older = isOlder(answer, ask);
   part.decisionText.replaceChildren(older && answer.choice ? t("archive.older") : decisionOf(ask, answer));
+  showTrace(part.trace, tracedIn(row));
   showRecord(part.record, answer?.record);
   showTexts(part, ask, "entry");
   for (const input of part.options.querySelectorAll("input")) {

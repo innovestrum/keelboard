@@ -621,6 +621,9 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
             out[field] = value.clone();
         }
     }
+    // Said, and not left out: nobody should take an older answer for one that came from the page.
+    let via = doc.get("via").cloned();
+    out["via"] = via.unwrap_or_else(|| json!({ "kind": "unknown" }));
     if let Some(note) = note(answer) {
         out["note"] = note.into();
     }

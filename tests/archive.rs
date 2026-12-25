@@ -91,6 +91,7 @@ fn answer(choice: &str) -> AnswerIn {
         ask_version: 1,
         prepared: None,
         auth: None,
+        via: None,
     }
 }
 
@@ -384,6 +385,7 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
         3 => common::schema_3_board(&old),
         5 => common::schema_5_board(&old),
         6 => common::schema_6_board(&old),
+        7 => common::schema_7_board(&old),
         4 => {
             // Migration 5 changed no data: only a draft tells the two schemas apart.
             common::schema_5_board(&old);
@@ -421,6 +423,7 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
         (4, "open"),
         (5, "open"),
         (6, "open"),
+        (7, "open"),
     ] {
         let dir = Dir::new();
         let file = old_archive(&dir, schema);
@@ -431,6 +434,7 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
         let ask = to.ask(id).unwrap().unwrap().doc;
         match schema {
             6 => assert_eq!(ask["template"], "table"),
+            7 => assert_eq!(ask["options"][1]["label"], "The shop"),
             4 | 5 => assert_eq!(ask["data"]["beds"], 7),
             _ => assert_eq!(ask["data"]["issue"], 7),
         }

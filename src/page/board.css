@@ -188,6 +188,8 @@ td .from { display: none; }
 .roles td .from { display: block; }
 td bdi { display: block; white-space: pre-line; }
 td time { line-height: 24px; white-space: nowrap; }
+.trace .direct { color: var(--warning); font-weight: 500; }
+td .trace { margin: var(--xs) 0 0; font-size: 13px; line-height: 1.5; }
 tr.picked { background: var(--accent-soft); }
 tr:last-child td:first-child { border-bottom-left-radius: 11px; }
 tr:last-child td:last-child { border-bottom-right-radius: 11px; }

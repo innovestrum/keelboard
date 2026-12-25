@@ -67,7 +67,7 @@ The default page needs to read the board, learn about changes without a reload, 
     }
   ],
   "answers": {
-    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "fetchedAt": "2026-12-21T09:40:10.131Z" }
+    "guest-orders": { "choice": "a", "note": "", "at": "2026-12-21T09:40:10.123Z", "for": "2026-12-21T09:00:00Z", "askVersion": 1, "auth": "owner-key", "via": { "kind": "page", "browser": "Chrome, Mac" }, "fetchedAt": "2026-12-21T09:40:10.131Z" }
   },
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,

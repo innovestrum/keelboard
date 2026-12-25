@@ -333,6 +333,7 @@ fn an_ask_travels_to_the_owner_and_back() {
     let answer = json!({
         "kind": "choice_with_note", "answerVersion": 1, "choice": "a", "label": "Keep",
         "note": "Only small ones.", "at": at, "auth": "owner-key",
+        "via": { "kind": "direct" },
     });
     let mut entry = answer.clone();
     entry["id"] = json!("q");
@@ -387,7 +388,7 @@ fn an_inbox_says_what_kind_of_answer_it_is() {
         .iter()
         .map(|entry| {
             let mut entry = entry.clone();
-            for field in ["at", "auth"] {
+            for field in ["at", "auth", "via"] {
                 entry.as_object_mut().unwrap().remove(field);
             }
             entry

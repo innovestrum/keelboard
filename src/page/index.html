@@ -325,8 +325,8 @@
   <tr role="row">
     <td role="cell" class="pick"><label><input type="checkbox" data-part="pick"></label></td>
     <td role="cell"><a class="title" data-part="title"></a><span class="muted from" data-part="from"></span></td>
-    <td role="cell"><bdi data-part="decision"></bdi><bdi class="muted" data-part="note"></bdi></td>
-    <td role="cell" class="muted"><time data-part="when"></time></td>
+    <td role="cell"><bdi data-part="decision"></bdi><bdi class="muted" data-part="note"></bdi><p class="trace muted" data-part="trace"><span data-part="traceText"></span></p></td>
+    <td role="cell" class="muted"><span class="phone">{{archive.whenPhone}}</span> <time data-part="when"></time></td>
     <td role="cell"><span data-part="record"><span class="muted phone">{{archive.recordPhone}}</span> <span data-part="recordText"></span></span><span class="muted" data-part="noRecord">—</span></td>
   </tr>
 </template>
@@ -342,6 +342,7 @@
         <p data-part="ending"></p>
         <p data-part="reason" hidden><span class="muted">{{archive.reason}}</span> <bdi data-part="reasonText"></bdi></p>
         <p data-part="decision" hidden><span class="muted">{{archive.answer}}</span> <span data-part="decisionText"></span></p>
+        <p class="trace" data-part="trace" hidden><span class="muted">{{trace.received}}</span> <span data-part="traceText"></span></p>
         <p data-part="record" hidden><span class="muted">{{ask.record}}</span> <span data-part="recordText"></span></p>
       </div>
       <h3 class="question" data-part="question"></h3>

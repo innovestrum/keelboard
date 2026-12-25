@@ -32,7 +32,7 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
 use crate::language::Language;
-use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned};
+use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned, Via};
 use crate::store::{Store, MAX_DOC_BYTES};
 
 mod agent;
@@ -44,6 +44,7 @@ mod refusal;
 mod sign_in;
 mod template;
 mod upload;
+mod via;
 
 pub use door::Door;
 use door::Session;
@@ -52,6 +53,7 @@ pub(crate) use refusal::refusal_of;
 use refusal::Refused;
 pub(crate) use upload::CONTENT_TYPE as PUSH_TYPE;
 pub(crate) use upload::MAX_AT_ONCE as MAX_PUSHES;
+use via::via;
 
 /// How long a poll waits for a change; well under the 60 s after which nginx, for one, cuts a silent request.
 const POLL_WAIT: Duration = Duration::from_secs(25);
@@ -461,7 +463,7 @@ impl AnswerBody {
     }
 
     /// The answer as the store takes it, given by the owner who is known by `auth`.
-    fn given(self, auth: OwnerAuth) -> Result<AnswerIn, Refused> {
+    fn given(self, auth: OwnerAuth, via: Option<Via>) -> Result<AnswerIn, Refused> {
         if self.is_empty() {
             return Err(Refused::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -482,6 +484,7 @@ impl AnswerBody {
                 made_for: self.made_for,
             }),
             auth: Some(auth),
+            via,
         })
     }
 }
@@ -494,7 +497,7 @@ async fn answer(
     body: Bytes,
 ) -> Result<Response, Refused> {
     let body: AnswerBody = from_json(&headers, &body)?;
-    let input = body.given(auth)?;
+    let input = body.given(auth, via(&headers))?;
     let saved = board
         .call(move |store| store.answer_ask(&id, input.clone()))
         .await??;

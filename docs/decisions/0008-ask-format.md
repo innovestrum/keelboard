@@ -5,6 +5,7 @@
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): `why`, `blocks`, `refs`, `replaces`, `sensitive`, the `draft` status, and [lengths](#lengths)
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `template` and `data` on an ask, `data` in place of `project`; `words`, `data`, `wordsFor`, `template` and `madeFor` in an answer. With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): `templateVersion` on an ask, and `version` in the `template` of an answer
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): the page shows [refs that lead somewhere](#decision). What a push may contain stays as it is
+- Changed by [0020](0020-trace-of-an-answer.md) (#141, proposed): `via` in an answer
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context
@@ -57,7 +58,7 @@ A full one:
 }
 ```
 
-An answer as stored. The owner's side sends all of it except `at` and `auth`:
+An answer as stored. The owner's side sends all of it except `at`, `auth` and `via`:
 
 ```json
 {
@@ -67,6 +68,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
   "for": "2026-12-21T09:00:00Z",
   "askVersion": 1,
   "auth": "owner-key",
+  "via": { "kind": "page", "browser": "Chrome, Mac" },
   "words": "Repair order 5012.",
   "data": { "retryOrders": [5012] },
   "wordsFor": "a",
@@ -76,7 +78,7 @@ An answer as stored. The owner's side sends all of it except `at` and `auth`:
 
 `words` to `template` are what the ask's template made ([0017](0017-templates.md)), and `madeFor` is there too if it was for an older version of the ask. `words` are for the owner, up to 4,000 characters, `data` is for the agent, up to 16 KiB, and `wordsFor` is the option they go with.
 
-`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)), or `local`, given on the board's own computer, where nobody is asked for a key ([0019](0019-two-doors.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
+`askVersion` is the version of the ask that was live when the answer arrived. The owner's side sends the one the owner saw, and the board takes it only if the text is still the same ([0012](0012-how-an-ask-ends.md#what-an-answer-is-to-96)). `auth` is how the board knew the owner: `owner-key`, signed in with the owner's key ([0011](0011-keys-and-sign-in.md)), or `local`, given on the board's own computer, where nobody is asked for a key ([0019](0019-two-doors.md)). The events of an answer and of a removal carry it too. An answer without it is from before sign-in existed, or was given inside the program. `via` is how the answer came, from the board's page or by a direct call ([0020](0020-trace-of-an-answer.md)); without it that isn't known. The board also adds `record`, the link given with `settle`, and `reopened` after the owner reopened the ask (0012).
 
 | cruiso's field | Now | Rule |
 |---|---|---|

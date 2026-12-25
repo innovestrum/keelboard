@@ -54,6 +54,7 @@ fn answer(choice: Option<&str>, note: &str, created: &str) -> AnswerIn {
         ask_version: 1,
         prepared: None,
         auth: None,
+        via: None,
     }
 }
 
