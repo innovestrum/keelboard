@@ -25,8 +25,8 @@ ask-user-question puts Claude's questions on the board, waits, and prints the ow
 there. Otherwise it prints nothing, and the chat's answer counts. Keep --wait below the hook's own timeout,
 so that there is time to take the asks back.
 
-chat-went-on takes back what is still on the board, once the owner has answered in the chat, or the turn
-has ended.
+chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
+turn it takes back what is left.
 ";
 
 #[derive(Debug, PartialEq, Eq)]

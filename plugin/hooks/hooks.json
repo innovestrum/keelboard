@@ -34,7 +34,7 @@
           {
             "type": "command",
             "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
-            "timeout": 20
+            "timeout": 40
           }
         ]
       }
@@ -45,7 +45,7 @@
           {
             "type": "command",
             "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
-            "timeout": 20
+            "timeout": 40
           }
         ]
       }
@@ -56,7 +56,7 @@
           {
             "type": "command",
             "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
-            "timeout": 20
+            "timeout": 40
           }
         ]
       }

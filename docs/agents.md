@@ -108,7 +108,7 @@ A session that is open already needs `/reload-plugins`. An MCP server that you a
 | | What happens |
 |---|---|
 | Claude asks one to four questions, one option each | They are in the chat, with the board's address below, and on the board together. Once all are answered in one of the two, Claude goes on. It gets the option, the option and your note, or your own words |
-| You answer in the chat | The asks leave the board, which then says "You answered this in the chat" and what. If some had an answer on the board already, the chat counts, and the board says so with both answers |
+| You answer in the chat | The board has the answer too, [relayed](decisions/0021-relayed-answer.md): the archive shows your choice, your words and "Claude Code's chat in …" as where you said it, and you can reopen it. If some had an answer on the board already, the chat counts, and the board says so with both answers |
 | You close the question in the chat, press Esc or end the session | The asks are taken back, at the latest at the end of Claude's turn. An answer that was there already stays in the agent's inbox, and an ask that you put off with a note stays open, for `mine` |
 | Nobody answers for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
 | A question where you may choose several options, or one with a preview | It is in the chat only, together with the others of the same call ([#149](https://github.com/innovestrum/keelboard/issues/149)) |

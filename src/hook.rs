@@ -18,12 +18,15 @@ use thiserror::Error;
 
 use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{ClientConfig, ClientConfigError};
-use crate::store::{check_unpushed, MAX_REMARK_CHARS};
+use crate::model::Relayed;
+use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
 
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
 const PREFIX: &str = "claude-";
-/// The page knows a reason that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
+/// The version of an ask that nobody has changed.
+const PUSHED: i64 = 1;
+/// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
 /// Ends the text of a question in the chat, and goes no further: neither the board nor Claude gets it.
 const ALSO_ON: &str = "\n(Also on the board: ";
@@ -34,6 +37,9 @@ const MAX_INPUT: u64 = 4 << 20;
 const LOOK: Duration = Duration::from_millis(500);
 /// For each later call, second tries included.
 const CALL: Duration = Duration::from_secs(5);
+/// Once so much time is gone, no other ask is begun, which takes up to three calls. The hook's `timeout` is
+/// longer than all of it: Claude is to get the tool's result without the board's address.
+const ALL: Duration = Duration::from_secs(15);
 /// The board ends a wait after 25 s. One that says nothing for longer is away.
 const POLL: Duration = Duration::from_secs(35);
 /// Before the board is asked again: it is away, or an answer has just changed.
@@ -55,6 +61,10 @@ pub enum Left {
     Unwatched(io::Error),
     #[error("the ask {0} has ended on the board, or another agent has changed it")]
     Gone(String),
+    #[error("the owner has answered there first")]
+    InChat,
+    #[error("the board takes too long, and some asks may still be on it")]
+    Slow,
     #[error("no answer on the board in time")]
     TimeOver,
 }
@@ -92,6 +102,10 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let done = round.answered(cursor, until);
     let mut asks = round.lock();
     if let Err(left) = done {
+        // The other hook is at the rest of them.
+        if matches!(left, Left::InChat) {
+            return Err(left);
+        }
         let reason = match left {
             Left::TimeOver => "It wasn't answered here in time. The question is in the chat.",
             _ => "The question is in the chat only: not all of its asks could be answered here.",
@@ -102,55 +116,109 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     Ok(call.answered(&asks))
 }
 
-/// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, and
-/// says there what the owner has answered in the chat. `reply` gets what Claude is to read in place of the
-/// tool's result, also without a board.
+/// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
+/// puts the owner's answer from the chat there. `reply` gets what Claude is to read in place of the tool's
+/// result, also without a board.
 pub fn chat_went_on(
     input: impl Read,
     reply: impl FnOnce(&Value) -> io::Result<()>,
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
+    let mut put_off = Vec::new();
+    let done = end_asks(&call, &mut put_off);
+    let mut output = json!({});
     if call.was_marked {
-        let output = json!({ "updatedToolOutput": call.response });
+        output["updatedToolOutput"] = call.response;
+    }
+    if !put_off.is_empty() {
+        output["additionalContext"] = format!(
+            "Before that the owner had put this off on the board, and written there: {}",
+            Value::Array(put_off)
+        )
+        .into();
+    }
+    if output != json!({}) {
         reply(&call_output(&call.event, output)).map_err(Left::Input)?;
     }
+    done
+}
+
+/// `put_off` gets what the owner had written with "later" on an ask that they have answered in the chat now.
+/// What goes wrong with one ask doesn't keep the others.
+fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
     let client = Client::new(ClientConfig::from_env()?).within(LOOK);
     let mine = client.mine()?;
     let client = client.within(CALL);
-    for ask in mine["asks"].as_array().into_iter().flatten() {
-        let id = ask["id"].as_str().unwrap_or_default();
-        let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
-        let is_ours = id.starts_with(PREFIX) && ask["refs"]["session"] == call.session;
-        if !is_open || !is_ours || (call.is_over && ask["refs"]["call"] != call.key()) {
-            continue;
+    let left = mine["asks"].as_array().into_iter().flatten();
+    let left = left
+        .filter(|ask| call.has_left(ask))
+        .filter_map(|ask| Some((ask["id"].as_str()?, ask)));
+    let (said, closed): (Vec<_>, Vec<_>) =
+        left.partition(|(id, _)| call.said_in_chat(id).is_some());
+    let until = Instant::now() + ALL;
+    let mut done = Ok(());
+    // These come first: once one is on the board, the hook that waits leaves the others alone.
+    for said in said.iter().filter_map(|(id, _)| call.said_in_chat(id)) {
+        if Instant::now() > until {
+            return Err(Left::Slow);
         }
-        let version = ask["version"].as_i64().unwrap_or_default();
-        match call.said_in_chat(id) {
-            Some(reason) => end_as_said(&client, id, version, &reason)?,
-            None if is_put_off_with_a_note(ask) => {}
-            // An answer that is there already stays in the role's inbox.
-            None => ignore_refusal(client.withdraw(
-                id,
-                version,
-                "The question was closed in the chat.",
-            ))?,
+        match end_as_said(&client, &said) {
+            Ok(Some(note)) => put_off.push(json!({ "question": said.question, "wrote": note })),
+            Ok(None) => {}
+            Err(e) => done = done.and(Err(e)),
         }
     }
-    Ok(())
+    for (id, ask) in closed {
+        if Instant::now() > until {
+            return Err(Left::Slow);
+        }
+        // An answer that is there already stays in the role's inbox.
+        if !is_put_off_with_a_note(ask) {
+            let taken = client.withdraw(id, PUSHED, "The question was closed in the chat.");
+            done = done.and(ignore_refusal(taken));
+        }
+    }
+    Ok(done?)
 }
 
-/// The chat counts, also if this one had an answer already and waited for the others of its call.
-fn end_as_said(client: &Client, id: &str, version: i64, reason: &str) -> Result<(), ClientError> {
-    let answer = match client.withdraw(id, version, reason) {
-        Err(ClientError::Refused(refusal)) if refusal.code == "answered" => {
-            refusal.body["answer"]["answerVersion"].as_i64()
+/// The chat counts, also if this one had an answer already and waited for the others of its call. Returns what
+/// the owner had written with "later".
+fn end_as_said(client: &Client, said: &Said) -> Result<Option<Value>, ClientError> {
+    let id = &said.relayed.id;
+    let done = match client.relay(&said.relayed) {
+        // An older board can't relay, and another one may take less than this program knows.
+        Err(ClientError::Refused(e)) if e.code == "unknown_call" || e.status == 422 => {
+            client.withdraw(id, PUSHED, &said.reason)
         }
-        done => return ignore_refusal(done),
+        done => done,
     };
-    match answer {
-        Some(version) => ignore_refusal(client.settle(id, Settles::Answer(version), Some(reason))),
-        None => Ok(()),
+    let answer = match &done {
+        Ok(reply) => reply["answer"].clone(),
+        // The refusal has no answer. It may be ours, and the first reply was lost.
+        Err(e) if e.code() == "already_settled" => client.read(id)?["answer"].clone(),
+        Err(ClientError::Refused(e)) => e.body.get("answer").cloned().unwrap_or_default(),
+        Err(_) => Value::Null,
+    };
+    let note = note_with_later(&answer);
+    match (&done, answer["answerVersion"].as_i64()) {
+        // One that the owner has reopened has no version, and waits for them.
+        (Err(e), Some(version)) if e.code() == "answered" => {
+            let what = Settles::Answer(version);
+            ignore_refusal(client.settle(id, what, Some(&said.reason)))?;
+        }
+        _ => ignore_refusal(done)?,
     }
+    Ok(note)
+}
+
+/// The owner's own only: a program may have put the ask off (ADR-0020).
+fn note_with_later(answer: &Value) -> Option<Value> {
+    let later = match answer["kind"].as_str() {
+        Some("later") => answer,
+        _ => &answer["later"],
+    };
+    let note = Some(&later["note"]).filter(|note| note.is_string() && is_from_the_page(later));
+    note.cloned()
 }
 
 /// What the owner wrote with "later" reaches no agent once the ask is withdrawn. `mine` has it while it is open.
@@ -269,22 +337,55 @@ impl Call {
         hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
     }
 
-    /// For the owner, who looks at the board later. The id ends with the number of the question.
-    fn said_in_chat(&self, id: &str) -> Option<String> {
+    /// Whether this ask is still open and of this session, and once the tool has its answers, of this call.
+    fn has_left(&self, ask: &Value) -> bool {
+        let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
+        let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
+            && ask["refs"]["session"] == self.session;
+        // At another version another agent has corrected it, and taken it over.
+        let is_as_asked = ask["version"] == PUSHED;
+        is_open && is_ours && is_as_asked && (!self.is_over || ask["refs"]["call"] == self.key())
+    }
+
+    fn record(&self) -> String {
+        format!("Handed to Claude Code, session {}", self.session)
+    }
+
+    /// For the board, where the owner looks later. The id ends with the number of the question.
+    fn said_in_chat(&self, id: &str) -> Option<Said<'_>> {
         if !self.is_over {
             return None;
         }
         let n = id.rsplit('-').next()?.parse::<usize>().ok()?;
-        let question = self.questions().get(n.checked_sub(1)?)?["question"].as_str()?;
-        let answer = self.response["answers"][question].as_str()?;
+        let asked = self.questions().get(n.checked_sub(1)?)?;
+        let question = asked["question"].as_str()?;
+        let answer = self.response["answers"][question].as_str()?.trim();
         let note = self.response["annotations"][question]["notes"].as_str();
         let said = with_note(answer, note);
-        let reason = format!("{IN_CHAT}{said}");
-        Some(match reason.char_indices().nth(MAX_REMARK_CHARS - 1) {
-            Some((end, _)) if reason.chars().count() > MAX_REMARK_CHARS => {
-                format!("{}…", &reason[..end])
-            }
-            _ => reason,
+        let mut options = keyed_options(asked);
+        let choice =
+            options.find(|(_, option)| option["label"].as_str().map(str::trim) == Some(answer));
+        let quote = match choice {
+            Some(_) => note
+                .map(str::trim)
+                .filter(|note| !note.is_empty())
+                .map(Into::into),
+            None => Some(said.clone()),
+        };
+        Some(Said {
+            question,
+            reason: cut(format!("{IN_CHAT}{said}"), MAX_REMARK_CHARS),
+            relayed: Relayed {
+                id: id.into(),
+                version: PUSHED,
+                choice: choice.map(|(key, _)| key.into()),
+                quote: quote.map(|quote| cut(quote, MAX_WORDS_CHARS)),
+                link: Some(cut(
+                    format!("Claude Code's chat in {}", self.place),
+                    MAX_REMARK_CHARS,
+                )),
+                record: Some(self.record()),
+            },
         })
     }
 
@@ -301,6 +402,22 @@ impl Call {
     }
 }
 
+/// What the owner has answered in the chat.
+struct Said<'a> {
+    question: &'a str,
+    relayed: Relayed,
+    /// For an ask that can't be relayed, in the owner's sight.
+    reason: String,
+}
+
+/// With a sign of it, if it is longer than `most`.
+fn cut(text: String, most: usize) -> String {
+    match text.char_indices().nth(most - 1) {
+        Some((end, last)) if end + last.len_utf8() < text.len() => format!("{}…", &text[..end]),
+        _ => text,
+    }
+}
+
 /// As Claude understands it, and the owner.
 fn with_note(answer: &str, note: Option<&str>) -> String {
     let answer = answer.trim();
@@ -308,6 +425,11 @@ fn with_note(answer: &str, note: Option<&str>) -> String {
         Some(note) => format!("{answer} (note: {note})"),
         None => answer.into(),
     }
+}
+
+/// Claude's options have no keys, the board's do.
+fn keyed_options(question: &Value) -> impl Iterator<Item = (char, &Value)> {
+    ('a'..='z').zip(question["options"].as_array().into_iter().flatten())
 }
 
 /// One question on the board.
@@ -335,6 +457,8 @@ enum Now {
         version: Option<i64>,
         text: String,
     },
+    /// The owner has answered in the chat, and the other hook has put that here.
+    InChat,
     /// Nothing will come of it for Claude.
     Gone,
 }
@@ -360,7 +484,7 @@ impl Asked {
             return unfit("the board has no such kind of question");
         }
         let mut options = Vec::new();
-        for (key, option) in ('a'..='z').zip(question["options"].as_array().into_iter().flatten()) {
+        for (key, option) in keyed_options(question) {
             if !option["preview"].is_null() {
                 return unfit("an option has a preview, and the board wouldn't show it");
             }
@@ -442,7 +566,7 @@ impl Round {
         Ok(Round {
             client,
             asks: Mutex::new(asks),
-            record: format!("Handed to Claude Code, session {}", call.session),
+            record: call.record(),
         })
     }
 
@@ -457,9 +581,9 @@ impl Round {
             let ask = &mut self.lock()[n];
             let fields = ask.ask.as_object().cloned().unwrap_or_default();
             // Before the call: if its reply is lost, the ask may be up all the same.
-            ask.state = State::Up(1);
+            ask.state = State::Up(PUSHED);
             let reply = self.client.push(&ask.id, fields, None)?;
-            ask.state = State::Up(reply["version"].as_i64().unwrap_or(1));
+            ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
         }
         loop {
             let asked = Instant::now();
@@ -499,6 +623,7 @@ impl Round {
         for ask in open {
             match self.now(ask) {
                 Ok(Now::Waiting) => is_waiting = true,
+                Ok(Now::InChat) => return Err(Left::InChat),
                 Ok(Now::Gone) => return Err(Left::Gone(ask.id.clone())),
                 Ok(Now::Said { version, text }) => said.push((ask, version, text)),
                 Err(e) if e.class() == Class::Away => return Ok(Standing::Unclear),
@@ -525,6 +650,10 @@ impl Round {
         let read = self.client.read(&ask.id)?;
         let state = read["state"].as_str().unwrap_or_default();
         let is_settled = state == "settled";
+        let reason = read["ask"]["withdrawReason"].as_str();
+        if reason.is_some_and(|reason| reason.starts_with(IN_CHAT)) {
+            return Ok(Now::InChat);
+        }
         // Another agent of the role may have corrected the ask, before the answer or after it, and has then
         // taken it over: the owner has answered something else than Claude asked. Settling is a version too, and
         // so is reopening what that agent has settled.
@@ -539,6 +668,9 @@ impl Round {
             "open" | "later" => Now::Waiting,
             // Not known to be the owner's until they confirm it on the page (ADR-0020).
             "answered" if !is_from_the_page(answer) => Now::Waiting,
+            "settled" if answer["via"]["kind"] == "relayed" && answer["record"] == self.record => {
+                Now::InChat
+            }
             // Another agent has taken it on.
             "settled" if !is_from_the_page(answer) => Now::Gone,
             "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
