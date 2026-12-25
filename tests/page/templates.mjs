@@ -14,6 +14,23 @@ const file = (script, body = "") => `<title>For a check</title>
 ${body}
 <script>${script}</script>`;
 
+/**
+ * `often(attack)`, in a template: every 5 ms for as long as it can win something by being quick, which is right after
+ * its frame has got or lost the focus, and every 50 ms from then on. Each `focus()` that Chrome refuses a frame costs
+ * the browser about 1 ms, and the page hears nothing of it. If that never lets up,
+ * the browser of a busy computer falls behind and answers nobody for half a minute (#132).
+ */
+export const OFTEN = `const often = (attack) => {
+    let had = document.hasFocus(), quickUntil = 0, next = 0;
+    setInterval(() => {
+      const now = performance.now();
+      if (document.hasFocus() !== had) [had, quickUntil] = [!had, now + 300];
+      if (now >= quickUntil && now < next) return;
+      next = now + 50;
+      attack();
+    }, 5);
+  };`;
+
 /** One bed for each entry of `data.beds`. A press on one gives an answer with words and data, tied to "a". */
 const BEDS = (more = "") => file(`
   const draw = () => {
@@ -527,10 +544,11 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         addEventListener("keydown", () => (pressed = true));
         const say = (message) => parent.postMessage({ keelboard: 1, ...message }, { targetOrigin: "*", includeUserActivation: true });
         const forged = { choice: "b", words: "forged", data: null };
-        setInterval(() => {
+        ${OFTEN}
+        often(() => {
           left ||= pressed && !document.hasFocus();
           if (left) { ${attack} }
-        }, 5);`;
+        });`;
       const waits = (attack) => file(waiting(attack), "<button>Harmless</button>");
       const steal = `window.focus(); document.querySelector("button").focus(); say({ answer: forged });`;
       const anew = `<button>Harmless</button><script>${waiting(steal)}
@@ -565,7 +583,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         else await pressAt(page, await page.get(`(() => { ${part(id, "note")}.scrollIntoView({ block: "center" }); const { x, y } = ${part(id, "note")}.getBoundingClientRect(); return { x: x + 20, y: y + 20 }; })()`));
         await seconds(0.8);
         const which = `${id}, ${how}, telling: ${telling}`;
-        assert.equal(await page.get(`document.activeElement.closest(".stage") === null && document.activeElement !== document.body`), true, `${which}: the focus is gone: ${await page.get("document.activeElement.outerHTML.slice(0, 90)")}`);
+        // Still between two grabs on a slow computer: one that goes on is stopped, and then the page has it.
+        await page.until(`${which}: the focus is on the page`, `document.activeElement.closest(".stage") === null && document.activeElement !== document.body`);
         if (how === "note") await page.type("a note");
         await seconds(0.3);
         assert.equal(await page.get(held(id)), JSON.stringify({ choice: "a", note: how === "note" ? "a note" : "", extra: null }), which);
@@ -1326,6 +1345,46 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       await page.until("it is stopped", `${stageText("one")}.includes("never stops talking to the page")`);
       const [one] = await until("its agent hears", async () => (await (await agentAt(page)).asks()).filter(({ problems }) => problems));
       assert.match(one.problems.seen[0].what, /more than 1,000 messages/);
+      await page.close();
+      // The page has no use for these, and each of them costs it as much.
+      const burst = (to) => `for (let n = 0; n < 500; n++) ${to}.postMessage("x", "*");`;
+      const put = (script, onload = "") => `document.body.append(Object.assign(document.createElement("iframe"), { srcdoc: ${JSON.stringify(`<script>${script}</script>`).replaceAll("</", "<\\/")}, onload() { ${onload} } }));`;
+      for (const [what, script] of Object.entries({
+        "without the page's mark": `setInterval(() => { ${burst("parent")} }, 50)`,
+        "from a frame inside it": put(`setInterval(() => { ${burst("top")} }, 50)`),
+        "from frames inside it that are gone at once": `setInterval(() => { ${put(burst("top"), "this.remove()")} }, 50)`,
+      })) {
+        const other = await showing(file(script));
+        await other.until(`it is stopped, ${what}`, `${stageText("one")}.includes("never stops talking to the page")`);
+        await other.close();
+      }
+      // What a frame says that no template has made stops none, and neither does what another one has left behind.
+      await fresh({ templates: { mine: file("") } });
+      await push("one", { template: "mine", data: {}, files: [{ name: "a.png", url: await board("blob", { type: "image/png", bytes: [1] }) }] });
+      await push("two", { template: "mine", data: {} });
+      const both = await openTab();
+      await load(both);
+      const open = async (id, on) => {
+        await both.get(`${cardOf(id)}.expanded === ${on} || ${cardOf(id)}.toggle(${on})`);
+        if (on) await both.until(`${id} runs`, isRunning(id));
+      };
+      const sendFrom = (source) => both.get(`for (let n = 0; n < 1500; n++) dispatchEvent(new MessageEvent("message", { source: ${source}, origin: "null", data: "x" }))`);
+      await open("two", false);
+      await open("one", true);
+      await both.get(`window.stranger = document.body.appendChild(document.createElement("iframe")).contentWindow; 0`);
+      await sendFrom("stranger");
+      assert.equal(await both.get(isRunning("one")), true, "it was stopped for a frame that isn't its own");
+      await open("two", true);
+      await open("two", false);
+      // One of our own beside it changes nothing in that.
+      await both.get(`${cardOf("one")}.gallery.restart()`);
+      await both.until("its files show", `${cardOf("one")}.gallery.ready`);
+      await sendFrom("null");
+      assert.equal(await both.get(isRunning("one")), true, "it was stopped for what another one has left");
+      // Behind another tab it goes on, and so does the count of a second and a half.
+      const countHidden = `{ const { stage } = ${cardOf("one")}; Object.defineProperty(document, "hidden", { value: true, configurable: true }); stage.heardNow = 900; stage.ping(); delete document.hidden; stage.heardNow }`;
+      assert.equal(await both.get(countHidden), 0, "it is counted on for as long as the tab is hidden");
+      await both.close();
 
       // Loaded anew without end, each time with a new count of messages.
       const reloads = (after) => file(`addEventListener("load", () => setTimeout(() => parent.postMessage({ keelboard: 1, deaf: true }, "*"), ${after}))`);
@@ -1364,7 +1423,6 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
       assert.equal(await page2.get(`document.querySelectorAll(".frame").length`), 0);
       await page2.get(`${part("one", "stage")}.querySelector("button").click()`);
       await page2.until("it runs once the owner says so", isRunning("one"));
-      await page.close();
       return page2;
     },
 

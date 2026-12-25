@@ -23,9 +23,24 @@ const MOST_RESTARTS = 30;
 /** So often it may take the focus from the page, counted like the restarts. Between two of them a key of the owner's could go astray. */
 const MOST_GRABS = 5;
 
-window.addEventListener("message", ({ source, data, userActivation }) => {
-  if (data?.keelboard !== 1) return;
-  for (const stage of stages) if (stage.frame && stage.frame.contentWindow === source) stage.hear(data, userActivation);
+/** The stage that a message counts for, if any: a template can put frames of its own into its frame, and these reach the page too. */
+function senderOf({ source, origin }) {
+  for (let from = source; from; from = from.parent) {
+    const stage = [...stages].find(({ frame }) => frame?.contentWindow === from);
+    if (stage) return stage;
+    // The page itself, a window that has opened it, or a frame that an extension has put into it.
+    if (from.parent === from) return null;
+  }
+  // Such a frame may be gone by now, and nobody says whose it was. What a template that was stopped has left behind
+  // looks the same, so this counts only where it can't be that: it comes before the next one has begun.
+  return (origin === "null" && [...stages].find(({ begun, isOnlyOne }) => begun && isOnlyOne)) || null;
+}
+
+window.addEventListener("message", (event) => {
+  const stage = senderOf(event);
+  // Each one costs the page time, so each is counted, also one that the page then takes for nothing.
+  if (!stage || stage.isFlooded() || stage.frame.contentWindow !== event.source) return;
+  if (event.data?.keelboard === 1) stage.hear(event.data, event.userActivation);
 });
 
 // ---- templates that froze the page ----
@@ -149,6 +164,8 @@ class Stage {
     this.giveBack = null;
     /** Its code is keelboard's own, and asks for the window only when the owner has pressed something in it. */
     this.ours = false;
+    /** No other one of an agent has run since it was started. */
+    this.isOnlyOne = false;
     this.told = new Set();
     this.pressedAt = -Infinity;
     this.leftAt = -Infinity;
@@ -211,6 +228,10 @@ class Stage {
     if (!this.ours) this.dropPlacement();
     this.placement?.watch();
     stages.add(this);
+    if (!this.ours) {
+      const ofAgents = [...stages].filter(({ ours }) => !ours);
+      for (const stage of ofAgents) stage.isOnlyOne = ofAgents.length === 1;
+    }
     if (stages.size === 1) endOpening();
     running.note(this.name);
     this.timer = setInterval(() => this.ping(), PING);
@@ -245,8 +266,8 @@ class Stage {
       this.stop();
       return;
     }
-    if (document.hidden) return;
     this.heardNow = 0;
+    if (document.hidden) return;
     running.note(this.name);
     if (this.asked > this.heard && ++this.silent >= MOST_SILENT) {
       if (!this.begun) this.fail(t("stage.notThere"), { again: true });
@@ -299,12 +320,15 @@ class Stage {
 
   // ---- what comes out of it ----
 
+  /** Counts one more message of it, and stops it when that is one too many. */
+  isFlooded() {
+    if (++this.heardNow <= MOST_HEARD) return false;
+    this.fail(t("stage.floods"), { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
+    return true;
+  }
+
   /** `activation`: whether there was a press in this very frame, in a browser that tells. */
   hear(message, activation) {
-    if (++this.heardNow > MOST_HEARD) {
-      this.fail(t("stage.floods"), { again: true, what: "it sent the page more than 1,000 messages in a second and a half, and was stopped. A loop between onchange and answer?" });
-      return;
-    }
     this.act(message, this.notePress(activation));
   }
 

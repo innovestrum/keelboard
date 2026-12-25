@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { until } from "./browser.mjs";
-import { bringIntoSight, cardOf, focusHead, part, pressAt, tab, tapAt, tellNoPress } from "./templates.mjs";
+import { OFTEN, bringIntoSight, cardOf, focusHead, part, pressAt, tab, tapAt, tellNoPress } from "./templates.mjs";
 
 const [RED, BLUE, GREEN] = [[200, 0, 0], [0, 0, 200], [0, 150, 0]];
 const HOSTILE = `<img src=x onerror="window.ran = true"><b>caption</b>`;
@@ -78,10 +78,11 @@ const GREEDY = `<title>x</title><script type="application/json" id="example">{}<
   }, 20);</script>`;
 /** One that wants the focus and an answer all the time: `want`, whoever was pressed. */
 const PUSHY = `<title>x</title><script type="application/json" id="example">{}</script><p id="spot" style="height: 80px">Here</p>
-  <script>window.want = "b"; setInterval(() => {
+  <script>window.want = "b"; ${OFTEN}
+  often(() => {
     focus();
     parent.postMessage({ keelboard: 1, answer: { choice: window.want } }, { targetOrigin: "*", includeUserActivation: true });
-  }, 5);</script>`;
+  });</script>`;
 /** One that wants to stand over the rest of the page, by each means that a frame has. */
 const COVERING = `<title>x</title><script type="application/json" id="example">{}</script>
   <style>

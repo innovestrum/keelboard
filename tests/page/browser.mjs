@@ -155,9 +155,10 @@ export class Browser {
     return frame;
   }
 
+  /** Not by `Browser.close`: now and then Chrome, with nothing left to do, answers neither that nor anything after it. */
   async stop() {
-    await this.send("Browser.close");
-    await new Promise((gone) => (this.#process.exitCode === null ? this.#process.on("exit", gone) : gone()));
+    const gone = new Promise((done) => this.#process.on("exit", done));
+    if (this.#process.exitCode === null && this.#process.kill("SIGKILL")) await gone;
     this.#clean();
   }
 
