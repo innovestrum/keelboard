@@ -6,6 +6,7 @@ use std::ffi::OsString;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use thiserror::Error;
 
@@ -19,6 +20,7 @@ use crate::model::Role;
 use crate::server::{self, ServerError};
 
 mod agent;
+mod hook;
 mod template;
 
 use agent::{AgentCommand, Arguments};
@@ -38,6 +40,7 @@ docker exec keelboard keelboard <command>:
        keelboard revoke <role>        end the role's token
        keelboard roles                list the roles that have a token
 A new key or token ends the one before it. The server may run during all but import.
+`keelboard hook` is for Claude Code's plugin, which starts it.
 KEELBOARD_* environment variables configure all of them. How to run a board, and what each variable does:
 https://github.com/innovestrum/keelboard/blob/main/docs/run.md";
 
@@ -45,6 +48,10 @@ https://github.com/innovestrum/keelboard/blob/main/docs/run.md";
 pub enum Command {
     Agent(AgentCommand),
     Mcp,
+    Hook {
+        wait: Duration,
+    },
+    HookHelp,
     Serve,
     Export(PathBuf),
     Import(PathBuf),
@@ -74,6 +81,8 @@ pub enum UsageError {
     /// Of an agent's command. The text names no argument.
     #[error("{0}")]
     Agent(String),
+    #[error("the command is: hook ask-user-question --wait <time>, a time such as 55m")]
+    Hook,
     #[error("{0} takes one file")]
     OneFile(&'static str),
     #[error("{0} takes one role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
@@ -90,6 +99,10 @@ impl UsageError {
     pub fn report(&self) -> ExitCode {
         if let UsageError::Agent(message) = self {
             return agent::misused(message);
+        }
+        if let UsageError::Hook = self {
+            agent::note(&self.to_string());
+            return ExitCode::SUCCESS;
         }
         let _ = write!(io::stderr(), "keelboard: {self}\n{}", help());
         ExitCode::from(2)
@@ -148,6 +161,7 @@ impl Command {
         }
         match name.to_str() {
             Some("mcp") => no_arguments("mcp", args).map(|()| Command::Mcp),
+            Some("hook") => hook::parse(args),
             Some("export") => one_file("export", args).map(Command::Export),
             Some("import") => one_file("import", args).map(Command::Import),
             Some("backups") => no_arguments("backups", args).map(|()| Command::Backups),
@@ -169,6 +183,8 @@ impl Command {
                 }
                 mcp::serve(io::stdin().lock(), io::stdout()).map_err(CommandError::Mcp)?;
             }
+            Command::Hook { wait } => return Ok(hook::run(wait)),
+            Command::HookHelp => drop(io::stdout().write_all(hook::HELP.as_bytes())),
             // Not `print!`, which panics on `| head`.
             Command::Help => drop(io::stdout().write_all(help().as_bytes())),
             Command::AgentHelp => drop(io::stdout().write_all(agent::HELP.as_bytes())),

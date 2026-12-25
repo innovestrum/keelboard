@@ -31,6 +31,8 @@ pub use token::{Token, TokenError};
 pub(crate) use trial::ask_paths;
 pub use trial::try_template;
 
+/// A wait that takes no answers.
+const PEEK: &str = "inbox/peek";
 const JSON: &str = "application/json";
 /// How long a reply may show no progress. The board lets an inbox wait 25 s, and a push with files 30 s
 /// for its turn.
@@ -54,6 +56,7 @@ pub struct Client {
     host: String,
     token: Token,
     notice: Box<dyn Fn(&str) + Send + Sync>,
+    limit: Option<Duration>,
 }
 
 /// What a `settle` acknowledges.
@@ -112,12 +115,19 @@ impl Client {
             dial: Box::new(Loopback(config.address)),
             token: config.token,
             notice: Box::new(|_| {}),
+            limit: None,
         }
     }
 
     /// Gets a line whenever a call takes longer because the board is away. No text of the board is in it.
     pub fn on_notice(mut self, notice: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.notice = Box::new(notice);
+        self
+    }
+
+    /// From now on a call that isn't a wait gives up after `limit`, second tries included.
+    pub fn within(mut self, limit: Duration) -> Self {
+        self.limit = Some(limit);
         self
     }
 
@@ -204,7 +214,7 @@ impl Client {
         quiet: Duration,
     ) -> Result<Waited> {
         let until = Instant::now() + limit;
-        let mut watch = self.watch("inbox/peek", until)?;
+        let mut watch = self.watch(PEEK, until)?;
         let has_work = self.to_settle(&watch.seen)? > 0 || watch.seen["newProblems"] == true;
         let mut news = since.map_or(has_work, |since| since != watch.cursor);
         loop {
@@ -232,6 +242,44 @@ impl Client {
                         false => self.waited(inbox, watch.cursor),
                     };
                 }
+            }
+        }
+    }
+
+    /// The last thing the owner did to an ask of this role. No answer counts as fetched for it.
+    pub fn cursor(&self) -> Result<i64> {
+        self.cursor_of(&self.call(&get(PEEK.into()))?)
+    }
+
+    /// Waits until the owner has done something after `since`, and returns the new cursor, or nothing once it
+    /// is `until`. No answer counts as fetched. A board that restarts is waited for; one that is away for
+    /// `patience`, or up to twice as long, is an error.
+    pub fn owner_moves(
+        &self,
+        since: i64,
+        until: Instant,
+        patience: Duration,
+    ) -> Result<Option<i64>> {
+        let mut watch = Watch {
+            call: PEEK,
+            cursor: since,
+            seen: Value::Null,
+            resent: false,
+            away: None,
+            pause: FIRST_PAUSE,
+        };
+        loop {
+            let was_away = watch.away.is_some();
+            let round = until.min(Instant::now() + patience);
+            let stop = self.next(&mut watch, round)?;
+            if stop == Stop::News {
+                return Ok(Some(watch.cursor));
+            }
+            if Instant::now() >= until {
+                return Ok(None);
+            }
+            if let Some(away) = watch.away.take_if(|_| was_away) {
+                return Err(away);
             }
         }
     }
@@ -431,6 +479,7 @@ impl Client {
     /// twice (ADR-0014): it changes nothing, or is refused with what the first one did. No try goes on
     /// after `until`.
     fn patiently(&self, request: &Request, until: Option<Instant>) -> Result<Reply> {
+        let until = until.or_else(|| self.limit.map(|limit| Instant::now() + limit));
         let left = || until.map(|until| until.saturating_duration_since(Instant::now()));
         let mut first_failure = None;
         let mut pause = FIRST_PAUSE;

@@ -86,6 +86,10 @@ keelboard push hall-friday ask.json                  # "template": "seats", "dat
 
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
+## Claude's own questions
+
+`keelboard hook ask-user-question --wait 55m` is for a [hook](https://code.claude.com/docs/en/hooks) of Claude Code on its tool `AskUserQuestion` ([ADR-0018](decisions/0018-claude-code-plugin.md)). It puts Claude's questions on the board and gives Claude the owner's answers. If there is no board or no answer in time, it prints nothing, and the chat asks as usual. Unlike the other commands it always ends with exit code 0, and says on standard error why the chat asks.
+
 ## MCP server
 
 The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) and [make a token](run.md#keys) first.

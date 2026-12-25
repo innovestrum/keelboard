@@ -234,7 +234,7 @@ impl Arguments {
         }
     }
 
-    fn time(&mut self, name: &str) -> Result<Option<Duration>, UsageError> {
+    pub fn time(&mut self, name: &str) -> Result<Option<Duration>, UsageError> {
         let Some(value) = self.take(name) else {
             return Ok(None);
         };
@@ -253,7 +253,7 @@ impl Arguments {
     }
 
     /// Ends the parsing: whatever is left over would be dropped unseen.
-    fn words<const N: usize>(self, form: &str) -> Result<[String; N], UsageError> {
+    pub fn words<const N: usize>(self, form: &str) -> Result<[String; N], UsageError> {
         match (self.words.try_into(), self.options.is_empty()) {
             (Ok(words), true) => Ok(words),
             _ => wrong(format!("the command is: {form}")),
@@ -494,7 +494,7 @@ fn refuse(json: &Value, message: &str, class: Class) -> ExitCode {
 }
 
 /// Not `println!`, which panics when nobody reads any more.
-fn say(value: &Value) -> io::Result<()> {
+pub(super) fn say(value: &Value) -> io::Result<()> {
     let mut out = io::stdout().lock();
     writeln!(out, "{}", json_line(value))?;
     out.flush()
