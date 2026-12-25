@@ -362,25 +362,20 @@ impl Call {
         let asked = self.questions().get(n.checked_sub(1)?)?;
         let question = asked["question"].as_str()?;
         let given = &self.response["answers"][question];
-        // What a chat gives for several options: their labels as a list, or joined in one text.
-        let listed = given.as_array().map(|labels| labels_in(labels));
-        let answer = match &listed {
-            Some(labels) => joined(labels.iter().copied()),
-            None => given.as_str()?.trim().to_owned(),
-        };
         let note = self.response["annotations"][question]["notes"].as_str();
-        let said = with_note(&answer, note);
         let options = keyed_options(asked);
         let options = options.map(|(key, o)| (key, o["label"].as_str().unwrap_or_default().trim()));
         let options: Vec<_> = options.collect();
         let is_several = asked["multiSelect"] == true;
-        let key_of =
-            |label: &&str| Some(options.iter().find(|(_, known)| known == label)?.0.into());
-        let choices = match listed {
-            _ if !is_several => None,
-            Some(labels) => labels.iter().map(key_of).collect(),
-            None => taken(&answer, &options),
+        let several = is_several.then(|| taken(given, &options)).flatten();
+        let answer = match (&several, given) {
+            // In the order of the board, which compares this with an answer that it has.
+            (Some(several), _) => joined(several.iter().map(|(_, label)| *label)),
+            (None, Value::Array(labels)) => joined(labels.iter().filter_map(Value::as_str)),
+            (None, text) => text.as_str()?.trim().to_owned(),
         };
+        let said = with_note(&answer, note);
+        let choices = several.map(|all| all.iter().map(|(key, _)| (*key).into()).collect());
         let mut options = options.into_iter().filter(|_| !is_several);
         let choice = options.find(|(_, label)| *label == answer);
         let quote = match choice.is_some() || choices.is_some() {
@@ -446,11 +441,6 @@ fn with_note(answer: &str, note: Option<&str>) -> String {
     }
 }
 
-fn labels_in(labels: &[Value]) -> Vec<&str> {
-    let texts = labels.iter().filter_map(Value::as_str);
-    texts.map(str::trim).collect()
-}
-
 /// As Claude Code joins them. One with a comma in it stands in quotation marks, or it would read as two.
 fn joined<'a>(labels: impl Iterator<Item = &'a str>) -> String {
     let each = labels
@@ -466,32 +456,51 @@ fn joined<'a>(labels: impl Iterator<Item = &'a str>) -> String {
     }
 }
 
-/// The options that `answer` from the chat consists of, `None` if it has other words in it. A label can have a
-/// comma, so an answer that can be read in two ways is none either.
-fn taken(answer: &str, options: &[(char, &str)]) -> Option<Vec<String>> {
-    fn read(
-        rest: &str,
-        options: &[(char, &str)],
-        so_far: &[char],
-        found: &mut BTreeSet<Vec<char>>,
-    ) {
-        for (key, label) in options.iter().filter(|(key, _)| !so_far.contains(key)) {
-            let Some(rest) = rest.strip_prefix(label) else {
-                continue;
+/// An option by its key and its label.
+type Known<'a> = (char, &'a str);
+
+/// The options that the answer of a chat consists of, in the order of the question. It is a list of labels, or
+/// one text with commas. `None` if there are other words in it, or if it can be read in two ways, because a
+/// label can have a comma too.
+fn taken<'a>(given: &Value, options: &[Known<'a>]) -> Option<Vec<Known<'a>>> {
+    let keys = match given {
+        Value::Array(labels) => {
+            let key_of = |label: &Value| {
+                let label = label.as_str()?.trim();
+                let option = options.iter().find(|(_, known)| *known == label)?;
+                Some(option.0)
             };
-            let mut keys = [so_far, &[*key]].concat();
-            if rest.is_empty() {
-                keys.sort_unstable();
-                found.insert(keys);
-            } else if let Some(rest) = rest.strip_prefix(',') {
-                read(rest.trim_start(), options, &keys, found);
-            }
+            labels.iter().map(key_of).collect::<Option<BTreeSet<_>>>()?
+        }
+        text => {
+            let mut found = BTreeSet::new();
+            read_as(text.as_str()?.trim(), options, &BTreeSet::new(), &mut found);
+            found.pop_first().filter(|_| found.is_empty())?
+        }
+    };
+    let chosen = options.iter().filter(|(key, _)| keys.contains(key));
+    Some(chosen.copied().collect())
+}
+
+/// Every way in which `rest` is the labels of options that aren't in `so_far`, with commas between them.
+fn read_as(
+    rest: &str,
+    options: &[Known],
+    so_far: &BTreeSet<char>,
+    found: &mut BTreeSet<BTreeSet<char>>,
+) {
+    for (key, label) in options.iter().filter(|(key, _)| !so_far.contains(key)) {
+        let Some(rest) = rest.strip_prefix(label) else {
+            continue;
+        };
+        let mut keys = so_far.clone();
+        keys.insert(*key);
+        if rest.is_empty() {
+            found.insert(keys);
+        } else if let Some(rest) = rest.strip_prefix(',') {
+            read_as(rest.trim_start(), options, &keys, found);
         }
     }
-    let mut found = BTreeSet::new();
-    read(answer, options, &[], &mut found);
-    let only = found.pop_first().filter(|_| found.is_empty())?;
-    Some(only.into_iter().map(Into::into).collect())
 }
 
 /// Claude's options have no keys, the board's do.

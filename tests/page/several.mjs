@@ -117,6 +117,17 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
       await sendAll(page);
       await page.until("it is sent", `${SEND} === "1 answer sent"`);
       assert.deepEqual((await answerTo("many")).choices, ["a"]);
+
+      // A box marked now doesn't vouch for one that was marked before the text changed, on an answer that was sent too.
+      await push("many", { ...ASK, options: [{ key: "a", label: "Every page, and the shop" }, OPTIONS[1]] });
+      await page.until("the answer is for an older text", `${lines} !== ""`);
+      await keys(page, "Digit2");
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.includes("choice"), ${cardOf("many")}.prepared]`), ["a,b", true, false]);
+      await keys(page, "Digit1", "Digit2");
+      assert.deepEqual(await page.get(`[${boxes("many")}, ${cardOf("many")}.old.length]`), ["", 0]);
+      await keys(page, "Digit1");
+      assert.equal(await page.get(`${cardOf("many")}.old.length`), 0, "marked anew, on the text of now");
+      await keys(page, "Digit1");
       // All of it gone, with nothing else to keep.
       await keys(page, "Digit1", "Digit2");
       await push("many", { ...ASK, options: [{ key: "x", label: "Another" }], recommended: "x" });
@@ -124,8 +135,31 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
       return page;
     },
 
+    async "several: words that a template made for the one option go with the boxes"() {
+      const script = `document.querySelector("#spot").onclick = () => ask.answer({ choice: "a", words: "Seen" }); ask.onchange = () => {};`;
+      const one = { ...ASK, several: false, template: "mine", data: {} };
+      const page = await boardOf([["mine", one]], { templates: mine(script) });
+      await page.until("the template is there", `${cardOf("mine")}.stage?.ready`);
+      await bringIntoSight(page, "mine");
+      await seconds(0.3);
+      await pressAt(page, await page.get(`(({ x, y }) => ({ x: x + 30, y: y + 40 }))(${cardOf("mine")}.stage.frame.getBoundingClientRect())`));
+      await page.until("its words are there", `${cardOf("mine")}.held.extra?.wordsFor === "a"`);
+      await push("mine", { ...one, several: true });
+      await page.until("it takes several now", `${cardOf("mine")}.ask.several && ${cardOf("mine")}.old.length === 2`);
+      await page.get(`${part("mine", "keep")}.click()`);
+      await seconds(1.1);
+      await keys(page, "Digit3");
+      await sendAll(page);
+      await page.until("it is sent", `${SEND} === "1 answer sent"`);
+      const { choices, words, wordsFor } = await answerTo("mine");
+      assert.deepEqual([choices, words, wordsFor], [["a", "c"], "Seen", undefined]);
+      return page;
+    },
+
     async "several: put off, taken on, reopened, relayed and in the archive"() {
-      const page = await boardOf([["many", ASK], ["chat", ASK], ["none", ASK], ["next"]]);
+      const page = await boardOf([["many", ASK], ["chat", ASK], ["none", ASK], ["next"], ["moot", ASK]]);
+      await sendAnswer("moot", { choice: "later" });
+      await board("withdraw", { id: "moot" });
       await keys(page, "Digit1", "Digit2");
       await page.get(`${part("many", "note")}.focus()`);
       await page.type("Not before May");
@@ -143,18 +177,21 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
       await push("both", ASK);
       await sendAnswer("both", { choices: ["b", "c"] });
       await board("settle", { id: "both", record: 'Answered in the chat: Plant pages, "Checkout, all of it"' });
+      await push("neither", ASK);
+      await sendAnswer("neither", { choices: [], note: "Later on" });
+      await board("settle", { id: "neither", record: "Answered in the chat: None of these (note: Later on)" });
       await push("other", ASK);
       await sendAnswer("other", { choices: [] });
       await board("settle", { id: "other", record: "Answered in the chat: Home page" });
       await board("relay", { id: "chat", given: { choices: ["c"], quote: "The checkout" } });
-      await page.until("all of them have ended", `["many", "none", "chat", "both", "other"].every((id) => [...cards.values()].find((card) => card.ask.id === id)?.closed ?? true)`);
+      await page.until("all of them have ended", `["many", "none", "chat", "both", "neither", "other"].every((id) => [...cards.values()].find((card) => card.ask.id === id)?.closed ?? true)`);
       await page.get(`goTo("#archive")`);
       const decisions = `[...document.querySelectorAll("#archive-rows [data-part=decision]")].map((node) => node.textContent).sort().join(" | ")`;
-      await page.until("the archive names what was chosen", `${decisions} === "Answered in the chat, says the agent | Checkout, all of it | Home page, Plant pages | None of these | Plant pages, Checkout, all of it"`);
-      for (const [id, drawn] of [["none", "none"], ["chat", "c"], ["many", "a,b"]]) {
+      await page.until("the archive names what was chosen", `${decisions} === "Answered in the chat, says the agent | Checkout, all of it | Home page, Plant pages | None of these | None of these | Plant pages, Checkout, all of it | Withdrawn by the agent"`);
+      for (const [id, drawn] of [["moot", ""], ["none", "none"], ["chat", "c"], ["many", "a,b"]]) {
         await page.get(`goTo(archiveAddress("${id}"))`);
         const marked = `[...document.querySelectorAll("#archive-entry .option input")].filter((input) => input.checked && input.disabled).map(({ value }) => value || "none").join()`;
-        await page.until(`${id} shows its boxes`, `${marked} === "${drawn}"`);
+        await page.until(`${id} shows its boxes`, `document.querySelectorAll("#archive-entry .option").length === 4 && single?.ask.id === "${id}" && ${marked} === "${drawn}"`);
       }
 
       await page.get(`document.getElementById("archive-reopen").click(); document.getElementById("question-yes").click()`);

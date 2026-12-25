@@ -185,8 +185,10 @@ function notCounted(ask, answer) {
   const option = isOlder(answer, ask) ? t("tag.answeredBefore") : choice !== null && chosenText(ask, choice).textContent;
   const more = [words, note].filter(Boolean).join(" ");
   const here = option && more ? `${option} (note: ${more})` : option || more || t("archive.inTemplate");
-  // As the hook writes it: in English, and around a label with a comma it has quotation marks.
-  const asSaid = (choice === "" ? here.replace(option, "None of these") : here).replaceAll('"', "");
+  // As the hook writes it: `NONE` is English in any language of the page, and a label with a comma has quotation marks.
+  const none = said.slice(0, "none of these".length);
+  const isNone = choice === "" && none.toLowerCase() === "none of these";
+  const asSaid = (isNone ? here.replace(option, none) : here).replaceAll('"', "");
   const isCut = said.endsWith("…") && charactersIn(IN_CHAT + said) === LONGEST_REMARK;
   const isSame = isCut ? asSaid.startsWith(said.slice(0, -1).replaceAll('"', "")) : asSaid === said.replaceAll('"', "");
   return isSame ? "" : here;

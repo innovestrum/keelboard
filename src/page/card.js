@@ -36,9 +36,9 @@ function keepDraft(key, draft) {
 
 /**
  * What is chosen is one text here: the key of an option or, where the ask takes several, the keys of all of them, each
- * one letter. Then "" is "None of these", and null is no word yet.
+ * one letter. Then "" is "None of these", and null is no word yet, as with "later".
  */
-const chosenIn = (answer) => answer?.choices?.join("") ?? answer?.choice ?? null;
+const chosenIn = (answer) => answer?.choices?.join("") ?? (answer?.choice === "later" ? null : (answer?.choice ?? null));
 const sentChoice = ({ several }, choice) => (several && choice !== null ? { choice: null, choices: [...choice] } : { choice });
 /** Whether the option `key` is chosen, or with "" none of them. */
 const isChosen = ({ several }, key, choice) => (several && key && choice ? choice.includes(key) : key === choice);
@@ -255,8 +255,8 @@ class Card {
   /** What the form holds when the owner has changed nothing. */
   get saved() {
     const { note = "", wordsFor = null } = this.own ?? {};
-    const choice = chosenIn(this.own);
-    return { choice: choice === "later" ? wordsFor : choice, note, extra: extraOf(this.own ?? {}) };
+    const choice = this.own?.choice === "later" ? wordsFor : chosenIn(this.own);
+    return { choice, note, extra: extraOf(this.own ?? {}) };
   }
 
   /** What stands in the form, also an option that the ask no longer has. */
@@ -285,7 +285,7 @@ class Card {
     const { choice, extra } = this.held;
     if (!this.draft || !extra || this.closed || this.gone) return "";
     if (overIn(extra)) return "long";
-    return extra.wordsFor !== null && extra.wordsFor !== choice ? "other" : "";
+    return !this.ask.several && extra.wordsFor !== null && extra.wordsFor !== choice ? "other" : "";
   }
 
   /** Something is chosen or written, and it isn't what the agent has already: it goes with the one button. */
@@ -349,10 +349,13 @@ class Card {
 
   /** An option chosen now is for the ask as it stands. The note stays as old as it was. */
   choose(choice) {
-    const { held, made, ask } = this;
+    const { held, made, ask, old } = this;
+    // Boxes marked for an older text are still among them: the owner has to check these first.
+    const isOldLeft = ask.several && old.includes("choice") && [...(choice ?? "")].some((key) => held.choice.includes(key));
+    const at = isOldLeft ? made : madeNow(ask, { choice });
     // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
     const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
-    this.edited({ ...held, choice }, { ...madeNow(ask, { choice }), note: made.note, extra: made.extra }, again);
+    this.edited({ ...held, choice }, { ...at, note: made.note, extra: made.extra }, again);
   }
 
   /** The same, by one of the card's own buttons. */
@@ -504,7 +507,7 @@ class Card {
     const { letter } = this;
     this.letter = null;
     // Saved after all, though its reply was lost.
-    if (answered && letter && chosenIn(answer) === chosenIn(letter.body) && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
+    if (answered && letter && answer.choice === letter.body.choice && chosenIn(answer) === chosenIn(letter.body) && answer.note === letter.body.note.trim() && sameExtra(extraOf(answer), extraOf(letter.body))) {
       this.accepted(answer, letter);
     }
     this.ask = ask;
@@ -835,10 +838,10 @@ class Card {
     if (this.draft && this.old.length && !this.postponed) return ["warning", t("tag.check")];
     if (this.blocked) return ["warning", t(this.blocked === "long" ? "tag.long" : "tag.check")];
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
-    const choice = chosenIn(this.answer);
     if (this.reopened) return ["warning", t("tag.reopened")];
     if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];
-    if (choice === "later") return ["warning", t("tag.later")];
+    if (this.answer.choice === "later") return ["warning", t("tag.later")];
+    const choice = chosenIn(this.answer);
     const tone = this.closed ? "" : "success";
     if (choice === null) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
     if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", t("tag.answeredBefore")];
@@ -927,7 +930,7 @@ class Card {
     const note = old.includes("note") ? "" : form.note;
     // Neither does what the board wouldn't take with any option of the ask.
     const { extra } = form;
-    const fits = extra && !old.includes("extra") && !overIn(extra) && (extra.wordsFor === null || labelOf(this.ask, extra.wordsFor) !== null);
+    const fits = extra && !old.includes("extra") && !overIn(extra) && (this.ask.several || extra.wordsFor === null || labelOf(this.ask, extra.wordsFor) !== null);
     const body = { choice: "later", note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
     const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits) });
     const { saved } = await this.write("answer", body, taken, t("answer.notSaved"));

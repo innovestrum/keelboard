@@ -331,6 +331,35 @@ fn several_options_from_the_chat_are_marked_on_the_board() {
     }
 }
 
+/// The board compares the two, and the same boxes in another order are no other answer.
+#[test]
+fn several_options_from_the_chat_are_named_in_the_order_of_the_board() {
+    let board = Served::new();
+    let several = several(&["Red", "Blue", "Green"]);
+    let two = [several, question(PLACE)];
+    let child = given(hook(&board, "30s"), &call(&two).to_string());
+    let ids = up(&board, 2);
+    let id = ids[0].clone();
+    board.store(move |s| {
+        let asked = s.ask(&id).unwrap().unwrap();
+        let given = AnswerIn {
+            choices: Some(vec!["a".into(), "c".into()]),
+            via: Some(Via::Page { browser: None }),
+            for_created_at: asked.doc["createdAt"].as_str().unwrap().into(),
+            ask_version: asked.version,
+            ..AnswerIn::default()
+        };
+        s.answer_ask(&id, given).unwrap();
+    });
+    let said = json!({ "answers": { COLOUR: "Green, Red", PLACE: "Red" } });
+    chat_went_on(&board, &told(&two, &said));
+    ended(child);
+    assert_eq!(
+        record_of(&board, &ids[0]),
+        "Answered in the chat: Red, Green"
+    );
+}
+
 /// It refuses the field that it doesn't know, and nothing of the call goes up.
 #[test]
 fn a_board_from_before_several_options_leaves_the_question_to_the_chat() {

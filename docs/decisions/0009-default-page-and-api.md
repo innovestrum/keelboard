@@ -317,6 +317,7 @@ The owner answers a sitting of asks without the mouse.
 - **A number marks its option and takes the mark away again,** as a click on a box does. In a choice of one a second press still changes nothing.
 - **What was chosen is named everywhere:** in the list, in the archive, in the bar of the full window and to a screen reader, "Answered: Home page, Checkout" or "Answered: None of these".
 - **Sending by itself** begins its time anew with each box, as with anything the owner does. After the whole time away what is marked goes, one box too: the page can't know that the owner wanted another.
+- **After a correction a new box doesn't vouch for an old one.** As long as one that was marked before is still marked, the card asks for "Checked, keep it" and nothing goes. In a choice of one the new choice takes the place of the old.
 - **When an option of theirs goes in a correction,** "Checked, keep only the rest" keeps the boxes that are left.
 
 ### Roles, topics, addresses and refs (#69)
