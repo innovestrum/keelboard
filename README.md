@@ -63,9 +63,7 @@ took less than 0.2% of one processor core.
   <img src="assets/light.svg" alt="Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 4.5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. The whole container is 7 MB, packed." width="800">
 </p>
 
-<sub>This is no race: Claude Code does the work, keelboard only holds the questions. Measured on
-25 December 2026 on a Mac (M2 Max) beside Claude Code 2.1.358; its memory differs with the session. In
-Docker, a board in use took up to 7.6 MB, Docker's own not counted. [How it was measured](docs/develop.md#how-light-and-fast-it-is)</sub>
+<p align="center"><sub><a href="docs/develop.md#how-light-and-fast-it-is">How it was measured</a></sub></p>
 
 ## Install
 

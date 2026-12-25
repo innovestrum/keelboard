@@ -52,7 +52,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 
 ## How light and fast it is
 
-The numbers in the README and in `assets/light.svg`, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. New ones go into this table, the picture (its bars and its `desc` too) and the README's text and `alt` in one change.
+The numbers in the README and in `assets/light.svg`, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README only links here: how, when and where it was measured isn't told there. New ones go into this table, the picture (its bars and its `desc` too) and the README's text and `alt` in one change.
 
 | What | Value | How |
 |---|---|---|
