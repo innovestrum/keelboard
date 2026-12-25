@@ -66,7 +66,7 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
 | `page` | the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; and beside it the file that `template try` writes; a missing Chrome or Node fails it | `tests/page.rs`, `tests/page/`, `tests/try.rs`, `tests/try/` |
 | `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
-| `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
+| `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; its home door needs no key and refuses foreign names, its outside door needs one; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
 | `pr-check` | issue link, title and commit format, size cap, large files | `.github/scripts/pr_check.py` |
 
 Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()` outside tests, no `dbg!`/`todo!`/`unimplemented!`, `unsafe` forbidden. A `#[allow]` carries a comment at the site saying why the lint is wrong there.
@@ -115,7 +115,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 - **Errors:** `thiserror` types in the library, every refusal a distinct variant clients can match. `expect()` only for an invariant, with the invariant as its message.
 - **A new dependency states its cost** in the PR body: release binary size before and after (the `size` job prints it), and why the standard library or an existing crate won't do (`check-prior-art`). It must pass `deny`.
 - **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.
-- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Bind to `127.0.0.1` by default, a token per role, Host and Origin checks (concept, Access).
+- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Two doors ([ADR-0019](docs/decisions/0019-two-doors.md)): the one without a key listens on `127.0.0.1` and answers to that name only, the one for other devices takes keys. Host and Origin checks at both.
 - **Failure-path tests:** a change to a write, a lifecycle (start, stop, recovery) or an auth path ships a test that drives the failure and fails on the defect.
 - **The README explains with pictures of its own,** `assets/*.svg`, in place of Mermaid (owner, #116): edited by hand, with a dark background that they bring along, so they read on both themes. Their rules: [`docs/develop.md`](docs/develop.md#the-readme-and-its-pictures).
 - Comments: the why, in as few lines as it needs. Cite an issue or record only when the why lives only there.
@@ -126,7 +126,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 
 ## 9 · Containers & infra
 
-- 12-factor: config from the environment, state on one volume (`/data`), one port, logs to stdout.
+- 12-factor: config from the environment, state on one volume (`/data`), one port for each door ([ADR-0019](docs/decisions/0019-two-doors.md)), logs to stdout.
 - Runtime image on Alpine with a static musl binary, running as a non-root user ([ADR-0002](docs/decisions/0002-alpine-runtime-image.md)).
 - Secrets only in GitHub Actions Secrets or the host's keychain. Never in the repo, never in logs, never in an ask.
 
@@ -134,7 +134,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 
 Every owner question goes through [`ask-board`](.claude/skills/ask-board/SKILL.md), in the owner's chat language, plain words: the question, options with consequences, a recommendation. The asks are on keelboard's own board, on the owner's computer; only main calls it, through its command line. If the board can't be used, the ask goes to chat, and main says so.
 
-An answer there with `auth: owner-key` is the owner's word, as in chat. A permanent deletion, spending, a release or a public statement is asked and confirmed in chat only: a program under the owner's user can answer on the board ([ADR-0010](docs/decisions/0010-tools-first.md), open risk). TODO(#71): the exception goes when such asks need a passkey.
+An answer there with `auth: owner-key` or `auth: local` is the owner's word, as in chat: `local` is one given on the owner's own computer, where the board asks for no key ([ADR-0019](docs/decisions/0019-two-doors.md)). No agent ever answers there. A permanent deletion, spending, a release or a public statement is asked and confirmed in chat only: a program under the owner's user can answer on the board ([ADR-0010](docs/decisions/0010-tools-first.md), open risk). TODO(#71): the exception goes when such asks need a passkey.
 
 ## 11 · Delegation
 

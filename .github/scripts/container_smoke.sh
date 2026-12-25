@@ -2,16 +2,19 @@
 # Container smoke test, run by CI's `container` job and by hand against a local image:
 #   .github/scripts/container_smoke.sh keelboard:dev
 # The image starts on a read-only root with one volume, runs non-root, goes healthy, stops cleanly
-# on docker stop's SIGTERM and starts healthy again on the same store file. A board exported from the
-# running container and imported on a fresh volume comes back whole, without the keys made there: it
-# starts closed, and opens to the key made next. So does the backup the container made by itself, on its
+# on docker stop's SIGTERM and starts healthy again on the same store file. Its home door needs no key and
+# answers to this computer's names only; its outside door needs one, whatever the name. A board exported from
+# the running container and imported on a fresh volume comes back whole, without the keys made there: its
+# outside door starts closed, and opens to the key made next. So does the backup the container made by itself, on its
 # volume and in a mounted folder; a target that is full or not mounted costs the backup, not the board, and
 # the owner's page is told.
 # Needs cargo besides Docker.
 set -euo pipefail
 
 image="${1:?usage: container_smoke.sh <image>}"
-port="${SMOKE_PORT:-18080}"
+home="${SMOKE_PORT:-18080}"
+# The outside door: from "Let other devices in" of docs/run.md. All that needs a key is tried there.
+port="${SMOKE_OUTSIDE_PORT:-18081}"
 name="keelboard-smoke-$$"
 volume="$name"
 manifest="$(dirname "$0")/../../Cargo.toml"
@@ -32,7 +35,8 @@ fail() {
 
 # Arguments go to docker run.
 start() {
-  docker run -d --name "$name" --read-only -v "$volume:/data" -p "127.0.0.1:$port:8080" "$@" "$image" >/dev/null
+  docker run -d --name "$name" --read-only -v "$volume:/data" -p "127.0.0.1:$home:8080" \
+    -e KEELBOARD_OUTSIDE_PORT=8081 -e KEELBOARD_ALLOWED_HOSTS=board.example -p "127.0.0.1:$port:8081" "$@" "$image" >/dev/null
 }
 
 wait_healthy() {
@@ -147,6 +151,25 @@ runs_without_backup() {
   fail "no word in the log that the backup failed: $why"
 }
 
+# As a visitor to each door sends it. The board sees one and the same address for all of them.
+two_doors() {
+  local at_home="http://127.0.0.1:$home" outside="http://127.0.0.1:$port" got
+  [ "$(status "$at_home/api/board")" = 200 ] || fail "the home door asks for a key"
+  [ "$(status "$outside/api/board")" = 401 ] || fail "the outside door is open without a key"
+  [ "$(status -H 'Host: localhost' "$outside/api/board")" = 401 ] || fail "a name opens the outside door"
+  [ "$(status -H 'Host: board.example' "$outside/api/board")" = 401 ] || fail "the outside door doesn't know its name"
+  for got in 'Host: board.example' 'Host: rebind.example' 'X-Forwarded-For: 203.0.113.7'; do
+    [ "$(status -H "$got" "$at_home/api/board")" = 421 ] || fail "the home door lets in $got"
+  done
+  for got in 'Origin: https://evil.example' 'Origin: null' 'Sec-Fetch-Site: cross-site' 'Sec-Fetch-Site: same-site'; do
+    [ "$(status -H "$got" "$at_home/api/board")" = 403 ] || fail "the home door lets in $got"
+    [ "$(status -H "$got" "$outside/api/board")" = 403 ] || fail "the outside door lets in $got"
+  done
+  [ "$(status -H 'Authorization: Role engineering' "$at_home/api/agent/inbox")" = 200 ] || fail "a role's name isn't enough at home"
+  [ "$(status -H 'Authorization: Role engineering' "$outside/api/agent/inbox")" = 401 ] || fail "a role's name is enough outside"
+  if docker image inspect -f '{{json .Config}}' "$image" | grep -q ExposedPorts; then fail "docker run -P would publish the home door"; fi
+}
+
 store_inode() {
   docker run --rm -v "$volume:/data" --entrypoint stat "$image" -c %i /data/board.db
 }
@@ -158,6 +181,7 @@ uid="$(docker exec "$name" id -u)"
 [ "$(curl -fsS "http://127.0.0.1:$port/healthz")" = ok ] || fail "/healthz from the host is not ok"
 foreign="$(status -H 'Host: rebind.example' "http://127.0.0.1:$port/healthz")"
 [ "$foreign" = 421 ] || fail "foreign Host got $foreign, want 421"
+two_doors
 stop_clean
 inode="$(store_inode)"
 
@@ -237,4 +261,4 @@ same_as_seeded
 
 runs_without_backup 'is it mounted' missing -e KEELBOARD_BACKUP_DIR=/backups
 runs_without_backup 'full' full -e KEELBOARD_BACKUP_DIR=/small --tmpfs "/small:size=16k,uid=$uid,mode=700"
-echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in, a push with a file)"
+echo "smoke: ok (uid $uid, read-only root, clean stop, same store reopened, export and import on a fresh volume, own backups restored, a full and a missing target, keys, sign-in, a push with a file, two doors)"

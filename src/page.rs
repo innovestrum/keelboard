@@ -40,12 +40,13 @@ const SCRIPTS: [(&str, &str); 18] = [
     ("/board.js", include_str!("page/board.js")),
 ];
 
-/// The language goes into the page before it is served, so the sign-in form has it too, and nothing is drawn twice.
-pub(crate) fn routes(language: Language) -> Router {
+/// The language and the door go into the page before it is served, so the sign-in form has the one, no form
+/// comes up at home, and nothing is drawn twice.
+pub(crate) fn routes(language: Language, is_home: bool) -> Router {
     let words = language.words();
     let html = worded(include_str!("page/index.html"), language, &words);
     let spoken = format!(
-        "\"use strict\";\n\nconst LANGUAGE = \"{}\";\nconst WORDS = {};\nconst {{ t, tParts }} = speaker(LANGUAGE, WORDS);\n",
+        "\"use strict\";\n\nconst LANGUAGE = \"{}\";\nconst AT_HOME = {is_home};\nconst WORDS = {};\nconst {{ t, tParts }} = speaker(LANGUAGE, WORDS);\n",
         language.code(),
         Value::from(words)
     );

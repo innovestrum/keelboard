@@ -64,6 +64,11 @@ impl fmt::Debug for Secret {
     }
 }
 
+/// Whether a browser of the owner's presents this, whether or not it is still valid.
+pub(crate) fn is_sign_in(presented: &str) -> bool {
+    presented.starts_with(Kind::SignIn.prefix())
+}
+
 /// The files key that goes with `sign_in`. Derived, so that every page load can set the same cookie
 /// again although the board stores only hashes. It doesn't lead back, and the label keeps it apart
 /// from the hash in the file.

@@ -23,8 +23,8 @@ mod devices;
 mod secret;
 
 pub use devices::{DeviceCode, LastCode, News};
-pub(crate) use secret::files_key;
 pub use secret::Secret;
+pub(crate) use secret::{files_key, is_sign_in};
 use secret::{Hash, Kind};
 
 /// The file inside the data dir.

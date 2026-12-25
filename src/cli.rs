@@ -32,7 +32,8 @@ docker exec keelboard keelboard <command>:
        keelboard export <file>        write the whole board to a new file
        keelboard import <file>        restore an export into an empty data dir
        keelboard backups              list the board's own backups; exit code 1 if something is wrong
-       keelboard owner-key            make the owner's key and show it once, on a terminal only
+       keelboard owner-key            make the owner's key and show it once, on a terminal only.
+                                      Keys and tokens are for the outside door, not on this computer
        keelboard owner-key --copy     make it for the clipboard: add | pbcopy on a Mac
        keelboard role-token <role>    make the role's token and print it once
        keelboard revoke <role>        end the role's token

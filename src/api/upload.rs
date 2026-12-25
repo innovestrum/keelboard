@@ -25,7 +25,7 @@ use crate::error::Error;
 
 pub(crate) const CONTENT_TYPE: &str = "application/vnd.keelboard.push";
 /// Pushes whose files are in memory at the same time.
-pub(super) const MAX_AT_ONCE: usize = 2;
+pub(crate) const MAX_AT_ONCE: usize = 2;
 /// Each file is a sync to disk of its own: 100 of them took 5 s in a container on a Mac.
 const MAX_FILES: usize = 100;
 
@@ -109,7 +109,7 @@ async fn read(incoming: &mut Incoming, shared: &Shared) -> Result<(PushBody, Fil
     let within = shared.api.body_timeout;
     let call: PushBody = call_of(&in_time(within, incoming.line()).await?)?;
     check(&call.uploads, shared.api.max_push)?;
-    let place = timeout(within, Arc::clone(&shared.pushes).acquire_owned()).await;
+    let place = timeout(within, Arc::clone(&shared.board.pushes).acquire_owned()).await;
     let place = place.map_err(|_| {
         Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,

@@ -5,6 +5,7 @@
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): a deletion doesn't move the cursor of `inbox`, and the owner's page says [whether an agent listens](#is-anybody-listening-70)
 - Changed by #95, accepted (owner, 2026-12-23, [#95 decision](https://github.com/innovestrum/keelboard/issues/95#issuecomment-7976150702)): [`inbox/peek`](#peek-95), a wait that takes no answers
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44). With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth call, [`template`](#template-46)
+- Changed by [0019](0019-two-doors.md) (#141, proposed): at the home door the role is the one the caller says, `Authorization: Role <name>`, with a refusal `no_role`. "A role token can't answer" becomes: an agent that says so can't
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 
@@ -122,6 +123,7 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 400 | `malformed` | mends the body; `message` names the field, or the place where the JSON breaks. |
 | 400 | `bad_cursor`, `bad_query` | mends the query |
 | 401 | `no_token` | needs a new token: none came, or it was replaced or revoked |
+| 401 | `no_role` | says its role, `KEELBOARD_ROLE_NAME`: none came, or what came is no name of a role (home door, 0019) |
 | 403 | `not_a_role` | used a key of the owner's |
 | 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
 | 403 | `needs_passkey` | can't ask this yet (#71) |

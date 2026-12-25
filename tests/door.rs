@@ -1,13 +1,12 @@
-//! Who may call what (ADR-0011): every route with every kind of key, over real sockets, and what a key
+//! Who may call what at the outside door (ADR-0011): every route with every kind of key, over real sockets, and what a key
 //! that ends meanwhile still gets.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use keelboard::http::{router, Board, HostPolicy};
@@ -17,6 +16,9 @@ use serde_json::{json, Value};
 #[path = "common/client.rs"]
 mod client;
 use client::{assert_refused, early_reply, open, reply, Reply};
+#[path = "common/doors.rs"]
+mod doors;
+use doors::{binary, Process};
 #[path = "common/owner.rs"]
 mod owner;
 use owner::{bearer, Owner};
@@ -1022,46 +1024,6 @@ fn a_new_sign_in_wakes_the_open_pages() {
 
 // ---- the binary, on a data dir ----
 
-struct Process {
-    child: Child,
-    addr: SocketAddr,
-    out: BufReader<std::process::ChildStdout>,
-}
-
-impl Process {
-    fn start(data_dir: &Path) -> Self {
-        let mut child = binary(data_dir).spawn().unwrap();
-        let mut out = BufReader::new(child.stdout.take().unwrap());
-        let mut line = String::new();
-        out.read_line(&mut line).unwrap();
-        let addr = line.split("listening on ").nth(1);
-        let addr = addr.and_then(|a| a.split(' ').next()).unwrap();
-        let addr = addr.parse().unwrap();
-        Process { child, addr, out }
-    }
-
-    /// Kills it and returns everything it wrote.
-    fn kill(mut self) -> String {
-        self.child.kill().unwrap();
-        self.child.wait().unwrap();
-        let mut log = String::new();
-        self.out.read_to_string(&mut log).unwrap();
-        let mut errors = self.child.stderr.take().unwrap();
-        errors.read_to_string(&mut log).unwrap();
-        log
-    }
-}
-
-fn binary(data_dir: &Path) -> Command {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_keelboard"));
-    cmd.env_clear()
-        .env("KEELBOARD_DATA_DIR", data_dir)
-        .env("KEELBOARD_PORT", "0")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    cmd
-}
-
 /// A data dir as a build without any sign-in left it.
 fn old_board() -> PathBuf {
     let dir = temp_dir();
@@ -1076,22 +1038,24 @@ fn an_old_board_starts_closed_with_its_asks_and_a_restart_keeps_the_sign_in() {
     let dir = old_board();
     let server = Process::start(&dir);
     let has_key = |addr| reply(open(addr, "GET /api/sign-in", &[])).2["hasOwnerKey"].clone();
-    assert_eq!(has_key(server.addr), false);
-    let closed = reply(open(server.addr, "GET /api/board", &[]));
+    assert_eq!(has_key(server.outside), false);
+    let closed = reply(open(server.outside, "GET /api/board", &[]));
     assert_refused(&closed, 401, "signed_out", "no key yet");
-    let health = reply(open(server.addr, "GET /healthz", &[]));
-    assert_eq!(health.0, 200, "the container's check needs no key");
+    for addr in [server.home, server.outside] {
+        let health = reply(open(addr, "GET /healthz", &[]));
+        assert_eq!(health.0, 200, "the container's check needs no key");
+    }
 
     // As `owner-key` does it, beside the running server.
     let key = Access::open(&dir).unwrap().new_owner_key().unwrap();
-    assert_eq!(has_key(server.addr), true);
-    let made = sign_in(server.addr, key.reveal());
+    assert_eq!(has_key(server.outside), true);
+    let made = sign_in(server.outside, key.reveal());
     let header = bearer(made.2["signIn"].as_str().unwrap());
     let read = |addr| reply(open(addr, "GET /api/board", &[&header]));
-    assert_eq!(read(server.addr).2["asks"][0]["id"], "q");
+    assert_eq!(read(server.outside).2["asks"][0]["id"], "q");
     server.kill();
     let server = Process::start(&dir);
-    assert_eq!(read(server.addr).2["asks"][0]["id"], "q");
+    assert_eq!(read(server.outside).2["asks"][0]["id"], "q");
     server.kill();
     fs::remove_dir_all(dir).unwrap();
 }
@@ -1117,9 +1081,9 @@ fn the_log_says_what_happened_and_holds_no_key() {
     let token = Access::open(&dir).unwrap().new_role_token(&role()).unwrap();
     let server = Process::start(&dir);
     for _ in 0..20 {
-        sign_in(server.addr, token.reveal());
+        sign_in(server.outside, token.reveal());
         reply(open(
-            server.addr,
+            server.outside,
             "GET /api/board",
             &[&bearer(token.reveal())],
         ));
@@ -1127,18 +1091,18 @@ fn the_log_says_what_happened_and_holds_no_key() {
     // A live token, one that isn't, and one in the wrong place.
     let settle = json!({ "id": token.reveal(), "answerVersion": 1 }).to_string();
     for key in [&bearer(token.reveal()), &owner.header()] {
-        post(server.addr, "/api/agent/settle", &[key], &settle);
-        post(server.addr, "/api/agent/push", &[key], "{");
+        post(server.outside, "/api/agent/settle", &[key], &settle);
+        post(server.outside, "/api/agent/push", &[key], "{");
     }
-    let made = sign_in(server.addr, owner.key.reveal());
+    let made = sign_in(server.outside, owner.key.reveal());
     let header = bearer(made.2["signIn"].as_str().unwrap());
     post(
-        server.addr,
+        server.outside,
         "/api/sign-in",
         &[],
         &json!({ owner.key.reveal(): 1 }).to_string(),
     );
-    use_a_code_everywhere(server.addr, &header);
+    use_a_code_everywhere(server.outside, &header);
     let mut all = String::new();
     for everywhere in [false, true] {
         let who = if everywhere {
@@ -1147,7 +1111,7 @@ fn the_log_says_what_happened_and_holds_no_key() {
             header.clone()
         };
         let body = json!({ "everywhere": everywhere }).to_string();
-        let out = post(server.addr, "/api/sign-out", &[&who], &body);
+        let out = post(server.outside, "/api/sign-out", &[&who], &body);
         assert_eq!(out.0, 204);
         all.push_str(&cookie(&out));
     }

@@ -10,10 +10,11 @@ use std::time::{Duration, Instant};
 use axum::Router;
 use thiserror::Error;
 use tokio::net::TcpListener;
-use tokio::sync::{oneshot, Mutex};
+use tokio::sync::{watch, Mutex};
+use tokio::task::JoinSet;
 
 use crate::access::{Access, AccessError};
-use crate::api::Api;
+use crate::api::{Api, Door};
 use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, DirLock};
@@ -29,6 +30,14 @@ mod stall;
 pub enum ServerError {
     #[error(transparent)]
     Config(#[from] ConfigError),
+    /// Such a board was open to other devices, on the port that asks for no key now.
+    #[error(
+        "KEELBOARD_ALLOWED_HOSTS lets other devices in, and they need a door of their own now, with a key: \
+         set KEELBOARD_OUTSIDE_PORT=8081 too, and move the tunnel, the proxy or the published port there. \
+         The other port no longer asks for a key and is for this computer only. Nothing was changed. \
+         https://github.com/innovestrum/keelboard/blob/main/docs/run.md#let-other-devices-in"
+    )]
+    NoOutsideDoor,
     #[error("data dir {path}: {source}")]
     DataDir { path: PathBuf, source: io::Error },
     #[error("an import into {0} is running")]
@@ -49,7 +58,7 @@ pub enum ServerError {
     Io(#[from] io::Error),
 }
 
-/// What a client may hold: a connection, the time to send a request head, the time a response
+/// What a client may hold, at each door: a connection, the time to send a request head, the time a response
 /// may stall unread, the stop drain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
@@ -79,45 +88,41 @@ pub enum Stopped {
     DrainTimedOut,
 }
 
-/// Serves `app` within `limits` until `shutdown` resolves, then stops accepting and gives in-flight
-/// requests, and the `board` calls they started, `limits.drain` to finish; waiting polls are answered
-/// at once. A timed-out drain leaves the rest to the runtime's shutdown.
-pub async fn serve<F>(
-    listener: TcpListener,
-    app: Router,
+/// Serves the `doors` of `board`, each within `limits`, until `shutdown` resolves, then stops accepting and
+/// gives in-flight requests, and the `board` calls they started, `limits.drain` to finish; waiting polls are
+/// answered at once. A timed-out drain leaves the rest to the runtime's shutdown.
+pub async fn serve(
+    doors: Vec<(TcpListener, Router)>,
     board: &Board,
     limits: Limits,
-    shutdown: F,
-) -> io::Result<Stopped>
-where
-    F: Future<Output = ()> + Send + 'static,
-{
-    let (fired_tx, fired_rx) = oneshot::channel();
-    let polled = board.clone();
-    let graceful = async move {
-        shutdown.await;
-        polled.end_waits();
-        let _ = fired_tx.send(());
-    };
-    let mut server = tokio::spawn(accept::serve(listener, app, limits, graceful));
-    if fired_rx.await.is_err() {
-        // The server ended on its own, before any stop.
-        return server
-            .await
-            .map_err(io::Error::other)?
-            .map(|()| Stopped::Drained);
+    shutdown: impl Future<Output = ()>,
+) -> io::Result<Stopped> {
+    let stopping = watch::Sender::new(false);
+    let mut servers = JoinSet::new();
+    for (listener, app) in doors {
+        let mut stopping = stopping.subscribe();
+        let stop = async move { drop(stopping.wait_for(|stopping| *stopping).await) };
+        servers.spawn(accept::serve(listener, app, limits, stop));
     }
+    tokio::select! {
+        () = shutdown => {}
+        // One ended on its own, before any stop. The others go with it.
+        Some(ended) = servers.join_next() => {
+            return ended.map_err(io::Error::other)?.map(|()| Stopped::Drained);
+        }
+    }
+    board.end_waits();
+    stopping.send_replace(true);
     let drained = async {
-        (&mut server).await.map_err(io::Error::other)??;
+        while let Some(ended) = servers.join_next().await {
+            ended.map_err(io::Error::other)??;
+        }
         board.idle().await;
         Ok::<_, io::Error>(())
     };
     match tokio::time::timeout(limits.drain, drained).await {
         Ok(result) => result.map(|()| Stopped::Drained),
-        Err(_) => {
-            server.abort();
-            Ok(Stopped::DrainTimedOut)
-        }
+        Err(_) => Ok(Stopped::DrainTimedOut),
     }
 }
 
@@ -145,6 +150,9 @@ fn stop_signal() -> io::Result<impl Future<Output = ()> + Send + 'static> {
 
 /// The whole process: everything `main` does after reading the environment.
 pub fn run(config: &Config) -> Result<Stopped, ServerError> {
+    if config.lacks_outside_door() {
+        return Err(ServerError::NoOutsideDoor);
+    }
     // Held until the store is closed: an import refuses a data dir a server uses.
     let _lock = claim(&config.data_dir)?;
     // Opened again for each request; a damaged one stops the start, before a backup is made or the store
@@ -184,23 +192,44 @@ fn claim(dir: &Path) -> Result<DirLock, ServerError> {
     Ok(lock)
 }
 
-async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stopped, ServerError> {
-    let stop = stop_signal()?;
-    let addr = SocketAddr::new(config.bind, config.port);
-    let listener = TcpListener::bind(addr)
-        .await
-        .map_err(|source| ServerError::Bind { addr, source })?;
+async fn bound(addr: SocketAddr) -> Result<TcpListener, ServerError> {
+    let listener = TcpListener::bind(addr).await;
+    listener.map_err(|source| ServerError::Bind { addr, source })
+}
+
+/// The doors of ADR-0019, all open before one of them serves.
+async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Router)>, ServerError> {
+    let home = bound(SocketAddr::new(config.home_bind, config.port)).await?;
+    let outside = match config.outside_port {
+        Some(port) => Some(bound(SocketAddr::new(config.bind, port)).await?),
+        None => None,
+    };
     println!(
         "keelboard {} listening on {} (store {})",
         env!("CARGO_PKG_VERSION"),
-        listener.local_addr()?,
+        home.local_addr()?,
         config.db_path().display()
     );
-    let app = http::router(
-        board.clone(),
-        HostPolicy::new(&config.allowed_hosts),
-        Api::from(config),
-    );
+    let hosts = HostPolicy::new(&config.allowed_hosts);
+    let at_home = Api {
+        door: Door::home(&config.data_dir, outside.is_some()),
+        ..Api::from(config)
+    };
+    let mut doors = vec![(home, http::router(board.clone(), hosts.clone(), at_home))];
+    if let Some(outside) = outside {
+        println!(
+            "keelboard: the outside door, which asks for a key, is on {}",
+            outside.local_addr()?
+        );
+        let app = http::router(board.clone(), hosts, Api::from(config));
+        doors.push((outside, app));
+    }
+    Ok(doors)
+}
+
+async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stopped, ServerError> {
+    let stop = stop_signal()?;
+    let doors = doors(config, board).await?;
     let drain = config.drain;
     let backups = Arc::new(Mutex::new(backups));
     let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), PACE));
@@ -213,7 +242,7 @@ async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stop
         let _ = stopped_at.set(Instant::now());
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };
-    let stopped = serve(listener, app, board, Limits::from(config), stop).await?;
+    let stopped = serve(doors, board, Limits::from(config), stop).await?;
     if stopped == Stopped::DrainTimedOut {
         println!("keelboard: drain timed out, open requests were cut");
         return Ok(stopped);

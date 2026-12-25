@@ -1,5 +1,6 @@
-//! The role's token on the agent's side. As with the board's own `Secret`, neither `Debug` nor an error
-//! ever shows it, and neither does a value that turned out not to be one.
+//! Who the agent is to the board: its role's token, or at the home door only the role's name (ADR-0019). As
+//! with the board's own `Secret`, neither `Debug` nor an error ever shows a token, and neither does a value
+//! that turned out not to be one.
 
 use std::fmt;
 use std::fs::File;
@@ -9,11 +10,30 @@ use std::path::Path;
 use thiserror::Error;
 
 use super::text::{key_in, shown};
+use crate::model::Role;
 
 const PREFIX: &str = "kbr_";
 const DIGITS: usize = 64;
 /// Enough to tell a file with something else in it from a token with a line break.
 const MAX_FILE: u64 = 4096;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Caller {
+    /// Proof, which every door takes.
+    Token(Token),
+    /// Only said. The home door believes it.
+    Role(Role),
+}
+
+impl Caller {
+    /// For the one header that carries it.
+    pub(super) fn authorization(&self) -> String {
+        match self {
+            Caller::Token(token) => format!("Bearer {}", token.0),
+            Caller::Role(role) => format!("Role {role}"),
+        }
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Token(String);
@@ -26,8 +46,11 @@ impl fmt::Debug for Token {
 
 #[derive(Debug, Error)]
 pub enum TokenError {
-    #[error("no role token: put it into a file only you can read and set KEELBOARD_TOKEN_FILE to its path")]
+    #[error("which role is this? For a board on this computer set KEELBOARD_ROLE_NAME, such as engineering. For its outside door set KEELBOARD_TOKEN_FILE to a file with the role's token that only you can read")]
     Missing,
+    /// One of the two would be ignored, and the asks would come up under a role that nobody expects.
+    #[error("KEELBOARD_ROLE_NAME and a token are both set: keep the name for a board on this computer, or the token, which says the role by itself")]
+    NameAndToken,
     #[error("KEELBOARD_TOKEN and KEELBOARD_TOKEN_FILE are both set: keep one, better the file")]
     Two,
     #[error("the token file {path}: {source}")]
@@ -72,11 +95,6 @@ impl Token {
             .map_err(unreadable)?;
         Self::parse(&String::from_utf8_lossy(&text), &shown(path))
     }
-
-    /// For the one header that carries it.
-    pub(super) fn reveal(&self) -> &str {
-        &self.0
-    }
 }
 
 /// A pipe, as from `<(…)`, has no mode that says anything.
@@ -100,7 +118,7 @@ mod tests {
     fn a_token_is_taken_in_its_exact_form_and_never_shown() {
         let text = format!("kbr_{}", "0f".repeat(32));
         let token = Token::parse(&format!("{text}\r\n"), "x").unwrap();
-        assert_eq!(token.reveal(), text);
+        assert_eq!(token.0, text);
         assert_eq!(format!("{token:?}"), "Token(..)");
         let split = format!("{}\r\nX-Evil: 1{}", &text[..20], &text[20..]);
         for bad in ["", "kbr_", &text[..67], &text.to_uppercase(), &split] {

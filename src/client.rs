@@ -1,7 +1,7 @@
 //! The agents' calls from the agent's side (ADR-0015), over the board's HTTP routes (ADR-0014). The
 //! command line prints what it returns, and the MCP server (ADR-0016) hands it on.
 //!
-//! It holds the role's token and passes on what others wrote: the token is in no error and no `Debug`, and
+//! It may hold the role's token and passes on what others wrote: the token is in no error and no `Debug`, and
 //! the texts stay data. Whoever prints them uses [`text`].
 
 use std::io::ErrorKind;
@@ -27,7 +27,7 @@ pub use error::{Class, ClientError, Refusal};
 pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
-pub use token::{Token, TokenError};
+pub use token::{Caller, Token, TokenError};
 pub(crate) use trial::ask_paths;
 pub use trial::try_template;
 
@@ -52,7 +52,7 @@ pub struct Client {
     dial: Box<dyn Dial>,
     /// Goes into the `Host` header and into messages.
     host: String,
-    token: Token,
+    caller: Caller,
     notice: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -110,7 +110,7 @@ impl Client {
         Client {
             host: config.address.authority(),
             dial: Box::new(Loopback(config.address)),
-            token: config.token,
+            caller: config.caller,
             notice: Box::new(|_| {}),
         }
     }
@@ -471,7 +471,7 @@ impl Client {
     }
 
     fn attempt(&self, request: &Request, limit: Duration) -> std::result::Result<Reply, Failed> {
-        let reply = match exchange(&*self.dial, &self.host, &self.token, request, limit) {
+        let reply = match exchange(&*self.dial, &self.host, &self.caller, request, limit) {
             Ok(reply) => reply,
             Err(Broken::Foreign(why)) => return Err(Failed::ForGood(self.no_board(why))),
             Err(Broken::NotConnected(source)) => {

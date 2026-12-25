@@ -70,7 +70,7 @@ struct Ear {
 pub(crate) struct Listening {
     started: Instant,
     patience: Patience,
-    /// Only roles that called with a valid token are in here.
+    /// At the home door a caller can name any role, so one of which there is nothing to say isn't kept.
     ears: HashMap<Role, Ear>,
     /// Whether the pages were told that the time after the start is over.
     settled_in: bool,
@@ -107,6 +107,9 @@ impl Listening {
 
     /// Takes in what an inbox reply held. True if the pages have something new to show.
     pub fn fetched(&mut self, role: &Role, mut answers: Vec<Fetched>) -> bool {
+        if answers.is_empty() && !self.ears.contains_key(role) {
+            return false;
+        }
         let ear = self.ears.entry(role.clone()).or_default();
         for answer in &mut answers {
             let same = |old: &&Fetched| (&old.ask, old.version) == (&answer.ask, answer.version);
@@ -120,6 +123,9 @@ impl Listening {
     }
 
     pub fn told_problems(&mut self, role: &Role, problems: Vec<ToldProblems>) {
+        if problems.is_empty() && !self.ears.contains_key(role) {
+            return;
+        }
         self.ears.entry(role.clone()).or_default().problems = problems;
     }
 
@@ -172,6 +178,9 @@ impl Listening {
                 ear.told = heard;
             }
         }
+        self.ears.retain(|_, ear| {
+            ear.told == Some(Heard::Yes) || !ear.fetched.is_empty() || !ear.problems.is_empty()
+        });
         changed
     }
 }
@@ -229,6 +238,26 @@ mod tests {
         listening.end(&eng, End::Gone, now);
         listening.begin(&eng);
         assert_eq!(listening.heard(&eng, now), Heard::Yes, "it counts below 0");
+    }
+
+    /// At the home door every name is one.
+    #[test]
+    fn roles_that_come_and_go_leave_nothing_behind() {
+        let (mut listening, now) = long_up();
+        listening.changed(now);
+        for n in 0..100 {
+            let made_up = role(&format!("role-{n}"));
+            listening.fetched(&made_up, vec![]);
+            listening.told_problems(&made_up, vec![]);
+            assert!(!listening.changed(now), "a page is woken for nothing");
+            listening.begin(&made_up);
+            listening.changed(now);
+            listening.end(&made_up, End::Quiet, now);
+        }
+        listening.changed(now);
+        assert_eq!(listening.ears.len(), 100, "they may call again");
+        assert!(listening.changed(now + 10 * SECOND));
+        assert_eq!(listening.ears.len(), 0);
     }
 
     #[test]

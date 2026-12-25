@@ -66,7 +66,7 @@ keelboard is one small program, written in Rust. Your computer will hardly notic
 
 ## Install
 
-For a Mac or Linux. You need [Docker](https://docs.docker.com/get-started/get-docker/) 25 or newer,
+For a Mac or Linux. You need [Docker](https://docs.docker.com/get-started/get-docker/) 28 or newer,
 and on a Mac also [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`).
 There is nothing finished to download yet: your computer builds the board and a small program for
 your agents, a minute or two for each.
@@ -78,12 +78,10 @@ docker build -t keelboard https://github.com/innovestrum/keelboard.git
 docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
 ```
 
-After a restart of your computer, `docker start keelboard` brings it back.
+Then open <http://127.0.0.1:8080>. There is nothing to sign in to: that address works only on this
+computer. After a restart, `docker start keelboard` brings the board back.
 
-**2. Sign in.** Open <http://127.0.0.1:8080>. The page shows one command that makes your key. Run it
-in your terminal, paste the key on the page, and save it in your password manager.
-
-**3. Install the program for your agents:**
+**2. Install the program for your agents:**
 
 ```sh
 cargo install --git https://github.com/innovestrum/keelboard --locked
@@ -91,18 +89,17 @@ cargo install --git https://github.com/innovestrum/keelboard --locked
 
 On Linux you don't need Rust: you can [copy the program out of Docker](docs/agents.md#install-it).
 
-**4. Make a token for your agents.** It is their password for the board. `engineering` is the name
-under which they ask; choose your own. Several agents can share one.
+**3. Give your agents a name.** They ask under it. `engineering` is an example; choose your own, in
+small letters. Several agents can share one.
 
 ```sh
-(umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.token)
-export KEELBOARD_TOKEN_FILE=~/engineering.token
+export KEELBOARD_ROLE_NAME=engineering
 ```
 
 Put the `export` line into your `~/.zshrc` or `~/.bashrc` too, or the next terminal won't know it. For
 an agent in a desktop app or an editor, there is [a settings file](docs/agents.md#mcp-server).
 
-**5. Connect the agent.** For Claude Code, in the folder of your project:
+**4. Connect the agent.** For Claude Code, in the folder of your project:
 
 ```sh
 claude mcp add keelboard -- keelboard mcp
@@ -111,10 +108,10 @@ claude mcp add keelboard -- keelboard mcp
 Any other agent that has a terminal can use keelboard too: tell it to read `keelboard --help`. So far
 only Claude Code has been tried.
 
-**6. Try it.** Start the agent in the same terminal and write: *“Ask me on keelboard which colour our
+**5. Try it.** Start the agent in the same terminal and write: *“Ask me on keelboard which colour our
 new button gets, and wait for my answer.”* The question comes up on the page by itself.
 
-**7. Say what to ask.** Write into the `CLAUDE.md` or `AGENTS.md` of your project which decisions are
+**6. Say what to ask.** Write into the `CLAUDE.md` or `AGENTS.md` of your project which decisions are
 yours, and that the agent asks about them on keelboard and waits for you. Or take
 [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to
 ask. keelboard is **where** they ask. Each works without the other.
@@ -122,8 +119,10 @@ ask. keelboard is **where** they ask. Each works without the other.
 ## Good to know
 
 - **It stays on your computer.** keelboard sends nothing to the internet, and only this computer can
-  open the board until you [let in another one](docs/run.md#keys). Your agents still talk to
-  their own AI service.
+  open the board until you [let in another device](docs/run.md#let-other-devices-in), with a key. Your
+  agents still talk to their own AI service.
+- **Whoever uses this computer can answer for you:** another person at it, or a program. A computer that
+  several people share isn't supported yet.
 - **It doesn't call you.** There are no notifications yet. An open page shows a new question by itself.
 - **An agent has to be there to get your answer.** It can wait for hours, but keelboard can't start
   one that you have closed. The answer stays on the board: tell the next agent to look there.

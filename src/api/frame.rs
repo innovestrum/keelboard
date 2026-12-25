@@ -41,8 +41,8 @@ struct Frame {
     version: i64,
     /// Shows the `files` of the ask, not its template.
     files: bool,
-    /// Of the sign-in that asked for it, and it ends with that.
-    files_key: String,
+    /// Of the sign-in that asked for it, and it ends with that. At home there is none.
+    files_key: Option<String>,
     /// How the browser addresses this board: a proxy in front may have rewritten `Host`.
     origin: String,
 }
@@ -88,7 +88,7 @@ pub(super) struct FrameBody {
 /// `POST /api/asks/{id}/frame`, by the owner's page: the address for its `<iframe>`, and whether the code in
 /// it is ours.
 pub(super) async fn open(
-    State(Shared { board, frames, .. }): State<Shared>,
+    State(Shared { board, frames, api }): State<Shared>,
     Path(ask): Path<String>,
     headers: HeaderMap,
     body: Bytes,
@@ -101,12 +101,13 @@ pub(super) async fn open(
         return Err(Refused::new(StatusCode::BAD_REQUEST, "malformed", why));
     };
     let sign_in = bearer(&headers).unwrap_or_default();
+    let is_home = api.door.is_home();
     let frame = Frame {
         ask,
         created_at: body.for_created_at,
         version: body.ask_version,
         files: body.files,
-        files_key: files_key(sign_in).reveal().to_owned(),
+        files_key: (!is_home).then(|| files_key(sign_in).reveal().to_owned()),
         origin: origin.to_owned(),
     };
     let wanted = frame.clone();
@@ -150,8 +151,11 @@ impl Stage {
 
     async fn open(&self, key: &str) -> Option<Frame> {
         let frame = self.frames.at(key)?;
-        let opens = self.door.opens_files(frame.files_key.clone()).await;
-        opens.ok()?.then_some(frame)
+        let opens = match frame.files_key.clone() {
+            Some(key) => self.door.opens_files(key).await.ok()?,
+            None => true,
+        };
+        opens.then_some(frame)
     }
 
     /// A player asks for a clip in many parts, each through here.

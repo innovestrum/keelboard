@@ -365,6 +365,7 @@
     "other": "{n} new sign-ins on other browsers, the last one {ago}"
   },
   "news.what": "If it was you, there is nothing to do. If not, sign out everywhere: every browser, this one too, then needs the owner's key again. If somebody else may have that key, make a new one as well. The sign-in form says how.",
+  "news.whatOutside": "It came in at the outside door. If it was you, there is nothing to do. If not, sign out everywhere: every browser outside then needs the owner's key again. If somebody else may have that key, make a new one as well, with `docker exec -it keelboard keelboard owner-key`.",
   "news.mine": "It was me",
   "news.notSaved": "Not saved. {why}",
   "atTheTop": "{title}. What to do is at the top of the page.",
@@ -420,9 +421,15 @@
     "one": "Signed in on {n} browser, the last one {ago}",
     "other": "Signed in on {n} browsers, the last one {ago}"
   },
+  "signedIn.outsideNone": "No browser is signed in at the outside door",
+  "signedIn.outside": {
+    "one": "{n} browser is signed in at the outside door, {ago}",
+    "other": "{n} browsers are signed in at the outside door, the last one {ago}"
+  },
   "device.add": "Add a device",
   "device.scan": "Scan this with your other device, or open the link there.",
   "device.here": "Only this computer can open this link, for example in another browser: every device takes the address {host} for itself. To add a phone, open this board at an address that the phone can reach, and add it from there.",
+  "device.outside": "Other devices come in at the outside door. In a browser, open this board at its outside address, the one that your phone can reach, and sign in there with the owner's key. \"Add a device\" on that page then shows a QR code for the phone.",
   "device.left": {
     "one": "It works once, for {n} more minute.",
     "other": "It works once, for {n} more minutes."

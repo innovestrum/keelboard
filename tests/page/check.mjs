@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
@@ -3142,13 +3143,25 @@ const checks = {
       const newer = JSON.stringify(await enter());
       await page.get(`localStorage.setItem("keelboard.sign-in", ${newer}); window.dispatchEvent(new StorageEvent("storage", { key: "keelboard.sign-in" }))`);
     };
+    /** The page's sign-in has ended, and `act` is what finds out: a poll that came first would take the board away. */
+    const overtaken = async (act) => {
+      let goOn;
+      const held = new Promise((done) => (goOn = done));
+      await page.intercept(`${base}/api/board*`, () => held);
+      await page.get("readAgain()");
+      const own = await page.get("signIn");
+      await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await enter())})`);
+      assert.equal((await send("sign-out", { everywhere: false }, own)).status, 204);
+      await act();
+      await page.until("the newer sign-in is used", `signIn !== ${JSON.stringify(own)}`);
+      goOn(null);
+    };
     await signInAnew();
     await page.until("the table is back", TITLES);
-    const own = await page.get(`localStorage.getItem("keelboard.sign-in")`);
-    await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await enter())})`);
-    assert.equal((await send("sign-out", { everywhere: false }, own)).status, 204);
-    await press(page, "archive-all");
-    await deletePicked(page);
+    await overtaken(async () => {
+      await press(page, "archive-all");
+      await deletePicked(page);
+    });
     await page.until("it says so", `${SAID} === "Nothing was deleted. Try again." && ${ROWS}.length === 2`);
     // Switching to another app and back is no answer to it.
     await comeBack(page);
@@ -3156,12 +3169,11 @@ const checks = {
     await page.until("the board was read since", shows("Show 1 more"));
     assert.equal(await page.get(SAID), "Nothing was deleted. Try again.");
     // The same for a reopening.
-    const second = await page.get(`localStorage.getItem("keelboard.sign-in")`);
-    await page.get(`localStorage.setItem("keelboard.sign-in", ${JSON.stringify(await enter())})`);
-    assert.equal((await send("sign-out", { everywhere: false }, second)).status, 204);
-    await pick(page, "one");
-    await press(page, "archive-reopen");
-    await yes(page);
+    await overtaken(async () => {
+      await pick(page, "one");
+      await press(page, "archive-reopen");
+      await yes(page);
+    });
     await page.until("it says so", `${SAID} === "It was not reopened. Try again." && ${TITLES}`);
 
     const signedIn = await board("signed-in");
@@ -3242,6 +3254,8 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
+
+Object.assign(checks, homeChecks({ board, browser, push, fresh, card, thief, answerTo, seconds, press, sendAll }));
 
 /** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

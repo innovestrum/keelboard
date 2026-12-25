@@ -98,17 +98,20 @@ impl Versioned {
     }
 }
 
-/// How the owner showed that it was them. The board writes it down with what they did (ADR-0008).
+/// How the board knew the owner. It writes it down with what they did (ADR-0008).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OwnerAuth {
     /// Signed in with the owner's key.
     OwnerKey,
+    /// At the home door, which asks for no key (ADR-0019).
+    Local,
 }
 
 impl OwnerAuth {
     pub fn as_str(self) -> &'static str {
         match self {
             OwnerAuth::OwnerKey => "owner-key",
+            OwnerAuth::Local => "local",
         }
     }
 }
