@@ -10,7 +10,7 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
   const ROWS = `[...document.querySelectorAll("#list button")].map((b) => [b.querySelector(".title").textContent.slice(6), Math.round(b.getBoundingClientRect().top)])`;
   const LISTED = `${ROWS}.map(([id]) => id).join()`;
   const ENDED = `[...document.querySelectorAll("#list-ended .title")].map((n) => n.textContent.slice(6)).join()`;
-  const BUTTONS = `[...document.querySelectorAll("#roles button")].map((b) => b.dataset.source || "all").join()`;
+  const BUTTONS = `[...document.querySelectorAll("#roles button")].map((b) => b.dataset.role || "all").join()`;
   const middleOf = (page, id) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${part(id, "head")}.getBoundingClientRect())`);
 
   async function pressRow(page, id) {

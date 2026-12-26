@@ -34,10 +34,11 @@ function openCard(card) {
   opened = card;
   before?.toggle(false);
   card?.toggle(true);
+  if (card) noteOpened(card, before);
   // It stayed only because the owner looked at it.
   if (before?.done) restList();
   // It is in the list for as long as it is open.
-  if (onlyRole) count();
+  if (onlyRole || isShared) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
   showRow();
@@ -45,10 +46,30 @@ function openCard(card) {
   renderKeys();
 }
 
-/** Without an open ask its place says so. */
+/** Its project shows now, and it is the one to come back to there. */
+function noteOpened(card, before) {
+  const key = projectOf(card.ask);
+  leftAt.set(key, card.key);
+  if (isShared && onlyProject !== null && onlyProject !== key) keepProject(key);
+  card.part.meta.classList.toggle("moved", isShared && Boolean(before) && projectOf(before.ask) !== key);
+  if (!card.isNew) return;
+  card.isNew = false;
+  card.render();
+}
+
+/** Without an open ask its place says so, and leads on to a project where something waits. */
 function showNothing() {
-  byId("nothing").textContent = onlyRole ? t(bySource("list.emptyRole"), { role: sourceName(onlyRole) }) : t("list.empty");
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
+  if (byId("nothing").hidden) return;
+  const isOne = isShared && onlyProject !== null;
+  byId("nothing-whose").hidden = !isOne;
+  byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
+  byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: onlyRole }) : t("list.empty");
+  const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
+  byId("nothing-next").hidden = next === undefined;
+  if (next === undefined) return;
+  byId("nothing-next").dataset.key = next;
+  byId("nothing-next").textContent = t("project.next", { name: projectName(next), n: waitingIn(next) });
 }
 
 /** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
@@ -59,7 +80,7 @@ function goToCard(card) {
       goTo(card.closed && !card.gone ? archiveAddress(card.ask.id) : "");
       return;
     }
-    goTo("");
+    goTo("", true);
   }
   openCard(card);
   nameAsk(card);
@@ -126,6 +147,8 @@ function arrange() {
     return;
   }
   const now = opened.item.getBoundingClientRect();
+  // The list shows another project now.
+  if (!now.width) return;
   list.scrollBy(now.left - at.left, now.top - at.top);
 }
 
@@ -141,32 +164,40 @@ function showRow() {
 /** After every change to what waits, is put off or is prepared. */
 function count() {
   const all = [...cards.values()];
-  const waiting = all.filter((card) => card.waiting && isOfRole(card)).length;
-  const later = all.filter((card) => card.postponed && isOfRole(card)).length;
-  const others = all.filter((card) => card.waiting && !isOfRole(card)).length;
-  const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
-  const elsewhere = others ? [el("span", { textContent: ` · ${t(bySource("list.countOthers"), { n: others })}` })] : [];
-  byId("count").replaceChildren(later ? `${text} · ${t("list.countLater", { n: later })}` : text, ...elsewhere);
+  if (!isShared) countRoles(all);
   const untouched = all.filter((card) => isListed(card) && isUntouched(card));
   for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? t("answer.next") : t("answer.done");
-  renderRoles();
+  renderFilter();
   arrange();
   renderSending();
   renderKeys();
+}
+
+function countRoles(all) {
+  const waiting = all.filter((card) => card.waiting && isInView(card)).length;
+  const later = all.filter((card) => card.postponed && isInView(card)).length;
+  const others = all.filter((card) => card.waiting && !isInView(card)).length;
+  const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
+  const more = others ? [el("span", { textContent: ` · ${t("list.countOthers", { n: others })}` })] : [];
+  const box = byId("count");
+  box.classList.remove("lost");
+  box.title = box.dataset.drawn = "";
+  box.replaceChildren(later ? `${text} · ${t("list.countLater", { n: later })}` : text, ...more);
 }
 
 function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.holds(focused));
   takeProjects(board);
-  keepSource();
-  byId("name").textContent = boardName(board.asks);
-  byId("title-others").textContent = t(bySource("list.others"));
+  pageName = boardName(board.asks);
+  if (!isShared) byId("name").textContent = pageName;
   clockAhead = Date.parse(board.now) - Date.now();
   inPlace(() => showAsks(board));
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
+  if (!started) seesList();
   started = true;
+  followArchive();
   showArchive(board);
   arrived = false;
   showNothing();
@@ -189,13 +220,15 @@ function showAsks({ asks, answers, listening = {} }) {
     if (known?.sending) continue;
     // What ended before is in the archive, unless text for it wasn't sent.
     if (!known && ask.status !== "open" && !drafts.has(keyOf(ask))) continue;
-    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : t(bySource("list.notShown"), { title: ask.title, role: whose(ask) }));
+    if (!known && ask.status === "open") fresh.push(isInView({ ask }) ? ask.title : t(isShared ? "list.notShownProject" : "list.notShown", { title: ask.title, role: whose(ask) }));
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
     const [, project = ""] = /^([^:]*:)/.exec(ask.id) ?? [];
     const agent = `${project}${ask.role}`;
     const heard = Object.hasOwn(listening, agent) ? listening[agent] : "unknown";
-    (known ?? add(ask)).show(ask, answer, heard);
+    const card = known ?? add(ask);
+    if (!known && isShared && started) card.isNew = true;
+    card.show(ask, answer, heard);
   }
   dropGone(asks);
   tellWhoListens();
@@ -223,7 +256,7 @@ function tellWhoListens() {
 /** The owner goes on: what has ended leaves, the open one too. */
 function tidy() {
   for (const card of [...cards.values()]) if (card.done) card.discard();
-  dropLeftRoles();
+  dropLeftSources();
 }
 
 /** So long the list rests before what has ended leaves it: after the end, and after the owner was last at the list. */
@@ -250,10 +283,11 @@ function clearList() {
   holdsEnded = false;
   for (const card of [...cards.values()]) {
     if (!card.done || card === opened) continue;
-    keepRoleButton(sourceOf(card.ask));
+    if (isShared || !byId("roles").hidden) leftSources.add(sourceOf(card.ask));
     card.discard();
   }
   arrange();
+  renderHead();
 }
 
 function dropGone(asks) {
@@ -298,6 +332,8 @@ function keepFocus(focused, owner) {
 
 function link(problem) {
   connected = !problem;
+  trouble = problem;
+  if (isShared && signIn) renderCount();
   byId("link").classList.toggle("lost", Boolean(problem));
   const text = problem || t("link.live");
   if (byId("link-text").textContent !== text) byId("link-text").textContent = text;
@@ -370,7 +406,10 @@ for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
   }, { passive: true });
 }
 list.addEventListener("scroll", restList, { passive: true });
+byId("nothing-next").addEventListener("click", ({ currentTarget }) => goProject(currentTarget.dataset.key));
 wide.addEventListener("change", () => {
+  renderHead();
+  renderSending();
   showRow();
   renderWay();
 });

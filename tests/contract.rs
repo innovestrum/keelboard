@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Barrier, LazyLock, Mutex};
@@ -3111,7 +3111,10 @@ fn a_project_says_its_name_and_only_a_new_one_is_written_down() {
             .unwrap();
     }
     let known = s.projects().unwrap();
-    assert_eq!((known.len(), &*known[0].name), (1, "Garden Shop"));
+    assert_eq!(
+        (known.len(), known[0].name.as_deref()),
+        (1, Some("Garden Shop"))
+    );
     assert_eq!(known[0].ref_links, links);
     assert_eq!(s.events_since(0, 10).unwrap().len(), 1);
     for bad in ["", "  ", &"x".repeat(81)] {
@@ -3120,6 +3123,75 @@ fn a_project_says_its_name_and_only_a_new_one_is_written_down() {
     // The board's own has its name from the board's settings.
     s.name_project(&ENG, "Mine", &links).unwrap();
     assert_eq!(s.projects().unwrap().len(), 1);
+}
+
+/// By key, in the order of the board.
+fn marks(s: &Store) -> Vec<(String, String)> {
+    let known = s.projects().unwrap();
+    assert!(known
+        .iter()
+        .zip(0..)
+        .all(|(project, at)| project.seen == at));
+    let mark = |project: keelboard::model::ProjectInfo| (project.key.to_string(), project.letters);
+    known.into_iter().map(mark).collect()
+}
+
+/// What tells the projects apart on the page.
+#[test]
+fn a_project_gets_letters_of_its_own_when_the_board_first_sees_it_and_keeps_them() {
+    let mut s = store();
+    let mark = |key: &str, letters: &str| (key.to_owned(), letters.to_owned());
+    s.meet_own("Guest Shop").unwrap();
+    // One by its ask alone, one by its name alone.
+    s.push(&of("garden-shop"), "q", ask(&ENG, T1), None)
+        .unwrap();
+    s.name_project(&of("kk"), "Kitchen Kit", &[].into())
+        .unwrap();
+    // Cyrillic, and to the eye the same two letters.
+    s.name_project(&of("project-0a"), "Квіткова крамниця", &[].into())
+        .unwrap();
+    let given = [
+        mark("guest-shop", "GS"),
+        mark("garden-shop", "GA"),
+        mark("kk", "KK"),
+        mark("project-0a", "КВ"),
+    ];
+    assert_eq!(marks(&s), given);
+    // A name that comes later, or changes, moves no mark.
+    s.name_project(&of("garden-shop"), "Zoo", &[].into())
+        .unwrap();
+    s.push(&of("kk"), "q", ask(&ENG, T1), None).unwrap();
+    s.meet_own("Guest Shop").unwrap();
+    assert_eq!(marks(&s), given);
+    // A push that is refused leaves no project behind.
+    let refused = s.push(&of("cafe"), "q", json!({ "title": 1 }), None);
+    assert!(refused.is_err());
+    assert_eq!(marks(&s), given);
+}
+
+#[test]
+fn a_hundred_projects_of_one_name_all_have_other_letters() {
+    let mut s = store();
+    for n in 0..120 {
+        s.name_project(&of(&format!("p{n}")), "Shop", &[].into())
+            .unwrap();
+    }
+    let given = marks(&s);
+    let letters: BTreeSet<_> = given.iter().map(|(_, letters)| letters).collect();
+    assert_eq!(letters.len(), 120);
+}
+
+#[test]
+fn a_board_that_gets_another_name_keeps_no_empty_project_of_the_old_one() {
+    let mut s = store();
+    s.meet_own("Shop").unwrap();
+    s.push(&of("cafe"), "q", ask(&ENG, T1), None).unwrap();
+    s.meet_own("Garden").unwrap();
+    let keys: Vec<_> = s.projects().unwrap().into_iter().map(|p| p.key).collect();
+    assert_eq!(
+        keys.iter().map(|key| key.as_str()).collect::<Vec<_>>(),
+        ["cafe", "garden"]
+    );
 }
 
 // ---- an answer from elsewhere (ADR-0021) ----

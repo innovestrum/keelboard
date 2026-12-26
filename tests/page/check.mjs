@@ -106,7 +106,7 @@ async function show(ids, options) {
 /** Expressions for one card, found by the title the owner sees. */
 const card = (id) => `[...document.querySelectorAll("#open > .card")].find((c) => c.querySelector("h2").textContent.includes("Title ${id}"))`;
 /** Its row in the list. */
-const listed = (id) => `[...document.querySelectorAll("#list button")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
+const listed = (id) => `[...document.querySelectorAll("#list .item")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
 /** What the owner can read of it now: its row, and the rest only while it is the open one. */
 const text = (id) => `[${listed(id)}, ${card(id)}].filter((n) => n?.offsetParent).map((n) => n.innerText).join("\\n")`;
 const says = (id, what) => `${text(id)}.includes(${JSON.stringify(what)})`;
@@ -3435,7 +3435,7 @@ Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, set
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
 
-Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, press }));
+Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, seconds, pointAt, tapAt, comeBack, SEND, NOTE, away }));
 
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 

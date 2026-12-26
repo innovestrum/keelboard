@@ -683,8 +683,8 @@ fn a_project_says_its_name_and_a_bad_one_changes_nothing() {
         (200, Some("Garden Shop"))
     );
     let shown = board.get("/api/board", &[]).json()["projects"]["garden-shop"].clone();
-    let expected =
-        json!({ "name": "Garden Shop", "refLinks": { "issue": "https://tracker.example/{}" } });
+    let refs = json!({ "issue": "https://tracker.example/{}" });
+    let expected = json!({ "name": "Garden Shop", "refLinks": refs, "seen": 0, "letters": "GS" });
     assert_eq!(shown, expected);
     // The same again is no news to an open page.
     let after = board.cursor();

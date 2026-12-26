@@ -126,6 +126,10 @@ class Card {
     this.gallery = null;
     /** The last one that was: how high it was, and whether all options could be chosen in it. */
     this.before = null;
+    /** It has come since the owner is here, and they haven't opened it. */
+    this.isNew = false;
+    /** The button with the mark of its project, once the board has several. */
+    this.mark = null;
     /** The owner has the whole list in sight, and it stays until the card is folded. */
     this.unfolded = false;
     const { root, part } = copyOf("card");
@@ -210,7 +214,7 @@ class Card {
 
   /** Where it stands in the list. */
   get group() {
-    if (!isOfRole(this)) return "others";
+    if (!isInView(this)) return "others";
     if (this.closed || this.gone) return (holdsEnded && this.placedIn) || "ended";
     if (this.postponed) return "later";
     return this.answered ? "sent" : "waiting";
@@ -529,7 +533,7 @@ class Card {
       showTexts(this.part, ask, this.name);
     }
     // Another project's first ask changes what is said of this one.
-    this.part.from.textContent = whose(ask);
+    this.part.from.textContent = roleIn(ask);
     this.fill(this.closed ? { ...this.saved, ...(isOlder(answer, ask) && { choice: null }) } : this.held);
     // The same from elsewhere, or from here before a reload. `over` is the answer that the draft was begun after.
     if (answered && (!this.draft || (same(this.draft, this.saved) && this.draft.over !== answer?.at))) {
@@ -802,11 +806,46 @@ class Card {
   }
 
   renderAge() {
-    this.part.meta.textContent = t(bySource("ask.from"), { role: whose(this.ask), ago: ago(this.ask.createdAt) });
+    this.renderMeta();
     const fate = this.fate();
     this.part.fate.textContent = fate;
     this.part.fate.hidden = !fate;
     this.part.fate.classList.toggle("crossed", this.crossed || this.isByProgram);
+  }
+
+  /** Whose it is and how old. With several projects first the project, so that no answer goes to the wrong one. */
+  renderMeta() {
+    const { part, ask } = this;
+    const age = ago(ask.createdAt);
+    if (!isShared) {
+      part.meta.textContent = t("ask.from", { role: ask.role, ago: age });
+      return;
+    }
+    const key = projectOf(ask);
+    const project = el("bdi", { className: "project", textContent: projectName(key) });
+    const rest = [roleIn(ask), age].filter(Boolean).map((text) => ` · ${text}`);
+    part.meta.replaceChildren(chip(key), ...tParts("ask.fromProject", { project }), ...rest);
+  }
+
+  /** The mark of its project in the row, and the name for a screen reader. Both show beside the asks of others only. */
+  renderMark(isLong) {
+    const key = projectOf(this.ask);
+    this.mark ??= this.newMark();
+    if (!this.mark.isConnected) this.item.append(this.mark);
+    const { mark } = this;
+    const name = projectName(key);
+    const [letters, full] = paint(mark, key).children;
+    letters.textContent = lettersOf(key);
+    full.firstElementChild.textContent = name;
+    mark.classList.toggle("long", isLong(name));
+    mark.ariaLabel = t("project.toIt", { name });
+    this.part.whose.textContent = t("ask.fromProject", { project: name });
+  }
+
+  newMark() {
+    const mark = byId("at-ask").content.firstElementChild.cloneNode(true);
+    mark.addEventListener("click", () => goProject(projectOf(this.ask)));
+    return mark;
   }
 
   /** What has become of it, in a line at the end of the answer. No more than the board knows. */
@@ -840,6 +879,7 @@ class Card {
     if (this.prepared) return this.readyTag();
     if (this.draft && this.old.length && !this.postponed) return ["warning", t("tag.check")];
     if (this.blocked) return ["warning", t(this.blocked === "long" ? "tag.long" : "tag.check")];
+    if (!this.answer && this.isNew && !this.closed) return ["ready", t("tag.new")];
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     if (this.reopened) return ["warning", t("tag.reopened")];
     if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];

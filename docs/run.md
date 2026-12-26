@@ -19,7 +19,7 @@ keelboard doctor          # is all set up, and is the board closed to the networ
 
 If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Claude Code [install the plugin](agents.md#claude-code-plugin) as well: it starts the board when Claude Code opens in any project, if it doesn't run, and puts Claude's questions there. The board stays when Claude Code is closed. After a restart of the computer it is back with the next session, or with `keelboard start`, and not before.
 
-**There is one board for all your projects** ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). The page shows whose each ask is, and a button for each project shows that one alone, in the archive too.
+**There is one board for all your projects** ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). On the page each project has a mark of two letters. A press on it, or on the name at the top, shows that project alone, and only its answers are sent then. Each project has its own archive.
 
 | Anywhere | |
 |---|---|
@@ -155,7 +155,7 @@ What a key stops and what it doesn't: [ADR-0011](decisions/0011-keys-and-sign-in
 
 ## Answer with the keyboard
 
-Every option shows its number, and `1`–`9` chooses it. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask. Enter goes to the button that sends all prepared answers, and a second Enter sends them.
+Every option shows its number, and `1`–`9` chooses it. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask, and with Shift too to another project. `P` opens the list of all projects. Enter goes to the button that sends all prepared answers, and a second Enter sends them.
 
 - **The page lists the other keys** at the end of the answer, only those that do something there.
 - While you type, they do nothing. Escape leaves the note.

@@ -410,10 +410,15 @@ pub struct Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectInfo {
     pub key: ProjectKey,
-    /// The name of its folder, or another one that the owner has given it.
-    pub name: String,
+    /// The name of its folder, or another one that the owner has given it. None until it has said that, and for the
+    /// board's own project, whose name is in the board's settings.
+    pub name: Option<String>,
     /// Where the refs of its asks lead, as in `KEELBOARD_REF_LINKS`.
     pub ref_links: BTreeMap<String, String>,
+    /// Its place in the order in which the board has first seen them, from 0.
+    pub seen: i64,
+    /// Two of its name, which no other project has.
+    pub letters: String,
 }
 
 /// A template that a push can name, without its file.

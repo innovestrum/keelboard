@@ -224,6 +224,9 @@ impl Bench {
                 if let Some(secs) = step["autoSend"].as_u64() {
                     self.auto_send = Duration::from_secs(secs);
                 }
+                if let Some(name) = self.project_name.clone() {
+                    self.store(move |s| s.meet_own(&name)).unwrap();
+                }
                 self.start();
                 json!(format!("http://{}", self.addr))
             }

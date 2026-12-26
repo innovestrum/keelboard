@@ -27,6 +27,7 @@ mod drafts;
 mod ending;
 mod files;
 mod lengths;
+mod marks;
 mod problems;
 mod projects;
 mod relay;
@@ -151,12 +152,15 @@ const MIGRATION_8: &str = "";
 
 /// Projects (ADR-0025). The asks that are there stay as they are: they belong to the board's own project, which has
 /// nothing in front of an id. The number also keeps out an older build, which would take two roles of one name in
-/// two projects for one.
+/// two projects for one. A project is there from its first ask or from when it says its name, whichever comes first:
+/// the order and the letters that it gets then stay.
 const MIGRATION_9: &str = "
 create table projects(
   key text primary key,
-  name text not null,
-  ref_links text not null
+  seen integer not null,
+  letters text not null,
+  name text,
+  ref_links text not null default '{}'
 );
 ";
 
@@ -700,6 +704,9 @@ impl Store {
             }
         };
         agents::check_files(&tx, role, id, &doc, &new)?;
+        if let Some(project) = role.project() {
+            marks::meet(&tx, project.as_str(), project.as_str())?;
+        }
         templates::keep_current(&tx, &self.templates, id, &mut doc)?;
         problems::forget(&tx, id)?;
         tx.execute(

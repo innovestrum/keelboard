@@ -628,7 +628,7 @@
 
   const TEXT = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])";
   const CONTROL = "a, button, summary, input, video, audio, [tabindex]";
-  const FOR_PAGE = /^(Key[NAL]|Digit[0-9]|Enter|NumpadEnter|Backspace)$/;
+  const FOR_PAGE = /^(Key[NALP]|Digit[0-9]|Enter|NumpadEnter|Backspace)$/;
   /** In the full window the page has only these. */
   const FOR_PAGE_IN_WINDOW = /^(KeyN|Backspace)$/;
 
@@ -656,7 +656,7 @@
     const { code, repeat } = event;
     // Inside a web component too.
     const [target] = event.composedPath();
-    const name = `${event.altKey ? "Alt+" : ""}${code}`;
+    const name = `${event.shiftKey ? "Shift+" : ""}${event.altKey ? "Alt+" : ""}${code}`;
     const isForPage = askKeys.includes(name) || FOR_PAGE.test(name);
     if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.isComposing || (event.altKey && !isForPage)) return;
     if (target.matches?.(TEXT) || isClosed(target) || (!event.altKey && isOwn(target, code))) return;
@@ -676,7 +676,7 @@
       if (!repeat) comparison.turn();
       return;
     }
-    if (!isOn || event.shiftKey) return;
+    if (!isOn || (event.shiftKey && !askKeys.includes(name))) return;
     if (repeat) {
       if (isUsed(name) || isForPage) event.preventDefault();
     } else if (USES[name]?.() || pressNumber(name)) event.preventDefault();

@@ -172,18 +172,20 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let mut backups = Backups::new(config);
     backups.before_migration().map_err(ServerError::NoBackup)?;
     let path = config.db_path();
-    let store = Store::open(&path).map_err(|source| ServerError::Store {
+    let mut store = Store::open(&path).map_err(|source| ServerError::Store {
         path: path.clone(),
         source,
     })?;
-    if let Some(own) = config.project_name.as_deref().map(ProjectKey::of_name) {
-        let has_any = store.has_asks_of(&own);
-        if has_any.map_err(|source| ServerError::Store {
+    if let Some(name) = config.project_name.as_deref() {
+        let failed = |source| ServerError::Store {
             path: path.clone(),
             source,
-        })? {
+        };
+        let own = ProjectKey::of_name(name);
+        if store.has_asks_of(&own).map_err(failed)? {
             return Err(ServerError::AsksOfItsOwn(own));
         }
+        store.meet_own(name).map_err(failed)?;
     }
     let store = store.with_blob_quota(config.blob_quota);
     let board = Board::new(store);

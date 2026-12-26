@@ -20,6 +20,7 @@
 <script src="/card.js" defer></script>
 <script src="/projects.js" defer></script>
 <script src="/roles.js" defer></script>
+<script src="/switcher.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/archive.js" defer></script>
 <script src="/sending.js" defer></script>
@@ -34,6 +35,7 @@
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
     <span id="link-text" role="status">{{link.live}}</span>
   </p>
+  <div id="marks" role="group" aria-label="{{project.names}}" hidden></div>
   <div id="roles" role="group" aria-label="{{roles.name}}" hidden></div>
   <p id="count" class="muted">{{list.loading}}</p>
   <!-- The roles say again what the elements are: as a strip to swipe they have no box of their own. -->
@@ -48,7 +50,7 @@
     <p id="title-ended" class="muted">{{list.ended}}</p>
     <ul id="list-ended" role="list" aria-labelledby="title-ended"></ul>
   </nav>
-  <a id="archive-link" href="#archive" hidden>{{archive.name}} <span id="archive-count" class="tag count"></span></a>
+  <a id="archive-link" href="#archive" hidden><span id="archive-words"><span id="archive-word">{{archive.name}}</span> <span id="archive-whose" class="muted" hidden></span></span> <span id="archive-count" class="tag count"></span></a>
 </header>
 <main>
   <div id="notices">
@@ -108,7 +110,11 @@
     </form>
   </section>
   <div id="open"></div>
-  <p id="nothing" class="muted" hidden></p>
+  <div id="nothing" class="muted" tabindex="-1" hidden>
+    <p id="nothing-whose" class="muted first" hidden></p>
+    <p id="nothing-text"></p>
+    <button type="button" id="nothing-next" hidden></button>
+  </div>
   <section id="archive-view" aria-labelledby="archive-title" hidden>
     <div class="archive-head">
       <a id="archive-back" class="back first"></a>
@@ -156,6 +162,7 @@
     <button type="button" id="send-trouble" hidden></button>
     <!-- What is chosen, or why it can't go yet, while the answer is below the screen. -->
     <button type="button" id="to-answer" hidden></button>
+    <button type="button" id="send-elsewhere" hidden></button>
     <!-- Two buttons in one shape: one inside the other is no HTML, and no keyboard gets to it. -->
     <div id="send-both">
       <button type="button" id="send-all" aria-describedby="send-note"></button>
@@ -179,7 +186,7 @@
   </div>
   <p class="keys-writing">{{keys.areText}} <kbd>Esc</kbd> {{keys.endText}}</p>
   <dl>
-    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{{keys.asks}}</dd></div>
+    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{{keys.asks}}<span id="keys-project"></span></dd></div>
     <div data-for="options"><dt><kbd id="keys-numbers"></kbd></dt><dd>{{keys.choose}}</dd></div>
     <div data-for="answer"><dt><kbd>↵</kbd> <kbd>↵</kbd></dt><dd>{{keys.send}}</dd></div>
     <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>{{keys.note}}</dd></div>
@@ -227,10 +234,15 @@
     <p class="topic muted" data-part="topic" hidden></p>
     <button type="button" class="item" data-part="head">
       <span class="title" data-part="title"></span>
-      <span class="sub"><span class="muted" data-part="from"></span> <span class="tag" data-part="tag"></span></span>
+      <span class="sub"><span class="hold"><span class="unseen" data-part="whose"></span></span><span class="muted" data-part="from"></span> <span class="tag" data-part="tag"></span></span>
     </button>
   </li>
 </template>
+
+<template id="icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path/></svg></template>
+<!-- It lies over a row of the list, and isn't in it: a button in a button is no HTML. The keyboard has `P` for it. -->
+<template id="at-ask"><button type="button" class="chip at-ask" tabindex="-1"><span></span><span class="full"><span></span></span></button></template>
+<template id="chevron"><svg class="icon chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></template>
 
 <template id="card">
   <article class="card" hidden>
@@ -361,6 +373,10 @@
   </div>
 </template>
 
+<dialog id="chooser" aria-label="{{project.names}}">
+  <input type="text" id="chooser-find" placeholder="{{project.find}}" aria-label="{{project.find}}" autocomplete="off" spellcheck="false" hidden>
+  <div id="chooser-rows"></div>
+</dialog>
 <dialog id="question" aria-labelledby="question-title" aria-describedby="question-items question-text">
   <h2 id="question-title"></h2>
   <ul id="question-items"></ul>

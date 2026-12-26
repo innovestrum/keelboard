@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use rusqlite::{params, OptionalExtension};
 use serde_json::json;
 
-use super::{append, Store};
+use super::{append, marks, Store};
 use crate::error::{Error, Result};
 use crate::model::{Actor, ProjectInfo, ProjectKey, Role};
 
@@ -44,16 +44,29 @@ impl Store {
         let sql = "select name, ref_links from projects where key = ?1";
         let known = tx.query_row(sql, [key.as_str()], |r| Ok((r.get(0)?, r.get(1)?)));
         // Each session says it again.
-        if known.optional()? == Some((name.to_owned(), links.clone())) {
+        if known.optional()? == Some((Some(name.to_owned()), links.clone())) {
             return Ok(());
         }
+        marks::meet(&tx, key.as_str(), name)?;
         tx.execute(
-            "insert into projects(key, name, ref_links) values(?1, ?2, ?3)
-             on conflict(key) do update set name = ?2, ref_links = ?3",
+            "update projects set name = ?2, ref_links = ?3 where key = ?1",
             params![key.as_str(), name, links],
         )?;
         let payload = json!({ "project": key.as_str() });
         append(&tx, &now, Actor::Role(role), "project.named", None, payload)?;
+        Ok(tx.commit()?)
+    }
+
+    /// Gives the board's own project its place and its letters. Its name stays with the board's settings, so one
+    /// that it had there before, and that nothing else goes by, leaves nothing behind.
+    pub fn meet_own(&mut self, name: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "delete from projects where name is null and key <> ?1
+             and not exists(select 1 from asks where id glob projects.key || ':*')",
+            [ProjectKey::of_name(name).as_str()],
+        )?;
+        marks::meet(&tx, ProjectKey::of_name(name).as_str(), name)?;
         Ok(tx.commit()?)
     }
 
@@ -64,24 +77,28 @@ impl Store {
         Ok(self.conn.query_row(sql, [ids], |r| r.get(0))?)
     }
 
-    /// Every project that has said its name.
+    /// Every project, in the order in which the board has first seen them.
     pub fn projects(&self) -> Result<Vec<ProjectInfo>> {
         let mut stmt = self
             .conn
-            .prepare("select key, name, ref_links from projects order by key")?;
+            .prepare("select key, name, ref_links, seen, letters from projects order by seen")?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
+                r.get(1)?,
                 r.get::<_, String>(2)?,
+                r.get(3)?,
+                r.get(4)?,
             ))
         })?;
         rows.map(|row| {
-            let (key, name, ref_links) = row?;
+            let (key, name, ref_links, seen, letters) = row?;
             Ok(ProjectInfo {
                 key: ProjectKey::new(key)?,
                 name,
                 ref_links: serde_json::from_str(&ref_links)?,
+                seen,
+                letters,
             })
         })
         .collect()

@@ -29,14 +29,14 @@ pub(super) fn own(api: &Api) -> Own {
     }
 }
 
-/// By key. The page has asks of others too: a project that has never said its name goes by its key.
+/// By key. A project that has never said its name goes by its key.
 pub(super) fn shown(store: &Store, own: &Own) -> crate::Result<Value> {
     let mut projects = Map::from_iter([(own.key.clone(), own.about.clone())]);
     for project in store.projects()? {
-        let about = json!({ "name": project.name, "refLinks": project.ref_links });
-        projects
-            .entry(project.key.to_string())
-            .or_insert_with(|| about);
+        let named = json!({ "name": project.name, "refLinks": project.ref_links });
+        let about = projects.entry(project.key.to_string()).or_insert(named);
+        about["seen"] = project.seen.into();
+        about["letters"] = project.letters.into();
     }
     Ok(projects.into())
 }
