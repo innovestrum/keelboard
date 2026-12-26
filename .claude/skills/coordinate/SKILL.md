@@ -53,7 +53,7 @@ Applies to `needs-triage` issues and to a hand-back's `follow-ups` and `blockers
 
 Every freed slot is refilled in the same turn: a turn that ends without it idles the slot until the next wake.
 
-1. `DONE` → `update-issue-status` (merge or ask for an ack), keep its recap for step 4. `ESCALATE` → `ask-board` **push** with the agent's id in `refs.resume`; its slot is free.
+1. `DONE` → `update-issue-status` (merge; it says when to ask first), keep its recap for step 4. `ESCALATE` → `ask-board` **push** with the agent's id in `refs.resume`; its slot is free.
 2. Triage its `follow-ups` and `blockers found`, rebuild the Queue (never from a `/compact` summary), refill.
 3. The milestone's last issue closed → **Close a step**.
 4. One report in the owner's chat language: the recap, what was dispatched or skipped and why, the Queue's next three, and the question ledger if it changed.

@@ -22,6 +22,7 @@ Every change rides **frame → plan → implement → open → review → merge*
 - **Tactical moves need no permission:** file the issue, branch, code + doc + test, open the PR, set labels. Do them and chain.
 - **Strategic calls escalate:** a new dependency, a change to a refusal in `tests/contract.rs`, a schema change, a decision worth a record, a scope split, a deviation from the roadmap or a decision record, an ambiguity. Escalate = ask the owner (`ask-board`); a subagent returns `ESCALATE` instead (§11).
 - A tactical, reversible choice isn't an escalation: take the conservative option and record it on the issue.
+- **One yes for each thing** (owner, [#188](https://github.com/innovestrum/keelboard/issues/188)): it is asked for early, on the idea or a prototype, and covers the merge. What still needs a question before a merge: `update-issue-status`.
 
 ## 3 · Doc-update rule
 
@@ -43,7 +44,7 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 
 ## 4 · Decision records
 
-Non-trivial decisions (a new dependency or service, a storage or protocol change, a deviation from the concept or a standard) get `docs/decisions/NNNN-short-title.md` from [`0000-template.md`](docs/decisions/0000-template.md), numbered monotonically. An agent writes `Status: Proposed`; the owner's ack on the PR makes it Accepted. Superseded → `Status: Superseded by NNNN`. Two open PRs claiming one number: the later one renumbers.
+Non-trivial decisions (a new dependency or service, a storage or protocol change, a deviation from the concept or a standard) get `docs/decisions/NNNN-short-title.md` from [`0000-template.md`](docs/decisions/0000-template.md), numbered monotonically. An agent writes `Status: Proposed`; the owner's yes to what it decides makes it Accepted, on the idea, a prototype or the PR. Superseded → `Status: Superseded by NNNN`. Two open PRs claiming one number: the later one renumbers.
 
 ## 5 · Branch & PR rules
 
