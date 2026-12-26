@@ -132,7 +132,7 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
 
       // Two of one name are told apart, and a third one isn't touched.
       for (const id of ["cafe", "bar"]) await named(id, "Corner");
-      await page.until("the names are there", `${FILTER}.includes("Corner")`);
+      await page.until("both names are there", `["(bar)", "(cafe)"].every((key) => ${FILTER}.includes(key))`);
       assert.deepEqual(await page.get(FROM), { q1: "Guest shop", "cafe:q1": "Corner (cafe)", "bar:q1": "Corner (bar)" });
       assert.equal(await page.get(FILTER), "[All 3] Corner (bar) 1 Corner (cafe) 1 Guest shop 1");
       return Object.assign(page, { base });
