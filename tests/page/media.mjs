@@ -136,11 +136,15 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
     await bringIntoSight(page, "one", which);
     const frame = await browser.frameIn(page, "one", which);
     await frame.until("each picture is there", `[...document.images].every((img) => img.complete)`);
-    // It hears later than the page how wide it is now.
-    const width = await page.get(`${cardOf("one")}.${which}.frame.offsetWidth`);
-    await frame.until("it has its width", `innerWidth === ${width}`);
+    await isAsWide(page, frame, which);
     await drawn(page, frame);
     return { page, frame, press: (selector) => pressIn(page, frame, selector, { which, press: options.phone ? tapAt : pressAt }) };
+  }
+
+  /** Until the frame has heard how wide it is, which is later than the page: before that its rows are those of another width. */
+  async function isAsWide(page, frame, which = "stage") {
+    const width = await page.get(`${cardOf("one")}.${which}.frame.offsetWidth`);
+    await frame.until("it has its width", `innerWidth === ${width}`);
   }
 
   /** Until both have drawn what they are now: before that a press on the frame can go to the page behind it. */
@@ -191,7 +195,8 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
   /** The part fills the frame, and the frame the window. The frame hears of it later than the page. */
   async function untilFull(page, frame) {
     await page.until("it has the window", FULL, 20_000);
-    await frame.until("the picture fills it", `${PART} !== null && document.hasFocus()`);
+    const [width, height] = await page.get("[fullStage().frame.offsetWidth, fullStage().frame.offsetHeight]");
+    await frame.until("the picture fills it", `${PART} !== null && document.hasFocus() && innerWidth === ${width} && innerHeight === ${height}`);
   }
   async function untilBack(page, frame) {
     await page.until("the page is back", `!${FULL}`);
@@ -290,6 +295,20 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await press(".kb-full");
       await untilFull(page, frame);
       await check("in the full window", 1.5);
+      return page;
+    },
+
+    async "a frame keeps its box while it gets the full window and gives it back, so a template never measures nothing"() {
+      await fresh();
+      const { page, frame } = await shown({ template: "gallery", data: { items: [{ file: await picture(300, 400, RED) }] } });
+      // It looks as often as it can: the box was gone for less than a millisecond.
+      await frame.get(`{ window.looked = window.lost = 0; const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => { looked++; if (!document.body.offsetWidth) lost++; port2.postMessage(0); }; port2.postMessage(0); } 0`);
+      await page.get(`{ const { window: full } = ${cardOf("one")}.stage; let turns = 0; window.turned = false;
+        const turn = () => { full.classList.toggle("full"); if (++turns < 60) requestAnimationFrame(turn); else turned = true; }; turn(); } 0`);
+      await page.until("it had the window 30 times", "turned");
+      assert((await frame.get("looked")) > 100, "it hardly looked");
+      assert.equal(await frame.get("lost"), 0, "it had no box");
       return page;
     },
 
@@ -764,6 +783,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         assert.equal(await page.get(`${cardOf("one")}.stage.frame.getBoundingClientRect().top > innerHeight`), true, "it is in sight from the start");
         const frame = await browser.frameIn(page, "one");
         await frame.until("each picture is there", `[...document.images].every((img) => img.complete)`);
+        await isAsWide(page, frame);
         const places = () => frame.get(`(() => {
           const top = (node) => node && Math.round(node.getBoundingClientRect().top);
           const rows = Object.values(Object.groupBy(document.querySelectorAll("kb-media"), top));
@@ -777,6 +797,14 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         const row = (many, option) => ({ many, widths: 1, stage: 1, caption: 1, option });
         const wanted = tied ? [row(3, 1), row(3, 1)] : [row(3, 0), row(2, 0)];
         assert.deepEqual(await places(), wanted, `tied: ${tied}, out of sight`);
+        // It hears of another width there too, and mustn't change under the owner's eyes once they get to it.
+        const widest = await frame.get("innerWidth");
+        await size(page, 1000);
+        await isAsWide(page, frame);
+        assert((await frame.get("innerWidth")) < widest, "it is as wide as before");
+        assert.deepEqual((await places()).map(({ many }) => many), tied ? [2, 2, 2] : [2, 2, 1], `tied: ${tied}, narrower and out of sight`);
+        await size(page, 1440, 850);
+        await isAsWide(page, frame);
         const high = (at) => frame.get(`Math.round(document.images[${at}].getBoundingClientRect().height)`);
         assert((await high(4)) < 2.2 * (await high(0)), `the one that stands is ${await high(4)} px high, its neighbour ${await high(0)}`);
         await bringIntoSight(page, "one", "stage");

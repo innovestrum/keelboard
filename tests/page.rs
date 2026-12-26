@@ -366,8 +366,9 @@ fn set_read_only(folder: &Path, read_only: bool) {
     std::fs::set_permissions(folder, permissions).unwrap();
 }
 
-/// So many runs of `check.mjs` beside each other, each with a board and a Chrome of its own.
-const BROWSERS: usize = 3;
+/// So many runs of `check.mjs` beside each other, each with a board and a Chrome of its own. They mostly wait: for a
+/// template that must do nothing for some seconds, say. So there are more of them than CI has processors.
+const BROWSERS: usize = 8;
 
 /// Hands out the checks by their number. All runs have the same ones in the same order; the run that
 /// is free takes the next, so nobody has to balance them.

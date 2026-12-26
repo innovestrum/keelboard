@@ -315,7 +315,9 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 [data-part="data"]:not(:empty) { margin-bottom: var(--m); }
 
 /* A frame that has the whole window, for a picture. The page keeps a row of its own above it. */
-.window.full { position: fixed; z-index: 3; inset: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); background: var(--page); }
+/* In both states: with another `display` the browser takes the frame's box away for a moment, and all that the template measures is 0. */
+.window { display: flex; flex-direction: column; }
+.window.full { position: fixed; z-index: 3; inset: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); background: var(--page); }
 .full .frame { flex: 1; min-height: 0; }
 .window-bar { display: flex; align-items: center; gap: var(--m); padding: var(--xs) var(--s) var(--xs) var(--m); border-bottom: 1px solid var(--line); background: var(--card); }
 .column .window-bar p { flex: 1; margin: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
