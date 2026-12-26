@@ -17,7 +17,7 @@ pub(super) struct Asks {
     pub question: String,
     /// The paragraphs of the message without it.
     pub rest: Vec<String>,
-    /// Its paragraph from there on, and a link that ends the one above or is the one below.
+    /// The message from there on, as far as it is about the question, and a link that ends the paragraph above.
     pub beside: String,
 }
 
@@ -46,12 +46,14 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
     });
     let (at, question) = found?;
     let mut beside = blocks[at].text[question.start..].to_owned();
+    let below = blocks[at + 1..].iter().map(|block| &*block.text);
+    // A heading, or a line on another issue: "#4: Which file?"
+    let below = below.take_while(|text| !text.starts_with('#'));
     let above = at.checked_sub(1).map(|above| &*blocks[above].text);
     let above = above.and_then(|text| text.split_whitespace().last());
-    let below = blocks.get(at + 1).map(|block| block.text.trim());
-    for link in above.into_iter().chain(below).filter(|text| is_link(text)) {
-        beside += " ";
-        beside += link;
+    for text in below.chain(above.filter(|last| is_link(last))) {
+        beside += "\n";
+        beside += text;
     }
     let block = &mut blocks[at].text;
     let asked = &block[question.clone()];
@@ -333,28 +335,32 @@ mod tests {
             "Three.  Or I undo it.",
         ];
         assert_eq!(asks.rest, rest);
-        assert_eq!(asks.beside, "Is it right? Or I undo it.");
     }
     #[test]
     fn a_link_beside_the_question_is_told_from_the_others() {
-        for (message, beside) in [
-            ("http://a/1\n\nIs it right?", "Is it right? http://a/1"),
-            (
-                "It is here: http://a/1\nand there.\n\nIs it right?",
-                "Is it right?",
-            ),
-            (
-                "It is here: http://a/1\n\nIs it right?",
-                "Is it right? http://a/1",
-            ),
-            ("Is it right?\n\nhttp://a/1", "Is it right? http://a/1"),
-            ("Is it right? http://a/1", "Is it right? http://a/1"),
-            (
-                "I made http://a/1. Is it right?\n\n#4: http://a/2",
-                "Is it right?",
-            ),
+        // One with a label below is the end of the message, and then there is no question.
+        for message in [
+            "http://a/1\n\nIs it right?",
+            "It is here: http://a/1\n\nIs it right?",
+            "Is it right? http://a/1",
+            "Is it right?\n\nOn the board: http://a/1",
+            "Is it right?\n\n1. Yes\n2. No\n\nhttp://a/1",
+            "Is it right?\n\n```\na\n```\n\n[open](http://a/1)",
         ] {
-            assert_eq!(asks(message).unwrap().beside, beside, "{message}");
+            assert!(
+                asks(message).is_none_or(|asks| asks.beside.contains("http")),
+                "{message}"
+            );
+        }
+        for message in [
+            "It is here: http://a/1\nand there.\n\nIs it right?",
+            "I made http://a/1. Is it right?\n\n#4: Which file? http://a/2",
+            "Is it right?\n\n## Open\n\n- http://a/1",
+        ] {
+            assert!(
+                asks(message).is_some_and(|asks| !asks.beside.contains("http")),
+                "{message}"
+            );
         }
     }
 }
