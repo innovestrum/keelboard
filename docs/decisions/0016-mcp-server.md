@@ -6,7 +6,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh tool, `relay`
 - Changed by #149: `several` in `push` and `choices` in `relay`. Other texts are shorter for it, and the limit stays
 - Changed by [0019](0019-two-doors.md) (#141): `KEELBOARD_ROLE_NAME` in place of a token at the home door, and one line in the introduction: only the owner answers
-- Changed by #170 (owner, chat, 2026-12-26): one more sentence in the instructions
+- Changed by #170 (owner, chat, 2026-12-26): one more rule in the instructions
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
 ## Context
