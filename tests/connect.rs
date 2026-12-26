@@ -242,6 +242,8 @@ fn a_board_outlives_the_session_that_started_it_and_two_at_once_give_one() {
     let port = home.connect(&shop);
     home.well(&shop, &["stop"]);
     assert!(!is_there(port));
+    let number = home.place(&shop).unwrap().join("data/board.pid");
+    assert!(!number.exists(), "it leaves its number behind");
 
     let begun = home.log(&shop).matches("listening").count();
     let sessions = [(); 4].map(|()| {
@@ -316,6 +318,9 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
         said.contains("not_running") || said.contains("isn't running"),
         "{said}"
     );
+    // As a board leaves it that was killed.
+    let left_over = home.place(&shop).unwrap().join("data/board.pid");
+    fs::write(left_over, "1").unwrap();
     // Many at once: each one's look holds the board's data for a moment, and looks like a board to the others.
     let looks = [(); 12].map(|()| {
         let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);

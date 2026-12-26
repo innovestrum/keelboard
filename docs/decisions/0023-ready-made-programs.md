@@ -69,7 +69,7 @@ None of this has happened. Each step is a person's, or an agent's after the owne
 4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`.
 5. `gh release create v0.1.0 --draft --target <commit of the run>` with the five files. Look at it. **Publishing the draft makes it public:** the tag, the four programs, the checksums and the text. It can be deleted, but copies stay, and with immutable releases `v0.1.0` can't be used a second time.
 6. `sh plugin/get.sh` on a Mac and on Linux, as a user does it. From then on it finds the newest release by itself.
-7. A PR puts `0.2.0-dev` on `main`. Between step 2 and this one nothing else is merged.
+7. A PR puts `0.2.0-dev` on `main`, and takes the paragraph under `TODO(ADR-0023)` out of the README. Between step 2 and this one nothing else is merged.
 
 No image goes to a registry, and nothing to crates.io.
 

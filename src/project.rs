@@ -356,13 +356,15 @@ impl Project {
     }
 
     /// Ends the connection and stops the board. What it holds stays.
-    pub fn disconnect(mut self) -> Result<(), ConnectError> {
+    pub fn disconnect(self) -> Result<(), ConnectError> {
         let held = turn(&self.dir)?;
-        if self.is_ours() {
-            self.stop_in_turn(&held)?;
+        // It may have been changed until now.
+        let mut now = self.as_written().unwrap_or(self);
+        if now.is_ours() {
+            now.stop_in_turn(&held)?;
         }
-        self.record.off = true;
-        self.write()
+        now.record.off = true;
+        now.write()
     }
 }
 

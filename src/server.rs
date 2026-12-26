@@ -30,7 +30,6 @@ pub(crate) const LISTENING: &str = " listening on ";
 /// Beside the database: the process that serves it, for `keelboard stop`. It is there from the moment that the
 /// board has its port, and only right while a board holds the directory.
 pub(crate) const PID_FILE: &str = "board.pid";
-/// For somebody who only looks whether a board is there, and holds the directory for a moment.
 const CLAIM_AGAIN: Duration = Duration::from_millis(20);
 const CLAIMS: usize = 10;
 
@@ -182,31 +181,42 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let stopped = runtime.block_on(listen(config, &board, backups));
     // Drop the tasks a timed-out drain left behind; don't wait on a store call still running.
     runtime.shutdown_background();
+    leave(&config.data_dir);
     let stopped = stopped?;
     close(&board, &path)?;
     Ok(stopped)
 }
 
-fn claim(dir: &Path) -> Result<DirLock, ServerError> {
-    let shared = || {
-        for _ in 1..CLAIMS {
-            if let Some(lock) = DirLock::shared(dir)? {
-                return Ok(Some(lock));
-            }
-            std::thread::sleep(CLAIM_AGAIN);
+/// Somebody who only looks whether a board is there holds the directory for a moment.
+fn again(claim: impl Fn() -> io::Result<Option<DirLock>>) -> io::Result<Option<DirLock>> {
+    for _ in 1..CLAIMS {
+        if let Some(lock) = claim()? {
+            return Ok(Some(lock));
         }
-        DirLock::shared(dir)
-    };
+        std::thread::sleep(CLAIM_AGAIN);
+    }
+    claim()
+}
+
+/// Its number, for as long as it runs.
+fn leave(dir: &Path) {
+    let path = dir.join(PID_FILE);
+    let own = std::process::id().to_string();
+    if std::fs::read_to_string(&path).is_ok_and(|pid| pid == own) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+fn claim(dir: &Path) -> Result<DirLock, ServerError> {
     let claimed = || {
         std::fs::create_dir_all(dir)?;
-        // A board that is there already goes on, and its number is right.
-        let is_alone = matches!(data_dir::is_held(dir), Ok(false));
-        let lock = shared()?;
-        if is_alone {
-            // Left over, and by now perhaps the number of another program.
+        // Left over, and by now perhaps the number of another program. One of a board that is there stays: then
+        // nobody gets this lock.
+        let alone = again(|| DirLock::exclusive(dir));
+        if let Ok(Some(_alone)) = alone {
             let _ = std::fs::remove_file(dir.join(PID_FILE));
         }
-        Ok(lock)
+        again(|| DirLock::shared(dir))
     };
     let locked = claimed();
     let lock = locked
@@ -234,9 +244,9 @@ async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Route
         None => None,
     };
     let pid = std::process::id().to_string();
-    if let Err(e) = std::fs::write(config.data_dir.join(PID_FILE), pid) {
-        eprintln!("keelboard: {PID_FILE}: {e}. `keelboard stop` won't find this board");
-    }
+    let path = config.data_dir.join(PID_FILE);
+    // Without it every caller would take the board for one that isn't there.
+    std::fs::write(&path, pid).map_err(|source| ServerError::DataDir { path, source })?;
     println!(
         "keelboard {}{LISTENING}{} (store {})",
         env!("CARGO_PKG_VERSION"),

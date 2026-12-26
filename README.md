@@ -85,9 +85,9 @@ claude plugin install keelboard@keelboard
 It shows what it will install, waits for your yes, and does the rest. Your first question is then on
 the page. A project where you don't type it stays as it is.
 
-<!-- TODO(#166): with the first release this goes, up to the end of the paragraph. -->
+<!-- TODO(ADR-0023): with the first release this goes, up to the end of the paragraph. -->
 There is no release yet. Until then the set-up builds the program on your computer, which takes
-[Rust](https://rustup.rs) and a minute or two.
+[Rust](https://rustup.rs), a C compiler and a minute or two.
 
 It also asks **who opens the board:**
 

@@ -65,7 +65,7 @@ pub enum StopError {
     Elsewhere(String),
     #[error("the board is being started or stopped right now. Try it again")]
     Busy,
-    #[error("the board is still starting: {0} doesn't say yet which process it is. Try it again")]
+    #[error("the board is still starting, or stopping: {0} doesn't say which process it is. Try it again")]
     Nameless(String),
     #[error("process {0}, the board, could not be stopped")]
     StillThere(u32),
@@ -127,12 +127,7 @@ impl Project {
     /// moment too, so one look isn't enough.
     fn has_a_board(&self, if_unknown: bool) -> bool {
         let is_held = || data_dir::is_held(&self.data()).unwrap_or(if_unknown);
-        (0..LOOKS).all(|look| {
-            if look > 0 {
-                thread::sleep(LOOK_AGAIN);
-            }
-            is_held()
-        })
+        surely(is_held)
     }
 
     /// The log, and where in it the next start begins.
@@ -196,6 +191,15 @@ impl Project {
     }
 }
 
+fn surely(is_so: impl Fn() -> bool) -> bool {
+    (0..LOOKS).all(|look| {
+        if look > 0 {
+            thread::sleep(LOOK_AGAIN);
+        }
+        is_so()
+    })
+}
+
 fn came_up(mut board: Child, mut said: impl FnMut() -> String) -> Result<Started, StartError> {
     let until = Instant::now() + UP_WITHIN;
     while Instant::now() < until {
@@ -221,4 +225,23 @@ fn said_since(log: &mut File, from: u64) -> String {
     let read = log.seek(SeekFrom::Start(from));
     let _ = read.and_then(|_| log.read_to_end(&mut said));
     String::from_utf8_lossy(&said).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    #[test]
+    fn somebody_who_looks_at_the_same_moment_is_not_taken_for_a_board() {
+        for (held, is_there) in [(&[true, false, true], false), (&[true, true, true], true)] {
+            let looks = Cell::new(0);
+            let seen = surely(|| {
+                looks.set(looks.get() + 1);
+                held[looks.get() - 1]
+            });
+            assert_eq!(seen, is_there, "{held:?}");
+        }
+    }
 }
