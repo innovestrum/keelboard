@@ -251,9 +251,7 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         assert_eq!(about["serverInfo"]["name"], "keelboard");
         let instructions = about["instructions"].as_str().unwrap();
         assert!(instructions.contains("then act"));
-        assert!(
-            instructions.contains("end every message of yours in the chat with it and its address")
-        );
+        assert!(instructions.contains("end each of your messages in the chat with it"));
         client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
         assert_eq!(client.request("ping", json!({}))["result"], json!({}));
         let tools = client.request("tools/list", json!({}));
