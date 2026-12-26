@@ -4,7 +4,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
@@ -3446,6 +3446,10 @@ Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answ
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
 Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
+
+const files = readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".mjs"));
+const sources = files.map((name) => readFileSync(new URL(name, import.meta.url), "utf8")).join("");
+for (const name of files) assert(name === "check.mjs" || sources.includes(` from "./${name}";`), `nothing loads tests/page/${name}`);
 
 /** Only some, while working on them (docs/develop.md). */
 const chosen = Object.entries(checks).filter(([name]) => name.includes(process.env.PAGE_CHECK ?? ""));

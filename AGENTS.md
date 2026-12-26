@@ -61,14 +61,17 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 
 A red job blocks the merge; there is no branch protection, so review holds it. Do not relax a threshold without a decision record.
 
+**A skipped job counts as green:** `changes` skips the jobs marked ○ when only documents differ from a commit of the PR, or from `main`, that was green in a whole run; its summary links that run. On `main` everything runs. What counts as a document, and why code can't get past this way: [`docs/develop.md`](docs/develop.md#what-ci-runs).
+
 | Job | What | Config |
 |---|---|---|
-| `rust` | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo test --locked` | `[lints]` in `Cargo.toml`, `clippy.toml` |
-| `msrv` | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
+| `changes` | whether anything but documents has changed since a whole green run; in doubt everything runs | `.github/scripts/what_changed.py` |
+| `rust` ○ | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and what `cargo test --locked` does, in two halves by the names of the files in `tests/` | `[lints]` in `Cargo.toml`, `clippy.toml` |
+| `msrv` ○ | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
 | `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
-| `page` | the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; and beside it the file that `template try` writes; a missing Chrome or Node fails it | `tests/page.rs`, `tests/page/`, `tests/try.rs`, `tests/try/` |
-| `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
-| `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; its home door needs no key and refuses foreign names, its outside door needs one; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
+| `page` ○ | in three parts, each with every third check: the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; and beside it the file that `template try` writes; a missing Chrome or Node fails it, and so does a file in `tests/page/` that nothing loads | `tests/page.rs`, `tests/page/`, `tests/try.rs`, `tests/try/` |
+| `size` ○ | release binary size, posted to the job summary | the new-dependency rule (§7) |
+| `container` ○ | the ADR-0002 image builds, with the crates compiled in an earlier run as long as `Dockerfile` and `Cargo.*` are the same; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; its home door needs no key and refuses foreign names, its outside door needs one; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh`, `container_crates.sh` |
 | `programs` | the ready-made programs for Mac and Linux, each built and tried on its own kind of computer and fetched with `plugin/get.sh`; beside them the licence texts of all that is in them, and a crate without one fails it; they stay with the run, nothing is published. On `main`, by hand, and on a PR that touches `Cargo.*`, the `Dockerfile` or one of its own files; a PR that changes only `src/` doesn't run it, and one that does leaves out Apple silicon, which `main` builds after the merge | `.github/workflows/programs.yml`, `.github/scripts/program_try.sh`, `test_get.py`, `licences.py`, `.github/licences/` |
 | `pr-check` | issue link, title and commit format, size cap, large files; and before that the tests of the Python scripts, `plugin/get.sh` among them | `.github/scripts/pr_check.py`, `test_*.py` |
 
