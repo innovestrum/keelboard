@@ -136,9 +136,13 @@ impl Fresh {
     }
 
     fn an_hour_later(&self) {
+        self.make_old("plugin data/tried");
+    }
+
+    fn make_old(&self, path: &str) {
         let touch = ["-t", "202001010000"];
         let mut touch = self.0.command(&self.0 .0, "/usr/bin/touch", &touch);
-        touch.arg(self.at("plugin data/tried"));
+        touch.arg(self.at(path));
         assert!(touch.status().unwrap().success());
     }
 
@@ -204,6 +208,8 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     // This computer had a board before.
     let port = new.0.board();
     new.0.well(&new.0 .0, &["stop"]);
+    // On Ubuntu 26.04 two that come at the same moment both hear that they have made the folder.
+    new.write("bin/mkdir", "#!/bin/sh\nexec /bin/mkdir -p \"$@\"\n");
     new.write("hold", "");
     let opened = [&shop, &cafe, &shop, &cafe].map(|folder| send(new.opened(folder), "{}"));
     for hook in opened {
@@ -217,6 +223,48 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     assert!(told.ends_with(&ends) && is_there(port), "{told}");
     assert_eq!(new.sees(&cafe), None);
     assert_eq!(new.asked().len(), 3, "{:?}", new.asked());
+}
+
+#[test]
+fn an_old_try_is_followed_by_one_new_one_however_many_sessions_open() {
+    // A version before left a folder.
+    for left in ["touch", "mkdir"] {
+        let new = Fresh::new();
+        let shop = new.0.folder("shop");
+        // Time for all of them to see that it is old, before one does something about it.
+        let find = "#!/bin/sh\n/usr/bin/find \"$@\"\nexec sleep 0.3\n";
+        new.write("bin/find", find);
+        let leave = format!("mkdir 'plugin data' && {left} 'plugin data/tried'");
+        let mut leave = new.0.command(&new.0 .0, "/bin/sh", &["-c", &leave]);
+        assert!(leave.status().unwrap().success());
+        new.an_hour_later();
+        let opened = [(); 4].map(|()| send(new.opened(&shop), "{}"));
+        for hook in opened {
+            assert!(hook.wait_with_output().unwrap().status.success());
+        }
+        new.is_told(&shop);
+        // Another one would ask within a few milliseconds.
+        sleep(Duration::from_millis(500));
+        assert_eq!(new.asked().len(), 1, "{left}");
+        new.open(&shop);
+        sleep(Duration::from_millis(500));
+        assert_eq!(new.asked().len(), 1, "{left}, within the hour");
+    }
+}
+
+/// One that was killed while it looked whether the last try is old enough.
+#[test]
+fn a_turn_that_nobody_ended_counts_for_nothing_after_an_hour() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    new.write("plugin data/turn", "");
+    new.open(&shop);
+    sleep(Duration::from_millis(500));
+    assert_eq!(new.asked(), [""; 0]);
+    new.make_old("plugin data/turn");
+    new.open(&shop);
+    new.is_told(&shop);
+    assert_eq!(new.asked().len(), 1);
 }
 
 /// The first session is in no project, and the second one is there before the program.
