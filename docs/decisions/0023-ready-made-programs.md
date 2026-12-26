@@ -1,6 +1,6 @@
 # 0023: Ready-made programs for Mac and Linux
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-26, [#165 decision](https://github.com/innovestrum/keelboard/issues/165#issuecomment-8081062968))
 - Issue: #165. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
