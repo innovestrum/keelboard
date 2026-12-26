@@ -112,12 +112,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --test page --test try --no-run
-      - name: The page, and beside its first part the file of `template try`
+      - name: The page, and beside its last part the file of `template try`
         env:
           PAGE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
           try=
-          if [ "${{ matrix.part }}" = 1 ]; then
+          if [ "${{ matrix.part }}" = "${{ strategy.job-total }}" ]; then
             cargo test --locked --test try -- --include-ignored --nocapture > "$RUNNER_TEMP/try.log" 2>&1 & try=$!
           fi
           failed=0
