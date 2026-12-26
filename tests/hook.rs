@@ -1398,6 +1398,40 @@ fn what_the_owner_writes_in_the_chat_takes_the_question_off_the_board() {
 }
 
 #[test]
+fn an_ask_that_the_board_does_not_give_back_keeps_no_other() {
+    let board = Served::new();
+    let first = in_text(&board, REPORT);
+    let id = up(&board, 1).remove(0);
+    let second = in_text(&board, "And where does it go?");
+    let other = up(&board, 2).into_iter().find(|up| *up != id).unwrap();
+    for (stays, goes) in [(&id, &other), (&id, &id)] {
+        let stuck = (stays != goes).then(|| stays.clone());
+        let proxy = Proxy::new(board.addr, move |_, request| {
+            let is_stuck = |id: &String| request.contains(id);
+            let is_stuck = stuck.as_ref().is_some_and(is_stuck);
+            match request.starts_with("POST /api/agent/withdraw") && is_stuck {
+                true => says_back(
+                    "503 Service Unavailable",
+                    r#"{"code":"busy","message":"x"}"#,
+                ),
+                false => Act::Pass,
+            }
+        });
+        let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+        command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        let started = Instant::now();
+        ended(given(command, &prompt("Blue").to_string()));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(ask_of(&board, goes)["status"], "withdrawn");
+        let is_open = ask_of(&board, stays)["status"] == "open";
+        assert_eq!(is_open, stays != goes);
+    }
+    for child in [first, second] {
+        assert_eq!(left(child).0, Some(0));
+    }
+}
+
+#[test]
 fn a_question_that_claude_comes_back_to_is_on_the_board_once() {
     let board = Served::new();
     let first = in_text(&board, REPORT);

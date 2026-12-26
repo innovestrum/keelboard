@@ -21,6 +21,8 @@ use crate::config::{is_attended, ClientConfig};
 const MOST_BEFORE: usize = 3000;
 /// In characters, about two lines of the page's list.
 const TITLE: usize = 60;
+/// To take one ask back. The owner's message waits for it, and for three such at the most.
+const TAKE_BACK: Duration = Duration::from_secs(2);
 /// Words before a question that Claude comes back to: "Still open from this morning:".
 const LEAD_IN: usize = 6;
 
@@ -103,8 +105,8 @@ pub(super) fn session_ended(call: &Call) -> Result<(), Left> {
 fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
     let client = Client::new(ClientConfig::from_env()?).within(LOOK);
     let asks = in_text(&client.mine()?, call);
-    let client = client.within(CALL);
-    let until = Instant::now() + CALL;
+    let client = client.within(TAKE_BACK);
+    let until = Instant::now() + 2 * TAKE_BACK;
     let mut done = Ok(());
     for ask in asks.iter().filter(|ask| !is_put_off_with_a_note(ask)) {
         if Instant::now() > until {

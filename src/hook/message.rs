@@ -17,7 +17,7 @@ pub(super) struct Asks {
     pub question: String,
     /// The paragraphs of the message without it.
     pub rest: Vec<String>,
-    /// The message from the question on, and a link that stands alone above it.
+    /// Its paragraph from there on, and a link that ends the one above or is the one below.
     pub beside: String,
 }
 
@@ -45,12 +45,13 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
         Some((above, question_in(&blocks[above].text)?))
     });
     let (at, question) = found?;
-    let link_above = at.checked_sub(1).map(|above| &blocks[above].text);
-    let link_above = link_above.filter(|text| is_link(text.trim()));
     let mut beside = blocks[at].text[question.start..].to_owned();
-    for text in blocks[at + 1..].iter().map(|b| &b.text).chain(link_above) {
-        beside += "\n";
-        beside += text;
+    let above = at.checked_sub(1).map(|above| &*blocks[above].text);
+    let above = above.and_then(|text| text.split_whitespace().last());
+    let below = blocks.get(at + 1).map(|block| block.text.trim());
+    for link in above.into_iter().chain(below).filter(|text| is_link(text)) {
+        beside += " ";
+        beside += link;
     }
     let block = &mut blocks[at].text;
     let asked = &block[question.clone()];
@@ -166,15 +167,16 @@ fn question_in(text: &str) -> Option<Range<usize>> {
     (letters.count() > 1).then_some(start..end)
 }
 
-/// Whether the last sentence of `text` is, and not only a sign in it, such as in "12 μs".
+/// Whether at least half the words of the last sentence of `text` are. "Δ" or "μs" is a sign, and no word.
 fn is_greek(text: &str) -> bool {
     let ends = |c: char| STOPS.contains(c) || MARKS.contains(c) || c == '\n';
     let sentence = text.rsplit(ends).next().unwrap_or_default();
-    let letters = sentence.chars().filter(|c| c.is_alphabetic());
     let is_greek =
         |c: &char| ('\u{370}'..='\u{3ff}').contains(c) || ('\u{1f00}'..='\u{1fff}').contains(c);
-    let (greek, others): (Vec<_>, Vec<_>) = letters.partition(is_greek);
-    greek.len() > others.len()
+    let words = sentence.split_whitespace();
+    let (greek, others): (Vec<_>, Vec<_>) =
+        words.partition(|word| word.chars().filter(is_greek).count() > 1);
+    !greek.is_empty() && greek.len() >= others.len()
 }
 
 fn is_one_sentence(text: &str) -> bool {
@@ -219,10 +221,14 @@ fn without_code_and_links(text: &str) -> String {
     for part in text.split_inclusive(BREAKS) {
         let body = part.strip_suffix(BREAKS).unwrap_or(part);
         let is_link = body.starts_with("http://") || body.starts_with("https://");
-        match is_code || is_link {
-            true => hidden.extend(repeat_n(' ', body.len())),
-            false => hidden += body,
-        }
+        // What ends the sentence is no part of the link.
+        let hides = match (is_code, is_link) {
+            (true, _) => body.len(),
+            (false, true) => body.trim_end_matches(['.', ',', '!', '?']).len(),
+            (false, false) => 0,
+        };
+        hidden.extend(repeat_n(' ', hides));
+        hidden += &body[hides..];
         let end = &part[body.len()..];
         is_code ^= end == "`";
         // Something stood there, so that a full stop after it ends a sentence.
@@ -260,6 +266,7 @@ mod tests {
             ("好了。要提交吗？", "要提交吗？"),
             ("تم. هل أتابع؟", "هل أتابع؟"),
             ("Έγινε. Να συνεχίσω;", "Να συνεχίσω;"),
+            ("Να κάνω commit;", "Να κάνω commit;"),
             ("**Red or blue?** 🙂", "Red or blue?"),
             ("Red? Or blue?", "Red? Or blue?"),
             (
@@ -282,6 +289,7 @@ mod tests {
             ),
             ("Which one?\n- The old one\n- The new one", "Which one?"),
             ("Is this right?\n\n```\nlet a = 1;\n```", "Is this right?"),
+            ("I made https://example.org/a. Is it right?", "Is it right?"),
             ("Do we take it? https://example.org/a?b=c", "Do we take it?"),
         ] {
             assert_eq!(asked(message).as_deref(), Some(question), "{message}");
@@ -325,8 +333,28 @@ mod tests {
             "Three.  Or I undo it.",
         ];
         assert_eq!(asks.rest, rest);
-        assert_eq!(asks.beside, "Is it right? Or I undo it.\n---");
-        let above = super::asks("See https://a.example/1.\n\nhttps://a.example/2\n\nIs it right?");
-        assert_eq!(above.unwrap().beside, "Is it right?\nhttps://a.example/2");
+        assert_eq!(asks.beside, "Is it right? Or I undo it.");
+    }
+    #[test]
+    fn a_link_beside_the_question_is_told_from_the_others() {
+        for (message, beside) in [
+            ("http://a/1\n\nIs it right?", "Is it right? http://a/1"),
+            (
+                "It is here: http://a/1\nand there.\n\nIs it right?",
+                "Is it right?",
+            ),
+            (
+                "It is here: http://a/1\n\nIs it right?",
+                "Is it right? http://a/1",
+            ),
+            ("Is it right?\n\nhttp://a/1", "Is it right? http://a/1"),
+            ("Is it right? http://a/1", "Is it right? http://a/1"),
+            (
+                "I made http://a/1. Is it right?\n\n#4: http://a/2",
+                "Is it right?",
+            ),
+        ] {
+            assert_eq!(asks(message).unwrap().beside, beside, "{message}");
+        }
     }
 }

@@ -133,6 +133,8 @@ fn the_hook_after_the_tool_has_time_for_a_slow_board() {
     for on in ["PostToolUse", "Stop", "Interrupt"] {
         assert!(hook(on)["timeout"].as_u64().unwrap() > 15 + 3 * 5, "{on}");
     }
+    // Half a second for a look, and up to three asks of 2 s.
+    assert!(hook("UserPromptSubmit")["timeout"].as_u64().unwrap() > 7);
 }
 
 #[test]

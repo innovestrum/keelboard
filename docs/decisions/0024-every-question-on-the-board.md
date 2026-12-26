@@ -30,7 +30,7 @@ At the end of a turn Claude Code gives a `Stop` hook the last message. If it end
 - **It waits 72 hours** and not 8, since nobody is held up and a question often stands overnight.
 - **Up only once.** A question that Claude comes back to while it waits stays the same ask, also with a few words before it. A question with the link of an open ask beside it, `…:8080/#guest-orders`, means that one. The id comes from the session, the prompt and the message.
 - **A session with nobody at it,** `claude -p`, puts nothing up. It would wait for the hook: a script would hang until somebody answers (tried). Claude Code says so in `CLAUDE_CODE_SESSION_ATTENDED`, which its documentation doesn't name; without it `CLAUDE_CODE_ENTRYPOINT` decides.
-- **`stop_hook_active` isn't looked at.** The hook never makes Claude go on by itself, so there is no loop to break. After an answer from the board that flag is set, and the next question has to go up too. Claude Code itself stops waking after [8 times in a row](https://code.claude.com/docs/en/hooks#stop-input) without a tool call in between: the ninth answer is locked on the board then, and Claude doesn't hear of it.
+- **`stop_hook_active` isn't looked at.** The hook never makes Claude go on by itself, so there is no loop to break. After an answer from the board that flag is set, and the next question has to go up too. Claude Code itself stops waking after 8 times in a row, says its [changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) for 2.1.333. If that counts nine short answers one after the other too, Claude doesn't hear of the ninth, though the board says that it was handed on. Untried.
 
 ### What is a question
 
@@ -49,6 +49,7 @@ Measured on 2026-12-26 with texts that were written before this. The rule was ma
 - **The 33 wrong ones** are the last line of a story, a quiz or an advertisement. More than half of the other 165 are "How can I help you?".
 - **The missed ones** go on after the question, most of them with a list and one more paragraph.
 - **Found in** Arabic, Chinese, English, French, German, Greek, Japanese, Russian, Spanish, Turkish and Ukrainian. A language or a writer that leaves out the question mark is missed, as is often the case in Japanese.
+- **A heading that asks,** "What changed?" with a list below, looks like a question with its options. There was none at the end of these turns, but there will be.
 - **A mistake costs** one line in the chat and an ask that is gone with the owner's next message.
 
 ### When the board doesn't have it
