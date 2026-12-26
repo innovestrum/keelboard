@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#39 decision](https://github.com/innovestrum/keelboard/issues/39#issuecomment-7898863790))
 - Issue: #39
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): templates that agents write come before project pages and hold code too, in the same kind of frame; the confirm step of point 1 is the answer block of the page. Point 3 stands: asks and answers are data
+- Changed by [0025](0025-one-board-for-all-projects.md) (proposed, #174): point 6. One board is for all projects of a computer, and an ask's id has its project in front
 - Supersedes: the "cruiso ask schema unchanged" line of [0001](0001-rust-sqlite-event-log.md). The rest of 0001 stands.
 
 ## Context
@@ -16,7 +17,7 @@ The owner's direction: keelboard serves any project and knows nothing about crui
 3. **Ask and answer text stays plain data.** Only project pages may contain HTML and JS, inside the frame from point 1.
 4. **Step 2 ships the default template only.** Project pages, the UI kit and the page tools are roadmap step 3b. *(Moved by [0010](0010-tools-first.md): the default page gets the rich parts first, project pages come later.)*
 5. **The project keeps decisions, the board doesn't.** Dropping an ask deletes its question and answer, as today; the event log keeps only that it happened. *(Narrowed by [0010](0010-tools-first.md): settled asks stay readable for 7 days.)*
-6. **One project per board at first.**
+6. **One project per board at first.** *(Changed by [0025](0025-one-board-for-all-projects.md).)*
 
 The refusals in `tests/contract.rs` don't change. The exact format, and what it changes in those tests, is [0008](0008-ask-format.md).
 

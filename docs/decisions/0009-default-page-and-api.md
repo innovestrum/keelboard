@@ -18,6 +18,7 @@
 - Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
 - Changed by [0019](0019-two-doors.md) (#141): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
 - Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
+- Changed by [0025](0025-one-board-for-all-projects.md) (proposed, #174): `projects` in place of `name` and `refLinks`, and with several projects the filter is by project, for the archive too
 - Changed by [0021](0021-relayed-answer.md) (#145): an answer that an agent has relayed, in the archive and on an ask that ends with one
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
@@ -51,12 +52,12 @@ The default page needs to read the board, learn about changes without a reload, 
 
 ```json
 {
-  "name": "Guest shop",
   "now": "2026-12-21T09:41:00.000Z",
   "cursor": 42,
   "asks": [
     {
       "id": "guest-orders",
+      "project": "guest-shop",
       "version": 1,
       "title": "Guest orders at checkout",
       "question": "Do we keep orders without an account?",
@@ -75,7 +76,7 @@ The default page needs to read the board, learn about changes without a reload, 
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
   "autoSendSecs": 180,
-  "refLinks": { "issue": "https://tracker.example/issues/{}" },
+  "projects": { "guest-shop": { "name": "Guest shop", "refLinks": { "issue": "https://tracker.example/issues/{}" } } },
   "signIns": {
     "count": 2,
     "latest": "2026-12-21T08:12:44.501Z",
@@ -103,8 +104,8 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
 - **`autoSendSecs`** is `KEELBOARD_AUTO_SEND_SECS`: how long the owner has to be away before the page sends by itself, if they want that (#102).
-- **`refLinks`** is `KEELBOARD_REF_LINKS`: [where a ref leads](#where-a-ref-leads), by its name (#69).
-- **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
+- **`projects`**, by key: what each is called, and `refLinks`, [where a ref leads](#where-a-ref-leads), by its name (#69). An ask has the key of its own in `project`, empty for one on a board without `KEELBOARD_PROJECT_NAME`. With one project the page has its name at the top (0025).
+- **In `listening`** a role of another project than the board's own has that in front, `garden-shop:engineering`.
 
 ### Long-poll
 
@@ -331,7 +332,7 @@ With several agents the page was one flat list. A role showed only while its ask
 - **A new ask from a hidden role opens nothing.** The number of its role goes up, and a screen reader hears whose it is.
 - **Choosing a role opens its first ask that waits,** if the open one is of another role. A second press on the role shows all again.
 - **The filter lasts for the tab,** over a reload too. A new tab shows all, so no ask stays out of sight for days. If the role has nothing left in the list, the filter goes when the owner comes back to the page, and not under their eyes.
-- **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there.
+- **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there. *(Several projects: [0025](0025-one-board-for-all-projects.md). Those narrow the archive too, and "Select all" takes what shows.)*
 - **Asks with the same `refs.topic`** (0008) stand next to each other within their part of the list, under its name, at the place of the first one. In one column a line joins them instead.
 - **`#<id>` is the address of an ask.** It opens that ask, whatever the filter. One that has ended shows in the archive, which also says so if the board doesn't have it. The address follows the ask that the owner opens, also back from the archive, without an entry for "Back" each time, so a reload stays there and it can be copied. If its ask has ended meanwhile, a reload opens what waits instead. An ask with the id `archive` has no address of its own: that one is the archive's.
 

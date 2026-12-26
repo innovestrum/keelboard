@@ -7,6 +7,7 @@
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): `dataLacks`, `unknown_template`, what a template made in the replies, and [`problems`](#problems-44). With #46, accepted (owner, 2026-12-23, [#46 decision](https://github.com/innovestrum/keelboard/issues/46#issuecomment-8010766831)): a sixth call, [`template`](#template-46)
 - Changed by [0019](0019-two-doors.md) (#141): at the home door the role is the one the caller says, `Authorization: Role <name>`, with a refusal `no_role`. "A role token can't answer" becomes: an agent that says so can't
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh call, `relay`, and with it the refusal `no_evidence`. "A role token can't answer" holds for answers of its own
+- Changed by [0025](0025-one-board-for-all-projects.md) (proposed, #174): the role's project stands before it in the header, one more call, `project`, and the refusal `other_project`. The reply to a push has `address`, the id with the project in front, if the ask is of another project than the board's own
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
@@ -129,6 +130,7 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 401 | `no_token` | needs a new token: none came, or it was replaced or revoked |
 | 401 | `no_role` | says its role, `KEELBOARD_ROLE_NAME`: none came, or what came is no name of a role (home door, 0019) |
 | 403 | `not_a_role` | used a key of the owner's |
+| 403 | `other_project` | named another project than the board's own at the outside door (0025) |
 | 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
 | 403 | `needs_passkey` | can't ask this yet (#71) |
 | 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone. For a template: no such name, or that version is gone |
