@@ -17,7 +17,7 @@ use crate::access::{Access, AccessError};
 use crate::api::{Api, Door};
 use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
-use crate::data_dir::{self, BoardLock, DirLock};
+use crate::data_dir::{self, BoardLock, DirLock, BOARD_FILE};
 use crate::http::{self, Board, HostPolicy};
 use crate::store::Store;
 
@@ -201,7 +201,7 @@ fn claim(dir: &Path) -> Result<DirLock, ServerError> {
 
 fn the_only_one(dir: &Path) -> Result<BoardLock, ServerError> {
     let lock = BoardLock::take(dir).map_err(|source| ServerError::DataDir {
-        path: dir.to_owned(),
+        path: dir.join(BOARD_FILE),
         source,
     })?;
     lock.ok_or_else(|| ServerError::TwoBoards(dir.to_owned()))

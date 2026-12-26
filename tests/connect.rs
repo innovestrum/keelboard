@@ -530,7 +530,12 @@ fn a_board_counts_only_once_its_door_is_open() {
     assert!(said.contains("still starting"), "{said}");
     // Nothing is wrong, so a session that opens now is told nothing, and starts no other one.
     assert_eq!(home.start(&shop).0, Value::Null);
+    assert!(home.well(&shop, &["start"]).contains("still starting"));
     assert!(!is_there(port));
+    // A board in a container on the same data is process 1 there.
+    let mut container = &starting;
+    write!(container, "1 {port}").unwrap();
+    assert!(home.refused(&shop, &["stop"]).contains("runs elsewhere"));
     drop(starting);
 
     // Somebody looks just when the board takes it.
@@ -548,7 +553,7 @@ fn a_board_counts_only_once_its_door_is_open() {
     fs::remove_file(&file).unwrap();
     fs::create_dir(&file).unwrap();
     let said = home.refused(&shop, &["start"]);
-    assert!(said.contains("directory") && !is_there(port), "{said}");
+    assert!(said.contains("board.pid") && !is_there(port), "{said}");
     fs::remove_dir(&file).unwrap();
 }
 

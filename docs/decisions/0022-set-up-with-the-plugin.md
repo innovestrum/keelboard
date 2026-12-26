@@ -43,7 +43,7 @@ The plugin is on in every project. In one that isn't connected its hooks do noth
 - **It says nothing when all is well,** and is done in about 0.2 seconds. If the board ends at once, the user sees why, one time in that session. After 5 seconds the session goes on in any case.
 - **After a restart of the computer** the board is there once Claude Code is opened in the project, and not before. `keelboard start` does it by hand.
 - **It isn't started again in the middle of a session.** The questions are in the chat then.
-- **Only one board on a data directory.** From its start to its end it keeps a file there locked, `board.pid`, and a second one is refused, also one that is started by hand or in another container. Once its doors are open it writes its process id and its port into it. So whoever finds the file locked has found the board: `keelboard stop` ends that process, and what is left over without the lock counts for nothing.
+- **Only one board on a data directory.** From its start to its end it keeps a file there locked, `board.pid`, and a second one is refused, also one that is started by hand. Where a filesystem can't lock, as on some mounts, nothing refuses it. Once its doors are open it writes its process id and its port into it. So whoever finds the file locked has found the board: `keelboard stop` ends that process, and what is left over without the lock counts for nothing.
 - **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
 
 ### `/keelboard:setup`

@@ -114,7 +114,8 @@ impl Project {
             Ok(Seen::Open { port, .. }) if !self.has_port(port) => {
                 return Err(StartError::OtherPort(port));
             }
-            Ok(Seen::Open { .. } | Seen::Starting) => return Ok(Started::Before),
+            Ok(Seen::Open { .. }) => return Ok(Started::Before),
+            Ok(Seen::Starting) => return Ok(Started::Slowly),
             // If one is there all the same, this one finds its port taken.
             Ok(Seen::Nobody) | Err(_) => {}
         }
@@ -166,6 +167,10 @@ impl Project {
         };
         let data = self.data();
         let pid = match BoardLock::look(&data) {
+            // In a container a board is process 1, and here that is the system itself.
+            Ok(Seen::Open { pid: 0 | 1, .. }) => {
+                return Err(StopError::Elsewhere(shown(self.folder())));
+            }
             Ok(Seen::Open { pid, .. }) => pid,
             Ok(Seen::Starting) | Err(_) => return Err(StopError::Starting),
             Ok(Seen::Nobody) => return Ok(Stopped::Before),

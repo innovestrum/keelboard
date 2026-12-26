@@ -102,7 +102,7 @@ pub(crate) struct BoardLock(fs::File);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Seen {
     Nobody,
-    /// Or a board whose filesystem can't lock.
+    /// Its door isn't open yet.
     Starting,
     Open {
         pid: u32,
@@ -133,6 +133,7 @@ impl BoardLock {
         write!(self.0, "{} {port}", process::id())
     }
 
+    /// An error where the filesystem can't lock.
     pub(crate) fn look(dir: &Path) -> io::Result<Seen> {
         let mut file = match fs::File::open(dir.join(BOARD_FILE)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Seen::Nobody),
@@ -195,6 +196,31 @@ mod tests {
         assert!(DirLock::take(&dir, fails).is_err());
         let held: TryLock = |_| Err(fs::TryLockError::WouldBlock);
         assert!(DirLock::shared_by(&dir, held).unwrap().is_none());
+    }
+
+    #[test]
+    fn somebody_who_looks_does_not_keep_a_board_from_its_claim() {
+        let dir = std::env::temp_dir().join(format!("keelboard-claim-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(BOARD_FILE), "1 1").unwrap();
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Nobody);
+        let looking = fs::File::open(dir.join(BOARD_FILE)).unwrap();
+        looking.lock_shared().unwrap();
+        let taking = {
+            let dir = dir.clone();
+            thread::spawn(move || BoardLock::take(&dir).unwrap())
+        };
+        thread::sleep(TAKE_AGAIN * 3);
+        looking.unlock().unwrap();
+        let mut board = taking.join().unwrap().expect("the look was over in time");
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Starting);
+        board.is_open(8080).unwrap();
+        let (pid, port) = (process::id(), 8080);
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Open { pid, port });
+        assert!(BoardLock::take(&dir).unwrap().is_none(), "a second one");
+        drop(board);
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Nobody);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
