@@ -386,13 +386,27 @@ fn set_read_only(folder: &Path, read_only: bool) {
 /// template that must do nothing for some seconds, say. So there are more of them than CI has processors.
 const BROWSERS: usize = 8;
 
-/// Hands out the checks by their number. All runs have the same ones in the same order; the run that
-/// is free takes the next, so nobody has to balance them.
-struct Checks(&'static AtomicUsize);
+/// CI has several computers for the checks: `PAGE_PART=2/3` is the second of them, and takes each third check.
+fn part() -> (usize, usize) {
+    let part = std::env::var("PAGE_PART").unwrap_or_else(|_| "1/1".into());
+    let numbers = part.split_once('/').map(|(n, of)| (n.parse(), of.parse()));
+    match numbers {
+        Some((Ok(n), Ok(of))) if (1..=of).contains(&n) => (n, of),
+        _ => panic!("PAGE_PART is like 2/3, not {part}"),
+    }
+}
+
+/// Hands out the checks of this part by their number. All runs have the same ones in the same order; the
+/// run that is free takes the next, so nobody has to balance them.
+struct Checks {
+    taken: &'static AtomicUsize,
+    part: (usize, usize),
+}
 
 impl Checks {
     fn next(&self) -> usize {
-        self.0.fetch_add(1, Ordering::Relaxed)
+        let (part, parts) = self.part;
+        part - 1 + self.taken.fetch_add(parts, Ordering::Relaxed)
     }
 }
 
@@ -400,7 +414,7 @@ impl Checks {
 /// could need longer than its limit, and would tell of a second fault that is none.
 impl Drop for Checks {
     fn drop(&mut self) {
-        self.0.store(usize::MAX / 2, Ordering::Relaxed);
+        self.taken.store(usize::MAX / 2, Ordering::Relaxed);
     }
 }
 
@@ -427,7 +441,8 @@ fn serve_run(name: &str, steps: ChildStdout, mut replies: ChildStdin, checks: &C
 #[test]
 #[ignore = "drives Chrome: cargo test --test page -- --ignored"]
 fn the_page_in_a_real_browser() {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+    let part = part();
     let start = |number| {
         let name = format!("browser {number}");
         let mut script = Command::new("node")
@@ -442,7 +457,8 @@ fn the_page_in_a_real_browser() {
         let serve = {
             let name = name.clone();
             move || {
-                serve_run(&name, steps, replies, &Checks(&NEXT));
+                let taken = &TAKEN;
+                serve_run(&name, steps, replies, &Checks { taken, part });
                 let _ = done.send(());
             }
         };

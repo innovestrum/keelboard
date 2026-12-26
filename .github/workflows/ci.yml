@@ -10,21 +10,65 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 # GitHub-hosted runners only: a public repo must never route a fork's PR to a self-hosted one (AGENTS.md §5).
 jobs:
+  # A push that changes only documents since a whole green run needs none of the jobs that wait for this one
+  # (docs/develop.md, "What CI runs"). Those delete the documents first, so no test can come to need one.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.look.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Skipped on a push to `main`: with no word from here everything runs. The script goes by this name.
+      - name: Look for a whole green run
+        id: look
+        if: github.base_ref == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/what_changed.py
   rust:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    # Two halves of about the same time, by the names of the files in tests/. Each pattern is the other's opposite,
+    # so a new file is in one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        tests: ["[a-d]*", "[!a-d]*"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --locked
+      - name: Format and lint
+        if: matrix.tests == '[a-d]*'
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - if: matrix.tests == '[a-d]*'
+        run: cargo test --locked --test '${{ matrix.tests }}'
+      # And all else that a plain `cargo test` does.
+      - if: matrix.tests != '[a-d]*'
+        run: |
+          cargo test --locked --lib --bins --test '${{ matrix.tests }}'
+          cargo test --locked --doc
+          cargo build --locked --examples
   msrv:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
       - id: msrv
         run: echo "version=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)" >> "$GITHUB_OUTPUT"
       - uses: dtolnay/rust-toolchain@master
@@ -32,15 +76,19 @@ jobs:
           toolchain: ${{ steps.msrv.outputs.version }}
       - uses: Swatinem/rust-cache@v2
       - run: cargo check --all-targets --locked
+  # Always: an advisory comes without a change here.
   deny:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
   size:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --locked
@@ -50,26 +98,51 @@ jobs:
           echo "keelboard release binary: $bytes bytes ($((bytes / 1024)) KiB), linux x86_64 glibc" | tee -a "$GITHUB_STEP_SUMMARY"
   # Node and Chrome come with the runner image. Without either the test fails, it doesn't skip.
   page:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --test page --test try --no-run
-      - name: The page, and beside it the file of `template try`
+      - name: The page, and beside its first part the file of `template try`
+        env:
+          PAGE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
         run: |
-          cargo test --locked --test try -- --include-ignored --nocapture > "$RUNNER_TEMP/try.log" 2>&1 & try=$!
+          try=
+          if [ "${{ matrix.part }}" = 1 ]; then
+            cargo test --locked --test try -- --include-ignored --nocapture > "$RUNNER_TEMP/try.log" 2>&1 & try=$!
+          fi
           failed=0
           cargo test --locked --test page -- --include-ignored --nocapture || failed=1
-          wait "$try" || failed=1
-          cat "$RUNNER_TEMP/try.log"
+          if [ -n "$try" ]; then
+            wait "$try" || failed=1
+            cat "$RUNNER_TEMP/try.log"
+          fi
           exit "$failed"
   container:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
+      # The compiled crates, in the cache mount of the Dockerfile. `programs` builds without any of this.
+      - id: crates
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/crates
+          key: container-crates-${{ hashFiles('Dockerfile', 'Cargo.toml', 'Cargo.lock') }}
+      - if: steps.crates.outputs.cache-hit == 'true'
+        run: .github/scripts/container_crates.sh put "$RUNNER_TEMP/crates"
       - run: docker build -t keelboard:ci .
       - name: Image and binary size
         run: |
@@ -83,3 +156,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: .github/scripts/container_smoke.sh keelboard:ci
+      - if: steps.crates.outputs.cache-hit != 'true'
+        run: .github/scripts/container_crates.sh get "$RUNNER_TEMP/crates"
+      - if: steps.crates.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/crates
+          key: ${{ steps.crates.outputs.cache-primary-key }}
