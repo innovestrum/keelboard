@@ -25,7 +25,8 @@ use temp::temp_dir;
 
 const PLACE: &str = "https://github.com/innovestrum/keelboard/releases/latest/download";
 
-/// Notes each address, waits as long as `hold` is there, and has what is in `release`.
+/// Notes each address, waits while `hold` is there, 10 s at most, and has what is in `release`. A hook that waited
+/// for it would find the program there, and the test fails.
 const CURL: &str = r#"#!/bin/sh
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,7 +37,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 echo "$url" >>"$HOME/asked"
-while [ -e "$HOME/hold" ]; do sleep 0.05; done
+n=0; while [ -e "$HOME/hold" ] && [ $((n += 1)) -lt 200 ]; do sleep 0.05; done
 file="$HOME/release/${url##*/}"
 [ "$to" != - ] || to=/dev/stdout
 if [ -e "$HOME/offline" ]; then status=000; elif [ -e "$file" ]; then status=200; cat "$file" >"$to"; else status=404; fi
