@@ -39,6 +39,7 @@ docker exec keelboard keelboard <command>:
        keelboard role-token <role>    make the role's token and print it once
        keelboard revoke <role>        end the role's token
        keelboard roles                list the roles that have a token
+       keelboard --version            this program's number; one with -dev is not a release
 A new key or token ends the one before it. The server may run during all but import.
 `keelboard hook` is for Claude Code's plugin, which starts it.
 KEELBOARD_* environment variables configure all of them. How to run a board, and what each variable does:
@@ -58,6 +59,7 @@ pub enum Command {
     RoleToken(Role),
     Revoke(Role),
     Roles,
+    Version,
     Help,
     /// Only their half, so that an agent reads nothing it has no use for.
     AgentHelp,
@@ -167,6 +169,7 @@ impl Command {
             Some("role-token") => one_role("role-token", args).map(Command::RoleToken),
             Some("revoke") => one_role("revoke", args).map(Command::Revoke),
             Some("roles") => no_arguments("roles", args).map(|()| Command::Roles),
+            Some("--version" | "-V") => Ok(Command::Version),
             Some("help" | "--help" | "-h") => Ok(Command::Help),
             _ => Err(UsageError::Unknown(name)),
         }
@@ -183,6 +186,13 @@ impl Command {
             }
             Command::Hook(command) => return Ok(command.run()),
             Command::HookHelp => drop(io::stdout().write_all(hook::HELP.as_bytes())),
+            Command::Version => {
+                drop(writeln!(
+                    io::stdout(),
+                    "keelboard {}",
+                    env!("CARGO_PKG_VERSION")
+                ));
+            }
             // Not `print!`, which panics on `| head`.
             Command::Help => drop(io::stdout().write_all(help().as_bytes())),
             Command::AgentHelp => drop(io::stdout().write_all(agent::HELP.as_bytes())),
@@ -378,6 +388,12 @@ mod tests {
                 assert_eq!(parse(&args), Err(UsageError::OneRole(name)), "{args:?}");
             }
         }
+    }
+
+    #[test]
+    fn the_version_is_said_not_served() {
+        assert_eq!(parse(&["--version"]), Ok(Command::Version));
+        assert_eq!(parse(&["-V"]), Ok(Command::Version));
     }
 
     #[test]

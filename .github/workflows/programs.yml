@@ -1,0 +1,92 @@
+name: programs
+# Builds the ready-made programs, tries each on its own kind of computer, and leaves them with the run
+# (ADR-0023). It has no right to publish: a release is a step of a person.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+  # Not for each change to the sources: `main` notices a build that one of them breaks.
+  pull_request:
+    paths: [Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+permissions:
+  contents: read
+concurrency:
+  group: programs-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+# GitHub-hosted runners only (AGENTS.md §5), and only actions of GitHub's own: what is built here goes to users.
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest macOS that GitHub has, so that the trial says as much as it can.
+        runner: [macos-15, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Names
+        run: |
+          {
+            echo "PROGRAM=$PWD/keelboard-$(uname -s)-$(uname -m)"
+            echo "VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"
+            echo "RUST=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' Dockerfile)"
+            echo "ALPINE=$(sed -n 's/^FROM \(alpine:[^ ]*\).*/\1/p' Dockerfile)"
+          } >> "$GITHUB_ENV"
+      # The same program as in the image. The Dockerfile checks that it is static.
+      - name: Build for Linux
+        if: runner.os == 'Linux'
+        run: |
+          docker build --target build -t keelboard-build .
+          docker cp "$(docker create keelboard-build):/keelboard" "$PROGRAM"
+      - name: Build for macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          cargo "+$RUST" build --release --locked
+          cp target/release/keelboard "$PROGRAM"
+          otool -l "$PROGRAM" | grep -A 4 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' | grep -E '(minos|version) 11\.0$'
+      # Apple silicon starts nothing without a signature. The linker makes one that names nobody.
+      - name: Signature
+        if: matrix.runner == 'macos-15'
+        run: codesign --verify --strict --verbose=2 "$PROGRAM"
+      - name: Try it
+        run: .github/scripts/program_try.sh "$PROGRAM" "$VERSION"
+      - name: Try it on Alpine and on CentOS 7, with glibc 2.17
+        if: runner.os == 'Linux'
+        run: |
+          for image in "$ALPINE" centos:7@sha256:be65f488b7764ad3638f236b7b515b3678369a5124c47b8d32916d6487418ea4; do
+            docker run --rm --network none -v "$PWD:$PWD:ro" "$image" "$PWD/.github/scripts/program_try.sh" "$PROGRAM" "$VERSION"
+          done
+      - name: Get it with the script
+        run: python3 -m unittest discover -v -s .github/scripts -p test_get.py
+      - name: Size
+        run: echo "$(basename "$PROGRAM") $VERSION - $(($(wc -c < "$PROGRAM"))) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.runner }}
+          path: keelboard-*-*
+          if-no-files-found: error
+          retention-days: 1
+  together:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          merge-multiple: true
+      # By name, so that a missing one fails here.
+      - working-directory: programs
+        run: |
+          sha256sum keelboard-Darwin-arm64 keelboard-Darwin-x86_64 keelboard-Linux-aarch64 keelboard-Linux-x86_64 > SHA256SUMS
+          { echo '```'; cat SHA256SUMS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: keelboard-programs
+          path: programs
+          retention-days: 14
