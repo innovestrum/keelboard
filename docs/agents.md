@@ -133,7 +133,7 @@ claude plugin install keelboard@keelboard
 | The board can't show a question, such as one with a very long preview. A board that wasn't upgraded can't show one where you may choose several options | It is in the chat only, together with the others of the same call. For a preview or a text that is too long the chat says so |
 | The board is off | The questions are in the chat only, and the line below them says so, once for each |
 | No program, or a project that is left out | As without the plugin |
-| Nobody is at the session, as with `claude -p` | A question at the end of a message stays there. A project that the board doesn't know yet stays unknown |
+| Nobody is at the session, as with `claude -p` | A question at the end of a message stays there. A project that the board doesn't know yet stays unknown, unless the session names its board with `KEELBOARD_URL` and comes with no token |
 | Claude Code opens in a project | The board starts, if it doesn't run. If it can't, one line says why |
 
 - **What counts as a question** at the end of a message: that it ends with a question mark, with its options below or one short sentence after it, in any language that has such a mark. One further up, or in quotation marks, isn't found. "What can I help you with?" is.

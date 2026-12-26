@@ -532,6 +532,8 @@ fn a_session_that_names_a_board_reaches_it_from_any_folder_and_a_token_as_the_ro
         let said = mine(folder, &with_token);
         assert!(has_q1(&said), "{}: {said}", folder.display());
     }
+    // It is in the board's own project, so there is nothing to write down: a job's home folder may be read-only.
+    assert!(home.place(&fresh).is_none());
     // By its name alone a session is in the project of its folder, also if nobody is at it. Two of one name are two.
     let with_name = [("KEELBOARD_URL", &*url), ("KEELBOARD_ROLE_NAME", "shop")];
     let twin = home.folder("other/fresh");

@@ -145,8 +145,9 @@ impl ClientConfig {
             };
         };
         let here = match project::place(&folder) {
-            // Such as `claude -p` in a fresh checkout, if it says itself which board it is for.
-            Place::New(_) if is_attended() || goes_elsewhere(&vars) => {
+            // Such as `claude -p` in a fresh checkout, if it says itself which board it is for. With a token it is
+            // in the board's own project anyway.
+            Place::New(_) if is_attended() || (goes_elsewhere(&vars) && !names_a_token(&vars)) => {
                 let entered = project::enter(&folder);
                 entered.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?
             }
