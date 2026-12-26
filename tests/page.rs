@@ -15,7 +15,7 @@ use std::time::Duration;
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
 use keelboard::{
-    Access, Api, Backups, Config, Door, Language, Limits, ProjectKey, Relayed, Role, Store,
+    Access, Api, Asker, Backups, Config, Door, Language, Limits, ProjectKey, Relayed, Role, Store,
     Templates,
 };
 use serde_json::{json, Map, Value};
@@ -299,9 +299,11 @@ impl Bench {
         match step["do"].as_str().unwrap() {
             "push" => {
                 let ask = step["ask"].clone();
+                let from = serde_json::from_value(step["from"].clone()).unwrap_or_default();
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().map(|a| a.version);
-                    s.push(&role_in(&id, &ask), &id, ask, version).unwrap();
+                    let role = role_in(&id, &ask);
+                    s.push(Asker { role, from }, &id, ask, version).unwrap();
                 });
                 Value::Null
             }

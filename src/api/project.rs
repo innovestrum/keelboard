@@ -57,11 +57,11 @@ struct NameBody {
 
 async fn name(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<NameBody>,
+    Call(by, body): Call<NameBody>,
 ) -> Result<Response, Refused> {
     let links = parse_ref_links(&body.ref_links).map_err(|e| Error::Invalid(e.to_string()))?;
     let name = body.name.clone();
-    let named = move |store: &mut Store| store.name_project(&role, &name, &links);
+    let named = move |store: &mut Store| store.name_project(&by.role, &name, &links);
     board.call(named).await??;
     Ok(json_response(&json!({ "name": body.name.trim() })))
 }

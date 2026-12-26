@@ -16,6 +16,7 @@ use crate::client::text::{json_line, plain, shown};
 use crate::client::{Class, Client, ClientError, Settles, Waited};
 use crate::config::ClientConfig;
 use crate::model::Relayed;
+use crate::session::Claude;
 
 pub const HELP: &str = r#"usage: keelboard <command>
 
@@ -60,6 +61,10 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   doctor                     is all set up, and is the board closed to the network? In plain lines, not
                              JSON. Exit code 1 if something is to be mended: each such line says how
 
+  With any of them, --role <role> says who you are, if your instructions give you a role in this project,
+  such as engineering. Say it with push and inbox: a session of Claude Code remembers it for the rest.
+  "inbox" has the answers to your own session, and those that earlier ones of your role have left.
+
 An ask, with an id of your own (lower-case letters, digits, -) that was never used:
   {"title": "Checkout button", "question": "Does the new one go live?",
    "why": "Four of ten buyers don't find the old one.",
@@ -96,7 +101,8 @@ Exit codes:
   6  --wait: the time is over, nothing new
 
 Settings:
-  KEELBOARD_ROLE_NAME        your role, such as engineering: all that a board on this computer asks
+  KEELBOARD_ROLE_NAME        your role, such as engineering, once for all calls: then every session with it
+                             has all of its answers
   KEELBOARD_TOKEN_FILE       in place of it, for a board's outside door: a file with your role's
                              token that only you can read
   KEELBOARD_TOKEN            the token itself, where a file isn't possible
@@ -142,6 +148,8 @@ pub enum AgentCommand {
         files: Option<PathBuf>,
     },
     Template(TemplateCommand),
+    /// Any of them, in the role that is said for it.
+    As(String, Box<AgentCommand>),
 }
 
 /// Where the ask comes from.
@@ -174,7 +182,7 @@ pub(super) struct Arguments {
 }
 
 /// Every option, and whether a value comes after it.
-const OPTIONS: [(&str, bool); 18] = [
+const OPTIONS: [(&str, bool); 19] = [
     ("--version", true),
     ("--draft", false),
     ("--publish", false),
@@ -192,6 +200,7 @@ const OPTIONS: [(&str, bool); 18] = [
     ("--files", true),
     ("--data", true),
     ("--out", true),
+    ("--role", true),
     ("--help", false),
 ];
 
@@ -407,13 +416,29 @@ fn mine(mut args: Arguments) -> Parsed {
 impl AgentCommand {
     /// Prints the reply or the refusal, and says how it went.
     pub fn run(self) -> ExitCode {
+        let (role, command) = match self {
+            AgentCommand::As(role, command) => (Some(role), *command),
+            command => (None, command),
+        };
+        command.run_as(role)
+    }
+
+    fn run_as(self, role: Option<String>) -> ExitCode {
         if let AgentCommand::Template(TemplateCommand::Guide) = self {
             return template::print_guide();
         }
         let done = match self.here() {
             Some(done) => done.map(|reply| (reply, 0)),
             None => match ClientConfig::from_env() {
-                Ok(config) => self.call(&Client::new(config).on_notice(note)),
+                Ok(config) => {
+                    let client = Client::new(config).on_notice(note);
+                    let client = client.at(Claude::of_command(), None);
+                    let client = match role {
+                        Some(role) => client.with_role(&role),
+                        None => Ok(client),
+                    };
+                    client.and_then(|client| self.call(&client))
+                }
                 Err(e) => return refuse(&e.to_json(), &e.to_string(), e.class()),
             },
         };
@@ -491,6 +516,8 @@ impl AgentCommand {
                 files: Some(dir),
             } => client.read_with_files(&id, &dir),
             AgentCommand::Template(command) => command.call(client),
+            // Taken apart before.
+            AgentCommand::As(_, command) => return command.call(client),
         };
         reply.map(|reply| (reply, 0))
     }

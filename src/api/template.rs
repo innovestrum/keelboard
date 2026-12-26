@@ -107,7 +107,7 @@ struct SaveBody {
 
 async fn save(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<SaveBody>,
+    Call(by, body): Call<SaveBody>,
 ) -> Result<Response, Refused> {
     let save = move |store: &mut Store| {
         let SaveBody {
@@ -115,7 +115,7 @@ async fn save(
             html,
             version,
         } = &body;
-        let version = store.save_template(&role, name, html, *version)?;
+        let version = store.save_template(&by.role, name, html, *version)?;
         Ok(json!({ "name": name, "version": version }))
     };
     Ok(json_response(&board.call(save).await??))
@@ -130,11 +130,11 @@ struct RemoveBody {
 
 async fn remove(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<RemoveBody>,
+    Call(by, body): Call<RemoveBody>,
 ) -> Result<Response, Refused> {
     let remove = move |store: &mut Store| {
         let RemoveBody { name, version } = &body;
-        store.remove_template(&role, name, *version)?;
+        store.remove_template(&by.role, name, *version)?;
         Ok(json!({ "name": name, "version": version, "state": "removed" }))
     };
     Ok(json_response(&board.call(remove).await??))

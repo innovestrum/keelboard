@@ -44,6 +44,8 @@ pub struct Address {
 pub struct ClientConfig {
     pub address: Address,
     pub caller: Caller,
+    /// Nobody has set who calls: the role is named after the project, until the agent says its own (ADR-0026).
+    pub is_open: bool,
 }
 
 #[derive(Debug, Error)]
@@ -204,15 +206,16 @@ impl ClientConfig {
             vars.extend(board.address().map(|url| (URL.into(), url)));
         }
         fill(&mut vars, member.for_a_caller());
-        let ClientConfig { address, caller } = Self::from_vars(&vars)?;
-        let caller = caller.of(Some(member.key().clone()));
-        Ok(ClientConfig { address, caller })
+        let config = Self::from_vars(&vars)?;
+        let caller = config.caller.of(Some(member.key().clone()));
+        Ok(ClientConfig { caller, ..config })
     }
 
     pub(super) fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
         // An empty value is what an unset variable in a script leaves behind.
         let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
         let address = Address::parse(var(URL).unwrap_or(DEFAULT_URL))?;
+        let is_open = CALLER.iter().all(|name| var(name).is_none());
         let caller = match (var(ROLE_NAME), var(TOKEN_FILE), var(TOKEN)) {
             (None, None, None) => match var(PROJECT_DIR) {
                 Some(dir) => Caller::Role(role_of(Path::new(dir))),
@@ -226,7 +229,11 @@ impl ClientConfig {
             (None, Some(path), None) => Caller::Token(Token::from_file(Path::new(path))?),
             (None, None, Some(token)) => Caller::Token(Token::parse(token, TOKEN)?),
         };
-        Ok(ClientConfig { address, caller })
+        Ok(ClientConfig {
+            address,
+            caller,
+            is_open,
+        })
     }
 }
 

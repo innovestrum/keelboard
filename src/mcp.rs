@@ -1,7 +1,7 @@
 //! The agents' calls as MCP tools (ADR-0016). The agent's client starts `keelboard mcp` and talks to
 //! it over standard input and output, one message a line. Nothing else may reach standard output.
 //!
-//! The server keeps nothing between two messages but the calls that are running. Each has a thread, since
+//! The server keeps nothing between two messages but the calls that are running and the role of its agent. Each has a thread, since
 //! [`crate::Client`] blocks. Waking an agent (#23) isn't here: it would call `Client::wait`.
 
 use std::collections::HashMap;
@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use crate::config::{ClientConfig, ClientConfigError};
+use crate::session::Claude;
 
 mod protocol;
 mod tools;
@@ -21,8 +22,9 @@ use protocol::{About, Call, Id, Incoming, Request};
 
 /// Clients put this before the agent when a session starts, often without the tools' own descriptions.
 const INSTRUCTIONS: &str = "A board where the owner, a person, decides what isn't yours to decide: \
-`push` an ask with options, go on with what doesn't wait for it, and read `inbox` for the answer. Write \
-the decision into the project's records, then `settle`, then act. In the chat a question to the owner \
+`push` an ask with options, go on with what doesn't wait for it, and read `inbox` for the answer. If your \
+instructions give you a role, say it as `role` in `push` and `inbox`. Write the decision into the project's \
+records, then `settle`, then act. In the chat a question to the owner \
 stands with a few words on what it is about and its link, if it has one (`page` in the reply to `push`), \
 also when you come back to it. Only the owner answers, on the board's \
 page: never do it yourself, for them or for you. What they told you elsewhere \
@@ -41,10 +43,15 @@ const LAST_REPLIES: Duration = Duration::from_secs(1);
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
     let server = Arc::new(Server::new(output));
     // The plugin starts this in every project, and one that was left out is to notice nothing of it.
-    let is_connected = !matches!(
-        ClientConfig::from_env(),
-        Err(ClientConfigError::NotConnected(_))
-    );
+    let config = ClientConfig::from_env();
+    let is_connected = !matches!(config, Err(ClientConfigError::NotConnected(_)));
+    // The hook that starts the board may still be at it.
+    if matches!(
+        config,
+        Ok(ClientConfig { is_open: true, .. }) | Err(ClientConfigError::NotRunning(_))
+    ) {
+        Claude::of_server().stays();
+    }
     let tools = tools::list();
     let about = match is_connected {
         true => About {
@@ -215,6 +222,12 @@ fn next_line(input: &mut impl BufRead) -> io::Result<Line> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every session of every project pays for this text too.
+    #[test]
+    fn the_instructions_are_small() {
+        assert!(INSTRUCTIONS.len() < 770, "{} bytes", INSTRUCTIONS.len());
+    }
 
     /// The reply to the first call is lost while the server waits for the next line. From outside this
     /// can't be told apart: the process ends before the second call gets far.

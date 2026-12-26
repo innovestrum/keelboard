@@ -4,21 +4,22 @@ use rusqlite::Transaction;
 use serde_json::{json, Value};
 
 use super::answers::{check_chosen, put_answer, put_choices, MAX_WORDS_CHARS};
-use super::ending::{
-    change, log, own_ask, refuse_answered, refuse_settled, remark, MAX_REMARK_CHARS,
-};
+use super::ending::{change, log, refuse_answered, refuse_settled, remark, MAX_REMARK_CHARS};
+use super::whose::{take_on, whose};
 use super::{check_open, check_version, is_sensitive, read_answer, Store};
+use crate::asker::Asker;
 use crate::error::{Error, Result};
-use crate::model::{Actor, Exchange, Relayed, Role, Versioned, Via};
+use crate::model::{Actor, Exchange, Relayed, Versioned, Via};
 
 /// In place of how the board knew the owner: it didn't, it has the role's word.
 const AUTH: &str = "relayed";
 
 impl Store {
-    /// Answers and settles an ask of `role` in one write, with evidence that the owner said so elsewhere. The
+    /// Answers and settles an ask of `by` in one write, with evidence that the owner said so elsewhere. The
     /// board checks that there is some, not that it is true. What the owner has decided here wins, and an
     /// ask they reopened waits for them: the same relaying must not lock it again.
-    pub fn relay(&mut self, role: &Role, relayed: Relayed) -> Result<Exchange> {
+    pub fn relay(&mut self, by: impl Into<Asker>, relayed: Relayed) -> Result<Exchange> {
+        let by = by.into();
         let Relayed {
             id,
             version,
@@ -41,7 +42,9 @@ impl Store {
         }
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = own_ask(&tx, role, &id)?;
+        let live = take_on(&tx, &by, &id)?;
+        // The one that the page names beside the ask.
+        let role = whose(&tx, &live.id)?.map_or(by.role, |whose| whose.role);
         let before = read_answer(&tx, &live.id)?;
         if live.doc.get("removedAt").is_none() {
             refuse_settled(&live, before.as_ref())?;
@@ -71,7 +74,7 @@ impl Store {
         let ask = change(&tx, live, patch)?;
         // Neither quote nor link: the log outlives the ask, and holds no text (ADR-0012).
         let payload = json!({ "version": ask.version, "answer": answer.version });
-        log(&tx, &now, Actor::Role(role), "ask.relayed", &ask, payload)?;
+        log(&tx, &now, Actor::Role(&role), "ask.relayed", &ask, payload)?;
         tx.commit()?;
         let answer = Some(answer);
         Ok(Exchange { ask, answer })

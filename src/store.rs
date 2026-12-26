@@ -13,11 +13,12 @@ use std::time::Duration;
 use rusqlite::{params, Connection, OptionalExtension, Params, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
+use crate::asker::Asker;
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Upload, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
 use crate::model::{
-    id_beside, is_name_byte, short_id, Actor, Event, Exchange, OwnerAuth, Pushed, Role, Versioned,
+    id_beside, is_name_byte, short_id, Actor, Event, OwnerAuth, Pushed, Role, Versioned,
 };
 use crate::templates::{Templates, GALLERY};
 
@@ -32,6 +33,7 @@ mod problems;
 mod projects;
 mod relay;
 pub(crate) mod templates;
+mod whose;
 
 pub use crate::templates::file::MAX_TEMPLATE_BYTES;
 pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
@@ -164,8 +166,16 @@ create table projects(
 );
 ";
 
+/// Sessions (ADR-0026). An ask from before has none, so it is its role's, as it was. The number also keeps out an
+/// older build, which would give the answers of one session to all of its role.
+const MIGRATION_10: &str = "
+alter table asks add column session text;
+alter table asks add column no_role integer not null default 0;
+alter table asks add column who text;
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 9] = [
+const MIGRATIONS: [&str; 10] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -175,8 +185,9 @@ const MIGRATIONS: [&str; 9] = [
     MIGRATION_7,
     MIGRATION_8,
     MIGRATION_9,
+    MIGRATION_10,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 9;
+pub(crate) const SCHEMA_VERSION: i64 = 10;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -485,26 +496,6 @@ impl Store {
         .collect()
     }
 
-    /// What `role` still has to settle, in the order the asks arrived: its open asks with a decision,
-    /// and the ones the owner removed, which carry no answer. "Later" is no decision. One the owner
-    /// reopened is here with the old answer marked `reopened`, which can't be settled again. So is an open
-    /// ask without a decision whose template has [`Store::problems`].
-    pub fn unsettled(&self, role: &Role) -> Result<Vec<Exchange>> {
-        let mut out = Vec::new();
-        for ask in self.list(Some(role), None)? {
-            let answer = match str_field(&ask.doc, "status") {
-                Some("removed") => None,
-                Some("open") => match self.answer(&ask.id)?.filter(is_decision) {
-                    None if self.problems(&ask.id)?.is_none() => continue,
-                    decision => decision,
-                },
-                _ => continue,
-            };
-            out.push(Exchange { ask, answer });
-        }
-        Ok(out)
-    }
-
     /// The `seq` of the last event, 0 before the first: where the board stands.
     pub fn cursor(&self) -> Result<i64> {
         let sql = "select coalesce(max(seq), 0) from events";
@@ -655,12 +646,12 @@ impl Store {
     /// the next one may name it.
     pub fn push(
         &mut self,
-        role: &Role,
+        by: impl Into<Asker>,
         id: &str,
         doc: Value,
         if_version: Option<i64>,
     ) -> Result<Pushed> {
-        self.push_with_files(role, id, doc, if_version, &[])
+        self.push_with_files(by, id, doc, if_version, &[])
     }
 
     /// The same with files the board doesn't have yet: the ask names them `upload:0`, `upload:1`, by their
@@ -668,13 +659,16 @@ impl Store {
     /// push leaves no file, and a repeated one stores no second copy.
     pub fn push_with_files(
         &mut self,
-        role: &Role,
+        by: impl Into<Asker>,
         id: &str,
         mut doc: Value,
         if_version: Option<i64>,
         uploads: &[Upload],
     ) -> Result<Pushed> {
-        let id = &*role.full_id(id)?;
+        let mut by = by.into();
+        let id = &*by.role.full_id(id)?;
+        self.keep_role(&mut by, id, &mut doc)?;
+        let role = &by.role;
         check_id(short_id(id))?;
         let new = files::take_in(&self.conn, id, &mut doc, uploads)?;
         let json = check_pushed(role, short_id(id), &doc)?;
@@ -685,7 +679,7 @@ impl Store {
             None if is_used(&tx, id)? => return Err(Error::IdUsed(id.into())),
             None => {
                 if !is_draft {
-                    drafts::replace_older(&tx, &now, role, id, &doc)?;
+                    drafts::replace_older(&tx, &now, &by, id, &doc)?;
                 }
                 1
             }
@@ -703,21 +697,25 @@ impl Store {
                 live.version + 1
             }
         };
-        agents::check_files(&tx, role, id, &doc, &new)?;
+        agents::check_files(&tx, &by, id, &doc, &new)?;
         if let Some(project) = role.project() {
             marks::meet(&tx, project.as_str(), project.as_str())?;
         }
         templates::keep_current(&tx, &self.templates, id, &mut doc)?;
         problems::forget(&tx, id)?;
         tx.execute(
-            "insert into asks(id, role, status, version, doc) values(?1, ?2, ?3, ?4, ?5)
-             on conflict(id) do update set version = ?4, doc = ?5",
+            "insert into asks(id, role, status, version, doc, session, no_role, who)
+             values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             on conflict(id) do update set version = ?4, doc = ?5, session = ?6, who = ifnull(?8, who)",
             params![
                 id,
                 role.key(),
                 if is_draft { "draft" } else { "open" },
                 version,
-                doc.to_string()
+                doc.to_string(),
+                by.from.session,
+                by.from.no_role,
+                by.from.name
             ],
         )?;
         let ask = Versioned {
@@ -738,6 +736,16 @@ impl Store {
         // that it names.
         files::commit_with(tx, &mut *self.volume, self.blob_quota, &now, &new)?;
         Ok(out)
+    }
+
+    /// An ask keeps the role that it was put up with. A session may have said its own only after that.
+    fn keep_role(&self, by: &mut Asker, id: &str, doc: &mut Value) -> Result<()> {
+        let live = whose::whose(&self.conn, id)?;
+        if let Some(live) = live.filter(|live| live.role != by.role && by.owns(live)) {
+            doc["role"] = live.role.as_str().into();
+            by.role = live.role;
+        }
+        Ok(())
     }
 
     // ---- owner writes ----
@@ -843,6 +851,7 @@ impl Store {
     /// here, before an import puts the store in place, not later on the page.
     pub(crate) fn verify(&self) -> Result<()> {
         self.list(None, None)?;
+        whose::known(&self.conn)?;
         let mut stmt = self.conn.prepare("select id from answers")?;
         for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
             self.answer(&id?)?;

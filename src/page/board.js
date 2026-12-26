@@ -71,7 +71,7 @@ function showNothing() {
   const isOne = isShared && onlyProject !== null;
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
-  byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: onlyRole }) : t("list.empty");
+  byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty");
   const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
   byId("nothing-next").hidden = next === undefined;
   if (next === undefined) return;
@@ -195,6 +195,7 @@ function countRoles(all) {
 function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.holds(focused));
+  takeNames(board);
   takeProjects(board);
   pageName = boardName(board.asks);
   if (!isShared) byId("name").textContent = pageName;
@@ -232,7 +233,8 @@ function showAsks({ asks, answers, listening = {} }) {
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
     const [, project = ""] = /^([^:]*:)/.exec(ask.id) ?? [];
     const agent = `${project}${ask.role}`;
-    const heard = Object.hasOwn(listening, agent) ? listening[agent] : "unknown";
+    // An ask of a session says it itself: another session of the role is told nothing of the answer.
+    const heard = ask.listening ?? (Object.hasOwn(listening, agent) ? listening[agent] : "unknown");
     const card = known ?? add(ask);
     if (!known && isShared && started) card.isNew = true;
     card.show(ask, answer, heard);

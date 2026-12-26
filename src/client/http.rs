@@ -6,7 +6,8 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
 
-use super::token::Caller;
+use super::Identity;
+use crate::asker::FROM;
 use crate::config::Address;
 
 const CONNECT_WITHIN: Duration = Duration::from_secs(5);
@@ -102,14 +103,14 @@ pub(super) enum Broken {
 pub(super) fn exchange(
     dial: &dyn Dial,
     host: &str,
-    caller: &Caller,
+    by: &Identity,
     request: &Request,
     limit: Duration,
 ) -> Result<Reply, Broken> {
     let mut stream = dial.dial(limit).map_err(Broken::NotConnected)?;
     stream.give(limit).map_err(Broken::Lost)?;
     // A failed write isn't the end: a board that refuses a push answers first and closes later.
-    let sent = send(&mut *stream, host, caller, request);
+    let sent = send(&mut *stream, host, by, request);
     let reply = receive(&mut *stream);
     match (sent, reply) {
         (Err(e), Err(Broken::Lost(_))) => Err(Broken::Lost(e)),
@@ -117,13 +118,16 @@ pub(super) fn exchange(
     }
 }
 
-fn send(stream: &mut dyn Stream, host: &str, caller: &Caller, request: &Request) -> io::Result<()> {
+fn send(stream: &mut dyn Stream, host: &str, by: &Identity, request: &Request) -> io::Result<()> {
     let mut head = format!(
         "{} {} HTTP/1.1\r\nHost: {host}\r\nAuthorization: {}\r\nConnection: close\r\n",
         request.method,
         request.path,
-        caller.authorization()
+        by.caller.authorization()
     );
+    if let Some(from) = &by.from {
+        head += &format!("{FROM}: {}\r\n", from.header());
+    }
     if !request.body.is_empty() {
         let length: usize = request.body.iter().map(|part| part.len()).sum();
         head += &format!(
@@ -206,6 +210,7 @@ fn head_of(read: &[u8]) -> Result<Option<(Reply, u64, usize)>, Broken> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::Caller;
     use crate::model::Role;
 
     /// A board that has said this and closed its side: nothing can be written to it.
@@ -251,14 +256,17 @@ mod tests {
 
     #[test]
     fn a_refusal_is_heard_even_if_the_board_took_no_more() {
-        let caller = Caller::Role(Role::new("engineering").unwrap());
+        let by = Identity {
+            caller: Caller::Role(Role::new("engineering").unwrap()),
+            from: None,
+        };
         let request = Request {
             method: "POST",
             path: "/x".into(),
             content_type: "a/b",
             body: vec![b"much"],
         };
-        let say = |dial: &'static str| exchange(&dial, "h", &caller, &request, Duration::ZERO);
+        let say = |dial: &'static str| exchange(&dial, "h", &by, &request, Duration::ZERO);
         let refused = say("HTTP/1.1 413 Content Too Large\r\nContent-Length: 0\r\n\r\n");
         assert_eq!(refused.unwrap().status, 413);
         let nothing = say("").unwrap_err();

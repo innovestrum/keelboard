@@ -12,8 +12,8 @@ use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::browser::Browser;
 use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_TEMPLATE_BYTES, MAX_WORDS_CHARS};
 use keelboard::{
-    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, ProjectKey,
-    Pushed, Relayed, Role, Store, Templates, Upload, Via, Volume,
+    AnswerIn, Asker, BlobId, BlobMeta, Error, LongText, Origin, Prepared, Problem, ProblemWhen,
+    ProjectKey, Pushed, Relayed, Role, Store, Templates, Upload, Via, Volume,
 };
 use serde_json::{json, Value};
 
@@ -1316,7 +1316,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 9);
+    assert_eq!(v, 10);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2726,7 +2726,9 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     )
     .unwrap();
     conn.execute_batch(
-        "drop table problems; drop table templates; drop table projects; pragma user_version = 4;",
+        "drop table problems; drop table templates; drop table projects;
+         alter table asks drop column session; alter table asks drop column no_role;
+         alter table asks drop column who; pragma user_version = 4;",
     )
     .unwrap();
     drop(conn);
@@ -2750,7 +2752,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 9, "an older build would open it");
+    assert_eq!(version, 10, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -3005,7 +3007,7 @@ fn a_schema_7_board_keeps_all_it_has_and_shuts_out_the_build_before() {
     drop(Store::open(&db).unwrap());
     assert_eq!(all(), before);
     let number = "select cast(user_version as text) from pragma_user_version";
-    assert_eq!(rows(number), ["9"]);
+    assert_eq!(rows(number), ["10"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -4619,7 +4621,18 @@ fn a_schema_6_database_gains_templates_and_changes_nothing_else() {
     };
     let before = rows(&db);
     let mut s = Store::open(&db).unwrap();
-    assert_eq!(rows(&db), before);
+    // Behind what an ask had stands now that it is of no session (ADR-0026).
+    let none = [
+        rusqlite::types::Value::Null,
+        rusqlite::types::Value::Integer(0),
+        rusqlite::types::Value::Null,
+    ];
+    let after = rows(&db).into_iter();
+    let after = after.map(|row| match row.strip_suffix(&none[..]) {
+        Some(row) => row.to_vec(),
+        None => row,
+    });
+    assert_eq!(after.collect::<Vec<_>>(), before);
     let t = "2026-12-23T09:00:00Z";
     let (ask, _) = s.framed("open", t, 1).unwrap();
     assert!(s.is_framed_by_ours(&ask, false));
@@ -4651,5 +4664,138 @@ fn a_schema_6_migration_that_fails_midway_changes_nothing() {
     conn.execute_batch("drop table templates_current").unwrap();
     drop(conn);
     drop(Store::open(&db).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- sessions (ADR-0026) ----
+
+/// `role` at the session `id`, while those that are `there` run.
+fn at(role: &Role, id: &str, there: &[&str]) -> Asker {
+    Asker {
+        role: role.clone(),
+        from: Origin {
+            session: Some(id.into()),
+            there: there.iter().map(|id| (*id).into()).collect(),
+            ..Origin::default()
+        },
+    }
+}
+
+fn seen(s: &Store, by: &Asker) -> Vec<String> {
+    let asks = s.unsettled(by).unwrap().into_iter();
+    asks.map(|one| one.ask.id).collect()
+}
+
+#[test]
+fn a_session_is_told_of_its_own_asks_and_of_those_that_one_that_is_gone_has_left() {
+    let mut s = store();
+    let both = ["one", "two"];
+    let (one, two) = (at(&ENG, "one", &both), at(&ENG, "two", &both));
+    s.push(&one, "q1", ask(&ENG, T1), None).unwrap();
+    s.push(&two, "q2", ask(&ENG, T1), None).unwrap();
+    s.answer_ask("q1", answer(Some("a"), "", T1)).unwrap();
+    assert_eq!(seen(&s, &one), ["q1"]);
+    assert_eq!(
+        (seen(&s, &two).len(), s.owner_cursor(&two).unwrap()),
+        (0, 0)
+    );
+    // Nothing has happened on the board, but the first one isn't there any more.
+    let two = at(&ENG, "two", &["two"]);
+    assert_eq!(seen(&s, &two), ["q1"]);
+    assert!(s.owner_cursor(&two).unwrap() > 0, "a wait goes on");
+    // Another role is told nothing, whoever is there, and a caller without a session has all of its role.
+    assert_eq!(seen(&s, &at(&PROD, "three", &[])).len(), 0);
+    assert_eq!(seen(&s, &Asker::from(&*ENG)), ["q1"]);
+    // Once somebody has ended it, it is no news that yet another session goes.
+    s.settle(&two, "q1", Some(1), None).unwrap();
+    let three = at(&ENG, "three", &["three"]);
+    assert_eq!(
+        (seen(&s, &three).len(), s.owner_cursor(&three).unwrap()),
+        (0, 0)
+    );
+}
+
+#[test]
+fn whoever_changes_an_ask_has_it_from_then_on_also_after_a_reopening() {
+    let mut s = store();
+    let there = ["one", "two"];
+    let (one, two) = (at(&ENG, "one", &there), at(&ENG, "two", &there));
+    s.push(&one, "q", ask(&ENG, T1), None).unwrap();
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    s.settle(&two, "q", Some(1), Some("two.md")).unwrap();
+    // The one that has asked was slower, and learns who was first.
+    let late = s.settle(&one, "q", Some(1), Some("one.md"));
+    let Err(Error::AlreadySettled { record, .. }) = late else {
+        panic!("{late:?}");
+    };
+    assert_eq!(record.as_deref(), Some("two.md"));
+    s.reopen("q").unwrap();
+    assert_eq!(
+        (seen(&s, &one).len(), seen(&s, &two)),
+        (0, vec!["q".into()])
+    );
+    // A refused change is none.
+    assert!(s.withdraw(&one, "q", 9, "moot").is_err());
+    assert_eq!(seen(&s, &two), ["q"]);
+}
+
+#[test]
+fn an_ask_without_a_role_is_any_sessions_and_keeps_the_name_it_was_put_up_with() {
+    let mut s = store();
+    let shop = Role::new("shop").unwrap();
+    let mut old = at(&shop, "old", &["old"]);
+    old.from.no_role = true;
+    old.from.name = Some("Morning".into());
+    s.push(&old, "q", ask(&shop, T1), None).unwrap();
+    let engineering = at(&ENG, "new", &["new", "old"]);
+    assert_eq!(seen(&s, &engineering).len(), 0);
+    s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    assert_eq!(
+        seen(&s, &engineering).len(),
+        0,
+        "the one that asked is there"
+    );
+    let engineering = at(&ENG, "new", &["new"]);
+    assert_eq!(seen(&s, &engineering), ["q"]);
+    let mut corrected = ask(&ENG, T1);
+    corrected["title"] = "Another".into();
+    let pushed = s.push(&engineering, "q", corrected, Some(1)).unwrap();
+    assert_eq!(pushed.ask.doc["role"], "shop");
+    let whose = s.whose("q").unwrap().unwrap();
+    assert_eq!((whose.role, whose.no_role), (shop, true));
+    assert_eq!(whose.session.as_deref(), Some("new"));
+    assert_eq!(whose.name.as_deref(), Some("Morning"));
+    // Without a session a role reaches its own asks only, as ever.
+    for role in [&*ENG, &*PROD] {
+        let refused = s.settle(role, "q", Some(1), None);
+        assert!(matches!(refused, Err(Error::WrongRole { .. })));
+    }
+    // Nor does a session reach another project's, whatever it is called there.
+    let elsewhere = at(&of("cafe"), "new", &[]);
+    assert_eq!(seen(&s, &elsewhere).len(), 0);
+}
+
+/// Schema 9 differs from this one in the three columns.
+#[test]
+fn an_ask_from_before_sessions_is_all_of_its_roles() {
+    let dir = blob_dir("v9");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    decided(&mut s, "q", ask(&ENG, T1));
+    drop(s);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "alter table asks drop column session; alter table asks drop column no_role;
+         alter table asks drop column who; pragma user_version = 9;",
+    )
+    .unwrap();
+    drop(conn);
+    let mut s = Store::open(&db).unwrap();
+    for id in ["one", "two"] {
+        assert_eq!(seen(&s, &at(&ENG, id, &["one", "two"])), ["q"]);
+    }
+    assert_eq!(seen(&s, &at(&PROD, "one", &[])).len(), 0);
+    s.settle(&*ENG, "q", Some(1), None).unwrap();
+    drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }

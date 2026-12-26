@@ -28,7 +28,7 @@ For Claude Code's plugin, which starts them. Each reads the hook's JSON on stand
 standard error what was in the way. In a project that the owner has left out they do nothing.
 
 start-board starts the board, if it doesn't run, and tells it the project's name. If it can't, the owner
-sees why.
+sees why. It also writes down in ~/.keelboard which session this is, so that an answer finds it.
 
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
@@ -94,7 +94,7 @@ impl HookCommand {
                 say(&ask_user_question(input, wait)?).map_err(Left::Input)?;
             }
             HookCommand::ChatWentOn => chat_went_on(input, say)?,
-            HookCommand::StartBoard => start_with_the_session(),
+            HookCommand::StartBoard => start_with_the_session(input),
             HookCommand::QuestionInText { wait } => {
                 eprintln!("{}", plain(&question_in_text(input, wait)?));
                 return Ok(ExitCode::from(WAKES));
@@ -105,8 +105,8 @@ impl HookCommand {
 }
 
 /// Both are the owner's matter: it is said to them and not to Claude.
-fn start_with_the_session() {
-    let said = match start_board() {
+fn start_with_the_session(input: impl io::Read) {
+    let said = match start_board(input) {
         Ok(None) => return,
         // Once on a computer, or nobody would know where it is before the first question.
         Ok(Some(url)) => format!("keelboard: from now on Claude's questions from all your projects are on your board too, at {url}. To leave a project out: `keelboard disconnect` in its folder"),

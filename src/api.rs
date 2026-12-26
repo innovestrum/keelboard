@@ -27,13 +27,14 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use crate::asker::{Asker, Origin, FROM};
 use crate::blobs::{is_inline, BlobId};
 use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
 use crate::language::Language;
 use crate::model::{
-    project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Role, Versioned, Via,
+    project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Versioned, Via,
 };
 use crate::store::{Store, MAX_DOC_BYTES};
 
@@ -105,13 +106,18 @@ impl Api {
         self.project_name.as_deref().map(ProjectKey::of_name)
     }
 
-    /// Who calls, as [`Door::role`] knows them, in which project.
-    async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
-        let role = self.door.role(headers).await?;
-        match role.project() == self.own_project().as_ref() {
-            true => Ok(role.of(None)),
-            false => Ok(role),
+    /// Who calls, as [`Door::role`] knows them, in which project and at which session.
+    async fn asker(&self, headers: &HeaderMap) -> Result<Asker, Refused> {
+        let mut role = self.door.role(headers).await?;
+        if role.project() == self.own_project().as_ref() {
+            role = role.of(None);
         }
+        // A token says who it is, and may be used on another computer, whose sessions nobody here knows.
+        let from = match door::bearer(headers) {
+            Some(_) => Origin::default(),
+            None => origin(headers)?,
+        };
+        Ok(Asker { role, from })
     }
 }
 
@@ -228,12 +234,27 @@ impl Guard {
                 parts.extensions.insert(auth);
             }
             Needs::RoleToken | Needs::RoleTokenFirst | Needs::RoleTokenBefore => {
-                let role = self.api.role(&parts.headers).await?;
-                parts.extensions.insert(role);
+                let by = self.api.asker(&parts.headers).await?;
+                parts.extensions.insert(by);
             }
         }
         Ok(())
     }
+}
+
+fn origin(headers: &HeaderMap) -> Result<Origin, Refused> {
+    let mut all = headers.get_all(FROM).iter();
+    let Some(said) = all.next() else {
+        return Ok(Origin::default());
+    };
+    let from = said.to_str().ok().and_then(Origin::parse);
+    from.filter(|_| all.next().is_none()).ok_or_else(|| {
+        Refused::new(
+            StatusCode::BAD_REQUEST,
+            "malformed",
+            format!("{FROM} is one JSON object in ASCII, with session, there, name and noRole"),
+        )
+    })
 }
 
 /// `routes`, behind the check.
@@ -383,7 +404,8 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
 
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
-/// what is known of the agents they wait for, by project and role, and of each project.
+/// what is known of the agents they wait for, by project and role, and of each project. An ask of a session has
+/// that itself.
 fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
@@ -393,20 +415,33 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         }
         let version = store.pushed_version(&ask)?;
         let Versioned { id, doc, .. } = ask;
-        let role = Role::of_ask(&id, doc["role"].as_str().unwrap_or_default())?;
+        // Read in the same store call, so it is there.
+        let Some(whose) = store.whose(&id)? else {
+            continue;
+        };
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
                 let mut shown = answer.doc;
-                if let Some(at) = agents.fetched_at(&role, &id, answer.version) {
+                if let Some(at) = agents.fetched_at(&id, answer.version) {
                     shown["fetchedAt"] = at.into();
                 }
                 answers.insert(id.clone(), shown);
             }
         }
-        if doc["status"] == "open" {
-            listening.insert(role.key(), json!(agents.heard(&role)));
-        }
         let mut ask = doc;
+        if ask["status"] == "open" {
+            let heard = json!(agents.heard(&whose));
+            match whose.session {
+                Some(_) => ask["listening"] = heard,
+                None => drop(listening.insert(whose.role.key(), heard)),
+            }
+        }
+        if whose.no_role {
+            ask["noRole"] = true.into();
+        }
+        if let Some(name) = whose.name {
+            ask["who"] = name.into();
+        }
         name_file_kinds(store, &mut ask)?;
         ask["project"] = project_in(&id).unwrap_or(&own.key).into();
         ask["id"] = id.into();

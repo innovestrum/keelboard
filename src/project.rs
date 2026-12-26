@@ -115,7 +115,7 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> ConnectError + '_ {
     }
 }
 
-fn root(home: &Path) -> PathBuf {
+pub(crate) fn root(home: &Path) -> PathBuf {
     home.join(FOLDER)
 }
 

@@ -6,13 +6,15 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
+use super::whose::take_on;
 use super::{
-    append, check_open, check_owner, check_version, is_decision, live_ask, merge, problems,
-    read_answer, read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
+    append, check_open, check_version, is_decision, live_ask, merge, problems, read_answer,
+    read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
 };
+use crate::asker::Asker;
 use crate::blobs::{self, BlobId};
 use crate::error::{Error, Result};
-use crate::model::{Actor, Exchange, Role, Versioned};
+use crate::model::{Actor, Exchange, Versioned};
 
 /// How long a settled or withdrawn ask stays readable, its files included.
 pub const MEMORY_DAYS: u32 = 7;
@@ -20,21 +22,22 @@ pub const MEMORY_DAYS: u32 = 7;
 pub const MAX_REMARK_CHARS: usize = 500;
 
 impl Store {
-    /// Locks the answer `role` has read and recorded, or, with no `answer`, acknowledges that the
+    /// Locks the answer `by` has read and recorded, or, with no `answer`, acknowledges that the
     /// owner removed the ask. `record` says where the decision was written down. Returns the ask as
     /// the page shows it from now on, with the locked answer. Of two callers only the first succeeds.
     pub fn settle(
         &mut self,
-        role: &Role,
+        by: impl Into<Asker>,
         id: &str,
         answer: Option<i64>,
         record: Option<&str>,
     ) -> Result<Exchange> {
+        let by = by.into();
         let record = record.map(|text| remark("a record", text, MAX_REMARK_CHARS));
         let record = record.transpose()?;
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = own_ask(&tx, role, id)?;
+        let live = take_on(&tx, &by, id)?;
         let mut given = read_answer(&tx, &live.id)?;
         check_settle(&live, given.as_ref(), answer)?;
         if let Some(record) = record {
@@ -47,7 +50,14 @@ impl Store {
         let patch = json!({ "status": "settled", "settledAt": now });
         let ask = change(&tx, live, patch)?;
         let payload = json!({ "version": ask.version, "answer": answer });
-        log(&tx, &now, Actor::Role(role), "ask.settled", &ask, payload)?;
+        log(
+            &tx,
+            &now,
+            Actor::Role(&by.role),
+            "ask.settled",
+            &ask,
+            payload,
+        )?;
         tx.commit()?;
         Ok(Exchange { ask, answer: given })
     }
@@ -57,20 +67,21 @@ impl Store {
     /// owner wrote with it comes back here. A draft goes at once instead, and the reason with it.
     pub fn withdraw(
         &mut self,
-        role: &Role,
+        by: impl Into<Asker>,
         id: &str,
         version: i64,
         reason: &str,
     ) -> Result<Exchange> {
+        let by = by.into();
         let reason = remark("a reason", reason, MAX_REMARK_CHARS)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = own_ask(&tx, role, id)?;
+        let live = take_on(&tx, &by, id)?;
         // Decided in here: published and answered a moment ago, it must not be deleted as a draft.
         if live.is_draft() {
             check_version(&live, version)?;
             let gone = [live];
-            let actor = Actor::Role(role);
+            let actor = Actor::Role(&by.role);
             let files = clear(&tx, &now, actor, "withdrawn", &gone, HashSet::new())?;
             tx.commit()?;
             self.forget(files);
@@ -83,7 +94,14 @@ impl Store {
         let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "withdrawReason": reason });
         let ask = change(&tx, live, patch)?;
         let payload = json!({ "version": ask.version });
-        log(&tx, &now, Actor::Role(role), "ask.withdrawn", &ask, payload)?;
+        log(
+            &tx,
+            &now,
+            Actor::Role(&by.role),
+            "ask.withdrawn",
+            &ask,
+            payload,
+        )?;
         tx.commit()?;
         Ok(Exchange { ask, answer })
     }
@@ -327,13 +345,6 @@ pub(super) fn refuse_answered(conn: &Connection, ask: &Versioned) -> Result<Opti
         }),
         undecided => Ok(undecided),
     }
-}
-
-/// The ask that `role` calls `id`.
-pub(super) fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versioned> {
-    let live = live_ask(conn, &role.full_id(id)?)?;
-    check_owner(&live.id, &live.doc, role)?;
-    Ok(live)
 }
 
 /// What an agent tells the owner beside an ask. With [`MAX_REMARK_CHARS`] it stays a line, not another ask.

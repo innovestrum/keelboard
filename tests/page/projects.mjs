@@ -111,6 +111,41 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       return page;
     },
 
+    async "projects: who asks stands beside its project, as the agent has said it or by the title of its session"() {
+      const said = (role, name) => ({ role, from: { session: role, name } });
+      const untitled = (session, name) => ({ role: "cafe", from: { session, name, noRole: true } });
+      const asks = [["q1"], ["cafe:e1", said("engineering", "Engineering")], ["cafe:p1", said("role-358fd5f7", "Розробка меню")], ["cafe:t1", untitled("t", "Ранкова <b>зміна</b>")], ["cafe:n1", untitled("n")]];
+      const page = await boardOf(asks, { ended: [["cafe:old", said("engineering", "Engineering")]] });
+      const rows = { q1: "GS", "cafe:e1": "CL Engineering", "cafe:p1": "CL Розробка меню", "cafe:t1": "CL Ранкова <b>зміна</b>", "cafe:n1": "CL" };
+      assert.deepEqual(await page.get(ROWS), rows);
+      const meta = async (id) => (await page.get(META(id))).replace(/\s+/g, " ").split(" · ").slice(1, -1);
+      assert.deepEqual(await meta("cafe:p1"), ["Розробка меню"]);
+      assert.deepEqual(await meta("cafe:n1"), [], "it is called after its project once more");
+      // An agent that waits, in another session of the same role, isn't told of this one's answer.
+      assert.equal(await page.get(`${part("cafe:e1", "hint")}.dataset.heard`), "no");
+
+      // The same role without a word of its own, such as one that was set, goes by the same name.
+      await add(page, "cafe:e2", { role: "engineering" });
+      assert.deepEqual(await meta("cafe:e2"), ["Engineering"]);
+      await board("relay", { id: "cafe:e2", given: { choice: "a", quote: "Yes" } });
+      const tab = await tabAt(page, "#archive/cafe:e2");
+      await tab.until("the trace shows", `document.querySelector("#archive-entry [data-part=traceText]")?.innerText`);
+      assert.match(await tab.get(`document.querySelector("#archive-entry [data-part=traceText]").innerText`), /relayed by the agent Engineering$/);
+      assert.match(await tab.get(`document.getElementById("archive-about").innerText`), /Café Linden · Engineering/);
+      return page;
+    },
+
+    async "projects: in one alone the roles are to choose from, in the agents' own words"() {
+      const said = (role, name) => ({ role, from: { session: role, name } });
+      const page = await boardOf([["q1", said("engineering", "Engineering")], ["q2", said("qa", "QA")], ["q3", said("engineering", "Engineering")]]);
+      const buttons = `[...document.querySelectorAll("#roles button")].map((b) => b.innerText.replace(/\\s+/g, " "))`;
+      assert.deepEqual(await page.get(buttons), ["All 3", "Engineering 2", "QA 1"]);
+      assert.match(await page.get(META("q2")), /^From QA, /);
+      await page.get(`[...document.querySelectorAll("#roles button")][2].click()`);
+      assert.deepEqual(await page.get(LIST), { waiting: "q2" });
+      return page;
+    },
+
     async "projects: a mark leads into its project, and each opens again where the owner has left it"() {
       const page = await boardOf([["q1"], ["cafe:q1"], ["q2"], ["cafe:q2"], ["bar:q1"]]);
       // Beside each other, however they came.

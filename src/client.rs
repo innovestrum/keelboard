@@ -15,11 +15,13 @@ use crate::api::PUSH_TYPE;
 use crate::blobs::BlobId;
 use crate::config::ClientConfig;
 use crate::model::{is_name_byte, with_project};
+use crate::session::Claude;
 
 pub mod doctor;
 mod error;
 mod files;
 mod http;
+mod identity;
 mod relay;
 pub mod text;
 mod token;
@@ -29,6 +31,7 @@ pub use error::{Class, ClientError, Refusal};
 pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
+use identity::Identity;
 pub use token::{Caller, Token, TokenError};
 pub(crate) use trial::ask_paths;
 pub use trial::try_template;
@@ -56,7 +59,7 @@ pub struct Client {
     dial: Box<dyn Dial>,
     /// Goes into the `Host` header and into messages.
     host: String,
-    caller: Caller,
+    identity: identity::Known,
     notice: Box<dyn Fn(&str) + Send + Sync>,
     limit: Option<Duration>,
 }
@@ -115,7 +118,7 @@ impl Client {
         Client {
             host: config.address.authority(),
             dial: Box::new(Loopback(config.address)),
-            caller: config.caller,
+            identity: identity::Known::new(config.caller, config.is_open),
             notice: Box::new(|_| {}),
             limit: None,
         }
@@ -125,6 +128,18 @@ impl Client {
     pub fn on_notice(mut self, notice: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.notice = Box::new(notice);
         self
+    }
+
+    /// For a call from a session of Claude Code, whose process `claude` is. A hook knows the session itself.
+    pub(crate) fn at(mut self, claude: Option<Claude>, session: Option<&str>) -> Self {
+        self.identity.at(claude, session);
+        self
+    }
+
+    /// Every call from now on is one of this role, if nothing that was set says who calls.
+    pub fn with_role(self, said: &str) -> Result<Self> {
+        self.identity.say(said)?;
+        Ok(self)
     }
 
     /// From now on a call that isn't a wait gives up after `limit`, second tries included.
@@ -141,6 +156,7 @@ impl Client {
         mut ask: Map<String, Value>,
         version: Option<i64>,
     ) -> Result<Value> {
+        self.identity.take_role(&mut ask)?;
         let files = Outgoing::take(&mut ask)?;
         let mut call = json!({ "id": self.checked(id)?, "ask": ask });
         if let Some(version) = version {
@@ -318,8 +334,10 @@ impl Client {
                     }
                     watch.pause = FIRST_PAUSE;
                     let known = std::mem::replace(&mut watch.cursor, self.cursor_of(&seen)?);
+                    // A session that has gone leaves something here that the owner has said before.
+                    let has_more = work_in(&seen) > work_in(&watch.seen);
                     watch.seen = seen;
-                    if watch.cursor != known {
+                    if watch.cursor != known || has_more {
                         return Ok(Stop::News);
                     }
                     if asked.elapsed() < SHORTEST_WAIT {
@@ -479,7 +497,7 @@ impl Client {
     /// link to it.
     fn checked<'a>(&self, id: &'a str) -> Result<&'a str> {
         let (project, short) = with_project(id).unwrap_or((None, id));
-        let id = match project.as_ref() == self.caller.project() {
+        let id = match project.as_ref() == self.identity.project() {
             true => short,
             false => id,
         };
@@ -549,7 +567,13 @@ impl Client {
     }
 
     fn attempt(&self, request: &Request, limit: Duration) -> std::result::Result<Reply, Failed> {
-        let reply = match exchange(&*self.dial, &self.host, &self.caller, request, limit) {
+        let reply = match exchange(
+            &*self.dial,
+            &self.host,
+            &self.identity.now(),
+            request,
+            limit,
+        ) {
             Ok(reply) => reply,
             Err(Broken::Foreign(why)) => return Err(Failed::ForGood(self.no_board(why))),
             Err(Broken::NotConnected(source)) => {
@@ -580,7 +604,7 @@ impl Client {
         };
         let code = code.to_owned();
         // A name that this program sends is well-formed, so the board doesn't know what stands in front of it.
-        if let (Some(project), "no_role") = (self.caller.project(), &*code) {
+        if let (Some(project), "no_role") = (self.identity.project(), &*code) {
             let older = format!("the board is older than this program and knows no projects, such as {project}: bring it up to date");
             body.insert("message".into(), older.into());
         }
@@ -648,6 +672,15 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
         }
         other => other,
     }
+}
+
+/// How much there is to settle, by an inbox or a [`PEEK`].
+fn work_in(seen: &Value) -> u64 {
+    let asks = seen["asks"].as_array().into_iter().flatten();
+    let to_settle = asks.filter(|ask| ask["answerVersion"].is_i64() || ask["kind"] == "removed");
+    seen["toSettle"]
+        .as_u64()
+        .unwrap_or(to_settle.count() as u64)
 }
 
 /// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again,

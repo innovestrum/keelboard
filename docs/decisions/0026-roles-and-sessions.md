@@ -1,0 +1,95 @@
+# 0026: An agent says its role, and an answer goes to the session that asked
+
+- Status: Proposed
+- Issue: #183, part of #142. Decided by the owner there ([session and role](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8101381575), 2026-12-26): one project can have several coordinators and many agents, nothing is set up, and the agent that works chooses its role itself
+- Changes: in [0014](0014-agent-calls.md) and [0001](0001-rust-sqlite-event-log.md) that a role alone says whose an ask is. For a session that is known it is the session, and then the role
+- Builds on: [0018](0018-claude-code-plugin.md), [0024](0024-every-question-on-the-board.md), [0025](0025-one-board-for-all-projects.md)
+
+## Context
+
+With one board and no set-up (0025) nobody sets `KEELBOARD_ROLE_NAME`. So all sessions of a project had one role, named after the project, and each found the answers to all the others' asks in its `inbox`. Two could act on one answer, and the owner couldn't see who asks.
+
+Tried with Claude Code 2.1.358, a scripted model and a home folder of its own:
+
+| | Session id in hooks and shell | In a running MCP server |
+|---|---|---|
+| start, `--resume`, `--continue` | the session's | the same |
+| `/clear`, `/branch` | a new one, in the same process | the old one |
+| `/fork` | one of its own, in a process of its own | its own |
+| subagent | its session's | its session's |
+| `claude -p` started inside a session | one of its own | its own, but with `CLAUDE_PID` of the outer one |
+| SIGKILL | no `SessionEnd` hook | the server ends too |
+
+So `CLAUDE_CODE_SESSION_ID` alone isn't enough: after `/clear` the MCP server and the shell of one session would be two. And nothing that Claude Code says at its end can be relied on.
+
+## Decision
+
+### Who is told of an answer
+
+| The caller | Has in `inbox`, `--wait` and `mine` |
+|---|---|
+| a session of Claude Code with the plugin | what it has asked itself; and of sessions that are gone, what they have asked under its role, and under none |
+| any other: a token, `KEELBOARD_ROLE_NAME`, another client, a program from before | all of its role, as before |
+
+- **An ask without a role goes to any session of the project,** also to one that has a role: otherwise nobody might come for it. Such an entry says `"askedBy": "an earlier session"`.
+- **Several sessions can be told of the same one,** if the one that asked is gone. The first to `settle` wins, as before, and the others learn its `record`.
+- **Who may `settle`, `withdraw`, `relay` and correct** is still the role, whoever of it is told. A session may do so as well with all that it has asked, under whatever role, and with asks without one. **Whoever changes an ask has it from then on,** so one that the owner reopens goes to the session that recorded the decision.
+- **`alsoAsked`** in `mine` is about every ask that the caller isn't told of.
+- **`unclaimed`** in `inbox` names other roles whose answers wait while their session is gone. An agent may say its role in other words than the one before it, and "engineering coordinator" isn't "engineering".
+
+### The role
+
+- **The agent says it with `role` in `push` and `inbox`,** if its own instructions give it one. One sentence in the MCP server's instructions asks for it. On the command line it is `--role`, for every command. The ask format has a field `role` already (0008), and there it works too.
+- **The session remembers the first one,** for calls that say none and for the questions that the hook puts up. Later ones count for their call: a subagent may have a role of its own, and it shares its session's id. After `/clear` the session has none until it says one; one that is resumed has its role again.
+- **In any words:** `Product manager` and `product-manager` are the role `product-manager`. A role with other letters than a name can have, such as `Розробка`, gets one made of the whole text, `role-358fd5f7`, as a project does. The page shows the words.
+- **`KEELBOARD_ROLE_NAME` or a token goes first.** Another role beside it is refused, not ignored.
+
+### Which session it is
+
+`~/.keelboard/_sessions` has two files for each running Claude Code, named after its process:
+
+- **`<pid>.json`,** written by the plugin's hooks at each start, `/clear`, `/branch` and message: the session's id, its title or the name of its agent, and the role. The command line finds it by `CLAUDE_PID`. The MCP server goes by its own parent process, because of the last line but one of the table above.
+- **`<pid>.lock`,** which the MCP server keeps locked from its start to its end, as a board does with its data (0022).
+
+**A session is there as long as such a file names it and is locked. Otherwise it is gone.** There is no heartbeat and no time limit: however Claude Code ends, the system takes the lock away, and after `/clear` the file names another session. A session that is open and silent for days still gets its answers.
+
+Each call of a session says which ones are there, in the header `Keelboard-From`. The board keeps no list and believes what it is told, as with the role. A wait looks again with each poll, so an agent that waits hears within 25 seconds of what another one has left.
+
+### On the page
+
+In place of the bare name of the role stands, as plain text: the role in the agent's words, else the title of its session or the name of its agent (`claude --agent`), else nothing beside a project, and with a single project the name that the role had until now. There is no new filter. "An agent is listening" is about one that would be told of this very answer.
+
+### On the board
+
+Schema 10: an ask has `session`, `no_role` and `who`, what the page calls it. All asks from before have none of them, and are all of their role's.
+
+An older board ignores the header. There a role works, and each role has one inbox.
+
+## What it doesn't do
+
+- **Any session can say any role,** and name any session as gone: one level of trust, as in 0025. It is an order and not a wall.
+- **Without the plugin's hooks or its MCP server** a session isn't known, or counts as gone: then its role has all of its answers, as before.
+- **It wakes no closed session.** That is step 3c. A new one finds the answer when it reads `inbox`.
+- **Sessions on other computers** come with a token, and so without a session.
+
+## Rejected
+
+- **The role once for the session,** in a call or a command of its own. A step that an agent forgets, and more words for each one that has no role.
+- **A role made out of the agent's name or the folder of its instructions.** The owner wants the agent to choose it, and many have no such name.
+- **A session that says when it ends,** by `SessionEnd`. The hook doesn't run at a kill, a crash or a power cut, and its 1.5 seconds can be too few.
+- **A heartbeat, or "gone" after some time without a call.** A session that waits for its owner over night is silent, and a table of times on the board would need a rule for each of them.
+- **To look whether the process still runs.** It takes a program such as `ps`, which a sandboxed shell may not start, and a number can belong to another process by now.
+- **To hand the answer over only if the role is said.** One that forgets to say it would lose it.
+- **To refuse a `settle` by another session of the role.** The owner may well tell another one to do it, and the first one wins in any case.
+
+## Failure and abuse cases
+
+- **A crash or kill mid-operation:** the lock goes with the process, and the next call of another session is told of the answer. One that had read it and not settled it leaves it open, as before.
+- **A concurrent or repeated call:** the first `settle` wins. While its MCP server reconnects a session can look gone for a moment: another one may be told of its answer then, and at worst be the first to settle it. With its next call it has all of its own again.
+- **A hostile or malformed input:** the header is refused as `malformed` if it isn't JSON of the right form, or too long. A name is up to 60 characters in one line, and text on the page. A repository can bring variables along, and none of them says which session it is but `CLAUDE_PID`, with which it could only name another session of the same user.
+- **A resource exhausted:** two small files for each Claude Code, taken away a week after it has ended. A call names up to 100 sessions; any beyond that count as gone.
+- **A file that can't be written or locked:** the session isn't known, and its role has one inbox.
+
+## Compliance
+
+`tests/session.rs`, with the plugin's own lines and a shell in the place of Claude Code: three roles with nothing set, an end by `/clear`, exit and kill, no role, a wait that another one's end wakes, two that settle at once, subagents, a resume, and the clients from before. `tests/contract.rs` has the rules of the store and an ask from before sessions, `tests/page/projects.mjs` what the page shows. A test holds the size of the tools' texts and of the instructions. A review refuses a reading of the session from anything but `~/.keelboard/_sessions` and the hook's own input.

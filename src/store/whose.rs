@@ -1,0 +1,191 @@
+//! Whose an ask is, and who is told of it (ADR-0026). The rule itself is [`Asker::sees`].
+
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+
+use super::{is_decision, read_answer, read_ask, Store};
+use crate::asker::{Asker, Whose};
+use crate::error::{Error, Result};
+use crate::model::{Actor, Exchange, Role, Versioned};
+
+const COLUMNS: &str = "id, status, role, session, no_role, who";
+
+/// An ask without its text.
+pub(super) struct Known {
+    pub id: String,
+    pub status: String,
+    pub whose: Whose,
+}
+
+type KnownRow = (String, String, String, Option<String>, bool, Option<String>);
+
+fn known_row(r: &Row) -> rusqlite::Result<KnownRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+    ))
+}
+
+impl Known {
+    fn read((id, status, role, session, no_role, name): KnownRow) -> Result<Self> {
+        let role = Role::from_key(&role)?;
+        let whose = Whose {
+            role,
+            session,
+            no_role,
+            name,
+        };
+        Ok(Known { id, status, whose })
+    }
+
+    /// Whether its role still has something to do about it, or the owner has.
+    fn is_open(&self) -> bool {
+        matches!(&*self.status, "open" | "removed")
+    }
+}
+
+/// Every ask of the board, in the order they arrived. There are few: an ended one stays for a week.
+pub(super) fn known(conn: &Connection) -> Result<Vec<Known>> {
+    let mut stmt = conn.prepare(&format!("select {COLUMNS} from asks order by rowid"))?;
+    let rows = stmt.query_map([], known_row)?;
+    rows.map(|row| Known::read(row?)).collect()
+}
+
+pub(super) fn whose(conn: &Connection, id: &str) -> Result<Option<Whose>> {
+    let sql = format!("select {COLUMNS} from asks where id = ?1");
+    let row = conn.query_row(&sql, [id], known_row).optional()?;
+    row.map(|row| Ok(Known::read(row)?.whose)).transpose()
+}
+
+/// [`own_ask`], for whoever changes it: that one has it from then on, also if the owner reopens it.
+pub(super) fn take_on(tx: &Transaction, by: &Asker, id: &str) -> Result<Versioned> {
+    let ask = own_ask(tx, by, id)?;
+    tx.execute(
+        "update asks set session = ?2 where id = ?1",
+        params![ask.id, by.from.session],
+    )?;
+    Ok(ask)
+}
+
+impl Store {
+    pub fn whose(&self, id: &str) -> Result<Option<Whose>> {
+        whose(&self.conn, id)
+    }
+
+    /// The asks that `by` is told of, in the order they arrived.
+    pub fn seen_by(&self, by: impl Into<Asker>) -> Result<Vec<Versioned>> {
+        let by = by.into();
+        let mut out = Vec::new();
+        for ask in known(&self.conn)? {
+            if by.sees(&ask.whose) {
+                out.extend(read_ask(&self.conn, &ask.id)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// What `by` still has to settle, in the order the asks arrived: open asks with a decision,
+    /// and the ones the owner removed, which carry no answer. "Later" is no decision. One the owner
+    /// reopened is here with the old answer marked `reopened`, which can't be settled again. So is an open
+    /// ask without a decision whose template has [`Store::problems`].
+    pub fn unsettled(&self, by: impl Into<Asker>) -> Result<Vec<Exchange>> {
+        let mut out = Vec::new();
+        for ask in self.seen_by(by)? {
+            let answer = match super::str_field(&ask.doc, "status") {
+                Some("removed") => None,
+                Some("open") => match self.answer(&ask.id)?.filter(is_decision) {
+                    None if self.problems(&ask.id)?.is_none() => continue,
+                    decision => decision,
+                },
+                _ => continue,
+            };
+            out.push(Exchange { ask, answer });
+        }
+        Ok(out)
+    }
+
+    /// The other roles of the project in whose name a session that is gone has left an answer behind: one that
+    /// says its role in other words than the last time would wait in vain.
+    pub fn unclaimed(&self, by: &Asker) -> Result<Vec<String>> {
+        let mut roles = Vec::new();
+        for ask in known(&self.conn)? {
+            let as_its_role = Asker {
+                role: ask.whose.role.clone(),
+                from: by.from.clone(),
+            };
+            let is_left = by.from.session.is_some()
+                && by.role.project() == ask.whose.role.project()
+                && ask.whose.session.is_some()
+                && ask.status == "open"
+                && !by.owns(&ask.whose)
+                && as_its_role.sees(&ask.whose);
+            let name = ask.whose.name.unwrap_or_else(|| ask.whose.role.to_string());
+            if is_left && !roles.contains(&name) {
+                let answer = read_answer(&self.conn, &ask.id)?;
+                if answer.is_some_and(|answer| is_decision(&answer)) {
+                    roles.push(name);
+                }
+            }
+        }
+        Ok(roles)
+    }
+
+    /// The `seq` of the last thing the owner did to one of `by`'s asks: it moves whenever
+    /// [`Store::unsettled`] gains something, and never for another role. Deleting an ask that has ended
+    /// doesn't count: it would wake every agent that waits, with nothing for it to do.
+    ///
+    /// For a session it can also go back, when an ask leaves the board or another session has taken one on.
+    /// What sessions that are gone have ended themselves is no news, or each one that closes would wake the rest.
+    pub fn owner_cursor(&self, by: impl Into<Asker>) -> Result<i64> {
+        let by = by.into();
+        let owner = Actor::Owner.key();
+        if by.from.session.is_none() {
+            let sql = "select coalesce((select seq from events
+                                        where role = ?1 and actor = ?2 and kind <> 'ask.deleted'
+                                        order by seq desc limit 1), 0)";
+            let asked = params![by.role.key(), owner];
+            return Ok(self.conn.query_row(sql, asked, |r| r.get(0))?);
+        }
+        let mut last = self.conn.prepare(
+            "select coalesce(max(seq), 0) from events
+             where subject = ?1 and actor = ?2 and kind <> 'ask.deleted'",
+        )?;
+        let mut cursor = 0;
+        for ask in known(&self.conn)? {
+            if by.has_asked(&ask.whose) && by.owns(&ask.whose)
+                || ask.is_open() && by.sees(&ask.whose)
+            {
+                let seq: i64 = last.query_row([&ask.id, &owner], |r| r.get(0))?;
+                cursor = cursor.max(seq);
+            }
+        }
+        Ok(cursor)
+    }
+
+    /// Whether the owner has done something after `since` that is news to `by`, who last heard of `since`.
+    pub(crate) fn has_news(&self, by: &Asker, cursor: i64, since: i64) -> Result<bool> {
+        if by.from.session.is_none() {
+            return Ok(cursor != since);
+        }
+        // A cursor that this board has never given is from before it was restored.
+        Ok(cursor > since || since > self.cursor()?)
+    }
+}
+
+/// The ask that `by` calls `id`, if it may change it.
+pub(super) fn own_ask(conn: &Connection, by: &Asker, id: &str) -> Result<Versioned> {
+    let id = by.role.full_id(id)?;
+    let missing = || Error::NotFound(id.clone());
+    let whose = whose(conn, &id)?.ok_or_else(missing)?;
+    if !by.owns(&whose) {
+        return Err(Error::WrongRole {
+            id,
+            owner: whose.role.to_string(),
+            caller: by.role.to_string(),
+        });
+    }
+    super::live_ask(conn, &id)
+}

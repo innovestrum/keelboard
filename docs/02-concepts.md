@@ -45,7 +45,7 @@ flowchart TB
 
 The core is the same for every project. It keeps asks, options, recommendations, answers, roles, events and files, and it guards the rules, for example that an old answer can't land on a new question.
 
-This part is built. Each project names its own roles. An ask has five required fields, a few optional ones and one free field, `data`, for the project's own data ([decision record 0008](decisions/0008-ask-format.md)).
+This part is built. Each agent says its own role, or the project names it. An ask has five required fields, a few optional ones and one free field, `data`, for the project's own data ([decision record 0008](decisions/0008-ask-format.md)).
 
 ## Tools for agents
 
@@ -124,7 +124,8 @@ The last field is the shop's own too: here, a list of the failed orders. The sho
 | **Answer** | The owner's choice, a note, or both. |
 | **Decision** | What the project does after the answer. The project writes it in its own records. |
 | **Project** | A folder in which agents work, as a rule a git repository. Its agents see only its own asks. |
-| **Role** | The name an agent acts under, chosen by the project. An agent can change only the asks of its own role. |
+| **Role** | The name an agent acts under. It says it itself, if its instructions give it one, or the project sets it. An agent can change only the asks of its own role. |
+| **Session** | One conversation with Claude Code. The answer to an ask goes to the session that asked, and once that has ended, to the next one with the same role ([decision record 0026](decisions/0026-roles-and-sessions.md)). |
 | **Refs** | Short labels of the project's own that come back with the answer. |
 | **Data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+use crate::asker::{Asker, Whose};
 use crate::model::Role;
 
 /// What the board knows of a role's agents at this moment.
@@ -53,8 +54,17 @@ pub(crate) struct ToldProblems {
     pub count: usize,
 }
 
-#[derive(Debug, Default)]
+/// Callers that count as one: a role, and at a session only that.
+type Who = (Role, Option<String>);
+
+fn who(by: &Asker) -> Who {
+    (by.role.clone(), by.from.session.clone())
+}
+
+#[derive(Debug)]
 struct Ear {
+    /// As it has called last: which other sessions there are can be another matter each time.
+    by: Asker,
     waiting: usize,
     /// When the last wait ended whose listener calls again, unless another one has ended for good since.
     quiet_since: Option<Instant>,
@@ -71,7 +81,7 @@ pub(crate) struct Listening {
     started: Instant,
     patience: Patience,
     /// At the home door a caller can name any role, so one of which there is nothing to say isn't kept.
-    ears: HashMap<Role, Ear>,
+    ears: HashMap<Who, Ear>,
     /// Whether the pages were told that the time after the start is over.
     settled_in: bool,
 }
@@ -95,22 +105,43 @@ impl Listening {
         }
     }
 
-    pub fn begin(&mut self, role: &Role) {
-        self.ears.entry(role.clone()).or_default().waiting += 1;
+    fn ear(&mut self, by: &Asker) -> &mut Ear {
+        if by.from.session.is_some() {
+            // What a session that is gone had fetched and not settled, nobody has any more.
+            self.ears.retain(|(_, session), ear| {
+                let is_there =
+                    |id| by.from.there.contains(id) || by.from.session.as_ref() == Some(id);
+                ear.waiting > 0 || session.as_ref().is_none_or(is_there)
+            });
+        }
+        let ear = self.ears.entry(who(by)).or_insert_with(|| Ear {
+            by: by.clone(),
+            waiting: 0,
+            quiet_since: None,
+            fetched: Vec::new(),
+            problems: Vec::new(),
+            told: None,
+        });
+        ear.by.clone_from(by);
+        ear
     }
 
-    pub fn end(&mut self, role: &Role, how: End, now: Instant) {
-        let ear = self.ears.entry(role.clone()).or_default();
+    pub fn begin(&mut self, by: &Asker) {
+        self.ear(by).waiting += 1;
+    }
+
+    pub fn end(&mut self, by: &Asker, how: End, now: Instant) {
+        let ear = self.ear(by);
         ear.waiting = ear.waiting.saturating_sub(1);
         ear.quiet_since = (how == End::Quiet).then_some(now);
     }
 
     /// Takes in what an inbox reply held. True if the pages have something new to show.
-    pub fn fetched(&mut self, role: &Role, mut answers: Vec<Fetched>) -> bool {
-        if answers.is_empty() && !self.ears.contains_key(role) {
+    pub fn fetched(&mut self, by: &Asker, mut answers: Vec<Fetched>) -> bool {
+        if answers.is_empty() && !self.ears.contains_key(&who(by)) {
             return false;
         }
-        let ear = self.ears.entry(role.clone()).or_default();
+        let ear = self.ear(by);
         for answer in &mut answers {
             let same = |old: &&Fetched| (&old.ask, old.version) == (&answer.ask, answer.version);
             if let Some(first) = ear.fetched.iter().find(same) {
@@ -122,35 +153,39 @@ impl Listening {
         changed
     }
 
-    pub fn told_problems(&mut self, role: &Role, problems: Vec<ToldProblems>) {
-        if problems.is_empty() && !self.ears.contains_key(role) {
+    pub fn told_problems(&mut self, by: &Asker, problems: Vec<ToldProblems>) {
+        if problems.is_empty() && !self.ears.contains_key(&who(by)) {
             return;
         }
-        self.ears.entry(role.clone()).or_default().problems = problems;
+        self.ear(by).problems = problems;
     }
 
     /// Whether the last inbox reply didn't hold all of them. After a restart they are new once more.
-    pub fn are_new(&self, role: &Role, problems: &ToldProblems) -> bool {
-        let told = self.ears.get(role).map_or(&[][..], |ear| &ear.problems);
+    pub fn are_new(&self, by: &Asker, problems: &ToldProblems) -> bool {
+        let told = self.ears.get(&who(by)).map_or(&[][..], |ear| &ear.problems);
         !told.contains(problems)
     }
 
     /// When this version of the answer to `ask` was first in an inbox reply.
-    pub fn fetched_at(&self, role: &Role, ask: &str, version: i64) -> Option<&str> {
-        let fetched = &self.ears.get(role)?.fetched;
-        let found = fetched
-            .iter()
-            .find(|f| f.ask == ask && f.version == version)?;
+    pub fn fetched_at(&self, ask: &str, version: i64) -> Option<&str> {
+        let mut fetched = self.ears.values().flat_map(|ear| &ear.fetched);
+        let found = fetched.find(|f| f.ask == ask && f.version == version)?;
         Some(&found.at)
     }
 
-    pub fn heard(&self, role: &Role, now: Instant) -> Heard {
-        let between_waits = |ear: &Ear| {
-            let quiet_for = ear.quiet_since.map(|then| now.duration_since(then));
-            quiet_for.is_some_and(|quiet| quiet < self.patience.between_waits)
-        };
-        let ear = self.ears.get(role);
-        if ear.is_some_and(|ear| ear.waiting > 0 || between_waits(ear)) {
+    /// Whether anybody listens who would be told of the owner's answer to `ask`.
+    pub fn heard(&self, ask: &Whose, now: Instant) -> Heard {
+        let mut ears = self.ears.values().filter(|ear| ear.by.sees(ask));
+        self.is_any(ears.any(|ear| self.listens(ear, now)), now)
+    }
+
+    fn listens(&self, ear: &Ear, now: Instant) -> bool {
+        let quiet_for = ear.quiet_since.map(|then| now.duration_since(then));
+        ear.waiting > 0 || quiet_for.is_some_and(|quiet| quiet < self.patience.between_waits)
+    }
+
+    fn is_any(&self, listens: bool, now: Instant) -> Heard {
+        if listens {
             Heard::Yes
         } else if self.is_settled_in(now) {
             Heard::No
@@ -170,10 +205,11 @@ impl Listening {
         // Matters to a role that hasn't called yet, too.
         let mut changed = settled_in != self.settled_in;
         self.settled_in = settled_in;
-        let roles: Vec<Role> = self.ears.keys().cloned().collect();
-        for role in roles {
-            let heard = Some(self.heard(&role, now));
-            if let Some(ear) = self.ears.get_mut(&role) {
+        let callers: Vec<Who> = self.ears.keys().cloned().collect();
+        for who in callers {
+            let listens = self.ears.get(&who).map(|ear| self.listens(ear, now));
+            let heard = listens.map(|listens| self.is_any(listens, now));
+            if let Some(ear) = self.ears.get_mut(&who) {
                 changed |= ear.told != heard;
                 ear.told = heard;
             }
@@ -191,8 +227,25 @@ mod tests {
 
     const SECOND: Duration = Duration::from_secs(1);
 
-    fn role(name: &str) -> Role {
-        Role::new(name).unwrap()
+    fn role(name: &str) -> Asker {
+        Asker::from(&Role::new(name).unwrap())
+    }
+
+    /// The same at the session `id`, beside those that are `there`.
+    fn at(name: &str, id: &str, there: &[&str]) -> Asker {
+        let mut asker = role(name);
+        asker.from.session = Some(id.into());
+        asker.from.there = there.iter().map(|id| (*id).into()).collect();
+        asker
+    }
+
+    fn ask_of(by: &Asker) -> Whose {
+        Whose {
+            role: by.role.clone(),
+            session: by.from.session.clone(),
+            no_role: false,
+            name: None,
+        }
     }
 
     /// A board that has been up for a minute, and the moment that is.
@@ -206,19 +259,28 @@ mod tests {
     fn the_gap_between_two_waits_is_no_absence_and_a_longer_one_is() {
         let (mut listening, now) = long_up();
         let eng = role("engineering");
-        assert_eq!(listening.heard(&eng, now), Heard::No);
+        assert_eq!(listening.heard(&ask_of(&eng), now), Heard::No);
         assert!(listening.changed(now), "the time after the start is over");
         for round in 0..3 {
             let now = now + 26 * round * SECOND;
             listening.begin(&eng);
             assert_eq!(listening.changed(now), round == 0, "it flickers");
-            assert_eq!(listening.heard(&eng, now + 25 * SECOND), Heard::Yes);
+            assert_eq!(
+                listening.heard(&ask_of(&eng), now + 25 * SECOND),
+                Heard::Yes
+            );
             listening.end(&eng, End::Quiet, now + 25 * SECOND);
             assert!(!listening.changed(now + 26 * SECOND), "it flickers");
         }
         let ended = now + 77 * SECOND;
-        assert_eq!(listening.heard(&eng, ended + 9 * SECOND), Heard::Yes);
-        assert_eq!(listening.heard(&eng, ended + 10 * SECOND), Heard::No);
+        assert_eq!(
+            listening.heard(&ask_of(&eng), ended + 9 * SECOND),
+            Heard::Yes
+        );
+        assert_eq!(
+            listening.heard(&ask_of(&eng), ended + 10 * SECOND),
+            Heard::No
+        );
         assert!(listening.changed(ended + 10 * SECOND));
         assert!(!listening.changed(ended + 11 * SECOND), "told twice");
     }
@@ -230,14 +292,26 @@ mod tests {
         for _ in 0..2 {
             listening.begin(&eng);
         }
-        assert_eq!(listening.heard(&prod, now), Heard::No, "another role");
+        assert_eq!(
+            listening.heard(&ask_of(&prod), now),
+            Heard::No,
+            "another role"
+        );
         listening.end(&eng, End::Gone, now);
-        assert_eq!(listening.heard(&eng, now), Heard::Yes, "the second waits");
+        assert_eq!(
+            listening.heard(&ask_of(&eng), now),
+            Heard::Yes,
+            "the second waits"
+        );
         listening.end(&eng, End::Gone, now);
-        assert_eq!(listening.heard(&eng, now), Heard::No);
+        assert_eq!(listening.heard(&ask_of(&eng), now), Heard::No);
         listening.end(&eng, End::Gone, now);
         listening.begin(&eng);
-        assert_eq!(listening.heard(&eng, now), Heard::Yes, "it counts below 0");
+        assert_eq!(
+            listening.heard(&ask_of(&eng), now),
+            Heard::Yes,
+            "it counts below 0"
+        );
     }
 
     /// At the home door every name is one.
@@ -265,13 +339,19 @@ mod tests {
         let started = Instant::now();
         let mut listening = Listening::new(started, Patience::default());
         let eng = role("engineering");
-        assert_eq!(listening.heard(&eng, started), Heard::Unknown);
-        assert_eq!(listening.heard(&eng, started + 29 * SECOND), Heard::Unknown);
-        assert_eq!(listening.heard(&eng, started + 30 * SECOND), Heard::No);
+        assert_eq!(listening.heard(&ask_of(&eng), started), Heard::Unknown);
+        assert_eq!(
+            listening.heard(&ask_of(&eng), started + 29 * SECOND),
+            Heard::Unknown
+        );
+        assert_eq!(
+            listening.heard(&ask_of(&eng), started + 30 * SECOND),
+            Heard::No
+        );
         assert!(!listening.changed(started + 29 * SECOND));
         assert!(listening.changed(started + 30 * SECOND), "nobody is told");
         listening.begin(&eng);
-        assert_eq!(listening.heard(&eng, started), Heard::Yes);
+        assert_eq!(listening.heard(&ask_of(&eng), started), Heard::Yes);
     }
 
     #[test]
@@ -285,10 +365,38 @@ mod tests {
         };
         assert!(listening.fetched(&eng, vec![answer(1, "09:00")]));
         assert!(!listening.fetched(&eng, vec![answer(1, "09:05")]));
-        assert_eq!(listening.fetched_at(&eng, "q", 1), Some("09:00"));
-        assert_eq!(listening.fetched_at(&eng, "q", 2), None, "the new answer");
-        assert_eq!(listening.fetched_at(&role("product"), "q", 1), None);
+        assert_eq!(listening.fetched_at("q", 1), Some("09:00"));
+        assert_eq!(listening.fetched_at("q", 2), None, "the new answer");
         assert!(listening.fetched(&eng, vec![answer(2, "09:10")]));
-        assert_eq!(listening.fetched_at(&eng, "q", 2), Some("09:10"));
+        assert_eq!(listening.fetched_at("q", 2), Some("09:10"));
+    }
+
+    #[test]
+    fn a_session_listens_for_its_own_asks_and_for_those_that_one_that_is_gone_has_left() {
+        let (mut listening, now) = long_up();
+        let both = ["one", "two"];
+        let (one, two) = (
+            at("engineering", "one", &both),
+            at("engineering", "two", &both),
+        );
+        listening.begin(&two);
+        assert_eq!(listening.heard(&ask_of(&two), now), Heard::Yes);
+        assert_eq!(listening.heard(&ask_of(&one), now), Heard::No);
+        let got = Fetched {
+            ask: "q".into(),
+            version: 1,
+            at: "09:00".into(),
+        };
+        listening.fetched(&one, vec![got]);
+        assert_eq!(listening.fetched_at("q", 1), Some("09:00"));
+        // The next wait of the second one finds the first one gone, and with it what it had fetched.
+        listening.begin(&at("engineering", "two", &["two"]));
+        assert_eq!(listening.heard(&ask_of(&one), now), Heard::Yes);
+        assert_eq!(listening.fetched_at("q", 1), None);
+        assert_eq!(listening.ears.len(), 1);
+        // One without a session has all of its role.
+        listening.end(&two, End::Gone, now);
+        listening.begin(&role("engineering"));
+        assert_eq!(listening.heard(&ask_of(&one), now), Heard::Yes);
     }
 }

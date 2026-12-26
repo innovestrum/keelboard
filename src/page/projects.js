@@ -16,6 +16,8 @@ let projectKeys = [];
 let isShared = false;
 /** The projects whose asks come from more than one role. */
 let mixed = new Set();
+/** How agents have said their roles (ADR-0026), by project and role: "Engineering". */
+const saidRoles = new Map();
 /** The names that more than one of them has. */
 let twins = new Set();
 /** The one that the owner has chosen, or null for all of them. */
@@ -53,10 +55,28 @@ function projectName(key) {
   return twins.has(name) ? `${name} (${key})` : name;
 }
 
-/** The role, where it says more than the project: the plugin names a role after its project. */
-const roleIn = (ask) => (isShared && (ask.role === projectOf(ask) || !mixed.has(projectOf(ask))) ? "" : ask.role);
+const roleName = (project, role) => saidRoles.get(`${project}:${role}`) ?? role;
+
+/**
+ * Who asks: the role as the agent has said it, or else the title of its session. Beside a project another role shows
+ * only where it says more than that. Without any of them it is the name that a role gets from its project.
+ */
+function roleIn(ask) {
+  if (ask.who) return ask.who;
+  const isPlain = ask.noRole || ask.role === projectOf(ask) || !mixed.has(projectOf(ask));
+  return isShared && isPlain ? "" : roleName(projectOf(ask), ask.role);
+}
 /** Whose ask it is, in a word. */
-const whose = (ask) => (isShared ? [projectName(projectOf(ask)), roleIn(ask)].filter(Boolean).join(" · ") : ask.role);
+const whose = (ask) => (isShared ? [projectName(projectOf(ask)), roleIn(ask)].filter(Boolean).join(" · ") : roleIn(ask));
+
+/** What agents have said of themselves, also in the answers that they have relayed. */
+function takeNames({ asks, answers }) {
+  for (const ask of asks) if (ask.who && !ask.noRole) saidRoles.set(`${projectOf(ask)}:${ask.role}`, ask.who);
+  for (const ask of asks) {
+    const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
+    if (isRelayed(answer)) answer.via.role = ask.who ?? roleName(projectOf(ask), answer.via.role);
+  }
+}
 
 function takeProjects({ asks, projects: known = {} }) {
   projects = known;

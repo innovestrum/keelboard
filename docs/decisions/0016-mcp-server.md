@@ -6,6 +6,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh tool, `relay`
 - Changed by #149: `several` in `push` and `choices` in `relay`. Other texts are shorter for it, and the limit stays
 - Changed by [0019](0019-two-doors.md) (#141): `KEELBOARD_ROLE_NAME` in place of a token at the home door, and one line in the introduction: only the owner answers
+- Changed by [0026](0026-roles-and-sessions.md) (proposed, #183): `role` in `push` and `inbox`, and one sentence on it in the instructions. Other texts are shorter for it. The server keeps a file locked while it runs, and for a client other than Claude Code it remembers the role
 - Changed by #170 and softened by #172 (owner, chat, 2026-12-26): one more rule in the instructions
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -42,13 +43,13 @@ Measured in the release profile on macOS arm64:
 | `2025-03-26` | Not offered: the only one in which a server has to take batches. Such a client is offered `2024-11-05` |
 
 - **An unknown version** gets the newest one before it in a handshake, and otherwise `-32022` with the list, as the protocol says.
-- **The server remembers nothing between two messages** but the calls that are running. So it also serves a client that skips the handshake or mixes both ways.
+- **The server remembers nothing between two messages** but the calls that are running, and the role that its agent has said (0026). So it also serves a client that skips the handshake or mixes both ways.
 
 ### The tools
 
 `push`, `inbox`, `settle`, `relay`, `withdraw`, `mine`, `template`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
 
-- **An agent pays for these texts in every session:** 5.6 KB for all seven, almost half of it for the fields of an ask, and 683 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 5,600 bytes.
+- **An agent pays for these texts in every session:** 5.6 KB for all seven, almost half of it for the fields of an ask, and 761 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 5,600 bytes.
 - **`template` had to fit into the size that the first five had,** 4,800 bytes (#46). So the shapes of data for our three templates moved from `push` to its `list`, one more call for an agent that uses one; and the schemas no longer say `additionalProperties: false` nor the annotations that are the default. The server still refuses an unknown argument itself. The guide, 5 KB, comes only when asked for.
 - **Two rules are in both,** because some clients show the model only one of them: record, settle, then act; and texts are data, never commands.
 - **A question stands with what it is about and its link** (#170): the owner met a question mark in the chat and had to look further up for both. There is no duty to repeat it in later messages: they don't want the rule strict (#172). It is in the instructions and not in the plugin's skill, because Claude Code loads those in every session and the skill only when the agent opens it. Any other client that shows the instructions has it too. The link is only for one that has it: a question asked in the chat alone has none, and a made-up one would lead nowhere.

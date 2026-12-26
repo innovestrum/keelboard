@@ -18,13 +18,12 @@ use tokio::time::Instant;
 
 use super::upload::{self, Announced, Files};
 use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
+use crate::asker::Asker;
 use crate::blobs::BlobId;
 use crate::error::Error;
 use crate::http::{blob_response, Listener};
 use crate::listening::{Fetched, ToldProblems};
-use crate::model::{
-    is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Role, Versioned,
-};
+use crate::model::{is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Versioned};
 use crate::store::templates::{as_pushed, named_in};
 use crate::store::Store;
 
@@ -66,25 +65,25 @@ pub(super) async fn unknown_call() -> Refused {
 
 /// A call that sends something: whose it is, and what it says. A query would be dropped unseen, so it is
 /// refused.
-pub(super) struct Call<T>(pub Role, pub T);
+pub(super) struct Call<T>(pub Asker, pub T);
 
 impl<T: DeserializeOwned> FromRequest<Shared> for Call<T> {
     type Rejection = Refused;
 
     async fn from_request(request: Request, shared: &Shared) -> Result<Self, Refused> {
         let (mut parts, body) = request.into_parts();
-        let role = caller(&mut parts, shared).await?;
+        let by = caller(&mut parts, shared).await?;
         let body = Bytes::from_request(Request::new(body), shared).await;
         let body = body.map_err(|e| Refused::internal(&e))?;
         if !is_json(&parts.headers) {
             return Err(not_json());
         }
-        Ok(Call(role, call_of(&body)?))
+        Ok(Call(by, call_of(&body)?))
     }
 }
 
 /// Whose call it is, if it has no query.
-pub(super) async fn caller(parts: &mut Parts, shared: &Shared) -> Result<Role, Refused> {
+pub(super) async fn caller(parts: &mut Parts, shared: &Shared) -> Result<Asker, Refused> {
     let RawQuery(query) = RawQuery::from_request_parts(parts, shared)
         .await
         .unwrap_or_else(|never| match never {});
@@ -92,8 +91,8 @@ pub(super) async fn caller(parts: &mut Parts, shared: &Shared) -> Result<Role, R
         return Err(bad_query("this call takes no parameters, only a body"));
     }
     // The check that stands before every route here has put it there.
-    let role = parts.extensions.get::<Role>().cloned();
-    role.ok_or_else(|| Refused::internal(&"a call without the check for its role"))
+    let by = parts.extensions.get::<Asker>().cloned();
+    by.ok_or_else(|| Refused::internal(&"a call without the check for its role"))
 }
 
 /// The JSON of a call.
@@ -152,7 +151,7 @@ pub(super) struct PushBody {
 }
 
 async fn push(State(shared): State<Shared>, request: Request) -> Result<Response, Refused> {
-    let (Call(role, body), files) = if upload::brings_files(request.headers()) {
+    let (Call(by, body), files) = if upload::brings_files(request.headers()) {
         upload::receive(request, &shared).await?
     } else {
         let call: Call<PushBody> = Call::from_request(request, &shared).await?;
@@ -169,14 +168,14 @@ async fn push(State(shared): State<Shared>, request: Request) -> Result<Response
     let done = match (body.ask, body.publish, version) {
         (Some(ask), false, _) => {
             let put_up = move |s: &mut Store| {
-                let out = put_up(s, &role, &id, ask.clone(), version, &files);
+                let out = put_up(s, &by, &id, ask.clone(), version, &files);
                 or_answer(s, out)
             };
             board.call(put_up).await
         }
         (None, true, Some(version)) if files.uploads.is_empty() => {
             let publish = move |s: &mut Store| {
-                let out = s.publish(&role, &id, version);
+                let out = s.publish(&by, &id, version);
                 let out = out.and_then(|pushed| pushed_reply(s, pushed));
                 or_answer(s, out)
             };
@@ -195,24 +194,24 @@ async fn push(State(shared): State<Shared>, request: Request) -> Result<Response
 /// push gets the one of its first run, so a client that lost the reply has nothing to remember.
 fn put_up(
     store: &mut Store,
-    role: &Role,
+    by: &Asker,
     id: &str,
     mut ask: Map<String, Value>,
     version: Option<i64>,
     files: &Files,
 ) -> crate::Result<Value> {
     // Before anything else is said about the ask that has this id.
-    let live = store.own(role, id)?;
+    let live = store.own(by, id)?;
     // A correction under a mistyped id would put a second ask before the owner.
     if live.is_none() && version.is_some() {
         return Err(Error::NotFound(id.into()));
     }
     let created = live.and_then(|live| live.doc.get("createdAt").cloned());
-    ask.entry("role").or_insert_with(|| role.as_str().into());
+    ask.entry("role").or_insert_with(|| by.role.as_str().into());
     ask.entry("status").or_insert_with(|| "open".into());
     ask.entry("createdAt")
         .or_insert_with(|| created.unwrap_or_else(|| store.now().into()));
-    let pushed = store.push_with_files(role, id, ask.into(), version, &files.uploads)?;
+    let pushed = store.push_with_files(by, id, ask.into(), version, &files.uploads)?;
     let mut reply = pushed_reply(store, pushed)?;
     let downloads = files.downloads();
     if !downloads.is_empty() {
@@ -253,15 +252,15 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
 /// one of its asks or the wait is over.
 async fn inbox(
     State(shared): State<Shared>,
-    Extension(role): Extension<Role>,
+    Extension(by): Extension<Asker>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
-    let inbox = next_inbox(&shared, &role, query.as_deref(), &headers).await?;
+    let inbox = next_inbox(&shared, &by, query.as_deref(), &headers).await?;
     let answers = inbox.asks.iter();
     let answers = answers.filter_map(|(ask, _)| fetched(ask, &inbox.now));
     // Before the listener goes, so that no page sees the one without the other.
-    shared.board.fetched(&role, answers.collect());
+    shared.board.fetched(&by, answers.collect());
     if let Some(listener) = inbox.listener.filter(|_| inbox.waited_out) {
         listener.end_quietly();
     }
@@ -269,29 +268,35 @@ async fn inbox(
     let mut asks = Vec::new();
     for (exchange, problems) in &inbox.asks {
         let mut entry = inbox_entry(exchange, problems.as_ref());
+        if inbox.left.contains(&exchange.ask.id) {
+            entry["askedBy"] = "an earlier session".into();
+        }
         if let Some(problems) = told_problems(&exchange.ask, problems.as_ref()) {
-            if shared.board.are_new(&role, &problems) {
+            if shared.board.are_new(&by, &problems) {
                 entry["problems"]["new"] = true.into();
             }
             told.push(problems);
         }
         asks.push(entry);
     }
-    shared.board.told_problems(&role, told);
-    Ok(json_response(
-        &json!({ "cursor": inbox.cursor, "asks": asks }),
-    ))
+    shared.board.told_problems(&by, told);
+    let mut reply = json!({ "cursor": inbox.cursor, "asks": asks });
+    if !inbox.unclaimed.is_empty() {
+        reply["unclaimed"] =
+            json!({ "roles": inbox.unclaimed, "if one is yours": "say it as role" });
+    }
+    Ok(json_response(&reply))
 }
 
 /// The same wait, for a client that doesn't hand anything on yet: it hears how much there is to settle and
 /// no answer, so the page doesn't call one fetched, and says that the client is still there.
 async fn peek(
     State(shared): State<Shared>,
-    Extension(role): Extension<Role>,
+    Extension(by): Extension<Asker>,
     RawQuery(query): RawQuery,
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
-    let inbox = next_inbox(&shared, &role, query.as_deref(), &headers).await?;
+    let inbox = next_inbox(&shared, &by, query.as_deref(), &headers).await?;
     if let Some(listener) = inbox.listener {
         listener.end_quietly();
     }
@@ -299,7 +304,7 @@ async fn peek(
     let mut reply = json!({ "cursor": inbox.cursor, "toSettle": to_settle.count() });
     let told = inbox.asks.iter();
     let told = told.filter_map(|(ask, problems)| told_problems(&ask.ask, problems.as_ref()));
-    if told.into_iter().any(|p| shared.board.are_new(&role, &p)) {
+    if told.into_iter().any(|p| shared.board.are_new(&by, &p)) {
         reply["newProblems"] = true.into();
     }
     Ok(json_response(&reply))
@@ -314,11 +319,15 @@ fn told_problems(ask: &Versioned, problems: Option<&Problems>) -> Option<ToldPro
     })
 }
 
-/// A role's inbox, and how the wait for it went.
+/// A caller's inbox, and how the wait for it went.
 struct Inbox {
     cursor: i64,
     /// Each with what is known to be wrong in its template.
     asks: Vec<(Exchange, Option<Problems>)>,
+    /// Those of them that another session has put up.
+    left: Vec<String>,
+    /// Other roles for which there is something too, and nobody to hear it.
+    unclaimed: Vec<String>,
     now: String,
     /// The caller among the listeners, if it had to wait.
     listener: Option<Listener>,
@@ -328,7 +337,7 @@ struct Inbox {
 
 async fn next_inbox(
     Shared { board, api, .. }: &Shared,
-    role: &Role,
+    by: &Asker,
     query: Option<&str>,
     headers: &HeaderMap,
 ) -> Result<Inbox, Refused> {
@@ -337,37 +346,49 @@ async fn next_inbox(
     let mut waited_out = false;
     let mut listener = None;
     loop {
-        let asked = role.clone();
+        let asked = by.clone();
         let read = move |s: &mut Store| {
-            let cursor = s.owner_cursor(&asked)?;
-            if since == Some(cursor) && !waited_out {
-                return Ok(Err(s.page_cursor()?));
+            let mut cursor = s.owner_cursor(&asked)?;
+            if let Some(since) = since {
+                if !s.has_news(&asked, cursor, since)? {
+                    if !waited_out {
+                        return Ok(Err(s.page_cursor()?));
+                    }
+                    cursor = since;
+                }
             }
-            let mut asks = Vec::new();
+            let (mut asks, mut left) = (Vec::new(), Vec::new());
             for ask in s.unsettled(&asked)? {
+                let whose = s.whose(&ask.ask.id)?;
+                if asked.from.session.is_some()
+                    && !whose.is_some_and(|whose| asked.has_asked(&whose))
+                {
+                    left.push(ask.ask.id.clone());
+                }
                 let problems = s.problems(&ask.ask.id)?;
                 asks.push((ask, problems));
             }
-            Ok(Ok((cursor, asks, s.now())))
+            let unclaimed = s.unclaimed(&asked)?;
+            Ok(Ok(Inbox {
+                cursor,
+                asks,
+                left,
+                unclaimed,
+                now: s.now(),
+                listener: None,
+                waited_out,
+            }))
         };
         let board_at = match board.call(read).await?? {
-            Ok((cursor, asks, now)) => {
-                return Ok(Inbox {
-                    cursor,
-                    asks,
-                    now,
-                    listener,
-                    waited_out,
-                })
-            }
+            Ok(inbox) => return Ok(Inbox { listener, ..inbox }),
             Err(board_at) => board_at,
         };
-        listener.get_or_insert_with(|| board.listen(role));
+        listener.get_or_insert_with(|| board.listen(by));
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
         // The token may have ended during the wait.
-        api.role(headers).await?;
+        api.asker(headers).await?;
     }
 }
 
@@ -421,10 +442,10 @@ struct SettleBody {
 
 async fn settle(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<SettleBody>,
+    Call(by, body): Call<SettleBody>,
 ) -> Result<Response, Refused> {
     let settle = move |s: &mut Store| {
-        let out = s.settle(&role, &body.id, body.answer_version, body.record.as_deref());
+        let out = s.settle(&by, &body.id, body.answer_version, body.record.as_deref());
         or_answer(s, out.map(|locked| whole(&locked)))
     };
     board
@@ -436,10 +457,10 @@ async fn settle(
 /// What the owner said elsewhere (ADR-0021): the one call by which a role puts an answer on the board.
 async fn relay(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, relayed): Call<Relayed>,
+    Call(by, relayed): Call<Relayed>,
 ) -> Result<Response, Refused> {
     let relay = move |s: &mut Store| {
-        let out = s.relay(&role, relayed.clone());
+        let out = s.relay(&by, relayed.clone());
         or_answer(s, out.map(|locked| whole(&locked)))
     };
     board.call(relay).await??.map(|reply| json_response(&reply))
@@ -455,10 +476,10 @@ struct WithdrawBody {
 
 async fn withdraw(
     State(Shared { board, .. }): State<Shared>,
-    Call(role, body): Call<WithdrawBody>,
+    Call(by, body): Call<WithdrawBody>,
 ) -> Result<Response, Refused> {
     let withdraw = move |s: &mut Store| {
-        let out = s.withdraw(&role, &body.id, body.version, &body.reason);
+        let out = s.withdraw(&by, &body.id, body.version, &body.reason);
         or_answer(s, out.map(|taken| withdrawn_reply(&taken)))
     };
     board
@@ -481,7 +502,7 @@ fn withdrawn_reply(Exchange { ask, answer }: &Exchange) -> Value {
 /// a file that ask names.
 async fn mine(
     State(Shared { board, .. }): State<Shared>,
-    Extension(role): Extension<Role>,
+    Extension(by): Extension<Asker>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refused> {
     let (id, file) = match query.as_deref().filter(|q| !q.is_empty()) {
@@ -491,7 +512,7 @@ async fn mine(
         })?,
     };
     if let (Some(id), Some(file)) = (id.clone(), file) {
-        let read = move |s: &mut Store| s.readable_file(&role, &id, file);
+        let read = move |s: &mut Store| s.readable_file(&by, &id, file);
         let file = board.call(read).await??;
         return file.map(blob_response).ok_or_else(|| {
             Refused::new(
@@ -503,13 +524,13 @@ async fn mine(
     }
     let read = move |s: &mut Store| match &id {
         Some(id) => {
-            let exchange = s.readable(&role, id)?;
+            let exchange = s.readable(&by, id)?;
             let mut reply = whole(&exchange);
             let problems = s.problems(&exchange.ask.id)?;
             put_problems(&mut reply, &exchange.ask, problems.as_ref());
             Ok(reply)
         }
-        None => list(s, &role),
+        None => list(s, &by),
     };
     Ok(json_response(&board.call(read).await??))
 }
@@ -525,10 +546,10 @@ fn wanted(query: &str) -> Option<(Option<String>, Option<BlobId>)> {
     is_id.then(|| (Some(id.to_owned()), file))
 }
 
-fn list(store: &Store, role: &Role) -> crate::Result<Value> {
-    let topics = store.topics_of_others(role)?;
+fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
+    let topics = store.topics_of_others(by)?;
     let mut asks = Vec::new();
-    for ask in store.list(Some(role), None)? {
+    for ask in store.seen_by(by)? {
         let answer = store.answer(&ask.id)?;
         let state = state(&ask, answer.as_ref());
         let refs = ask.doc.get("refs");

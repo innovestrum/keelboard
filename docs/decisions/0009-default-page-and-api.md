@@ -105,7 +105,7 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
 - **`autoSendSecs`** is `KEELBOARD_AUTO_SEND_SECS`: how long the owner has to be away before the page sends by itself, if they want that (#102).
 - **`projects`**, by key: what each is called, and `refLinks`, [where a ref leads](#where-a-ref-leads), by its name (#69). `letters` are those of its mark, and `seen` is its place in the order in which the board first saw them; a name can be null. An ask has the key of its own in `project`, empty for one on a board without `KEELBOARD_PROJECT_NAME`. With one project the page has its name at the top (0025).
-- **In `listening`** a role of another project than the board's own has that in front, `garden-shop:engineering`.
+- **In `listening`** a role of another project than the board's own has that in front, `garden-shop:engineering`. An ask of a session has `listening` itself: another session of the role isn't told of its answer ([0026](0026-roles-and-sessions.md)). **`who`** on an ask is what the page calls whoever asks, and `noRole` says that nobody has said a role.
 
 ### Long-poll
 
