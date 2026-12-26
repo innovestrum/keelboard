@@ -2,7 +2,7 @@
 
 The board runs already (`docs/run.md`, By hand). **Owner's yes** = ask in chat before the step; one question can cover both.
 
-1. **Owner's yes (installs a program).** In the primary checkout on `main`: `cargo install --path . --locked`. It needs Rust, and `~/.cargo/bin` in the session's `PATH`. After that it comes with each upgrade of their board, which needs no new yes (`update-issue-status`).
+1. **Owner's yes (installs a program).** In the primary checkout on `main`: `cargo install --path . --locked --root ~/.local`, where the plugin looks too. It needs Rust, and `~/.local/bin` in the session's `PATH`. After that it comes with each upgrade of their board, which needs no new yes (`update-issue-status`).
 2. **Owner's yes (changes their Claude settings).** In `.claude/settings.local.json` of the primary checkout, which git ignores:
 
    ```json
