@@ -71,6 +71,15 @@ and on Linux.
 
 You do both steps once, and then it works in all your projects.
 
+The plugin itself is a few small files. **The program comes from the internet, and the plugin downloads it by
+itself** when you open Claude Code: one file of about 5 MB, from
+[keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases) into `~/.local/bin`. Then it
+starts the board. [More about that](docs/agents.md#the-first-start).
+
+<!-- TODO(ADR-0023): with the first release its text takes the place of this whole Install. -->
+There is no release yet, so for now nothing is downloaded: step 2 builds the program on your computer. That
+takes [Rust](https://rustup.rs), a C compiler and a minute or two.
+
 **1. Get the plugin,** in a terminal:
 
 ```sh
@@ -78,7 +87,7 @@ claude plugin marketplace add innovestrum/keelboard
 claude plugin install keelboard@keelboard
 ```
 
-**2. Get the program.** Open Claude Code in any project and type:
+**2. Build the program.** Open Claude Code in any project and type:
 
 ```
 /keelboard:setup
@@ -87,10 +96,6 @@ claude plugin install keelboard@keelboard
 It shows what it will install, waits for your yes, and does the rest. From then on the questions from
 every project are on the page, and each one says which project it is from. You can also look at one
 project alone.
-
-<!-- TODO(ADR-0023): with the first release this goes, up to the end of the paragraph. -->
-There is no release yet. Until then the set-up builds the program on your computer, which takes
-[Rust](https://rustup.rs), a C compiler and a minute or two.
 
 It also asks **who opens the board:**
 

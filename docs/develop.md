@@ -40,6 +40,7 @@ gh workflow run programs                          # by hand; --ref <branch> for 
 gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
 .github/scripts/program_try.sh target/release/keelboard 0.1.0-dev      # what each of them goes through
 python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
+cargo test --test first_start                     # what the plugin does with it where there is no program
 ```
 
 **The workflow is red and names a crate without a licence text?** Copy the text from the crate's repository into [`.github/licences/`](../.github/licences/README.md). `LICENSES.txt` on your own computer, with the Rust version of the `Dockerfile`:
@@ -73,7 +74,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs |
-| `plugin/get.sh` | Fetches the ready-made program ([ADR-0023](decisions/0023-ready-made-programs.md)) |
+| `plugin/get.sh`, `plugin/first-start.sh` | Fetches the ready-made program, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 

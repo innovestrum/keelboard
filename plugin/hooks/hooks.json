@@ -20,6 +20,11 @@
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/first-start.sh\" say",
+            "timeout": 5
           }
         ]
       }

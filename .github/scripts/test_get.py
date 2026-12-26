@@ -134,6 +134,17 @@ class Get(unittest.TestCase):
         self.assertEqual(self.texts.stat().st_mode & 0o777, 0o644)
         self.assert_nothing_else()
 
+    def test_leaves_one_that_came_meanwhile_if_told_so(self):
+        """Somebody builds the program while this one is on its way."""
+        path = self.pretend(chmod='printf built >"$HOME/.local/bin/keelboard"; exec /bin/chmod "$@"')
+        done = self.get("--if-none", path=path)
+        self.assertIn("is there by now", done.stderr)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual([p.name for p in self.program.parent.iterdir()], ["keelboard"])
+        self.assertEqual(self.program.read_bytes(), b"built")
+        self.program.unlink()
+        self.assertEqual(self.get("--if-none").returncode, 0)
+
     def test_takes_another_folder(self):
         folder = self.root / "with a space"
         self.assertEqual(self.get(folder).returncode, 0)
@@ -176,15 +187,15 @@ class Get(unittest.TestCase):
         self.older()
         plain, place = serve(self)
         place.files = self.place.files
-        self.assert_refused(self.get(url=plain), "nothing to download")
+        self.assert_refused(self.get(url=plain), f"{plain} could not be reached")
         self.place.redirect = plain
-        self.assert_refused(self.get(), "nothing to download")
+        self.assert_refused(self.get(), "could not be reached")
         self.assertEqual((self.place.asked, place.asked), (["/SHA256SUMS"], []))
 
     def test_refuses_a_certificate_nobody_vouches_for(self):
         self.older()
         self.trusted = self.certificate("another")
-        self.assert_refused(self.get(), "nothing to download")
+        self.assert_refused(self.get(), "could not be reached")
         self.assertEqual(self.place.asked, [])
 
     def test_keeps_the_old_one_if_the_download_fails(self):
@@ -232,6 +243,14 @@ class Get(unittest.TestCase):
                 self.assertEqual(list(folder.parent.iterdir()), [folder])
                 folder.rmdir()
 
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_names_the_folder_it_cannot_write_into(self):
+        """Not every mkdir and mktemp does."""
+        folder = self.root / "shut"
+        folder.mkdir(mode=0o555)
+        self.assertIn(f"nothing can be written into {folder}", self.get(folder).stderr)
+        self.assertIn(f"the folder {folder}/deeper could not be made", self.get(folder / "deeper").stderr)
+
     def test_says_that_it_needs_curl(self):
         self.older()
         path = self.pretend(uname='[ "$1" = -s ] && echo Linux || echo x86_64')
@@ -245,8 +264,17 @@ class Get(unittest.TestCase):
     def test_says_how_to_build_where_there_is_no_ready_one(self):
         self.older()
         path = self.pretend(uname='[ "$1" = -s ] && echo FreeBSD || echo riscv64')
-        self.assert_refused(self.get(path=path), "FreeBSD on riscv64", "cargo install --git")
-        self.assert_refused(self.get(url=self.url + "/no-release"), "nothing to download", "cargo install --git")
+        for done, words in ((self.get(path=path), "FreeBSD on riscv64"),
+                            (self.get(url=self.url + "/no-release"), "nothing to download")):
+            self.assert_refused(done, words, "cargo install --git")
+            self.assertEqual(done.returncode, 3)
+
+    def test_a_network_that_is_down_is_no_reason_to_build(self):
+        self.older()
+        done = self.get(url="https://127.0.0.1:1")
+        self.assert_refused(done, "could not be reached")
+        self.assertNotIn("cargo", done.stderr)
+        self.assertEqual(done.returncode, 1)
 
     def test_takes_the_program_for_the_chip_under_rosetta(self):
         self.place.files = {"keelboard-Darwin-arm64": STAND_IN, TEXTS: b"licences"}

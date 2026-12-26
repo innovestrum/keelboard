@@ -2,7 +2,8 @@
 # Starts the keelboard program for the plugin's hooks and its MCP server (ADR-0018, ADR-0025):
 #   run.sh hook <name> [...]    run.sh mcp
 #
-# Every session of every project comes here, so without the program it does nothing and shows no error.
+# Every session of every project comes here, so without the program it shows no error, and only the start of a
+# session does something: it gets it.
 
 export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 
@@ -17,6 +18,7 @@ done
 
 if [ "$1" = hook ]; then
     echo "keelboard: no program here that knows the hook $2" >&2
+    [ "$2" != start-board ] || sh "${0%/*}/first-start.sh"
     exit 0
 fi
 
