@@ -42,7 +42,7 @@ The key is made of the folder's name. A second folder of that name gets `garden-
 ### What starts it
 
 - **The plugin's start hook,** in any project: it writes the project down, starts the board if it doesn't run, and tells it the name. The very first time on a computer it says one line in the chat, with the address. After that it is silent.
-- **With nobody at the session,** as with `claude -p`, a project that isn't known yet stays unknown. If the session names a board itself, by `KEELBOARD_URL`, the project is written down, so that the next session finds its asks. In the home folder or a temporary one it takes a token: there is no project that a role's name could belong to.
+- **With nobody at the session,** as with `claude -p`, a project that isn't known yet stays unknown. If the session names a board itself, by `KEELBOARD_URL`, and comes with no token, the project is written down, so that the next session finds its asks. One with a token is in the board's own project and leaves nothing behind. In the home folder or a temporary one it takes a token: there is no project that a role's name could belong to.
 - **The commands,** which nobody has to know: `keelboard disconnect` leaves a project out, `join` brings it back, `connect` gives it a board of its own, `board` changes the one board, or names one that runs in Docker.
 - **A project that was connected before** keeps its board. `keelboard join` moves it over; the asks on the old board stay there.
 - **`/keelboard:setup`** is needed only for the program, for other devices and to look what is wrong. It writes nothing into a project any more, and the first question on the board is gone with it.
