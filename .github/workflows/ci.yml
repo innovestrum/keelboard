@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # Skipped on a push to `main`: with no word from here everything runs. The script goes by this name.
+      # Skipped on a push to `main`: with no word from here, or when this job fails, everything runs. The script goes by this name.
       - name: Look for a whole green run
         id: look
         if: github.base_ref == 'main'
@@ -34,7 +34,7 @@ jobs:
         run: python3 .github/scripts/what_changed.py
   rust:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     # Two halves of about the same time, by the names of the files in tests/. Each pattern is the other's opposite,
     # so a new file is in one of them.
     strategy:
@@ -64,7 +64,7 @@ jobs:
           cargo build --locked --examples
   msrv:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,7 +84,7 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
   size:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -99,7 +99,7 @@ jobs:
   # Node and Chrome come with the runner image. Without either the test fails, it doesn't skip.
   page:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -129,7 +129,7 @@ jobs:
           exit "$failed"
   container:
     needs: changes
-    if: needs.changes.outputs.code != 'false'
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
