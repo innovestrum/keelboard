@@ -60,7 +60,8 @@ const askOf = (id, more = {}) => ({
   title: `Title ${id}`, question: `Question ${id}?`, status: "open", createdAt: T1, role: "engineering",
   options: OPTIONS, recommended: "a", ...more,
 });
-const push = (id, more) => board("push", { id, ask: askOf(id, more) });
+/** `from` is what the agent's program says beside its role: its session, and what the page calls it. */
+const push = (id, { from, ...more } = {}) => board("push", { id, from, ask: askOf(id, more) });
 const answerTo = (id) => board("answer", { id });
 
 const browser = await Browser.start();

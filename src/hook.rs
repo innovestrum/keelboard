@@ -23,6 +23,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
+use crate::session::Claude;
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -107,9 +108,10 @@ fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
     Err(Left::Unfit(why.into()))
 }
 
-/// At the start of a session: starts the board that its project is on, if it is one that is started from here,
-/// and tells it what the project is called. Returns the address of a board that this has made.
-pub fn start_board() -> Result<Option<String>, ConnectError> {
+/// At the start of a session, after `/clear` too: writes down which one it is, starts the board that its project is
+/// on, if it is one that is started from here, and tells it what the project is called. Returns the address of a
+/// board that this has made.
+pub fn start_board(input: impl Read) -> Result<Option<String>, ConnectError> {
     let Some((folder, goes_elsewhere)) = plugin_project() else {
         return Ok(None);
     };
@@ -118,6 +120,10 @@ pub fn start_board() -> Result<Option<String>, ConnectError> {
         Place::New(_) if is_attended() => project::enter(&folder)?,
         here => here,
     };
+    if matches!(here, Place::Own(_) | Place::Member(_)) {
+        // Without it the session has the inbox of its whole role.
+        let _ = Call::read(input).map(|call| call.note_session());
+    }
     match here {
         Place::Own(project) if !goes_elsewhere => {
             project.start()?;
@@ -177,7 +183,7 @@ pub fn say_where(input: impl Read) -> Result<Value, Left> {
 
 /// The address of the board that takes the questions of the call.
 fn can_go_up(call: &Call) -> Result<String, Left> {
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     client.cursor()?;
     let page = client.page();
     Round::new(client, call, call.asks()?)?;
@@ -200,7 +206,7 @@ fn line_for(page: Result<String, Left>) -> Result<String, Left> {
 pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left> {
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     let cursor = client.cursor()?;
     let round = Round::new(client.within(CALL), &call, call.asks()?)?;
     Ok(call.answered(&round.wait(cursor, until)?))
@@ -216,7 +222,12 @@ pub fn chat_went_on(
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
     match &*call.event {
-        "UserPromptSubmit" => return in_text::owner_wrote(&call),
+        "UserPromptSubmit" => {
+            if ClientConfig::from_env().is_ok() {
+                call.note_session();
+            }
+            return in_text::owner_wrote(&call);
+        }
         "SessionEnd" => in_text::session_ended(&call)?,
         _ => {}
     }
@@ -242,7 +253,7 @@ pub fn chat_went_on(
 /// `put_off` gets what the owner had written with "later" on an ask that they have answered in the chat now.
 /// What goes wrong with one ask doesn't keep the others.
 fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     let mine = client.mine()?;
     let client = client.within(CALL);
     let left = mine["asks"].as_array().into_iter().flatten();
@@ -376,6 +387,8 @@ struct Call {
     /// The questions had the board's address in them.
     was_marked: bool,
     session: String,
+    /// The title that somebody has given the session, or the name of the agent that it runs as.
+    session_name: Option<String>,
     /// The name of the directory Claude works in: the owner may have several sessions.
     place: String,
     /// Claude's last one, at the end of a turn.
@@ -407,6 +420,10 @@ impl Call {
             || "a session".into(),
             |name| name.to_string_lossy().into_owned(),
         );
+        let title = take("session_title").as_str().map(str::to_owned);
+        let agent = take("agent_type").as_str().map(str::to_owned);
+        // With an id it is a subagent, and the session goes by another name.
+        let agent = agent.filter(|_| take("agent_id").is_null());
         let mut input = serde_json::from_value(take("tool_input")).unwrap_or_default();
         let mut response = take("tool_response");
         let mut was_marked = unmark(&mut input);
@@ -420,11 +437,27 @@ impl Call {
             response,
             was_marked,
             session,
+            session_name: title.or(agent),
             place,
             message: text(take("last_assistant_message")),
             prompt: text(take("prompt")),
             prompt_id: text(take("prompt_id")),
         })
+    }
+
+    /// For the board, as this session.
+    fn client(&self) -> Result<Client, Left> {
+        let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+        Ok(client.at(Claude::of_command(), Some(&self.session)))
+    }
+
+    /// For the other processes of the session, so that they know which one it is.
+    fn note_session(&self) {
+        if let Some(claude) = Claude::of_command() {
+            if let Err(e) = claude.is_at(&self.session, self.session_name.as_deref()) {
+                eprintln!("keelboard: the session can't be written down: {e}");
+            }
+        }
     }
 
     /// The questions as asks, with random ids.

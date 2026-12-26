@@ -1175,6 +1175,8 @@ fn the_end_of_the_session_takes_the_asks_back_and_leaves_an_answer_in_the_inbox(
     let line = format!("{program} hook ask-user-question --wait 30s <&3 & wait");
     let mut shell = Command::new("sh");
     shell.args(["-c", &format!("exec 3<&0; {line}")]);
+    // Nor does it see the settings of whoever runs the tests.
+    shell.env_clear();
     for (name, value) in session.get_envs() {
         shell.env(name, value.unwrap());
     }

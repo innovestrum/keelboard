@@ -178,11 +178,16 @@ impl Command {
             return Ok(Command::Serve);
         };
         if let Some(parse) = name.to_str().and_then(agent::parser) {
-            let args = Arguments::read(args)?;
-            return match args.wants_help() {
-                true => Ok(Command::AgentHelp),
-                false => parse(args).map(Command::Agent),
-            };
+            let mut args = Arguments::read(args)?;
+            if args.wants_help() {
+                return Ok(Command::AgentHelp);
+            }
+            let role = args.take("--role");
+            let command = parse(args)?;
+            return Ok(Command::Agent(match role {
+                Some(role) => AgentCommand::As(role, Box::new(command)),
+                None => command,
+            }));
         }
         match name.to_str() {
             Some("doctor") => no_arguments("doctor", args).map(|()| Command::Doctor),

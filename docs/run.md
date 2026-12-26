@@ -32,7 +32,7 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 | `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS` and `KEELBOARD_ROLE_NAME` |
 | `keelboard connect` | gives it [a board of its own](#more-than-one-board) |
 
-- **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called. Nothing is in a project itself, so nobody else in a team gets it with the code.
+- **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called, and `_sessions/`, which says which sessions of Claude Code are open. Nothing is in a project itself, so nobody else in a team gets it with the code.
 - **A project** is the git repository that a folder is in, or else the folder. Subfolders and Claude Code's worktrees belong to it; a worktree elsewhere is a project of its own. Your home folder, `/` and temporary folders are none.
 - **If you move or rename a project's folder,** it is a new project, unless you change its path in its `project.json` first.
 - **A command finds the project by the folder** you are in. A `KEELBOARD_*` variable of your terminal goes before a setting.

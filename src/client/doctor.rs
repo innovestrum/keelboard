@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::http::{exchange, Broken, Dial, Request, Stream};
 use super::text::shown;
-use super::{Caller, Client, ClientError};
+use super::{Caller, Client, ClientError, Identity};
 use crate::config::{
     has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, OUTSIDE_PORT,
 };
@@ -315,7 +315,10 @@ fn try_at(home: &Address, at: SocketAddr) -> Way {
         content_type: "",
         body: Vec::new(),
     };
-    let somebody = Caller::Role(Role::new("doctor").expect("this name is well-formed"));
+    let somebody = Identity {
+        caller: Caller::Role(Role::new("doctor").expect("this name is well-formed")),
+        from: None,
+    };
     let host = home.authority();
     match exchange(&Network(at), &host, &somebody, &request, REPLY_WITHIN) {
         Ok(reply) if reply.status >= 500 => Way::Unknown,

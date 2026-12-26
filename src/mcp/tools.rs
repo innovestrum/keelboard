@@ -2,6 +2,7 @@
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -12,6 +13,7 @@ use crate::client::{
 };
 use crate::config::{ClientConfig, ClientConfigError};
 use crate::model::Relayed;
+use crate::session::Claude;
 use crate::templates::guide;
 
 pub const PUSH: &str = "push";
@@ -37,6 +39,9 @@ impl From<ClientError> for Failed {
         Failed::Call(error)
     }
 }
+
+/// The first one that the agent has said, for a client of which no session is known: it has said it once.
+static ROLE: OnceLock<String> = OnceLock::new();
 
 type Result<T> = std::result::Result<T, Failed>;
 
@@ -78,12 +83,15 @@ fn refusal(mut json: Value, class: Class) -> (String, bool) {
     (json_line(&json), true)
 }
 
+/// Each takes a `role`, also those that say nothing of it: an agent may well say it every time.
 fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
+    let role = args.text("role")?;
+    let role = role.as_deref();
     match tool {
-        PUSH => push(args),
-        "inbox" => inbox(args),
-        "settle" => settle(args),
-        "relay" => relay(args),
+        PUSH => push(args, role),
+        "inbox" => inbox(args, role),
+        "settle" => settle(args, role),
+        "relay" => relay(args, role),
         "withdraw" => {
             let (id, version) = (args.text("id")?, args.number("version")?);
             let reason = args.text("reason")?;
@@ -91,22 +99,35 @@ fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
             let (Some(id), Some(version), Some(reason)) = (id, version, reason) else {
                 return usage("it takes id, version and reason");
             };
-            Ok(client()?.withdraw(&id, version, &reason)?)
+            Ok(client(role)?.withdraw(&id, version, &reason)?)
         }
-        TEMPLATE => template(args),
-        _ => mine(args),
+        TEMPLATE => template(args, role),
+        _ => mine(args, role),
     }
 }
 
 /// Made for each call: a token that was replaced in its file counts at once, and a server without one
 /// starts and can say so.
-fn client() -> Result<Client> {
+fn client(role: Option<&str>) -> Result<Client> {
     let config = ClientConfig::from_env().map_err(Failed::Setup)?;
     let note = |line: &str| drop(writeln!(io::stderr(), "keelboard: {}", plain(line)));
-    Ok(Client::new(config).on_notice(note))
+    let claude = Claude::of_server();
+    let client = Client::new(config).on_notice(note).at(claude, None);
+    if let Some(role) = role {
+        let client = client.with_role(role)?;
+        let _ = ROLE.set(role.to_owned());
+        return Ok(client);
+    }
+    match ROLE
+        .get()
+        .filter(|_| claude.and_then(Claude::session).is_none())
+    {
+        Some(role) => Ok(client.with_role(role)?),
+        None => Ok(client),
+    }
 }
 
-fn push(mut args: Arguments) -> Result<Value> {
+fn push(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (id, version) = (args.text("id")?, args.number("version")?);
     let (ask, publish) = (args.object("ask")?, args.flag("publish")?);
     args.no_more()?;
@@ -115,24 +136,27 @@ fn push(mut args: Arguments) -> Result<Value> {
             for (field, path) in paths_in(&ask) {
                 absolute(&field, path)?;
             }
-            Ok(client()?.push(&id, ask, version)?)
+            // Some put it where the ask has a place for it. In a correction it is what the board has written there.
+            let in_ask = ask.get("role").filter(|_| version.is_none());
+            let in_ask = in_ask.and_then(Value::as_str).map(str::to_owned);
+            Ok(client(role.or(in_ask.as_deref()))?.push(&id, ask, version)?)
         }
-        (Some(id), None, true, Some(version)) => Ok(client()?.publish(&id, version)?),
+        (Some(id), None, true, Some(version)) => Ok(client(role)?.publish(&id, version)?),
         _ => usage("it takes id and ask, or id, version and publish: true"),
     }
 }
 
-fn inbox(mut args: Arguments) -> Result<Value> {
+fn inbox(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (wait, since) = (args.number("waitSeconds")?, args.number("since")?);
     args.no_more()?;
     match (wait.unwrap_or_default(), since) {
-        (0, None) => Ok(client()?.inbox()?),
+        (0, None) => Ok(client(role)?.inbox()?),
         (0, Some(_)) => {
             usage("since goes with waitSeconds; without it the inbox always has everything")
         }
         (secs @ 1..=LONGEST_WAIT, since) => {
             let limit = Duration::from_secs(secs.unsigned_abs());
-            match client()?.wait(since, limit)? {
+            match client(role)?.wait(since, limit)? {
                 Waited::New(inbox) | Waited::TimeOver(inbox) => Ok(inbox),
             }
         }
@@ -143,7 +167,7 @@ fn inbox(mut args: Arguments) -> Result<Value> {
 }
 
 /// One of the two has to be there: without it a forgotten version would take note of a removal.
-fn settle(mut args: Arguments) -> Result<Value> {
+fn settle(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (id, version) = (args.text("id")?, args.number("answerVersion")?);
     let (removed, record) = (args.flag("removed")?, args.text("record")?);
     args.no_more()?;
@@ -152,11 +176,11 @@ fn settle(mut args: Arguments) -> Result<Value> {
         (Some(id), None, true) => (id, Settles::Removal),
         _ => return usage("it takes id, and answerVersion or removed: true"),
     };
-    let settled = client()?.settle(&id, what, record.as_deref())?;
+    let settled = client(role)?.settle(&id, what, record.as_deref())?;
     Ok(without_ask(settled))
 }
 
-fn relay(mut args: Arguments) -> Result<Value> {
+fn relay(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (id, version) = (args.text("id")?, args.number("version")?);
     let (choice, quote) = (args.text("choice")?, args.text("quote")?);
     let choices = args.take("choices", "a list of keys", |keys| {
@@ -176,7 +200,7 @@ fn relay(mut args: Arguments) -> Result<Value> {
         link,
         record,
     };
-    Ok(without_ask(client()?.relay(&relayed)?))
+    Ok(without_ask(client(role)?.relay(&relayed)?))
 }
 
 /// The agent knows what it asked, and has just written the decision down. `mine` has the texts for 7 more days.
@@ -187,22 +211,22 @@ fn without_ask(mut settled: Value) -> Value {
     settled
 }
 
-fn mine(mut args: Arguments) -> Result<Value> {
+fn mine(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (id, dir) = (args.text("id")?, args.text("dir")?);
     args.no_more()?;
     match (id, dir) {
-        (None, None) => Ok(client()?.mine()?),
-        (Some(id), None) => Ok(client()?.read(&id)?),
+        (None, None) => Ok(client(role)?.mine()?),
+        (Some(id), None) => Ok(client(role)?.read(&id)?),
         (Some(id), Some(dir)) => {
             let dir = absolute("dir", &dir)?;
-            Ok(client()?.read_with_files(&id, &dir)?)
+            Ok(client(role)?.read_with_files(&id, &dir)?)
         }
         (None, Some(_)) => usage("dir goes with id"),
     }
 }
 
 /// All but `guide`, which is text: see [`call`].
-fn template(mut args: Arguments) -> Result<Value> {
+fn template(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (action, name) = (args.text("action")?, args.text("name")?);
     let path = |args: &mut Arguments, field| -> Result<Option<PathBuf>> {
         let path = args.text(field)?;
@@ -213,7 +237,7 @@ fn template(mut args: Arguments) -> Result<Value> {
     args.no_more()?;
     let action = action.as_deref().unwrap_or_default();
     match (action, name, path, version, ask) {
-        ("list", None, None, None, None) => Ok(client()?.templates()?),
+        ("list", None, None, None, None) => Ok(client(role)?.templates()?),
         ("try", None, Some(path), None, ask) => {
             // Its own files too: from where this server runs, a relative path is another file.
             for (field, path) in ask.iter().flat_map(|ask| ask_paths(ask)) {
@@ -222,13 +246,13 @@ fn template(mut args: Arguments) -> Result<Value> {
             Ok(try_template(&path, ask.as_deref(), None)?)
         }
         ("save", Some(name), Some(path), version, None) => {
-            Ok(client()?.save_template(&name, &path, version)?)
+            Ok(client(role)?.save_template(&name, &path, version)?)
         }
         ("read", Some(name), path, version, None) => {
-            Ok(client()?.read_template(&name, version, path.as_deref())?)
+            Ok(client(role)?.read_template(&name, version, path.as_deref())?)
         }
         ("remove", Some(name), None, Some(version), None) => {
-            Ok(client()?.remove_template(&name, version)?)
+            Ok(client(role)?.remove_template(&name, version)?)
         }
         _ => usage(
             "list and guide take nothing more; try takes path, and ask; save name, path, and version to replace; \

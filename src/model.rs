@@ -133,9 +133,9 @@ impl Role {
         format!("{}{}", self.prefix(), self.name)
     }
 
-    /// Whose ask this is, by its full id and the role in it.
-    pub(crate) fn of_ask(id: &str, name: &str) -> Result<Self, Error> {
-        let project = project_in(id).map(ProjectKey::new).transpose()?;
+    /// The same back from [`Role::key`].
+    pub(crate) fn from_key(key: &str) -> Result<Self, Error> {
+        let (project, name) = with_project(key)?;
         Ok(Role::new(name)?.of(project))
     }
 

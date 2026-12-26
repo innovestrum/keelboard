@@ -1,0 +1,221 @@
+//! Which session of Claude Code a call comes from, and which ones there are (ADR-0026). The plugin's hooks, its MCP
+//! server and the agent's shell are processes of their own, and each knows something else of the session: after
+//! `/clear` the server still has the id that it was started with. What they have in common is the process of
+//! Claude Code. So for each of those there is a file in `~/.keelboard/_sessions`, which the hooks write.
+//!
+//! Beside it is one that the MCP server keeps locked for as long as Claude Code runs. However that ends, the system
+//! takes the lock away, and the session is gone: nobody has to say it, and nothing has to be sent again and again.
+
+use std::fs::{self, DirBuilder, File, TryLockError};
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::process::parent_id;
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+
+use crate::asker::{name, Said, MAX_THERE};
+use crate::config::home_folder;
+use crate::project;
+
+/// No key of a project has a `_`.
+const FOLDER: &str = "_sessions";
+/// In what Claude Code starts for a hook or its shell. Its MCP servers have it only from another Claude Code that
+/// theirs was started in, so they must not go by it.
+const CLAUDE: &str = "CLAUDE_PID";
+/// In all that it starts.
+const SESSION_ID: &str = "CLAUDE_CODE_SESSION_ID";
+/// As long as the board remembers an ask that has ended. A session that is resumed until then still has its role.
+const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// What is known of the session that a Claude Code is at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Session {
+    pub id: String,
+    /// The title that somebody has given it, or the name of the agent that it runs as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The first one that was said in it. Its subagents may have others, and say them with each call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<Said>,
+}
+
+impl Session {
+    /// One of which only the id is known.
+    pub fn of(id: &str) -> Self {
+        Session {
+            id: id.into(),
+            name: None,
+            role: None,
+        }
+    }
+}
+
+/// The Claude Code that has started this process, by its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Claude(u32);
+
+impl Claude {
+    /// For a hook, or a command in the agent's shell.
+    pub fn of_command() -> Option<Self> {
+        std::env::var(CLAUDE).ok()?.parse().ok().map(Claude)
+    }
+
+    /// For an MCP server, which Claude Code starts itself. Another client has none, though its number may have
+    /// been that of a Claude Code.
+    pub fn of_server() -> Option<Self> {
+        std::env::var_os(SESSION_ID).map(|_| Claude(parent_id()))
+    }
+
+    pub fn session(self) -> Option<Session> {
+        read(&folder()?.join(self.record()))
+    }
+
+    /// Notes at which session this one is now. A title may have been given since, and one that is resumed goes on
+    /// with its role.
+    pub fn is_at(self, id: &str, given: Option<&str>) -> io::Result<()> {
+        let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+        make(&folder)?;
+        let found = self.session();
+        let mut before = found.clone();
+        if before.as_ref().is_none_or(|session| session.id != id) {
+            // It can be resumed, and this file is another one's now.
+            if let Some(left) = before.take() {
+                write(&folder, &past(&left.id), &left)?;
+            }
+            // It may have been at several. A role that it has said in one of them is its role.
+            let others = all(&folder).map(|(_, session)| session);
+            let others = others.chain(read(&folder.join(past(id))));
+            before = others
+                .filter(|s| s.id == id)
+                .max_by_key(|s| s.role.is_some());
+            clear(&folder);
+        }
+        let new = Session {
+            id: id.into(),
+            name: given
+                .and_then(name)
+                .or_else(|| before.as_ref()?.name.clone()),
+            role: before.and_then(|before| before.role),
+        };
+        if found.as_ref() == Some(&new) {
+            // Its age says when the session was last heard of. Written again, it could undo what `says` has just
+            // written.
+            let record = File::options().write(true).open(folder.join(self.record()));
+            return record?.set_modified(SystemTime::now());
+        }
+        write(&folder, &self.record(), &new)
+    }
+
+    /// Notes the role that was said, if it is the first one of the session.
+    pub fn says(self, role: &Said) -> io::Result<()> {
+        match (folder(), self.session()) {
+            (Some(folder), Some(session)) if session.role.is_none() => {
+                let role = Some(role.clone());
+                write(&folder, &self.record(), &Session { role, ..session })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn record(self) -> String {
+        format!("{}.json", self.0)
+    }
+
+    fn lock(self) -> String {
+        format!("{}.lock", self.0)
+    }
+
+    /// From now on, and until this process ends, the session of this Claude Code is there. Two servers of one
+    /// Claude Code take turns.
+    pub fn stays(self) {
+        thread::spawn(move || {
+            let held = self.hold();
+            // A filesystem without locks: then no session is there for the others, and each has all of its role.
+            while held.is_ok() {
+                thread::park();
+            }
+        });
+    }
+
+    fn hold(self) -> io::Result<File> {
+        let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+        make(&folder)?;
+        let lock = File::create(folder.join(self.lock()))?;
+        lock.lock()?;
+        Ok(lock)
+    }
+
+    fn is_there(self, folder: &Path) -> bool {
+        let lock = File::open(folder.join(self.lock()));
+        // Shared: those who look don't get in each other's way.
+        lock.is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
+    }
+}
+
+/// The sessions that run on this computer.
+pub(crate) fn there() -> Vec<String> {
+    let Some(folder) = folder() else {
+        return Vec::new();
+    };
+    let there = all(&folder).filter(|(claude, _)| claude.is_there(&folder));
+    there
+        .map(|(_, session)| session.id)
+        .take(MAX_THERE)
+        .collect()
+}
+
+fn folder() -> Option<PathBuf> {
+    Some(project::root(&home_folder()?).join(FOLDER))
+}
+
+fn make(folder: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
+fn all(folder: &Path) -> impl Iterator<Item = (Claude, Session)> {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    files.filter_map(|file| {
+        let path = file.path();
+        let claude = path.file_stem()?.to_str()?.parse().ok().map(Claude)?;
+        let is_record = path.extension().is_some_and(|end| end == "json");
+        is_record.then(|| Some((claude, read(&path)?))).flatten()
+    })
+}
+
+/// Where a session's record is once its Claude Code is at another one. The id is another program's word, and may
+/// not lead out of the folder; nor may it look like the number of a process.
+fn past(id: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    let id: String = id.chars().filter(|c| is_plain(*c)).take(100).collect();
+    format!("past-{id}.json")
+}
+
+/// Written beside and renamed: a reader finds the old one or the new one.
+fn write(folder: &Path, record: &str, session: &Session) -> io::Result<()> {
+    let beside = folder.join(format!(".{record}-{}", std::process::id()));
+    fs::write(&beside, serde_json::to_vec(session)?)?;
+    fs::rename(&beside, folder.join(record))
+}
+
+fn read(record: &Path) -> Option<Session> {
+    serde_json::from_slice(&fs::read(record).ok()?).ok()
+}
+
+/// Takes away what is left of sessions that ended long ago.
+fn clear(folder: &Path) {
+    for file in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let changed = file.metadata().and_then(|about| about.modified());
+        let is_old = changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEPT));
+        let path = file.path();
+        let claude = path
+            .file_stem()
+            .and_then(|name| name.to_str()?.parse().ok());
+        // One that has been open for a week is still there.
+        if is_old && !claude.is_some_and(|claude| Claude(claude).is_there(folder)) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}

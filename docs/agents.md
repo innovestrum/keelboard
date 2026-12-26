@@ -24,19 +24,23 @@ The same again brings a newer one. `keelboard --version` says which you have; tw
 
 ## Say which role it is
 
-**In a project on the board there is nothing to say:** every command finds the project by the folder that it is called in, and the role is named after it, `Garden Shop` is `garden-shop`. **An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. For several roles in one project each agent says its name. So does one outside of any project, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after. Through the plugin that takes a token:
+**In a project on the board there is nothing to say:** every command finds the project by the folder that it is called in, and the role is named after it, `Garden Shop` is `garden-shop`. **For several roles in one project, such as engineering and product, each agent says its own,** if its instructions give it one: `role` in the tools `push` and `inbox`, `--role engineering` on the command line, or `"role"` in the ask. The page shows it beside the ask, in the agent's words. Nothing has to be set ([ADR-0026](decisions/0026-roles-and-sessions.md)).
+
+**With the plugin an answer goes to the session of Claude Code that asked.** If that one has ended, or was cleared with `/clear`, the next one that says the same role finds the answer in its `inbox`, marked `"askedBy": "an earlier session"`; one that was asked without a role goes to the next session of the project. Several can be told of it then, and the first to `settle` wins. A subagent counts as its session, and can say a role of its own. `unclaimed` in the reply of `inbox` names roles whose answers nobody has come for: an agent may have said its role in other words before. Other clients have all answers of their role, as with a set name, below.
+
+**An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. An agent outside of any project says its name, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after. Through the plugin that takes a token:
 
 ```sh
 export KEELBOARD_ROLE_NAME=engineering
 ```
 
-Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once for a project, so that it is the same in every call.
+Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once, so that it is the same in every call. In a project it takes the place of what the agent says itself, and every session with it has all answers of that role.
 
 A board's [outside door](run.md#let-other-devices-in) takes no name, only a token. Make one as in [Keys](run.md#keys), and set `KEELBOARD_TOKEN_FILE=~/engineering.token` in place of the name. It works at home too, so agents that have one need no change. Its asks are those of the project that the board itself is named after, in whatever folder it is used.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KEELBOARD_ROLE_NAME` | the project's name | The role, at the home door. Refused beside a token: one of the two would be ignored. |
+| `KEELBOARD_ROLE_NAME` | what the agent says, else the project's name | The role, at the home door. Another `role` beside it is refused. The variable is refused beside a token: one of the two would be ignored. Another `role` that the agent says beside a token is refused by `push` only, and the other calls are those of the token's role. |
 | `KEELBOARD_TOKEN_FILE` | none | The file with the role's token. Refused if other users can open it: `chmod 600`. |
 | `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the three. |
 | `KEELBOARD_URL` | the board that the project is on, else `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |
@@ -114,7 +118,7 @@ claude plugin marketplace add innovestrum/keelboard
 claude plugin install keelboard@keelboard
 ```
 
-**One board is for all your projects,** and each project is on it from the moment you open Claude Code there ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). Every ask shows whose it is. The first time the chat says once where the board is. Nothing is written into a project.
+**One board is for all your projects,** and each project is on it from the moment you open Claude Code there ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). Every ask shows whose it is: the project, and the agent's role, or the title that you gave the session with `/rename` or `--name`. The first time the chat says once where the board is. Nothing is written into a project.
 
 - **What a project is:** the git repository that you have opened, or the folder if there is none. Subfolders and Claude Code's worktrees belong to it; a worktree elsewhere is a project of its own. Your home folder, `/` and temporary folders are none, and there the plugin does nothing.
 - **To leave a project out:** `keelboard disconnect` in its folder. It gets no board, no line in the chat, and sends nothing. `keelboard join` brings it back with all its asks.
@@ -178,14 +182,15 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 
 | Tool | Arguments |
 |---|---|
-| `push` | `id` and `ask`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up |
-| `inbox` | none, or `waitSeconds` up to 50, and `since` |
+| `push` | `id` and `ask`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up; `role` |
+| `inbox` | none, or `waitSeconds` up to 50, and `since`; `role` |
 | `settle` | `id`, and `answerVersion` or `removed: true`; `record` |
 | `relay` | `id`, `version`, and `quote`, `link` or both; `choice` or `choices`, `record` |
 | `withdraw` | `id`, `version`, `reason` |
 | `mine` | none, or `id`, and `dir` to save its files in |
 | `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, and `version` to replace; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
 
+- **`role`** is needed in no other tool: a session remembers the first one that it has said. All of them take it.
 - **Paths are absolute:** `path` of a file in an ask or of a template, `ask` and `dir`. The server may run in another directory than the agent.
 - **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
 - **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.

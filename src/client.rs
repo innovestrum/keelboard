@@ -15,11 +15,13 @@ use crate::api::PUSH_TYPE;
 use crate::blobs::BlobId;
 use crate::config::ClientConfig;
 use crate::model::{is_name_byte, with_project};
+use crate::session::Claude;
 
 pub mod doctor;
 mod error;
 mod files;
 mod http;
+mod identity;
 mod relay;
 pub mod text;
 mod token;
@@ -29,6 +31,7 @@ pub use error::{Class, ClientError, Refusal};
 pub(crate) use files::paths_in;
 use files::Outgoing;
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
+use identity::Identity;
 pub use token::{Caller, Token, TokenError};
 pub(crate) use trial::ask_paths;
 pub use trial::try_template;
@@ -56,7 +59,7 @@ pub struct Client {
     dial: Box<dyn Dial>,
     /// Goes into the `Host` header and into messages.
     host: String,
-    caller: Caller,
+    identity: identity::Known,
     notice: Box<dyn Fn(&str) + Send + Sync>,
     limit: Option<Duration>,
 }
@@ -88,6 +91,10 @@ struct Watch {
     /// Why the board doesn't reply, while it doesn't.
     away: Option<ClientError>,
     pause: Duration,
+    /// The sessions that ran then. What one leaves that has gone since, the board tells at once.
+    there: Vec<String>,
+    /// Without one the board has one cursor for the whole role, and that only ever goes back at a restore.
+    is_session: bool,
 }
 
 /// Why a [`Watch`] stops.
@@ -115,7 +122,7 @@ impl Client {
         Client {
             host: config.address.authority(),
             dial: Box::new(Loopback(config.address)),
-            caller: config.caller,
+            identity: identity::Known::new(config.caller, config.is_open),
             notice: Box::new(|_| {}),
             limit: None,
         }
@@ -125,6 +132,18 @@ impl Client {
     pub fn on_notice(mut self, notice: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.notice = Box::new(notice);
         self
+    }
+
+    /// For a call from a session of Claude Code, whose process `claude` is. A hook knows the session itself.
+    pub(crate) fn at(mut self, claude: Option<Claude>, session: Option<&str>) -> Self {
+        self.identity.at(claude, session);
+        self
+    }
+
+    /// Every call from now on is one of this role, if nothing that was set says who calls.
+    pub fn with_role(self, said: &str) -> Result<Self> {
+        self.identity.say(said)?;
+        Ok(self)
     }
 
     /// From now on a call that isn't a wait gives up after `limit`, second tries included.
@@ -141,6 +160,7 @@ impl Client {
         mut ask: Map<String, Value>,
         version: Option<i64>,
     ) -> Result<Value> {
+        self.identity.take_role(&mut ask, version.is_some())?;
         let files = Outgoing::take(&mut ask)?;
         let mut call = json!({ "id": self.checked(id)?, "ask": ask });
         if let Some(version) = version {
@@ -202,8 +222,7 @@ impl Client {
     pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
         let until = Instant::now() + limit;
         let mut watch = self.watch("inbox", until)?;
-        let news = |since| since != watch.cursor;
-        if since.map_or_else(|| has_work(&watch.seen, watch.resent), news) {
+        if watch.has_news(since) {
             return Ok(Waited::New(watch.seen));
         }
         loop {
@@ -211,10 +230,10 @@ impl Client {
                 Stop::News => return Ok(Waited::New(watch.seen)),
                 Stop::Back => {}
                 Stop::Over => {
-                    return match watch.away {
+                    return match watch.away.take() {
                         // The board may have come back during the last pause.
                         Some(away) => match self.once(&get("inbox".into()), SHORTEST_WAIT) {
-                            Ok(inbox) => self.waited(inbox, watch.cursor),
+                            Ok(inbox) => self.waited(inbox, &watch),
                             Err(Failed::ForGood(error)) => Err(error),
                             Err(Failed::Passing { .. }) => Err(away),
                         },
@@ -237,8 +256,8 @@ impl Client {
     ) -> Result<Waited> {
         let until = Instant::now() + limit;
         let mut watch = self.watch(PEEK, until)?;
-        let has_work = self.to_settle(&watch.seen)? > 0 || watch.seen["newProblems"] == true;
-        let mut news = since.map_or(has_work, |since| since != watch.cursor);
+        self.to_settle(&watch.seen)?;
+        let mut news = watch.has_news(since);
         loop {
             let now = Instant::now();
             let end = if news { until.min(now + quiet) } else { until };
@@ -261,7 +280,7 @@ impl Client {
                     let inbox = self.json_of(&last)?;
                     return match news {
                         true => Ok(Waited::New(inbox)),
-                        false => self.waited(inbox, watch.cursor),
+                        false => self.waited(inbox, &watch),
                     };
                 }
             }
@@ -284,6 +303,7 @@ impl Client {
 
     /// The first reading of a wait.
     fn watch(&self, call: &'static str, until: Instant) -> Result<Watch> {
+        let there = self.identity.there();
         let first = until.min(Instant::now() + PATIENCE);
         let first = self.patiently(&get(call.into()), Some(first))?;
         let seen = self.json_of(&first)?;
@@ -294,6 +314,8 @@ impl Client {
             resent: first.resent,
             away: None,
             pause: FIRST_PAUSE,
+            there,
+            is_session: self.identity.is_session(),
         })
     }
 
@@ -305,10 +327,14 @@ impl Client {
                 return Ok(Stop::Over);
             }
             let asked = Instant::now();
-            // A board that is back answers this at once. A wait would tell nothing until it is over.
-            let read = match watch.away {
-                Some(_) => watch.call.into(),
-                None => format!("{}?since={}", watch.call, watch.cursor),
+            let there = self.identity.there();
+            let has_one_gone = watch.there.iter().any(|id| !there.contains(id));
+            // The board answers this at once. A wait would tell nothing until it is over: not of a board that is
+            // back, nor of what a session has left.
+            let is_plain = watch.away.is_some() || has_one_gone;
+            let read = match is_plain {
+                true => watch.call.into(),
+                false => format!("{}?since={}", watch.call, watch.cursor),
             };
             match self.once(&get(read), left.min(REPLY_WITHIN)) {
                 Ok(seen) => {
@@ -317,9 +343,10 @@ impl Client {
                         (self.notice)("the board is back");
                     }
                     watch.pause = FIRST_PAUSE;
-                    let known = std::mem::replace(&mut watch.cursor, self.cursor_of(&seen)?);
-                    watch.seen = seen;
-                    if watch.cursor != known {
+                    let cursor = self.cursor_of(&seen)?;
+                    let is_new = watch.take_in(seen, cursor, is_plain);
+                    watch.there = there;
+                    if is_new {
                         return Ok(Stop::News);
                     }
                     if asked.elapsed() < SHORTEST_WAIT {
@@ -348,12 +375,15 @@ impl Client {
         }
     }
 
-    /// How a wait ended that knew `cursor` before this `inbox`.
-    fn waited(&self, inbox: Value, cursor: i64) -> Result<Waited> {
-        Ok(match self.cursor_of(&inbox)? == cursor {
-            true => Waited::TimeOver(inbox),
-            false => Waited::New(inbox),
-        })
+    /// How a wait ended with this `inbox`.
+    fn waited(&self, inbox: Value, watch: &Watch) -> Result<Waited> {
+        let cursor = self.cursor_of(&inbox)?;
+        Ok(
+            match watch.has_moved(cursor, &inbox) || watch.has_more(&inbox) {
+                true => Waited::New(inbox),
+                false => Waited::TimeOver(inbox),
+            },
+        )
     }
 
     /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
@@ -479,7 +509,7 @@ impl Client {
     /// link to it.
     fn checked<'a>(&self, id: &'a str) -> Result<&'a str> {
         let (project, short) = with_project(id).unwrap_or((None, id));
-        let id = match project.as_ref() == self.caller.project() {
+        let id = match project.as_ref() == self.identity.project() {
             true => short,
             false => id,
         };
@@ -549,7 +579,13 @@ impl Client {
     }
 
     fn attempt(&self, request: &Request, limit: Duration) -> std::result::Result<Reply, Failed> {
-        let reply = match exchange(&*self.dial, &self.host, &self.caller, request, limit) {
+        let reply = match exchange(
+            &*self.dial,
+            &self.host,
+            &self.identity.now(),
+            request,
+            limit,
+        ) {
             Ok(reply) => reply,
             Err(Broken::Foreign(why)) => return Err(Failed::ForGood(self.no_board(why))),
             Err(Broken::NotConnected(source)) => {
@@ -580,7 +616,7 @@ impl Client {
         };
         let code = code.to_owned();
         // A name that this program sends is well-formed, so the board doesn't know what stands in front of it.
-        if let (Some(project), "no_role") = (self.caller.project(), &*code) {
+        if let (Some(project), "no_role") = (self.identity.project(), &*code) {
             let older = format!("the board is older than this program and knows no projects, such as {project}: bring it up to date");
             body.insert("message".into(), older.into());
         }
@@ -650,17 +686,89 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
     }
 }
 
+impl Watch {
+    /// Whether the first reading has something for whoever last heard of the cursor `since`.
+    fn has_news(&mut self, since: Option<i64>) -> bool {
+        let Some(since) = since else {
+            return has_work(&self.seen, self.resent);
+        };
+        // The board knows what this session was told of what another one has left.
+        let is_untold = self.seen["newLeft"] == true
+            || entries(&self.seen)
+                .any(|ask| ask["askedBy"].is_string() && (self.resent || ask["new"] == true));
+        let cursor = std::mem::replace(&mut self.cursor, since);
+        let has_moved = self.has_moved(cursor, &self.seen);
+        self.go_to(cursor);
+        is_untold || has_moved
+    }
+
+    /// Goes on from a reply. True if it has something that the one before hadn't.
+    fn take_in(&mut self, seen: Value, cursor: i64, is_plain: bool) -> bool {
+        let is_new = self.has_more(&seen);
+        let has_moved = self.has_moved(cursor, &seen);
+        self.seen = seen;
+        if is_plain {
+            self.go_to(cursor);
+            return is_new || has_moved;
+        }
+        // To the reader of a cursor the board gives a lower one only after a restore.
+        let known = std::mem::replace(&mut self.cursor, cursor);
+        is_new || cursor != known
+    }
+
+    /// Whether a reading at `cursor`, which didn't say what is known here, tells of something new. A session's goes
+    /// back also when another one has settled what both were told of, and that is no news. After a restore there may
+    /// be some, so what it has asked itself and not settled counts then: better told twice than never.
+    fn has_moved(&self, cursor: i64, seen: &Value) -> bool {
+        let is_restored = || !self.is_session || has_own_work(seen);
+        cursor > self.cursor || (cursor < self.cursor && is_restored())
+    }
+
+    /// The higher one stays: asked with it, a board that has never got so far says so at once.
+    fn go_to(&mut self, cursor: i64) {
+        self.cursor = match self.is_session {
+            true => self.cursor.max(cursor),
+            false => cursor,
+        };
+    }
+
+    fn has_more(&self, seen: &Value) -> bool {
+        left(seen).any(|id| left(&self.seen).all(|had| had != id))
+    }
+}
+
+/// Whether an inbox or a [`PEEK`] has something to settle that the caller has asked itself.
+fn has_own_work(seen: &Value) -> bool {
+    let is_own = |ask: &Value| ask["askedBy"].is_null() && ask["kind"] != "reopened";
+    // An older board tells no difference.
+    let peeked = seen.get("ownToSettle").or_else(|| seen.get("toSettle"));
+    entries(seen).any(is_own) || peeked.and_then(Value::as_u64) > Some(0)
+}
+
+fn entries(inbox: &Value) -> impl Iterator<Item = &Value> {
+    inbox["asks"].as_array().into_iter().flatten()
+}
+
+/// The ids of what sessions that are gone have left, by an inbox or a [`PEEK`].
+fn left(seen: &Value) -> impl Iterator<Item = &str> {
+    let told = entries(seen).filter(|ask| ask["askedBy"].is_string());
+    let peeked = seen["left"].as_array().into_iter().flatten();
+    told.map(|ask| &ask["id"])
+        .chain(peeked)
+        .filter_map(Value::as_str)
+}
+
 /// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again,
 /// and one whose template has a problem until it is corrected: neither may end every later wait at once. A
 /// problem that no inbox has held yet does: the page can tell it before the agent begins to wait. If an inbox
 /// was lost on the way (`resent`), the board takes its problems for told, and nobody has read them.
 fn has_work(inbox: &Value, resent: bool) -> bool {
-    let asks = inbox.get("asks").and_then(Value::as_array);
     let is_work = |ask: &Value| {
         let problems = &ask["problems"];
         problems["new"] == true
             || (resent && problems.is_object())
             || (ask["kind"] != "reopened" && ask["kind"] != "problem")
     };
-    asks.is_some_and(|asks| asks.iter().any(is_work))
+    let peeked = || inbox["toSettle"].as_u64() > Some(0) || inbox["newProblems"] == true;
+    entries(inbox).any(is_work) || peeked()
 }

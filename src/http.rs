@@ -29,10 +29,10 @@ use tokio::task::JoinError;
 use tokio::time::{sleep, timeout, Instant};
 
 use crate::api::{self, Api, Frames, Needs, MAX_PUSHES};
+use crate::asker::{Asker, Whose};
 use crate::backup::Health;
 use crate::blobs::{self, Blob, BlobId};
 use crate::listening::{End, Fetched, Heard, Listening, Patience, ToldProblems};
-use crate::model::Role;
 use crate::page;
 use crate::store::Store;
 
@@ -195,42 +195,54 @@ impl Board {
         });
     }
 
-    /// Counts the caller among the listeners of `role` until what it gets is dropped.
-    pub(crate) fn listen(&self, role: &Role) -> Listener {
+    /// Counts the caller among the listeners until what it gets is dropped.
+    pub(crate) fn listen(&self, by: &Asker) -> Listener {
         self.listeners(|listening| {
-            listening.begin(role);
+            listening.begin(by);
             listening.changed(Moment::now())
         });
         Listener {
             board: self.clone(),
-            role: role.clone(),
+            by: by.clone(),
             how: End::Gone,
         }
     }
 
-    pub(crate) fn fetched(&self, role: &Role, answers: Vec<Fetched>) {
-        self.listeners(|listening| listening.fetched(role, answers));
+    pub(crate) fn fetched(&self, by: &Asker, answers: Vec<Fetched>) {
+        self.listeners(|listening| listening.fetched(by, answers));
     }
 
     /// Notes what an inbox reply holds. No page shows it, so none is woken.
-    pub(crate) fn told_problems(&self, role: &Role, problems: Vec<ToldProblems>) {
+    pub(crate) fn told_problems(&self, by: &Asker, problems: Vec<ToldProblems>) {
         self.listeners(|listening| {
-            listening.told_problems(role, problems);
+            listening.told_problems(by, problems);
             false
         });
     }
 
-    pub(crate) fn are_new(&self, role: &Role, problems: &ToldProblems) -> bool {
-        self.signals.borrow().listening.are_new(role, problems)
+    pub(crate) fn are_new(&self, by: &Asker, problems: &ToldProblems) -> bool {
+        self.signals.borrow().listening.are_new(by, problems)
     }
 
-    pub(crate) fn heard(&self, role: &Role) -> Heard {
-        self.signals.borrow().listening.heard(role, Moment::now())
+    /// The same for what sessions that are gone have left.
+    pub(crate) fn told_left(&self, by: &Asker, left: Vec<String>) {
+        self.listeners(|listening| {
+            listening.told_left(by, left);
+            false
+        });
     }
 
-    pub(crate) fn fetched_at(&self, role: &Role, ask: &str, version: i64) -> Option<String> {
+    pub(crate) fn is_new_left(&self, by: &Asker, id: &String) -> bool {
+        self.signals.borrow().listening.is_new_left(by, id)
+    }
+
+    pub(crate) fn heard(&self, ask: &Whose) -> Heard {
+        self.signals.borrow().listening.heard(ask, Moment::now())
+    }
+
+    pub(crate) fn fetched_at(&self, ask: &str, version: i64) -> Option<String> {
         let signals = self.signals.borrow();
-        let at = signals.listening.fetched_at(role, ask, version);
+        let at = signals.listening.fetched_at(ask, version);
         at.map(Into::into)
     }
 
@@ -278,7 +290,7 @@ impl Board {
 /// A waiting `inbox`. A client that hangs up drops its request, and this with it.
 pub(crate) struct Listener {
     board: Board,
-    role: Role,
+    by: Asker,
     how: End,
 }
 
@@ -293,7 +305,7 @@ impl Drop for Listener {
     fn drop(&mut self) {
         self.board.listeners(|listening| {
             let now = Moment::now();
-            listening.end(&self.role, self.how, now);
+            listening.end(&self.by, self.how, now);
             listening.changed(now)
         });
     }

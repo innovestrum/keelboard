@@ -99,6 +99,9 @@ function renderFilter() {
   renderRoles();
 }
 
+/** With roles to choose from there is one project. */
+const roleLabel = (role) => roleName(projectOf([...cards.values()][0]?.ask ?? {}), role);
+
 /** With one there is nothing to choose, and its name says nothing new in a row. */
 function renderRoles() {
   const all = isShared ? [] : [...cards.values()];
@@ -106,7 +109,8 @@ function renderRoles() {
   const kept = [...leftSources].filter((source) => !source.endsWith(":"));
   const inList = new Set([...all.map(({ ask }) => ask.role), ...(onlyRole ? [onlyRole] : []), ...kept]);
   // With several projects a role shows only where it says something: `roleIn`.
-  document.body.classList.toggle("roles", isShared || new Set([...inList, ...inArchive]).size > 1);
+  const names = new Set(all.map(({ ask }) => roleIn(ask)));
+  document.body.classList.toggle("roles", isShared || names.size > 1 || new Set([...inList, ...inArchive]).size > 1);
   const box = byId("roles");
   box.hidden = !signIn || isShared || inList.size < 2;
   const waiting = (role) => all.filter((card) => card.waiting && (!role || card.ask.role === role)).length;
@@ -123,7 +127,7 @@ function renderRoles() {
 }
 
 function roleButton(role) {
-  const button = el("button", { type: "button" }, role ? quoted(role) : t("roles.all"), " ", el("span", {}));
+  const button = el("button", { type: "button" }, role ? quoted(roleLabel(role)) : t("roles.all"), " ", el("span", {}));
   button.dataset.role = role;
   button.addEventListener("click", () => showOnly(role));
   return button;

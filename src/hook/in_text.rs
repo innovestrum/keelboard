@@ -12,10 +12,10 @@ use serde_json::{json, Value};
 use super::message::{asks, Asks};
 use super::{
     cut, ignore_refusal, is_put_off_with_a_note, line_for, short_hash, Asked, Call, Left, Round,
-    State, CALL, LOOK, PREFIX, PUSHED,
+    State, CALL, PREFIX, PUSHED,
 };
 use crate::client::Client;
-use crate::config::{is_attended, ClientConfig};
+use crate::config::is_attended;
 
 /// Of what stood before the question, in characters: five comfortable paragraphs (ADR-0008). The chat has all.
 const MOST_BEFORE: usize = 3000;
@@ -32,7 +32,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
     let (asked, beside) = asked(&call)?;
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     let cursor = client.cursor()?;
     look_for(&client, &call, &asked, &beside)?;
     let round = Round::new(client.within(CALL), &call, vec![asked])?;
@@ -74,7 +74,7 @@ pub(super) fn say_where(call: &Call) -> Result<Value, Left> {
 
 /// The address of the board that takes the question.
 fn page_for(call: &Call, asked: Asked, beside: &str) -> Result<String, Left> {
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     look_for(&client, call, &asked, beside)?;
     let page = client.page();
     Round::new(client, call, vec![asked])?;
@@ -103,7 +103,7 @@ pub(super) fn session_ended(call: &Call) -> Result<(), Left> {
 }
 
 fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let client = call.client()?;
     let asks = in_text(&client.mine()?, call);
     let client = client.within(TAKE_BACK);
     let until = Instant::now() + 2 * TAKE_BACK;

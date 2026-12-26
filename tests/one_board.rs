@@ -334,7 +334,8 @@ fn an_export_from_before_opens_with_its_asks_under_their_project() {
     let export = home.0.join("before.keelboard");
     home.well(&shop, &["export", export.to_str().unwrap()]);
     let file = rusqlite::Connection::open(&export).unwrap();
-    file.execute_batch("drop table projects; pragma user_version = 8;")
+    file.execute_batch("drop table projects; alter table asks drop column session;
+         alter table asks drop column no_role; alter table asks drop column who; pragma user_version = 8;")
         .unwrap();
     drop(file);
     home.well(&shop, &["stop"]);

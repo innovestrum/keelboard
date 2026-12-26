@@ -818,7 +818,7 @@ class Card {
     const { part, ask } = this;
     const age = ago(ask.createdAt);
     if (!isShared) {
-      part.meta.textContent = t("ask.from", { role: ask.role, ago: age });
+      part.meta.textContent = t("ask.from", { role: roleIn(ask), ago: age });
       return;
     }
     const key = projectOf(ask);

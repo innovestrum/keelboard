@@ -35,7 +35,7 @@
                 "properties": {
                   "name": {"type": "string", "description": "Caption"},
                   "path": {"type": "string", "description": "Absolute. Shown: png jpg gif webp webm mp4 m4a ogg mp3 wav; others download"},
-                  "type": {"type": "string", "description": "If its name misleads: audio/webm for .webm sound"},
+                  "type": {"type": "string", "description": "If its name misleads: audio/webm"},
                   "url": {"type": "string", "description": "Or a file the board has"}
                 },
                 "required": ["name"]
@@ -44,13 +44,14 @@
             "refs": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Come back with the answer. Asks with one `topic` belong together"},
             "replaces": {"type": "string", "description": "Your unanswered ask it replaces"},
             "status": {"enum": ["open", "draft"], "description": "draft: agents review it"},
-            "template": {"type": "string", "description": "Draws `data`, to choose in: see the tool `template`"},
+            "template": {"type": "string", "description": "Draws `data`: see the tool `template`"},
             "data": {"type": "object", "description": "{\"path\": \"<absolute>\"} in it sends that file"}
           },
           "required": ["title", "question"]
         },
         "version": {"type": "integer", "description": "Correct the ask at this version, sent whole"},
-        "publish": {"type": "boolean", "description": "Put up the draft at `version`; no `ask`"}
+        "publish": {"type": "boolean", "description": "Put up the draft at `version`; no `ask`"},
+        "role": {"type": "string"}
       },
       "required": ["id"]
     },
@@ -63,7 +64,8 @@
       "type": "object",
       "properties": {
         "waitSeconds": {"type": "integer", "maximum": 50, "description": "For hours: `keelboard inbox --wait 8h` in the background"},
-        "since": {"type": "integer", "description": "With waitSeconds: after this cursor"}
+        "since": {"type": "integer", "description": "With waitSeconds: after this cursor"},
+        "role": {"type": "string"}
       }
     },
     "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -85,7 +87,7 @@
   },
   {
     "name": "relay",
-    "description": "The owner answered your ask elsewhere, say in this chat: put it on the board, settled. Only what they really said, never your own conclusion. They can reopen it. `later` in the reply is what they wrote here before: read it first.",
+    "description": "The owner answered your ask elsewhere, say in this chat: put it on the board, settled. Only what they really said, never your own conclusion. `later` in the reply is what they wrote here before: read it first.",
     "inputSchema": {
       "type": "object",
       "properties": {
