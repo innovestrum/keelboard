@@ -80,11 +80,22 @@ get_and_start() {
     esac
 }
 
-# One try an hour for all sessions: whoever makes this folder has it. One that was killed leaves it behind.
+# One try an hour for all sessions: whoever makes the file `turn` looks whether the last try is old enough, and turns
+# the file into the sign of a new one. The shell makes it, since the mkdir of Ubuntu 26.04 lets two win. In a subshell:
+# dash ends when `:` can't write.
 mkdir -p "$data"
-turn="$data/tried"
-[ -z "$(find "$turn" -prune -mmin +60 2>/dev/null)" ] || rmdir "$turn"
-mkdir "$turn" 2>/dev/null || exit 0
+turn="$data/turn"
+tried="$data/tried"
+# Left by one that was killed right here.
+[ -z "$(find "$turn" -prune -mmin +60 2>/dev/null)" ] || rm -f "$turn"
+(set -C && : >"$turn") 2>/dev/null || exit 0
+if [ -n "$(find "$tried" -prune ! -mmin +60 2>/dev/null)" ]; then
+    rm -f "$turn"
+    exit 0
+fi
+# Versions before left a folder, and mv would put the file into it.
+[ ! -d "$tried" ] || rmdir "$tried"
+mv -f "$turn" "$tried" || exit 0
 (
     # With `exec`: dash, the sh of Debian and Ubuntu, would keep the hook's output open beside it, and the session
     # would wait for the end of the download.
