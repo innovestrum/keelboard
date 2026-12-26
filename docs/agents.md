@@ -152,7 +152,7 @@ claude plugin install keelboard@keelboard
 
 The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS, and compares its checksum ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). **Until the first release there is nothing to download,** and `/keelboard:setup` builds the program instead.
 
-- **You can work meanwhile.** It goes on in the background, also if you close Claude Code. Then the board starts, and at your next message a line says where it is. Claude's questions are there from then on; the MCP tools come with the next session.
+- **You can work meanwhile.** It goes on in the background, also if you close Claude Code. Then the board starts, and at your next message a line says where it is. Claude's questions are there from then on; the MCP tools come with the next session. In a session that names its board itself, with `KEELBOARD_URL` or a token, no board is started.
 - **If it doesn't work,** one line says why, and only once. It tries again when you open Claude Code an hour later or more. All that was said is in `~/.claude/plugins/data/keelboard-keelboard/log`.
 - **An older program that you have** stays as it is, and one line names it. `/keelboard:setup` brings a newer one.
 - **`claude -p`, CI and cloud sessions** download nothing.
