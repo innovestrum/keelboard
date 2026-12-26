@@ -148,11 +148,11 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
     },
 
     async "projects: the list behind the name has all of them, and finds one of many"() {
-      const page = await boardOf([["q1"], ["cafe:q1"], ["cafe:q2"]], { ended: [["old"], ["bar:old"]] });
+      const page = await boardOf([["q1"], ["cafe:q1"], ["cafe:q2"]], { ended: [["old"], ["bar:old"], ["mug:old"]] });
       await prepare(page, "cafe:q2", "a");
       await page.get(`${part("q1", "head")}.focus()`);
       await key(page, "KeyP");
-      const rows = ["All projects together 3", "GS Guest shop 1 Archive 1", "CL Café Linden Ready 1 2 Archive 0", "No open asks now", "BA bar Archive 1"];
+      const rows = ["All projects together 3", "GS Guest shop 1 Archive 1", "CL Café Linden Ready 1 2 Archive 0", "No open asks now", "BA bar Archive 1", "MU mug Archive 1"];
       assert.deepEqual(await page.get(CHOOSER), rows);
       assert.equal(await page.get(AT), "Guest shop", "Enter leads to the project of another ask");
       await key(page, "ArrowDown", "Enter");
@@ -168,15 +168,19 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       // One with nothing open says so, and leads on.
       await key(page, "KeyP");
       await page.get(`[...document.querySelectorAll("#chooser .go")].at(-1).click()`);
+      // From one empty one to another its words go along.
+      assert.match(await page.get(NOTHING), /Project mug /);
+      await key(page, "KeyP");
+      await page.get(`[...document.querySelectorAll("#chooser .go")].at(-2).click()`);
       assert.deepEqual(await page.get(`[${NAME}, ${COUNT}, ${NOTHING}]`), ["bar", "Nothing waits", "BAProject bar Nothing waits for you in this project right now. A new ask comes in here by itself. Next: Guest shop, 1 ask"]);
-      assert.equal(await page.get(MARKS), "All GS CL [BA]");
+      assert.equal(await page.get(MARKS), "All GS CL [BA] +1");
       await click(page, "#nothing-next");
       assert.deepEqual(await page.get(`[${NAME}, ${OPENED}]`), ["Guest shop", "q1"]);
 
       // With many of them the row ends in a number, and what the owner writes finds one.
       for (const id of ["mill", "oven", "park", "quay", "rink", "tent"]) await push(`${id}:q1`);
       await page.until("all are there", `cards.size === 9`);
-      assert.equal(await page.get(`document.querySelector("#marks > :last-child").innerText`), "+3");
+      assert.equal(await page.get(`document.querySelector("#marks > :last-child").innerText`), "+4");
       assert.ok(await page.get(`document.getElementById("marks").scrollWidth <= document.getElementById("marks").clientWidth`), "the row is too wide");
       await key(page, "KeyP", "KeyR", "KeyI");
       assert.deepEqual(await page.get(CHOOSER), ["RI rink New 1 Archive 0"]);
@@ -202,6 +206,14 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await click(page, "#send-elsewhere");
       assert.deepEqual(await page.get(`[${NAME}, ${OPENED}, ${SEND}]`), ["Café Linden", "cafe:q1", "Send 2 answers"]);
 
+      // Out of the archive of another project too, where the ask that is ready is the one that was open before.
+      await go(page, "cafe:q1");
+      await key(page, "KeyA");
+      await mark(page, "GS");
+      assert.deepEqual(await page.get(`[${NAME}, ${ELSEWHERE}]`), ["Guest shop", "2 ready stay, in another project"]);
+      await click(page, "#send-elsewhere");
+      assert.deepEqual(await page.get(`[${NAME}, ${OPENED}, ${SEND}, ${LIST}]`), ["Café Linden", "cafe:q1", "Send 2 answers", { waiting: "cafe:q1,cafe:q2" }]);
+
       // By itself: the time is that of the list, and begins again when the owner goes to another.
       await page.get(`document.getElementById("by-itself").click()`);
       await away(page, 40);
@@ -216,7 +228,9 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await page.get(`keepProject(null); count()`);
       await away(page, 70);
       await seconds(1.2);
-      assert.deepEqual([await page.get(NOTE), await answerTo("cafe:q1")], ["Not by itself: press the button.", null]);
+      // A tab that is hidden, or a template that says the owner is at work, is no look at it.
+      await page.get(`isHere(); Object.defineProperty(document, "hidden", { value: true, configurable: true }); document.dispatchEvent(new Event("visibilitychange")); delete document.hidden; 0`);
+      assert.deepEqual([await page.get(`goingByItself().length`), await answerTo("cafe:q1")], [0, null]);
       await pointAt(page, { x: 640, y: 640 });
       await pointAt(page, { x: 641, y: 644 });
       assert.match(await page.get(NOTE), /^Sends in/);

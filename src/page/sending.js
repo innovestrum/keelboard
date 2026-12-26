@@ -277,7 +277,8 @@ function wish(yes) {
 
 /**
  * What the list showed when the owner was last here. If it shows other projects now and they had no hand in that,
- * nothing goes by itself until they are back: they haven't seen what it would be.
+ * nothing goes by itself until they are back: they haven't seen what it would be. A template that says they are at
+ * work doesn't count for that, nor does a page that has just been hidden.
  */
 let listSeen = null;
 const listNow = () => (isShared ? shownProject() : null);
@@ -363,7 +364,6 @@ async function readAndSend(isOver) {
 /** The owner is here, and the other tabs hear of it. */
 function isHere() {
   const now = Date.now();
-  seesList();
   quietSince = now;
   warned = false;
   renderTime();
@@ -376,7 +376,10 @@ function isHere() {
 let pointer = "";
 function hasMoved({ screenX, screenY }) {
   const at = `${screenX} ${screenY}`;
-  if (at !== pointer) isHere();
+  if (at !== pointer) {
+    isHere();
+    seesList();
+  }
   pointer = at;
 }
 
@@ -386,11 +389,14 @@ function watchOwner() {
   // a text in its place.
   for (const sign of ["pointerdown", "wheel", "touchstart", "touchmove", "keydown", "input", "click"]) {
     window.addEventListener(sign, isHere, { capture: true, passive: true });
+    // Behind what it does on the page: that may have led to another project.
+    window.addEventListener(sign, seesList, { passive: true });
   }
-  // Behind what these do on the page: that may have led to another project.
-  for (const sign of ["click", "keydown"]) window.addEventListener(sign, seesList);
   window.addEventListener("pointermove", hasMoved, { capture: true, passive: true });
-  document.addEventListener("visibilitychange", isHere);
+  document.addEventListener("visibilitychange", () => {
+    isHere();
+    if (!document.hidden) seesList();
+  });
   tabs.addEventListener("message", startAgain);
   window.addEventListener("storage", ({ key }) => {
     if (key !== BY_ITSELF && key !== null) return;

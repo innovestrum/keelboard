@@ -516,4 +516,5 @@ window.addEventListener("hashchange", () => {
   moved();
   // A step back in the browser is no press on the page.
   isHere();
+  seesList();
 });

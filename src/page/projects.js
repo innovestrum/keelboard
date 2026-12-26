@@ -80,7 +80,7 @@ function takeProjects({ asks, projects: known = {} }) {
 }
 
 /** What the page is called: with one project after that. */
-let pageName = "";
+let pageName = byId("name").textContent;
 function boardName(asks) {
   if (isShared) return t("board.name");
   const named = Object.keys(projects).filter((key) => projects[key].name);
@@ -133,6 +133,8 @@ function firstOf(key) {
 
 /** Two letters, given by the board. From one that gives none it is the start of the name. */
 function lettersOf(key) {
+  // The board's own as long as it has no name. No other one has a single sign.
+  if (!key) return "?";
   const letters = [...projectName(key)].filter((letter) => /[\p{L}\p{N}]/u.test(letter));
   return knownOf(key).letters ?? letters.slice(0, 2).join("").toUpperCase();
 }

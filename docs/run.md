@@ -19,7 +19,7 @@ keelboard doctor          # is all set up, and is the board closed to the networ
 
 If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Claude Code [install the plugin](agents.md#claude-code-plugin) as well: it starts the board when Claude Code opens in any project, if it doesn't run, and puts Claude's questions there. The board stays when Claude Code is closed. After a restart of the computer it is back with the next session, or with `keelboard start`, and not before.
 
-**There is one board for all your projects** ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). On the page each project has a mark of two letters. A press on it, or on the name at the top, shows that project alone, and only its answers are sent then. Each project has its own archive.
+**There is one board for all your projects** ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). On the page each project has a mark of two letters. A press on it shows that project alone, and only its answers are sent then. The name at the top opens the list of all projects. Each project has its own archive.
 
 | Anywhere | |
 |---|---|

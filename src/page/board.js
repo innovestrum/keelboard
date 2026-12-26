@@ -30,7 +30,11 @@ function add(ask) {
 /** Shows this ask in place of the one before, which keeps all that was marked. */
 function openCard(card) {
   const before = opened;
-  if (before === card) return;
+  if (before === card) {
+    // The owner may come back to it out of the archive of another project.
+    if (card && isShared && noteOpened(card, before)) count();
+    return;
+  }
   opened = card;
   before?.toggle(false);
   card?.toggle(true);
@@ -46,15 +50,18 @@ function openCard(card) {
   renderKeys();
 }
 
-/** Its project shows now, and it is the one to come back to there. */
+/** Its project shows now, and it is the one to come back to there. True if another one was chosen before. */
 function noteOpened(card, before) {
   const key = projectOf(card.ask);
   leftAt.set(key, card.key);
-  if (isShared && onlyProject !== null && onlyProject !== key) keepProject(key);
+  const isAnother = isShared && onlyProject !== null && onlyProject !== key;
+  if (isAnother) keepProject(key);
   card.part.meta.classList.toggle("moved", isShared && Boolean(before) && projectOf(before.ask) !== key);
-  if (!card.isNew) return;
-  card.isNew = false;
-  card.render();
+  if (card.isNew) {
+    card.isNew = false;
+    card.render();
+  }
+  return isAnother;
 }
 
 /** Without an open ask its place says so, and leads on to a project where something waits. */

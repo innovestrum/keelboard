@@ -41,6 +41,7 @@ function goProject(key) {
   const card = key === null && opened ? opened : firstOf(key);
   if (card) goToCard(card);
   else openNothing();
+  showNothing();
   count();
   showRow();
 }

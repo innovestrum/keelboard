@@ -674,6 +674,7 @@ const checks = {
     const page = await browser.open(base);
     await page.load();
     await page.until("the form shows", `document.activeElement.id === "key"`);
+    assert.equal(await page.get("document.title"), "Board");
     const field = await page.get(`(() => {
       const { type, autocomplete, name, form } = document.getElementById("key");
       const user = form.querySelector("input[autocomplete=username]").value;
