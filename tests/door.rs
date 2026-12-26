@@ -670,34 +670,26 @@ fn a_sign_in_ends_after_30_days_without_use_and_each_use_starts_them_again() {
 }
 
 /// The key is replaced between the look at it and the write: that sign-in must not outlive it.
+/// Each thread writes once: SQLite keeps no queue for its write lock, so beside threads that write
+/// without a pause another one can wait in vain until it is refused as busy.
 #[test]
 fn no_sign_in_with_the_old_key_survives_a_new_one() {
     let dir = temp_dir();
-    let first = Access::open(&dir).unwrap().new_owner_key().unwrap();
-    let current = std::sync::Mutex::new(first.reveal().to_owned());
-    let done = std::sync::atomic::AtomicBool::new(false);
-    let relaxed = std::sync::atomic::Ordering::Relaxed;
-    std::thread::scope(|s| {
-        for _ in 0..3 {
-            s.spawn(|| {
-                while !done.load(relaxed) {
-                    let key = current.lock().unwrap().clone();
-                    Access::open(&dir).unwrap().sign_in(&key).unwrap();
-                }
-            });
-        }
-        let mut left = 0;
-        for _ in 0..60 {
-            let mut access = Access::open(&dir).unwrap();
-            let new = access.new_owner_key().unwrap();
-            // Those that had looked already have time to write; nobody has the new key yet.
-            std::thread::sleep(Duration::from_millis(5));
-            left += access.sign_ins().unwrap().count;
-            new.reveal().clone_into(&mut current.lock().unwrap());
-        }
-        done.store(true, relaxed);
-        assert_eq!(left, 0, "sign-ins made with a replaced key");
-    });
+    let mut access = Access::open(&dir).unwrap();
+    let mut key = access.new_owner_key().unwrap();
+    for round in 0..100 {
+        let new = std::thread::scope(|s| {
+            for _ in 0..3 {
+                s.spawn(|| Access::open(&dir).unwrap().sign_in(key.reveal()).unwrap());
+            }
+            // Somewhere between their look at the key and their write.
+            std::thread::sleep(Duration::from_micros(10 * round));
+            access.new_owner_key().unwrap()
+        });
+        let left = access.sign_ins().unwrap().count;
+        assert_eq!(left, 0, "round {round}: sign-ins made with a replaced key");
+        key = new;
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 
