@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 mod client;
 #[path = "common/computer.rs"]
 mod computer;
+#[path = "common/older.rs"]
+mod older;
 #[path = "common/temp.rs"]
 mod temp;
 use client::{open, reply, Reply};
@@ -334,6 +336,7 @@ fn an_export_from_before_opens_with_its_asks_under_their_project() {
     let export = home.0.join("before.keelboard");
     home.well(&shop, &["export", export.to_str().unwrap()]);
     let file = rusqlite::Connection::open(&export).unwrap();
+    file.execute_batch(older::BEFORE_SETS).unwrap();
     file.execute_batch("drop table projects; alter table asks drop column session;
          alter table asks drop column no_role; alter table asks drop column who; pragma user_version = 8;")
         .unwrap();

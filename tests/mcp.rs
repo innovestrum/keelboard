@@ -11,7 +11,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use keelboard::{Access, Role};
+use keelboard::{Access, Role, Store};
 use serde_json::{json, Value};
 
 #[path = "common/agents.rs"]
@@ -24,6 +24,9 @@ use proxy::{says, Act, Proxy};
 mod serving;
 #[path = "common/temp.rs"]
 mod temp;
+#[path = "common/template.rs"]
+mod template;
+use template::from_page;
 #[path = "common/unread.rs"]
 mod unread;
 
@@ -930,7 +933,22 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
     assert!(fs::exists(at("seats.try.html")).unwrap());
 
     let save = json!({ "action": "save", "name": "seats", "path": at("seats.html") });
-    assert_eq!(client.done("template", save.clone())["version"], 1);
+    let relative =
+        json!({ "action": "save", "name": "seats", "path": at("seats.html"), "ask": "ask.json" });
+    client.refused("template", relative, "usage", "mend");
+    let with_ask = json!({ "action": "save", "name": "seats", "path": at("seats.html"), "ask": at("ask.json") });
+    let saved = client.done("template", with_ask);
+    assert_eq!(
+        (&saved["version"], &saved["state"]),
+        (&json!(1), &json!("proposed"))
+    );
+    let accept = |saved: &Value| {
+        let id = saved["ask"].as_str().unwrap().to_owned();
+        let yes = move |s: &mut Store| s.answer_ask(&id, from_page(s, &id, "a")).map(drop);
+        board.store(yes).unwrap();
+    };
+    accept(&saved);
+    assert_eq!(client.done("template", save.clone())["state"], "in use");
     assert_eq!(
         client.done("template", json!({ "action": "list" }))["templates"][3]["name"],
         "seats"
@@ -943,6 +961,9 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
     fs::write(at("seats.html"), format!("{html}<p>")).unwrap();
     client.refused("template", save, "version_required", "read code");
     let gone = json!({ "action": "remove", "name": "seats", "version": 1 });
+    let asked = client.done("template", gone.clone());
+    assert_eq!(asked["state"], "proposed");
+    accept(&asked);
     assert_eq!(client.done("template", gone)["state"], "removed");
 
     for wrong in [

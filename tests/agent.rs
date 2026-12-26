@@ -31,7 +31,7 @@ mod temp;
 use temp::temp_dir;
 #[path = "common/template.rs"]
 mod template;
-use template::{one_template, template_file};
+use template::{from_page, one_template, template_file};
 
 const T1: &str = "2026-12-21T09:00:00Z";
 const JSON: &str = "Content-Type: application/json";
@@ -213,6 +213,13 @@ impl Served {
         let mut s = open(self.addr, &format!("POST /api/asks/q/{call}"), &headers);
         s.write_all(body.as_bytes()).unwrap();
         reply(s).0
+    }
+
+    /// The owner says yes on their page to the proposal `ask`.
+    fn accepts(&self, ask: &Value) {
+        let id = ask.as_str().unwrap().to_owned();
+        let accept = move |s: &mut Store| s.answer_ask(&id, from_page(s, &id, "a")).map(drop);
+        self.store(accept).unwrap();
     }
 
     /// The owner's page, as it reads the board.
@@ -2271,7 +2278,7 @@ fn seats(title: &str) -> String {
 }
 
 #[test]
-fn a_template_that_one_role_saves_is_there_for_every_role() {
+fn a_template_that_the_owner_has_accepted_is_there_for_every_role_of_the_project() {
     let board = Served::new();
     let (eng, prod) = (&board.eng, &board.prod);
     let names = |list: &Value| -> Vec<String> {
@@ -2287,7 +2294,17 @@ fn a_template_that_one_role_saves_is_there_for_every_role() {
         "template",
         json!({ "name": "seats", "html": seats("Seats") }),
     );
-    assert_eq!(saved, json!({ "name": "seats", "version": 1 }));
+    let proposed = |ask: &str, version: i64| json!({ "name": "seats", "version": version, "state": "proposed", "ask": ask });
+    assert_eq!(saved, proposed("template-seats-1", 1));
+    assert_eq!(names(&prod.reads("template")).len(), 3);
+    let early = prod.push("early", with("template", json!("seats")));
+    assert_refused(&early, 422, "unknown_template", "no yes yet");
+    let known = early.2["message"].as_str().unwrap();
+    assert!(
+        known.ends_with("compare, gallery, table, or send the ask without template and data"),
+        "{known}"
+    );
+    board.accepts(&saved["ask"]);
     // Another session, of another role, finds all it needs.
     let list = prod.reads("template");
     let seats_entry = json!({
@@ -2298,16 +2315,70 @@ fn a_template_that_one_role_saves_is_there_for_every_role() {
     assert_eq!(list["templates"][0]["ours"], true);
 
     let other = json!({ "name": "seats", "html": seats("Other"), "version": 1 });
-    assert_eq!(prod.does("template", other)["version"], 2);
-    let removed = eng.does("template/remove", json!({ "name": "seats", "version": 2 }));
     assert_eq!(
-        removed,
-        json!({ "name": "seats", "version": 2, "state": "removed" })
+        prod.does("template", other.clone()),
+        proposed("template-seats-2", 2)
     );
+    assert_eq!(prod.reads("template")["templates"][3]["version"], 1);
+    board.accepts(&json!("template-seats-2"));
+    let done =
+        |version: i64, state: &str| json!({ "name": "seats", "version": version, "state": state });
+    assert_eq!(prod.does("template", other), done(2, "in use"));
+    let gone = json!({ "name": "seats", "version": 2 });
+    let removed = eng.does("template/remove", gone.clone());
+    assert_eq!(removed, proposed("template-seats-out", 2));
+    assert_eq!(names(&eng.reads("template")).len(), 4);
+    board.accepts(&removed["ask"]);
+    assert_eq!(eng.does("template/remove", gone), done(2, "removed"));
     assert_eq!(
         names(&eng.reads("template")),
         ["compare 0", "gallery 0", "table 0"]
     );
+}
+
+/// What the page sends counts, and nothing else: no call of an agent, and no answer without the page's sign.
+#[test]
+fn no_call_but_the_pages_own_says_yes_to_a_template() {
+    let board = Served::new();
+    let eng = &board.eng;
+    eng.does(
+        "template",
+        json!({ "name": "seats", "html": seats("Seats") }),
+    );
+    let quoted = json!({ "id": "template-seats-1", "version": 1, "choice": "a", "quote": "Yes." });
+    assert_refused(&eng.post("relay", &quoted), 403, "only_on_page", "relayed");
+    let owner = [&*board.owner.header(), JSON];
+    let created = eng.reads("mine?id=template-seats-1")["ask"]["createdAt"].clone();
+    let yes = json!({ "choice": "a", "for": created, "askVersion": 1 }).to_string();
+    let answers = |more: &[&str]| {
+        let line = "POST /api/asks/template-seats-1/answer";
+        let mut s = open(board.addr, line, &[&owner, more, &[&length(&yes)]].concat());
+        s.write_all(yes.as_bytes()).unwrap();
+        reply(s)
+    };
+    let all = json!({ "answers": { "template-seats-1": { "choice": "a", "for": created, "askVersion": 1 } } }).to_string();
+    let mut s = open(
+        board.addr,
+        "POST /api/answers",
+        &[&owner[..], &[&length(&all)]].concat(),
+    );
+    s.write_all(all.as_bytes()).unwrap();
+    assert_eq!(
+        reply(s).2["refused"]["template-seats-1"]["code"],
+        "only_on_page"
+    );
+    for direct in [&[][..], &["Origin: http://127.0.0.1:8080"]] {
+        assert_refused(
+            &answers(direct),
+            403,
+            "only_on_page",
+            "without the page's sign",
+        );
+    }
+    let count = || eng.reads("template")["templates"].as_array().unwrap().len();
+    assert_eq!(count(), 3);
+    assert_eq!(answers(&["Keelboard-Page: 1"]).0, 200);
+    assert_eq!(count(), 4);
 }
 
 #[test]
@@ -2316,7 +2387,9 @@ fn what_is_told_of_an_ask_names_the_version_of_its_template() {
     let prod = &board.prod;
     let save = |title: &str, version: Value| {
         let call = json!({ "name": "seats", "html": seats(title), "version": version });
-        prod.does("template", call)
+        let saved = board.eng.does("template", call);
+        board.accepts(&saved["ask"]);
+        saved["version"].clone()
     };
     save("Seats", Value::Null);
     let mut doc = with("template", json!("seats"));
@@ -2330,7 +2403,7 @@ fn what_is_told_of_an_ask_names_the_version_of_its_template() {
         (&up["template"], &up["dataLacks"]),
         (&at(1), &json!(["rows[].name"]))
     );
-    assert_eq!(save("Other", json!(1)), at(2));
+    assert_eq!(save("Other", json!(1)), 2);
     // It is still version 1 that the owner sees, and that an agent can read.
     let whole = prod.reads("mine?id=q");
     assert_eq!(whole["template"], at(1));
@@ -2373,7 +2446,8 @@ fn a_refused_template_says_what_to_do_next() {
         let call = json!({ "name": name, "html": html, "version": version });
         eng.post("template", &call)
     };
-    assert_eq!(save("seats", &seats("A"), None).0, 200);
+    let saved = save("seats", &seats("A"), None);
+    board.accepts(&saved.2["ask"]);
     let other = seats("B");
     let newer = other.replace(
         "</title>",
@@ -2404,7 +2478,8 @@ fn a_refused_template_says_what_to_do_next() {
 fn a_call_for_a_template_that_is_not_there_or_not_whole_is_refused() {
     let board = Served::new();
     let eng = &board.eng;
-    eng.does("template", json!({ "name": "seats", "html": seats("A") }));
+    let saved = eng.does("template", json!({ "name": "seats", "html": seats("A") }));
+    board.accepts(&saved["ask"]);
     for (path, status, code) in [
         ("template?name=saets", 404, "not_found"),
         ("template?name=seats&version=3", 404, "not_found"),
@@ -2439,9 +2514,8 @@ fn a_list_announces_an_example_that_is_too_large_for_it() {
     let board = Served::new();
     let example = json!({ "text": "я".repeat(1100) });
     let html = template_file(&"Long ".repeat(100), &example);
-    board
-        .eng
-        .does("template", json!({ "name": "long", "html": html }));
+    let call = json!({ "name": "long", "html": html });
+    board.accepts(&board.eng.does("template", call)["ask"]);
     let entry = &board.eng.reads("template")["templates"][3];
     assert_eq!(entry["about"].as_str().unwrap().chars().count(), 301);
     assert_eq!(

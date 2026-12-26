@@ -696,10 +696,10 @@
     reached?.classList.remove("kb-at");
   }, true);
 
-  frame.keys = (on, forAsks = []) => {
+  frame.keys = (on, forAsks = [], withNumbers = true) => {
     isOn = on;
     askKeys = forAsks;
-    document.documentElement.classList.toggle("kb-keys", on);
+    document.documentElement.classList.toggle("kb-keys", on && withNumbers);
     if (!on) reached?.classList.remove("kb-at");
     tellUses();
   };

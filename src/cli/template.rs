@@ -25,6 +25,7 @@ pub enum TemplateCommand {
         name: String,
         file: PathBuf,
         version: Option<i64>,
+        data: Option<PathBuf>,
     },
     Read {
         name: String,
@@ -52,10 +53,11 @@ pub(super) fn parse(mut args: Arguments) -> Parsed {
             data,
             out,
         },
-        (["save", name, file], version, None, None) => Save {
+        (["save", name, file], version, data, None) => Save {
             name: (*name).into(),
             file: file.into(),
             version,
+            data,
         },
         (["read", name], version, None, out) => Read {
             name: (*name).into(),
@@ -69,7 +71,7 @@ pub(super) fn parse(mut args: Arguments) -> Parsed {
         _ => {
             return wrong(
                 "the command is: template guide | list | try <file.html> [--data <ask.json>] [--out <file>] \
-                 | save <name> <file.html> [--version <n>] | read <name> [--version <n>] [--out <file>] \
+                 | save <name> <file.html> [--data <ask.json>] [--version <n>] | read <name> [--version <n>] [--out <file>] \
                  | remove <name> --version <n>",
             )
         }
@@ -94,7 +96,8 @@ impl TemplateCommand {
                 name,
                 file,
                 version,
-            } => client.save_template(&name, &file, version),
+                data,
+            } => client.save_template(&name, &file, version, data.as_deref()),
             TemplateCommand::Read { name, version, out } => {
                 client.read_template(&name, version, out.as_deref())
             }

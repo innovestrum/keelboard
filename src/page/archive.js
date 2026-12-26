@@ -303,7 +303,8 @@ function renderEntry(one) {
   entry.replaceChildren(...(root ? [root] : []));
   if (!shown) return;
   const owner = { marks: () => marksIn(shown), chosen: () => labelOf(shown.ask, countedIn(shown)) };
-  if (shown.ask.template) entry.stage = new Stage(part.stage, shown.ask, owner);
+  const { ask } = shown;
+  if (ask.template) entry.stage = ask.proposes ? new Stage(part.stage, exampleOf(ask), ownerOfExample(ask)) : new Stage(part.stage, ask, owner);
   if (hasShown(shown.ask)) entry.gallery = new Stage(part.gallery, shown.ask, owner, true);
 }
 

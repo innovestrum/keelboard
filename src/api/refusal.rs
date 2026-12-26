@@ -117,6 +117,7 @@ fn named(e: &Error) -> Option<(StatusCode, &'static str)> {
             (StatusCode::PAYLOAD_TOO_LARGE, "too_big")
         }
         Error::NeedsPasskey(_) => (StatusCode::FORBIDDEN, "needs_passkey"),
+        Error::OnlyOnPage(_) => (StatusCode::FORBIDDEN, "only_on_page"),
         Error::WrongRole { .. } => (StatusCode::FORBIDDEN, "wrong_role"),
         Error::NotFound(_) | Error::NoTemplate { .. } => (StatusCode::NOT_FOUND, "not_found"),
         Error::Removed(_) => (StatusCode::GONE, "removed"),

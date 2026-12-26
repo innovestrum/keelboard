@@ -111,21 +111,41 @@ fn asked(path: &Path) -> Result<Vec<Parts>> {
         ask => vec![ask],
     };
     asks.into_iter()
-        .map(|ask| parts_of(ask).map_err(bad))
+        .map(|ask| {
+            let (ask, data) = parts_of(ask).map_err(bad)?;
+            Ok((ask.unwrap_or_else(tried), data))
+        })
         .collect()
 }
 
-/// One that has only the data will do too.
-fn parts_of(ask: Value) -> std::result::Result<Parts, &'static str> {
+/// The ask in the file `path`, as the owner is to see a template with it; of a list the first one. Its `files` stand
+/// outside of the template.
+pub(super) fn example_in(path: &Path) -> Result<Map<String, Value>> {
+    let bad = |why: &str| ClientError::Ask(format!("{}: {why}", shown(path)));
+    let ask = serde_json::from_slice(&files::read_whole(path)?).map_err(|e| bad(&e.to_string()))?;
+    let ask = match ask {
+        Value::Array(asks) => asks.into_iter().next().unwrap_or_default(),
+        ask => ask,
+    };
+    let (ask, data) = parts_of(ask).map_err(bad)?;
+    let mut ask = ask.unwrap_or_default();
+    ask.remove("files");
+    ask.insert("data".into(), data);
+    Ok(ask)
+}
+
+/// The same as it stands in the file, which may have the data alone.
+type Asked = (Option<Map<String, Value>>, Value);
+
+fn parts_of(ask: Value) -> std::result::Result<Asked, &'static str> {
     let Value::Object(mut ask) = ask else {
         return Err("an ask is a JSON object");
     };
     match ask.remove("data") {
-        Some(data @ Value::Object(_)) if ask.is_empty() => Ok((tried(), data)),
-        Some(data @ Value::Object(_)) => Ok((ask, data)),
+        Some(data @ Value::Object(_)) => Ok(((!ask.is_empty()).then_some(ask), data)),
         Some(_) => Err("data is a JSON object"),
-        None if ask.contains_key("question") => Ok((ask, json!({}))),
-        None => Ok((tried(), ask.into())),
+        None if ask.contains_key("question") => Ok((Some(ask), json!({}))),
+        None => Ok((None, ask.into())),
     }
 }
 

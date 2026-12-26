@@ -675,7 +675,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{BlobId, Role, Store};
+    use crate::store::proposals::NewTemplate;
+    use crate::{BlobId, Language, Role, Store};
 
     const HOUR: u64 = 3600;
     const DAY: u64 = 24 * HOUR;
@@ -827,13 +828,19 @@ mod tests {
     fn a_template_alone_is_a_change_and_a_backup_has_it() {
         let mut b = Bench::new();
         let html = "<title>x</title><script type=\"application/json\" id=\"example\">{}</script>";
-        b.store.save_template(&ops(), "x", html, None).unwrap();
+        let new = NewTemplate {
+            name: "x",
+            html,
+            ..NewTemplate::default()
+        };
+        let proposed = b.store.propose_template(&ops(), new, Language::English);
+        assert_eq!(proposed.unwrap().version, 1);
         b.round();
         let backup = b.path(&b.stamps()[0]);
         let restored = b.root.join("restored");
         archive::import(&restored, u64::MAX, &backup).unwrap();
         let store = Store::open(restored.join(DB_FILE)).unwrap();
-        assert_eq!(store.template("x", None).unwrap().version, 1);
+        assert_eq!(store.template(&ops(), "x", Some(1)).unwrap().version, 1);
     }
 
     #[test]

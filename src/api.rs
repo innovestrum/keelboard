@@ -206,7 +206,8 @@ impl Needs {
     }
 
     fn leaves_body(self, headers: &HeaderMap) -> bool {
-        matches!(self, Needs::RoleTokenFirst) && upload::brings_files(headers)
+        matches!(self, Needs::RoleTokenFirst | Needs::RoleTokenBefore)
+            && upload::brings_files(headers)
     }
 }
 
@@ -441,6 +442,9 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         }
         if let Some(name) = whose.name {
             ask["who"] = name.into();
+        }
+        if let Some(options) = store.proposed_options(&id)? {
+            ask["proposes"] = options;
         }
         name_file_kinds(store, &mut ask)?;
         ask["project"] = project_in(&id).unwrap_or(&own.key).into();

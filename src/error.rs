@@ -126,9 +126,10 @@ pub enum Error {
         /// A JSON pointer, as in [`LongText`].
         field: String,
     },
-    /// The ask would show nothing: this board has no template under that name.
+    /// The project's set has no template under that name (ADR-0017). An agent that reads this has a question to ask,
+    /// and is to go on with it.
     #[error(
-        "{id}: /template: this board has no template {name}; it has {}",
+        "{id}: /template: {name} isn't a template of this project. Take one that is, {}, or send the ask without template and data",
         names(known)
     )]
     UnknownTemplate {
@@ -136,11 +137,14 @@ pub enum Error {
         name: String,
         known: Vec<String>,
     },
+    /// Such an ask changes the project's set of templates, and nobody's word for the owner's is enough for that.
+    #[error("{0} changes the project's templates: only the owner's own answer on the board's page counts")]
+    OnlyOnPage(String),
     /// Not saved here, removed, or an older version that no ask and no answer on the board needs any more.
     #[error("no template {name}{}", version.map(|v| format!(" at version {v}: an older one goes with the last ask and the last answer made with it")).unwrap_or_default())]
     NoTemplate { name: String, version: Option<i64> },
     /// Two agents may have thought of one name.
-    #[error("there is another template {name}, at version {current}: name that version to replace it for every ask to come, or take another name")]
+    #[error("there is another template {name}, at version {current}: name that version to propose yours in its place, or take another name")]
     TemplateExists { name: String, current: i64 },
     #[error("template {name} is at version {current}, not {given}")]
     TemplateMoved {
@@ -202,6 +206,7 @@ impl Error {
         | Error::CreatedAtChanged(id)
         | Error::ReplacesChanged(id)
         | Error::UnknownFile { id, .. }
+        | Error::OnlyOnPage(id)
         | Error::UnknownTemplate { id, .. } = &mut self
         {
             *id = short_id(id).to_owned();

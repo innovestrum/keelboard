@@ -91,6 +91,20 @@ function overIn({ words, data }) {
   return bytes > MOST.data ? t("extra.longData", { size: sizeWords(bytes), most: sizeWords(MOST.data) }) : "";
 }
 
+/**
+ * The ask that a proposed template is shown with, and what stands in for the owner's card there: what is pressed in
+ * the example shows in it, and is no answer.
+ */
+const exampleOf = (ask) => ({ ...ask, recommended: null, several: false, ...ask.proposes });
+function ownerOfExample({ version }) {
+  let held = { choice: null, extra: null };
+  return {
+    marks: () => ({ choice: held.choice, words: held.extra?.words ?? "", data: held.extra?.data ?? null, askVersion: version }),
+    chosen: () => null,
+    take: (parts) => (held = { ...held, ...parts }),
+  };
+}
+
 // ---- on the screen ----
 
 /** What can't be seen stands as its number: the agent gets it, so the owner has to know. */

@@ -1,34 +1,45 @@
-//! The templates that agents save (ADR-0017), and which one an ask keeps. An ask of a saved template has its
-//! version in `templateVersion`, an answer made with it in `template`, and an older version stays for as long as
-//! one of them needs it. keelboard's own aren't stored: they are version 0 of their names.
+//! Each project's set of templates (ADR-0017), and which one an ask keeps. What gets into a set or out of it is in
+//! [`super::proposals`]. An ask of a saved template has its version in `templateVersion`, an answer made with it in
+//! `template`, and an older version stays for as long as one of them needs it. keelboard's own aren't stored: they
+//! are version 0 of their names, in every set.
 //!
 //! In the event log the name of a template stands in the payload: a subject is always an ask.
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde_json::{json, Value};
 
-use super::{append, is_id, merge, str_field, Store};
+use super::{is_id, merge, proposals, str_field, Store};
 use crate::error::{Error, Result};
-use crate::model::{Actor, Role, TemplateFile, TemplateInfo, Versioned};
-use crate::templates::file::{is_same, stamped, Sheet, INTERFACE, MAX_TEMPLATE_BYTES};
+use crate::model::{project_in, ProjectKey, Role, TemplateFile, TemplateInfo, Versioned};
+use crate::templates::file::{stamped, Sheet, INTERFACE, MAX_TEMPLATE_BYTES};
 use crate::templates::{data_lacks, Templates};
 
 /// Only the board writes it into an ask.
 pub(super) const VERSION_FIELD: &str = "templateVersion";
 /// The version of one that is built into the program.
-const OURS: i64 = 0;
+pub(super) const OURS: i64 = 0;
 /// A list has all templates, and an agent pays for every word of it.
 const MAX_ABOUT_CHARS: usize = 300;
 const MAX_EXAMPLE_BYTES: usize = 2 * 1024;
 
+/// Whose set it is, as the tables have it: the board's own project has no key there.
+pub(super) fn set_of(role: &Role) -> &str {
+    role.project().map_or("", ProjectKey::as_str)
+}
+
+/// The same for the ask `id`.
+fn set_for(id: &str) -> &str {
+    project_in(id).unwrap_or_default()
+}
+
 impl Store {
-    /// The templates that a push can name now, keelboard's own first.
-    pub fn templates(&self) -> Result<Vec<TemplateInfo>> {
-        let mut stmt = self
-            .conn
-            .prepare("select name, version, html from templates where is_current order by name")?;
+    /// The set of `role`'s project: what its pushes can name now, keelboard's own first.
+    pub fn templates(&self, role: &Role) -> Result<Vec<TemplateInfo>> {
+        let mut stmt = self.conn.prepare(
+            "select name, version, html from templates where project = ?1 and is_current order by name",
+        )?;
         // One file at a time, of which little is kept: together they may be larger than the memory there is.
-        let saved = stmt.query_map([], |r| {
+        let saved = stmt.query_map([set_of(role)], |r| {
             Ok(info(r.get(0)?, r.get(1)?, r.get_ref(2)?.as_str()?))
         })?;
         let saved = saved.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -38,13 +49,14 @@ impl Store {
         Ok(own.collect::<Vec<_>>().into_iter().chain(saved).collect())
     }
 
-    /// The file of `name`: the current one, or an older `version` while something on the board needs it.
-    pub fn template(&self, name: &str, version: Option<i64>) -> Result<TemplateFile> {
-        let current = current_version(&self.conn, &self.templates, name)?;
+    /// The file of `name` in the set of `role`'s project; or `version` of it, an older or a proposed one, while
+    /// something on the board needs that.
+    pub fn template(&self, role: &Role, name: &str, version: Option<i64>) -> Result<TemplateFile> {
+        let set = set_of(role);
+        let current = current_version(&self.conn, &self.templates, set, name)?;
         let html = match version.or(current) {
-            Some(version) => {
-                file_of(&self.conn, &self.templates, name, version)?.map(|html| (version, html))
-            }
+            Some(version) => file_of(&self.conn, &self.templates, set, name, version)?
+                .map(|html| (version, html)),
             None => None,
         };
         let (version, html) = html.ok_or_else(|| no_template(name, version))?;
@@ -55,72 +67,9 @@ impl Store {
         })
     }
 
-    /// Saves `html` under `name` for every ask that is pushed from now on, and returns its version. The same file
-    /// again changes nothing. To replace another one, any role may, and names the version it knows.
-    pub fn save_template(
-        &mut self,
-        role: &Role,
-        name: &str,
-        html: &str,
-        if_version: Option<i64>,
-    ) -> Result<i64> {
-        let kept = check_file(name, html)?;
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        match (current_version(&tx, &self.templates, name)?, if_version) {
-            (Some(current), given) => {
-                let old = file_of(&tx, &self.templates, name, current)?;
-                if old.is_some_and(|old| is_same(&stamped(&old), html)) {
-                    return Ok(current);
-                }
-                check_version(name, current, given)?;
-            }
-            // A mistyped name would become a second template.
-            (None, Some(_)) => return Err(no_template(name, None)),
-            (None, None) => {}
-        }
-        let version = last_version(&tx, name)? + 1;
-        tx.execute(
-            "update templates set is_current = 0 where name = ?1",
-            [name],
-        )?;
-        tx.execute(
-            "insert into templates(name, version, is_current, html) values(?1, ?2, 1, ?3)",
-            params![name, version, kept],
-        )?;
-        log(&tx, &now, role, "template.saved", name, version)?;
-        sweep(&tx)?;
-        tx.commit()?;
-        Ok(version)
-    }
-
-    /// No push can name it from now on. Asks that are up keep it. A removal that is sent again succeeds.
-    pub fn remove_template(&mut self, role: &Role, name: &str, version: i64) -> Result<()> {
-        let now = self.now();
-        let tx = self.conn.transaction()?;
-        match current_saved(&tx, name)? {
-            Some(current) => check_version(name, current, Some(version))?,
-            None if is_removed(&tx, name, version)? => return Ok(()),
-            None if self.templates.html(name).is_some() => {
-                return Err(Error::Invalid(format!(
-                    "{name} is keelboard's own and stays. To put another in its place, save it as {name} with version {OURS}"
-                )))
-            }
-            None => return Err(no_template(name, None)),
-        }
-        tx.execute(
-            "update templates set is_current = 0 where name = ?1",
-            [name],
-        )?;
-        log(&tx, &now, role, "template.removed", name, version)?;
-        sweep(&tx)?;
-        tx.commit()?;
-        Ok(())
-    }
-
     /// What the example of the ask's template has and its `data` doesn't. Told, not refused: only the
     /// template knows what it can do without.
-    pub fn data_lacks(&self, ask: &Value) -> Result<Vec<String>> {
+    pub fn data_lacks(&self, Versioned { id, doc: ask, .. }: &Versioned) -> Result<Vec<String>> {
         let Some(name) = str_field(ask, "template") else {
             return Ok(Vec::new());
         };
@@ -128,7 +77,13 @@ impl Store {
         if version_in(ask) == OURS {
             return Ok(self.templates.example(name).map(lacks).unwrap_or_default());
         }
-        let html = file_of(&self.conn, &self.templates, name, version_in(ask))?;
+        let html = file_of(
+            &self.conn,
+            &self.templates,
+            set_for(id),
+            name,
+            version_in(ask),
+        )?;
         let sheet = html.and_then(|html| Sheet::of(&html).ok());
         Ok(sheet.map(|sheet| lacks(&sheet.example)).unwrap_or_default())
     }
@@ -139,7 +94,8 @@ impl Store {
             return Err(Error::Invalid(format!("{id} has no template")));
         };
         // Missing if the ask came in an archive from a board that had others.
-        file_of(&self.conn, &self.templates, name, version_in(ask))?
+        let set = set_for(id);
+        file_of(&self.conn, &self.templates, set, name, version_in(ask))?
             .map_or_else(|| Err(unknown(&self.conn, &self.templates, id, name)?), Ok)
     }
 
@@ -152,22 +108,26 @@ impl Store {
 
 /// One that can't be read says so in its place, so that it takes no other out of the list.
 fn info(name: String, version: i64, html: &str) -> TemplateInfo {
-    let (mut about, example, interface) = match Sheet::of(html) {
+    let (about, example, interface) = match Sheet::of(html) {
         Ok(sheet) => (sheet.about, sheet.example, sheet.interface),
         Err(e) => (format!("Can't be read: {e}"), json!({}), None),
     };
-    if let Some((end, _)) = about.char_indices().nth(MAX_ABOUT_CHARS) {
-        // A new text: a cut one would keep the room of the whole title.
-        about = format!("{}…", &about[..end]);
-    }
     let example_bytes = example.to_string().len();
     TemplateInfo {
         name,
         version,
-        about,
+        about: in_short(about),
         example: (example_bytes <= MAX_EXAMPLE_BYTES).then_some(example),
         example_bytes,
         interface: interface.unwrap_or(INTERFACE),
+    }
+}
+
+pub(super) fn in_short(about: String) -> String {
+    match about.char_indices().nth(MAX_ABOUT_CHARS) {
+        // A new text: a cut one would keep the room of the whole title.
+        Some((end, _)) => format!("{}…", &about[..end]),
+        None => about,
     }
 }
 
@@ -199,7 +159,7 @@ pub(super) fn keep_current(
     let Some(name) = str_field(doc, "template") else {
         return Ok(());
     };
-    match current_version(conn, own, name)? {
+    match current_version(conn, own, set_for(id), name)? {
         None => Err(unknown(conn, own, id, name)?),
         Some(OURS) => Ok(()),
         Some(version) => {
@@ -221,7 +181,7 @@ pub(super) fn is_renewal(
     else {
         return Ok(false);
     };
-    let current = current_version(conn, own, name)?;
+    let current = current_version(conn, own, set_for(&live.id), name)?;
     Ok(current.is_some_and(|current| current != version_in(&live.doc)))
 }
 
@@ -250,16 +210,21 @@ pub(super) fn as_of(conn: &Connection, id: &str, name: &str, ask_version: i64) -
 
 /// Deletes the versions that nothing needs any more. In the write that takes the last need away.
 pub(super) fn sweep(tx: &Transaction) -> Result<()> {
-    tx.execute(
+    proposals::sweep(tx)?;
+    let is_in_set =
+        "iif(instr(id, ':') > 0, substr(id, 1, instr(id, ':') - 1), '') = templates.project";
+    let sql = format!(
         "delete from templates where not is_current
-           and not exists(select 1 from asks
-             where doc ->> '$.template' = name and doc ->> '$.templateVersion' = templates.version)
-           and not exists(select 1 from answers
-             where (doc ->> '$.template.name' = name and doc ->> '$.template.version' = templates.version)
-                or (doc ->> '$.later.template.name' = name
-                    and doc ->> '$.later.template.version' = templates.version))",
-        [],
-    )?;
+           and not exists(select 1 from asks where {is_in_set}
+             and doc ->> '$.template' = name and doc ->> '$.templateVersion' = templates.version)
+           and not exists(select 1 from answers where {is_in_set}
+             and ((doc ->> '$.template.name' = name and doc ->> '$.template.version' = templates.version)
+               or (doc ->> '$.later.template.name' = name
+                   and doc ->> '$.later.template.version' = templates.version)))
+           and not exists(select 1 from proposals p where p.project = templates.project
+             and p.name = templates.name and p.instead_of = templates.version)"
+    );
+    tx.execute(&sql, [])?;
     Ok(())
 }
 
@@ -281,7 +246,7 @@ pub(crate) fn check_saved(conn: &Connection) -> Result<()> {
 }
 
 /// The rules for what an agent saves, in the order in which it can mend them. Returns the file as it is kept.
-fn check_file(name: &str, html: &str) -> Result<String> {
+pub(super) fn check_file(name: &str, html: &str) -> Result<String> {
     if !is_id(name) {
         return Err(Error::Invalid(
             "the name of a template is up to 64 lower-case letters, digits and -, not starting with -"
@@ -317,7 +282,7 @@ pub(crate) fn check_html(name: &str, html: &str) -> Result<String> {
     Ok(kept)
 }
 
-fn check_version(name: &str, current: i64, given: Option<i64>) -> Result<()> {
+pub(super) fn check_version(name: &str, current: i64, given: Option<i64>) -> Result<()> {
     let name = name.to_owned();
     match given {
         Some(given) if given == current => Ok(()),
@@ -330,23 +295,34 @@ fn check_version(name: &str, current: i64, given: Option<i64>) -> Result<()> {
     }
 }
 
-/// `None` if the board has no template of that name.
-fn current_version(conn: &Connection, own: &Templates, name: &str) -> Result<Option<i64>> {
-    let saved = current_saved(conn, name)?;
+/// `None` if the `set` has no template of that name.
+pub(super) fn current_version(
+    conn: &Connection,
+    own: &Templates,
+    set: &str,
+    name: &str,
+) -> Result<Option<i64>> {
+    let saved = current_saved(conn, set, name)?;
     Ok(saved.or_else(|| own.html(name).map(|_| OURS)))
 }
 
-fn current_saved(conn: &Connection, name: &str) -> Result<Option<i64>> {
-    let sql = "select version from templates where name = ?1 and is_current";
-    Ok(conn.query_row(sql, [name], |r| r.get(0)).optional()?)
+pub(super) fn current_saved(conn: &Connection, set: &str, name: &str) -> Result<Option<i64>> {
+    let sql = "select version from templates where project = ?1 and name = ?2 and is_current";
+    Ok(conn.query_row(sql, [set, name], |r| r.get(0)).optional()?)
 }
 
-fn file_of(conn: &Connection, own: &Templates, name: &str, version: i64) -> Result<Option<String>> {
+pub(super) fn file_of(
+    conn: &Connection,
+    own: &Templates,
+    set: &str,
+    name: &str,
+    version: i64,
+) -> Result<Option<String>> {
     if version == OURS {
         return Ok(own.html(name).map(str::to_owned));
     }
-    let sql = "select html from templates where name = ?1 and version = ?2";
-    let found = conn.query_row(sql, params![name, version], |r| r.get(0));
+    let sql = "select html from templates where project = ?1 and name = ?2 and version = ?3";
+    let found = conn.query_row(sql, params![set, name, version], |r| r.get(0));
     Ok(found.optional()?)
 }
 
@@ -356,28 +332,21 @@ fn version_in(ask: &Value) -> i64 {
         .unwrap_or(OURS)
 }
 
-/// The highest number that `name` ever had: one that comes twice would mean two files.
-fn last_version(conn: &Connection, name: &str) -> Result<i64> {
+/// The highest number that `name` ever had in the `set`: one that comes twice would mean two files. An event without
+/// a project is from before there were sets, when each had it.
+pub(super) fn last_version(conn: &Connection, set: &str, name: &str) -> Result<i64> {
     let sql = "select max(
-                 (select coalesce(max(version), 0) from templates where name = ?1),
+                 (select coalesce(max(version), 0) from templates where project = ?1 and name = ?2),
                  (select coalesce(max(payload ->> '$.version'), 0) from events
-                  where kind = 'template.saved' and payload ->> '$.template' = ?1))";
-    Ok(conn.query_row(sql, [name], |r| r.get(0))?)
-}
-
-/// Whether the last thing that happened to `name` is the removal of that version.
-fn is_removed(conn: &Connection, name: &str, version: i64) -> Result<bool> {
-    let sql = "select kind = 'template.removed' and payload ->> '$.version' = ?2 from events
-               where kind in ('template.saved', 'template.removed') and payload ->> '$.template' = ?1
-               order by seq desc limit 1";
-    let removed = conn.query_row(sql, params![name, version], |r| r.get(0));
-    Ok(removed.optional()?.unwrap_or(false))
+                  where kind in ('template.saved', 'template.proposed') and payload ->> '$.template' = ?2
+                    and coalesce(payload ->> '$.project', ?1) = ?1))";
+    Ok(conn.query_row(sql, [set, name], |r| r.get(0))?)
 }
 
 fn unknown(conn: &Connection, own: &Templates, id: &str, name: &str) -> Result<Error> {
     let mut known: Vec<String> = own.names().map(str::to_owned).collect();
-    let mut stmt = conn.prepare("select name from templates where is_current")?;
-    for name in stmt.query_map([], |r| r.get(0))? {
+    let mut stmt = conn.prepare("select name from templates where project = ?1 and is_current")?;
+    for name in stmt.query_map([set_for(id)], |r| r.get(0))? {
         known.push(name?);
     }
     known.sort_unstable();
@@ -389,21 +358,9 @@ fn unknown(conn: &Connection, own: &Templates, id: &str, name: &str) -> Result<E
     })
 }
 
-fn no_template(name: &str, version: Option<i64>) -> Error {
+pub(super) fn no_template(name: &str, version: Option<i64>) -> Error {
     Error::NoTemplate {
         name: name.into(),
         version,
     }
-}
-
-fn log(
-    tx: &Transaction,
-    at: &str,
-    role: &Role,
-    kind: &str,
-    name: &str,
-    version: i64,
-) -> Result<()> {
-    let payload = json!({ "template": name, "version": version });
-    append(tx, at, Actor::Role(role), kind, None, payload).map(drop)
 }

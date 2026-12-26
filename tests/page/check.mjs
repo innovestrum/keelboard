@@ -18,6 +18,7 @@ import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { projectChecks } from "./projects.mjs";
+import { proposalChecks } from "./proposals.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
@@ -3442,6 +3443,8 @@ Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prep
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 
 Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
+
+Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 

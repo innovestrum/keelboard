@@ -1,15 +1,19 @@
-//! The agents' sixth call (ADR-0017): the templates of the board, which every role reads, saves and removes alike.
+//! The agents' sixth call (ADR-0017): the set of templates of their project, which they read, and to which they
+//! propose changes. The owner accepts one by answering its ask, and no call here can.
 
-use axum::extract::{RawQuery, State};
+use axum::extract::{Extension, RawQuery, Request, State};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::Router;
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use super::agent::{bad_query, unknown_call, Call};
+use super::agent::{bad_query, pushed_reply, unknown_call, Call};
+use super::upload::{self, Announced, Brings};
 use super::{json_response, number, Refused, Shared};
+use crate::asker::Asker;
 use crate::model::{is_name_byte, TemplateFile, TemplateInfo};
+use crate::store::proposals::{NewTemplate, Proposed};
 use crate::store::Store;
 use crate::templates::file::MAX_TEMPLATE_BYTES;
 
@@ -32,10 +36,11 @@ pub(super) fn file_routes() -> Router<Shared> {
     )
 }
 
-/// All templates with what they are for; with `?name=<name>`, the file of one, and with `&version=<n>` after that
+/// The project's templates with what they are for; with `?name=<name>`, the file of one, and with `&version=<n>` after that
 /// an older one.
 async fn read(
     State(Shared { board, .. }): State<Shared>,
+    Extension(Asker { role, .. }): Extension<Asker>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refused> {
     let wanted = match query.as_deref().filter(|q| !q.is_empty()) {
@@ -45,9 +50,11 @@ async fn read(
         })?),
     };
     let read = move |store: &mut Store| match &wanted {
-        Some((name, version)) => store.template(name, *version).map(|file| whole(&file)),
+        Some((name, version)) => store
+            .template(&role, name, *version)
+            .map(|file| whole(&file)),
         None => {
-            let templates = store.templates()?;
+            let templates = store.templates(&role)?;
             Ok(json!({ "templates": templates.iter().map(listed).collect::<Value>() }))
         }
     };
@@ -101,24 +108,39 @@ fn listed(template: &TemplateInfo) -> Value {
 struct SaveBody {
     name: String,
     html: String,
-    /// The one that is there, to replace it.
+    /// The one that is there, to propose this in its place.
     version: Option<i64>,
+    /// What the owner sees it with.
+    ask: Option<Map<String, Value>>,
+    /// The files that the ask names.
+    #[serde(default)]
+    uploads: Vec<Announced>,
 }
 
-async fn save(
-    State(Shared { board, .. }): State<Shared>,
-    Call(by, body): Call<SaveBody>,
-) -> Result<Response, Refused> {
+impl Brings for SaveBody {
+    const MAX_LINE: usize = MAX_SAVE_BYTES;
+
+    fn uploads(&self) -> &[Announced] {
+        &self.uploads
+    }
+}
+
+async fn save(State(shared): State<Shared>, request: Request) -> Result<Response, Refused> {
+    let (Call(by, body), files) =
+        upload::received::<SaveBody>(request, &shared, "a template").await?;
+    let language = shared.api.language;
     let save = move |store: &mut Store| {
-        let SaveBody {
-            name,
-            html,
-            version,
-        } = &body;
-        let version = store.save_template(&by.role, name, html, *version)?;
-        Ok(json!({ "name": name, "version": version }))
+        let new = NewTemplate {
+            name: &body.name,
+            html: &body.html,
+            if_version: body.version,
+            example: body.ask.as_ref(),
+            uploads: &files.uploads,
+        };
+        let proposed = store.propose_template(&by, new, language)?;
+        proposed_reply(store, &body.name, proposed, "in use")
     };
-    Ok(json_response(&board.call(save).await??))
+    Ok(json_response(&shared.board.call(save).await??))
 }
 
 #[derive(Deserialize)]
@@ -129,13 +151,34 @@ struct RemoveBody {
 }
 
 async fn remove(
-    State(Shared { board, .. }): State<Shared>,
+    State(Shared { board, api, .. }): State<Shared>,
     Call(by, body): Call<RemoveBody>,
 ) -> Result<Response, Refused> {
     let remove = move |store: &mut Store| {
         let RemoveBody { name, version } = &body;
-        store.remove_template(&by.role, name, *version)?;
-        Ok(json!({ "name": name, "version": version, "state": "removed" }))
+        let proposed = store.propose_removal(&by, name, *version, api.language)?;
+        proposed_reply(store, name, proposed, "removed")
     };
     Ok(json_response(&board.call(remove).await??))
+}
+
+/// The ask that the owner has to answer first, as a push tells of it; or `done`, if there is nothing to ask.
+fn proposed_reply(
+    store: &Store,
+    name: &str,
+    Proposed { version, ask }: Proposed,
+    done: &str,
+) -> crate::Result<Value> {
+    let mut reply = json!({ "name": name, "version": version, "state": done });
+    if let Some(ask) = ask {
+        reply["state"] = "proposed".into();
+        let mut ask = pushed_reply(store, ask)?;
+        reply["ask"] = ask["id"].take();
+        for field in ["address", "dataLacks", "replaced"] {
+            if let Some(told) = ask.get_mut(field) {
+                reply[field] = told.take();
+            }
+        }
+    }
+    Ok(reply)
 }

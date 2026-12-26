@@ -52,7 +52,7 @@ This part is built. Each agent says its own role, or the project names it. An as
 An agent works with the board through tools, which are commands it can call:
 
 - **Asks and events** (built): put up an ask, read everything not settled yet, settle an answer, take an ask back, and list its own asks ([decision record 0016](decisions/0016-mcp-server.md)).
-- **Templates** (built): write a form that shows a question's data, try it in a browser without a board, save it under a name, and use it again from any later session ([decision record 0017](decisions/0017-templates.md)).
+- **Templates** (built): use the forms of the project that show a question's data. When you want another one, an agent writes it, tries it in a browser without a board, and puts it before you as an ask ([decision record 0017](decisions/0017-templates.md)).
 - **Pages** (planned): create and update the project's page, and keep that page's data.
 
 ## The UI kit
@@ -63,7 +63,7 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. One board is for all projects of a computer: every ask shows whose it is, and the page can show one project alone ([decision record 0025](decisions/0025-one-board-for-all-projects.md)).
 
-keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Three come with keelboard: before and after, a gallery and a table. Agents write and save more for the questions of their project ([decision record 0017](decisions/0017-templates.md)). Without one the page shows the data as text, and the pictures, clips and sounds of the ask as a gallery.
+keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Three come with keelboard: before and after, a gallery and a table. They are the set of each project. An agent can change one or write a new one for it, and it comes into the set only when you say yes on the board, where you see it with an example ([decision record 0017](decisions/0017-templates.md)). Without one the page shows the data as text, and the pictures, clips and sounds of the ask as a gallery.
 
 A free page brings one risk: its JavaScript could press "answer" for the owner. So the page will run as a template does today, in a sandboxed frame: a closed area of the browser page that holds no owner key. It can only prepare an answer. keelboard then shows the ask and the chosen option in its own area, and the owner confirms there.
 
@@ -130,6 +130,6 @@ The last field is the shop's own too: here, a list of the failed orders. The sho
 | **Data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |
 | **Event** | One line in the board's history: what happened, when, and who did it. |
 | **File** | A picture, a sound or another attachment shown with an ask. The code calls it a "blob". |
-| **Template** | A form that shows an ask's data, with code of its own. Three come with keelboard, and agents save more. |
+| **Template** | A form that shows an ask's data, with code of its own. Each project has a set: three come with keelboard, and others get in by your yes. |
 
 Next: [How it works](03-how-it-works.md).

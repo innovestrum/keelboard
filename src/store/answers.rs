@@ -7,11 +7,11 @@ use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 
 use super::{
-    append, check_open, is_id, is_sensitive, is_several, name_auth, option_keys, pushed_version,
-    read_answer, shown_ask, stored_json, str_field, templates, Store,
+    append, check_open, is_id, is_sensitive, is_several, name_auth, option_keys, proposals,
+    pushed_version, read_answer, shown_ask, stored_json, str_field, templates, Store,
 };
 use crate::error::{Error, Result};
-use crate::model::{short_id, Actor, AnswerIn, LongText, Prepared, Versioned};
+use crate::model::{short_id, Actor, AnswerIn, LongText, Prepared, Versioned, Via};
 
 /// The words of a template that go with one answer: the owner has to read them before sending.
 pub const MAX_WORDS_CHARS: usize = 4000;
@@ -63,6 +63,9 @@ fn is_failure(e: &Error) -> bool {
 fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versioned> {
     let live = shown_ask(tx, id)?;
     let pushed = check_seen(tx, &live, &input)?;
+    if !matches!(input.via, Some(Via::Page { .. })) {
+        proposals::refuse_elsewhere(tx, id)?;
+    }
     let note = input.note.trim();
     check_choice(&live, &input, note)?;
     let mut doc = json!({
@@ -79,6 +82,8 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
         return Ok(same.clone());
     }
     let answer = put_answer(tx, id, before.as_ref(), doc)?;
+    let is_yes = input.choice.as_deref() == Some(proposals::YES);
+    proposals::decide(tx, now, id, is_yes)?;
     let mut payload = json!({ "version": answer.version });
     name_way(&mut payload, &input)?;
     append(tx, now, Actor::Owner, "ask.answered", Some(&live), payload)?;

@@ -33,7 +33,7 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 `template guide | list | try | save | read | remove` ([0017](0017-templates.md#commands)).
 
 - **`guide` and `try` need no token and no board.** `guide` is the only command of an agent that prints no JSON.
-- **`save` and `remove` name the version** in `--version`, as a correction does.
+- **`save` and `remove` ask the owner** and change nothing by themselves (#175). `--data <ask.json>` is the ask that `save` shows the template with, the same file as for `try`. They name the version that is there in `--version`, as a correction does.
 - **`read` without `--out`** prints the file inside the JSON; with it, the reply says where the file is.
 - **`--out` ends in `.html`,** and a file that is there with something else in it stays (`bad_file`).
 - **`try` refuses with the board's own codes** what `save` would refuse of the file and `push` of the ask, but for the ask's `files` and the name of its template, which only a board knows.
