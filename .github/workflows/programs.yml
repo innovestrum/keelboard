@@ -5,10 +5,10 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+    paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
   # Not for each change to the sources: `main` notices a build that one of them breaks.
   pull_request:
-    paths: [Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+    paths: [Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
 permissions:
   contents: read
 concurrency:
@@ -71,8 +71,29 @@ jobs:
           path: keelboard-*-*
           if-no-files-found: error
           retention-days: 1
+  # Red if a crate has no licence text. A new crate changes Cargo.lock, so its PR runs this.
+  licences:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: The Rust of the programs, with the source of its standard library
+        run: |
+          rust=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' Dockerfile)
+          rustup toolchain install "$rust" --profile minimal --component rust-src --no-self-update
+          echo "RUSTUP_TOOLCHAIN=$rust" >> "$GITHUB_ENV"
+      # `bash` by name stops at a failure before the pipe too.
+      - name: LICENSES.txt
+        shell: bash
+        run: python3 .github/scripts/licences.py LICENSES.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: LICENSES.txt
+          if-no-files-found: error
+          retention-days: 1
   together:
-    needs: build
+    needs: [build, licences]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -83,7 +104,7 @@ jobs:
       # By name, so that a missing one fails here.
       - working-directory: programs
         run: |
-          sha256sum keelboard-Darwin-arm64 keelboard-Darwin-x86_64 keelboard-Linux-aarch64 keelboard-Linux-x86_64 > SHA256SUMS
+          sha256sum keelboard-Darwin-arm64 keelboard-Darwin-x86_64 keelboard-Linux-aarch64 keelboard-Linux-x86_64 LICENSES.txt > SHA256SUMS
           { echo '```'; cat SHA256SUMS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:

@@ -1,7 +1,7 @@
 # 0023: Ready-made programs for Mac and Linux
 
 - Status: Accepted (owner, 2026-12-26, [#165 decision](https://github.com/innovestrum/keelboard/issues/165#issuecomment-8081062968))
-- Issue: #165. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
+- Issue: #165, and #166 for the licence texts. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
@@ -51,6 +51,28 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 - **[Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases):** nobody can change the files of a release afterwards, nor move its tag. One switch in the settings, and no code. **Turn it on before the first release.**
 - **[Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations):** a signed note of which workflow and commit a file comes from. Not now: each one goes into a public log that nobody can delete from, so it would publish something. The workflow would need two write permissions, and `gh attestation verify` wants a user who is signed in to GitHub. Worth it when somebody asks for it, or when more than one person can release.
 
+### The licence texts
+
+`LICENSES.txt` lies beside the programs, and in `SHA256SUMS`. It is one for all four, about 250 KB: an index with each crate, its version and licence, then each different text once.
+
+- **[`licences.py`](../../.github/scripts/licences.py) makes it,** a script of our own on `cargo tree`. It runs in CI only and adds nothing to the program. A crate counts if its code is in one of the four, so none that only tests or builds. Of a macro crate its own text counts, since what it writes is in the program.
+- **Nobody chooses for the reader.** With "MIT OR Apache-2.0" both texts go in. The check is that the texts of a crate cover one side of an OR and both sides of an AND.
+- **A crate without a text that fits turns the run red, by name.** A new crate changes `Cargo.lock`, so that happens on its PR. Five of the crates today bring none. Theirs is copied from their repositories into [`.github/licences/`](../../.github/licences/README.md).
+- **Not only crates:** SQLite's words, out of the source that is built in; the Rust standard library with the ten crates in it; for Linux musl and LLVM's libunwind too. Rust has a page for its library, `COPYRIGHT-library.html`, but in 1.100.1 it lacks four of those ten (`addr2line`, `adler2`, `miniz_oxide`, `object`). So they come from the source that `rustup` brings as `rust-src`.
+- **Not in the image.** Nobody is handed one: whoever wants it builds it. An image in a registry would hand out Alpine's packages too, BusyBox under GPL-2.0 among them, and owe more than this file. It belongs to the decision about a registry.
+
+**What is certain,** from the licences themselves:
+
+- [MIT](https://spdx.org/licenses/MIT.html): the notice "shall be included in all copies or substantial portions of the Software". [BSD](https://spdx.org/licenses/BSD-3-Clause.html): a binary must reproduce it "in the documentation and/or other materials provided with the distribution". [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), section 4: "You must give any other recipients of the Work or Derivative Works a copy of this License". A program handed out without the texts meets none of the three.
+- SQLite is in the public domain and asks for nothing. The LLVM exception waives the copy of the licence for what a compiler puts into a program. Both are in the file all the same.
+
+**What is assumed.** No lawyer has looked at it.
+
+- **A file beside the program in the same release is part of the same distribution.** No licence says so in these words. It is what others ask for: [Kotlin](https://kotlinlang.org/docs/native-binary-licenses.html) wants the files "in your binary distribution", "accessible to users of your distribution in a readable form".
+- **For `get.sh` that isn't enough, read strictly.** It puts the program alone on a computer, and that is a copy without the text. [Google's rules](https://opensource.google/documentation/reference/thirdparty/licenses) have a command-line program print the notices, or bring a file with them that the user can open. So the text should reach the user as well: [#168](https://github.com/innovestrum/keelboard/issues/168), before the first release.
+- **A crate's own word on its licence is believed.** Code that it copied from elsewhere without saying so isn't found.
+- **The few start files that come from GCC** are taken to be under its runtime exception, which asks for nothing in a program.
+
 ### macOS
 
 - **Apple silicon starts nothing without a signature.** The linker puts one in that names nobody ("ad hoc"), and that is enough. Tried on macOS 27: without it the program is killed at once (exit code 137), with a new `codesign -s -` it runs. An Intel Mac doesn't need one, and that program has none.
@@ -63,11 +85,11 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 None of this has happened. Each step is a person's, or an agent's after the owner's word in chat.
 
-1. Before it, once: the licence texts of the crates inside go beside the programs ([#166](https://github.com/innovestrum/keelboard/issues/166)), and immutable releases are turned on.
+1. Before it, once: `get.sh` or the program brings the licence texts to the user ([#168](https://github.com/innovestrum/keelboard/issues/168)), and immutable releases are turned on.
 2. A PR takes `-dev` off the version. The plugin gets a `version` then too (0018).
 3. `gh workflow run programs` on `main`, and the run is green.
-4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`.
-5. `gh release create v0.1.0 --draft --target <commit of the run>` with the five files. Look at it. **Publishing the draft makes it public:** the tag, the four programs, the checksums and the text. It can be deleted, but copies stay, and with immutable releases `v0.1.0` can't be used a second time.
+4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`. Look into `LICENSES.txt`: its first line has the version of the release.
+5. `gh release create v0.1.0 --draft --target <commit of the run>` with the six files: the four programs, `LICENSES.txt` and `SHA256SUMS`. Look at it. **Publishing the draft makes it public:** the tag, the six files and the text. It can be deleted, but copies stay, and with immutable releases `v0.1.0` can't be used a second time.
 6. `sh plugin/get.sh` on a Mac and on Linux, as a user does it. From then on it finds the newest release by itself.
 7. A PR puts `0.2.0-dev` on `main`. Between step 2 and this one nothing else is merged.
 
@@ -77,6 +99,9 @@ No image goes to a registry, and nothing to crates.io.
 
 - **[cargo-dist](https://github.com/axodotdev/cargo-dist)** 0.34.0. It is maintained and does all of this and more. Its own generated workflow has 395 lines, starts with `contents: write` and publishes when a tag is pushed. Here that is a person's step.
 - **[upload-rust-binary-action](https://github.com/taiki-e/upload-rust-binary-action)** and the like: they upload to a release, with the right to write.
+- **[cargo-about](https://github.com/EmbarkStudios/cargo-about)** 0.9.3 for the licence texts. For a crate without one it takes the general text, which names no author, and says so [only in its debug log](https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L157). It knows nothing of SQLite's words, the standard library or musl.
+- **[cargo-3pl](https://github.com/ankane/cargo-3pl)** 0.2.0: it can fail on a missing text, but lists the crates of all systems and of the tests too.
+- **`keelboard` prints the texts, for now:** 250 KB more in the program, and its build would need the file first. #168 weighs it again.
 - **`cargo binstall`:** only for people who have cargo.
 - **One Mac program for both processors:** twice the size, and it saves one line in the script.
 - **Building the Intel program on Apple silicon now:** it couldn't be tried on its own kind.
@@ -93,4 +118,4 @@ No image goes to a registry, and nothing to crates.io.
 
 ## Compliance
 
-The workflow `programs`; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml` without a new record.
+The workflow `programs`; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. `test_licences.py` does the same for a crate without a licence text, and the job `licences` in `programs` holds it for the real ones. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml` without a new record.

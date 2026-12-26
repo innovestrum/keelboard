@@ -84,7 +84,7 @@ class Get(unittest.TestCase):
         return both
 
     def offer(self, body):
-        self.place.files = {FILE: body, "keelboard-Plan9-mips": b"another one"}
+        self.place.files = {"LICENSES.txt": b"licences", FILE: body, "keelboard-Plan9-mips": b"another one"}
         self.place.files["SHA256SUMS"] = sums(self.place.files)
 
     def older(self):
