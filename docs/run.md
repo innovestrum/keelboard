@@ -25,6 +25,7 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 |---|---|
 | `keelboard board KEELBOARD_LANGUAGE=uk` | changes a [setting](#configure) of the board and starts it again with it; `KEELBOARD_LANGUAGE=` takes it out. If the board doesn't start with it, all is as it was |
 | `keelboard stop`, `keelboard start` | the board. `start` also puts the project of this folder on it, but for one that you have left out |
+| `keelboard upgrade` | called as a newer program: puts that in the place of the old one and [starts the board with it](#upgrade) |
 
 | In a project's folder | |
 |---|---|
@@ -215,13 +216,22 @@ docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:
 
 ### Upgrade
 
-[Install the program](agents.md#install-it) again, or type `/keelboard:setup` and ask for a newer one. A board that runs goes on with the old program until it is started again, and `keelboard doctor` says so:
+Type `/keelboard:setup` and ask for a newer one, or [get the program](agents.md#install-it) into a folder of its own and let it take over. In a clone of the repository:
 
 ```sh
-keelboard stop && keelboard start
+new=$(mktemp -d)
+sh plugin/get.sh "$new"            # or build it: cargo build --release, and then target/release/keelboard upgrade
+"$new/keelboard" upgrade && rm -r "$new"
 ```
 
-An export by hand isn't needed: if the new build changes the database, it makes a backup first, and doesn't start if it can't. In Docker, replace the container on the same volume:
+`keelboard upgrade` starts the new program on a copy of the board's data first, while your board goes on. Only if it opens them does it take the place of the program in `~/.local/bin`, and the board starts again with it, on the data where they are ([ADR-0027](decisions/0027-upgrade-of-a-board-in-use.md)).
+
+- **If anything goes wrong,** the old program runs on, or again, with every answer that was given until then, and the command says so. Only if the new one has changed the database and then can't go on does the board stay off, with all its data: the command says what to mend. If it was interrupted, `keelboard start` or the next session goes on from there, and the same command can be run again.
+- **To go back later:** `keelboard upgrade ~/.local/bin/keelboard.before`. That is the program from before, and it stays until the next upgrade. It keeps every answer.
+- **It can't go back once the new one has changed the database,** and says so at once. The board made a backup just before, and it lies there for a week. What came after it is not in it: [restore](#restore) it only if you can do without that.
+- **A project with [a board of its own](#more-than-one-board)** goes on with the old program until you run `keelboard stop && keelboard start` in its folder.
+
+In Docker, replace the container on the same volume:
 
 ```sh
 docker build -t keelboard https://github.com/innovestrum/keelboard.git

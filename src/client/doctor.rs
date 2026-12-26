@@ -125,11 +125,11 @@ fn program() -> Finding {
 }
 
 /// Where `get.sh` puts the program, and the plugin looks if the `PATH` has none.
-fn plugin_folder() -> Option<PathBuf> {
+pub(crate) fn plugin_folder() -> Option<PathBuf> {
     Some(home_folder()?.join(".local/bin"))
 }
 
-fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
+pub(crate) fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
     folders.find_map(|folder| {
         let program = fs::canonicalize(folder.join(PROGRAM)).ok()?;
         let about = fs::metadata(&program).ok()?;

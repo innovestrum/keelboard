@@ -197,6 +197,12 @@ pub(crate) fn open(path: &Path) -> rusqlite::Result<Connection> {
     Connection::open_with_flags(path, flags)
 }
 
+/// The database `from` as a new file `to`, whole, also while a board writes to it.
+pub(crate) fn copy_database(from: &Path, to: &Path) -> rusqlite::Result<()> {
+    let copied = open(from)?.execute("vacuum into ?1", [SqlPath(to)]);
+    copied.map(drop)
+}
+
 /// A hard link fails on a name taken since the export began, where a rename would replace it. Some
 /// filesystems have no links (exFAT); there only the moment between check and rename is open.
 fn publish(

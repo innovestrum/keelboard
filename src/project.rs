@@ -24,10 +24,12 @@ use crate::data_dir::DirLock;
 
 mod place;
 mod running;
+mod upgrade;
 
 pub(crate) use place::{enter, would_be};
 pub use place::{join, leave_out, place, Member, Place};
 pub use running::{StartError, Started, StopError, Stopped};
+pub use upgrade::{upgrade, UpgradeError, Upgraded};
 
 const FOLDER: &str = ".keelboard";
 const RECORD: &str = "board.json";
@@ -211,9 +213,12 @@ pub fn change_the_board(changes: &Changes) -> Result<(Project, bool), ConnectErr
 }
 
 fn make(dir: &Path) -> Result<(), ConnectError> {
+    make_private(dir).map_err(at(dir))
+}
+
+fn make_private(dir: &Path) -> io::Result<()> {
     let mut private = DirBuilder::new();
-    private.recursive(true).mode(0o700);
-    private.create(dir).map_err(at(dir))
+    private.recursive(true).mode(0o700).create(dir)
 }
 
 /// Every board that is known, or why one can't be read.

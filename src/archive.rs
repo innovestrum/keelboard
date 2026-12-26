@@ -16,8 +16,8 @@ use crate::store::SCHEMA_VERSION;
 mod export;
 mod import;
 
+pub(crate) use export::{copy_database, export_backup, listed_blobs, open};
 pub use export::{export, Exported};
-pub(crate) use export::{export_backup, listed_blobs, open};
 pub use import::import;
 pub(crate) use import::{check, peek, LastEvent};
 

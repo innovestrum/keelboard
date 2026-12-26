@@ -4,7 +4,7 @@ use std::env;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -100,16 +100,18 @@ impl Project {
         }
     }
 
-    fn failed(&self, source: io::Error) -> StartError {
+    pub(super) fn failed(&self, source: io::Error) -> StartError {
         let path = shown(&self.dir);
         StartError::File { path, source }
     }
 
-    pub(super) fn start_in_turn(&self, _held: &DirLock) -> Result<Started, StartError> {
-        let Some(settings) = self.for_the_board() else {
+    pub(super) fn start_in_turn(&self, held: &DirLock) -> Result<Started, StartError> {
+        if !self.is_ours() {
             return Ok(Started::Elsewhere);
-        };
-        let file = |source| self.failed(source);
+        }
+        if let Err(e) = self.end_trial(held) {
+            eprintln!("keelboard: what is left of an upgrade: {e}");
+        }
         match BoardLock::look(&self.data()) {
             Ok(Seen::Open { port, .. }) if !self.has_port(port) => {
                 return Err(StartError::OtherPort(port));
@@ -119,8 +121,22 @@ impl Project {
             // If one is there all the same, this one finds its port taken.
             Ok(Seen::Nobody) | Err(_) => {}
         }
+        let program = env::current_exe().map_err(StartError::Program)?;
+        let (started, _) = self.launch(&program, UP_WITHIN)?;
+        Ok(started)
+    }
+
+    /// Starts `program` as the board and gives it that long to open its door.
+    pub(super) fn launch(
+        &self,
+        program: &Path,
+        within: Duration,
+    ) -> Result<(Started, Child), StartError> {
+        let file = |source| self.failed(source);
+        let settings = self.for_the_board();
+        let settings = settings.ok_or_else(|| file(io::ErrorKind::InvalidFilename.into()))?;
         let (mut log, from) = self.log().map_err(file)?;
-        let mut board = Command::new(env::current_exe().map_err(StartError::Program)?);
+        let mut board = Command::new(program);
         let known = PASSED_ON.into_iter();
         let known = known.filter_map(|name| Some((name, env::var_os(name)?)));
         board
@@ -133,8 +149,9 @@ impl Project {
             .stderr(log.try_clone().map_err(file)?)
             // Whatever ends the session's processes together doesn't reach it.
             .process_group(0);
-        let board = board.spawn().map_err(StartError::Program)?;
-        came_up(board, || said_since(&mut log, from))
+        let mut board = board.spawn().map_err(StartError::Program)?;
+        let started = came_up(&mut board, within, || said_since(&mut log, from))?;
+        Ok((started, board))
     }
 
     /// The log, and where in it the next start begins.
@@ -156,7 +173,12 @@ impl Project {
     /// Ends the board as `docker stop` does, and waits until its data is free.
     pub fn stop(&self) -> Result<Stopped, StopError> {
         match DirLock::exclusive(&self.dir) {
-            Ok(Some(held)) => self.stop_in_turn(&held),
+            Ok(Some(held)) => {
+                if let Err(e) = self.end_trial(&held) {
+                    eprintln!("keelboard: what is left of an upgrade: {e}");
+                }
+                self.stop_in_turn(&held)
+            }
             _ => Err(StopError::Busy),
         }
     }
@@ -198,8 +220,12 @@ impl Project {
     }
 }
 
-fn came_up(mut board: Child, mut said: impl FnMut() -> String) -> Result<Started, StartError> {
-    let until = Instant::now() + UP_WITHIN;
+fn came_up(
+    board: &mut Child,
+    within: Duration,
+    mut said: impl FnMut() -> String,
+) -> Result<Started, StartError> {
+    let until = Instant::now() + within;
     while Instant::now() < until {
         // Asked before the log is read, so that its last words are in there.
         let has_ended = matches!(board.try_wait(), Ok(Some(_)) | Err(_));
