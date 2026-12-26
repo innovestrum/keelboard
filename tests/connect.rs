@@ -191,7 +191,10 @@ fn a_project_that_is_not_connected_gets_no_board_and_sends_nothing() {
         "Stop",
         "Interrupt",
     ] {
-        let (said, _) = given(home.hook(&other, event), &question(event));
+        let mut hook = home.hook(&other, event);
+        // From the user's profile, and so there in every project.
+        hook.env("KEELBOARD_ROLE_NAME", "engineering");
+        let (said, _) = given(hook, &question(event));
         assert_eq!(said, Value::Null, "{event}");
     }
     // Neither do its tools reach a board: there are none.
@@ -313,6 +316,18 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
         said.contains("not_running") || said.contains("isn't running"),
         "{said}"
     );
+    // Many at once: each one's look holds the board's data for a moment, and looks like a board to the others.
+    let looks = [(); 12].map(|()| {
+        let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);
+        look.spawn().unwrap()
+    });
+    for look in looks {
+        let said = look.wait_with_output().unwrap();
+        assert!(
+            String::from_utf8_lossy(&said.stdout).contains("not_running"),
+            "{said:?}"
+        );
+    }
     assert!(
         other.accept().is_err(),
         "something was sent to another program"
@@ -489,6 +504,50 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
     other.wait().unwrap();
 }
 
+#[test]
+fn a_board_that_is_starting_is_not_taken_for_one_that_runs_and_its_old_number_is_gone() {
+    let home = Home::new();
+    let shop = home.folder("Garden Shop");
+    let port = home.connect(&shop);
+    home.well(&shop, &["stop"]);
+    let data = home.place(&shop).unwrap().join("data");
+    let mut other = Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    fs::write(data.join("board.pid"), other.id().to_string()).unwrap();
+    // It gets as far as its port, which is taken.
+    let taken = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    home.refused(&shop, &["start"]);
+    assert!(!data.join("board.pid").exists());
+    // One that is at its backup, say, holds the data already.
+    let starting = fs::File::open(&data).unwrap();
+    starting.lock_shared().unwrap();
+    let said = home.refused(&shop, &["stop"]);
+    assert!(said.contains("still starting"), "{said}");
+    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    drop((starting, taken));
+    assert!(
+        other.try_wait().unwrap().is_none(),
+        "another program was ended"
+    );
+    other.kill().unwrap();
+    other.wait().unwrap();
+}
+
+#[test]
+fn a_disconnected_folder_inside_a_connected_one_is_left_alone() {
+    let home = Home::new();
+    let (shop, api) = (home.folder("Shop"), home.folder("Shop/api"));
+    // The inner one first: later it would belong to the outer one.
+    home.connect(&api);
+    home.connect(&shop);
+    home.well(&api, &["disconnect"]);
+    let (said, err) = given(home.hook(&api, "PreToolUse"), &question("PreToolUse"));
+    assert!(
+        said.is_null() && err.contains("isn't connected"),
+        "{said} {err}"
+    );
+    home.well(&shop, &["mine"]);
+}
+
 /// The way from Docker: `keelboard export` there, and this here.
 #[test]
 fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_there() {
@@ -525,6 +584,10 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     assert_eq!(home.start(&shop).0, Value::Null);
     assert!(home.well(&shop, &["start"]).contains("runs elsewhere"));
     assert!(home.refused(&shop, &["stop"]).contains("runs elsewhere"));
+    home.well(&shop, &["disconnect"]);
+    assert!(home.refused(&shop, &["start"]).contains("isn't connected"));
+    assert!(is_there(old), "somebody else's board was stopped");
+    home.well(&shop, &["connect"]);
     home.well(&shop, &["mine"]);
 
     let export = home.0.join("board.keelboard").display().to_string();

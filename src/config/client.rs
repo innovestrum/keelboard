@@ -151,9 +151,11 @@ impl ClientConfig {
         vars.retain(|_, value| !value.trim().is_empty());
         let has = |name: &&str| vars.contains_key(*name);
         let (names_a_caller, names_a_board) = (CALLER.iter().any(has), has(&URL));
+        // A name alone may stand in the user's profile, for every project there is.
+        let has_a_token = has(&TOKEN) || has(&TOKEN_FILE);
         let Some(project) = project::of(folder) else {
             // With the plugin every project comes here, and most have no board.
-            let is_connected = names_a_caller || names_a_board || !has(&PROJECT_DIR);
+            let is_connected = has_a_token || names_a_board || !has(&PROJECT_DIR);
             return match is_connected {
                 true => Self::from_vars(&vars),
                 false => Err(ClientConfigError::NotConnected),
@@ -198,6 +200,11 @@ pub(crate) fn plugin_project() -> Option<PathBuf> {
     let var = |name: &str| vars.get(name).filter(|value| !value.trim().is_empty());
     let folder = var(PROJECT_DIR).filter(|_| var(URL).is_none())?;
     Some(folder.into())
+}
+
+/// Of a board's address.
+pub(crate) fn port_of(url: &str) -> Option<u16> {
+    Address::parse(url).ok().map(|address| address.port)
 }
 
 /// `Garden Shop` is `garden-shop`. A name without a letter that a role can have leaves `claude`.

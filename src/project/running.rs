@@ -23,6 +23,8 @@ const FULL_LOG: u64 = 1 << 20;
 /// A board is up in a fraction of a second, unless it has a backup to make first. A session waits for this.
 const UP_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+const LOOKS: u32 = 3;
+const LOOK_AGAIN: Duration = Duration::from_millis(3);
 /// Beside what the board gives its last requests.
 const DOWN_WITHIN: Duration = Duration::from_secs(5);
 const LONGEST_DRAIN: Duration = Duration::from_secs(60 * 60);
@@ -63,32 +65,44 @@ pub enum StopError {
     Elsewhere(String),
     #[error("the board is being started or stopped right now. Try it again")]
     Busy,
-    #[error("the board runs, but {0} doesn't say which process it is")]
+    #[error("the board is still starting: {0} doesn't say yet which process it is. Try it again")]
     Nameless(String),
     #[error("process {0}, the board, could not be stopped")]
     StillThere(u32),
 }
 
 impl Project {
-    /// Whether a board holds the project's data. Where that can't be found out, it is said to.
+    /// Whether a board of the project is there and has its port. Until it has, another one may. Where that
+    /// can't be found out, it is said to.
     pub fn is_running(&self) -> bool {
-        data_dir::is_held(&self.data()).unwrap_or(true)
+        self.has_a_board(true) && self.data().join(PID_FILE).exists()
     }
 
     /// Starts the board if it doesn't run, and waits until it answers.
     pub fn start(&self) -> Result<Started, StartError> {
+        // Two sessions that open at once, or a change of the settings, which ends with a start.
+        let turn = DirLock::exclusive(&self.dir).map_err(|e| self.failed(e))?;
+        let Some(held) = turn else {
+            return Ok(Started::Before);
+        };
+        // It may have been changed or disconnected before that.
+        match self.as_written() {
+            Some(now) if !now.record.off => now.start_in_turn(&held),
+            _ => Ok(Started::Elsewhere),
+        }
+    }
+
+    fn failed(&self, source: io::Error) -> StartError {
+        let path = shown(&self.dir);
+        StartError::File { path, source }
+    }
+
+    pub(super) fn start_in_turn(&self, _held: &DirLock) -> Result<Started, StartError> {
         let Some(settings) = self.for_the_board() else {
             return Ok(Started::Elsewhere);
         };
-        let file = |source| StartError::File {
-            path: shown(&self.dir),
-            source,
-        };
-        // Two sessions that open at once.
-        let Some(_turn) = DirLock::exclusive(&self.dir).map_err(file)? else {
-            return Ok(Started::Before);
-        };
-        if self.has_a_board() {
+        let file = |source| self.failed(source);
+        if self.has_a_board(false) {
             return Ok(Started::Before);
         }
         let (mut log, from) = self.log().map_err(file)?;
@@ -109,13 +123,16 @@ impl Project {
         came_up(board, || said_since(&mut log, from))
     }
 
-    /// Somebody who only looks holds the data for a moment too, so one look isn't enough.
-    fn has_a_board(&self) -> bool {
-        let is_held = || data_dir::is_held(&self.data()).unwrap_or(false);
-        is_held() && {
-            thread::sleep(LOOK_EVERY);
+    /// Whether a board holds the data, also one that is still starting. Somebody who only looks holds it for a
+    /// moment too, so one look isn't enough.
+    fn has_a_board(&self, if_unknown: bool) -> bool {
+        let is_held = || data_dir::is_held(&self.data()).unwrap_or(if_unknown);
+        (0..LOOKS).all(|look| {
+            if look > 0 {
+                thread::sleep(LOOK_AGAIN);
+            }
             is_held()
-        }
+        })
     }
 
     /// The log, and where in it the next start begins.
@@ -136,15 +153,19 @@ impl Project {
 
     /// Ends the board as `docker stop` does, and waits until its data is free.
     pub fn stop(&self) -> Result<Stopped, StopError> {
+        match DirLock::exclusive(&self.dir) {
+            Ok(Some(held)) => self.stop_in_turn(&held),
+            _ => Err(StopError::Busy),
+        }
+    }
+
+    pub(super) fn stop_in_turn(&self, _held: &DirLock) -> Result<Stopped, StopError> {
         let Some(settings) = self.for_the_board() else {
             return Err(StopError::Elsewhere(shown(self.folder())));
         };
-        let turn = DirLock::exclusive(&self.dir);
-        let Ok(Some(_turn)) = turn else {
-            return Err(StopError::Busy);
-        };
-        // Only now is the number surely a board's: one that is left over can be any process by now.
-        if !self.has_a_board() {
+        // Only then the number is a board's. One that is left over can be any process by now, and a board
+        // takes it away before it does anything else.
+        if !self.has_a_board(false) {
             return Ok(Stopped::Before);
         }
         let path = self.data().join(PID_FILE);

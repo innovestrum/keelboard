@@ -21,29 +21,29 @@ To get to a first answer took six steps by hand, among them Docker, a build of a
                         /data/          what KEELBOARD_DATA_DIR holds, backups too
 ```
 
-- **The project's own files say nothing.** So a repository that somebody clones can't connect itself, start a program or choose where questions go. Nothing has to be kept out of git, and each person in a team connects for themselves.
+- **The project's own files say nothing.** So a repository that somebody clones can't connect itself or start a program. (What Claude Code itself takes from a project that the user trusts, such as a `KEELBOARD_URL` in its settings, can name another board on this computer, as before.) Nothing has to be kept out of git, and each person in a team connects for themselves.
 - **The folder decides,** or the nearest one above it that is connected. A session in a subfolder or in a worktree under `.claude/worktrees` is the same project. So `connect` refuses the home folder and `/`, and in such a worktree it connects the project itself.
 - **The settings are the `KEELBOARD_*` variables** that exist already, by the same names: `keelboard connect KEELBOARD_LANGUAGE=uk`. There is no second format. Three are refused: `KEELBOARD_DATA_DIR`, which is given, `KEELBOARD_HOME_BIND`, which would open the door without a key, and `KEELBOARD_TOKEN`, a secret.
 - **A board that runs in another way,** in Docker for example, is connected with its address: `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`. Nothing is started for it.
 - **Every command finds the board by the folder,** the agents' as well as `owner-key` or `backups`. The role is named after the project (0018). A variable of the session goes before a setting of the connection.
-- **Ports:** 8080 for the first project, then 8082, 8084 and so on, the first where nobody listens and that no other project has. The next number up is for its outside door.
+- **Ports:** 8080 for the first project, then 8082, 8084 and so on, the first where nobody listens and that no other project has, also in the address of a board elsewhere. The next number up is for its outside door.
 
 ### What isn't connected is left alone
 
-The plugin is on in every project. In one that isn't connected its hooks do nothing, and its MCP server has no tools and no instructions. The same without the program. "Connected" also means that the session has `KEELBOARD_URL`, `KEELBOARD_ROLE_NAME` or a token, as before.
+The plugin is on in every project. In one that isn't connected its hooks do nothing, and its MCP server has no tools and no instructions. The same without the program. A session that has `KEELBOARD_URL` or a token counts as connected too, as before. A name alone doesn't: many have it in their shell's profile, for all projects. An older program is passed over, since it would ask on whatever board has port 8080.
 
-**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether a board holds this data directory, and says "isn't running" otherwise.
+**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether a board holds this data directory and has its port, and says "isn't running" otherwise.
 
 ### A hook starts the board
 
 `keelboard hook start-board` on `SessionStart`. It is a command and not a line of shell, so it can be tested.
 
 - **It outlives the session.** It has a process group of its own, reads and writes nothing of the session's, and gets nothing of its environment but `HOME`, `PATH`, `TMPDIR` and `TZ`: a session may have keys to other services in there.
-- **Two sessions at once give one board:** a lock on the project's folder, and then the lock that each board has on its data directory (0006).
+- **Two sessions at once give one board:** a lock on the board's folder, which a change of the settings holds too, and then the lock that each board has on its data directory (0006).
 - **It says nothing when all is well,** and is done in about 0.2 seconds. If the board ends at once, the user sees why, one time in that session. After 5 seconds the session goes on in any case.
 - **After a restart of the computer** the board is there once Claude Code is opened in the project, and not before. `keelboard start` does it by hand.
 - **It isn't started again in the middle of a session.** The questions are in the chat then.
-- **The board writes its process id into its data directory.** `keelboard stop` ends that process, and only while a board holds the directory: a number that is left over could be another program's by now.
+- **The board writes its process id into its data directory.** `keelboard stop` ends that process, and only while a board holds the directory. A number that is left over could be another program's by now, so the next board takes it away before it does anything else.
 - **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
 
 ### `/keelboard:setup`

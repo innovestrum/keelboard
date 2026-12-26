@@ -16,7 +16,7 @@ use thiserror::Error;
 use crate::archive::{self, ArchiveError};
 use crate::client::text::shown;
 use crate::config::{
-    check_connection, home_folder, role_of, ConnectionError, Settings, DATA_DIR, DB_FILE,
+    check_connection, home_folder, port_of, role_of, ConnectionError, Settings, DATA_DIR, DB_FILE,
     OUTSIDE_PORT, PORT, PROJECT_DIR, PROJECT_NAME, URL,
 };
 use crate::data_dir::DirLock;
@@ -62,7 +62,7 @@ pub enum ConnectError {
     File { path: String, source: io::Error },
     #[error("{0} can't be read, so it isn't known whose board that is. Mend it, or move its folder away")]
     Broken(String),
-    #[error("another project is being connected. Try it again")]
+    #[error("another command is at it. Try it again")]
     Taken,
     #[error(transparent)]
     Setting(#[from] ConnectionError),
@@ -101,8 +101,8 @@ pub fn of(folder: &Path) -> Option<Project> {
     for path in broken {
         eprintln!("keelboard: {} can't be read", shown(&path));
     }
-    let connected = known.into_iter().filter(|project| !project.record.off);
-    nearest(&fs::canonicalize(folder).ok()?, connected.collect())
+    // One that was disconnected doesn't fall to a connected folder above it.
+    nearest(&fs::canonicalize(folder).ok()?, known).filter(|project| !project.record.off)
 }
 
 fn nearest(folder: &Path, known: Vec<Project>) -> Option<Project> {
@@ -175,30 +175,32 @@ pub fn connect(folder: &Path, changes: &Changes) -> Result<Project, ConnectError
     if changes.import.is_some() && new.data().join(DB_FILE).exists() {
         return Err(ConnectError::HasBoard(shown(&new.dir)));
     }
-    if let Some(old) = old.as_ref().filter(|old| old.is_ours()) {
-        old.stop()?;
-    }
     private.create(&new.dir).map_err(at(&new.dir))?;
+    // Held to the end: a session that opens meanwhile would start the board as it was before.
+    let held = turn(&new.dir)?;
+    if let Some(old) = old.as_ref().filter(|old| old.is_ours()) {
+        old.stop_in_turn(&held)?;
+    }
     let filled = match &changes.import {
         Some(file) => new.fill(file),
         None => Ok(()),
     };
     if let Err(e) = filled.and_then(|()| new.write()) {
-        new.undo(old);
+        new.undo(old, &held);
         return Err(e);
     }
-    if let Err(e) = new.start() {
-        new.undo(old);
+    if let Err(e) = new.start_in_turn(&held) {
+        new.undo(old, &held);
         return Err(ConnectError::Start(e, "All is as it was before"));
     }
     Ok(new)
 }
 
-/// Those that connect take turns: two could choose the same port.
-fn turn(root: &Path) -> Result<DirLock, ConnectError> {
+/// Those that change something in `dir` take turns: two that connect could choose the same port.
+fn turn(dir: &Path) -> Result<DirLock, ConnectError> {
     let started = Instant::now();
     loop {
-        match DirLock::exclusive(root).map_err(at(root))? {
+        match DirLock::exclusive(dir).map_err(at(dir))? {
             Some(lock) => return Ok(lock),
             None if started.elapsed() > TURN => return Err(ConnectError::Taken),
             None => thread::sleep(Duration::from_millis(50)),
@@ -285,10 +287,12 @@ impl Project {
         settings
     }
 
+    /// Those of a board elsewhere too, which may be off right now.
     fn ports(&self) -> Vec<u16> {
         let settings = &self.record.settings;
         let ports = [PORT, OUTSIDE_PORT].map(|name| settings.get(name)?.parse().ok());
-        ports.into_iter().flatten().collect()
+        let elsewhere = settings.get(URL).and_then(|url| port_of(url));
+        ports.into_iter().flatten().chain(elsewhere).collect()
     }
 
     fn change(&mut self, changes: &Changes, known: &[Project]) -> Result<(), ConnectError> {
@@ -310,6 +314,14 @@ impl Project {
         Ok(check_connection(settings)?)
     }
 
+    /// The same project, as `board.json` has it now.
+    fn as_written(&self) -> Option<Project> {
+        let text = fs::read(self.dir.join(RECORD)).ok()?;
+        let record = serde_json::from_slice(&text).ok()?;
+        let dir = self.dir.clone();
+        Some(Project { dir, record })
+    }
+
     /// Written beside and renamed: a reader finds the old one or the new one.
     fn write(&self) -> Result<(), ConnectError> {
         let (path, beside) = (self.dir.join(RECORD), self.dir.join(".board.json"));
@@ -329,9 +341,11 @@ impl Project {
     }
 
     /// Back to `old` as well as it goes. What is new was made by this call, so nothing else is lost with it.
-    fn undo(&self, old: Option<Project>) {
+    fn undo(&self, old: Option<Project>, held: &DirLock) {
         let undone = match old {
-            Some(old) => old.write().map(|()| old.record.off || old.start().is_ok()),
+            Some(old) => old
+                .write()
+                .map(|()| old.record.off || old.start_in_turn(held).is_ok()),
             None => fs::remove_dir_all(&self.dir)
                 .map(|()| true)
                 .map_err(at(&self.dir)),
@@ -343,7 +357,10 @@ impl Project {
 
     /// Ends the connection and stops the board. What it holds stays.
     pub fn disconnect(mut self) -> Result<(), ConnectError> {
-        self.stop()?;
+        let held = turn(&self.dir)?;
+        if self.is_ours() {
+            self.stop_in_turn(&held)?;
+        }
         self.record.off = true;
         self.write()
     }
@@ -403,10 +420,12 @@ mod tests {
             project("/a", &[(PORT, "8080")]),
             // Its board is off, so nobody listens there now.
             project("/b", &[(PORT, "9000"), (OUTSIDE_PORT, "8083")]),
+            // In Docker, and off too.
+            project("/c", &[(URL, "http://127.0.0.1:8084")]),
         ];
         assert_eq!(free_port(&[], |_| true), Some(8080));
-        assert_eq!(free_port(&known, |_| true), Some(8084));
-        assert_eq!(free_port(&known, |port| port != 8085), Some(8086));
+        assert_eq!(free_port(&known, |_| true), Some(8086));
+        assert_eq!(free_port(&known, |port| port != 8087), Some(8088));
         assert_eq!(free_port(&[], |_| false), None);
     }
 }

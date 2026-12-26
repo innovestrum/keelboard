@@ -4,21 +4,21 @@
 #
 # Every session of every project comes here, so without the program it does nothing and shows no error.
 
-# A desktop app may not know the folder that get.sh puts it into.
-PATH="$PATH:$HOME/.local/bin"
-export PATH KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
+export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 
-# With `exec`: a shell in between would keep the program from noticing the end of Claude Code.
-if [ "$1" = hook ]; then
-    # One that doesn't know the hook would end with 2, and Claude Code would refuse the question.
-    case "$(keelboard hook --help 2>/dev/null)" in
-    *"hook $2"*) exec keelboard "$@" ;;
+# The one on the PATH, or where get.sh puts it, which a desktop app may not know. An older one is passed over:
+# it doesn't know which project is connected, and would ask on whatever board it finds.
+for program in keelboard "$HOME/.local/bin/keelboard"; do
+    case "$("$program" hook --help 2>/dev/null)" in
+    # With `exec`: a shell in between would keep the program from noticing the end of Claude Code.
+    *"hook start-board"*) exec "$program" "$@" ;;
     esac
+done
+
+if [ "$1" = hook ]; then
     echo "keelboard: no program here that knows the hook $2" >&2
     exit 0
 fi
-
-command -v keelboard >/dev/null && exec keelboard "$@"
 
 # A server without tools. Claude Code would mark one that ends at once as failed.
 while read -r line; do

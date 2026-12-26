@@ -223,6 +223,8 @@ docker stop keelboard && docker rm keelboard                     # the volume st
 
 Then run your `docker run` again, with every `-v` and `-e` you use: a new container knows none of the old one's settings. The program on your computer is installed apart from it: bring that up to date as well, so that both know the same calls.
 
+**If you had the plugin already,** with a board on port 8080 and no address in the project's settings: Claude's questions stay in the chat until the project is [connected](#by-hand). Bring the program up to date first, then type `/keelboard:setup` in the project, or by hand, for a board in Docker, `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`. Add `KEELBOARD_ROLE_NAME=<name>` if you had set one.
+
 **A container from before the [two doors](#who-gets-in)** keeps its asks, the owner's key, the sign-ins and the tokens, and port 8080 no longer asks for a key.
 
 - **Look at your `-p` first.** With `-p 127.0.0.1:8080:8080` there is nothing to do. With `-p 8080:8080` that port is open to your network, now without a key: put `127.0.0.1:` before it.

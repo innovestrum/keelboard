@@ -19,7 +19,7 @@ The user wants a keelboard board for this project: a page on their own computer 
 In the project's folder run `keelboard doctor`, and if there is no such command, `~/.local/bin/keelboard doctor`. The one that runs is the program: write it so wherever `keelboard` stands below. If neither does, there is none yet, and after step 3 it is `~/.local/bin/keelboard`. Then `docker ps --filter name=keelboard`; without Docker there is nothing to see there. And look for the project's rules for agents: `CLAUDE.md`, or `AGENTS.md`. If it has neither, `CLAUDE.md` will be new.
 
 - **Connected already:** say so, with what `doctor` says. Offer what fits: mend what it names, open the board to other devices (step 5), or a newer program (step 3, then `keelboard stop` and `keelboard start`). Do only what they choose.
-- **`doctor` is an unknown command:** the program is an old one. Step 3 brings a new one; say so in step 2.
+- **`doctor` is an unknown command,** or `connect` is: the program is an old one. Step 3 brings a new one; say so in step 2. If the old one stays first on the `PATH`, such as in `~/.cargo/bin`, use `~/.local/bin/keelboard` below, as the plugin does, and offer to remove the old one: `cargo uninstall keelboard`.
 - **No program yet:** see whether there is one to download, `curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS`. If not, no ready-made one is published. It can be built here with Rust and a C compiler, if `command -v cargo` finds one: then step 2 says so, a minute or two, in place of the download. Without Rust tell the user now, name https://rustup.rs, and stop: they can type `/keelboard:setup` again later.
 - **A board in Docker:** if one runs, ask in step 2 whether that board is this project's. If it is, step 4 is `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`, with its port. If not, leave it alone.
 
@@ -64,7 +64,7 @@ keelboard doctor
 
 `connect` starts the board and prints its address. `doctor` says `ok` or `MEND` for each thing it looked at, and what to do.
 
-- **`door` has to say "closed to your network".** At "OPEN TO YOUR NETWORK" run `keelboard stop` at once, and tell the user.
+- **`door` has to say "closed to your network".** At "OPEN TO YOUR NETWORK" stop the board at once and tell the user: `keelboard stop`, or for one in Docker `docker stop` with its name. `doctor` says how it is mended.
 - **The board didn't start:** `connect` says why. If another program has the port, take another one: `keelboard connect KEELBOARD_PORT=8090`.
 
 ## 5. Other devices, only if they chose that

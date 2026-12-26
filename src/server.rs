@@ -27,8 +27,8 @@ mod stall;
 
 /// In the first line that a board says, once it is there for everybody.
 pub(crate) const LISTENING: &str = " listening on ";
-/// Beside the database: the process that serves it, for `keelboard stop`. It is only right while a board
-/// holds the directory.
+/// Beside the database: the process that serves it, for `keelboard stop`. It is there from the moment that the
+/// board has its port, and only right while a board holds the directory.
 pub(crate) const PID_FILE: &str = "board.pid";
 /// For somebody who only looks whether a board is there, and holds the directory for a moment.
 const CLAIM_AGAIN: Duration = Duration::from_millis(20);
@@ -197,7 +197,18 @@ fn claim(dir: &Path) -> Result<DirLock, ServerError> {
         }
         DirLock::shared(dir)
     };
-    let locked = std::fs::create_dir_all(dir).and_then(|()| shared());
+    let claimed = || {
+        std::fs::create_dir_all(dir)?;
+        // A board that is there already goes on, and its number is right.
+        let is_alone = matches!(data_dir::is_held(dir), Ok(false));
+        let lock = shared()?;
+        if is_alone {
+            // Left over, and by now perhaps the number of another program.
+            let _ = std::fs::remove_file(dir.join(PID_FILE));
+        }
+        Ok(lock)
+    };
+    let locked = claimed();
     let lock = locked
         .map_err(|source| ServerError::DataDir {
             path: dir.to_owned(),

@@ -143,6 +143,22 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
         fs::write(&program, older).unwrap();
         mode(&program, 0o755);
         assert!(run(event).contains("no program here"), "an older one");
+        // From before there were connections: it would ask on whatever board has port 8080.
+        fs::write(
+            &program,
+            "#!/bin/sh\necho 'hook say-where hook ask-user-question hook chat-went-on'\n",
+        )
+        .unwrap();
+        assert!(
+            run(event).contains("no program here"),
+            "an older one with hooks"
+        );
+        let ours = dir.join(".local/bin/keelboard");
+        fs::create_dir_all(ours.parent().unwrap()).unwrap();
+        fs::write(&ours, this).unwrap();
+        mode(&ours, 0o755);
+        assert_eq!(run(event), format!("{PROJECT}\n"), "the new one behind it");
+        fs::remove_file(ours).unwrap();
         fs::write(&program, this).unwrap();
         assert_eq!(run(event), format!("{PROJECT}\n"));
         fs::remove_file(&program).unwrap();

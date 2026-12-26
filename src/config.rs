@@ -17,7 +17,7 @@ use crate::project::Project;
 mod client;
 mod connection;
 
-pub(crate) use client::{plugin_project, role_of, PROJECT_DIR, URL};
+pub(crate) use client::{plugin_project, port_of, role_of, PROJECT_DIR, URL};
 pub use client::{Address, ClientConfig, ClientConfigError};
 pub(crate) use connection::check_connection;
 pub use connection::{ConnectionError, Settings};

@@ -114,7 +114,7 @@ claude plugin marketplace add innovestrum/keelboard
 claude plugin install keelboard@keelboard
 ```
 
-**It is there in all your projects, and does something only in a connected one.** `/keelboard:setup` connects a project, or `keelboard connect` by hand. In any other the hooks end at once and the MCP server has no tools. A project also counts as connected if its session has `KEELBOARD_URL`, `KEELBOARD_ROLE_NAME` or a token, as before `connect` was there.
+**It is there in all your projects, and does something only in a connected one.** `/keelboard:setup` connects a project, or `keelboard connect` by hand. In any other the hooks end at once and the MCP server has no tools. A project also counts as connected if its session has `KEELBOARD_URL` or a token; a name alone isn't enough. If you had the plugin before there was `connect`: [upgrade](run.md#upgrade).
 
 **After you have connected a project,** Claude's questions go to the board at once, and the MCP tools come with the next session, or after `/mcp` and "Reconnect". An MCP server that you added with `claude mcp add keelboard` is a second one now, with the same tools: `claude mcp remove keelboard`.
 
@@ -129,7 +129,7 @@ claude plugin install keelboard@keelboard
 | Claude Code opens in a connected project | The board starts, if it doesn't run. If it can't, one line says why |
 
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
-- **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that `keelboard` is neither on the `PATH` nor in `~/.local/bin`.
+- **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that neither the `keelboard` on the `PATH` nor the one in `~/.local/bin` is new enough, or that there is none.
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. Taking the asks back at Esc needs 2.1.335 or newer.
