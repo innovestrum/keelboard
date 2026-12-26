@@ -11,12 +11,15 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCRIPT = Path(__file__).parents[2] / "plugin/get.sh"
 FILE = f"keelboard-{platform.system()}-{platform.machine()}"
 STAND_IN = b"#!/bin/sh\necho keelboard 9.9.9\n"
+TEXTS = "LICENSES.txt"
 OLD = b"#!/bin/sh\necho an older one\n"
+OLD_TEXTS = b"older licences"
 # Without the folder of a keelboard that this computer may have.
 PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
@@ -73,6 +76,7 @@ class Get(unittest.TestCase):
         self.new = Path(program).read_bytes() if program else STAND_IN
         self.offer(self.new)
         self.program = self.root / ".local/bin/keelboard"
+        self.texts = self.root / ".local/bin/keelboard-LICENSES.txt"
 
     def certificate(self, name):
         """A new key and its certificate, in one file."""
@@ -84,17 +88,18 @@ class Get(unittest.TestCase):
         return both
 
     def offer(self, body):
-        self.place.files = {"LICENSES.txt": b"licences", FILE: body, "keelboard-Plan9-mips": b"another one"}
+        self.place.files = {TEXTS: b"licences", FILE: body, "keelboard-Plan9-mips": b"another one"}
         self.place.files["SHA256SUMS"] = sums(self.place.files)
 
     def older(self):
         self.program.parent.mkdir(parents=True)
         self.program.write_bytes(OLD)
         self.program.chmod(0o755)
+        self.texts.write_bytes(OLD_TEXTS)
 
-    def get(self, *args, url=None, path="", rest=PATH):
+    def get(self, *args, url=None, path="", rest=PATH, **more):
         env = {"HOME": str(self.root), "PATH": path + rest, "KEELBOARD_DOWNLOAD_URL": url or self.url,
-               "CURL_CA_BUNDLE": str(self.trusted), "no_proxy": "*"}
+               "CURL_CA_BUNDLE": str(self.trusted), "no_proxy": "*", **more}
         return subprocess.run(["/bin/sh", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=60)
 
     def pretend(self, **commands):
@@ -106,12 +111,16 @@ class Get(unittest.TestCase):
             (folder / name).chmod(0o755)
         return f"{folder}:"
 
-    def assert_refused(self, done, *words):
+    def assert_refused(self, done, *words, texts=OLD_TEXTS):
         self.assertNotEqual(done.returncode, 0, done.stdout)
         for word in words:
             self.assertIn(word, done.stderr)
         self.assertEqual(self.program.read_bytes(), OLD)
-        self.assertEqual([p.name for p in self.program.parent.iterdir()], ["keelboard"])
+        self.assertEqual(self.texts.read_bytes(), texts)
+        self.assert_nothing_else()
+
+    def assert_nothing_else(self):
+        self.assertEqual({p.name for p in self.program.parent.iterdir()}, {self.program.name, self.texts.name})
 
     def test_puts_the_program_in_place(self):
         done = self.get()
@@ -120,12 +129,17 @@ class Get(unittest.TestCase):
         said = subprocess.run([self.program, "--version"], capture_output=True, text=True, check=True).stdout.strip()
         self.assertIn(f"{said} is in {self.program}", done.stdout)
         self.assertIn(f'export PATH="{self.program.parent}:$PATH"', done.stdout)
+        self.assertEqual(self.texts.read_bytes(), b"licences")
+        self.assertIn(f"are in {self.texts}\n", done.stdout)
+        self.assertEqual(self.texts.stat().st_mode & 0o777, 0o644)
+        self.assert_nothing_else()
 
     def test_takes_another_folder(self):
         folder = self.root / "with a space"
         self.assertEqual(self.get(folder).returncode, 0)
         self.assertEqual((folder / "keelboard").read_bytes(), self.new)
-        self.assertFalse(self.program.exists())
+        self.assertEqual((folder / self.texts.name).read_bytes(), b"licences")
+        self.assertFalse(self.program.parent.exists())
 
     def test_replaces_an_older_one_that_is_in_use(self):
         self.older()
@@ -133,6 +147,7 @@ class Get(unittest.TestCase):
             done = self.get(path=f"{self.program.parent}:")
             self.assertEqual(in_use.read(), OLD)
         self.assertEqual(self.program.read_bytes(), self.new)
+        self.assertEqual(self.texts.read_bytes(), b"licences")
         self.assertIn("keeps the old one", done.stdout)
         self.assertNotIn("export PATH", done.stdout)
 
@@ -142,13 +157,20 @@ class Get(unittest.TestCase):
 
     def test_refuses_a_wrong_checksum(self):
         self.older()
-        self.place.files[FILE] = self.new + b"\n"
-        self.assert_refused(self.get(), "is not the file its checksum was made for")
+        for name in (FILE, TEXTS):
+            with self.subTest(name):
+                self.offer(self.new)
+                self.place.files[name] += b"\n"
+                self.assert_refused(self.get(), f"{name} is not the file its checksum was made for")
 
     def test_refuses_a_file_without_a_checksum(self):
         self.older()
-        self.place.files["SHA256SUMS"] = sums({"keelboard-Plan9-mips": b"", f"{FILE}.old": self.new})
-        self.assert_refused(self.get(), f"don't name {FILE}")
+        for name in (FILE, TEXTS):
+            with self.subTest(name):
+                named = {n: body for n, body in self.place.files.items() if n not in (name, "SHA256SUMS")}
+                self.place.files["SHA256SUMS"] = sums({**named, f"{name}.old": self.place.files[name]})
+                self.assert_refused(self.get(), f"don't name {name}")
+                self.offer(self.new)
 
     def test_refuses_http_even_after_a_redirect(self):
         self.older()
@@ -167,15 +189,48 @@ class Get(unittest.TestCase):
 
     def test_keeps_the_old_one_if_the_download_fails(self):
         self.older()
-        del self.place.files[FILE]
-        self.assert_refused(self.get(), f"{FILE} did not download")
+        for name in (FILE, TEXTS):
+            with self.subTest(name):
+                self.offer(self.new)
+                del self.place.files[name]
+                self.assert_refused(self.get(), f"{name} did not download")
+
+    def test_does_not_believe_curl_that_all_went_well(self):
+        """curl 8.14.1 with --retry ends with 0 after a 404."""
+        self.older()
+        path = self.pretend(curl='/usr/bin/curl "$@" || exit 0')
+        self.assert_refused(self.get(path=path, url=self.url + "/no-release"), "nothing to download", "cargo install --git")
+        for name in (FILE, TEXTS):
+            with self.subTest(name):
+                self.offer(self.new)
+                del self.place.files[name]
+                self.assert_refused(self.get(path=path), f"{name} did not download")
+
+    def test_a_rename_that_fails(self):
+        """The texts go first: at worst the old program has new texts, never the other way round."""
+        self.older()
+        path = self.pretend(mv='case "$*" in *"$FAILS") exit 1 ;; esac\nexec /bin/mv "$@"')
+        for failing, texts in ((self.texts, OLD_TEXTS), (self.program, b"licences")):
+            with self.subTest(failing.name):
+                self.assert_refused(self.get(path=path, FAILS=str(failing)), f"{failing} could not be replaced", texts=texts)
+
+    def test_several_at_once(self):
+        with ThreadPoolExecutor(4) as pool:
+            for done in pool.map(lambda _: self.get(), range(4)):
+                self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.program.read_bytes(), self.texts.read_bytes()), (self.new, b"licences"))
+        self.assert_nothing_else()
 
     def test_leaves_a_folder_of_that_name_alone(self):
-        self.program.mkdir(parents=True)
-        done = self.get()
-        self.assertIn("is a folder", done.stderr)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(list(self.program.iterdir()), [])
+        for folder in (self.program, self.texts):
+            with self.subTest(folder.name):
+                folder.mkdir(parents=True)
+                done = self.get()
+                self.assertIn(f"{folder} is a folder", done.stderr)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(list(folder.iterdir()), [])
+                self.assertEqual(list(folder.parent.iterdir()), [folder])
+                folder.rmdir()
 
     def test_says_that_it_needs_curl(self):
         self.older()
@@ -194,7 +249,7 @@ class Get(unittest.TestCase):
         self.assert_refused(self.get(url=self.url + "/no-release"), "nothing to download", "cargo install --git")
 
     def test_takes_the_program_for_the_chip_under_rosetta(self):
-        self.place.files = {"keelboard-Darwin-arm64": STAND_IN}
+        self.place.files = {"keelboard-Darwin-arm64": STAND_IN, TEXTS: b"licences"}
         self.place.files["SHA256SUMS"] = sums(self.place.files)
         path = self.pretend(uname='[ "$1" = -s ] && echo Darwin || echo x86_64', sysctl="echo 1")
         self.assertEqual(self.get(path=path).returncode, 0)

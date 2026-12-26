@@ -304,6 +304,7 @@ keelboard disconnect                 # in the folder of each connected project; 
 claude plugin uninstall keelboard@keelboard && claude plugin marketplace remove keelboard
 rm -r ~/.keelboard                   # all boards and their data. For one project only its folder in there
 rm ~/.local/bin/keelboard            # built with cargo: cargo uninstall keelboard, with the same --root
+rm ~/.local/bin/keelboard-LICENSES.txt      # the licences of what is in it, if get.sh brought the program
 ```
 
 The line about keelboard in a project's `CLAUDE.md` is yours to take out. In Docker:

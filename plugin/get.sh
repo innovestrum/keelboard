@@ -1,6 +1,7 @@
 #!/bin/sh
-# Gets the ready-made keelboard program for this computer, compares its checksum, starts it once and puts it in
-# place (ADR-0023). A program that is there already goes on running, and stays if anything fails.
+# Gets the ready-made keelboard program for this computer and the licence texts of what is in it, compares their
+# checksums, starts the program once and puts both in place (ADR-0023). A program that is there already goes on
+# running, and stays if anything fails.
 #
 #   sh get.sh [<folder>]        ~/.local/bin if there is none
 #
@@ -21,10 +22,20 @@ stop_and_build() {
     stop "$1"
 }
 
-# <name> <where to>. curl refuses anything but HTTPS, after a redirect too.
+# <name> <where to>. curl refuses anything but HTTPS, after a redirect too. Look whether something came as well:
+# curl 8.14.1, which macOS 27 has, calls a failure that it doesn't retry a success (https://curl.se/bug/?i=17554).
 fetch() {
     curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
         -o "$2" "$url/$1"
+}
+
+# <name> <where to>. The same, and compares its checksum.
+fetch_checked() {
+    { fetch "$1" "$2" && [ -s "$2" ]; } || stop "$url/$1 did not download"
+    expected=$(printf '%s\n' "$sums" | awk -v file="$1" '$2 == file { print $1 }')
+    [ -n "$expected" ] || stop "the checksums at $url don't name $1"
+    [ "$(sha256 "$2")" = "$expected" ] ||
+        stop "$1 is not the file its checksum was made for. If a second try says so too, don't use it, and report it"
 }
 
 sha256() {
@@ -42,30 +53,32 @@ main() {
     *) stop_and_build "there is no ready-made program for $system on $machine" ;;
     esac
     command -v curl >/dev/null || stop "this needs curl, and there is none"
-    sums=$(fetch SHA256SUMS -) || stop_and_build "there is nothing to download at $url"
+    { sums=$(fetch SHA256SUMS -) && [ -n "$sums" ]; } || stop_and_build "there is nothing to download at $url"
 
     dir="${1:-$HOME/.local/bin}"
     mkdir -p "$dir"
     dir=$(cd "$dir" && pwd)
     program="$dir/keelboard"
+    licences="$dir/keelboard-LICENSES.txt"
     [ ! -d "$program" ] || stop "$program is a folder"
-    trap '[ -z "$tmp" ] || rm -f "$tmp"' EXIT
+    [ ! -d "$licences" ] || stop "$licences is a folder"
+    trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     # In the same folder: a rename replaces the program at once, and the one that runs keeps its own file.
-    tmp=$(mktemp "$dir/.keelboard.XXXXXX")
-    fetch "$file" "$tmp" || stop "$url/$file did not download"
-
-    expected=$(printf '%s\n' "$sums" | awk -v file="$file" '$2 == file { print $1 }')
-    [ -n "$expected" ] || stop "the checksums at $url don't name $file"
-    [ "$(sha256 "$tmp")" = "$expected" ] ||
-        stop "$file is not the file its checksum was made for. If a second try says so too, don't use it, and report it"
-    chmod 755 "$tmp"
-    version=$("$tmp" --version) || stop "$file was fetched, but does not start here"
+    tmp=$(mktemp -d "$dir/.keelboard.XXXXXX")
+    fetch_checked "$file" "$tmp/program"
+    fetch_checked LICENSES.txt "$tmp/licences"
+    chmod 755 "$tmp/program"
+    chmod 644 "$tmp/licences"
+    version=$("$tmp/program" --version) || stop "$file was fetched, but does not start here"
 
     replaced=
     [ ! -e "$program" ] || replaced=yes
-    mv -f "$tmp" "$program"
+    # The texts first, so that no new program is ever without them.
+    mv -f "$tmp/licences" "$licences" || stop "$licences could not be replaced"
+    mv -f "$tmp/program" "$program" || stop "$program could not be replaced. Only the licence texts beside it are new"
     echo "$version is in $program"
+    echo "The licences of what is in it are in $licences"
     [ -z "$replaced" ] || echo "What runs already, a board or a session, keeps the old one until it is started again."
     found=$(command -v keelboard || true)
     case "$found" in
