@@ -6,7 +6,7 @@
 - Changed by [0022](0022-set-up-with-the-plugin.md): the hooks and the MCP server do something only in a connected project, a hook more starts its board, a second skill sets a project up, and `run.sh` finds the program for all of them
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): there is one board, and each project is on it without a set-up
 - Changed by [0024](0024-every-question-on-the-board.md): a question at the end of a message goes to the board too, and one with previews; if the board doesn't have a question, the chat says so
-- Changed by [0026](0026-roles-and-sessions.md) (proposed, #183): the hooks write down which session it is, and the page shows whose a question is
+- Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): the hooks write down which session it is, and the page shows whose a question is
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 
 ## Context
