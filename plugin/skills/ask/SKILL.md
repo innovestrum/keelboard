@@ -1,9 +1,9 @@
 ---
 name: ask
-description: Ask the owner on their keelboard board, in a project that has one. For a decision that is theirs, or when a keelboard call fails.
+description: Ask the owner on their keelboard board. For a decision that is theirs, or when a keelboard call fails.
 ---
 
-The owner, a person, decides on a page of their own. **If this project isn't connected to a board,** ask in the chat and leave it at that: only the owner starts `/keelboard:setup`.
+The owner, a person, decides on a page of their own, which has the asks of all their projects. **If there are no keelboard tools here,** ask in the chat and leave it at that: the owner has left this project out, or not finished `/keelboard:setup`.
 
 **A simple question:** ask it in the chat, at the end of your message or with `AskUserQuestion`. Hooks have it on the board too, for up to 72 hours and 8 hours: the first answer counts, and the question goes away in the other place. They add the board's address: don't write it, and don't push the same one too.
 
@@ -15,4 +15,4 @@ Ask what is the owner's to decide: money, a release, what users see, what is har
 
 **In `inbox`, ids that begin with `claude-` are the hook's,** which hands the answer to its session. One that stays there didn't reach Claude, or the chat had another answer: ask the owner first. A `reopened` one takes back what Claude went by.
 
-**If something is missing,** say it once and ask in the chat. Install nothing unasked. `not_running`: `keelboard start` in the project's folder, or `~/.local/bin/keelboard start`. Anything else: `keelboard doctor` there says what to do.
+**If something is missing,** say it once and ask in the chat. Install nothing unasked. `not_running`: `keelboard start`, or `~/.local/bin/keelboard start`. Anything else: `keelboard doctor` in the project's folder says what to do.

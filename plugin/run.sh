@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the keelboard program for the plugin's hooks and its MCP server (ADR-0018, ADR-0022):
+# Starts the keelboard program for the plugin's hooks and its MCP server (ADR-0018, ADR-0025):
 #   run.sh hook <name> [...]    run.sh mcp
 #
 # Every session of every project comes here, so without the program it does nothing and shows no error.
@@ -7,7 +7,7 @@
 export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 
 # The one on the PATH, or where get.sh puts it, which a desktop app may not know. An older one is passed over:
-# it doesn't know which project is connected, and would ask on whatever board it finds.
+# it doesn't know which board a project is on, and would ask on whatever board it finds.
 for program in keelboard "$HOME/.local/bin/keelboard"; do
     case "$("$program" hook --help 2>/dev/null)" in
     # With `exec`: a shell in between would keep the program from noticing the end of Claude Code.
