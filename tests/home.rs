@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Access, Api, Config, Door, Limits, Role, Store};
+use keelboard::{Access, Api, Config, Door, Limits, ProjectKey, Role, Store};
 use serde_json::{json, Value};
 
 #[allow(dead_code)] // the older boards
@@ -625,6 +625,120 @@ fn any_name_of_a_role_will_do_and_a_mistyped_one_is_another_role() {
     // Outside a name is no proof.
     let outside = send(board.outside(), "GET /api/agent/inbox", &[ENG], "");
     assert_eq!(outside.refusal(), "401 no_token");
+}
+
+/// ADR-0025.
+#[test]
+fn at_home_a_role_says_its_project_and_a_malformed_one_is_no_role() {
+    let board = Served::new();
+    let shop = "Authorization: Role garden-shop:engineering";
+    let push = json!({ "id": "q", "ask": ask() });
+    let pushed = board.post("/api/agent/push", &[shop], &push);
+    assert_eq!(
+        (pushed.status, &pushed.json()["id"]),
+        (200, &json!("q")),
+        "{}",
+        pushed.text
+    );
+    let mine = |header: &str| board.get("/api/agent/mine", &[header]).json()["asks"].clone();
+    for header in [ENG, shop] {
+        assert_eq!(mine(header).as_array().unwrap().len(), 1, "{header}");
+        assert_eq!(mine(header)[0]["id"], "q", "{header}");
+    }
+    // A token says the role, and the project stands before it as before a name.
+    let mut access = Access::open(&board.owner.data_dir).unwrap();
+    let token = access.new_role_token(&eng()).unwrap();
+    let bearer = format!("Authorization: Bearer garden-shop:{}", token.reveal());
+    assert_eq!(mine(&bearer), mine(shop));
+    for (bad, code) in [
+        ("Role Garden:engineering", "401 no_role"),
+        ("Role :engineering", "401 no_role"),
+        ("Role garden-shop:", "401 no_role"),
+        ("Role a:b:engineering", "401 no_role"),
+        ("Bearer garden-shop:kbr_0", "401 no_token"),
+    ] {
+        let reply = board.get("/api/agent/inbox", &[&format!("Authorization: {bad}")]);
+        assert_eq!(reply.refusal(), code, "{bad}");
+    }
+    // Neither the page nor a file of the owner's is for one that says so.
+    let page = board.get("/api/board", &[shop]);
+    assert_eq!(page.refusal(), "403 not_owner");
+}
+
+#[test]
+fn a_project_says_its_name_and_a_bad_one_changes_nothing() {
+    let board = Served::new();
+    let shop = "Authorization: Role garden-shop:engineering";
+    let name = |body: Value| board.post("/api/agent/project", &[shop], &body);
+    let before = board.cursor();
+    for bad in [
+        json!({ "name": "" }),
+        json!({ "name": "x".repeat(81) }),
+        json!({ "name": "Shop", "refLinks": "issue=javascript:alert({})" }),
+        json!({ "name": "Shop", "key": "keelboard" }),
+        json!({}),
+    ] {
+        let reply = name(bad.clone());
+        assert!((400..=422).contains(&reply.status), "{bad}: {}", reply.text);
+    }
+    assert_eq!(board.cursor(), before);
+    let links = "issue=https://tracker.example/{}";
+    let named = name(json!({ "name": " Garden Shop ", "refLinks": links }));
+    assert_eq!(
+        (named.status, named.json()["name"].as_str()),
+        (200, Some("Garden Shop"))
+    );
+    let shown = board.get("/api/board", &[]).json()["projects"]["garden-shop"].clone();
+    let expected =
+        json!({ "name": "Garden Shop", "refLinks": { "issue": "https://tracker.example/{}" } });
+    assert_eq!(shown, expected);
+    // The same again is no news to an open page.
+    let after = board.cursor();
+    assert_eq!(
+        name(json!({ "name": "Garden Shop", "refLinks": links })).status,
+        200
+    );
+    assert_eq!(board.cursor(), after);
+}
+
+/// A token is for the board that it was made on: outside it reaches no other project (ADR-0025).
+#[test]
+fn outside_a_token_opens_the_boards_own_project_only() {
+    let board = Served::new();
+    let mut access = Access::open(&board.owner.data_dir).unwrap();
+    let token = access.new_role_token(&eng()).unwrap();
+    let shop = Role::new("engineering").unwrap();
+    let shop = shop.of(Some(ProjectKey::new("garden-shop").unwrap()));
+    board.store(move |s| s.push(&shop, "garden-shop:q", ask(), None).unwrap());
+    let before = board.cursor();
+    let other = format!("Authorization: Bearer garden-shop:{}", token.reveal());
+    let get =
+        |header: &str, path: &str| send(board.outside(), &format!("GET {path}"), &[header], "");
+    for path in [
+        "/api/agent/inbox",
+        "/api/agent/mine",
+        "/api/agent/mine?id=q",
+        "/api/agent/template",
+    ] {
+        assert_eq!(get(&other, path).refusal(), "403 other_project", "{path}");
+    }
+    for (path, body) in [
+        ("push", json!({ "id": "new", "ask": ask() })),
+        (
+            "withdraw",
+            json!({ "id": "q", "version": 1, "reason": "moot" }),
+        ),
+        ("project", json!({ "name": "Mine" })),
+    ] {
+        let line = format!("POST /api/agent/{path}");
+        let reply = send(board.outside(), &line, &[&other, JSON], &body.to_string());
+        assert_eq!(reply.refusal(), "403 other_project", "{path}");
+    }
+    assert_eq!(board.cursor(), before);
+    let own = bearer(token.reveal());
+    let mine = get(&own, "/api/agent/mine").json()["asks"].clone();
+    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+    assert_ne!(get(&own, "/api/agent/mine?id=garden-shop:q").status, 200);
 }
 
 /// The program on the agent's side, with nothing but its settings.

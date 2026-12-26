@@ -176,9 +176,8 @@ impl ClientConfig {
         }
     }
 
-    // A variable goes before the same setting of the project, and one of the three that say who the caller is
-    // before all three. Which project it is no variable says: a project can bring variables along.
-
+    /// A variable goes before the same setting of the project, and one of the three that say who the caller is
+    /// before all three. Which project it is no variable says: a project can bring variables along.
     fn on_its_own(
         mut vars: HashMap<String, String>,
         project: &Project,

@@ -40,6 +40,19 @@ fn board(port: u16) -> Value {
     board
 }
 
+/// The same once it has so many asks.
+fn with_asks(port: u16, count: usize) -> Value {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let shown = board(port);
+        if shown["asks"].as_array().unwrap().len() >= count {
+            return shown;
+        }
+        assert!(Instant::now() < until, "{shown}");
+        sleep(Duration::from_millis(50));
+    }
+}
+
 fn answer(port: u16, id: &str) -> u16 {
     let shown = board(port);
     let mut asks = shown["asks"].as_array().unwrap().iter();
@@ -79,24 +92,33 @@ fn key(home: &Home, folder: &Path) -> String {
 fn with_the_plugin_and_nothing_else_a_question_in_a_new_project_is_on_the_board() {
     let home = Home::new();
     let (shop, cafe) = (home.folder("Garden Shop"), home.folder("Кафе"));
-    let (first, _) = home.start(&shop);
+    // Both at the same moment, and there is one board all the same.
+    let opened = [&shop, &cafe].map(|folder| send(home.hook(folder, "SessionStart"), "{}"));
+    let said = opened.map(|hook| {
+        let said = hook.wait_with_output().unwrap();
+        assert!(said.status.success(), "{said:?}");
+        String::from_utf8(said.stdout).unwrap()
+    });
+    assert_eq!(
+        said.iter().filter(|said| said.is_empty()).count(),
+        1,
+        "{said:?}"
+    );
+    let first: Value = serde_json::from_str(&said.concat()).unwrap();
     let first = first["systemMessage"].as_str().unwrap();
     let port = first.split("127.0.0.1:").nth(1).unwrap();
     let port: u16 = port[..port.find('.').unwrap()].parse().unwrap();
     assert!(is_there(port), "{first}");
-    assert_eq!(home.start(&cafe).0, Value::Null, "said a second time");
+    for folder in [&shop, &cafe] {
+        assert_eq!(home.start(folder).0, Value::Null, "said a second time");
+    }
 
     let mut hooks = Vec::new();
     for folder in [&shop, &cafe] {
         let asking = home.hook(folder, "PermissionRequest");
         hooks.push(send(asking, &question("PermissionRequest")));
     }
-    let until = Instant::now() + Duration::from_secs(10);
-    while board(port)["asks"].as_array().unwrap().len() < 2 {
-        assert!(Instant::now() < until, "{}", board(port));
-        sleep(Duration::from_millis(50));
-    }
-    let shown = board(port);
+    let shown = with_asks(port, 2);
     let projects = shown["asks"].as_array().unwrap().iter();
     let mut projects: Vec<_> = projects.map(|ask| ask["project"].clone()).collect();
     projects.sort_by_key(Value::to_string);
@@ -231,9 +253,21 @@ fn nobody_at_the_session_a_home_folder_or_a_left_out_one_leave_no_trace() {
     assert!(!home.0.join(".keelboard/_board").exists());
     let said = home.refused(&home.0, &["join"]);
     assert!(said.contains("is no project"), "{said}");
+    let said = home.well(&shop, &["doctor"]);
+    assert!(said.contains("left it out"), "{said}");
+}
 
-    // It comes back with what it had, also under another name.
-    home.board();
+#[test]
+fn a_project_comes_back_with_what_it_had_and_takes_only_its_own_settings() {
+    let home = Home::new();
+    let (shop, port) = (home.folder("shop"), home.board());
+    home.well(&home.0, &["stop"]);
+    // After a restart of the computer, in a terminal that opens in the home folder.
+    let said = home.well(&home.0, &["start"]);
+    assert!(said.contains("all projects") && is_there(port), "{said}");
+    let refused = home.refused(&home.0, &["mine"]);
+    assert!(refused.contains("which role is this"), "{refused}");
+
     home.well(&shop, &["join"]);
     push(&home, &shop, "kept");
     home.well(&shop, &["disconnect"]);

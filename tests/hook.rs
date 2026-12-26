@@ -1444,7 +1444,9 @@ fn a_question_that_claude_comes_back_to_is_on_the_board_once() {
     let link = format!("http://{}/#pictures-1", board.addr);
     let beside = format!("Which picture? {link}");
     let above = format!("There are two pictures.\n\n{link}\n\nWhich picture?");
-    for message in [again, &beside, &above] {
+    // As the address of an ask is with several projects on a board: the id has its project in front.
+    let of_project = beside.replace("#pictures-1", "#garden-shop:pictures-1:");
+    for message in [again, &beside, &above, &of_project] {
         assert_eq!(line_under(say_where(&board), message), None, "{message}");
         let (code, err) = left(in_text(&board, message));
         let is_up = err.contains("on the board already");

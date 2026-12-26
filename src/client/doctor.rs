@@ -61,13 +61,19 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
         return vec![Finding::bad("door", says, mend)];
     }
     let mut findings = vec![program()];
-    let project = match project::place(folder) {
+    let place = project::place(folder);
+    let is_out = matches!(place, Place::LeftOut | Place::Nowhere);
+    let project = match place {
         Place::Own(project) => Some(project),
         Place::Member(_) => project::the_board(),
         _ => None,
     };
     let config = match ClientConfig::for_project(folder) {
         Ok(config) => config,
+        Err(e @ ClientConfigError::NotConnected(_)) if is_out => {
+            findings.push(Finding::good("project", e.to_string()));
+            return findings;
+        }
         Err(e) => {
             let mend = match e {
                 ClientConfigError::NotConnected(_) | ClientConfigError::NotRunning(_) => {

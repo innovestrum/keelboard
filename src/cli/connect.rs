@@ -35,7 +35,7 @@ pub enum ProjectCommand {
 pub enum ProjectError {
     #[error(transparent)]
     Connect(#[from] ConnectError),
-    #[error("keelboard is left out of {0}, or it is no project: `keelboard join` brings it in")]
+    #[error("keelboard is left out of {0}: `keelboard join` brings it back")]
     LeftOut(String),
     #[error(transparent)]
     Stop(#[from] StopError),
@@ -116,7 +116,12 @@ fn start(here: &Path) -> Result<String, ProjectError> {
     let board = match project::place(here) {
         Place::Own(project) => project,
         Place::Member(_) | Place::New(_) => return join(here, &Changes::default()),
-        Place::LeftOut | Place::Nowhere => return Err(ProjectError::LeftOut(shown(here))),
+        Place::LeftOut => return Err(ProjectError::LeftOut(shown(here))),
+        // A terminal opens in the home folder, and after a restart of the computer the board is off.
+        Place::Nowhere => {
+            start_the_board()?;
+            project::the_board().ok_or(ConnectError::NoHome)?
+        }
     };
     Ok(match board.start().map_err(ConnectError::from)? {
         Started::Now | Started::Before => connected(&board),
