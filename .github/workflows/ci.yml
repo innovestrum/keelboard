@@ -141,9 +141,25 @@ jobs:
         with:
           path: ${{ runner.temp }}/crates
           key: container-crates-${{ hashFiles('Dockerfile', 'Cargo.toml', 'Cargo.lock') }}
-      - if: steps.crates.outputs.cache-hit == 'true'
-        run: .github/scripts/container_crates.sh put "$RUNNER_TEMP/crates"
-      - run: docker build -t keelboard:ci .
+      # The longest part of it all, so the next steps go on beside it.
+      - name: Start to build the image
+        env:
+          KEPT: ${{ steps.crates.outputs.cache-hit }}
+        run: |
+          build() {
+            if [ "$KEPT" = true ]; then .github/scripts/container_crates.sh put "$RUNNER_TEMP/crates" || return; fi
+            docker build -t keelboard:ci .
+          }
+          { build && echo well || echo badly; } > "$RUNNER_TEMP/build.log" 2>&1 &
+      # The smoke test seeds and compares its board with two of the crate's ignored tests.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked --test archive --no-run
+      - name: The image is built
+        run: |
+          until tail -n 1 "$RUNNER_TEMP/build.log" | grep -qxE 'well|badly'; do sleep 1; done
+          cat "$RUNNER_TEMP/build.log"
+          tail -n 1 "$RUNNER_TEMP/build.log" | grep -qx well
       - name: Image and binary size
         run: |
           image=$(docker image inspect -f '{{.Size}}' keelboard:ci)
@@ -152,9 +168,6 @@ jobs:
             echo "keelboard image: $image bytes ($((image / 1024)) KiB), linux x86_64"
             echo "keelboard binary in the image: $binary bytes ($((binary / 1024)) KiB), static musl"
           } | tee -a "$GITHUB_STEP_SUMMARY"
-      # The smoke test seeds and compares its board with two of the crate's ignored tests.
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
       - run: .github/scripts/container_smoke.sh keelboard:ci
       - if: steps.crates.outputs.cache-hit != 'true'
         run: .github/scripts/container_crates.sh get "$RUNNER_TEMP/crates"
