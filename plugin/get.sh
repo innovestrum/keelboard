@@ -69,7 +69,7 @@ main() {
     esac
 
     dir="${1:-$HOME/.local/bin}"
-    mkdir -p "$dir"
+    mkdir -p "$dir" || stop "the folder $dir could not be made"
     dir=$(cd "$dir" && pwd)
     program="$dir/keelboard"
     licences="$dir/keelboard-LICENSES.txt"
@@ -78,7 +78,7 @@ main() {
     trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
     trap 'exit 1' HUP INT TERM
     # In the same folder: a rename replaces the program at once, and the one that runs keeps its own file.
-    tmp=$(mktemp -d "$dir/.keelboard.XXXXXX")
+    tmp=$(mktemp -d "$dir/.keelboard.XXXXXX") || stop "nothing can be written into $dir"
     fetch_checked "$file" "$tmp/program"
     fetch_checked LICENSES.txt "$tmp/licences"
     chmod 755 "$tmp/program"

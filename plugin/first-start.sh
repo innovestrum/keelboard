@@ -85,4 +85,9 @@ mkdir -p "$data"
 turn="$data/tried"
 [ -z "$(find "$turn" -prune -mmin +60 2>/dev/null)" ] || rmdir "$turn"
 mkdir "$turn" 2>/dev/null || exit 0
-get_and_start </dev/null >"$data/log" 2>&1 &
+(
+    # With `exec`: dash, the sh of Debian and Ubuntu, would keep the hook's output open beside it, and the session
+    # would wait for the end of the download.
+    exec </dev/null >"$data/log" 2>&1
+    get_and_start
+) &

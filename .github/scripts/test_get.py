@@ -243,6 +243,14 @@ class Get(unittest.TestCase):
                 self.assertEqual(list(folder.parent.iterdir()), [folder])
                 folder.rmdir()
 
+    @unittest.skipIf(os.geteuid() == 0, "root can write anywhere")
+    def test_names_the_folder_it_cannot_write_into(self):
+        """Not every mkdir and mktemp does."""
+        folder = self.root / "shut"
+        folder.mkdir(mode=0o555)
+        self.assertIn(f"nothing can be written into {folder}", self.get(folder).stderr)
+        self.assertIn(f"the folder {folder}/deeper could not be made", self.get(folder / "deeper").stderr)
+
     def test_says_that_it_needs_curl(self):
         self.older()
         path = self.pretend(uname='[ "$1" = -s ] && echo Linux || echo x86_64')

@@ -383,10 +383,11 @@ fn a_folder_that_cannot_be_written_is_the_reason() {
     new.write(".local", "a file");
     new.open(&shop);
     let told = new.is_told(&shop);
-    assert!(
-        told.contains("The reason: mkdir: ") && told.contains(".local"),
-        "{told}"
+    let reason = format!(
+        "The reason: the folder {} could not be made. It tries",
+        new.at(".local/bin").display()
     );
+    assert!(told.contains(&reason), "{told}");
     // Not even the plugin's own folder: nothing can be kept, so nothing is begun.
     new.write("plain", "");
     let mut opened = new.opened(&shop);
