@@ -28,29 +28,32 @@ At the end of a turn Claude Code gives a `Stop` hook the last message. If it end
 - **What Claude reads then** is the answer, and that `mine` shows how it was given. Claude Code wraps it in a notice of its own: this is no message from the user, and must not be taken for their approval. That is a guard, and the hook doesn't argue with it. Claude can look at the board, where `auth` and `via` say who has answered. So a colour will hardly be a question again, but Claude may ask once more in the chat, above all before something that can't be undone. How often, only use will show.
 - **The owner's next message in the chat takes the question down,** whatever it says. They have just had the question before their eyes, and only Claude could tell whether this was the answer. If it wasn't, the question is in the chat alone, until Claude asks it again. A message that Claude Code writes itself, such as the end of a task in the background, leaves it up: so a report below the question no longer hides it.
 - **It waits 72 hours** and not 8, since nobody is held up and a question often stands overnight.
-- **Up only once.** A question that Claude comes back to while it waits stays the same ask, also with a few words around it. A message with the link of an ask, `…:8080/#guest-orders`, means that one. The id comes from the session, the prompt and the message.
+- **Up only once.** A question that Claude comes back to while it waits stays the same ask, also with a few words before it. A question with the link of an open ask beside it, `…:8080/#guest-orders`, means that one. The id comes from the session, the prompt and the message.
 - **A session with nobody at it,** `claude -p`, puts nothing up. It would wait for the hook: a script would hang until somebody answers (tried). Claude Code says so in `CLAUDE_CODE_SESSION_ATTENDED`, which its documentation doesn't name; without it `CLAUDE_CODE_ENTRYPOINT` decides.
-- **`stop_hook_active` isn't looked at.** The hook never makes Claude go on by itself, so there is no loop to break. After an answer from the board that flag is set, and the next question has to go up too.
+- **`stop_hook_active` isn't looked at.** The hook never makes Claude go on by itself, so there is no loop to break. After an answer from the board that flag is set, and the next question has to go up too. Claude Code itself stops waking after [8 times in a row](https://code.claude.com/docs/en/hooks#stop-input) without a tool call in between: the ninth answer is locked on the board then, and Claude doesn't hear of it.
 
 ### What is a question
 
 `src/hook/message.rs` goes by the form alone, and would rather miss one. A question counts as the last words, with its options below it, or with one short sentence after it. Code, tables, quotations, headings, and what stands in quotation marks or brackets don't count.
 
-Measured on 2026-12-26 with texts that were written before this:
+Measured on 2026-12-26 with texts that were written before this. The rule was made with all of them but the second row, which it had not seen:
 
-| Texts | Of them with a question found | Wrong |
-|---|---|---|
-| 656 last messages of turns, from three collections of Claude Code sessions that their authors have published | 48 | 0. In 5 it is only "What can I help you with?" |
-| 798 texts of this repository's issues and PRs | 45 | 0 |
-| 3,576 replies of a chat assistant, in ten languages | 197 | 32: the last line of a story, a quiz or an advertisement. About half of all are "How can I help you?" |
+| Texts | A question found | Wrong | Missed |
+|---|---|---|---|
+| 656 last messages of turns, from three collections of Claude Code sessions that their authors have published | 48 | 0 | 6 |
+| 666 more from one of the three, mostly short sessions about a piece of code | 56 | 0 | 9 |
+| 798 texts of this repository's issues and PRs | 45 | 0 | not counted |
+| 3,576 replies of a chat assistant, in ten languages | 198 | 33 | not counted |
 
-- **Missed:** of 54 messages in the first set that ask something near their end, 6 (11%). They go on after the question, for example with a list and one more paragraph.
+- **Among the 104 of the first two rows,** 14 are only "What can I help you with?".
+- **The 33 wrong ones** are the last line of a story, a quiz or an advertisement. More than half of the other 165 are "How can I help you?".
+- **The missed ones** go on after the question, most of them with a list and one more paragraph.
 - **Found in** Arabic, Chinese, English, French, German, Greek, Japanese, Russian, Spanish, Turkish and Ukrainian. A language or a writer that leaves out the question mark is missed, as is often the case in Japanese.
 - **A mistake costs** one line in the chat and an ask that is gone with the owner's next message.
 
 ### When the board doesn't have it
 
-The line then says so, in the same place: `Not on the board: it doesn't answer, see \`keelboard doctor\``. With `AskUserQuestion` it is in the question, where the address would be. For a question in a text it comes once, also if Claude comes back to it: an empty file in the system's temporary directory remembers that. It never holds a turn: half a second at most for a board that says nothing. A project that isn't connected gets no line.
+The line then says so, in the same place: `Not on the board: it doesn't answer, see \`keelboard doctor\``. With `AskUserQuestion` it is in the question, where the address would be. For a question in a text it comes once, also if Claude comes back to it: an empty file in the system's temporary directory remembers that, until the board has the question. It never holds a turn: half a second at most for a board that says nothing. A project that isn't connected gets no line.
 
 ### Previews
 
@@ -78,9 +81,11 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** at SIGTERM, or when Claude Code is gone, the hook takes its ask back. After SIGKILL the ask stays until the owner's next message in that session, or until they remove it. If the board is off when they write in the chat, the ask is there again with the board, until their next message.
-- **A concurrent or repeated call:** the same message gives the same id, and the second push changes nothing. Answered on the board and in the chat at the same moment: Claude gets both.
+- **A concurrent or repeated call:** the same message gives the same id, and the second push changes nothing. A message that the owner had written before the question was there, and that Claude Code sends right after it, can be faster than the push: the question stays up then, and rightly, since it wasn't answered. Answered on the board and in the chat at the same moment: Claude gets both.
 - **A hostile or malformed input:** the message is text on the page, and code in it too. The owner's words go to Claude as a JSON string.
 - **A resource exhausted:** each question that waits holds one process and one connection, mostly one for each open session. A board that goes away is asked again every second, without an end but the 72 hours.
+- **The same words for something else,** such as a second "Shall I go on?" while the first one still waits: the board keeps the first, with what stood before that. The owner hasn't written in between.
+- **An older Claude Code:** `asyncRewake` had two faults mended up to 2.1.333. The plugin asks for 2.1.335 or newer already, for Esc.
 - **An answer from a program** (0020) isn't handed on until the owner confirms it on the page.
 
 ## What was tried, and what wasn't

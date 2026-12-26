@@ -17,6 +17,8 @@ pub(super) struct Asks {
     pub question: String,
     /// The paragraphs of the message without it.
     pub rest: Vec<String>,
+    /// The message from the question on, and a link that stands alone above it.
+    pub beside: String,
 }
 
 /// Greek has a mark of its own, which mostly is a semicolon.
@@ -43,6 +45,13 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
         Some((above, question_in(&blocks[above].text)?))
     });
     let (at, question) = found?;
+    let link_above = at.checked_sub(1).map(|above| &blocks[above].text);
+    let link_above = link_above.filter(|text| is_link(text.trim()));
+    let mut beside = blocks[at].text[question.start..].to_owned();
+    for text in blocks[at + 1..].iter().map(|b| &b.text).chain(link_above) {
+        beside += "\n";
+        beside += text;
+    }
     let block = &mut blocks[at].text;
     let asked = &block[question.clone()];
     let mark = match asked.lines().skip(1).any(is_item) {
@@ -56,6 +65,7 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
     Some(Asks {
         question: asked,
         rest: rest.collect(),
+        beside,
     })
 }
 
@@ -77,9 +87,15 @@ fn blocks(message: &str) -> Vec<Block> {
         let is_said = code.is_none() && fence.is_none() && is_said(line.trim());
         let is_blank = code.is_none() && line.trim().is_empty();
         let is_opening = code.is_none() && fence.is_some();
+        // Options can stand right under their question.
+        let is_first_item = |last: &Block| {
+            is_said && item_mark(line) > 0 && !last.text.lines().last().is_some_and(is_item)
+        };
+        let goes_with =
+            |last: &Block| last.is_said == is_said && !is_opening && !is_first_item(last);
         match blocks.last_mut() {
             _ if is_blank => {}
-            Some(last) if goes_on && last.is_said == is_said && !is_opening => {
+            Some(last) if goes_on && goes_with(last) => {
                 last.text += "\n";
                 last.text += line;
             }
@@ -100,9 +116,12 @@ fn blocks(message: &str) -> Vec<Block> {
 
 fn is_said(line: &str) -> bool {
     let is_other = line.starts_with(['>', '|', '#']) || line.starts_with("<!--");
-    let is_link = line.starts_with("http") && !line.contains(' ');
     // A line between two sections has no letter.
-    !is_other && !is_link && line.chars().any(char::is_alphanumeric)
+    !is_other && !is_link(line) && line.chars().any(char::is_alphanumeric)
+}
+
+fn is_link(line: &str) -> bool {
+    line.starts_with("http") && !line.contains(' ')
 }
 
 /// `- a`, `* a`, `1. a`, `b) a`, and the lines under one that belong to it.
@@ -126,12 +145,10 @@ fn item_mark(line: &str) -> usize {
 /// Where the last question of `text` stands, if at most one short sentence comes after it.
 fn question_in(text: &str) -> Option<Range<usize>> {
     let hidden = without_code_and_links(text);
-    let is_greek = hidden
-        .chars()
-        .any(|c| ('\u{370}'..='\u{3ff}').contains(&c) && c != '\u{37e}');
-    let is_mark = |c: char| MARKS.contains(c) || (is_greek && c == ';');
+    let is_mark = |at: usize, c: char| MARKS.contains(c) || (c == ';' && is_greek(&hidden[..at]));
     let ends_word = |end: usize| !hidden[end..].starts_with(|c: char| c.is_ascii_alphanumeric());
-    let marks = hidden.char_indices().rev().filter(|(_, c)| is_mark(*c));
+    let marks = hidden.char_indices().rev();
+    let marks = marks.filter(|(at, c)| is_mark(*at, *c));
     let mut marks = marks.map(|(at, c)| at + c.len_utf8());
     let end = marks.find(|end| ends_word(*end))?;
     let after = hidden[end..].trim_start_matches(['*', '_']);
@@ -147,6 +164,17 @@ fn question_in(text: &str) -> Option<Range<usize>> {
     let letters = hidden[start..end].chars().filter(|c| c.is_alphabetic());
     // The mark in place of a word, or alone.
     (letters.count() > 1).then_some(start..end)
+}
+
+/// Whether the last sentence of `text` is, and not only a sign in it, such as in "12 μs".
+fn is_greek(text: &str) -> bool {
+    let ends = |c: char| STOPS.contains(c) || MARKS.contains(c) || c == '\n';
+    let sentence = text.rsplit(ends).next().unwrap_or_default();
+    let letters = sentence.chars().filter(|c| c.is_alphabetic());
+    let is_greek =
+        |c: &char| ('\u{370}'..='\u{3ff}').contains(c) || ('\u{1f00}'..='\u{1fff}').contains(c);
+    let (greek, others): (Vec<_>, Vec<_>) = letters.partition(is_greek);
+    greek.len() > others.len()
 }
 
 fn is_one_sentence(text: &str) -> bool {
@@ -252,6 +280,7 @@ mod tests {
                 "Two things:\n\n- the name\n- a place, or is any fine?",
                 "a place, or is any fine?",
             ),
+            ("Which one?\n- The old one\n- The new one", "Which one?"),
             ("Is this right?\n\n```\nlet a = 1;\n```", "Is this right?"),
             ("Do we take it? https://example.org/a?b=c", "Do we take it?"),
         ] {
@@ -277,6 +306,8 @@ mod tests {
             "It runs:\n\n```\nread -p 'Go on?'\n```",
             "Done.\n\n## What is next?",
             "Να συνεχίσω· όχι.",
+            "It takes 12 μs less; all tests pass.",
+            "Δ is small;",
         ] {
             assert_eq!(asked(message), None, "{message}");
         }
@@ -294,5 +325,8 @@ mod tests {
             "Three.  Or I undo it.",
         ];
         assert_eq!(asks.rest, rest);
+        assert_eq!(asks.beside, "Is it right? Or I undo it.\n---");
+        let above = super::asks("See https://a.example/1.\n\nhttps://a.example/2\n\nIs it right?");
+        assert_eq!(above.unwrap().beside, "Is it right?\nhttps://a.example/2");
     }
 }

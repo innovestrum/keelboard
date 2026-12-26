@@ -1313,7 +1313,7 @@ fn of_a_long_message_the_board_has_the_last_paragraphs() {
     let long = |text: &str| format!("{text}\n\n{ASKED}");
     for (text, begins) in [
         (paragraphs.join("\n\n"), "…\n\n26 x"),
-        ("y".repeat(200_000), "yyy"),
+        (format!("{}{}", "z".repeat(3000), "y".repeat(2999)), "…yyy"),
     ] {
         let before = up(&board, 0);
         let child = in_text(&board, &long(&text));
@@ -1402,16 +1402,42 @@ fn a_question_that_claude_comes_back_to_is_on_the_board_once() {
     let board = Served::new();
     let first = in_text(&board, REPORT);
     let id = up(&board, 1).remove(0);
+    let agent = board.command("engineering", &["push", "pictures-1", "-"]);
+    let pushed = json!({ "title": "Pictures", "question": "Which one do you like?" });
+    given(agent, &pushed.to_string()).wait().unwrap();
     let again = "The tests are green too. Still open: which colour does it get?";
-    let link = format!("Which picture? http://{}/#pictures-1", board.addr);
-    for message in [again, &link] {
+    let link = format!("http://{}/#pictures-1", board.addr);
+    let beside = format!("Which picture? {link}");
+    let above = format!("There are two pictures.\n\n{link}\n\nWhich picture?");
+    for message in [again, &beside, &above] {
         assert_eq!(line_under(say_where(&board), message), None, "{message}");
         let (code, err) = left(in_text(&board, message));
         let is_up = err.contains("on the board already");
         assert!(code == Some(0) && is_up, "{message}: {err}");
     }
+    // Each of these is a question of its own.
+    let elsewhere = format!("I made {link} for it. Which file do I change?");
+    let gone = format!("Which picture? http://{}/#pictures-2", board.addr);
+    let more = "Which colour does it get in the dark?";
+    for message in [&elsewhere, &gone, more] {
+        let also = format!("Also on the board: http://{}", board.addr);
+        assert_eq!(
+            line_under(say_where(&board), message),
+            Some(also),
+            "{message}"
+        );
+    }
+    given(
+        board.command(
+            "engineering",
+            &["withdraw", "pictures-1", "--version", "1", "--reason", "x"],
+        ),
+        "",
+    )
+    .wait()
+    .unwrap();
     let second = in_text(&board, "And where does it go?");
-    assert_eq!(up(&board, 2).len(), 2);
+    assert_eq!(up(&board, 3).len(), 3);
     signal("-TERM", first.id());
     assert_eq!(left(first).0, Some(0));
     let reason = "The session that asked has ended or was interrupted.";
@@ -1447,6 +1473,9 @@ fn a_board_that_is_off_is_said_once_under_a_question_and_holds_nothing_up() {
         let line = "Not on the board: it doesn't answer, see `keelboard doctor`";
         assert_eq!(under(asked).as_deref(), Some(line));
         assert_eq!(under(asked), None, "Claude comes back to it");
+        // The board was there in between.
+        assert!(line_under(say_where(&board), asked).is_some());
+        assert_eq!(under(asked).as_deref(), Some(line));
         assert_eq!(under("Done."), None);
         let args = ["hook", "question-in-text", "--wait", "30s"];
         let mut command = board.command("engineering", &args);
@@ -1456,7 +1485,7 @@ fn a_board_that_is_off_is_said_once_under_a_question_and_holds_nothing_up() {
         let mut command = board.command("engineering", &["hook", "chat-went-on"]);
         command.env("KEELBOARD_URL", &url);
         ended(given(command, &prompt("Blue").to_string()));
-        // Five calls of half a second at the most, and the starts on a busy computer.
+        // Six calls of half a second at the most, and the starts on a busy computer.
         assert!(started.elapsed() < Duration::from_secs(8), "{addr}");
     }
 }
