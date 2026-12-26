@@ -1,6 +1,6 @@
 # Run a board
 
-For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is in the [README](../README.md#install).
+For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is in the [README](../README.md#install): your agent does it, from [a page written for it](setup.md), or you do it by hand.
 
 - [Container](#container), or [without Docker](#without-docker)
 - [Who gets in](#who-gets-in), [other devices](#let-other-devices-in) and their [keys](#keys), and [the keyboard](#answer-with-the-keyboard) on the page
@@ -40,13 +40,13 @@ The board has two doors ([ADR-0019](decisions/0019-two-doors.md)):
 - **The home door,** <http://127.0.0.1:8080>, is for this computer and asks for no key. You answer there, and an agent [says its role](agents.md#say-which-role-it-is).
 - **The outside door** is there only if you switch it on, on a port of its own, and it always asks for a key: [let other devices in](#let-other-devices-in).
 
-**Keep the home door on this computer.** Publish its port on `127.0.0.1`, as above, and never point a tunnel or a proxy at it. The board refuses there every name but `localhost`, `127.0.0.1` and `::1`, and what came through a proxy that says so. That stops browsers on other devices and most tunnels. **It doesn't stop a program on another device once the port is open to the network,** nor what comes through a proxy that rewrites `Host` and adds no header of its own, as nginx does by default. To see whether it is open, ask at this computer's own address in the network:
+**Keep the home door on this computer.** Publish its port on `127.0.0.1`, as above, and never point a tunnel or a proxy at it. The board refuses there every name but `localhost`, `127.0.0.1` and `::1`, and what came through a proxy that says so. That stops browsers on other devices and most tunnels. **It doesn't stop a program on another device once the port is open to the network,** nor what comes through a proxy that rewrites `Host` and adds no header of its own, as nginx does by default. To see whether it is open:
 
 ```sh
-curl http://192.168.1.5:8080/healthz      # your address: ipconfig getifaddr en0 on a Mac, hostname -I on Linux
+keelboard doctor      # for a board on another port: KEELBOARD_URL=http://127.0.0.1:8082 keelboard doctor
 ```
 
-"Couldn't connect" is right. `host not allowed` means that the door is open to the network: start the container again with `-p 127.0.0.1:8080:8080`.
+It tries the door at this computer's own address in the network, as a program elsewhere would. "OPEN TO YOUR NETWORK" means that anybody there can read the board and answer for you. Stop and remove that board's container, `docker stop keelboard && docker rm keelboard` with its own name; the volume stays. Then start it again as before, with the `-p` that `doctor` prints. The command is the [agents' program](agents.md#install-it), on the computer and not in the container. It doesn't see a tunnel, a proxy, or a port that you published on one address only ([ADR-0022](decisions/0022-set-up-by-the-agent.md)).
 
 - **On Linux, use Docker 28 or newer.** With an older one, computers in the same network segment reach a port that is published on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
 - **Not supported: somebody else at this computer.** Another person, another user account, or a program, in another container too, can answer for you at the home door.

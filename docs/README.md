@@ -5,6 +5,7 @@ keelboard is a board where AI agents bring their important questions to a person
 **To use it:**
 
 - [Run a board](run.md): start it, keys, settings, backups, upgrade.
+- [Set up one project](setup.md): what your agent reads if you let it do the set-up.
 - [Connect an agent](agents.md): the command line, templates, the MCP server.
 - [HTTP](http.md): every route, for a program of your own.
 - [Work on keelboard](develop.md): build, test, where things are.

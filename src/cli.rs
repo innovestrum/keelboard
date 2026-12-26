@@ -19,6 +19,7 @@ use crate::model::Role;
 use crate::server::{self, ServerError};
 
 mod agent;
+mod doctor;
 mod hook;
 mod template;
 
@@ -48,6 +49,7 @@ https://github.com/innovestrum/keelboard/blob/main/docs/run.md";
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Agent(AgentCommand),
+    Doctor,
     Mcp,
     Hook(hook::HookCommand),
     HookHelp,
@@ -160,6 +162,7 @@ impl Command {
             };
         }
         match name.to_str() {
+            Some("doctor") => no_arguments("doctor", args).map(|()| Command::Doctor),
             Some("mcp") => no_arguments("mcp", args).map(|()| Command::Mcp),
             Some("hook") => hook::parse(args),
             Some("export") => one_file("export", args).map(Command::Export),
@@ -178,6 +181,7 @@ impl Command {
     pub fn run(self) -> Result<ExitCode, CommandError> {
         match self {
             Command::Agent(command) => return Ok(command.run()),
+            Command::Doctor => return Ok(doctor::run()),
             Command::Mcp => {
                 if io::stdin().is_terminal() {
                     eprintln!("keelboard: this is for an agent's client to start. It speaks MCP on standard input and output (https://github.com/innovestrum/keelboard/blob/main/docs/agents.md)");
@@ -371,17 +375,20 @@ mod tests {
             let args = [&["owner-key"], args].concat();
             assert_eq!(parse(&args), Err(UsageError::OwnerKey), "{args:?}");
         }
-        assert_eq!(parse(&["roles"]), Ok(Command::Roles));
-        assert_eq!(parse(&["backups"]), Ok(Command::Backups));
-        assert_eq!(parse(&["mcp"]), Ok(Command::Mcp));
+        for (name, command) in [
+            ("roles", Command::Roles),
+            ("backups", Command::Backups),
+            ("mcp", Command::Mcp),
+            ("doctor", Command::Doctor),
+        ] {
+            assert_eq!(parse(&[name]), Ok(command));
+            assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
+        }
         assert_eq!(
             parse(&["role-token", "engineering"]),
             Ok(Command::RoleToken(role.clone()))
         );
         assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
-        for name in ["roles", "backups", "mcp"] {
-            assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
-        }
         for name in ["role-token", "revoke"] {
             for args in [&[][..], &["owner"], &["Engineering"], &["a", "b"]] {
                 let args = [&[name], args].concat();

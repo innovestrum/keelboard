@@ -66,10 +66,23 @@ keelboard is one small program, written in Rust. Your computer will hardly notic
 
 ## Install
 
-For a Mac or Linux. You need [Docker](https://docs.docker.com/get-started/get-docker/) 28 or newer,
-and on a Mac also [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`).
-There is nothing finished to download yet: your computer builds the board and a small program for
-your agents, a minute or two for each.
+For a Mac or Linux with [Docker](https://docs.docker.com/get-started/get-docker/) 28 or newer. There is
+nothing finished to download yet: your computer builds the board and a small program for your agents,
+a minute or two for each.
+
+**Let your agent do it.** Open Claude Code in the folder of your project and write:
+
+```
+Set up keelboard for this project: https://raw.githubusercontent.com/innovestrum/keelboard/main/docs/setup.md
+```
+
+It tells you what it will install and asks one question. Then it starts the board, checks that only your
+computer can open it, and puts a first question there for you. [This is what it reads](docs/setup.md).
+
+### By hand
+
+On a Mac you also need [Rust](https://rustup.rs) and Apple's command line tools
+(`xcode-select --install`).
 
 **1. Start the board:**
 
@@ -89,30 +102,31 @@ cargo install --git https://github.com/innovestrum/keelboard --locked
 
 On Linux you don't need Rust: you can [copy the program out of Docker](docs/agents.md#install-it).
 
-**3. Give your agents a name.** They ask under it. `engineering` is an example; choose your own, in
-small letters. Several agents can share one.
+**3. Check it,** in the folder of your project:
 
 ```sh
-export KEELBOARD_ROLE_NAME=engineering
+keelboard doctor
 ```
 
-Put the `export` line into your `~/.zshrc` or `~/.bashrc` too, or the next terminal won't know it. For
-an agent in a desktop app or an editor, there is [a settings file](docs/agents.md#mcp-server).
+It says whether everything works and whether the board is closed to your network, and what to do if not.
 
-**4. Connect the agent.** For Claude Code, in the folder of your project:
+**4. Connect Claude Code,** in the same folder:
 
 ```sh
-claude mcp add keelboard -- keelboard mcp
+claude plugin marketplace add innovestrum/keelboard --scope local
+claude plugin install keelboard@keelboard --scope local
 ```
 
-Or take the [plugin](docs/agents.md#claude-code-plugin): then the questions that Claude asks by itself are on
-the board too, and you answer there or in the chat.
+From the next session on, each question that Claude asks is in the chat and on the board, and you answer
+in one of the two. In the desktop app, quit it and open it again first. More about the
+[plugin](docs/agents.md#claude-code-plugin).
 
-Any other agent that has a terminal can use keelboard too: tell it to read `keelboard --help`. So far
-only Claude Code has been tried.
+Any other agent that has a terminal can use keelboard too: [give it a
+name](docs/agents.md#say-which-role-it-is), and tell it to read `keelboard --help`. So far only Claude
+Code has been tried.
 
-**5. Try it.** Start the agent in the same terminal and write: *“Ask me on keelboard which colour our
-new button gets, and wait for my answer.”* The question comes up on the page by itself.
+**5. Try it.** Start Claude Code and write: *“Ask me which colour our new button gets.”* The question comes
+up on the page by itself.
 
 **6. Say what to ask.** Write into the `CLAUDE.md` or `AGENTS.md` of your project which decisions are
 yours, and that the agent asks about them on keelboard and waits for you. Or take

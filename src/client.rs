@@ -16,6 +16,7 @@ use crate::blobs::BlobId;
 use crate::config::ClientConfig;
 use crate::model::is_name_byte;
 
+pub mod doctor;
 mod error;
 mod files;
 mod http;

@@ -291,6 +291,11 @@ impl Config {
     }
 }
 
+/// Only our image should set it.
+pub(crate) fn has_home_bind() -> bool {
+    std::env::var_os(HOME_BIND).is_some()
+}
+
 /// The `KEELBOARD_*` variables of this process.
 fn variables() -> Result<HashMap<String, String>, ConfigError> {
     let mut vars = HashMap::new();

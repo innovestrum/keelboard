@@ -35,7 +35,8 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 | An MCP tool, a CLI command for agents, an env var on their side | `docs/agents.md` |
 | A CLI command for the board, an env var, running it, the container | `docs/run.md` |
 | Building, testing, the layout | `docs/develop.md` |
-| An install step, or what the page looks like in a picture | `README.md`, `assets/` |
+| An install step | `README.md` and `docs/setup.md`, which an agent follows: the same commands in both |
+| What the page looks like in a picture | `README.md`, `assets/` |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
 | A step's scope or exit | `docs/roadmap.md` |
 | The harness (`AGENTS.md`, `.claude/**`) | ADR-0003 when it changes what was ported or why |

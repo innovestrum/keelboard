@@ -12,6 +12,8 @@ cargo install --git https://github.com/innovestrum/keelboard --locked
 
 The same command again brings a newer one. On Linux it works too, or copy the program out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
 
+**To see whether all is set up,** run `keelboard doctor` in the folder of the project. It looks whether this session finds the program, whether the board answers and under which role this project's agents ask, and whether the board is closed to the network. It looks at the board in `KEELBOARD_URL`, or on port 8080. A terminal doesn't have what stands in the project's `.claude/settings.local.json`: put the address of another board, or another role's name, in front of the command there. After a `MEND` it says what to do; the exit code is 1 then. Unlike the other commands it prints plain lines ([ADR-0022](decisions/0022-set-up-by-the-agent.md)). The whole set-up, from nothing to a first answer, is [a page that an agent follows](setup.md).
+
 ## Say which role it is
 
 ```sh
@@ -98,8 +100,8 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). The first answer counts, and the question goes away in the other place. The plugin brings the [MCP server](#mcp-server), hooks around Claude's tool `AskUserQuestion` and a short skill. It installs no program: first [install it](#install-it), new enough that `keelboard hook --help` prints how it is used. Then, in the folder of the project:
 
 ```sh
-claude plugin marketplace add innovestrum/keelboard
-claude plugin install keelboard@keelboard --scope local     # this project, only for you; without --scope: all your projects
+claude plugin marketplace add innovestrum/keelboard --scope local
+claude plugin install keelboard@keelboard --scope local     # this project, only for you; both without --scope: all your projects
 ```
 
 **A board on http://127.0.0.1:8080 needs no settings.** The role is then named after the project's folder: `Garden Shop` is `garden-shop`. A name or a token in the project's [settings file](#mcp-server) goes before it. Set a name there if two projects have folders of the same name, or if the agent runs `keelboard` in its shell too, which doesn't get the folder's name.
@@ -116,7 +118,7 @@ A session that is open already needs `/reload-plugins`. An MCP server that you a
 | No board or no program | The questions are in the chat only, as without the plugin |
 
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
-- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "in the chat only". "no keelboard program here" can also mean that the desktop app doesn't find it: it may not know the `PATH` of your terminal.
+- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "in the chat only". "no keelboard program here" can also mean that the desktop app was open when you installed the program: it reads the `PATH` from your shell's profile only when it starts. Quit it and open it again. `keelboard doctor`, run by Claude, tells whether the program is on the `PATH`.
 - **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. This doesn't update the program: [install it](#install-it) again.
 - **Tried with** Claude Code 2.1.355 and 2.1.358. Taking the asks back at Esc needs 2.1.335 or newer.

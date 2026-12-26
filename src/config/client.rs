@@ -111,6 +111,14 @@ impl ClientConfig {
         Self::from_vars(&variables()?)
     }
 
+    /// The same, with the role named after `folder` if nothing else names it: as the plugin does it.
+    pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
+        let mut vars = variables()?;
+        let folder = folder.to_string_lossy().into_owned();
+        vars.entry(PROJECT_DIR.into()).or_insert(folder);
+        Self::from_vars(&vars)
+    }
+
     fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
         // An empty value is what an unset variable in a script leaves behind.
         let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
