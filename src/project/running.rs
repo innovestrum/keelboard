@@ -1,7 +1,7 @@
 //! Starting and stopping the board of a project (ADR-0022). It goes on when whoever started it has ended.
 
 use std::env;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -14,8 +14,8 @@ use thiserror::Error;
 use super::Project;
 use crate::client::text::shown;
 use crate::config::Config;
-use crate::data_dir::{self, DirLock};
-use crate::server::{LISTENING, PID_FILE};
+use crate::data_dir::{self, DirLock, Number, PID_FILE};
+use crate::server::LISTENING;
 
 const LOG: &str = "board.log";
 /// A board writes a few lines for each start.
@@ -23,8 +23,6 @@ const FULL_LOG: u64 = 1 << 20;
 /// A board is up in a fraction of a second, unless it has a backup to make first. A session waits for this.
 const UP_WITHIN: Duration = Duration::from_secs(5);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
-const LOOKS: u32 = 3;
-const LOOK_AGAIN: Duration = Duration::from_millis(3);
 /// Beside what the board gives its last requests.
 const DOWN_WITHIN: Duration = Duration::from_secs(5);
 const LONGEST_DRAIN: Duration = Duration::from_secs(60 * 60);
@@ -65,7 +63,7 @@ pub enum StopError {
     Elsewhere(String),
     #[error("the board is being started or stopped right now. Try it again")]
     Busy,
-    #[error("the board is still starting, or stopping: {0} doesn't say which process it is. Try it again")]
+    #[error("the board is starting or stopping, or it was started by hand beside another one: {0} doesn't say which process it is. Try it again")]
     Nameless(String),
     #[error("process {0}, the board, could not be stopped")]
     StillThere(u32),
@@ -75,7 +73,7 @@ impl Project {
     /// Whether a board of the project is there and has its port. Until it has, another one may. Where that
     /// can't be found out, it is said to.
     pub fn is_running(&self) -> bool {
-        self.has_a_board(true) && self.data().join(PID_FILE).exists()
+        Number::of(&self.data()).map_or(true, |number| number.is_some())
     }
 
     /// Starts the board if it doesn't run, and waits until it answers.
@@ -102,7 +100,7 @@ impl Project {
             return Ok(Started::Elsewhere);
         };
         let file = |source| self.failed(source);
-        if self.has_a_board(false) {
+        if self.has_a_board() {
             return Ok(Started::Before);
         }
         let (mut log, from) = self.log().map_err(file)?;
@@ -123,11 +121,9 @@ impl Project {
         came_up(board, || said_since(&mut log, from))
     }
 
-    /// Whether a board holds the data, also one that is still starting. Somebody who only looks holds it for a
-    /// moment too, so one look isn't enough.
-    fn has_a_board(&self, if_unknown: bool) -> bool {
-        let is_held = || data_dir::is_held(&self.data()).unwrap_or(if_unknown);
-        surely(is_held)
+    /// Whether a board holds the data, also one that is still starting.
+    fn has_a_board(&self) -> bool {
+        data_dir::is_held(&self.data()).unwrap_or(false)
     }
 
     /// The log, and where in it the next start begins.
@@ -158,13 +154,11 @@ impl Project {
         let Some(settings) = self.for_the_board() else {
             return Err(StopError::Elsewhere(shown(self.folder())));
         };
-        // Only then the number is a board's. One that is left over can be any process by now, and a board
-        // takes it away before it does anything else.
-        if !self.has_a_board(false) {
+        if !self.has_a_board() {
             return Ok(Stopped::Before);
         }
         let path = self.data().join(PID_FILE);
-        let pid = fs::read_to_string(&path).ok();
+        let pid = Number::of(&self.data()).ok().flatten();
         let pid = pid.and_then(|pid| pid.trim().parse::<u32>().ok());
         let pid = pid.filter(|pid| *pid > 1);
         let pid = pid.ok_or_else(|| StopError::Nameless(shown(&path)))?;
@@ -181,23 +175,19 @@ impl Project {
         }
         let drain = Config::from_vars(settings).unwrap_or_default().drain;
         let until = Instant::now() + drain.min(LONGEST_DRAIN) + DOWN_WITHIN;
-        while data_dir::is_held(&self.data()).unwrap_or(false) {
+        while self.has_a_board() {
             if Instant::now() > until {
-                return Err(StopError::StillThere(pid));
+                // Or a second one, started by hand, still has the data.
+                let is_gone = matches!(Number::of(&self.data()), Ok(None));
+                return match is_gone {
+                    true => Ok(Stopped::Now),
+                    false => Err(StopError::StillThere(pid)),
+                };
             }
             thread::sleep(LOOK_EVERY);
         }
         Ok(Stopped::Now)
     }
-}
-
-fn surely(is_so: impl Fn() -> bool) -> bool {
-    (0..LOOKS).all(|look| {
-        if look > 0 {
-            thread::sleep(LOOK_AGAIN);
-        }
-        is_so()
-    })
 }
 
 fn came_up(mut board: Child, mut said: impl FnMut() -> String) -> Result<Started, StartError> {
@@ -225,23 +215,4 @@ fn said_since(log: &mut File, from: u64) -> String {
     let read = log.seek(SeekFrom::Start(from));
     let _ = read.and_then(|_| log.read_to_end(&mut said));
     String::from_utf8_lossy(&said).into_owned()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    #[test]
-    fn somebody_who_looks_at_the_same_moment_is_not_taken_for_a_board() {
-        for (held, is_there) in [(&[true, false, true], false), (&[true, true, true], true)] {
-            let looks = Cell::new(0);
-            let seen = surely(|| {
-                looks.set(looks.get() + 1);
-                held[looks.get() - 1]
-            });
-            assert_eq!(seen, is_there, "{held:?}");
-        }
-    }
 }

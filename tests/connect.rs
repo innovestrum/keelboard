@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
 use std::fs;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::CommandExt;
@@ -249,8 +249,6 @@ fn a_board_outlives_the_session_that_started_it_and_two_at_once_give_one() {
     let port = home.connect(&shop);
     home.well(&shop, &["stop"]);
     assert!(!is_there(port));
-    let number = home.place(&shop).unwrap().join("data/board.pid");
-    assert!(!number.exists(), "it leaves its number behind");
 
     let begun = home.log(&shop).matches("listening").count();
     let sessions = [(); 4].map(|()| {
@@ -517,7 +515,7 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
 }
 
 #[test]
-fn a_board_that_is_starting_is_not_taken_for_one_that_runs_and_its_old_number_is_gone() {
+fn a_board_counts_only_once_it_has_its_port_and_a_number_that_is_left_over_is_nobodys() {
     let home = Home::new();
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
@@ -525,78 +523,94 @@ fn a_board_that_is_starting_is_not_taken_for_one_that_runs_and_its_old_number_is
     let data = home.place(&shop).unwrap().join("data");
     let mut other = Command::new("/bin/sleep").arg("60").spawn().unwrap();
     fs::write(data.join("board.pid"), other.id().to_string()).unwrap();
-    // It gets as far as its port, which is taken.
-    let taken = TcpListener::bind(("127.0.0.1", port)).unwrap();
-    home.refused(&shop, &["start"]);
-    assert!(!data.join("board.pid").exists());
     // One that is at its backup, say, holds the data already.
     let starting = fs::File::open(&data).unwrap();
     starting.lock_shared().unwrap();
     let said = home.refused(&shop, &["stop"]);
-    assert!(said.contains("still starting"), "{said}");
+    assert!(said.contains("starting or stopping"), "{said}");
     assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
     drop(starting);
-
-    // Somebody looks at the data just when a board claims it.
-    fs::write(data.join("board.pid"), other.id().to_string()).unwrap();
-    let looking = fs::File::open(&data).unwrap();
-    looking.lock().unwrap();
-    let mut board = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
-    board.env("KEELBOARD_DATA_DIR", &data);
-    let board = board
-        .env("KEELBOARD_PORT", port.to_string())
-        .spawn()
-        .unwrap();
-    sleep(Duration::from_millis(100));
-    drop(looking);
-    let said = board.wait_with_output().unwrap();
-    assert!(
-        String::from_utf8_lossy(&said.stderr).contains("in use"),
-        "{said:?}"
-    );
-    assert!(!data.join("board.pid").exists());
-    drop(taken);
-
-    // Without a number nobody would find the board, so it says so and ends.
-    fs::create_dir(data.join("board.pid")).unwrap();
-    let said = home.refused(&shop, &["start"]);
-    assert!(said.contains("board.pid") && !is_there(port), "{said}");
-    fs::remove_dir(data.join("board.pid")).unwrap();
+    assert!(home.well(&shop, &["stop"]).contains("wasn't running"));
     assert!(
         other.try_wait().unwrap().is_none(),
         "another program was ended"
     );
     other.kill().unwrap();
     other.wait().unwrap();
+
+    // Somebody looks just when the board writes its own.
+    let looking = fs::File::open(data.join("board.pid")).unwrap();
+    looking.lock_shared().unwrap();
+    let program = env!("CARGO_BIN_EXE_keelboard");
+    let start = home.command(&shop, program, &["start"]).spawn().unwrap();
+    while !is_there(port) {
+        sleep(Duration::from_millis(1));
+    }
+    drop(looking);
+    assert!(start.wait_with_output().unwrap().status.success());
+    home.well(&shop, &["mine"]);
+    home.well(&shop, &["stop"]);
+
+    // Without a number nobody would find the board, so it says so and ends.
+    fs::remove_file(data.join("board.pid")).unwrap();
+    fs::create_dir(data.join("board.pid")).unwrap();
+    let said = home.refused(&shop, &["start"]);
+    assert!(said.contains("board.pid") && !is_there(port), "{said}");
+    fs::remove_dir(data.join("board.pid")).unwrap();
 }
 
+/// Somebody has started it by hand.
 #[test]
-fn a_second_board_on_the_same_data_leaves_the_number_of_the_first() {
+fn a_second_board_on_the_same_data_does_not_pass_for_the_first() {
     let home = Home::new();
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
     let (pid, other) = (home.pid(&shop), free_port());
-    let mut second = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
-    second.env(
-        "KEELBOARD_DATA_DIR",
-        home.place(&shop).unwrap().join("data"),
-    );
-    let mut second = second
-        .env("KEELBOARD_PORT", other.to_string())
-        .spawn()
-        .unwrap();
-    while !is_there(other) {
-        assert!(second.try_wait().unwrap().is_none(), "it ended");
+    let second = || {
+        let mut second = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
+        second.env(
+            "KEELBOARD_DATA_DIR",
+            home.place(&shop).unwrap().join("data"),
+        );
+        let mut second = second
+            .env("KEELBOARD_PORT", other.to_string())
+            .spawn()
+            .unwrap();
+        // It says this once it has looked whose number is there.
+        let mut said = String::new();
+        BufReader::new(second.stdout.as_mut().unwrap())
+            .read_line(&mut said)
+            .unwrap();
+        assert!(said.contains("listening"), "{said}");
+        second
+    };
+    let kill = |signal: &str, pid: &str| {
+        let kill = Command::new("/bin/kill").args([signal, pid]).status();
+        assert!(kill.unwrap().success());
+    };
+    let mut hand = second();
+    assert_eq!(home.pid(&shop), pid);
+    kill("-TERM", &hand.id().to_string());
+    assert!(hand.wait().unwrap().success());
+    home.well(&shop, &["mine"]);
+
+    let mut hand = second();
+    kill("-KILL", &pid);
+    while is_there(port) {
         sleep(Duration::from_millis(10));
     }
-    let kill = Command::new("/bin/kill")
-        .arg(second.id().to_string())
-        .status();
-    assert!(kill.unwrap().success() && second.wait().unwrap().success());
+    // The dead one's number is still there, and by now it can be anybody's.
     assert_eq!(home.pid(&shop), pid);
-    home.well(&shop, &["mine"]);
-    home.well(&shop, &["stop"]);
-    assert!(!is_there(port));
+    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    let said = home.refused(&shop, &["stop"]);
+    assert!(
+        said.contains("started by hand beside another one"),
+        "{said}"
+    );
+    kill("-TERM", &hand.id().to_string());
+    assert!(hand.wait().unwrap().success());
+    home.well(&shop, &["start"]);
+    assert!(is_there(port) && home.pid(&shop) != pid);
 }
 
 #[test]

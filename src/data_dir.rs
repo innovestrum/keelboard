@@ -2,8 +2,11 @@
 //! while nothing else does.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::Path;
+use std::process;
+use std::thread;
+use std::time::Duration;
 
 use crate::config::DB_FILE;
 
@@ -15,7 +18,8 @@ pub(crate) fn import_unfinished(dir: &Path) -> bool {
     dir.join(STAGING_DIR).exists() && !dir.join(DB_FILE).exists()
 }
 
-/// Whether a board, or a command that changes its keys, uses `dir` now. Asking holds it for a moment.
+/// Whether a board, or a command that changes its keys, uses `dir` now. Asking holds it for a moment, so only
+/// whoever starts or stops the board asks.
 pub(crate) fn is_held(dir: &Path) -> io::Result<bool> {
     match DirLock::exclusive(dir) {
         Ok(free) => Ok(free.is_none()),
@@ -90,6 +94,62 @@ impl Drop for DirLock {
     fn drop(&mut self) {
         // Nothing to do about a failure: the close that follows is the fallback.
         let _ = self.dir.unlock();
+    }
+}
+
+/// The process that serves the data dir, beside the database.
+pub(crate) const PID_FILE: &str = "board.pid";
+/// For somebody who looks at it in the same moment.
+const TAKE_AGAIN: Duration = Duration::from_millis(10);
+const TAKES: usize = 25;
+
+/// The number of a board's process, in a file that it keeps locked for as long as its doors are open. What is
+/// in there without the lock is left over, and by now perhaps the number of another program.
+pub(crate) struct Number(fs::File);
+
+impl Number {
+    /// None beside another board on the same data, which somebody has started by hand: the first one keeps it.
+    pub(crate) fn take(dir: &Path) -> io::Result<Option<Self>> {
+        let mut options = fs::File::options();
+        let options = options.read(true).write(true).create(true).truncate(false);
+        let mut number = Number(options.open(dir.join(PID_FILE))?);
+        for _ in 0..TAKES {
+            match number.0.try_lock() {
+                Err(fs::TryLockError::WouldBlock) => thread::sleep(TAKE_AGAIN),
+                // On a filesystem that can't lock it goes without, as with the directory.
+                Ok(()) | Err(fs::TryLockError::Error(_)) => {
+                    number.0.set_len(0)?;
+                    write!(number.0, "{}", process::id())?;
+                    return Ok(Some(number));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// What it says, if a board has it now.
+    pub(crate) fn of(dir: &Path) -> io::Result<Option<String>> {
+        let mut file = match fs::File::open(dir.join(PID_FILE)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            file => file?,
+        };
+        // Shared: those who look don't get in each other's way.
+        match file.try_lock_shared() {
+            Ok(()) => file.unlock().map(|()| None),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+            Err(fs::TryLockError::WouldBlock) => {
+                let mut number = String::new();
+                file.read_to_string(&mut number)?;
+                Ok(Some(number))
+            }
+        }
+    }
+}
+
+/// As with [`DirLock`].
+impl Drop for Number {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
     }
 }
 

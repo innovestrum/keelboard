@@ -32,7 +32,7 @@ To get to a first answer took six steps by hand, among them Docker, a build of a
 
 The plugin is on in every project. In one that isn't connected its hooks do nothing, and its MCP server has no tools and no instructions. The same without the program. A session that has `KEELBOARD_URL` or a token counts as connected too, as before. A name alone doesn't: many have it in their shell's profile, for all projects. An older program is passed over, since it would ask on whatever board has port 8080.
 
-**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether a board holds this data directory and has its port, and says "isn't running" otherwise.
+**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether the project's own board has its doors open, and says "isn't running" otherwise.
 
 ### A hook starts the board
 
@@ -43,7 +43,7 @@ The plugin is on in every project. In one that isn't connected its hooks do noth
 - **It says nothing when all is well,** and is done in about 0.2 seconds. If the board ends at once, the user sees why, one time in that session. After 5 seconds the session goes on in any case.
 - **After a restart of the computer** the board is there once Claude Code is opened in the project, and not before. `keelboard start` does it by hand.
 - **It isn't started again in the middle of a session.** The questions are in the chat then.
-- **The board writes its process id into its data directory.** `keelboard stop` ends that process, and only while a board holds the directory. A number that is left over could be another program's by now, so the next board takes it away before it does anything else.
+- **The board writes its process id into its data directory,** once its doors are open, and keeps that file locked for as long as they are. So whoever finds the file locked has found the board, and its number. What is in there without the lock is left over, and could be another program's number by now. `keelboard stop` ends only the process behind the lock.
 - **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
 
 ### `/keelboard:setup`

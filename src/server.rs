@@ -1,7 +1,7 @@
 //! The process lifecycle: open the store, bind, serve until told to stop, drain, close the store.
 
 use std::future::Future;
-use std::io::{self, Write};
+use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -17,7 +17,7 @@ use crate::access::{Access, AccessError};
 use crate::api::{Api, Door};
 use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
-use crate::data_dir::{self, DirLock};
+use crate::data_dir::{self, DirLock, Number, PID_FILE};
 use crate::http::{self, Board, HostPolicy};
 use crate::store::Store;
 
@@ -27,11 +27,6 @@ mod stall;
 
 /// In the first line that a board says, once it is there for everybody.
 pub(crate) const LISTENING: &str = " listening on ";
-/// Beside the database: the process that serves it, for `keelboard stop`. It is there from the moment that the
-/// board has its port, and only right while a board holds the directory.
-pub(crate) const PID_FILE: &str = "board.pid";
-const CLAIM_AGAIN: Duration = Duration::from_millis(20);
-const CLAIMS: usize = 10;
 
 /// Why the process could not start or stop cleanly; `main` prints it and exits 1.
 #[derive(Debug, Error)]
@@ -181,55 +176,14 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     let stopped = runtime.block_on(listen(config, &board, backups));
     // Drop the tasks a timed-out drain left behind; don't wait on a store call still running.
     runtime.shutdown_background();
-    leave(&config.data_dir);
-    let stopped = stopped?;
+    // Whoever has it stopped waits for the number to be free, and starts the next one on this data.
+    let (stopped, _number) = stopped?;
     close(&board, &path)?;
     Ok(stopped)
 }
 
-/// Somebody who only looks whether a board is there holds the directory for a moment.
-fn again(claim: impl Fn() -> io::Result<Option<DirLock>>) -> io::Result<Option<DirLock>> {
-    for _ in 1..CLAIMS {
-        if let Some(lock) = claim()? {
-            return Ok(Some(lock));
-        }
-        std::thread::sleep(CLAIM_AGAIN);
-    }
-    claim()
-}
-
-/// Writes down which process this is. A second board on the same data, which somebody has started by hand,
-/// leaves the number of the first.
-fn note_number(path: &Path) -> io::Result<()> {
-    let new = std::fs::File::create_new(path);
-    let written = new.and_then(|mut file| write!(file, "{}", std::process::id()));
-    match written {
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_file() => Ok(()),
-        written => written,
-    }
-}
-
-/// Takes the number away again, if it is this one's.
-fn leave(dir: &Path) {
-    let path = dir.join(PID_FILE);
-    let own = std::process::id().to_string();
-    if std::fs::read_to_string(&path).is_ok_and(|pid| pid == own) {
-        let _ = std::fs::remove_file(path);
-    }
-}
-
 fn claim(dir: &Path) -> Result<DirLock, ServerError> {
-    let claimed = || {
-        std::fs::create_dir_all(dir)?;
-        // Left over, and by now perhaps the number of another program. One of a board that is there stays: then
-        // nobody gets this lock.
-        let alone = again(|| DirLock::exclusive(dir));
-        if let Ok(Some(_alone)) = alone {
-            let _ = std::fs::remove_file(dir.join(PID_FILE));
-        }
-        again(|| DirLock::shared(dir))
-    };
-    let locked = claimed();
+    let locked = std::fs::create_dir_all(dir).and_then(|()| DirLock::shared(dir));
     let lock = locked
         .map_err(|source| ServerError::DataDir {
             path: dir.to_owned(),
@@ -247,16 +201,21 @@ async fn bound(addr: SocketAddr) -> Result<TcpListener, ServerError> {
     listener.map_err(|source| ServerError::Bind { addr, source })
 }
 
-/// The doors of ADR-0019, all open before one of them serves.
-async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Router)>, ServerError> {
+/// All open before one of them serves (ADR-0019).
+type Doors = Vec<(TcpListener, Router)>;
+
+/// The doors, and the number of this process, which says that they are open.
+async fn doors(config: &Config, board: &Board) -> Result<(Doors, Option<Number>), ServerError> {
     let home = bound(SocketAddr::new(config.home_bind, config.port)).await?;
     let outside = match config.outside_port {
         Some(port) => Some(bound(SocketAddr::new(config.bind, port)).await?),
         None => None,
     };
     // Without it every caller would take the board for one that isn't there.
-    let path = config.data_dir.join(PID_FILE);
-    note_number(&path).map_err(|source| ServerError::DataDir { path, source })?;
+    let number = Number::take(&config.data_dir).map_err(|source| ServerError::DataDir {
+        path: config.data_dir.join(PID_FILE),
+        source,
+    })?;
     println!(
         "keelboard {}{LISTENING}{} (store {})",
         env!("CARGO_PKG_VERSION"),
@@ -277,12 +236,16 @@ async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Route
         let app = http::router(board.clone(), hosts, Api::from(config));
         doors.push((outside, app));
     }
-    Ok(doors)
+    Ok((doors, number))
 }
 
-async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stopped, ServerError> {
+async fn listen(
+    config: &Config,
+    board: &Board,
+    backups: Backups,
+) -> Result<(Stopped, Option<Number>), ServerError> {
     let stop = stop_signal()?;
-    let doors = doors(config, board).await?;
+    let (doors, number) = doors(config, board).await?;
     let drain = config.drain;
     let backups = Arc::new(Mutex::new(backups));
     let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), PACE));
@@ -298,14 +261,14 @@ async fn listen(config: &Config, board: &Board, backups: Backups) -> Result<Stop
     let stopped = serve(doors, board, Limits::from(config), stop).await?;
     if stopped == Stopped::DrainTimedOut {
         println!("keelboard: drain timed out, open requests were cut");
-        return Ok(stopped);
+        return Ok((stopped, number));
     }
     let spent = stopping.get().map_or(Duration::ZERO, Instant::elapsed);
     let left = drain.saturating_sub(spent);
     if tokio::time::timeout(left, backups.lock()).await.is_err() {
         println!("keelboard: a backup was cut, the next start makes another");
     }
-    Ok(stopped)
+    Ok((stopped, number))
 }
 
 /// How far past its seven days an ended ask, or a file in no ask, can stay, and how late a backup can be.
