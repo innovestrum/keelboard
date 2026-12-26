@@ -14,7 +14,7 @@ keelboard is one static binary (rusqlite with bundled SQLite, no C runtime depen
 - **Build** on `rust:alpine` against musl, producing a fully static binary.
 - **Run** on `alpine` (pinned minor), as a non-root user with a fixed UID, `/data` the only writable path, the binary as entrypoint.
 - Pin both images by digest in the Dockerfile; bumps go through a `chore(container)` PR.
-- The same source builds the CLI and the wake client for the agent's machine. A Linux agent machine can use this static musl binary; macOS needs its own build: from source with `cargo install` ([0015](0015-command-line-for-agents.md)).
+- The same source builds the CLI and the wake client for the agent's machine. A Linux agent machine can use this static musl binary; macOS needs its own build: from source with `cargo install` ([0015](0015-command-line-for-agents.md)), or a ready-made one ([0023](0023-ready-made-programs.md)).
 
 ## Rejected
 

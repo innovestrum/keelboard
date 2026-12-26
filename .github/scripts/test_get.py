@@ -1,0 +1,204 @@
+"""plugin/get.sh (ADR-0023) against a download place of its own: HTTPS on 127.0.0.1, with a certificate that
+only curl in this test trusts. PROGRAM names a built program to serve in place of the small stand-in.
+"""
+
+import hashlib
+import http.server
+import os
+import platform
+import ssl
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).parents[2] / "plugin/get.sh"
+FILE = f"keelboard-{platform.system()}-{platform.machine()}"
+STAND_IN = b"#!/bin/sh\necho keelboard 9.9.9\n"
+OLD = b"#!/bin/sh\necho an older one\n"
+# Without the folder of a keelboard that this computer may have.
+PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+
+
+class Place(http.server.BaseHTTPRequestHandler):
+    files = {}
+    asked = []
+    redirect = None
+
+    def do_GET(self):
+        self.asked.append(self.path)
+        body = self.files.get(self.path.strip("/"))
+        if self.redirect:
+            self.send_response(302)
+            self.send_header("Location", self.redirect + self.path)
+            body = b""
+        else:
+            self.send_response(404 if body is None else 200)
+        # Without a length, curl with OpenSSL 3 takes the end of the connection for a cut-off file.
+        self.send_header("Content-Length", str(len(body or b"")))
+        self.end_headers()
+        self.wfile.write(body or b"")
+
+    def log_message(self, *_):
+        pass
+
+
+def serve(test, certificate=None):
+    """A place of its own on a free port: `(its address, its class)`."""
+    place = type("P", (Place,), {"files": {}, "asked": []})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), place)
+    if certificate:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certificate)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    test.addCleanup(server.server_close)
+    test.addCleanup(server.shutdown)
+    return f"{'https' if certificate else 'http'}://127.0.0.1:{server.server_port}", place
+
+
+def sums(files):
+    return "".join(f"{hashlib.sha256(body).hexdigest()}  {name}\n" for name, body in files.items()).encode()
+
+
+class Get(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.trusted = self.certificate("ours")
+        self.url, self.place = serve(self, self.trusted)
+        program = os.environ.get("PROGRAM")
+        self.new = Path(program).read_bytes() if program else STAND_IN
+        self.offer(self.new)
+        self.program = self.root / ".local/bin/keelboard"
+
+    def certificate(self, name):
+        """A new key and its certificate, in one file."""
+        key, both = self.root / f"{name}.key", self.root / f"{name}.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
+                        "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", key, "-out", both],
+                       check=True, capture_output=True)
+        both.write_bytes(both.read_bytes() + key.read_bytes())
+        return both
+
+    def offer(self, body):
+        self.place.files = {FILE: body, "keelboard-Plan9-mips": b"another one"}
+        self.place.files["SHA256SUMS"] = sums(self.place.files)
+
+    def older(self):
+        self.program.parent.mkdir(parents=True)
+        self.program.write_bytes(OLD)
+        self.program.chmod(0o755)
+
+    def get(self, *args, url=None, path="", rest=PATH):
+        env = {"HOME": str(self.root), "PATH": path + rest, "KEELBOARD_DOWNLOAD_URL": url or self.url,
+               "CURL_CA_BUNDLE": str(self.trusted), "no_proxy": "*"}
+        return subprocess.run(["/bin/sh", SCRIPT, *args], env=env, capture_output=True, text=True, timeout=60)
+
+    def pretend(self, **commands):
+        """A folder for the front of the PATH, with commands that print these texts."""
+        folder = self.root / "pretend"
+        folder.mkdir()
+        for name, line in commands.items():
+            (folder / name).write_text(f"#!/bin/sh\n{line}\n")
+            (folder / name).chmod(0o755)
+        return f"{folder}:"
+
+    def assert_refused(self, done, *words):
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        for word in words:
+            self.assertIn(word, done.stderr)
+        self.assertEqual(self.program.read_bytes(), OLD)
+        self.assertEqual([p.name for p in self.program.parent.iterdir()], ["keelboard"])
+
+    def test_puts_the_program_in_place(self):
+        done = self.get()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.program.read_bytes(), self.new)
+        said = subprocess.run([self.program, "--version"], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertIn(f"{said} is in {self.program}", done.stdout)
+        self.assertIn(f'export PATH="{self.program.parent}:$PATH"', done.stdout)
+
+    def test_takes_another_folder(self):
+        folder = self.root / "with a space"
+        self.assertEqual(self.get(folder).returncode, 0)
+        self.assertEqual((folder / "keelboard").read_bytes(), self.new)
+        self.assertFalse(self.program.exists())
+
+    def test_replaces_an_older_one_that_is_in_use(self):
+        self.older()
+        with self.program.open("rb") as in_use:
+            done = self.get(path=f"{self.program.parent}:")
+            self.assertEqual(in_use.read(), OLD)
+        self.assertEqual(self.program.read_bytes(), self.new)
+        self.assertIn("keeps the old one", done.stdout)
+        self.assertNotIn("export PATH", done.stdout)
+
+    def test_names_another_one_that_the_terminal_starts_first(self):
+        path = self.pretend(keelboard="exit 0")
+        self.assertIn(f"starts another one first: {path[:-1]}/keelboard", self.get(path=path).stdout)
+
+    def test_refuses_a_wrong_checksum(self):
+        self.older()
+        self.place.files[FILE] = self.new + b"\n"
+        self.assert_refused(self.get(), "is not the file its checksum was made for")
+
+    def test_refuses_a_file_without_a_checksum(self):
+        self.older()
+        self.place.files["SHA256SUMS"] = sums({"keelboard-Plan9-mips": b"", f"{FILE}.old": self.new})
+        self.assert_refused(self.get(), f"don't name {FILE}")
+
+    def test_refuses_http_even_after_a_redirect(self):
+        self.older()
+        plain, place = serve(self)
+        place.files = self.place.files
+        self.assert_refused(self.get(url=plain), "nothing to download")
+        self.place.redirect = plain
+        self.assert_refused(self.get(), "nothing to download")
+        self.assertEqual((self.place.asked, place.asked), (["/SHA256SUMS"], []))
+
+    def test_refuses_a_certificate_nobody_vouches_for(self):
+        self.older()
+        self.trusted = self.certificate("another")
+        self.assert_refused(self.get(), "nothing to download")
+        self.assertEqual(self.place.asked, [])
+
+    def test_keeps_the_old_one_if_the_download_fails(self):
+        self.older()
+        del self.place.files[FILE]
+        self.assert_refused(self.get(), f"{FILE} did not download")
+
+    def test_leaves_a_folder_of_that_name_alone(self):
+        self.program.mkdir(parents=True)
+        done = self.get()
+        self.assertIn("is a folder", done.stderr)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(list(self.program.iterdir()), [])
+
+    def test_says_that_it_needs_curl(self):
+        self.older()
+        path = self.pretend(uname='[ "$1" = -s ] && echo Linux || echo x86_64')
+        self.assert_refused(self.get(path=path[:-1], rest=""), "needs curl")
+
+    def test_keeps_the_old_one_if_the_new_one_does_not_start(self):
+        self.older()
+        self.offer(b"#!/bin/sh\nexit 1\n")
+        self.assert_refused(self.get(), "does not start here")
+
+    def test_says_how_to_build_where_there_is_no_ready_one(self):
+        self.older()
+        path = self.pretend(uname='[ "$1" = -s ] && echo FreeBSD || echo riscv64')
+        self.assert_refused(self.get(path=path), "FreeBSD on riscv64", "cargo install --git")
+        self.assert_refused(self.get(url=self.url + "/no-release"), "nothing to download", "cargo install --git")
+
+    def test_takes_the_program_for_the_chip_under_rosetta(self):
+        self.place.files = {"keelboard-Darwin-arm64": STAND_IN}
+        self.place.files["SHA256SUMS"] = sums(self.place.files)
+        path = self.pretend(uname='[ "$1" = -s ] && echo Darwin || echo x86_64', sysctl="echo 1")
+        self.assertEqual(self.get(path=path).returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -52,7 +52,7 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 - **Squash-merge only.** Merge commits and rebase merges are off in the repo settings.
 - **Size:** 600 added lines is a split-or-justify trigger, not a target. `Cargo.lock`, `LICENSE-*` and `docs/**` don't count. A cohesive change goes over with the `large-change` label and a reason in the body.
 - **No binaries over 512 KiB in git.** History keeps every blob; fixtures that big are generated in the test.
-- **CI runs on GitHub-hosted runners only** (`ubuntu-latest`). Never `self-hosted`: those are the owner's cruiso machines, and a public repo must never let a fork's PR reach one.
+- **CI runs on GitHub-hosted runners only:** `ubuntu-latest`, and for the ready-made programs also `ubuntu-24.04-arm`, `macos-15` and `macos-15-intel` ([ADR-0023](docs/decisions/0023-ready-made-programs.md)). Never `self-hosted`: those are the owner's cruiso machines, and a public repo must never let a fork's PR reach one.
 - **Post-push gate:** `code-reviewer` beside the first CI watch after every push that changes code (`open-a-pr`); main merges only on a verdict at the PR head.
 
 ## 6 · Quality gates
@@ -67,7 +67,8 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `page` | the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; and beside it the file that `template try` writes; a missing Chrome or Node fails it | `tests/page.rs`, `tests/page/`, `tests/try.rs`, `tests/try/` |
 | `size` | release binary size, posted to the job summary | the new-dependency rule (§7) |
 | `container` | the ADR-0002 image builds; it starts with `--read-only` and one volume, runs non-root, goes healthy, stops clean on `docker stop` and starts healthy again on the same store file; its home door needs no key and refuses foreign names, its outside door needs one; image and musl binary size to the job summary | `Dockerfile`, `.github/scripts/container_smoke.sh` |
-| `pr-check` | issue link, title and commit format, size cap, large files | `.github/scripts/pr_check.py` |
+| `programs` | the ready-made programs for Mac and Linux, each built and tried on its own kind of computer and fetched with `plugin/get.sh`; they stay with the run, nothing is published. On `main`, by hand, and on a PR that touches `Cargo.*`, the `Dockerfile` or one of its own files; a PR that changes only `src/` doesn't run it | `.github/workflows/programs.yml`, `.github/scripts/program_try.sh`, `test_get.py` |
+| `pr-check` | issue link, title and commit format, size cap, large files; and before that the tests of the Python scripts, `plugin/get.sh` among them | `.github/scripts/pr_check.py`, `test_*.py` |
 
 Clippy holds: cognitive complexity ≤ 15, functions ≤ 80 lines, no `unwrap()` outside tests, no `dbg!`/`todo!`/`unimplemented!`, `unsafe` forbidden. A `#[allow]` carries a comment at the site saying why the lint is wrong there.
 

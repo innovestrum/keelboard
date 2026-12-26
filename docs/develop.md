@@ -29,6 +29,19 @@ The container's smoke test, which CI runs, takes an image and needs `cargo` too:
 
 Working on keelboard, human or agent: [`AGENTS.md`](../AGENTS.md) holds the rules, gates and the issue-driven loop; the [roadmap](roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
 
+## The ready-made programs
+
+The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them with the run for 14 days. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
+
+```sh
+gh workflow run programs                          # by hand; --ref <branch> for another one than main
+gh run download <run> -n keelboard-programs       # the four and SHA256SUMS. chmod +x: the download loses it
+.github/scripts/program_try.sh target/release/keelboard 0.1.0-dev      # what each of them goes through
+python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
+```
+
+`version` in `Cargo.toml` is the only number; `keelboard --version` says it. On `main` it ends in `-dev`.
+
 ## Layout
 
 Nearly every source and test file says in its first lines what it is for, and many name the decision record they follow. This is the way to the right one:
@@ -47,7 +60,8 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/hook.rs`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md)) |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |
-| `Dockerfile`, `.github/` | The image, the CI jobs and their scripts |
+| `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs |
+| `plugin/get.sh` | Fetches the ready-made program ([ADR-0023](decisions/0023-ready-made-programs.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 
