@@ -32,7 +32,7 @@ So `CLAUDE_CODE_SESSION_ID` alone isn't enough: after `/clear` the MCP server an
 | any other: a token, `KEELBOARD_ROLE_NAME`, another client, a program from before | all of its role, as before |
 
 - **An ask without a role goes to any session of the project,** also to one that has a role: otherwise nobody might come for it. So does one of a client that has no session, also while that still runs: the board can't know.
-- **What another one has left says so,** with `"askedBy": "an earlier session"`. It ends a wait once, however old the answer is, and has `"new": true` until an `inbox` has told the session of it. Who leaves it there isn't woken for it again.
+- **What another one has left says so,** with `"askedBy": "an earlier session"`. It ends a wait once, however old the answer is, and has `"new": true` until an `inbox` has told the session of it. Who leaves it there isn't woken for it again, but once more after the board has restarted, which keeps this in memory only.
 - **Several sessions can be told of the same one,** if the one that asked is gone. The first to `settle` wins, as before, and the others learn its `record`.
 - **Who may `settle`, `withdraw`, `relay` and correct** is still the role, whoever of it is told. A session may do so as well with all that it has asked, under whatever role, and with asks without one. **Whoever changes an ask has it from then on,** so one that the owner reopens goes to the session that recorded the decision. What the page calls whoever asked stays.
 - **`alsoAsked`** in `mine` is about every ask that the caller isn't told of.

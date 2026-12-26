@@ -118,8 +118,11 @@ impl Known {
 
     /// The sessions that run at this moment, if the caller is one.
     pub fn there(&self) -> Vec<String> {
-        let is_session = self.is_open && self.session().is_some();
-        is_session.then(session::there).unwrap_or_default()
+        self.is_session().then(session::there).unwrap_or_default()
+    }
+
+    pub fn is_session(&self) -> bool {
+        self.is_open && self.session().is_some()
     }
 
     /// Asked for each call: a wait of hours goes on while sessions come and go.

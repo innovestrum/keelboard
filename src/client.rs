@@ -93,6 +93,8 @@ struct Watch {
     pause: Duration,
     /// The sessions that ran then. What one leaves that has gone since, the board tells at once.
     there: Vec<String>,
+    /// Without one the board has one cursor for the whole role, and that only ever goes back at a restore.
+    is_session: bool,
 }
 
 /// Why a [`Watch`] stops.
@@ -313,6 +315,7 @@ impl Client {
             away: None,
             pause: FIRST_PAUSE,
             there,
+            is_session: self.identity.is_session(),
         })
     }
 
@@ -328,7 +331,8 @@ impl Client {
             let has_one_gone = watch.there.iter().any(|id| !there.contains(id));
             // The board answers this at once. A wait would tell nothing until it is over: not of a board that is
             // back, nor of what a session has left.
-            let read = match watch.away.is_some() || has_one_gone {
+            let is_plain = watch.away.is_some() || has_one_gone;
+            let read = match is_plain {
                 true => watch.call.into(),
                 false => format!("{}?since={}", watch.call, watch.cursor),
             };
@@ -339,9 +343,8 @@ impl Client {
                         (self.notice)("the board is back");
                     }
                     watch.pause = FIRST_PAUSE;
-                    let is_new = watch.is_new(&seen, self.cursor_of(&seen)?);
-                    watch.cursor = self.cursor_of(&seen)?;
-                    watch.seen = seen;
+                    let cursor = self.cursor_of(&seen)?;
+                    let is_new = watch.take_in(seen, cursor, is_plain);
                     watch.there = there;
                     if is_new {
                         return Ok(Stop::News);
@@ -374,7 +377,8 @@ impl Client {
 
     /// How a wait ended with this `inbox`.
     fn waited(&self, inbox: Value, watch: &Watch) -> Result<Waited> {
-        Ok(match watch.is_new(&inbox, self.cursor_of(&inbox)?) {
+        let cursor = self.cursor_of(&inbox)?;
+        Ok(match watch.has_moved(cursor) || watch.has_more(&inbox) {
             true => Waited::New(inbox),
             false => Waited::TimeOver(inbox),
         })
@@ -682,7 +686,7 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
 
 impl Watch {
     /// Whether the first reading has something for whoever last heard of the cursor `since`.
-    fn has_news(&self, since: Option<i64>) -> bool {
+    fn has_news(&mut self, since: Option<i64>) -> bool {
         let Some(since) = since else {
             return has_work(&self.seen, self.resent);
         };
@@ -690,20 +694,43 @@ impl Watch {
         let is_untold = self.seen["newLeft"] == true
             || entries(&self.seen)
                 .any(|ask| ask["askedBy"].is_string() && (self.resent || ask["new"] == true));
-        is_untold || moved(since, self.cursor, &self.seen)
+        let cursor = std::mem::replace(&mut self.cursor, since);
+        let has_moved = self.has_moved(cursor);
+        self.go_to(cursor);
+        is_untold || has_moved
     }
 
-    /// Whether the reply `seen` has something that the one before hadn't.
-    fn is_new(&self, seen: &Value, cursor: i64) -> bool {
-        moved(self.cursor, cursor, seen)
-            || left(seen).any(|id| left(&self.seen).all(|had| had != id))
+    /// Goes on from a reply. True if it has something that the one before hadn't.
+    fn take_in(&mut self, seen: Value, cursor: i64, is_plain: bool) -> bool {
+        let is_new = self.has_more(&seen);
+        self.seen = seen;
+        if is_plain {
+            let has_moved = self.has_moved(cursor);
+            self.go_to(cursor);
+            return is_new || has_moved;
+        }
+        // To the reader of a cursor the board gives a lower one only after a restore.
+        let known = std::mem::replace(&mut self.cursor, cursor);
+        is_new || cursor != known
     }
-}
 
-/// Whether the owner has done something between two cursors. That of a session goes back when another one has
-/// settled what both were told of, and then there is nothing to do. After a restore there can be.
-fn moved(from: i64, to: i64, seen: &Value) -> bool {
-    to > from || (to < from && has_work(seen, false))
+    /// Whether a reading at `cursor`, which didn't say what is known here, tells of something new. A session's goes
+    /// back also when another one has settled what both were told of, and that is no news.
+    fn has_moved(&self, cursor: i64) -> bool {
+        cursor > self.cursor || (cursor < self.cursor && !self.is_session)
+    }
+
+    /// If a restore was the reason, the board says so at once when it is asked with the higher one.
+    fn go_to(&mut self, cursor: i64) {
+        self.cursor = match self.is_session {
+            true => self.cursor.max(cursor),
+            false => cursor,
+        };
+    }
+
+    fn has_more(&self, seen: &Value) -> bool {
+        left(seen).any(|id| left(&self.seen).all(|had| had != id))
+    }
 }
 
 fn entries(inbox: &Value) -> impl Iterator<Item = &Value> {

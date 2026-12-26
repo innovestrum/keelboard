@@ -12,7 +12,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::parent_id;
 use std::path::{Path, PathBuf};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -99,7 +99,12 @@ impl Claude {
                 .or_else(|| before.as_ref()?.name.clone()),
             role: before.and_then(|before| before.role),
         };
-        // Also if nothing is new: its age says when the session was last heard of.
+        if self.session().as_ref() == Some(&new) {
+            // Its age says when the session was last heard of. Written again, it could undo what `says` has just
+            // written.
+            let record = File::options().write(true).open(folder.join(self.record()));
+            return record?.set_modified(SystemTime::now());
+        }
         write(&folder, &self.record(), &new)
     }
 

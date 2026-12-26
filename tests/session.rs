@@ -738,20 +738,86 @@ fn a_session_that_closes_during_a_wait_is_noticed_whatever_the_cursor_says() {
 
 #[test]
 fn what_another_session_has_settled_ends_no_wait() {
+    for quiet in [&[][..], &["--quiet", "1s"]] {
+        let shop = Shop::new();
+        let old = Claude::new(&shop, "old").seen();
+        for id in ["q-x", "q-y", "q-z"] {
+            old.push(id, Some("engineering"));
+        }
+        drop(old);
+        let one = Claude::new(&shop, "1").seen();
+        let two = Claude::new(&shop, "2").seen();
+        let third = Claude::new(&shop, "3").seen();
+        for id in ["q-x", "q-y", "q-z"] {
+            shop.answer(id);
+        }
+        let (_, inbox) = one.run(&["inbox", "--role", "engineering"]);
+        assert_eq!(ids(&inbox).len(), 3);
+        two.run(&["inbox", "--role", "engineering"]);
+        let settle = |id| {
+            let (_, settled) = two.run(&["settle", id, "--answer", "1"]);
+            assert_eq!(settled["state"], "settled", "{settled}");
+        };
+        // The last one moves the cursor of the first session back. It has left one there, and knows it.
+        settle("q-z");
+        let since = &inbox["cursor"];
+        assert!(!waited(&one, since, quiet).0);
+        // The same while it waits, with a session that closes and so has it look again.
+        let since = since.to_string();
+        let args = [&["inbox", "--wait", "4s", "--since", &since], quiet].concat();
+        let wait = one.command(&args).spawn().unwrap();
+        sleep(Duration::from_millis(500));
+        settle("q-y");
+        third.killed();
+        let (code, inbox) = read(wait.wait_with_output().unwrap());
+        assert_eq!((code, ids(&inbox)), (6, vec!["q-x".into()]));
+    }
+}
+
+/// The cursor is one that this board has never given: it was restored from before.
+#[test]
+fn a_session_with_a_cursor_from_before_a_restore_is_told_what_there_is() {
     let shop = Shop::new();
-    let old = Claude::new(&shop, "old").seen();
-    old.push("q-old", Some("engineering"));
-    drop(old);
-    let (one, two) = (
-        Claude::new(&shop, "1").seen(),
-        Claude::new(&shop, "2").seen(),
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", Some("engineering"));
+    shop.answer("q");
+    for quiet in [&[][..], &["--quiet", "1s"]] {
+        assert_eq!(
+            waited(&claude, &json!(999), quiet),
+            (true, vec!["q".into()])
+        );
+    }
+}
+
+/// With a number that a Claude Code had before it: the shell is the server's parent, and writes what that left.
+#[test]
+fn a_server_of_another_client_takes_no_session_for_its_own() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let sessions = claude.file("json").parent().unwrap().to_owned();
+    let left = r#"{"id":"dead","role":{"role":"engineering","name":"Engineering"}}"#;
+    let program = env!("CARGO_BIN_EXE_keelboard");
+    let line = format!(
+        "printf '%s' '{left}' > {}/$$.json; {program} mcp; :",
+        sessions.display()
     );
-    shop.answer("q-old");
-    let (_, inbox) = one.run(&["inbox", "--role", "engineering"]);
-    assert_eq!(ids(&inbox), ["q-old"]);
-    let (_, settled) = two.run(&["settle", "q-old", "--answer", "1", "--role", "engineering"]);
-    assert_eq!(settled["state"], "settled", "{settled}");
-    assert_eq!(waited(&one, &inbox["cursor"], &[]), (false, vec![]));
+    let mut server = shop.home.command(&shop.folder, "/bin/sh", &["-c", &line]);
+    let mut server = server.stdin(std::process::Stdio::piped()).spawn().unwrap();
+    let ask = json!({ "title": "T", "question": "Q?" });
+    let params = json!({ "name": "push", "arguments": { "id": "q", "ask": ask } });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+    writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
+    let mut reply = String::new();
+    let mut replies = BufReader::new(server.stdout.take().unwrap());
+    replies.read_line(&mut reply).unwrap();
+    drop(server.stdin.take());
+    server.wait().unwrap();
+    let shown = shop.shown("garden-shop:q");
+    assert_eq!(
+        (&shown["noRole"], shown.get("who")),
+        (&json!(true), None),
+        "{reply}"
+    );
 }
 
 #[test]
