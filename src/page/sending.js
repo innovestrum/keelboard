@@ -30,7 +30,12 @@ let outcome = null;
 const tabs = new BroadcastChannel("keelboard.owner-is-here");
 let toldTabs = 0;
 
-const preparedCards = () => [...cards.values()].filter((card) => card.prepared);
+const allPrepared = () => [...cards.values()].filter((card) => card.prepared);
+/** In one column the archive of a project stands in place of the list. */
+const isListInSight = () => !isShared || !place().archive || wide.matches;
+/** What the list shows, and nothing else goes: an answer for another project waits until the owner is there. */
+const preparedCards = () => (isListInSight() ? allPrepared().filter(isListed) : []);
+const preparedElsewhere = () => (isListInSight() ? allPrepared().filter((card) => !isListed(card)) : []);
 /** What is prepared and stays here: the question has changed, or what the template added can't go like this. */
 const uncheckedCards = () => [...cards.values()].filter((card) => card.draft && (card.old.length || card.blocked));
 
@@ -161,8 +166,8 @@ function renderSending() {
   const unchecked = uncheckedCards().filter((card) => !outcome?.all.some((letter) => !letter.saved && letter.card === card));
   const open = [...cards.values()].some((card) => !card.closed && !card.gone);
   // In the archive it stands only for what is still to be sent.
-  const needed = many || busy === "sending" || outcome || (!place().archive && open);
-  byId("sending").hidden = !signIn || !needed;
+  const needed = many || (isShared && preparedElsewhere().length) || busy === "sending" || outcome || (!place().archive && open);
+  byId("sending").hidden = !signIn || !needed || !isListInSight();
   if (byId("sending").hidden) openHow("");
   byId("send-both").classList.toggle("idle", !many || busy === "sending");
   byId("send-both").classList.toggle("fills", wanted);
@@ -172,6 +177,7 @@ function renderSending() {
   const words = sendWords(many);
   if (button.textContent !== words) button.textContent = words;
   renderNotice(unchecked);
+  renderElsewhere();
   renderWay();
   byId("send-auto").hidden = !wanted;
   byId("send-self-name").textContent = t(wanted ? "send.byItselfOn" : "send.byItselfOff");
@@ -198,6 +204,16 @@ function renderNotice(unchecked) {
   byId("send-unchecked").textContent = t(why, { n: unchecked.length });
   byId("sent").hidden = !told && !unchecked.length;
   renderTrouble(unchecked);
+}
+
+/** What is ready in other projects stays, and this says so and leads there. */
+function renderElsewhere() {
+  const those = isShared ? preparedElsewhere() : [];
+  const line = byId("send-elsewhere");
+  line.hidden = !those.length;
+  if (!those.length) return;
+  const isOne = new Set(those.map(({ ask }) => projectOf(ask))).size === 1;
+  line.textContent = t(isOne ? "send.elsewhere" : "send.elsewhereMany", { n: those.length });
 }
 
 /** What keeps answers here, in words so short that they and the longest button share one row at 320 px. */
@@ -259,7 +275,15 @@ function wish(yes) {
   startAgain();
 }
 
-const goingByItself = () => preparedCards().filter((card) => card.goesByItself);
+/**
+ * What the list showed when the owner was last here. If it shows other projects now and they had no hand in that,
+ * nothing goes by itself until they are back: they haven't seen what it would be. A template that says they are at
+ * work doesn't count for that, nor does a page that has just been hidden.
+ */
+let listSeen = null;
+const listNow = () => (isShared ? shownProject() : null);
+const seesList = () => (listSeen = listNow());
+const goingByItself = () => (listSeen === listNow() ? preparedCards().filter((card) => card.goesByItself) : []);
 /** A hidden tab doesn't read the board, so it can't tell whether that is there: it tries when the time is over. */
 const isCounting = () => Boolean(wanted && signIn && busy !== "sending" && (connected || document.hidden) && goingByItself().length);
 
@@ -352,7 +376,10 @@ function isHere() {
 let pointer = "";
 function hasMoved({ screenX, screenY }) {
   const at = `${screenX} ${screenY}`;
-  if (at !== pointer) isHere();
+  if (at !== pointer) {
+    isHere();
+    seesList();
+  }
   pointer = at;
 }
 
@@ -362,9 +389,14 @@ function watchOwner() {
   // a text in its place.
   for (const sign of ["pointerdown", "wheel", "touchstart", "touchmove", "keydown", "input", "click"]) {
     window.addEventListener(sign, isHere, { capture: true, passive: true });
+    // Behind what it does on the page: that may have led to another project.
+    window.addEventListener(sign, seesList, { passive: true });
   }
   window.addEventListener("pointermove", hasMoved, { capture: true, passive: true });
-  document.addEventListener("visibilitychange", isHere);
+  document.addEventListener("visibilitychange", () => {
+    isHere();
+    if (!document.hidden) seesList();
+  });
   tabs.addEventListener("message", startAgain);
   window.addEventListener("storage", ({ key }) => {
     if (key !== BY_ITSELF && key !== null) return;
@@ -392,6 +424,10 @@ byId("send-unchecked").addEventListener("click", () => {
   showCard(card.key);
   const { keep, removeAll, extraDrop } = card.part;
   [...(card.old.length ? [keep, removeAll] : []), extraDrop].find((button) => !button.hidden).focus({ preventScroll: true });
+});
+byId("send-elsewhere").addEventListener("click", () => {
+  const [card] = preparedElsewhere();
+  if (card) goToCard(card);
 });
 byId("sent-close").addEventListener("click", () => {
   outcome = null;

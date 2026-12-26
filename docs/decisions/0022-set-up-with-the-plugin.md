@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-26, [#141 decision](https://github.com/innovestrum/keelboard/issues/141#issuecomment-8082946645))
 - Issue: #141. Decided by the owner there (2026-12-26): the plugin once on the computer, `/keelboard:setup` in each project, and a board without Docker that a hook starts when Claude Code opens
+- Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): one board for all projects. The plugin puts each project on it by itself, and `connect` is for one that is to have a board of its own
 - Builds on: [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0023](0023-ready-made-programs.md)
 - Changes: in 0018 the hooks and the MCP server answered wherever the plugin is on, now only in a connected project. Of 0002, the container is the second way to run a board
 
@@ -74,7 +75,7 @@ It looks at four things and says for each what to do. Exit code 1 if one is wron
 
 ## What it doesn't do
 
-- **One board for several projects** is [#142](https://github.com/innovestrum/keelboard/issues/142).
+- **One board for several projects** is [0025](0025-one-board-for-all-projects.md).
 - **A project folder that is moved** is a new one. Its path is in `board.json`, to be changed by hand.
 - **A worktree outside the project's folder** isn't connected.
 - **`doctor` doesn't see** a tunnel or a proxy to the home door, Docker before 28 on Linux, or a port that somebody published on one chosen address.

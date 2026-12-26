@@ -18,6 +18,7 @@
 - Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
 - Changed by [0019](0019-two-doors.md) (#141): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
 - Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
+- Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): `projects` in place of `name` and `refLinks`. With several projects the page has a mark for each, shows and sends those of one alone, and gives each its archive; there "Updates by itself" makes room for the marks
 - Changed by [0021](0021-relayed-answer.md) (#145): an answer that an agent has relayed, in the archive and on an ask that ends with one
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
@@ -51,12 +52,12 @@ The default page needs to read the board, learn about changes without a reload, 
 
 ```json
 {
-  "name": "Guest shop",
   "now": "2026-12-21T09:41:00.000Z",
   "cursor": 42,
   "asks": [
     {
       "id": "guest-orders",
+      "project": "guest-shop",
       "version": 1,
       "title": "Guest orders at checkout",
       "question": "Do we keep orders without an account?",
@@ -75,7 +76,7 @@ The default page needs to read the board, learn about changes without a reload, 
   "listening": { "engineering": "yes" },
   "beside": 1798018871402,
   "autoSendSecs": 180,
-  "refLinks": { "issue": "https://tracker.example/issues/{}" },
+  "projects": { "guest-shop": { "name": "Guest shop", "refLinks": { "issue": "https://tracker.example/issues/{}" }, "seen": 0, "letters": "GS" } },
   "signIns": {
     "count": 2,
     "latest": "2026-12-21T08:12:44.501Z",
@@ -103,8 +104,8 @@ The default page needs to read the board, learn about changes without a reload, 
 - **`backups`**: `state` is `unknown` after a start until a round has settled it, as a rule the first one, then `working` or `stopped`. `lastGood` is `{at}`, `"none"` or `"unknown"`. The rest comes only with `stopped`: `why` is `missing`, `notWritable`, `full`, `stuck` (one has run for over 2 hours) or `failed` (the log has the cause); `newestDamaged` says that the newest one can't be restored; `ownDisk` that they go to the board's own disk, not to a folder the owner chose.
 - **`listening`**: whether an agent listens, for each role that has an open ask on the page: `yes`, `no` or `unknown`. **`fetchedAt`** stands in an answer once a reply of `inbox` has held it. **`beside`** counts the changes of what no cursor counts. The page gives it back, so one made between two polls isn't missed. It starts at the time of the start, so a page never takes the count of the process before for this one's.
 - **`autoSendSecs`** is `KEELBOARD_AUTO_SEND_SECS`: how long the owner has to be away before the page sends by itself, if they want that (#102).
-- **`refLinks`** is `KEELBOARD_REF_LINKS`: [where a ref leads](#where-a-ref-leads), by its name (#69).
-- **`KEELBOARD_PROJECT_NAME`** is the board's name on the page. One board serves one project (0007), so the name is a setting, not data in asks.
+- **`projects`**, by key: what each is called, and `refLinks`, [where a ref leads](#where-a-ref-leads), by its name (#69). `letters` are those of its mark, and `seen` is its place in the order in which the board first saw them; a name can be null. An ask has the key of its own in `project`, empty for one on a board without `KEELBOARD_PROJECT_NAME`. With one project the page has its name at the top (0025).
+- **In `listening`** a role of another project than the board's own has that in front, `garden-shop:engineering`.
 
 ### Long-poll
 
@@ -293,6 +294,8 @@ The owner answers a sitting of asks without the mouse.
 | L | later | | |
 | Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
 | A | the archive | the open asks | |
+| P, with several projects | the list of projects | the same | |
+| Shift, Alt (⌥) and ↑ ↓, with several projects | previous and next project | the archive of that one | |
 | ← → | pictures | pictures | pictures, or move an enlarged one |
 | Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
 
@@ -301,7 +304,7 @@ The owner answers a sitting of asks without the mouse.
 - **The caps on the page:** N at the note, L on "Later", and ⌫ on "Take back" from 1440 to 1900 px. With all four actions in one row there is no room for it beside the longest words, so there only the legend has it. Where "Clear choice" leaves no room beside the label of the note, N goes first and then the end of the label, so that the row stays one and the note doesn't move (#134).
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
 - **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" acts at once, as its button does, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
-- **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
+- **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt, or to another project, with Shift too: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
 - **A held key does nothing more,** except that it goes on moving an enlarged picture.
 - **Half a sentence answers no ask.** If the field that the owner types in goes, or a template loses the focus, every key of the page waits until none was pressed for 1 s. Only the way to another ask is open at once, because it marks nothing.
 - **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.
@@ -326,12 +329,12 @@ With several agents the page was one flat list. A role showed only while its ask
 
 - **The role stands in every row,** also once the ask is answered, and in the archive. With one role on the board its name makes room for what became of the ask, as before.
 - **A filter by role** stands above the list: a button for each role, with the number of its asks that wait, and one for all. With one role there is none. Many of them scroll within four rows, so that the asks keep their room.
-- **It never hides the open ask or one that holds something the owner hasn't sent.** These stand under "From other roles". So "Send 3 answers" never counts one out of sight, and sending by itself needs no rule of its own.
+- **It never hides the open ask or one that holds something the owner hasn't sent.** These stand under "From other roles". So "Send 3 answers" never counts one out of sight, and sending by itself needs no rule of its own. *(One project alone hides the others, and what is ready there isn't sent: [0025](0025-one-board-for-all-projects.md).)*
 - **"Next ask", "Later" and Alt with ↑ ↓ go only through the list.** There is no new key.
 - **A new ask from a hidden role opens nothing.** The number of its role goes up, and a screen reader hears whose it is.
 - **Choosing a role opens its first ask that waits,** if the open one is of another role. A second press on the role shows all again.
 - **The filter lasts for the tab,** over a reload too. A new tab shows all, so no ask stays out of sight for days. If the role has nothing left in the list, the filter goes when the owner comes back to the page, and not under their eyes.
-- **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there.
+- **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there. *(Several projects: each has its own archive, [0025](0025-one-board-for-all-projects.md).)*
 - **Asks with the same `refs.topic`** (0008) stand next to each other within their part of the list, under its name, at the place of the first one. In one column a line joins them instead.
 - **`#<id>` is the address of an ask.** It opens that ask, whatever the filter. One that has ended shows in the archive, which also says so if the board doesn't have it. The address follows the ask that the owner opens, also back from the archive, without an entry for "Back" each time, so a reload stays there and it can be copied. If its ask has ended meanwhile, a reload opens what waits instead. An ask with the id `archive` has no address of its own: that one is the archive's.
 

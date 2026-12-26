@@ -405,5 +405,5 @@ fn log(
     version: i64,
 ) -> Result<()> {
     let payload = json!({ "template": name, "version": version });
-    append(tx, at, Actor::Role(role), kind, None, None, payload).map(drop)
+    append(tx, at, Actor::Role(role), kind, None, payload).map(drop)
 }

@@ -83,6 +83,7 @@ impl From<Error> for Refused {
         let Some((status, code)) = named(&e) else {
             return Self::internal(&e);
         };
+        let e = e.with_short_id();
         let message = match &e {
             // Reworded: a removal gets it too.
             Error::StaleAnswer { id, given, live } => {

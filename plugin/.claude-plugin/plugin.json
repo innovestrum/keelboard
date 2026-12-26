@@ -1,6 +1,6 @@
 {
   "name": "keelboard",
-  "description": "Claude's questions are in the chat and on a board of your own, and the first answer counts. /keelboard:setup connects a project; in any other it does nothing",
+  "description": "Claude's questions are in the chat and on a board of your own, for all your projects, and the first answer counts. Nothing has to be set up in a project",
   "author": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
   "homepage": "https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#claude-code-plugin",
   "repository": "https://github.com/innovestrum/keelboard",

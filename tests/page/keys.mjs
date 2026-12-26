@@ -24,9 +24,9 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   /** When the last key was pressed, or the last place in a frame. */
   let lastAt = 0;
   /** A key by its place, as a keyboard gives it: with the letter of the layout, what it types, and when it was pressed. */
-  async function key(page, named, { name = "", held = false, modifiers = named.startsWith("Alt+") ? 1 : 0, timestamp = Date.now() / 1_000 } = {}) {
+  async function key(page, named, { name = "", held = false, modifiers = (named.includes("Alt+") ? 1 : 0) + (named.includes("Shift+") ? 8 : 0), timestamp = Date.now() / 1_000 } = {}) {
     lastAt = timestamp;
-    const code = named.replace("Alt+", "");
+    const code = named.replace(/^.*\+/, "");
     const letter = name || (/^(?:Key|Digit)(.)$/.exec(code)?.[1].toLowerCase() ?? "");
     const [virtual, text = letter] = VIRTUAL[code] ?? [code.charCodeAt(code.length - 1), letter];
     const event = { code, key: letter || (code === "Space" ? " " : code), windowsVirtualKeyCode: virtual, modifiers, timestamp };
@@ -82,6 +82,26 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   }
 
   return {
+    async "keys: from the frame of a template too the owner gets to another project, and with one to none"() {
+      const page = await boardOf([["one", { template: "mine", data: {} }]], { templates: mine("", SPOT) });
+      const PLACE = `[opened.ask.id, document.getElementById("name").innerText, chooser.open]`;
+      await inFrame(page, "#spot");
+      await pause(page);
+      await keys(page, "KeyP", "Shift+Alt+ArrowDown");
+      await seconds(0.3);
+      assert.deepEqual((await page.get(PLACE)).filter((_, at) => at !== 1), ["one", false]);
+      await push("cafe:one");
+      await page.until("a second project is there", "isShared");
+      for (const [code, there] of [["Shift+Alt+ArrowDown", ["cafe:one", "cafe", false]], ["KeyP", ["one", "All projects", true]]]) {
+        await page.get("goProject(null); goToCard([...cards.values()][0]); 0");
+        await inFrame(page, "#spot");
+        await pause(page);
+        await keys(page, code);
+        await page.until(`${code} does it`, `JSON.stringify(${PLACE}) === '${JSON.stringify(there)}'`);
+      }
+      return page;
+    },
+
     async "keys: a sitting without a mouse, in a Cyrillic layout, and one Enter alone never sends"() {
       const page = await boardOf([["one"], ["two"], ["three"]]);
       await keys(page, "Digit2");

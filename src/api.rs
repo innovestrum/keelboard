@@ -32,7 +32,9 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
 use crate::language::Language;
-use crate::model::{AnswerIn, OwnerAuth, Prepared, Problem, Role, Versioned, Via};
+use crate::model::{
+    project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Role, Versioned, Via,
+};
 use crate::store::{Store, MAX_DOC_BYTES};
 
 mod agent;
@@ -40,6 +42,7 @@ mod answers;
 mod door;
 mod ended;
 mod frame;
+mod project;
 mod refusal;
 mod sign_in;
 mod template;
@@ -95,6 +98,23 @@ impl From<&Config> for Api {
     }
 }
 
+impl Api {
+    /// The key of the board's own project, if it has a name. Its asks have nothing in front of their ids, whether
+    /// their agents name it or not.
+    fn own_project(&self) -> Option<ProjectKey> {
+        self.project_name.as_deref().map(ProjectKey::of_name)
+    }
+
+    /// Who calls, as [`Door::role`] knows them, in which project.
+    async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
+        let role = self.door.role(headers).await?;
+        match role.project() == self.own_project().as_ref() {
+            true => Ok(role.of(None)),
+            false => Ok(role),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Shared {
     board: Board,
@@ -117,6 +137,7 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
     let agents = agents.merge(template::routes().with_state(shared.clone()));
+    let agents = agents.merge(project::routes().with_state(shared.clone()));
     let templates = template::file_routes().with_state(shared.clone());
     let push = agent::push_route().with_state(shared.clone());
     let routes = guarded(owners.with_state(shared.clone()), Needs::SignIn, &api)
@@ -207,7 +228,7 @@ impl Guard {
                 parts.extensions.insert(auth);
             }
             Needs::RoleToken | Needs::RoleTokenFirst | Needs::RoleTokenBefore => {
-                let role = self.api.door.role(&parts.headers).await?;
+                let role = self.api.role(&parts.headers).await?;
                 parts.extensions.insert(role);
             }
         }
@@ -293,14 +314,14 @@ async fn read_board(
     let beside = board.beside();
     let backups = board.backups();
     let agents = board.clone();
+    let (own, auto_send) = (project::own(&api), api.auto_send);
     let mut view = board
-        .call(move |store| view(store, &agents, api.project_name.as_deref()))
+        .call(move |store| view(store, &agents, &own))
         .await??;
     view["signIns"] = sign_ins;
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
-    view["autoSendSecs"] = json!(api.auto_send.as_secs());
-    view["refLinks"] = json!(api.ref_links);
+    view["autoSendSecs"] = json!(auto_send.as_secs());
     let mut response = json_response(&view);
     if let Some(cookie) = cookie {
         response.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -362,8 +383,8 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
 
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
-/// what is known of the agents they wait for.
-fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Value> {
+/// what is known of the agents they wait for, by project and role, and of each project.
+fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
     for ask in store.list(None, None)? {
@@ -372,7 +393,7 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
         }
         let version = store.pushed_version(&ask)?;
         let Versioned { id, doc, .. } = ask;
-        let role = Role::new(doc["role"].as_str().unwrap_or_default())?;
+        let role = Role::of_ask(&id, doc["role"].as_str().unwrap_or_default())?;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
                 let mut shown = answer.doc;
@@ -383,16 +404,17 @@ fn view(store: &Store, agents: &Board, name: Option<&str>) -> crate::Result<Valu
             }
         }
         if doc["status"] == "open" {
-            listening.insert(role.to_string(), json!(agents.heard(&role)));
+            listening.insert(role.key(), json!(agents.heard(&role)));
         }
         let mut ask = doc;
         name_file_kinds(store, &mut ask)?;
+        ask["project"] = project_in(&id).unwrap_or(&own.key).into();
         ask["id"] = id.into();
         ask["version"] = version.into();
         asks.push(ask);
     }
     Ok(json!({
-        "name": name,
+        "projects": project::shown(store, own)?,
         "now": store.now(),
         "cursor": store.page_cursor()?,
         "asks": asks,

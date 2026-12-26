@@ -6,7 +6,7 @@
 //! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
 //! [`chat_went_on`]. Whatever is in the way, the chat has the question.
 //!
-//! One more is there for the project's board, [`start_board`] (ADR-0022).
+//! One more is there for the board itself, [`start_board`] (ADR-0025).
 
 use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
@@ -20,9 +20,9 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::client::{Class, Client, ClientError, Settles};
-use crate::config::{plugin_project, ClientConfig, ClientConfigError};
+use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
-use crate::project::{self, StartError};
+use crate::project::{self, Changes, ConnectError, Member, Place};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -93,7 +93,7 @@ impl Left {
     fn why_not_on_board(&self) -> Option<&'static str> {
         let away = "it doesn't answer, see `keelboard doctor`";
         match self {
-            Left::Setup(ClientConfigError::NotConnected) => None,
+            Left::Setup(ClientConfigError::NotConnected(_)) => None,
             Left::NoQuestion | Left::IsUp | Left::Unattended => None,
             Left::Unfit(_) => Some("it can't show this one"),
             Left::Setup(e) if e.class() == Class::Away => Some(away),
@@ -107,11 +107,50 @@ fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
     Err(Left::Unfit(why.into()))
 }
 
-/// At the start of a session: starts the board of its project, if it has one that is started from here.
-pub fn start_board() -> Result<(), StartError> {
-    let folder = plugin_project();
-    let project = folder.and_then(|folder| project::of(&folder));
-    project.map_or(Ok(()), |project| project.start().map(drop))
+/// At the start of a session: starts the board that its project is on, if it is one that is started from here,
+/// and tells it what the project is called. Returns the address of a board that this has made.
+pub fn start_board() -> Result<Option<String>, ConnectError> {
+    let Some((folder, goes_elsewhere)) = plugin_project() else {
+        return Ok(None);
+    };
+    let here = match project::place(&folder) {
+        // Nobody is there who could answer, and a script may open many a folder.
+        Place::New(_) if is_attended() => project::enter(&folder)?,
+        here => here,
+    };
+    match here {
+        Place::Own(project) if !goes_elsewhere => {
+            project.start()?;
+            Ok(None)
+        }
+        Place::Member(member) => {
+            let made = match goes_elsewhere {
+                true => None,
+                false => start_the_board()?,
+            };
+            // Without its name the project goes by its key.
+            let _ = introduce(&member);
+            Ok(made)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The one for all projects. The first time it is made, and its address returned.
+pub fn start_the_board() -> Result<Option<String>, ConnectError> {
+    if let Some(board) = project::the_board() {
+        board.start()?;
+        return Ok(None);
+    }
+    let (board, is_new) = project::change_the_board(&Changes::default())?;
+    Ok(board.address().filter(|_| is_new))
+}
+
+/// Tells the board what the project is called and where its refs lead.
+pub fn introduce(member: &Member) -> Result<(), Left> {
+    let client = Client::new(ClientConfig::for_project(member.folder())?).within(LOOK);
+    client.name_project(&member.name(), member.ref_links())?;
+    Ok(())
 }
 
 /// Before the tool: returns its call with the board's address in the questions, or why they aren't there. At the

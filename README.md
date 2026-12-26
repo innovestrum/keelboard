@@ -69,21 +69,24 @@ keelboard is one small program, written in Rust. Your computer will hardly notic
 keelboard is a page on your own computer where Claude Code's questions wait for you. It works on a Mac
 and on Linux.
 
-**1. Once on your computer,** in a terminal:
+You do both steps once, and then it works in all your projects.
+
+**1. Get the plugin,** in a terminal:
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
 claude plugin install keelboard@keelboard
 ```
 
-**2. In each project where you want it,** open Claude Code and type:
+**2. Get the program.** Open Claude Code in any project and type:
 
 ```
 /keelboard:setup
 ```
 
-It shows what it will install, waits for your yes, and does the rest. Your first question is then on
-the page. A project where you don't type it stays as it is.
+It shows what it will install, waits for your yes, and does the rest. From then on the questions from
+every project are on the page, and each one says which project it is from. You can also look at one
+project alone.
 
 <!-- TODO(ADR-0023): with the first release this goes, up to the end of the paragraph. -->
 There is no release yet. Until then the set-up builds the program on your computer, which takes
@@ -104,9 +107,9 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 - **Whoever uses this computer can answer for you:** another person at it, or a program. A computer that
   several people share isn't supported yet.
 - **The board starts with Claude Code,** and stays when you close it. After a restart of the computer it is
-  back once you open Claude Code in that project, and not before.
-- **You say what to ask.** The set-up asks which decisions are yours and writes it into your project.
-  [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to ask,
+  back once you open Claude Code, and not before.
+- **You say what to ask.** Tell your agents which decisions are yours, for example in the project's
+  `CLAUDE.md`. [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to ask,
   goes further. keelboard is **where** they ask. Each works without the other.
 - **Other agents** can use it too, if they have a terminal: [how](docs/agents.md). So far only Claude Code
   has been tried.
@@ -115,7 +118,8 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
   one that you have closed. The answer stays on the board: tell the next agent to look there.
 - **It makes a backup every day** on which something changes. They are in the same place as the board, so
   [put them in a folder of your own](docs/run.md#back-up-and-restore) to be safe.
-- **One board is for one project.** Another project gets [its own](docs/run.md#more-than-one-board).
+- **One board is for all your projects.** The agents of a project see only their own questions. You can
+  leave a project out, or give it [a board of its own](docs/run.md#more-than-one-board).
 - **It is young.** This is version 0.1, and things still change. Here is how to
   [upgrade](docs/run.md#upgrade) and how to [remove](docs/run.md#remove) it.
 - **It is not a task tracker, and it doesn't run your agents.** It only holds their questions and

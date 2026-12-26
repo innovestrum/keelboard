@@ -61,7 +61,7 @@ pub enum Stopped {
 
 #[derive(Debug, Error)]
 pub enum StopError {
-    #[error("the board of {0} runs elsewhere, such as in Docker, and is stopped there")]
+    #[error("{0} runs elsewhere, such as in Docker, and is stopped there")]
     Elsewhere(String),
     #[error("the board is being started or stopped right now. Try it again")]
     Busy,
@@ -163,13 +163,13 @@ impl Project {
 
     pub(super) fn stop_in_turn(&self, _held: &DirLock) -> Result<Stopped, StopError> {
         let Some(settings) = self.for_the_board() else {
-            return Err(StopError::Elsewhere(shown(self.folder())));
+            return Err(StopError::Elsewhere(self.whose()));
         };
         let data = self.data();
         let pid = match BoardLock::look(&data) {
             // In a container a board is process 1, and here that is the system itself.
             Ok(Seen::Open { pid: 0 | 1, .. }) => {
-                return Err(StopError::Elsewhere(shown(self.folder())));
+                return Err(StopError::Elsewhere(self.whose()));
             }
             Ok(Seen::Open { pid, .. }) => pid,
             Ok(Seen::Starting) | Err(_) => return Err(StopError::Starting),

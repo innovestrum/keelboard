@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cardOf, part } from "./templates.mjs";
 
 /** The rows of each group in the list, as the owner sees them. */
-const LIST = `Object.fromEntries([...document.querySelectorAll("#list ul")].filter((ul) => ul.offsetParent).map((ul) => [ul.id.replace("list-", ""), [...ul.querySelectorAll(".title")].map((title) => title.textContent.replace("Title ", "")).join()]))`;
+export const LIST = `Object.fromEntries([...document.querySelectorAll("#list ul")].filter((ul) => ul.offsetParent).map((ul) => [ul.id.replace("list-", ""), [...ul.querySelectorAll(".title")].map((title) => title.textContent.replace("Title ", "")).join()]))`;
 /** The buttons of the filter, with the number of asks that wait. The pressed one stands in brackets. */
 const FILTER = `(document.getElementById("roles").offsetParent ? [...document.querySelectorAll("#roles button")].map((b) => (b.ariaPressed === "true" ? "[" + b.innerText + "]" : b.innerText).replace(/\\s+/g, " ")).join(" ") : "none")`;
 /** Also before the page's scripts have run. */

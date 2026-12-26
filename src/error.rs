@@ -2,7 +2,7 @@ use std::io;
 
 use thiserror::Error;
 
-use crate::model::{LongText, Versioned};
+use crate::model::{short_id, LongText, Versioned};
 
 /// Every refusal the store can return. Each maps to one retry rule for the caller,
 /// so none of them is a generic "failed".
@@ -177,6 +177,38 @@ pub enum Error {
 }
 
 impl Error {
+    /// With the ask's id as its own project writes it: an agent knows no other.
+    pub(crate) fn with_short_id(mut self) -> Self {
+        if let Error::TooBig { id, .. }
+        | Error::AnswerDataTooBig { id, .. }
+        | Error::TooLong { id, .. }
+        | Error::NeedsPasskey(id)
+        | Error::NotFound(id)
+        | Error::IdUsed(id)
+        | Error::VersionRequired { id, .. }
+        | Error::Conflict { id, .. }
+        | Error::AnswerMoved { id, .. }
+        | Error::NotAnswered(id)
+        | Error::AlreadySettled { id, .. }
+        | Error::Answered { id, .. }
+        | Error::WrongRole { id, .. }
+        | Error::NotOpen { id, .. }
+        | Error::NotEnded { id, .. }
+        | Error::EndMoved { id, .. }
+        | Error::NotDraft { id, .. }
+        | Error::Removed(id)
+        | Error::StaleAnswer { id, .. }
+        | Error::AskCorrected { id, .. }
+        | Error::CreatedAtChanged(id)
+        | Error::ReplacesChanged(id)
+        | Error::UnknownFile { id, .. }
+        | Error::UnknownTemplate { id, .. } = &mut self
+        {
+            *id = short_id(id).to_owned();
+        }
+        self
+    }
+
     /// Another connection held SQLite's write lock for longer than this one waits. Nothing was
     /// written, and the same call may pass a moment later.
     pub fn is_busy(&self) -> bool {

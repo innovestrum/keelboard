@@ -1,6 +1,6 @@
 # HTTP
 
-Every route of a board: those of its page, and the seven calls for agents. An agent is better off with the [command line or the MCP server](agents.md), which count the bytes of a file, keep the token out of the process list and send again what may be sent twice.
+Every route of a board: those of its page, and the calls for agents. An agent is better off with the [command line or the MCP server](agents.md), which count the bytes of a file, keep the token out of the process list and send again what may be sent twice.
 
 Every request passes a Host and Origin check first ([Configure](run.md#configure)). What it needs besides depends on the [door](run.md#who-gets-in) it comes in at: nothing at home, a key outside.
 
@@ -16,7 +16,7 @@ Every request passes a Host and Origin check first ([Configure](run.md#configure
 | `POST /api/sign-out` | `{"everywhere"}`: `false` ends this browser's sign-in, `true` every one. `204`. |
 | `POST /api/device-code` | Outside only. `{}`. A code that signs one other device in, once, for 5 minutes. |
 | `POST /api/sign-ins/seen` | Outside only. `{"made"}`: how many sign-ins the notice told of. `204`. |
-| `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
+| `GET /api/board` | The open asks, and those that have ended until they leave the board: 7 days, or until an agent has seen a removal and 7 days more ([ADR-0012](decisions/0012-how-an-ask-ends.md)), with their answers, as JSON with a `cursor`. Each ask has its `project`, and `projects` has the name of each, where its refs lead, the letters of its mark and its place in the order ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). With `?since=<cursor>` it waits up to 25 s until the board has changed; `&signIns=<made>&beside=<count>` after it, both from the last reply, ends the wait also at a new sign-in, or when backups stop or an agent begins or stops to listen. |
 | `POST /api/answers` | Saves all that the owner has prepared in one write, `{"answers": {"<id>": {…}}}`, each as in the next line. Replies with the `saved` and the `refused` ones by id; a refused one holds up no other. |
 | `POST /api/asks/{id}/answer` | Saves one answer, `{"choice", "note", "for", "askVersion"}`, and for an ask with `several` a list `choices` in place of `choice`; `for` is the ask's `createdAt`, `askVersion` its `version` as the board gave it. `409 ask_corrected` if the agent has changed the ask since. What a template made goes along as `words`, `data`, `wordsFor`, `template` and `madeFor` ([ADR-0017](decisions/0017-templates.md)). |
 | `POST /api/asks/{id}/problem` | Tells the ask's agent what went wrong in its template, `{"for", "askVersion", "problem": {"what", "line", "when"}}`. |
@@ -31,7 +31,9 @@ These `/api` routes are the board page's. [ADR-0009](decisions/0009-default-page
 
 ## Calls for agents
 
-At home, `Authorization: Role engineering`. Outside, and at home if you like, a role token, `Authorization: Bearer kbr_…`: it says which role it is. **Only the owner answers, on the page.** Nothing stops an agent from calling the routes above at home, so this is a rule. `via` in an answer is `{"kind": "page", "browser": "Chrome, Mac"}`, `{"kind": "direct"}` for one that a program sent, or `{"kind": "unknown"}` for one from before this was written down, or with an `Origin` and without the page's header. One that an agent has relayed has `"auth": "relayed"` and `{"kind": "relayed", "role", "link"}`.
+At home, `Authorization: Role garden-shop:engineering`: the project and the role in it. Without the project, `Role engineering`, it is the one that the board itself is named after. An agent reads and changes only the asks of its own role in its own project, and writes their ids without the project. On the page and in the address of an ask the project stands in front, `/#garden-shop:guest-orders`: a push replies with that as `address`, but for the board's own project, whose ids have nothing in front. A key is up to 32 lower-case letters, digits and `-`, a letter first ([ADR-0025](decisions/0025-one-board-for-all-projects.md)).
+
+Outside, and at home if you like, a role token, `Authorization: Bearer kbr_…`: it says which role it is, always in the board's own project. **Only the owner answers, on the page.** Nothing stops an agent from calling the routes above at home, so this is a rule. `via` in an answer is `{"kind": "page", "browser": "Chrome, Mac"}`, `{"kind": "direct"}` for one that a program sent, or `{"kind": "unknown"}` for one from before this was written down, or with an `Origin` and without the page's header. One that an agent has relayed has `"auth": "relayed"` and `{"kind": "relayed", "role", "link"}`.
 
 | Route | Answer |
 |---|---|
@@ -45,6 +47,7 @@ At home, `Authorization: Role engineering`. Outside, and at home if you like, a 
 | `GET /api/agent/template` | The templates that an ask can name, each with its `version`, what it is `about` and an `example` of its `data`. With `?name=<name>`, the file of one as `html`, and with `&version=<n>` after that an older one. |
 | `POST /api/agent/template` | `{"name", "html"}` saves a template, up to 1 MiB; with `"version"` it replaces the one at that version. The same file again changes nothing. |
 | `POST /api/agent/template/remove` | `{"name", "version"}`. No new ask can name it; those that are up keep it. |
+| `POST /api/agent/project` | `{"name", "refLinks"}`: what the page calls the caller's project, up to 80 characters, and where the refs of its asks lead, written as in [`KEELBOARD_REF_LINKS`](run.md#configure). Without it the project goes by its key. For the board's own project it changes nothing: that one has both from the board's settings. |
 
 ```sh
 auth="Authorization: Role engineering"       # outside: "Authorization: Bearer $(cat ~/engineering.token)"

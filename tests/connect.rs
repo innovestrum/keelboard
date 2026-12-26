@@ -7,190 +7,28 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+#[path = "common/computer.rs"]
+mod computer;
 #[path = "common/temp.rs"]
 mod temp;
-use temp::temp_dir;
-
-const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/plugin");
-
-/// The computer of one user, with the program where `get.sh` puts it.
-struct Home(PathBuf);
-
-impl Home {
-    fn new() -> Self {
-        let home = Home(fs::canonicalize(temp_dir()).unwrap());
-        fs::create_dir_all(home.0.join(".local/bin")).unwrap();
-        let program = home.0.join(".local/bin/keelboard");
-        symlink(env!("CARGO_BIN_EXE_keelboard"), program).unwrap();
-        home
-    }
-
-    fn folder(&self, name: &str) -> PathBuf {
-        let folder = self.0.join("work").join(name);
-        fs::create_dir_all(&folder).unwrap();
-        folder
-    }
-
-    fn command(&self, folder: &Path, program: &str, args: &[&str]) -> Command {
-        let mut command = Command::new(program);
-        command
-            .args(args)
-            .env_clear()
-            .env("HOME", &self.0)
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(folder)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    }
-
-    fn keelboard(&self, folder: &Path, args: &[&str]) -> Output {
-        let program = env!("CARGO_BIN_EXE_keelboard");
-        self.command(folder, program, args).output().unwrap()
-    }
-
-    /// Connects `folder` with a board on a port that was free a moment ago.
-    fn connect(&self, folder: &Path) -> u16 {
-        let port = free_port();
-        self.well(folder, &["connect", &format!("KEELBOARD_PORT={port}")]);
-        port
-    }
-
-    fn well(&self, folder: &Path, args: &[&str]) -> String {
-        let output = self.keelboard(folder, args);
-        assert!(output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    }
-
-    fn refused(&self, folder: &Path, args: &[&str]) -> String {
-        let output = self.keelboard(folder, args);
-        assert!(!output.status.success(), "{args:?}: {output:?}");
-        String::from_utf8(output.stderr).unwrap()
-    }
-
-    /// The line of the plugin's hook on `event`, as Claude Code runs it for a session in `folder`.
-    fn hook(&self, folder: &Path, event: &str) -> Command {
-        let hooks = fs::read_to_string(format!("{PLUGIN}/hooks/hooks.json")).unwrap();
-        let hooks: Value = serde_json::from_str(&hooks).unwrap();
-        let line = hooks["hooks"][event][0]["hooks"][0]["command"].as_str();
-        let mut shell = self.command(folder, "/bin/sh", &["-c", line.unwrap()]);
-        shell
-            .env("CLAUDE_PROJECT_DIR", folder)
-            .env("CLAUDE_PLUGIN_ROOT", PLUGIN);
-        shell
-    }
-
-    fn start(&self, folder: &Path) -> (Value, String) {
-        given(self.hook(folder, "SessionStart"), "{}")
-    }
-
-    /// Where all about the board of `folder` is, if there is one.
-    fn place(&self, folder: &Path) -> Option<PathBuf> {
-        let known = fs::read_dir(self.0.join(".keelboard")).ok()?;
-        let mut known = known.map(|entry| entry.unwrap().path());
-        known.find(|dir| {
-            let record = fs::read_to_string(dir.join("board.json")).unwrap();
-            let record: Value = serde_json::from_str(&record).unwrap();
-            record["project"] == *folder.to_str().unwrap()
-        })
-    }
-
-    fn pid(&self, folder: &Path) -> String {
-        let place = self.place(folder).unwrap();
-        let said = fs::read_to_string(place.join("data/board.pid")).unwrap();
-        said.split(' ').next().unwrap().to_owned()
-    }
-
-    fn log(&self, folder: &Path) -> String {
-        fs::read_to_string(self.place(folder).unwrap().join("board.log")).unwrap()
-    }
-
-    fn asks(&self, folder: &Path) -> Vec<Value> {
-        let mine: Value = serde_json::from_str(&self.well(folder, &["mine"])).unwrap();
-        mine["asks"].as_array().unwrap().clone()
-    }
-}
-
-impl Drop for Home {
-    fn drop(&mut self) {
-        for entry in fs::read_dir(self.0.join(".keelboard"))
-            .into_iter()
-            .flatten()
-        {
-            let record = fs::read(entry.unwrap().path().join("board.json"));
-            let record: Value =
-                serde_json::from_slice(&record.unwrap_or_default()).unwrap_or_default();
-            if let Some(folder) = record["project"].as_str().filter(|f| Path::new(f).exists()) {
-                self.keelboard(Path::new(folder), &["stop"]);
-            }
-        }
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Below those that the system gives out by itself, and each one only once: the tests run beside each other.
-/// It isn't bound to try it: a program that another test starts just then would hold a copy for a moment.
-fn free_port() -> u16 {
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let first = 20_000 + u16::try_from(std::process::id() % 8_000).unwrap();
-    let mut ports = std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::SeqCst));
-    let free = ports.find(|port| !is_there(*port));
-    free.unwrap()
-}
-
-fn send(mut command: Command, input: &str) -> Child {
-    let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
-    // One that needs no input may have ended.
-    let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
-    child
-}
-
-/// What a hook tells Claude Code, null for nothing, and what it writes into the debug log.
-fn given(command: Command, input: &str) -> (Value, String) {
-    let output = send(command, input).wait_with_output().unwrap();
-    let err = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.code(), Some(0), "{err}");
-    let said = match &*output.stdout {
-        [] => Value::Null,
-        said => serde_json::from_slice(said).unwrap(),
-    };
-    (said, err)
-}
-
-fn question(event: &str) -> String {
-    let option = |label: &str| json!({ "label": label, "description": "" });
-    let question = json!({
-        "question": "Which colour?", "header": "Button", "multiSelect": false,
-        "options": [option("Red"), option("Blue")],
-    });
-    json!({
-        "session_id": "5e55", "cwd": "/work", "hook_event_name": event,
-        "tool_name": "AskUserQuestion", "tool_input": { "questions": [question] },
-    })
-    .to_string()
-}
-
-fn is_there(port: u16) -> bool {
-    std::net::TcpStream::connect(("127.0.0.1", port)).is_ok()
-}
+use computer::{free_port, given, is_there, question, send, Home, PLUGIN};
 
 #[test]
-fn a_project_that_is_not_connected_gets_no_board_and_sends_nothing() {
+fn a_project_that_was_left_out_gets_no_board_and_sends_nothing() {
     let home = Home::new();
     let (shop, other) = (home.folder("Garden Shop"), home.folder("Garden Shop 2"));
     home.connect(&shop);
     let before = home.well(&shop, &["mine"]);
+    home.well(&other, &["disconnect"]);
     for event in [
         "SessionStart",
         "PreToolUse",
@@ -204,6 +42,10 @@ fn a_project_that_is_not_connected_gets_no_board_and_sends_nothing() {
         hook.env("KEELBOARD_ROLE_NAME", "engineering");
         let (said, _) = given(hook, &question(event));
         assert_eq!(said, Value::Null, "{event}");
+        // A board that the session names counts no more than the owner's word.
+        let mut hook = home.hook(&other, event);
+        hook.env("KEELBOARD_URL", home.url(&shop));
+        assert_eq!(given(hook, &question(event)).0, Value::Null, "{event}");
     }
     // Neither do its tools reach a board: there are none.
     let hello = json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-06-18", "capabilities": {} } });
@@ -229,10 +71,10 @@ fn a_project_that_is_not_connected_gets_no_board_and_sends_nothing() {
     let (about, tools) = server(&shop);
     assert!(about["instructions"].is_string() && tools > 5, "{about}");
 
-    assert!(home.place(&other).is_none());
+    assert!(!home.0.join(".keelboard/_board").exists());
     assert_eq!(home.well(&shop, &["mine"]), before);
     let said = home.refused(&other, &["start"]);
-    assert!(said.contains("isn't connected"), "{said}");
+    assert!(said.contains("left out of"), "{said}");
     // Without the program it is as quiet.
     fs::remove_file(home.0.join(".local/bin/keelboard")).unwrap();
     assert_eq!(home.start(&other).0, Value::Null);
@@ -450,7 +292,7 @@ fn doctor_looks_at_both_doors_of_a_connected_board() {
     assert!(!none.status.success());
     let none = said(none);
     assert!(
-        none.contains("MEND  board: this project isn't connected"),
+        none.contains("MEND  board: this project isn't on the board yet"),
         "{none}"
     );
     assert!(!none.contains("door"), "{none}");
@@ -502,7 +344,7 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
     fs::write(shop.join("ask.json"), r#"{"title": "T", "question": "Q?"}"#).unwrap();
     home.well(&shop, &["push", "kept", "ask.json"]);
     let said = home.well(&shop, &["disconnect"]);
-    assert!(said.contains(".keelboard/garden-shop"), "{said}");
+    assert!(said.contains("`keelboard connect` gives it"), "{said}");
     assert!(!is_there(port));
     assert_eq!(home.start(&shop).0, Value::Null);
     assert!(!is_there(port));
@@ -650,7 +492,7 @@ fn a_disconnected_folder_inside_a_connected_one_is_left_alone() {
     home.well(&api, &["disconnect"]);
     let (said, err) = given(home.hook(&api, "PreToolUse"), &question("PreToolUse"));
     assert!(
-        said.is_null() && err.contains("isn't connected"),
+        said.is_null() && err.contains("has left it out"),
         "{said} {err}"
     );
     home.well(&shop, &["mine"]);
@@ -693,7 +535,7 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     assert!(home.well(&shop, &["start"]).contains("runs elsewhere"));
     assert!(home.refused(&shop, &["stop"]).contains("runs elsewhere"));
     home.well(&shop, &["disconnect"]);
-    assert!(home.refused(&shop, &["start"]).contains("isn't connected"));
+    assert!(home.refused(&shop, &["start"]).contains("left out of"));
     assert!(is_there(old), "somebody else's board was stopped");
     home.well(&shop, &["connect"]);
     home.well(&shop, &["mine"]);
@@ -715,6 +557,6 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     assert!(said.contains(&port["KEELBOARD_PORT=".len()..]), "{said}");
     assert_eq!(home.asks(&new)[0]["id"], "moved");
     let said = home.refused(&new, &["connect", "--import", &export]);
-    assert!(said.contains("has a board already"), "{said}");
+    assert!(said.contains("a board already"), "{said}");
     assert_eq!(home.asks(&new).len(), 1);
 }

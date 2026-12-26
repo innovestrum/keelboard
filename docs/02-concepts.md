@@ -61,7 +61,7 @@ The kit (planned, [#45](https://github.com/innovestrum/keelboard/issues/45)) is 
 
 ## The project page
 
-Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. At first, one board serves one project.
+Each project describes how its own board looks (planned, [#44](https://github.com/innovestrum/keelboard/issues/44)). keelboard knows nothing about the project's subject. One board is for all projects of a computer: every ask shows whose it is, and the page can show one project alone ([decision record 0025](decisions/0025-one-board-for-all-projects.md)).
 
 keelboard also brings one plain **default template** (built). A project that designs nothing still gets a working board. An ask can name a **template** that shows its data, and the owner answers in it. Three come with keelboard: before and after, a gallery and a table. Agents write and save more for the questions of their project ([decision record 0017](decisions/0017-templates.md)). Without one the page shows the data as text, and the pictures, clips and sounds of the ask as a gallery.
 
@@ -123,6 +123,7 @@ The last field is the shop's own too: here, a list of the failed orders. The sho
 | **Draft** | An ask that only agents can see until it is published. |
 | **Answer** | The owner's choice, a note, or both. |
 | **Decision** | What the project does after the answer. The project writes it in its own records. |
+| **Project** | A folder in which agents work, as a rule a git repository. Its agents see only its own asks. |
 | **Role** | The name an agent acts under, chosen by the project. An agent can change only the asks of its own role. |
 | **Refs** | Short labels of the project's own that come back with the answer. |
 | **Data** | The free part of an ask or an answer. The board stores it, and the project gives it meaning. |

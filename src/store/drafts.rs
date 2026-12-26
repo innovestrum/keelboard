@@ -9,7 +9,7 @@ use super::{
     check_open, check_version, live_ask, merge, read_answer, read_ask, str_field, templates, Store,
 };
 use crate::error::{Error, Result};
-use crate::model::{Actor, Exchange, Pushed, Role, Versioned};
+use crate::model::{id_beside, short_id, Actor, Exchange, Pushed, Role, Versioned};
 
 impl Store {
     /// A draft for any role to review. What is published is what was read here if the review names the
@@ -39,7 +39,7 @@ impl Store {
         tx.execute(
             "update asks set status = 'open', doc = ?2, rowid = (select max(rowid) + 1 from asks)
              where id = ?1",
-            params![id, ask.doc.to_string()],
+            params![ask.id, ask.doc.to_string()],
         )?;
         let payload = templates::pushed_payload(version, &ask.doc);
         log(&tx, &now, Actor::Role(role), "ask.pushed", &ask, payload)?;
@@ -75,23 +75,26 @@ pub(super) fn replace_older(
     let older = own_ask(tx, role, older)?;
     check_open(&older)?;
     refuse_answered(tx, &older)?;
-    let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "replacedBy": id });
+    let by = short_id(id);
+    let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "replacedBy": by });
     let older = change(tx, older, patch)?;
-    let payload = json!({ "version": older.version, "replacedBy": id });
+    let payload = json!({ "version": older.version, "replacedBy": by });
     log(tx, now, Actor::Role(role), "ask.withdrawn", &older, payload)
 }
 
 /// What a push returns, read back so that a repeated one gets the same.
 pub(super) fn pushed(conn: &Connection, ask: Versioned) -> Result<Pushed> {
     let older = match str_field(&ask.doc, "replaces") {
-        Some(older) => read_ask(conn, older)?,
+        Some(older) => read_ask(conn, &id_beside(&ask.id, older))?,
         None => None,
     };
     let replaced = match older {
-        Some(older) if str_field(&older.doc, "replacedBy") == Some(&*ask.id) => Some(Exchange {
-            answer: read_answer(conn, &older.id)?,
-            ask: older,
-        }),
+        Some(older) if str_field(&older.doc, "replacedBy") == Some(short_id(&ask.id)) => {
+            Some(Exchange {
+                answer: read_answer(conn, &older.id)?,
+                ask: older,
+            })
+        }
         _ => None,
     };
     let long = long_texts(&ask.doc);

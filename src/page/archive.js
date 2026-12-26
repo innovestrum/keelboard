@@ -33,11 +33,16 @@ const canDelete = (row) => !row.gone && Boolean(boardEnd(row.ask));
 
 const archiveAddress = (id) => `#archive/${id}`;
 
-/** The address says what the page shows: the open asks, one of them, `#<id>`, `#archive`, or one ask of it, `#archive/<id>`. */
+/**
+ * The address says what the page shows: the open asks, one of them, `#<id>`, `#archive`, that of one project,
+ * `#archive/<project>:`, or one ask of it, `#archive/<id>`.
+ */
 function place() {
-  const [archive, id] = /^#archive(?:\/(.*))?$/.exec(location.hash) ?? [];
-  const [, ask] = (archive === undefined && /^#([a-z0-9][a-z0-9-]{0,63})$/.exec(location.hash)) || [];
-  return { archive: archive !== undefined, id: id || null, ask: ask ?? null };
+  const [archive, inIt] = /^#archive(?:\/(.*))?$/.exec(location.hash) ?? [];
+  const [, project = null] = /^((?:[a-z][a-z0-9-]{0,31})?):$/.exec(inIt ?? "") ?? [];
+  const id = project === null ? inIt : null;
+  const [, ask] = (archive === undefined && /^#((?:[a-z][a-z0-9-]{0,31}:)?[a-z0-9][a-z0-9-]{0,63})$/.exec(location.hash)) || [];
+  return { archive: archive !== undefined, id: id || null, ask: ask ?? null, project };
 }
 
 /**
@@ -71,24 +76,30 @@ function openNamed() {
 
 /** Shows what the address names. Nothing of it stands beside the sign-in form. */
 function showPlace() {
+  followArchive();
   const { archive, id } = place();
   byId("list").hidden = byId("archive-link").hidden = !signIn;
   byId("open").hidden = !signIn || archive;
   showNothing();
   byId("archive-view").hidden = !signIn || !archive;
   byId("archive-view").classList.toggle("one", id !== null);
-  byId("archive-link").ariaCurrent = archive ? "page" : null;
+  byId("archive-link").ariaCurrent = archive && !isShared ? "page" : null;
   opened?.renderPlace();
   byId("archive-back").textContent = id === null ? t("archive.toOpen") : t("archive.toArchive");
-  byId("archive-back").href = id === null ? "#" : "#archive";
+  byId("archive-back").href = id === null ? "#" : archiveHome();
   refreshRows();
   renderArchive();
+  renderFilter();
+  arrange();
   renderSending();
   renderKeys();
 }
 
-/** The owner has gone to another address: what has ended leaves the open asks, and the keyboard goes along. */
-function moved() {
+/**
+ * The owner has gone to another address: what has ended leaves the open asks, and the keyboard goes along. To one ask
+ * they go by `goToCard`, which opens it.
+ */
+function moved(isToAsk = false) {
   const from = single?.key;
   // It was about what stood behind it, unless its answer is on its way.
   if (!byId("question-no").disabled) closeQuestion();
@@ -96,6 +107,7 @@ function moved() {
   const wasInArchive = !byId("archive-view").hidden;
   showPlace();
   const isNamed = Boolean(signIn) && started && openNamed();
+  if (wasInArchive && !place().archive && !isNamed && !isToAsk) leaveArchive();
   tidy();
   if (!signIn || isNamed) return;
   const { archive, id } = place();
@@ -106,13 +118,13 @@ function moved() {
   else ((id === null && rows.get(from)?.part.title) || byId("archive-title")).focus();
 }
 
-function goTo(address) {
+function goTo(address, isToAsk) {
   history.pushState(null, "", address || location.pathname + location.search);
-  moved();
+  moved(isToAsk);
 }
 
 function showTitle() {
-  const name = byId("name").textContent;
+  const name = isShared && shownProject() !== null ? projectName(shownProject()) : pageName;
   const parts = [!byId("news").hidden && t("news.short"), place().archive && signIn && t("archive.name"), name];
   document.title = parts.filter(Boolean).join(" · ");
 }
@@ -126,7 +138,6 @@ function showArchive({ asks, answers }) {
     const key = endKey(ask);
     return [key, { key, ask, answer: Object.hasOwn(answers, ask.id) ? answers[ask.id] : null, gone: "" }];
   }));
-  byId("archive-count").textContent = latest.size;
   // Nothing is shown yet of an ask whose address came before its end.
   if (arrived || (place().id !== null && !single)) refreshRows();
   else for (const row of rows.values()) Object.assign(row, latest.get(row.key) ?? { gone: whereNow(row.ask) });
@@ -179,9 +190,12 @@ function newRow(key) {
   return row;
 }
 
+/** With several projects each has its own archive. */
+const isInSight = ({ ask }) => !isShared || projectOf(ask) === here();
+
 function renderRow(row) {
   const { root, part, ask, answer, gone } = row;
-  if (!canDelete(row)) picked.delete(row.key);
+  if (!canDelete(row) || !isInSight(row)) picked.delete(row.key);
   root.classList.toggle("gone", Boolean(gone));
   root.classList.toggle("picked", picked.has(row.key));
   part.pick.checked = picked.has(row.key);
@@ -189,7 +203,8 @@ function renderRow(row) {
   part.pick.setAttribute("aria-label", t("archive.select", ask));
   part.title.textContent = ask.title;
   part.title.href = archiveAddress(ask.id);
-  part.from.textContent = ask.role;
+  part.from.textContent = roleIn(ask);
+  root.hidden = !isInSight(row);
   part.decision.replaceChildren(decisionOf(ask, answer));
   part.note.textContent = gone || noteOf(ask, answer);
   part.note.hidden = !part.note.textContent;
@@ -226,16 +241,18 @@ function noteOf(ask, answer) {
 function renderArchive() {
   const { archive, id } = place();
   showTitle();
+  if (latest && !isShared) byId("archive-count").textContent = latest.size;
   if (!archive || !signIn) return;
   const one = id !== null;
   for (const row of rows.values()) renderRow(row);
-  const more = [...(latest?.keys() ?? [])].filter((key) => !rows.has(key)).length;
+  const shown = [...rows.values()].filter(isInSight).length;
+  const more = [...(latest?.values() ?? [])].filter((row) => !rows.has(row.key) && isInSight(row)).length;
   byId("archive-more").hidden = one || !more;
   byId("archive-more").textContent = t("archive.more", { n: more });
-  byId("archive-table").hidden = one || !rows.size;
-  byId("archive-empty").hidden = !latest || Boolean(one ? single : rows.size || more);
+  byId("archive-table").hidden = one || !shown;
+  byId("archive-empty").hidden = !latest || Boolean(one ? single : shown || more);
   byId("archive-empty").textContent = one ? notHere(id) : t("archive.empty");
-  byId("archive-actions").hidden = one ? !single : !rows.size;
+  byId("archive-actions").hidden = one ? !single : !shown;
   renderAll();
   renderEntry(one);
   renderActions(one);
@@ -243,7 +260,7 @@ function renderArchive() {
 
 function renderAll() {
   const all = byId("archive-all");
-  const able = [...rows.values()].filter(canDelete).length;
+  const able = [...rows.values()].filter((row) => canDelete(row) && isInSight(row)).length;
   all.disabled = !able;
   all.checked = able > 0 && picked.size === able;
   all.indeterminate = picked.size > 0 && !all.checked;
@@ -255,16 +272,27 @@ function notHere(id) {
   return t(onBoard.get(id) ? "archive.isOpen" : "archive.notOnBoard");
 }
 
+/** The title of an ask or, without one, that this is the archive, and with several projects whose. */
+function renderTitle(text) {
+  const heading = byId("archive-title");
+  const key = !text && isShared ? archiveProject() : null;
+  const drawn = JSON.stringify([text, key, key !== null && [projectName(key), lettersOf(key)]]);
+  if (heading.dataset.drawn === drawn) return;
+  heading.dataset.drawn = drawn;
+  heading.classList.toggle("whose", key !== null);
+  if (key === null) heading.textContent = text || t("archive.name");
+  else heading.replaceChildren(icon("archive"), el("span", { textContent: `${t("archive.name")}:` }), " ", chip(key), quoted(projectName(key)));
+}
+
 function renderEntry(one) {
   const shown = one ? single : null;
-  const title = shown?.ask.title ?? t(one && latest ? "archive.notHere" : "archive.name");
-  if (byId("archive-title").textContent !== title) byId("archive-title").textContent = title;
+  renderTitle(shown?.ask.title ?? (one && latest ? t("archive.notHere") : ""));
   byId("archive-about").hidden = one && !shown;
   byId("archive-about").textContent = shown
-    ? t("archive.one", { role: shown.ask.role, ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
-    : t("archive.about");
+    ? t(isShared ? "archive.oneProject" : "archive.one", { role: whose(shown.ask), ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
+    : t(isShared ? "archive.aboutProject" : "archive.about");
   const entry = byId("archive-entry");
-  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, refLinks]) : "";
+  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, linksOf(shown.ask)]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;
@@ -361,8 +389,8 @@ function tellArchive(...parts) {
 }
 
 /** For what the owner has to read, if they have gone to the open asks while a change was on its way. */
-function backToArchive() {
-  if (!place().archive) goTo("#archive");
+function backToArchive(ask) {
+  if (!place().archive) goTo(archiveHome(projectOf(ask)));
 }
 
 function askToReopen() {
@@ -380,9 +408,9 @@ function askToReopen() {
     // The sign-in has ended meanwhile, and the form says so.
     if (!signIn) return null;
     return () => {
-      if (text) backToArchive();
+      if (text) backToArchive(ask);
       tellArchive(text ?? "");
-      if (!text || lost) returning = { key, id: ask.id, lost };
+      if (!text || lost) returning = { key, ask, lost };
       readAgain();
     };
   });
@@ -390,22 +418,22 @@ function askToReopen() {
 
 /** Once the board shows it as open, it is there to be answered. */
 function backToOpen() {
-  const { key, id, lost } = returning;
+  const { key, ask: { id }, ask: reopened, lost } = returning;
   returning = null;
   const card = [...cards.values()].find(({ ask, closed, gone }) => ask.id === id && !closed && !gone);
   if (card) {
-    if (place().archive) goTo("");
+    if (place().archive) goTo("", true);
     card.returned();
     return;
   }
-  backToArchive();
+  backToArchive(reopened);
   if (latest.has(key)) tellArchive(t("reopen.notAgain"));
   else if (!onBoard.has(id)) tellArchive(refused("not_found")[0]);
   else tellArchive(lost ? refused("end_moved")[0] : t("reopen.endedAgain"));
 }
 
 function askToDelete() {
-  const asks = chosen().map(({ key, ask }) => ({ key, id: ask.id, title: ask.title, endedAt: boardEnd(ask) }));
+  const asks = chosen().map(({ key, ask }) => ({ key, id: ask.id, project: ask.project, title: ask.title, endedAt: boardEnd(ask) }));
   const several = asks.length > 1;
   const rest = asks.length > MOST_NAMED && t("delete.rest", { n: asks.length - MOST_NAMED });
   tellArchive("");
@@ -439,8 +467,8 @@ async function deleteAll(asks) {
   }
   return () => {
     // Its address names nothing any more.
-    if (single && deleted.some(({ key }) => key === single.key)) history.replaceState(null, "", "#archive");
-    if (failed || kept.length) backToArchive();
+    if (single && deleted.some(({ key }) => key === single.key)) history.replaceState(null, "", archiveHome(projectOf(asks[0])));
+    if (failed || kept.length) backToArchive(asks[0]);
     showPlace();
     tellDeleted(deleted, kept, failed?.text ?? "");
     if (failed?.lost) unsure = { asks: asks.filter((ask) => !deleted.includes(ask) && !kept.includes(ask)), deleted, kept };
@@ -470,7 +498,7 @@ function settleDoubt() {
 
 byId("archive-all").addEventListener("change", ({ target }) => {
   picked.clear();
-  if (target.checked) for (const row of rows.values()) if (canDelete(row)) picked.add(row.key);
+  if (target.checked) for (const row of rows.values()) if (canDelete(row) && isInSight(row)) picked.add(row.key);
   tellArchive("");
   renderArchive();
 });
@@ -484,4 +512,9 @@ byId("archive-delete").addEventListener("click", askToDelete);
 // Loaded again in the full window of a picture, which is gone with the old document.
 if (history.state?.full) history.replaceState({ followed: true }, "");
 // The door's own listener comes first and takes a device's code out of the address.
-window.addEventListener("hashchange", moved);
+window.addEventListener("hashchange", () => {
+  moved();
+  // A step back in the browser is no press on the page.
+  isHere();
+  seesList();
+});

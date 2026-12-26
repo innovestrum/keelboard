@@ -15,7 +15,8 @@ use std::time::Duration;
 use keelboard::http::{router, Board, HostPolicy};
 use keelboard::listening::Patience;
 use keelboard::{
-    Access, Api, Backups, Config, Door, Language, Limits, Relayed, Role, Store, Templates,
+    Access, Api, Backups, Config, Door, Language, Limits, ProjectKey, Relayed, Role, Store,
+    Templates,
 };
 use serde_json::{json, Map, Value};
 
@@ -39,11 +40,15 @@ fn role() -> Role {
     Role::new("engineering").unwrap()
 }
 
-/// Whose ask this is: only that role may correct, settle or withdraw it.
-fn role_in(ask: &Value) -> Role {
-    ask["role"]
-        .as_str()
-        .map_or_else(role, |name| Role::new(name).unwrap())
+/// Whose ask this is: only that role of its project, which stands in the id, may correct, settle or withdraw it.
+fn role_in(id: &str, ask: &Value) -> Role {
+    let name = ask["role"].as_str();
+    let role = name.map_or_else(role, |name| Role::new(name).unwrap());
+    role.of(id.split_once(':').map(|(project, _)| key(project)))
+}
+
+fn key(project: &str) -> ProjectKey {
+    ProjectKey::new(project).unwrap()
 }
 
 /// The board the browser looks at. The script steers it with one JSON line per step.
@@ -219,6 +224,9 @@ impl Bench {
                 if let Some(secs) = step["autoSend"].as_u64() {
                     self.auto_send = Duration::from_secs(secs);
                 }
+                if let Some(name) = self.project_name.clone() {
+                    self.store(move |s| s.meet_own(&name)).unwrap();
+                }
                 self.start();
                 json!(format!("http://{}", self.addr))
             }
@@ -293,8 +301,16 @@ impl Bench {
                 let ask = step["ask"].clone();
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().map(|a| a.version);
-                    s.push(&role_in(&ask), &id, ask, version).unwrap();
+                    s.push(&role_in(&id, &ask), &id, ask, version).unwrap();
                 });
+                Value::Null
+            }
+            // A project says its name. Its key is in the place of an id.
+            "project" => {
+                let name = step["name"].as_str().unwrap().to_owned();
+                let links = serde_json::from_value(step["refLinks"].clone()).unwrap_or_default();
+                let role = role().of(Some(key(&id)));
+                self.store(move |s| s.name_project(&role, &name, &links).unwrap());
                 Value::Null
             }
             "settle" => {
@@ -302,7 +318,7 @@ impl Bench {
                 self.store(move |s| {
                     // None on a removed ask: its agent has seen the removal.
                     let answer = s.answer(&id).unwrap().map(|a| a.version);
-                    let role = role_in(&s.ask(&id).unwrap().unwrap().doc);
+                    let role = role_in(&id, &s.ask(&id).unwrap().unwrap().doc);
                     s.settle(&role, &id, answer, record.as_deref()).unwrap();
                 });
                 Value::Null
@@ -314,7 +330,7 @@ impl Bench {
                 let choices = serde_json::from_value(given["choices"].clone()).unwrap();
                 self.store(move |s| {
                     let ask = s.ask(&id).unwrap().unwrap();
-                    let role = role_in(&ask.doc);
+                    let role = role_in(&id, &ask.doc);
                     let relayed = Relayed {
                         id,
                         version: ask.version,

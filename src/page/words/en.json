@@ -80,11 +80,52 @@
   "list.ended": "Ended",
   "list.new": "New ask: {titles}",
   "list.notShown": "{title} (from {role}, not in the list now)",
+  "list.notShownProject": "{title} (project {role}, not in the list now)",
   "list.empty": "There is no open ask. A new one comes in here by itself.",
   "list.emptyRole": "There is no open ask from {role}.",
+  "list.waitingAll": {
+    "one": "{n} ask waits",
+    "other": "{n} asks wait"
+  },
+  "list.waitingShort": {
+    "one": "{n} waits",
+    "other": "{n} wait"
+  },
+  "list.nothingShort": "Nothing waits",
+  "list.elsewhere": "{n} elsewhere",
+  "list.newIn": "new: {name}",
+  "list.stillOpen": {
+    "one": "Still open: {n} ask",
+    "other": "Still open: {n} asks"
+  },
+  "list.emptyProject": "Nothing waits for you in this project right now. A new ask comes in here by itself.",
   "roles.name": "Whose asks",
   "roles.all": "All",
+  "project.none": "Unnamed project",
+  "project.names": "Projects",
+  "project.all": "All projects",
+  "project.together": "All projects together",
+  "project.find": "Name of the project",
+  "project.notFound": "There is no such project.",
+  "project.idle": "No open asks now",
+  "project.ready": "Ready {n}",
+  "project.mark": {
+    "one": "{name}: {n} ask waits",
+    "other": "{name}: {n} asks wait"
+  },
+  "project.markNew": {
+    "one": "{name}: {n} ask waits, with a new one",
+    "other": "{name}: {n} asks wait, with a new one"
+  },
+  "project.more": "{n} more, list of projects",
+  "project.archive": "Archive: {name}, {n}",
+  "project.toIt": "To the project {name}",
+  "project.next": {
+    "one": "Next: {name}, {n} ask",
+    "other": "Next: {name}, {n} asks"
+  },
   "ask.from": "From {role}, {ago}",
+  "ask.fromProject": "Project {project}",
   "ask.why": "Why now:",
   "ask.blocks": "Waits for your answer:",
   "ask.showLess": "Show less",
@@ -207,6 +248,7 @@
   "tag.answeredBefore": "Answered before the question changed",
   "tag.direct": "Answered by a program",
   "tag.directLater": "Put off by a program",
+  "tag.new": "New",
   "fate.removed": "Removed by you {ago}",
   "fate.settled": "Taken on by the agent {ago}",
   "fate.relayed": "Relayed by the agent {role} {ago}",
@@ -275,6 +317,14 @@
     "one": "{n} answer will be sent in {time}. Press any key to wait.",
     "other": "{n} answers will be sent in {time}. Press any key to wait."
   },
+  "send.elsewhere": {
+    "one": "{n} ready stays, in another project",
+    "other": "{n} ready stay, in another project"
+  },
+  "send.elsewhereMany": {
+    "one": "{n} ready stays, in other projects",
+    "other": "{n} ready stay, in other projects"
+  },
   "way.lost": "Not confirmed yet",
   "way.refused": "Not sent: see why",
   "way.changed": "Question changed: check it",
@@ -307,6 +357,8 @@
   "keys.side": "side by side",
   "keys.zoom": "zoom",
   "keys.space": "Space",
+  "keys.otherProject": "with {shift} project",
+  "keys.otherArchive": "with {shift} another archive",
   "archive.name": "Archive",
   "archive.about": "Asks that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.",
   "archive.toOpen": "Back to the open asks",
@@ -336,6 +388,7 @@
   "archive.notOnBoard": "This ask is not on the board. It was deleted, or it left by itself after it had ended.",
   "archive.notHere": "Not in the archive",
   "archive.one": "From {role}, asked {ago}. Ended: {at}.",
+  "archive.oneProject": "Project {role}, asked {ago}. Ended: {at}.",
   "archive.older": "given before the question changed. The board doesn't have what the option said then.",
   "archive.reason": "The agent's reason:",
   "archive.answer": "Answer:",
@@ -359,6 +412,13 @@
   "archive.replacedShut": "The agent has replaced this ask with a newer one, so it can't be reopened.",
   "archive.withdrawnShut": "The agent has withdrawn this ask, so it can't be reopened.",
   "archive.andMore": " and {n} more",
+  "archive.open": "Open asks",
+  "archive.openShort": "Open",
+  "archive.count": {
+    "one": "Archive · {n} ask",
+    "other": "Archive · {n} asks"
+  },
+  "archive.aboutProject": "Asks of this project that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.",
   "reopen.do": "Reopen",
   "reopen.busy": "Reopening…",
   "reopen.title": "Reopen this ask?",

@@ -195,8 +195,10 @@ fn look_for(client: &Client, call: &Call, asked: &Asked, beside: &str) -> Result
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
     let linked = beside.split(&link).skip(1).filter_map(|rest| {
-        rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-            .next()
+        let mut address = rest.split(|c: char| !(c.is_ascii_alphanumeric() || "-:".contains(c)));
+        // In a link the project stands in front.
+        let id = address.next()?.trim_end_matches(':');
+        id.rsplit(':').next()
     });
     let linked: Vec<_> = linked.collect();
     if open_asks(&mine).any(|ask| linked.iter().any(|id| ask["id"] == **id)) {

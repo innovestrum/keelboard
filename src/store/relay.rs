@@ -42,13 +42,13 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, &id)?;
-        let before = read_answer(&tx, &id)?;
+        let before = read_answer(&tx, &live.id)?;
         if live.doc.get("removedAt").is_none() {
             refuse_settled(&live, before.as_ref())?;
         }
         check_open(&live)?;
         refuse_answered(&tx, &live)?;
-        refuse_reopened(&tx, before.as_ref(), &id)?;
+        refuse_reopened(&tx, before.as_ref(), &live.id)?;
         check_version(&live, version)?;
         check_said(&live, choice.as_deref(), choices, quote.as_deref())?;
         let via = Via::Relayed {
@@ -66,7 +66,7 @@ impl Store {
         if let Some(later) = before.as_ref().and_then(put_off_with) {
             doc["later"] = later;
         }
-        let answer = put_answer(&tx, &id, before.as_ref(), doc)?;
+        let answer = put_answer(&tx, &live.id, before.as_ref(), doc)?;
         let patch = json!({ "status": "settled", "settledAt": now });
         let ask = change(&tx, live, patch)?;
         // Neither quote nor link: the log outlives the ask, and holds no text (ADR-0012).

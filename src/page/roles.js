@@ -1,8 +1,8 @@
 "use strict";
 
-// Whose asks the list shows, and in which order (ADR-0009): a filter by role, and asks about one topic next to
-// each other. The filter hides no ask that is open or holds something the owner hasn't sent, so the button that
-// sends counts nothing out of sight.
+// Whose asks the list shows, and in which order (ADR-0009): a filter by role, or by project once there are several
+// (ADR-0025), and asks about one topic next to each other. A role hides no ask that is open or holds something the
+// owner hasn't sent. A project hides all of the others, so what the list doesn't have isn't sent either (sending.js).
 
 /** Kept in the tab only: a new one shows every role, so no ask stays out of sight for days. */
 const ONLY_ROLE = "keelboard.only-role";
@@ -16,8 +16,8 @@ function storedRole() {
   }
 }
 
-const isOfRole = (card) => !onlyRole || card.ask.role === onlyRole;
-const isListed = (card) => isOfRole(card) || card === opened || card.isUnsent;
+const isInView = (card) => (isShared ? isOfShown(card) : !onlyRole || card.ask.role === onlyRole);
+const isListed = (card) => isInView(card) || (!isShared && (card === opened || card.isUnsent));
 
 function keepRole(role) {
   onlyRole = role;
@@ -31,8 +31,8 @@ function keepRole(role) {
 /** With no role, or with the one that is shown already, all of them. */
 function showOnly(role) {
   keepRole(role === onlyRole ? "" : role);
-  if (!opened || !isOfRole(opened)) {
-    const those = ordered().filter(isOfRole);
+  if (!opened || !isInView(opened)) {
+    const those = ordered().filter(isInView);
     const first = those.find(isUntouched) ?? those.find((card) => !card.done);
     if (first) openCard(first);
     showNothing();
@@ -43,28 +43,34 @@ function showOnly(role) {
 
 /** The owner has come back, and the role has nothing here any more: an empty list would hide what waits. */
 function leaveEmptyRole() {
-  if (![...cards.values()].some(isOfRole)) keepRole("");
+  if (![...cards.values()].some(isInView)) keepRole("");
 }
 
 // ---- the order ----
 
 const topicOf = ({ ask }) => ask.refs?.topic ?? null;
+/** In two projects the same text is about two things. */
+const thingOf = (card) => (topicOf(card) === null ? null : JSON.stringify([card.ask.project, topicOf(card)]));
 
-/** As they arrived, and those about one topic with the first of them, whatever has become of each. */
+/**
+ * As they arrived, and those about one topic with the first of them, whatever has become of each. The asks of one
+ * project stand beside each other, and the projects always in the same order.
+ */
 function ordered() {
   const all = [...cards.values()];
   const places = new Map();
   all.forEach((card, at) => {
-    const topic = topicOf(card);
+    const topic = thingOf(card);
     if (topic !== null && !places.has(topic)) places.set(topic, at);
   });
-  const placeOf = new Map(all.map((card, at) => [card, places.get(topicOf(card)) ?? at]));
-  return all.sort((a, b) => placeOf.get(a) - placeOf.get(b));
+  const placeOf = new Map(all.map((card, at) => [card, places.get(thingOf(card)) ?? at]));
+  const projectAt = new Map(all.map((card) => [card, isShared ? projectKeys.indexOf(projectOf(card.ask)) : 0]));
+  return all.sort((a, b) => projectAt.get(a) - projectAt.get(b) || placeOf.get(a) - placeOf.get(b));
 }
 
 /** Rows of one topic beside each other are tied together, and the first one says what they are about. */
 function tie(group) {
-  const isSame = (a, b) => Boolean(a && b) && topicOf(a) !== null && topicOf(a) === topicOf(b);
+  const isSame = (a, b) => Boolean(a && b) && thingOf(a) !== null && thingOf(a) === thingOf(b);
   group.forEach((card, at) => {
     const [before, after] = [isSame(group[at - 1], card), isSame(card, group[at + 1])];
     card.item.classList.toggle("tied", before || after);
@@ -76,45 +82,57 @@ function tie(group) {
 
 // ---- the filter ----
 
-/** Roles whose last ask has left the list by itself. Without their buttons all below would move under the owner's eyes. */
-const leftRoles = new Set();
-function keepRoleButton(role) {
-  if (!byId("roles").hidden) leftRoles.add(role);
+/** What a button of the filter stands for: a project, or in one alone the role. A role's name has no `:`. */
+const sourceOf = (ask) => (isShared ? `${projectOf(ask)}:` : ask.role);
+/** Those whose last ask has left the list by itself. Without their buttons the others would move under the owner's eyes. */
+const leftSources = new Set();
+
+function dropLeftSources() {
+  if (!leftSources.size) return;
+  leftSources.clear();
+  renderFilter();
 }
 
-function dropLeftRoles() {
-  if (!leftRoles.size) return;
-  leftRoles.clear();
+/** The one that there is something to choose from: projects, roles, or none. */
+function renderFilter() {
+  renderHead();
   renderRoles();
 }
 
-/** With one role there is nothing to choose, and its name says nothing new in a row. */
+/** With one there is nothing to choose, and its name says nothing new in a row. */
 function renderRoles() {
-  const all = [...cards.values()];
-  const inList = new Set([...all.map(({ ask }) => ask.role), ...(onlyRole ? [onlyRole] : []), ...leftRoles]);
-  const inArchive = [...(latest?.values() ?? [])].map(({ ask }) => ask.role);
-  document.body.classList.toggle("roles", new Set([...inList, ...inArchive]).size > 1);
+  const all = isShared ? [] : [...cards.values()];
+  const inArchive = isShared ? [] : [...(latest?.values() ?? [])].map(({ ask }) => ask.role);
+  const kept = [...leftSources].filter((source) => !source.endsWith(":"));
+  const inList = new Set([...all.map(({ ask }) => ask.role), ...(onlyRole ? [onlyRole] : []), ...kept]);
+  // With several projects a role shows only where it says something: `roleIn`.
+  document.body.classList.toggle("roles", isShared || new Set([...inList, ...inArchive]).size > 1);
   const box = byId("roles");
-  box.hidden = !signIn || inList.size < 2;
+  box.hidden = !signIn || isShared || inList.size < 2;
   const waiting = (role) => all.filter((card) => card.waiting && (!role || card.ask.role === role)).length;
   const roles = box.hidden ? [] : ["", ...[...inList].sort()];
   // The same buttons, or one would lose the focus with each update.
-  const known = new Map([...box.children].map((chip) => [chip.dataset.role, chip]));
-  const chips = roles.map((role) => {
-    const chip = known.get(role) ?? chipOf(role);
-    chip.ariaPressed = String(role === onlyRole);
-    chip.lastChild.textContent = waiting(role) || "";
-    return chip;
+  const known = new Map([...box.children].map((button) => [button.dataset.role, button]));
+  const buttons = roles.map((role) => {
+    const button = known.get(role) ?? roleButton(role);
+    button.ariaPressed = String(role === onlyRole);
+    button.lastChild.textContent = waiting(role) || "";
+    return button;
   });
-  if (chips.length === box.children.length && chips.every((chip, at) => chip === box.children[at])) return;
-  const focused = document.activeElement;
-  box.replaceChildren(...chips);
-  if (chips.includes(focused)) focused.focus({ preventScroll: true });
+  inPlaceOf(box, buttons);
 }
 
-function chipOf(role) {
-  const chip = el("button", { type: "button" }, role ? quoted(role) : t("roles.all"), " ", el("span", {}));
-  chip.dataset.role = role;
-  chip.addEventListener("click", () => showOnly(role));
-  return chip;
+function roleButton(role) {
+  const button = el("button", { type: "button" }, role ? quoted(role) : t("roles.all"), " ", el("span", {}));
+  button.dataset.role = role;
+  button.addEventListener("click", () => showOnly(role));
+  return button;
+}
+
+/** Puts these nodes into the box, and only if they aren't there: what has the focus keeps it. */
+function inPlaceOf(box, nodes) {
+  if (nodes.length === box.children.length && nodes.every((node, at) => node === box.children[at])) return;
+  const focused = document.activeElement;
+  box.replaceChildren(...nodes);
+  if (focused !== document.activeElement && box.contains(focused)) focused.focus({ preventScroll: true });
 }

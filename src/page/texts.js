@@ -9,7 +9,7 @@ const FILE_URL = /^\/_blob\/[0-9a-f]{32}$/;
 /** Fills the parts of the template `texts`, the question and the options; `name` groups the options of one ask. */
 function showTexts({ question, refs, story, why, blocks, context, files, data, options }, ask, name) {
   question.textContent = ask.question;
-  refs.replaceChildren(...Object.entries(ask.refs ?? {}).map(refView).filter(Boolean));
+  refs.replaceChildren(...Object.entries(ask.refs ?? {}).map((ref) => refView(ref, linksOf(ask))).filter(Boolean));
   refs.hidden = !refs.childElementCount;
   // One of these may go on in the next column. A shorter one stays whole.
   const isLong = (text) => linesIn([text]) > LONG;
@@ -139,22 +139,22 @@ function isThisBoard({ origin, hostname, port }) {
   return port === location.port && [hostname, location.hostname].every((name) => THIS_COMPUTER.test(name));
 }
 
-/** Where the board leads refs by their name, as it is configured: an address with `{}` for the ref's text. */
-let refLinks = {};
-
-/** The ref is an address itself, or the board knows where refs of this name lead. */
-function refAddress(name, text) {
+/**
+ * The ref is an address itself, or its project has one in `links` for refs of this name, with `{}` for the ref's
+ * text.
+ */
+function refAddress(name, text, links) {
   const protocols = ["https:", "http:"];
   const own = webAddress(text, protocols);
-  if (own || !Object.hasOwn(refLinks, name)) return own;
+  if (own || !Object.hasOwn(links, name)) return own;
   // As a part of a path they would lead out of it, also encoded.
   if (/^\.\.?$/.test(text)) return null;
-  return webAddress(refLinks[name].replace("{}", () => encodeURIComponent(text)), protocols);
+  return webAddress(links[name].replace("{}", () => encodeURIComponent(text)), protocols);
 }
 
 /** The host always shows, whole. A ref that leads nowhere is the agent's own, and the owner needn't see it. */
-function refView([name, text]) {
-  const href = refAddress(name, text);
+function refView([name, text], links) {
+  const href = refAddress(name, text, links);
   if (!href) return null;
   const { host, pathname, search, hash } = new URL(href);
   const isOwn = webAddress(text, ["https:", "http:"]) === href;

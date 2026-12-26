@@ -10,7 +10,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use super::text::{key_in, shown};
-use crate::model::Role;
+use crate::model::{ProjectKey, Role};
 
 const PREFIX: &str = "kbr_";
 const DIGITS: usize = 64;
@@ -26,11 +26,28 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// For the one header that carries it.
+    /// The same in `project` (ADR-0025). A token was made for a role of the board's own project and stays that.
+    #[must_use]
+    pub fn of(self, project: Option<ProjectKey>) -> Self {
+        match self {
+            Caller::Token(_) => self,
+            Caller::Role(role) => Caller::Role(role.of(project)),
+        }
+    }
+
+    pub fn project(&self) -> Option<&ProjectKey> {
+        match self {
+            Caller::Token(_) => None,
+            Caller::Role(role) => role.project(),
+        }
+    }
+
+    /// For the one header that carries it. An older board refuses one with a project, and so nothing of this
+    /// project gets among the asks of the one that board is for.
     pub(super) fn authorization(&self) -> String {
         match self {
             Caller::Token(token) => format!("Bearer {}", token.0),
-            Caller::Role(role) => format!("Role {role}"),
+            Caller::Role(role) => format!("Role {}", role.key()),
         }
     }
 }
@@ -46,7 +63,7 @@ impl fmt::Debug for Token {
 
 #[derive(Debug, Error)]
 pub enum TokenError {
-    #[error("which role is this? In the folder of a project that is connected (`keelboard connect`) it needs no name. For another board on this computer set KEELBOARD_ROLE_NAME, such as engineering. For an outside door set KEELBOARD_TOKEN_FILE to a file with the role's token that only you can read")]
+    #[error("which role is this? In the folder of a project that is on the board (`keelboard join`) it needs no name. For another board on this computer set KEELBOARD_ROLE_NAME, such as engineering. For an outside door set KEELBOARD_TOKEN_FILE to a file with the role's token that only you can read")]
     Missing,
     /// One of the two would be ignored, and the asks would come up under a role that nobody expects.
     #[error("KEELBOARD_ROLE_NAME and a token are both set: keep the name for a board on this computer, or the token, which says the role by itself")]

@@ -20,7 +20,7 @@ use tokio::task::spawn_blocking;
 
 use super::Refused;
 use crate::access::{self, files_key, is_sign_in, Access, AccessError, Holder, News, SignIns};
-use crate::model::{OwnerAuth, Role};
+use crate::model::{with_project, OwnerAuth, Role};
 
 /// The files cookie's name, before the board's id. A cookie goes to every port of its host, so two
 /// boards on one machine would otherwise overwrite each other's.
@@ -122,7 +122,8 @@ impl Door {
         }
     }
 
-    /// Passes a role's token and says whose it is. At home the role's name is enough.
+    /// Passes a role's token and says whose it is. At home the role's name is enough, and its project can stand
+    /// in front of it (ADR-0025). A token is for the board's own project.
     pub(super) async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
         if self.is_home() && bearer(headers).is_none() {
             return named_role(headers).ok_or_else(no_role);
@@ -269,7 +270,7 @@ fn no_role() -> Refused {
     Refused::new(
         StatusCode::UNAUTHORIZED,
         "no_role",
-        "say which role this is, with KEELBOARD_ROLE_NAME or Authorization: Role <name>: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`",
+        "say which role this is, with KEELBOARD_ROLE_NAME or Authorization: Role <name>: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`. In front of it can stand its project: Role <project>:<name>",
     )
 }
 
@@ -305,9 +306,10 @@ pub(super) fn bearer(headers: &HeaderMap) -> Option<&str> {
     authorized(headers, "bearer")
 }
 
-/// The name in the one `Authorization: Role <name>`.
+/// The name in the one `Authorization: Role <name>`, or `Role <project>:<name>`.
 fn named_role(headers: &HeaderMap) -> Option<Role> {
-    Role::new(authorized(headers, "role")?).ok()
+    let (project, name) = with_project(authorized(headers, "role")?).ok()?;
+    Some(Role::new(name).ok()?.of(project))
 }
 
 fn authorized<'a>(headers: &'a HeaderMap, scheme: &str) -> Option<&'a str> {

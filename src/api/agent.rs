@@ -1,6 +1,7 @@
 //! The agents' calls (ADR-0014): `push`, `inbox`, `settle`, `relay`, `withdraw` and `mine`; `template` is in
 //! [`super::template`]. The role is the
-//! one the token was made for, never something a caller says. An agent reads the owner's answer in one
+//! one the token was made for, or at home the one that the caller says, each in its project (ADR-0025). An id in
+//! a call and in its reply is as the project writes it. An agent reads the owner's answer in one
 //! shape wherever it comes up, a refusal included, and gets an ask's texts only when it asks for that one.
 
 use axum::body::Bytes;
@@ -21,7 +22,9 @@ use crate::blobs::BlobId;
 use crate::error::Error;
 use crate::http::{blob_response, Listener};
 use crate::listening::{Fetched, ToldProblems};
-use crate::model::{is_name_byte, Exchange, Problems, Relayed, Role, Versioned};
+use crate::model::{
+    is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Role, Versioned,
+};
 use crate::store::templates::{as_pushed, named_in};
 use crate::store::Store;
 
@@ -221,11 +224,15 @@ fn put_up(
 fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
     let answer = store.answer(&pushed.ask.id)?;
     let mut reply = json!({
-        "id": pushed.ask.id,
+        "id": short_id(&pushed.ask.id),
         "version": pushed.ask.version,
         "state": state(&pushed.ask, answer.as_ref()),
         "long": pushed.long,
     });
+    if project_in(&pushed.ask.id).is_some() {
+        // Where the page has it, behind the `#`.
+        reply["address"] = pushed.ask.id.clone().into();
+    }
     if let Some(template) = saved_in(&pushed.ask) {
         reply["template"] = template;
     }
@@ -234,7 +241,7 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
         reply["dataLacks"] = lacks.into();
     }
     if let Some(Exchange { ask, answer }) = pushed.replaced {
-        reply["replaced"] = json!({ "id": ask.id });
+        reply["replaced"] = json!({ "id": short_id(&ask.id) });
         put_answer(&mut reply["replaced"], &ask, answer.as_ref());
     }
     Ok(reply)
@@ -360,7 +367,7 @@ async fn next_inbox(
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
         // The token may have ended during the wait.
-        api.door.role(headers).await?;
+        api.role(headers).await?;
     }
 }
 
@@ -393,7 +400,7 @@ fn inbox_entry(Exchange { ask, answer }: &Exchange, problems: Option<&Problems>)
         None if is_removed(ask) => json!({ "kind": "removed", "at": ask.doc["removedAt"] }),
         None => json!({ "kind": "problem" }),
     };
-    entry["id"] = ask.id.clone().into();
+    entry["id"] = short_id(&ask.id).into();
     put_problems(&mut entry, ask, problems);
     if let Some(refs) = ask.doc.get("refs") {
         entry["refs"] = refs.clone();
@@ -463,7 +470,7 @@ async fn withdraw(
 fn withdrawn_reply(Exchange { ask, answer }: &Exchange) -> Value {
     // A draft is deleted at once, so no state of the board is left to name.
     let state = if ask.is_draft() { "gone" } else { "withdrawn" };
-    let mut reply = json!({ "id": ask.id, "version": ask.version, "state": state });
+    let mut reply = json!({ "id": short_id(&ask.id), "version": ask.version, "state": state });
     put_answer(&mut reply, ask, answer.as_ref());
     reply
 }
@@ -498,7 +505,8 @@ async fn mine(
         Some(id) => {
             let exchange = s.readable(&role, id)?;
             let mut reply = whole(&exchange);
-            put_problems(&mut reply, &exchange.ask, s.problems(id)?.as_ref());
+            let problems = s.problems(&exchange.ask.id)?;
+            put_problems(&mut reply, &exchange.ask, problems.as_ref());
             Ok(reply)
         }
         None => list(s, &role),
@@ -513,7 +521,7 @@ fn wanted(query: &str) -> Option<(Option<String>, Option<BlobId>)> {
         Some((id, file)) => (id, Some(BlobId::parse(file)?)),
         None => (query, None),
     };
-    let is_id = !id.is_empty() && id.bytes().all(is_name_byte);
+    let is_id = !id.is_empty() && id.bytes().all(|b| is_name_byte(b) || b == b':');
     is_id.then(|| (Some(id.to_owned()), file))
 }
 
@@ -526,7 +534,7 @@ fn list(store: &Store, role: &Role) -> crate::Result<Value> {
         let refs = ask.doc.get("refs");
         let topic = refs.and_then(|r| r.get("topic")).and_then(Value::as_str);
         let mut entry = json!({
-            "id": ask.id,
+            "id": short_id(&ask.id),
             "version": ask.version,
             "state": state,
             "alsoAsked": topic.is_some_and(|topic| topics.contains(topic)),
@@ -552,7 +560,7 @@ fn list(store: &Store, role: &Role) -> crate::Result<Value> {
 /// An ask with its texts, and what the owner said to it.
 fn whole(Exchange { ask, answer }: &Exchange) -> Value {
     let mut reply = json!({
-        "id": ask.id,
+        "id": short_id(&ask.id),
         "version": ask.version,
         "state": state(ask, answer.as_ref()),
         // As it can be pushed again.

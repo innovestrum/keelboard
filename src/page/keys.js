@@ -4,8 +4,11 @@
 // the keyboard, so they are the same in a Cyrillic layout. None does more than a press on the page would, and only
 // the button itself sends.
 
-/** To the previous and the next ask: the only ones with a modifier. The arrows alone scroll, and go through the options. */
-const ASK_KEYS = ["Alt+ArrowUp", "Alt+ArrowDown"];
+/**
+ * To the previous and the next ask, and to the previous and the next project: the only ones with a modifier. The
+ * arrows alone scroll, and go through the options.
+ */
+const ASK_KEYS = ["Alt+ArrowUp", "Alt+ArrowDown", "Shift+Alt+ArrowUp", "Shift+Alt+ArrowDown"];
 /** Where this browser keeps that the owner has turned them off. */
 const KEYS_OFF = "keelboard.keys-off";
 /** After such a pause in typing a key is meant for the page. */
@@ -66,7 +69,7 @@ function goAlong(by) {
     if (inList.length) goToCard(along(inList, inList.indexOf(opened), by));
     return;
   }
-  const all = [...rows.values()];
+  const all = [...rows.values()].filter(isInSight);
   if (!all.length) return;
   if (place().id !== null) goTo(archiveAddress(along(all, all.indexOf(single), by).ask.id));
   else along(all, all.findIndex(({ root }) => root.contains(document.activeElement)), by).part.title.focus();
@@ -74,7 +77,7 @@ function goAlong(by) {
 
 function toArchiveAndBack() {
   if (!place().archive) {
-    goTo("#archive");
+    goTo(archiveHome());
     return;
   }
   goTo("");
@@ -149,6 +152,8 @@ function turnBack({ timeStamp }) {
 }
 
 const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)], ["KeyA", toArchiveAndBack]];
+/** With one project there is nowhere to go. */
+const PROJECT_MOVES = new Map([[ASK_KEYS[2], () => stepProject(-1)], [ASK_KEYS[3], () => stepProject(1)], ["KeyP", openChooser]]);
 const IN_ARCHIVE = new Map(MOVES);
 const AT_ASKS = new Map([...MOVES, ["KeyN", toNote], ["KeyL", putOff], ["Enter", toSending], ["NumpadEnter", toSending]]);
 /** What they do in a frame, by what the frame says that it can. */
@@ -177,6 +182,7 @@ function actionOf(code) {
   if (code === "Backspace") return withBack() ? turnBack : null;
   const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
   if (shown) return () => shown.press(code);
+  if (isShared && PROJECT_MOVES.has(code)) return PROJECT_MOVES.get(code);
   return (place().archive ? IN_ARCHIVE : AT_ASKS).get(code) ?? null;
 }
 
@@ -224,7 +230,7 @@ window.addEventListener("pointerdown", () => {
   ownDoing();
   isTabbed = false;
 }, true);
-const nameOf = ({ altKey, code }) => `${altKey ? "Alt+" : ""}${code}`;
+const nameOf = ({ altKey, shiftKey, code }) => `${shiftKey ? "Shift+" : ""}${altKey ? "Alt+" : ""}${code}`;
 
 /**
  * Where a template has put the focus, the rest of what the owner types must press and choose nothing, by the browser's
@@ -262,9 +268,9 @@ function isOfControl(control, code) {
 
 function pressed(event) {
   const { code, target } = event;
-  if (event.defaultPrevented || !keysOn || !signIn || byId("question").open) return;
+  if (event.defaultPrevented || !keysOn || !signIn || byId("question").open || chooser.open) return;
   const name = nameOf(event);
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.isComposing) return;
+  if (event.metaKey || event.ctrlKey || (event.shiftKey && !ASK_KEYS.includes(name)) || event.isComposing) return;
   if (isText(target)) {
     if (name !== "Escape" || !opened?.root.contains(target)) return;
     event.preventDefault();
@@ -310,7 +316,7 @@ window.addEventListener("blur", () => {
  */
 function keyFromFrame(code) {
   // In the full window the page has only these two, and both lead out of it.
-  if (!keysOn || (fullStage() && !["KeyN", "Backspace"].includes(code))) return;
+  if (!keysOn || chooser.open || (fullStage() && !["KeyN", "Backspace"].includes(code))) return;
   isInFrame = true;
   if (code === "Backspace") {
     const { back } = withBack()?.part ?? {};
@@ -326,6 +332,7 @@ function keyFromFrame(code) {
     card.unfold();
     card.showOption(option.key).focus({ preventScroll: true });
   } else if (code === "KeyL") card?.part.later.focus();
+  else if (isShared && PROJECT_MOVES.has(code)) PROJECT_MOVES.get(code)();
   else (place().archive ? IN_ARCHIVE : AT_ASKS).get(code)?.();
   ledTo = document.activeElement;
 }
@@ -355,6 +362,8 @@ function renderKeys() {
   legend.classList.toggle("off", !keysOn);
   byId("keys-title").textContent = t(keysOn ? "keys.name" : "keys.areOff");
   byId("keys-switch").textContent = t(keysOn ? "keys.turnOff" : "keys.turnOn");
+  const shift = el("kbd", { textContent: "⇧", ariaLabel: "Shift" });
+  byId("keys-project").replaceChildren(...(isShared ? ["; ", ...tParts(place().archive ? "keys.otherArchive" : "keys.otherProject", { shift })] : []));
   const numbers = askInHand()?.ask.options?.length ?? 0;
   byId("keys-numbers").textContent = (numbers > 1 ? `1–${numbers}` : "1") + (askInHand()?.ask.several ? ", 0" : "");
   const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...stagesShown().flatMap(({ can }) => can)]);

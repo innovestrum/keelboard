@@ -17,6 +17,7 @@ import { layoutChecks } from "./layout.mjs";
 import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
+import { projectChecks } from "./projects.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
@@ -105,7 +106,7 @@ async function show(ids, options) {
 /** Expressions for one card, found by the title the owner sees. */
 const card = (id) => `[...document.querySelectorAll("#open > .card")].find((c) => c.querySelector("h2").textContent.includes("Title ${id}"))`;
 /** Its row in the list. */
-const listed = (id) => `[...document.querySelectorAll("#list button")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
+const listed = (id) => `[...document.querySelectorAll("#list .item")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
 /** What the owner can read of it now: its row, and the rest only while it is the open one. */
 const text = (id) => `[${listed(id)}, ${card(id)}].filter((n) => n?.offsetParent).map((n) => n.innerText).join("\\n")`;
 const says = (id, what) => `${text(id)}.includes(${JSON.stringify(what)})`;
@@ -292,7 +293,7 @@ async function sendAnswer(id, fields, { byProgram = false } = {}) {
   const { version } = asks.find((ask) => ask.id === id);
   const body = JSON.stringify({ ...fields, for: T1, askVersion: version });
   if (byProgram) delete headers["Keelboard-Page"];
-  const reply = await fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers, body });
+  const reply = await fetch(`${base}/api/asks/${encodeURIComponent(id)}/answer`, { method: "POST", headers, body });
   assert.equal(reply.status, 200);
 }
 
@@ -673,6 +674,7 @@ const checks = {
     const page = await browser.open(base);
     await page.load();
     await page.until("the form shows", `document.activeElement.id === "key"`);
+    assert.equal(await page.get("document.title"), "Board");
     const field = await page.get(`(() => {
       const { type, autocomplete, name, form } = document.getElementById("key");
       const user = form.querySelector("input[autocomplete=username]").value;
@@ -3433,6 +3435,8 @@ Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled,
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
+
+Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, seconds, pointAt, tapAt, comeBack, size, SEND, NOTE, away }));
 
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 

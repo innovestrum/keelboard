@@ -1,22 +1,30 @@
-//! `connect`, `disconnect`, `start` and `stop`: the board of the project in whose folder they are called
-//! (ADR-0022). A person reads what they print, and an agent as well.
+//! `join`, `board`, `connect`, `disconnect`, `start` and `stop`: the board of all projects (ADR-0025), and how the
+//! project in whose folder they are called is on it, or has one of its own (ADR-0022). A person reads what they
+//! print, and an agent as well.
 
 use std::env;
 use std::ffi::OsString;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
 use super::UsageError;
 use crate::client::text::{plain, shown};
-use crate::config::ClientConfig;
+use crate::client::Caller;
+use crate::config::{ClientConfig, PROJECT_NAME};
+use crate::hook::{introduce, start_the_board};
 use crate::project::{
-    self, Changes, ConnectError, Project, StartError, Started, StopError, Stopped,
+    self, Changes, ConnectError, Member, Place, Project, Started, StopError, Stopped,
 };
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProjectCommand {
+    /// Onto the board of all projects.
+    Join(Changes),
+    /// That board itself.
+    Board(Changes),
+    /// A board of its own.
     Connect(Changes),
     Disconnect,
     Start,
@@ -27,16 +35,14 @@ pub enum ProjectCommand {
 pub enum ProjectError {
     #[error(transparent)]
     Connect(#[from] ConnectError),
-    #[error("{0} isn't connected: `keelboard connect` does it")]
-    NotConnected(String),
-    #[error("the board didn't start: {0}")]
-    Start(#[from] StartError),
+    #[error("keelboard is left out of {0}: `keelboard join` brings it back")]
+    LeftOut(String),
     #[error(transparent)]
     Stop(#[from] StopError),
 }
 
 /// `KEELBOARD_LANGUAGE=uk`, without the value to take it out, and `--import <file>`.
-pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<ProjectCommand, UsageError> {
+pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Changes, UsageError> {
     let mut changes = Changes::default();
     let mut args = args;
     while let Some(arg) = args.next() {
@@ -55,56 +61,132 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<ProjectComma
     if changes.import.is_some() && changes.settings.contains_key("KEELBOARD_URL") {
         return Err(UsageError::Connect);
     }
-    Ok(ProjectCommand::Connect(changes))
+    Ok(changes)
+}
+
+/// The same without a file: a project brings none along.
+pub(super) fn parse_join(args: impl Iterator<Item = OsString>) -> Result<Changes, UsageError> {
+    let changes = parse(args)?;
+    match changes.import {
+        None => Ok(changes),
+        Some(_) => Err(UsageError::Connect),
+    }
 }
 
 impl ProjectCommand {
     pub(super) fn run(self) -> Result<(), ProjectError> {
         let here = env::current_dir().unwrap_or_default();
-        if let ProjectCommand::Connect(changes) = self {
-            say(&connected(&project::connect(&here, &changes)?));
-            return Ok(());
-        }
-        let project = project::of(&here);
-        let project = project.ok_or_else(|| ProjectError::NotConnected(shown(&here)))?;
-        let folder = shown(project.folder());
-        match self {
+        let said = match self {
+            ProjectCommand::Join(changes) => join(&here, &changes)?,
+            ProjectCommand::Board(changes) => change_the_board(&changes)?,
+            ProjectCommand::Connect(changes) => connected(&project::connect(&here, &changes)?),
             ProjectCommand::Disconnect => {
-                let place = shown(project.place());
-                project.disconnect()?;
-                say(&format!("{folder} isn't connected any more. Its asks and answers stay in {place}, and `keelboard connect` brings them back"));
+                let folder = shown(&project::leave_out(&here)?);
+                format!("keelboard leaves {folder} alone from now on. Its asks and answers are kept. `keelboard join` puts it on the board for all projects, `keelboard connect` gives it a board of its own")
             }
-            ProjectCommand::Stop => match project.stop()? {
-                Stopped::Now => say(&format!("the board of {folder} is stopped. It starts again with the next session of Claude Code there, or with `keelboard start`")),
-                Stopped::Before => say(&format!("the board of {folder} wasn't running")),
-            },
-            _ => {
-                let started = project.start()?;
-                let log = shown(&project.log_path());
-                say(match started {
-                    Started::Now | Started::Before => connected(&project),
-                    Started::Slowly => format!("the board is still starting. Its log is {log}"),
-                    Started::Elsewhere => format!("the board of {folder} runs elsewhere, such as in Docker, and is started there"),
-                }.as_str());
-            }
-        }
+            ProjectCommand::Start => start(&here)?,
+            ProjectCommand::Stop => stop(&here)?,
+        };
+        say(&said);
         Ok(())
     }
 }
 
-/// What somebody has to know about it, one thing on a line.
-fn connected(project: &Project) -> String {
-    let mut lines = vec![format!("project: {}", shown(project.folder()))];
-    if let Ok(ClientConfig { address, caller }) = ClientConfig::for_project(project.folder()) {
-        lines.push(format!("board:   http://{}", address.authority()));
-        if let crate::client::Caller::Role(role) = caller {
-            lines.push(format!("role:    {role}"));
-        }
+fn join(folder: &Path, changes: &Changes) -> Result<String, ProjectError> {
+    let member = project::join(folder, &changes.settings)?;
+    start_the_board()?;
+    if let Err(e) = introduce(&member) {
+        eprintln!(
+            "keelboard: the board doesn't know the project's name yet: {}",
+            plain(&e.to_string())
+        );
     }
-    if project.is_ours() {
-        lines.push(format!("data:    {}", shown(project.place())));
+    Ok(joined(&member))
+}
+
+fn change_the_board(changes: &Changes) -> Result<String, ProjectError> {
+    let (board, _) = project::change_the_board(changes)?;
+    if changes.import.is_some() && !changes.settings.contains_key(PROJECT_NAME) {
+        eprintln!("keelboard: asks from before there were several projects on a board belong to none now. `keelboard board {PROJECT_NAME}=<the name of the project's folder>` says whose they are");
+    }
+    Ok(connected(&board))
+}
+
+fn start(here: &Path) -> Result<String, ProjectError> {
+    let board = match project::place(here) {
+        Place::Own(project) => project,
+        Place::Member(_) | Place::New(_) => return join(here, &Changes::default()),
+        Place::LeftOut => return Err(ProjectError::LeftOut(shown(here))),
+        // A terminal opens in the home folder, and after a restart of the computer the board is off.
+        Place::Nowhere => {
+            start_the_board()?;
+            project::the_board().ok_or(ConnectError::NoHome)?
+        }
+    };
+    Ok(match board.start().map_err(ConnectError::from)? {
+        Started::Now | Started::Before => connected(&board),
+        Started::Slowly => {
+            let log = shown(&board.log_path());
+            format!("the board is still starting. Its log is {log}")
+        }
+        Started::Elsewhere => format!(
+            "{} runs elsewhere, such as in Docker, and is started there",
+            board.whose()
+        ),
+    })
+}
+
+/// Also in a folder without a project: there is only one that can be meant.
+fn stop(here: &Path) -> Result<String, ProjectError> {
+    let board = match project::place(here) {
+        Place::Own(project) => Some(project),
+        _ => project::the_board(),
+    };
+    let Some(board) = board else {
+        return Ok("there is no board yet".into());
+    };
+    let whose = board.whose();
+    Ok(match board.stop()? {
+        Stopped::Now => format!("{whose} is stopped. It starts again with the next session of Claude Code, or with `keelboard start`"),
+        Stopped::Before => format!("{whose} wasn't running"),
+    })
+}
+
+/// What somebody has to know about a board, one thing on a line.
+fn connected(board: &Project) -> String {
+    let mut lines = vec![match board.is_the_board() {
+        true => "for:     all projects".to_owned(),
+        false => format!("project: {}", shown(board.folder())),
+    }];
+    lines.extend(board.address().map(|url| format!("board:   {url}")));
+    if !board.is_the_board() {
+        lines.extend(role(board.folder()));
+    }
+    if board.is_ours() {
+        lines.push(format!("data:    {}", shown(board.place())));
     }
     lines.join("\n")
+}
+
+/// The same about a project on the one board.
+fn joined(member: &Member) -> String {
+    let mut lines = vec![
+        format!("project: {}", shown(member.folder())),
+        format!("name:    {}", member.name()),
+    ];
+    if let Ok(ClientConfig { address, .. }) = ClientConfig::for_project(member.folder()) {
+        let board = address.authority();
+        lines.push(format!("board:   http://{board}, for all projects"));
+    }
+    lines.extend(role(member.folder()));
+    lines.join("\n")
+}
+
+fn role(folder: &Path) -> Option<String> {
+    match ClientConfig::for_project(folder).ok()?.caller {
+        Caller::Role(role) => Some(format!("role:    {role}")),
+        Caller::Token(_) => None,
+    }
 }
 
 /// Not `println!`, which panics on `| head`.

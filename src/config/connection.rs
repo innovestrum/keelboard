@@ -1,5 +1,5 @@
-//! The settings that a connected project has of its own (ADR-0022): the same variables, written down in place
-//! of an environment.
+//! The settings of a board of this computer and of a project on it (ADR-0022, ADR-0025): the same variables,
+//! written down in place of an environment.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -39,11 +39,20 @@ const KNOWN: [&str; 19] = [
     WRITE_TIMEOUT_SECS,
 ];
 
+/// What a project has for itself on the board for all of them.
+const OF_A_MEMBER: [&str; 3] = [PROJECT_NAME, REF_LINKS, ROLE_NAME];
+/// Who calls: no matter of a board that many call.
+const OF_A_CALLER: [&str; 2] = [ROLE_NAME, TOKEN_FILE];
+
 #[derive(Debug, Error)]
 pub enum ConnectionError {
     /// Its value isn't repeated: it can be a token.
     #[error("{0} is no setting of a connection. It takes these: {known}", known = KNOWN.join(", "))]
     Unknown(String),
+    #[error("{0} is no setting of one project on the board for all: those are {known}. `keelboard board` changes the board, and `keelboard connect` gives the project one of its own", known = OF_A_MEMBER.join(", "))]
+    NotOfAMember(String),
+    #[error("{0} is a setting of a project, not of the board for all of them: `keelboard join` in the project takes it")]
+    NotOfTheBoard(&'static str),
     #[error("{0} takes a whole path, from the / on: the board runs in another folder")]
     NotWhole(&'static str),
     #[error("{0}=0 is a port that changes, and this one is written down")]
@@ -52,6 +61,24 @@ pub enum ConnectionError {
     Board(#[from] ConfigError),
     #[error(transparent)]
     Caller(#[from] ClientConfigError),
+}
+
+/// The same for the board of all projects.
+pub(crate) fn check_board(settings: &Settings) -> Result<(), ConnectionError> {
+    let mut callers = OF_A_CALLER.into_iter();
+    match callers.find(|name| settings.contains_key(*name)) {
+        Some(name) => Err(ConnectionError::NotOfTheBoard(name)),
+        None => check_connection(settings),
+    }
+}
+
+/// The same for one of the projects on it.
+pub(crate) fn check_member(settings: &Settings) -> Result<(), ConnectionError> {
+    let mut names = settings.keys();
+    match names.find(|name| !OF_A_MEMBER.contains(&&***name)) {
+        Some(name) => Err(ConnectionError::NotOfAMember(name.clone())),
+        None => check_connection(settings),
+    }
 }
 
 /// Whether a board can start with `settings`, and a caller find it.

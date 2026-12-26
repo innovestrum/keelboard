@@ -35,7 +35,7 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = own_ask(&tx, role, id)?;
-        let mut given = read_answer(&tx, id)?;
+        let mut given = read_answer(&tx, &live.id)?;
         check_settle(&live, given.as_ref(), answer)?;
         if let Some(record) = record {
             let Some(given) = &mut given else {
@@ -329,9 +329,10 @@ pub(super) fn refuse_answered(conn: &Connection, ask: &Versioned) -> Result<Opti
     }
 }
 
+/// The ask that `role` calls `id`.
 pub(super) fn own_ask(conn: &Connection, role: &Role, id: &str) -> Result<Versioned> {
-    let live = live_ask(conn, id)?;
-    check_owner(id, &live.doc, role)?;
+    let live = live_ask(conn, &role.full_id(id)?)?;
+    check_owner(&live.id, &live.doc, role)?;
     Ok(live)
 }
 
@@ -367,6 +368,5 @@ pub(super) fn log(
     ask: &Versioned,
     payload: Value,
 ) -> Result<()> {
-    let role = str_field(&ask.doc, "role");
-    append(tx, at, actor, kind, Some(&ask.id), role, payload).map(drop)
+    append(tx, at, actor, kind, Some(ask), payload).map(drop)
 }

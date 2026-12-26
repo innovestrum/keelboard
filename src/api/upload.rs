@@ -100,7 +100,7 @@ pub(super) async fn receive(
     };
     let files = files.stage(shared).await?;
     // Last, because staging takes a while too.
-    let role = shared.api.door.role(&parts.headers).await?;
+    let role = shared.api.role(&parts.headers).await?;
     Ok((Call(role, call), files))
 }
 
