@@ -1,0 +1,236 @@
+//! A question that Claude writes at the end of a message (ADR-0024). It stays in the chat as it is. In the
+//! background a hook has it on the board too, to be answered in words, and an answer there wakes the session.
+//! Claude spends no words on any of it.
+
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Read};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+
+use super::message::{asks, Asks};
+use super::{
+    cut, ignore_refusal, is_put_off_with_a_note, line_for, short_hash, Asked, Call, Left, Round,
+    State, CALL, LOOK, PREFIX, PUSHED,
+};
+use crate::client::Client;
+use crate::config::{is_attended, ClientConfig};
+
+/// Of what stood before the question, in characters: five comfortable paragraphs (ADR-0008). The chat has all.
+const MOST_BEFORE: usize = 3000;
+/// In characters, about two lines of the page's list.
+const TITLE: usize = 60;
+/// To take one ask back. The owner's message waits for it, and for three such at the most.
+const TAKE_BACK: Duration = Duration::from_secs(2);
+/// Words before a question that Claude comes back to: "Still open from this morning:".
+const LEAD_IN: usize = 6;
+
+/// Puts the question at the end of the message on the board, waits up to `wait` for the answer, and returns
+/// what Claude is to read.
+pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left> {
+    let until = Instant::now() + wait;
+    let call = Call::read(input)?;
+    let (asked, beside) = asked(&call)?;
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let cursor = client.cursor()?;
+    look_for(&client, &call, &asked, &beside)?;
+    let round = Round::new(client.within(CALL), &call, vec![asked])?;
+    let answered = round.wait(cursor, until)?;
+    let answer = answered.iter().find_map(|ask| match &ask.state {
+        State::Answered(words) => Some(for_claude(ask, words)),
+        _ => None,
+    });
+    answer.ok_or(Left::NoQuestion)
+}
+
+/// Claude Code hands this over as a notice of its own and not as the owner's message, which is right. So it
+/// says where Claude can see for itself who has answered.
+fn for_claude(ask: &Asked, words: &str) -> String {
+    format!(
+        "Your question {} has an answer on the owner's board: {}. `mine` with the id {} shows it, and how it was given.",
+        json!(cut(ask.question.clone(), 200)),
+        json!(words),
+        ask.id
+    )
+}
+
+/// The line under a question in the message, for the owner.
+pub(super) fn say_where(call: &Call) -> Result<Value, Left> {
+    let (asked, beside) = asked(call)?;
+    let once = short_hash([&call.session, &asked.question]);
+    let sign = std::env::temp_dir().join(format!("keelboard-said-{once}"));
+    let page = page_for(call, asked, &beside);
+    let is_missing = |left: &Left| left.why_not_on_board().is_some();
+    if page.as_ref().is_err_and(is_missing) && !is_first(&sign) {
+        return page.map(Value::from);
+    }
+    if page.is_ok() {
+        // The next time it is off, that is news again.
+        let _ = fs::remove_file(sign);
+    }
+    Ok(json!({ "systemMessage": line_for(page)? }))
+}
+
+/// The address of the board that takes the question.
+fn page_for(call: &Call, asked: Asked, beside: &str) -> Result<String, Left> {
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    look_for(&client, call, &asked, beside)?;
+    let page = client.page();
+    Round::new(client, call, vec![asked])?;
+    Ok(page)
+}
+
+/// While a question waits Claude may come back to it. That the board doesn't have it is said once: an empty
+/// file remembers it, until the system clears its directory for such.
+fn is_first(sign: &Path) -> bool {
+    let made = OpenOptions::new().write(true).create_new(true).open(sign);
+    !made.is_err_and(|e| e.kind() == ErrorKind::AlreadyExists)
+}
+
+/// The owner has written in the chat, so they have seen the question there. Whether that is the answer only
+/// Claude knows, and asking it would cost a call.
+pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
+    match is_from_claude_code(&call.prompt) {
+        true => Ok(()),
+        false => take_back(call, "You went on in the chat."),
+    }
+}
+
+/// `/clear` leaves the hook that waits running, and an answer would wake a session that knows nothing of it.
+pub(super) fn session_ended(call: &Call) -> Result<(), Left> {
+    take_back(call, "The session that asked has ended.")
+}
+
+fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let asks = in_text(&client.mine()?, call);
+    let client = client.within(TAKE_BACK);
+    let until = Instant::now() + 2 * TAKE_BACK;
+    let mut done = Ok(());
+    for ask in asks.iter().filter(|ask| !is_put_off_with_a_note(ask)) {
+        if Instant::now() > until {
+            return Err(Left::Slow);
+        }
+        // An answer that is there already is on its way to Claude.
+        let id = ask["id"].as_str().unwrap_or_default();
+        done = done.and(ignore_refusal(client.withdraw(id, PUSHED, reason)));
+    }
+    Ok(done?)
+}
+
+/// Such as the end of a task in the background: `<task-notification>` and others of its kind.
+fn is_from_claude_code(prompt: &str) -> bool {
+    let tag = prompt.trim_start().strip_prefix('<');
+    let name = tag.and_then(|tag| tag.split(['>', ' ']).next());
+    name.is_some_and(|name| name.contains('-'))
+}
+
+/// The question at the end of the message as an ask, and what stands beside it. The same message gives the same
+/// one, so that two hooks mean one.
+fn asked(call: &Call) -> Result<(Asked, String), Left> {
+    let Asks {
+        question,
+        rest,
+        beside,
+    } = asks(&call.message).ok_or(Left::NoQuestion)?;
+    if !is_attended() {
+        return Err(Left::Unattended);
+    }
+    let of = short_hash([&call.session, &call.prompt_id, &call.message]);
+    let id = format!("{PREFIX}{of}-1");
+    // The page's list has only the title to tell two of them apart.
+    let title = cut(question.clone(), TITLE);
+    let mut asked = Asked::new(id, &json!({ "question": question, "header": title }))?;
+    let context = last_of(rest);
+    if !context.is_empty() {
+        asked.ask["context"] = json!([context]);
+    }
+    Ok((asked, beside))
+}
+
+/// The last paragraphs, with a sign if some are left out. An ask has room for four texts, so they are one.
+fn last_of(paragraphs: Vec<String>) -> String {
+    let mut left = MOST_BEFORE;
+    let mut last = Vec::new();
+    for text in paragraphs.into_iter().rev() {
+        let length = text.chars().count();
+        if length > left {
+            last.push(match last.is_empty() {
+                true => end_of(&text, MOST_BEFORE),
+                false => "…".into(),
+            });
+            break;
+        }
+        left -= length;
+        last.push(text);
+    }
+    last.reverse();
+    last.join("\n\n")
+}
+
+/// The end of a text is what stands next to the question.
+fn end_of(text: &str, most: usize) -> String {
+    let start = text.char_indices().nth_back(most - 2);
+    format!("…{}", &text[start.map_or(0, |(at, _)| at)..])
+}
+
+/// This session's open asks out of a message.
+fn in_text(mine: &Value, call: &Call) -> Vec<Value> {
+    let is_in_text = |ask: &&Value| call.is_mine(ask) && ask["refs"]["call"].is_null();
+    open_asks(mine).filter(is_in_text).cloned().collect()
+}
+
+fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
+    let asks = mine["asks"].as_array().into_iter().flatten();
+    asks.filter(|ask| {
+        let state = ask["state"].as_str();
+        matches!(state, Some("open" | "later" | "answered" | "reopened"))
+    })
+}
+
+/// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
+/// question that it comes back to while it waits.
+fn look_for(client: &Client, call: &Call, asked: &Asked, beside: &str) -> Result<(), Left> {
+    let mine = client.mine()?;
+    let link = format!("{}/#", client.page());
+    let linked = beside.split(&link).skip(1).filter_map(|rest| {
+        rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .next()
+    });
+    let linked: Vec<_> = linked.collect();
+    if open_asks(&mine).any(|ask| linked.iter().any(|id| ask["id"] == **id)) {
+        return Err(Left::IsUp);
+    }
+    for ask in in_text(&mine, call) {
+        let id = ask["id"].as_str().unwrap_or_default();
+        let up = &client.read(id)?["ask"]["question"];
+        if id != asked.id && is_same(up.as_str().unwrap_or_default(), &asked.question) {
+            return Err(Left::IsUp);
+        }
+    }
+    Ok(())
+}
+
+/// Word for word, or with a few more before one of them. A word more at the end asks something else: "Shall I
+/// commit?" and "Shall I commit and push?"
+fn is_same(up: &str, new: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let text = text.to_lowercase();
+        let words = text.split(|c: char| !c.is_alphanumeric());
+        words
+            .filter(|word| !word.is_empty())
+            .map(Into::into)
+            .collect()
+    };
+    let (up, new) = (words(up), words(new));
+    let (short, long) = if up.len() < new.len() {
+        (up, new)
+    } else {
+        (new, up)
+    };
+    // "Why?" ends many a question.
+    let is_telling = short.concat().chars().count() > 3;
+    let is_led_in = long.ends_with(&short) && long.len() - short.len() <= LEAD_IN;
+    long == short || (is_telling && is_led_in)
+}

@@ -202,6 +202,17 @@ pub(crate) fn plugin_project() -> Option<PathBuf> {
     Some(folder.into())
 }
 
+/// Whether somebody is at the session of Claude Code that has started this. `claude -p` would wait for a hook
+/// in the background, and nobody could answer. An older version says only how it was started.
+pub(crate) fn is_attended() -> bool {
+    match std::env::var("CLAUDE_CODE_SESSION_ATTENDED") {
+        Ok(attended) => attended != "0",
+        Err(_) => {
+            !std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from.starts_with("sdk"))
+        }
+    }
+}
+
 /// Of a board's address.
 pub(crate) fn port_of(url: &str) -> Option<u16> {
     Address::parse(url).ok().map(|address| address.port)

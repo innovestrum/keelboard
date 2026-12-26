@@ -81,7 +81,7 @@ When every sub-issue of the open step is closed:
 
 Rebuilt from scratch, never from memory: open `needs-user` issues plus `ESCALATE`s not yet resumed. Also on "вопросы", "питання", "questions". Each item lives on the board (`ask-board` **push**, once); chat gets one line per ask:
 
-`#issue — the decision in one line → <board url>`
+`#issue — the decision in one line → <page of the ask>`
 
 Answers are read when the background wait ends, at Start, or when the owner says they have answered, never on a hand-back. An ended wait is worked through and started again in the same turn.
 

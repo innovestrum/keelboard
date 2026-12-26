@@ -13,6 +13,17 @@
         ]
       }
     ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "AskUserQuestion",
@@ -58,6 +69,17 @@
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
+          },
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook say-where",
+            "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook question-in-text --wait 72h",
+            "timeout": 259500,
+            "asyncRewake": true
           }
         ]
       }
@@ -69,6 +91,18 @@
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
+            "timeout": 5
           }
         ]
       }

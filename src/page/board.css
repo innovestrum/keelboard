@@ -297,6 +297,7 @@ body:has(textarea:focus) #news-bar { display: none; }
 
 .column p, .column blockquote { margin: 0 0 var(--m); }
 .column .question { margin-bottom: var(--m); }
+.column [data-part="context"] pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .column [data-part="context"] > :last-child { margin-bottom: 0; }
 .column [data-part="context"] p, .column bdi, blockquote { white-space: pre-line; }
 a { color: var(--accent); }

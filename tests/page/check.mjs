@@ -404,7 +404,7 @@ async function endAnew(id) {
 
 // ---- hostile text ----
 
-const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
+const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "code", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
 const payload = (field) => `<img src=x onerror="pwn('${field}')"><b>\u202E${field}</b>`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -422,7 +422,7 @@ async function hostileBoard() {
     question: payload("question"),
     why: payload("why"),
     blocks: `${payload("blocks")} ${wide}`,
-    context: [`${payload("context")}<img src=x onerror="${steal}">`, wide, "javascript:pwn('link')", "</p></section><script>pwn('script')</script>"],
+    context: [`${payload("context")}<img src=x onerror="${steal}">`, `${wide}\n\`\`\`\n${payload("code")}\n\`\`\``, "javascript:pwn('link')", "</p></section><script>pwn('script')</script>"],
     options: [{ key: "a", label: payload("label"), detail: payload("detail") }, { key: "b", label: wide }],
     files: [
       { name: payload("picture"), url: picture },
@@ -468,6 +468,21 @@ async function walkArchive(page) {
 }
 
 const checks = {
+  async "code in a text stands as it is, and stays text"() {
+    base = await board("fresh");
+    const drawing = `+----+\n|  x |<b onclick=pwn()>\n\n+----+${"-".repeat(300)}`;
+    await push("one", { context: [`Wide:\n\`\`\`\n${drawing}\n\`\`\`\nand more`, "~~~~js\n```\n~~~~", "```\nno end"] });
+    const page = await openTab({ phone: true });
+    await page.load();
+    await page.until("the ask shows", card("one"));
+    const seen = await page.get(`[...${card("one")}.querySelectorAll('[data-part="context"] > *')].map((n) => [n.tagName, n.textContent])`);
+    assert.deepEqual(seen, [["P", "Wide:"], ["PRE", drawing], ["P", "and more"], ["PRE", "```"], ["P", "```\nno end"]]);
+    const { font, space } = await page.get(`(({ fontFamily, whiteSpace }) => ({ font: fontFamily, space: whiteSpace }))(getComputedStyle(${card("one")}.querySelector("pre")))`);
+    assert(font.includes("monospace") && space === "pre", `${font}, ${space}`);
+    assert.equal(await page.get("document.documentElement.scrollWidth <= innerWidth"), true, "the page scrolls sideways");
+    return page;
+  },
+
   async "hostile text stays text, in every field and at phone width"() {
     await hostileBoard();
     const page = await openTab({ phone: true });

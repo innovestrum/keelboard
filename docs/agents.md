@@ -107,7 +107,7 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## Claude Code plugin
 
-With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). The first answer counts, and the question goes away in the other place. The plugin brings the skill `/keelboard:setup`, a hook that starts the project's board, hooks around Claude's tool `AskUserQuestion`, the [MCP server](#mcp-server) and a short skill for asking.
+With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md)). The first answer counts, and the question goes away in the other place. Claude does nothing for it and spends no tokens on it. The plugin brings the skill `/keelboard:setup`, a hook that starts the project's board, hooks for Claude's questions, the [MCP server](#mcp-server) and a short skill for asking.
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
@@ -121,22 +121,26 @@ claude plugin install keelboard@keelboard
 | | What happens |
 |---|---|
 | Claude asks one to four questions, with one option to choose or several | They are in the chat, with the board's address below, and on the board together. Once all are answered in one of the two, Claude goes on. It gets the option or all of them, with your note if there is one, or your own words |
-| You answer in the chat | The board has the answer too, [relayed](decisions/0021-relayed-answer.md): the archive shows your choice, your words and "Claude Code's chat in …" as where you said it, and you can reopen it. If some had an answer on the board already, the chat counts, and the board says so with both answers |
-| You close the question in the chat, press Esc or end the session | The asks are taken back, at the latest at the end of Claude's turn. An answer that was there already stays in the agent's inbox, and an ask that you put off with a note stays open, for `mine` |
-| Nobody answers for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
-| A question with a preview; on a board that wasn't upgraded also one where you may choose several options | It is in the chat only, together with the others of the same call |
-| No board or no program | The questions are in the chat only, as without the plugin |
+| Claude's message ends with a question | It stays in the chat as it is, with the line `Also on the board: …` below. The board has it with the paragraphs before it, for up to 72 hours, and you answer there in your own words: that wakes Claude. Your next message in the chat takes it off the board, also if it is about something else |
+| You answer one of Claude's dialogs in the chat | The board has the answer too, [relayed](decisions/0021-relayed-answer.md): the archive shows your choice, your words and "Claude Code's chat in …" as where you said it, and you can reopen it. If some had an answer on the board already, the chat counts, and the board says so with both answers |
+| You close the dialog, press Esc in it or end the session | The asks are taken back, at the latest at the end of Claude's turn. An answer that was there already stays in the agent's inbox, and an ask that you put off with a note stays open, for `mine` |
+| Nobody answers a dialog for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
+| The board can't show a question, such as one with a very long preview. A board that wasn't upgraded can't show one where you may choose several options | It is in the chat only, together with the others of the same call. For a preview or a text that is too long the chat says so |
+| The board is off | The questions are in the chat only, and the line below them says so, once for each |
+| No program, or a project that isn't connected | As without the plugin |
+| Nobody is at the session, as with `claude -p` | A question at the end of a message stays there |
 | Claude Code opens in a connected project | The board starts, if it doesn't run. If it can't, one line says why |
 
+- **What counts as a question** at the end of a message: that it ends with a question mark, with its options below or one short sentence after it, in any language that has such a mark. One further up, or in quotation marks, isn't found. "What can I help you with?" is.
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
 - **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that neither the `keelboard` on the `PATH` nor the one in `~/.local/bin` is new enough, or that there is none.
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
-- **Tried with** Claude Code 2.1.355 and 2.1.358. Taking the asks back at Esc needs 2.1.335 or newer.
+- **Tried with** Claude Code 2.1.355 and 2.1.358. It needs 2.1.335 or newer: an older one doesn't take the asks back at Esc, and may handle the hook in the background wrongly.
 
 ### The hooks' commands
 
-`keelboard hook start-board`, `hook say-where`, `hook ask-user-question --wait 8h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they always end with exit code 0, and say on standard error what was in the way. [`run.sh`](../plugin/run.sh) finds the program for them, and keeps still if there is none. It hands on the project's folder in `KEELBOARD_PROJECT_DIR`: with that set and no connection, nothing is sent anywhere.
+`keelboard hook start-board`, `hook say-where`, `hook ask-user-question --wait 8h`, `hook question-in-text --wait 72h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they end with exit code 0, and say on standard error what was in the way. Only `question-in-text` ends with 2 once the owner has answered: that wakes Claude. [`run.sh`](../plugin/run.sh) finds the program for them, and keeps still if there is none. It hands on the project's folder in `KEELBOARD_PROJECT_DIR`: with that set and no connection, nothing is sent anywhere.
 
 ## MCP server
 

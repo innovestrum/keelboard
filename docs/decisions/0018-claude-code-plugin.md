@@ -4,6 +4,7 @@
 - Issue: #146
 - Changed by #149: a question that takes several options goes to the board too
 - Changed by [0022](0022-set-up-with-the-plugin.md): the hooks and the MCP server do something only in a connected project, a hook more starts its board, a second skill sets a project up, and `run.sh` finds the program for all of them
+- Changed by [0024](0024-every-question-on-the-board.md): a question at the end of a message goes to the board too, and one with previews; if the board doesn't have a question, the chat says so
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 
 ## Context
@@ -33,7 +34,7 @@ The first three run for `AskUserQuestion` only.
 - **The answer** is the label, `Blue (note: …)`, or the owner's own words. Of a question that takes several (#149) it is all labels, joined with commas as Claude Code does it, `Red, "Blue, but calm"`: one with a comma in it stands in quotation marks. For none of them it is `None of these`. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more. One that can't be settled isn't handed on.
 - **An answer that a program gave** (`via` is `direct` or `unknown`, 0020) isn't handed on until the owner confirms it on the page or answers in the chat. If another agent settles it, the question is in the chat only.
 - **It takes only its own asks.** It waits with `inbox/peek`, so the page doesn't call another agent's answers fetched. An answer counts only if it is to the version of the ask that the hook put up: another agent that has corrected the ask has taken it over.
-- **Not on the board, with the whole call:** a question that has an option with a `preview`, and a `type` other than a choice or words. On a board from before #149 also one that takes several options: it refuses the field `several`.
+- **Not on the board, with the whole call:** a question with a `type` other than a choice or words. On a board from before #149 also one that takes several options: it refuses the field `several`.
 
 ### The chat is first
 
@@ -47,14 +48,14 @@ The first three run for `AskUserQuestion` only.
 
 ### The line in the chat
 
-The owner missed a sign of the board there. The address is in the question's own text, because that is on the screen in every client, and Claude spends no words on it. `say-where` adds it only if the board replies and the question can go up. It returns `permissionDecision: "ask"`, as auto mode can refuse a changed call that has no decision; this tool asks anyway.
+The owner missed a sign of the board there. The address is in the question's own text, because that is on the screen in every client, and Claude spends no words on it. `say-where` adds it if the board replies and the question can go up, and otherwise why it isn't there (0024). It returns `permissionDecision: "ask"`, as auto mode can refuse a changed call that has no decision; this tool asks anyway.
 
 **Nobody else gets the line.** The board's ask, the record in the chat and Claude have the question as Claude wrote it: the hooks take the line off, and `PostToolUse` returns the result without it. Tried in a terminal, in auto mode, both ways. Untried in the desktop app.
 
 ### The rest
 
 - **Nobody is blocked, so an ask waits for up to 8 hours**, a working day. The hook's `timeout` is 5 minutes longer, to take the asks back. The [documentation](https://code.claude.com/docs/en/hooks#timeouts) names no highest value; one of more than 10 minutes, the default, was held for 13 in a trial, not for 8 hours.
-- **Whatever is in the way, the chat has the question.** The command makes no decision then and ends with 0, a wrong command line included. Claude Code reads exit code 2 as "refuse the question", and shows an error for any other. `onFailure: "continue"` is for a shell that can't run the line, such as PowerShell: there a failure would refuse the question too. Nobody has tried the plugin on Windows. The reason goes to standard error, which Claude Code keeps for its debug log.
+- **Whatever is in the way, the chat has the question.** The command makes no decision then and ends with 0, a wrong command line included. Only the hook in the background ends with 2, to wake Claude with an answer (0024). Claude Code reads exit code 2 as "refuse the question", and shows an error for any other. `onFailure: "continue"` is for a shell that can't run the line, such as PowerShell: there a failure would refuse the question too. Nobody has tried the plugin on Windows. The reason goes to standard error, which Claude Code keeps for its debug log.
 - **A board that is off** costs a hook nothing, and one that says nothing half a second: `Stop` runs at the end of each turn. One that goes away while a question waits is asked again every second.
 - **A note with "later"** keeps the ask open when a hook would take it back: withdrawn, the note would reach no agent. `mine` has it. An answer in the chat ends the ask all the same.
 - **The session ends:** at SIGTERM, SIGINT or SIGHUP, or when the parent process is gone, the open asks are withdrawn. Esc in the terminal took an ask back within a second.

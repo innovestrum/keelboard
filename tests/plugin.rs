@@ -33,19 +33,31 @@ fn json_in(path: &str) -> Value {
     serde_json::from_str(&text(path)).unwrap()
 }
 
-/// The one hook on `event`.
+/// The first hook on `event`.
 fn hook(event: &str) -> Value {
-    let hooks = json_in("plugin/hooks/hooks.json");
-    hooks["hooks"][event][0]["hooks"][0].clone()
+    hook_at((event, 0))
 }
 
-/// Each hook but the one that waits.
-const SHORT: [(&str, &str); 5] = [
-    ("SessionStart", "start-board"),
-    ("PreToolUse", "say-where"),
-    ("PostToolUse", "chat-went-on"),
-    ("Stop", "chat-went-on"),
-    ("Interrupt", "chat-went-on"),
+fn hook_at((event, n): (&str, usize)) -> Value {
+    let hooks = json_in("plugin/hooks/hooks.json");
+    hooks["hooks"][event][0]["hooks"][n].clone()
+}
+
+/// Each hook but the two that wait, by its place.
+const SHORT: [((&str, usize), &str); 8] = [
+    (("SessionStart", 0), "start-board"),
+    (("UserPromptSubmit", 0), "chat-went-on"),
+    (("PreToolUse", 0), "say-where"),
+    (("PostToolUse", 0), "chat-went-on"),
+    (("Stop", 0), "chat-went-on"),
+    (("Stop", 1), "say-where"),
+    (("Interrupt", 0), "chat-went-on"),
+    (("SessionEnd", 0), "chat-went-on"),
+];
+/// They wait for the owner, so they have to notice the end of Claude Code.
+const LONG: [((&str, usize), &str); 2] = [
+    (("PermissionRequest", 0), "ask-user-question"),
+    (("Stop", 2), "question-in-text"),
 ];
 
 #[test]
@@ -72,10 +84,15 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
         assert_eq!(hook(on)["onFailure"], "continue", "{on}");
     }
     for (on, name) in SHORT {
-        let line = hook(on)["command"].as_str().unwrap().to_owned();
+        let line = hook_at(on)["command"].as_str().unwrap().to_owned();
         let expected = format!("exec sh \"${{CLAUDE_PLUGIN_ROOT}}/run.sh\" hook {name}");
-        assert_eq!(line, expected, "{on}");
+        assert_eq!(line, expected, "{on:?}");
+        // Exit code 2 is a refusal in any other than the one that waits after a turn.
+        assert_eq!(hook_at(on)["asyncRewake"], Value::Null, "{on:?}");
     }
+    assert_eq!(hook_at(LONG[1].0)["asyncRewake"], true);
+    let all = json_in("plugin/hooks/hooks.json").to_string();
+    assert_eq!(all.matches("run.sh").count(), SHORT.len() + LONG.len());
 }
 
 /// Every session pays for the description, and one that uses the skill for the rest.
@@ -93,16 +110,21 @@ fn the_texts_are_small_and_say_who_answers() {
 }
 
 #[test]
-fn the_hook_notices_the_end_of_the_session_and_has_time_to_take_the_asks_back() {
-    let hook = hook("PermissionRequest");
-    let command = hook["command"].as_str().unwrap();
-    // With a shell in between it wouldn't notice the end of Claude Code.
-    let (_, wait) = command
-        .split_once("/run.sh\" hook ask-user-question --wait ")
-        .unwrap();
-    let hours: u64 = wait.strip_suffix('h').unwrap().parse().unwrap();
-    assert!(hours * 3600 + 60 <= hook["timeout"].as_u64().unwrap());
-    assert!(text("plugin/skills/ask/SKILL.md").contains(&format!("{hours} hours")));
+fn the_hooks_that_wait_notice_the_end_of_the_session_and_have_time_to_take_the_asks_back() {
+    for (on, name) in LONG {
+        let hook = hook_at(on);
+        let command = hook["command"].as_str().unwrap();
+        // With a shell in between it wouldn't notice the end of Claude Code.
+        let line = format!("exec sh \"${{CLAUDE_PLUGIN_ROOT}}/run.sh\" hook {name} --wait ");
+        let wait = command.strip_prefix(&line).unwrap();
+        let hours: u64 = wait.strip_suffix('h').unwrap().parse().unwrap();
+        let timeout = hook["timeout"].as_u64().unwrap();
+        assert!(hours * 3600 + 60 <= timeout, "{name}");
+        // More milliseconds than this end a timer of JavaScript at once.
+        assert!(timeout * 1000 < 1 << 31, "{name}");
+        let skill = text("plugin/skills/ask/SKILL.md");
+        assert!(skill.contains(&format!("{hours} hours")), "{name}");
+    }
 }
 
 /// 15 s for its asks, the last of which takes up to three calls of 5 s. What Claude reads comes after them.
@@ -111,14 +133,16 @@ fn the_hook_after_the_tool_has_time_for_a_slow_board() {
     for on in ["PostToolUse", "Stop", "Interrupt"] {
         assert!(hook(on)["timeout"].as_u64().unwrap() > 15 + 3 * 5, "{on}");
     }
+    // Half a second for a look, and up to three asks of 2 s.
+    assert!(hook("UserPromptSubmit")["timeout"].as_u64().unwrap() > 7);
 }
 
 #[test]
 fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_no_error_shows() {
     let dir = temp_dir();
     let program = dir.join("keelboard");
-    let run = |event: &str| {
-        let line = hook(event)["command"].as_str().unwrap().to_owned();
+    let run = |on: (&str, usize)| {
+        let line = hook_at(on)["command"].as_str().unwrap().to_owned();
         let mut shell = Command::new("/bin/sh");
         let shell = shell.args(["-c", &line]).env_clear().env("HOME", &dir);
         let path = format!("{}:/bin", dir.display());
@@ -129,20 +153,17 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
         assert_eq!(
             (out.status.code(), out.stdout.len()),
             (Some(0), 0),
-            "{event}"
+            "{on:?}"
         );
         String::from_utf8(out.stderr).unwrap()
     };
     let older = "#!/bin/sh\necho 'unknown command' >&2\nexit 2\n";
     let this = "#!/bin/sh\n[ $2 = --help ] && echo hook start-board hook say-where hook ask-user-question hook chat-went-on && exit\necho \"$KEELBOARD_PROJECT_DIR\" >&2\n";
-    for event in ["PermissionRequest"]
-        .into_iter()
-        .chain(SHORT.map(|(on, _)| on))
-    {
-        assert!(run(event).contains("no program here"), "none at all");
+    for (on, _) in LONG.into_iter().chain(SHORT) {
+        assert!(run(on).contains("no program here"), "none at all");
         fs::write(&program, older).unwrap();
         mode(&program, 0o755);
-        assert!(run(event).contains("no program here"), "an older one");
+        assert!(run(on).contains("no program here"), "an older one");
         // From before there were connections: it would ask on whatever board has port 8080.
         fs::write(
             &program,
@@ -150,22 +171,22 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
         )
         .unwrap();
         assert!(
-            run(event).contains("no program here"),
+            run(on).contains("no program here"),
             "an older one with hooks"
         );
         let ours = dir.join(".local/bin/keelboard");
         fs::create_dir_all(ours.parent().unwrap()).unwrap();
         fs::write(&ours, this).unwrap();
         mode(&ours, 0o755);
-        assert_eq!(run(event), format!("{PROJECT}\n"), "the new one behind it");
+        assert_eq!(run(on), format!("{PROJECT}\n"), "the new one behind it");
         fs::remove_file(ours).unwrap();
         fs::write(&program, this).unwrap();
-        assert_eq!(run(event), format!("{PROJECT}\n"));
+        assert_eq!(run(on), format!("{PROJECT}\n"));
         fs::remove_file(&program).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_keelboard"), &program).unwrap();
         // It knows the command, and has no hook's JSON. This one takes nothing from it.
-        let said = run(event);
-        let is_start = event == "SessionStart";
+        let said = run(on);
+        let is_start = on.0 == "SessionStart";
         assert!(
             said.contains("isn't the JSON of a hook") != is_start,
             "{said}"
