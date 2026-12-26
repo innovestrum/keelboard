@@ -37,7 +37,7 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 ### Getting it
 
-`plugin/get.sh [<folder>]`, under 100 lines of shell that need `curl`. It is part of the plugin, so a skill has it where the user has the plugin, and somebody can read it first. Nothing calls it yet: how the set-up uses it is [#141](https://github.com/innovestrum/keelboard/issues/141).
+`plugin/get.sh [<folder>]`, under 100 lines of shell that need `curl`. It is part of the plugin, so a skill has it where the user has the plugin, and somebody can read it first. `/keelboard:setup` calls it ([0022](0022-set-up-with-the-plugin.md)).
 
 - **It picks the file, compares its checksum, starts it once with `--version`,** and only then renames it to `keelboard`. A rename leaves the program that runs its own file. If anything fails, the old one stays.
 - **The licence texts come with it** (#168), as `keelboard-LICENSES.txt` in the same folder, and the script says where they are. Both files are fetched and compared before either is put in place, the texts first. So a new program is never without its texts. If the second rename fails, the old program stays with the new texts beside it, the script says so, and a second try mends it.
@@ -85,7 +85,7 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 ### The first release, step by step
 
-None of this has happened. Each step is a person's, or an agent's after the owner's word in chat.
+Only what is ticked has happened. Each step is a person's, or an agent's after the owner's word in chat.
 
 1. Before it, once:
    - [x] `get.sh` brings the licence texts to the user ([#168](https://github.com/innovestrum/keelboard/issues/168))
