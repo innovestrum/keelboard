@@ -95,7 +95,7 @@ It looks at four things and says for each what to do. Exit code 1 if one is wron
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** `board.json` is written beside and renamed. A start that is killed leaves the locks free. If a changed setting keeps the board from starting, `connect` puts the old ones back and starts it with those.
-- **A concurrent or repeated call:** a second start, connect or stop finds what is there and changes nothing. Two that connect at once take turns, so no two projects get one port.
+- **A concurrent or repeated call:** a second start, connect or stop finds what is there and changes nothing. Two that connect at once take turns, so no two projects get one port. A second board that somebody starts by hand on the same data keeps the project's own from starting: that is said, and it has to be ended by hand too.
 - **A hostile or malformed input:** a folder's name becomes letters, digits and dashes before it names anything. A `board.json` that can't be read is named and left alone, and is nobody's connection.
 - **A resource exhausted:** with a full disk the board doesn't start, and the session says why. A port that another program has taken is named, with the command for another one. The log starts afresh once it is over 1 MiB.
 - **Another account of the same computer** can't open `~/.keelboard`, but it reaches the home door (0019).

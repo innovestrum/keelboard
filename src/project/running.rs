@@ -49,6 +49,8 @@ pub enum StartError {
     /// The last line of its log.
     #[error("{0}")]
     Ended(String),
+    #[error("another board has the data in {0} and doesn't answer for this project: it is still starting, or somebody has started it by hand. End that one, or try it again")]
+    Beside(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +69,8 @@ pub enum StopError {
     Nameless(String),
     #[error("process {0}, the board, could not be stopped")]
     StillThere(u32),
+    #[error("the board is stopped, but another one, started by hand, has its data in {0}. End that one too")]
+    Beside(String),
 }
 
 impl Project {
@@ -100,7 +104,7 @@ impl Project {
             return Ok(Started::Elsewhere);
         };
         let file = |source| self.failed(source);
-        if self.has_a_board() {
+        if self.has_a_board() && self.is_there_soon()? {
             return Ok(Started::Before);
         }
         let (mut log, from) = self.log().map_err(file)?;
@@ -124,6 +128,22 @@ impl Project {
     /// Whether a board holds the data, also one that is still starting.
     fn has_a_board(&self) -> bool {
         data_dir::is_held(&self.data()).unwrap_or(false)
+    }
+
+    /// Whether the board that has the data has its doors open within the time that a session waits. If it goes
+    /// away in that time, there is none.
+    fn is_there_soon(&self) -> Result<bool, StartError> {
+        let until = Instant::now() + UP_WITHIN;
+        while self.has_a_board() {
+            if self.is_running() {
+                return Ok(true);
+            }
+            if Instant::now() > until {
+                return Err(StartError::Beside(shown(&self.data())));
+            }
+            thread::sleep(LOOK_EVERY);
+        }
+        Ok(false)
     }
 
     /// The log, and where in it the next start begins.
@@ -177,12 +197,11 @@ impl Project {
         let until = Instant::now() + drain.min(LONGEST_DRAIN) + DOWN_WITHIN;
         while self.has_a_board() {
             if Instant::now() > until {
-                // Or a second one, started by hand, still has the data.
                 let is_gone = matches!(Number::of(&self.data()), Ok(None));
-                return match is_gone {
-                    true => Ok(Stopped::Now),
-                    false => Err(StopError::StillThere(pid)),
-                };
+                return Err(match is_gone {
+                    true => StopError::Beside(shown(&self.data())),
+                    false => StopError::StillThere(pid),
+                });
             }
             thread::sleep(LOOK_EVERY);
         }

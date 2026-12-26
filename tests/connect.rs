@@ -326,7 +326,7 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
     // As a board leaves it that was killed.
     let left_over = home.place(&shop).unwrap().join("data/board.pid");
     fs::write(left_over, "1").unwrap();
-    // Many at once: each one's look holds the board's data for a moment, and looks like a board to the others.
+    // Many at once, who don't get in each other's way.
     let looks = [(); 12].map(|()| {
         let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);
         look.spawn().unwrap()
@@ -565,6 +565,7 @@ fn a_second_board_on_the_same_data_does_not_pass_for_the_first() {
     let home = Home::new();
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
+    home.well(&shop, &["connect", "KEELBOARD_DRAIN_SECS=0"]);
     let (pid, other) = (home.pid(&shop), free_port());
     let second = || {
         let mut second = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
@@ -607,10 +608,22 @@ fn a_second_board_on_the_same_data_does_not_pass_for_the_first() {
         said.contains("started by hand beside another one"),
         "{said}"
     );
+    let said = home.refused(&shop, &["start"]);
+    assert!(said.contains("started it by hand"), "{said}");
     kill("-TERM", &hand.id().to_string());
     assert!(hand.wait().unwrap().success());
     home.well(&shop, &["start"]);
     assert!(is_there(port) && home.pid(&shop) != pid);
+
+    // Both are there: the project's own ends, and nobody is told that all is well.
+    let mut hand = second();
+    let said = home.refused(&shop, &["connect", "KEELBOARD_LANGUAGE=uk"]);
+    assert!(said.contains("End that one too"), "{said}");
+    assert!(!is_there(port) && is_there(other));
+    kill("-TERM", &hand.id().to_string());
+    assert!(hand.wait().unwrap().success());
+    home.well(&shop, &["start"]);
+    assert!(is_there(port));
 }
 
 #[test]
