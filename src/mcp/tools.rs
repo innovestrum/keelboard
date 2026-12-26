@@ -10,7 +10,7 @@ use crate::client::text::{json_line, plain, shown};
 use crate::client::{
     ask_paths, paths_in, try_template, Class, Client, ClientError, Settles, Waited,
 };
-use crate::config::ClientConfig;
+use crate::config::{ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::templates::guide;
 
@@ -28,7 +28,7 @@ enum Failed {
     /// The arguments are no call.
     Usage(String),
     /// The settings of this server.
-    Setup(Value),
+    Setup(ClientConfigError),
     Call(ClientError),
 }
 
@@ -55,7 +55,7 @@ pub fn call(tool: &str, arguments: Map<String, Value>) -> (String, bool) {
             let message = format!("{tool}: {message}");
             refusal(json!({ "code": "usage", "message": message }), Class::Mend)
         }
-        Err(Failed::Setup(json)) => refusal(json, Class::Setup),
+        Err(Failed::Setup(error)) => refusal(error.to_json(), error.class()),
         Err(Failed::Call(error)) => refusal(error.to_json(), error.class()),
     }
 }
@@ -101,7 +101,7 @@ fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
 /// Made for each call: a token that was replaced in its file counts at once, and a server without one
 /// starts and can say so.
 fn client() -> Result<Client> {
-    let config = ClientConfig::from_env().map_err(|e| Failed::Setup(e.to_json()))?;
+    let config = ClientConfig::from_env().map_err(Failed::Setup)?;
     let note = |line: &str| drop(writeln!(io::stderr(), "keelboard: {}", plain(line)));
     Ok(Client::new(config).on_notice(note))
 }

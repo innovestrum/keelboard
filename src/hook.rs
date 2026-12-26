@@ -4,6 +4,8 @@
 //! One hook adds the board's address to the question in the chat, [`say_where`]. The next puts the questions up
 //! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
 //! [`chat_went_on`]. Whatever is in the way, the chat has the question.
+//!
+//! One more is there for the project's board, [`start_board`] (ADR-0022).
 
 use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
@@ -17,8 +19,9 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::client::{Class, Client, ClientError, Settles};
-use crate::config::{ClientConfig, ClientConfigError};
+use crate::config::{plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
+use crate::project::{self, StartError};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
 
 const TOOL: &str = "AskUserQuestion";
@@ -73,6 +76,13 @@ pub enum Left {
 
 fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
     Err(Left::Unfit(why.into()))
+}
+
+/// At the start of a session: starts the board of its project, if it has one that is started from here.
+pub fn start_board() -> Result<(), StartError> {
+    let folder = plugin_project();
+    let project = folder.and_then(|folder| project::of(&folder));
+    project.map_or(Ok(()), |project| project.start().map(drop))
 }
 
 /// Returns the call in `input` with the board's address in its questions, if they can go up there.

@@ -19,17 +19,30 @@ use crate::model::Role;
 use crate::server::{self, ServerError};
 
 mod agent;
+mod connect;
+mod doctor;
 mod hook;
 mod template;
 
 use agent::{AgentCommand, Arguments};
+use connect::{ProjectCommand, ProjectError};
 
 /// The second half of the help, after the agents' commands.
 const BOARD_HELP: &str = "\
-For the owner, not for agents. These run where the board runs, in a container with
-docker exec keelboard keelboard <command>:
+For the board of a project on this computer, in the folder of the project. In Claude Code
+/keelboard:setup does it all:
 
-       keelboard                      serve the board
+       keelboard connect              give the project a board, and start it. With settings behind it,
+                                      such as KEELBOARD_LANGUAGE=uk, it changes them, and without a
+                                      value, KEELBOARD_LANGUAGE=, it takes one out
+       keelboard connect --import <file>     the same, with what an export holds
+       keelboard disconnect           stop the board and leave the project alone. The asks are kept
+       keelboard start, keelboard stop       the board. Claude Code's plugin starts it with a session
+
+For the owner, not for agents. In the folder of a connected project these are about its board. In a
+container they run with docker exec keelboard keelboard <command>:
+
+       keelboard                      serve a board, set up by the environment alone
        keelboard export <file>        write the whole board to a new file
        keelboard import <file>        restore an export into an empty data dir
        keelboard backups              list the board's own backups; exit code 1 if something is wrong
@@ -48,6 +61,8 @@ https://github.com/innovestrum/keelboard/blob/main/docs/run.md";
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Agent(AgentCommand),
+    Doctor,
+    Project(ProjectCommand),
     Mcp,
     Hook(hook::HookCommand),
     HookHelp,
@@ -81,8 +96,12 @@ pub enum UsageError {
     /// Of an agent's command. The text names no argument.
     #[error("{0}")]
     Agent(String),
-    #[error("the command is: hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
+    #[error("the command is: hook start-board, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
     Hook,
+    #[error(
+        "connect takes settings such as KEELBOARD_LANGUAGE=uk, each once, and --import <file>, which fills a new board and so goes without KEELBOARD_URL"
+    )]
+    Connect,
     #[error("{0} takes one file")]
     OneFile(&'static str),
     #[error("{0} takes one role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
@@ -118,6 +137,8 @@ fn help() -> String {
 pub enum CommandError {
     #[error("mcp: standard input can't be read: {0}")]
     Mcp(io::Error),
+    #[error(transparent)]
+    Project(#[from] ProjectError),
     #[error(transparent)]
     Config(#[from] ConfigError),
     #[error(transparent)]
@@ -160,6 +181,11 @@ impl Command {
             };
         }
         match name.to_str() {
+            Some("doctor") => no_arguments("doctor", args).map(|()| Command::Doctor),
+            Some("connect") => connect::parse(args).map(Command::Project),
+            Some("disconnect") => project("disconnect", ProjectCommand::Disconnect, args),
+            Some("start") => project("start", ProjectCommand::Start, args),
+            Some("stop") => project("stop", ProjectCommand::Stop, args),
             Some("mcp") => no_arguments("mcp", args).map(|()| Command::Mcp),
             Some("hook") => hook::parse(args),
             Some("export") => one_file("export", args).map(Command::Export),
@@ -178,6 +204,8 @@ impl Command {
     pub fn run(self) -> Result<ExitCode, CommandError> {
         match self {
             Command::Agent(command) => return Ok(command.run()),
+            Command::Doctor => return Ok(doctor::run()),
+            Command::Project(command) => command.run()?,
             Command::Mcp => {
                 if io::stdin().is_terminal() {
                     eprintln!("keelboard: this is for an agent's client to start. It speaks MCP on standard input and output (https://github.com/innovestrum/keelboard/blob/main/docs/agents.md)");
@@ -200,14 +228,14 @@ impl Command {
                 server::run(&Config::from_env()?)?;
             }
             Command::Export(file) => {
-                let dir = Config::from_env()?.data_dir;
+                let dir = Config::from_env_or_project()?.data_dir;
                 let exported = archive::export(&dir, &file).map_err(CommandError::Export)?;
                 exported.warn_of_damaged(&dir);
                 println!("exported {} to {}", dir.display(), file.display());
                 println!("{}", exported.summary);
             }
             Command::Import(file) => {
-                let config = Config::from_env()?;
+                let config = Config::from_env_or_project()?;
                 let dir = config.data_dir;
                 let summary = archive::import(&dir, config.blob_quota, &file)
                     .map_err(CommandError::Import)?;
@@ -215,7 +243,7 @@ impl Command {
                 println!("{summary}");
             }
             Command::Backups => {
-                let listing = Backups::new(&Config::from_env()?).list()?;
+                let listing = Backups::new(&Config::from_env_or_project()?).list()?;
                 println!("{listing}");
                 if listing.is_late() {
                     return Err(CommandError::BackupsLate);
@@ -226,17 +254,20 @@ impl Command {
             }
             Command::OwnerKey(hand_over) => owner_key(hand_over)?,
             Command::RoleToken(role) => {
-                let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                let (_lock, mut access) =
+                    access::beside_server(&Config::from_env_or_project()?.data_dir)?;
                 // Nothing else, on stderr either: `docker exec -t` would mix it into a redirect.
                 hand_out(&access.new_role_token(&role)?, "\n")?;
             }
             Command::Revoke(role) => {
-                let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                let (_lock, mut access) =
+                    access::beside_server(&Config::from_env_or_project()?.data_dir)?;
                 access.revoke(&role)?;
                 println!("{role}: token revoked");
             }
             Command::Roles => {
-                let (_lock, access) = access::beside_server(&Config::from_env()?.data_dir)?;
+                let (_lock, access) =
+                    access::beside_server(&Config::from_env_or_project()?.data_dir)?;
                 for token in access.roles()? {
                     println!("{}\t{}", token.role, token.made_at);
                 }
@@ -253,7 +284,7 @@ fn owner_key(hand_over: HandOver) -> Result<(), CommandError> {
         (HandOver::Copy, true) => return Err(CommandError::NoPipe),
         _ => {}
     }
-    let (_lock, mut access) = access::beside_server(&Config::from_env()?.data_dir)?;
+    let (_lock, mut access) = access::beside_server(&Config::from_env_or_project()?.data_dir)?;
     let key = access.new_owner_key()?;
     match hand_over {
         HandOver::Show => {
@@ -300,6 +331,14 @@ fn one_role(
     };
     let role = name.into_string().ok().and_then(|n| Role::new(n).ok());
     role.ok_or(UsageError::OneRole(command))
+}
+
+fn project(
+    name: &'static str,
+    command: ProjectCommand,
+    args: impl Iterator<Item = OsString>,
+) -> Result<Command, UsageError> {
+    no_arguments(name, args).map(|()| Command::Project(command))
 }
 
 fn no_arguments(
@@ -371,17 +410,20 @@ mod tests {
             let args = [&["owner-key"], args].concat();
             assert_eq!(parse(&args), Err(UsageError::OwnerKey), "{args:?}");
         }
-        assert_eq!(parse(&["roles"]), Ok(Command::Roles));
-        assert_eq!(parse(&["backups"]), Ok(Command::Backups));
-        assert_eq!(parse(&["mcp"]), Ok(Command::Mcp));
+        for (name, command) in [
+            ("roles", Command::Roles),
+            ("backups", Command::Backups),
+            ("mcp", Command::Mcp),
+            ("doctor", Command::Doctor),
+        ] {
+            assert_eq!(parse(&[name]), Ok(command));
+            assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
+        }
         assert_eq!(
             parse(&["role-token", "engineering"]),
             Ok(Command::RoleToken(role.clone()))
         );
         assert_eq!(parse(&["revoke", "engineering"]), Ok(Command::Revoke(role)));
-        for name in ["roles", "backups", "mcp"] {
-            assert_eq!(parse(&[name, "x"]), Err(UsageError::NoArguments(name)));
-        }
         for name in ["role-token", "revoke"] {
             for args in [&[][..], &["owner"], &["Engineering"], &["a", "b"]] {
                 let args = [&[name], args].concat();

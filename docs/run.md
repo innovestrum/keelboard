@@ -1,14 +1,39 @@
 # Run a board
 
-For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is in the [README](../README.md#install).
+For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is `/keelboard:setup` in Claude Code, as the [README](../README.md#install) has it. This is the same by hand, and all that comes after it.
 
-- [Container](#container), or [without Docker](#without-docker)
+- [By hand](#by-hand), or in a [container](#container), and [from one to the other](#from-docker-to-this-computer)
 - [Who gets in](#who-gets-in), [other devices](#let-other-devices-in) and their [keys](#keys), and [the keyboard](#answer-with-the-keyboard) on the page
 - [Configure](#configure)
 - [Back up and restore](#back-up-and-restore), [upgrade](#upgrade), [remove](#remove)
 - [More than one board](#more-than-one-board), [sample asks](#a-board-with-sample-asks)
 
+## By hand
+
+[Install the program](agents.md#install-it). Then, in the folder of the project:
+
+```sh
+keelboard connect         # gives the project a board, starts it and prints its address
+keelboard doctor          # is all set up, and is the board closed to the network?
+```
+
+If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Claude Code [install the plugin](agents.md#claude-code-plugin) as well: it starts the board when Claude Code opens in the project, if it doesn't run, and puts Claude's questions there. The board stays when Claude Code is closed. After a restart of the computer it is back with the next session in that project, or with `keelboard start`, and not before ([ADR-0022](decisions/0022-set-up-with-the-plugin.md)).
+
+| In the project's folder | |
+|---|---|
+| `keelboard connect KEELBOARD_LANGUAGE=uk` | changes a [setting](#configure) and starts the board again with it; `KEELBOARD_LANGUAGE=` takes it out. If the board doesn't start with it, all is as it was |
+| `keelboard stop`, `keelboard start` | the board |
+| `keelboard disconnect` | stops it and leaves the project alone. Its asks are kept, and `connect` brings them back |
+
+- **All of it is in `~/.keelboard/<project>/`:** `board.json` with the settings, `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore). Nothing is in the project itself, so nobody else in a team gets it with the code. If you move the project's folder, change its path in `board.json`.
+- **Subfolders and Claude Code's worktrees** belong to the project. A worktree elsewhere doesn't.
+- **Any other project** is left alone, also with the plugin.
+- **A command finds the board by the folder** you are in. A `KEELBOARD_*` variable of your terminal goes before a setting of the project.
+- **Without a project,** `KEELBOARD_DATA_DIR=~/keelboard-data keelboard` serves a board in this terminal, until Ctrl-C. Without the variable its data goes to `./data`.
+
 ## Container
+
+The second way, for a server for example, or if you have a board there already. The commands in this document are for a [connected project](#by-hand); for a container write `docker exec keelboard` in front of them, except where it says otherwise.
 
 Docker 28 or newer (or OrbStack); the image is Alpine with a static musl binary ([ADR-0002](decisions/0002-alpine-runtime-image.md)). There is no published image, so Docker builds it from the source, on this computer:
 
@@ -20,18 +45,23 @@ docker stop keelboard                     # SIGTERM: drains, closes SQLite, exit
 docker start keelboard                    # again; also after a restart of the computer, once Docker runs
 ```
 
-Inside, the image sets `KEELBOARD_HOME_BIND=0.0.0.0`, `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; keep both at `0.0.0.0` and publish on the host's `127.0.0.1` only, as above ([why](#who-gets-in)). It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One container per volume: two would be two writers on one SQLite file. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
+Then connect the project with it, in the project's folder: `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`. The plugin doesn't start or stop such a board.
 
-## Without Docker
+Inside, the image sets `KEELBOARD_HOME_BIND=0.0.0.0`, `KEELBOARD_BIND=0.0.0.0` and `KEELBOARD_DATA_DIR=/data`; keep both at `0.0.0.0` and publish on the host's `127.0.0.1` only, as above ([why](#who-gets-in)). It runs as UID 10001 with `/data` the only writable path (`SQLITE_TMPDIR=/data` too, so `--read-only` holds). A host directory instead of the named volume must be writable by that UID. `docker stop` waits 10 s before a kill: a `KEELBOARD_DRAIN_SECS` above 8 needs `docker stop -t` raised with it. One board per volume: a second one on the same data doesn't start, if the volume's filesystem can lock files. To look at the data by hand, as the same UID so SQLite's `-wal` and `-shm` files stay the board's: `docker run --rm -it -v keelboard-data:/data alpine sh -c 'apk add -q sqlite su-exec && su-exec 10001 sqlite3 /data/board.db'`.
 
-The same program runs by itself. [Install it](agents.md#install-it) with `cargo`; the agent's side then needs no second one.
+### From Docker to this computer
+
+With all asks and answers. The container and its volume stay as they were, until you [remove](#remove) them. Keys and sign-ins don't come along: for other devices [make new ones](#keys). Or leave the board where it is, and connect the project with it, as above.
 
 ```sh
-export KEELBOARD_DATA_DIR=~/keelboard-data   # in every terminal with a command below
-keelboard                                    # serves the board on http://127.0.0.1:8080 until Ctrl-C
+docker exec keelboard keelboard export /data/board.keelboard
+docker cp keelboard:/data/board.keelboard . && docker exec keelboard rm /data/board.keelboard
+docker stop keelboard                                # so that the port is free, and nothing new goes there
+keelboard connect --import board.keelboard KEELBOARD_PORT=8080      # in the folder of the project
+rm board.keelboard                                   # it isn't encrypted, and holds every ask
 ```
 
-Nothing starts it again after a restart. Everywhere in these documents, leave out `docker exec keelboard`. Without the variable the data goes to `./data`, seen from the current directory, and a command in another directory would look at another board.
+The settings that the container had as `-e` go behind it too, such as `KEELBOARD_LANGUAGE=uk`. The role is named after the folder: if the agents had another name, add `KEELBOARD_ROLE_NAME=<name>`, and they find their asks.
 
 ## Who gets in
 
@@ -40,13 +70,13 @@ The board has two doors ([ADR-0019](decisions/0019-two-doors.md)):
 - **The home door,** <http://127.0.0.1:8080>, is for this computer and asks for no key. You answer there, and an agent [says its role](agents.md#say-which-role-it-is).
 - **The outside door** is there only if you switch it on, on a port of its own, and it always asks for a key: [let other devices in](#let-other-devices-in).
 
-**Keep the home door on this computer.** Publish its port on `127.0.0.1`, as above, and never point a tunnel or a proxy at it. The board refuses there every name but `localhost`, `127.0.0.1` and `::1`, and what came through a proxy that says so. That stops browsers on other devices and most tunnels. **It doesn't stop a program on another device once the port is open to the network,** nor what comes through a proxy that rewrites `Host` and adds no header of its own, as nginx does by default. To see whether it is open, ask at this computer's own address in the network:
+**Keep the home door on this computer.** Never point a tunnel or a proxy at it, and in Docker publish its port on `127.0.0.1`, as above. The board refuses there every name but `localhost`, `127.0.0.1` and `::1`, and what came through a proxy that says so. That stops browsers on other devices and most tunnels. **It doesn't stop a program on another device once the port is open to the network,** nor what comes through a proxy that rewrites `Host` and adds no header of its own, as nginx does by default. To see whether it is open:
 
 ```sh
-curl http://192.168.1.5:8080/healthz      # your address: ipconfig getifaddr en0 on a Mac, hostname -I on Linux
+keelboard doctor      # in the project's folder; elsewhere KEELBOARD_URL=http://127.0.0.1:8082 keelboard doctor
 ```
 
-"Couldn't connect" is right. `host not allowed` means that the door is open to the network: start the container again with `-p 127.0.0.1:8080:8080`.
+It tries the door at this computer's own address in the network, as a program elsewhere would, and looks whether the outside door, if there is one, asks for a key. "OPEN TO YOUR NETWORK" means that anybody there can read the board and answer for you. A board that `connect` started never listens there. For one in Docker stop and remove its container, `docker stop keelboard && docker rm keelboard` with its own name; the volume stays. Then start it again as before, with the `-p` that `doctor` prints. Run it on the computer and not in the container. It doesn't see a tunnel, a proxy, or a port that you published on one address only.
 
 - **On Linux, use Docker 28 or newer.** With an older one, computers in the same network segment reach a port that is published on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
 - **Not supported: somebody else at this computer.** Another person, another user account, or a program, in another container too, can answer for you at the home door.
@@ -66,7 +96,13 @@ An answer that you gave elsewhere can be put here by the agent that asked. The a
 
 ### Let other devices in
 
-For a phone or another computer, open the outside door on a port of its own, and allow the name or the address under which they reach it. A new container knows none of the old one's settings, so take along every `-v` and `-e` you use:
+For a phone or another computer, open the outside door on a port of its own, and allow the name or the address under which they reach it:
+
+```sh
+keelboard connect KEELBOARD_OUTSIDE_PORT=8081 KEELBOARD_ALLOWED_HOSTS=mac.tailnet.ts.net
+```
+
+In Docker it takes a new container, which knows none of the old one's settings. Take along every `-v` and `-e` you use:
 
 ```sh
 docker stop keelboard && docker rm keelboard           # the volume stays
@@ -74,9 +110,9 @@ docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:
   -p 127.0.0.1:8081:8081 -e KEELBOARD_OUTSIDE_PORT=8081 -e KEELBOARD_ALLOWED_HOSTS=mac.tailnet.ts.net keelboard
 ```
 
-Then point the tunnel or the proxy at `http://127.0.0.1:8081`, such as `tailscale serve --bg 8081`. Without a tunnel, `-p 8081:8081` publishes it to your network, and `KEELBOARD_ALLOWED_HOSTS` is this computer's address there. That is plain `http`: whoever listens in that network can read along, the key included.
+Then point the tunnel or the proxy at `http://127.0.0.1:8081`, such as `tailscale serve --bg 8081`. Without a tunnel, `KEELBOARD_BIND=0.0.0.0` opens it to your network, in Docker `-p 8081:8081`, and `KEELBOARD_ALLOWED_HOSTS` is this computer's address there. That is plain `http`: whoever listens in that network can read along, the key included.
 
-Without Docker: `KEELBOARD_OUTSIDE_PORT=8081`, and for your network also `KEELBOARD_BIND=0.0.0.0`. The home door stays on `127.0.0.1`.
+The home door stays on `127.0.0.1` in any case. `keelboard doctor` says whether the outside door asks for a key.
 
 Open the board at the outside address, make the owner's key and sign in with it. "Add a device" there shows a QR code for the phone.
 
@@ -85,13 +121,15 @@ Open the board at the outside address, make the owner's key and sign in with it.
 They are for the outside door. **It is closed until you make the owner's key.** Run the first command, paste the key on the page, and save it in a password manager. The browser then stays signed in until 30 days pass without use.
 
 ```sh
-docker exec keelboard keelboard owner-key --copy | pbcopy    # makes the owner's key and copies it
-docker exec -it keelboard keelboard owner-key        # or shows it once, only on a terminal: for one without a clipboard
-(umask 077 && docker exec keelboard keelboard role-token engineering > ~/engineering.new) &&
-  mv ~/engineering.new ~/engineering.token           # for an agent there; a refused command leaves the old file
-docker exec keelboard keelboard roles                # the roles that have a token
-docker exec keelboard keelboard revoke engineering   # ends the token. At home the name still works
+keelboard owner-key --copy | pbcopy      # makes the owner's key and copies it
+keelboard owner-key                      # or shows it once, only on a terminal: for one without a clipboard
+(umask 077 && keelboard role-token engineering > ~/engineering.new) &&
+  mv ~/engineering.new ~/engineering.token      # for an agent there; a refused command leaves the old file
+keelboard roles                          # the roles that have a token
+keelboard revoke engineering             # ends the token. At home the name still works
 ```
+
+In the project's folder. In Docker with `docker exec keelboard` in front of `keelboard`, and `docker exec -it` for the second one.
 
 - A new key or token ends the one before it at once, and a new owner's key signs every browser out. The board keeps only their hashes, so it can't show one again. Lost the key? Make a new one.
 - **Another device:** press "Add a device" under the list of asks (at the end of the page in a narrow window), and scan the QR code or open the link on that device. It works once, for 5 minutes. The other device has to reach the board at the address you opened it at. At the home door the page only says how: home gives out nothing that opens the outside door.
@@ -99,12 +137,12 @@ docker exec keelboard keelboard revoke engineering   # ends the token. At home t
 - A role token opens the [calls for agents](http.md#calls-for-agents) and nothing of the owner's. The owner's key and sign-in don't open those calls.
 - `pbcopy` is for macOS. On Linux it is `wl-copy` (Wayland, package `wl-clipboard`) or `xclip -sel clip` (X11), on Windows `clip`, in PowerShell and in the Command Prompt. The page shows the command for your system. The Windows one hasn't been tried yet.
 - Run `owner-key` in your own terminal, not through an agent: whoever sees the key can answer as you.
-- **Don't forget the `| pbcopy`.** Without it `docker exec` prints the key, and the board can't tell. If that happens, run the whole command again: the printed key then stops working.
+- **In Docker don't forget the `| pbcopy`.** Without it `docker exec` prints the key, and the board can't tell. If that happens, run the whole command again: the printed key then stops working.
 - No `-t` with `--copy`: Docker then makes a terminal, and instead of a key the clipboard gets the refusal.
 - Any program that runs as your user can read the clipboard. Copy something else once the key is in your password manager.
 - No `-t` for `role-token`: with it Docker ends the line with a carriage return, and the file has it too.
 - The keys are in `access.db` in the data directory, not in an export. The outside door of a restored board starts closed.
-- On a Mac, run these commands with `docker exec` and not with a program on the host, as with an import. The [agents' commands](agents.md#command-line) are the ones for the host.
+- For a board in Docker on a Mac, run these commands with `docker exec` and not with a program on the host, as with an import. The [agents' commands](agents.md#command-line) are the ones for the host.
 
 What a key stops and what it doesn't: [ADR-0011](decisions/0011-keys-and-sign-in.md).
 
@@ -121,15 +159,15 @@ What each key does, also in the archive and in the full window: [ADR-0009](decis
 
 ## Configure
 
-Environment only; a bad value stops the start with a message naming the variable. In a container, each one is a `-e NAME=value` in the `docker run`. The variables on the agent's side are in [agents.md](agents.md#say-which-role-it-is).
+Each is a variable with a value. For a connected project they go behind `keelboard connect`, which refuses a bad one and names it. In a container each is a `-e NAME=value` in the `docker run`, and a bad one stops the start. The variables on the agent's side are in [agents.md](agents.md#say-which-role-it-is).
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KEELBOARD_PORT` | `8080` | The home door's TCP port; `0` takes a free one, named in the startup line. |
+| `KEELBOARD_PORT` | `8080` | The home door's TCP port; `0` takes a free one, named in the startup line. `connect` chooses 8080, or the next free one of 8082, 8084 and so on, and keeps it. |
 | `KEELBOARD_OUTSIDE_PORT` | none | The [outside door's](#let-other-devices-in) port. Without it that door isn't there. |
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address on which the outside door listens. In a container, `0.0.0.0`. |
-| `KEELBOARD_HOME_BIND` | `127.0.0.1` | The same for the home door. For the image only, which sets it to `0.0.0.0`: **anywhere else another address opens a door without a key.** |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/`, `access.db` and `backups/`. In a container, `/data`. |
+| `KEELBOARD_HOME_BIND` | `127.0.0.1` | The same for the home door. For the image only, which sets it to `0.0.0.0`: **anywhere else another address opens a door without a key.** `connect` refuses it. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/`, `access.db`, `backups/` and `board.pid`. In a container, `/data`; `connect` sets it. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the outside door also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. Without an outside door the board doesn't start with it. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -140,7 +178,7 @@ Environment only; a bad value stops the start with a message naming the variable
 | `KEELBOARD_BLOB_QUOTA_MIB` | `1024` | MiB all blobs may take together. A new blob first evicts blobs no open ask or draft names, starting with the one that has been without an open ask for longest; blobs of open asks and drafts are never evicted, so when they leave no room the blob is refused. From 1. |
 | `KEELBOARD_BACKUP_DIR` | `backups/` in the data directory | An existing directory for the board's own backups. The board doesn't create it: a missing one is a missing mount ([Back up and restore](#back-up-and-restore)). |
 | `KEELBOARD_AUTO_SEND_SECS` | `180` | How long the owner has to be away before the page sends the prepared answers by itself, if they have switched that on. From 10. |
-| `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. |
+| `KEELBOARD_PROJECT_NAME` | none | The project's name, for the board page's header. `connect` takes the folder's. |
 | `KEELBOARD_LANGUAGE` | `en` | What the owner's page speaks: `en`, `uk` or `ru`. The texts of asks, and all that agents read, stay as they are. |
 | `KEELBOARD_REF_LINKS` | none | Where the `refs` of an ask lead, by their name: `issue=https://tracker.example/issues/{}` turns `"refs": {"issue": "118"}` into a link on the owner's page. `http` or `https`, with one `{}` behind the host; a space between two links. A ref that is a web address itself needs none. |
 
@@ -151,10 +189,10 @@ Every request passes a Host and Origin check first: a `Host` that the door doesn
 **The board backs itself up:** once a day while something changes, and before an upgrade changes the database. Each backup stays for 7 days after the next one, and the newest always ([ADR-0013](decisions/0013-backups.md)).
 
 ```sh
-docker exec keelboard keelboard backups      # lists them; exit code 1 if something is wrong
+keelboard backups      # lists them; exit code 1 if something is wrong
 ```
 
-By default they are in `backups/` on the board's own volume. That helps after a wrong deletion or a bad upgrade, but **they are lost together with the volume.** To keep them in a folder of your computer, make it once and start the board with it. If a container is there already, first `docker stop keelboard && docker rm keelboard`; its volume stays:
+By default they are in `backups/` in the board's own data. That helps after a wrong deletion or a bad upgrade, but **they are lost together with the data.** To keep them elsewhere, make a folder once and name it: `keelboard connect KEELBOARD_BACKUP_DIR="$HOME/keelboard-backups"`. In Docker the board starts with it; if a container is there already, first `docker stop keelboard && docker rm keelboard`; its volume stays:
 
 ```sh
 mkdir -p -m 700 ~/keelboard-backups          # on Linux also: sudo chown 10001 ~/keelboard-backups
@@ -164,22 +202,30 @@ docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:
 
 - Time Machine then copies them too, and only that survives a broken disk. On Linux the files belong to UID 10001, so you read them with `sudo`.
 - On the board's own volume the backups take up to eleven times the space of the board. If they fill the disk, the board can't save either. A folder on another disk avoids that.
-- If the folder isn't mounted, isn't writable or is full, the board works without new backups and says why in `docker logs keelboard` every hour. `keelboard backups` exits with 1 at once if the folder is missing, otherwise when a backup is two hours overdue. It also does when a file is missing or damaged on the board, and names a backup that still has it: you have a week. For an ask that has ended, a missing file is named only until the next start. The page tells the owner when backups have stopped, when the last good one was made and what to do. It stays silent while they work, and it doesn't mention a missing file.
+- If the folder isn't mounted, isn't writable or is full, the board works without new backups and says why in its log every hour: `board.log`, or `docker logs keelboard`. `keelboard backups` exits with 1 at once if the folder is missing, otherwise when a backup is two hours overdue. It also does when a file is missing or damaged on the board, and names a backup that still has it: you have a week. For an ask that has ended, a missing file is named only until the next start. The page tells the owner when backups have stopped, when the last good one was made and what to do. It stays silent while they work, and it doesn't mention a missing file.
 - **A backup holds every text and picture, and isn't encrypted.** What has left the board, "Delete now" included, can stay in the backups for up to 8 more days. If no new backup can be made, or the board is stopped, the last one stays with all it has. Copies you made keep it as long as they exist.
 - The board never removes a backup of another board, one from after the point it was restored to, or a file it can't read. `keelboard backups` names them; delete them yourself.
 
 ### Upgrade
 
-Replace the container on the same volume. An export by hand isn't needed: if the new build changes the database, it makes a backup first, and doesn't start if it can't.
+[Install the program](agents.md#install-it) again, or type `/keelboard:setup` and ask for a newer one. A board that runs goes on with the old program until it is started again, and `keelboard doctor` says so. In each connected project:
+
+```sh
+keelboard stop && keelboard start
+```
+
+An export by hand isn't needed: if the new build changes the database, it makes a backup first, and doesn't start if it can't. In Docker, replace the container on the same volume:
 
 ```sh
 docker build -t keelboard https://github.com/innovestrum/keelboard.git
 docker stop keelboard && docker rm keelboard                     # the volume stays
 ```
 
-Then run your `docker run` again, with every `-v` and `-e` you use: a new container knows none of the old one's settings. The agents' program is installed apart from the board: [install it again](agents.md#install-it) as well, so that both know the same calls.
+Then run your `docker run` again, with every `-v` and `-e` you use: a new container knows none of the old one's settings. The program on your computer is installed apart from it: bring that up to date as well, so that both know the same calls.
 
-**A board from before the [two doors](#who-gets-in)** keeps its asks, the owner's key, the sign-ins and the tokens, and port 8080 no longer asks for a key.
+**If you had the plugin already,** with a board on port 8080 and no address in the project's settings: Claude's questions stay in the chat until the project is [connected](#by-hand). Bring the program up to date first, then type `/keelboard:setup` in the project, or by hand, for a board in Docker, `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`. Add `KEELBOARD_ROLE_NAME=<name>` if you had set one.
+
+**A container from before the [two doors](#who-gets-in)** keeps its asks, the owner's key, the sign-ins and the tokens, and port 8080 no longer asks for a key.
 
 - **Look at your `-p` first.** With `-p 127.0.0.1:8080:8080` there is nothing to do. With `-p 8080:8080` that port is open to your network, now without a key: put `127.0.0.1:` before it.
 - **With `KEELBOARD_ALLOWED_HOSTS`** the board doesn't start until it has a door for those names: [let other devices in](#let-other-devices-in), and move the tunnel to the new port.
@@ -191,7 +237,15 @@ Then run your `docker run` again, with every `-v` and `-e` you use: a new contai
 
 ### Restore
 
-Pick the newest file and import it into a fresh volume. The old volume stays as it is:
+`keelboard backups` names the files. A new board is filled from one before it starts, and the old one is kept beside it:
+
+```sh
+keelboard stop
+mv ~/.keelboard/garden-shop ~/keelboard-before
+keelboard connect --import ~/keelboard-before/data/backups/board-20261222T101500Z.keelboard
+```
+
+Settings that `~/keelboard-before/board.json` has go behind it again. In Docker, pick the newest file and import it into a fresh volume. The old volume stays as it is:
 
 ```sh
 docker run --rm -v keelboard-data:/old:ro --entrypoint ls keelboard /old/backups      # works without a running board
@@ -202,9 +256,9 @@ docker run --rm --read-only -v keelboard-restored:/data -v keelboard-data:/old:r
 
 With a folder of your own: `ls ~/keelboard-backups`, and `-v ~/keelboard-backups:/old:ro keelboard import /old/board-….keelboard`. Then start the board as before, with `-v keelboard-restored:/data`. What happened after the backup is missing. The board has no keys, so for an outside door [make new ones](#keys), the owner's and one per role.
 
-### By hand
+### An export
 
-An export is the same file, made when you say so and never removed by the board. In a container, while it runs:
+The same file, made when you say so and never removed by the board: `keelboard export board.keelboard`, in the project's folder, while the board runs or not. `keelboard connect --import board.keelboard` gives a project a new board with what it holds. In a container, while it runs:
 
 ```sh
 docker exec keelboard keelboard export /data/board.keelboard     # on the volume, or in /backups if that is mounted
@@ -216,7 +270,7 @@ docker run --rm --read-only -v keelboard-restored:/data \
 
 Import with `docker run`, not with a binary on the host: on a Mac the containers run in a VM, and an import on the host can't see that a server in there uses the same directory.
 
-Without a container:
+Without a container and without a project:
 
 ```sh
 KEELBOARD_DATA_DIR=~/keelboard-data keelboard export board.keelboard      # the server may be running
@@ -231,26 +285,31 @@ Exit codes of the board's own commands: 0 done, 1 refused or failed, 2 a bad com
 
 ## More than one board
 
-One board serves one project ([ADR-0007](decisions/0007-universal-board.md)). A second project gets a container with a name, a volume and a port of its own, and its agents get that address in `KEELBOARD_URL`:
+One board serves one project ([ADR-0007](decisions/0007-universal-board.md)). `keelboard connect` in another project's folder gives that one a board of its own, on the next free port. In Docker a second project gets a container with a name, a volume and a port of its own:
 
 ```sh
 docker run -d --name keelboard-shop --read-only -v keelboard-shop:/data -p 127.0.0.1:8082:8080 \
   -e KEELBOARD_PROJECT_NAME="Garden shop" keelboard
+keelboard connect KEELBOARD_URL=http://127.0.0.1:8082      # in the folder of that project
 ```
 
-An agent needs that address in each project. Put `KEELBOARD_URL` and `KEELBOARD_ROLE_NAME` into the project's `.claude/settings.local.json` ([MCP server](agents.md#mcp-server)) and not into your shell's profile. For an outside door each board has keys of its own.
+For an outside door each board has keys of its own.
 
 ## Remove
 
-**This deletes the board on that volume:** every ask and answer, the keys, and the backups that are there. To keep the asks and answers, [export](#by-hand) the board first. An export has no keys and none of the older backups.
+**This deletes the boards:** every ask and answer, the keys, and the backups that are there. To keep the asks and answers of a project, [export](#an-export) its board first. An export has no keys and none of the older backups.
+
+```sh
+keelboard disconnect                 # in the folder of each connected project; it stops the board
+claude plugin uninstall keelboard@keelboard && claude plugin marketplace remove keelboard
+rm -r ~/.keelboard                   # all boards and their data. For one project only its folder in there
+rm ~/.local/bin/keelboard            # built with cargo: cargo uninstall keelboard, with the same --root
+```
+
+The line about keelboard in a project's `CLAUDE.md` is yours to take out. In Docker:
 
 ```sh
 docker rm -f keelboard && docker volume rm keelboard-data && docker rmi keelboard
-cargo uninstall keelboard            # the agents' program, unless you copied the file
-claude mcp remove keelboard          # in each project that had it
-claude plugin uninstall keelboard@keelboard      # if you installed the plugin, with the --scope it has
-claude plugin marketplace remove keelboard
-rm -f ~/engineering.token            # if you made one
 ```
 
 It leaves what you have put elsewhere, and that isn't encrypted: backups in a folder of your own, such as `~/keelboard-backups`, files you exported, and other volumes. After a [restore](#restore) the board is on `keelboard-restored`, and `keelboard-data` is the old one. `docker volume ls` lists them.

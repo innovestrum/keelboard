@@ -66,58 +66,35 @@ keelboard is one small program, written in Rust. Your computer will hardly notic
 
 ## Install
 
-For a Mac or Linux. You need [Docker](https://docs.docker.com/get-started/get-docker/) 28 or newer,
-and on a Mac also [Rust](https://rustup.rs) and Apple's command line tools (`xcode-select --install`).
-There is nothing finished to download yet: your computer builds the board and a small program for
-your agents, a minute or two for each.
+keelboard is a page on your own computer where Claude Code's questions wait for you. It works on a Mac
+and on Linux.
 
-**1. Start the board:**
+**1. Once on your computer,** in a terminal:
 
 ```sh
-docker build -t keelboard https://github.com/innovestrum/keelboard.git
-docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:8080:8080 keelboard
+claude plugin marketplace add innovestrum/keelboard
+claude plugin install keelboard@keelboard
 ```
 
-Then open <http://127.0.0.1:8080>. There is nothing to sign in to: that address works only on this
-computer. After a restart, `docker start keelboard` brings the board back.
+**2. In each project where you want it,** open Claude Code and type:
 
-**2. Install the program for your agents:**
-
-```sh
-cargo install --git https://github.com/innovestrum/keelboard --locked
+```
+/keelboard:setup
 ```
 
-On Linux you don't need Rust: you can [copy the program out of Docker](docs/agents.md#install-it).
+It shows what it will install, waits for your yes, and does the rest. Your first question is then on
+the page. A project where you don't type it stays as it is.
 
-**3. Give your agents a name.** They ask under it. `engineering` is an example; choose your own, in
-small letters. Several agents can share one.
+<!-- TODO(ADR-0023): with the first release this goes, up to the end of the paragraph. -->
+There is no release yet. Until then the set-up builds the program on your computer, which takes
+[Rust](https://rustup.rs), a C compiler and a minute or two.
 
-```sh
-export KEELBOARD_ROLE_NAME=engineering
-```
+It also asks **who opens the board:**
 
-Put the `export` line into your `~/.zshrc` or `~/.bashrc` too, or the next terminal won't know it. For
-an agent in a desktop app or an editor, there is [a settings file](docs/agents.md#mcp-server).
+- **Only this computer.** You need no key, and there is nothing to sign in to.
+- **Also my phone or another computer.** Those need a key. This computer still doesn't.
 
-**4. Connect the agent.** For Claude Code, in the folder of your project:
-
-```sh
-claude mcp add keelboard -- keelboard mcp
-```
-
-Or take the [plugin](docs/agents.md#claude-code-plugin): then the questions that Claude asks by itself are on
-the board too, and you answer there or in the chat.
-
-Any other agent that has a terminal can use keelboard too: tell it to read `keelboard --help`. So far
-only Claude Code has been tried.
-
-**5. Try it.** Start the agent in the same terminal and write: *“Ask me on keelboard which colour our
-new button gets, and wait for my answer.”* The question comes up on the page by itself.
-
-**6. Say what to ask.** Write into the `CLAUDE.md` or `AGENTS.md` of your project which decisions are
-yours, and that the agent asks about them on keelboard and waits for you. Or take
-[keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to
-ask. keelboard is **where** they ask. Each works without the other.
+You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 
 ## Good to know
 
@@ -126,6 +103,13 @@ ask. keelboard is **where** they ask. Each works without the other.
   agents still talk to their own AI service.
 - **Whoever uses this computer can answer for you:** another person at it, or a program. A computer that
   several people share isn't supported yet.
+- **The board starts with Claude Code,** and stays when you close it. After a restart of the computer it is
+  back once you open Claude Code in that project, and not before.
+- **You say what to ask.** The set-up asks which decisions are yours and writes it into your project.
+  [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to ask,
+  goes further. keelboard is **where** they ask. Each works without the other.
+- **Other agents** can use it too, if they have a terminal: [how](docs/agents.md). So far only Claude Code
+  has been tried.
 - **It doesn't call you.** There are no notifications yet. An open page shows a new question by itself.
 - **An agent has to be there to get your answer.** It can wait for hours, but keelboard can't start
   one that you have closed. The answer stays on the board: tell the next agent to look there.

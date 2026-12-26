@@ -16,6 +16,7 @@ use crate::blobs::BlobId;
 use crate::config::ClientConfig;
 use crate::model::is_name_byte;
 
+pub mod doctor;
 mod error;
 mod files;
 mod http;
@@ -366,6 +367,21 @@ impl Client {
     /// The role's own asks, without their texts.
     pub fn mine(&self) -> Result<Value> {
         self.call(&get("mine".into()))
+    }
+
+    /// The number of the board's program. It says it when it refuses a call that it doesn't know (ADR-0023).
+    pub fn version(&self) -> Result<Option<String>> {
+        match self.call(&get("version".into())) {
+            Err(ClientError::Refused(refusal)) if refusal.code == "unknown_call" => {
+                let (_, rest) = refusal
+                    .message()
+                    .split_once("keelboard ")
+                    .unwrap_or_default();
+                let version = rest.split([',', ' ']).next();
+                Ok(version.filter(|v| !v.is_empty()).map(Into::into))
+            }
+            other => other.map(|_| None),
+        }
     }
 
     /// One ask with its texts: an own one, or another role's draft.

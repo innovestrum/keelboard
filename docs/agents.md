@@ -4,30 +4,42 @@ An agent puts up asks and reads the answers with the `keelboard` program, on the
 
 ## Install it
 
-On a Mac, build it from source with [Rust](https://rustup.rs) 1.89 or newer and Apple's command line tools (`xcode-select --install`). There is no ready-made Mac program yet:
+In Claude Code `/keelboard:setup` does this and the next step. By hand, in a clone of the repository:
 
 ```sh
-cargo install --git https://github.com/innovestrum/keelboard --locked
+sh plugin/get.sh            # or: sh plugin/get.sh <folder>
 ```
 
-The same command again brings a newer one. On Linux it works too, or copy the program out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
+It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. **Until the first release it finds nothing,** and says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
+
+```sh
+cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
+```
+
+The same again brings a newer one. `keelboard --version` says which you have; two that end in `-dev` can't be told apart. On Linux you can also copy it out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
+
+**Then connect the project,** in its folder: `keelboard connect` ([more](run.md#by-hand)).
+
+**To see whether all is set up,** run `keelboard doctor` there. It looks whether the plugin finds the program, whether the project is connected, whether its board answers, in which version, and under which role the agents ask, and whether both doors of the board are as closed as they should be. After a `MEND` it says what to do; the exit code is 1 then. `connect`, `start`, `stop`, `disconnect` and `doctor` print plain lines, unlike the other commands ([ADR-0022](decisions/0022-set-up-with-the-plugin.md)).
 
 ## Say which role it is
+
+**In a connected project there is nothing to say:** every command finds the board by the folder that it is called in, and the role is named after the project, `Garden Shop` is `garden-shop`. For several roles in one project, or a board that no project is connected with, each agent says its name:
 
 ```sh
 export KEELBOARD_ROLE_NAME=engineering
 ```
 
-That is all for a board on this computer. Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once for a project, so that it is the same in every call.
+Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once for a project, so that it is the same in every call.
 
 A board's [outside door](run.md#let-other-devices-in) takes no name, only a token. Make one as in [Keys](run.md#keys), and set `KEELBOARD_TOKEN_FILE=~/engineering.token` in place of the name. It works at home too, so agents that have one need no change.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KEELBOARD_ROLE_NAME` | none | The role, at the home door. Refused beside a token: one of the two would be ignored. |
+| `KEELBOARD_ROLE_NAME` | the project's name | The role, at the home door. Refused beside a token: one of the two would be ignored. |
 | `KEELBOARD_TOKEN_FILE` | none | The file with the role's token. Refused if other users can open it: `chmod 600`. |
 | `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the three. |
-| `KEELBOARD_URL` | `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |
+| `KEELBOARD_URL` | the project's board, else `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |
 
 ## Command line
 
@@ -95,16 +107,16 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## Claude Code plugin
 
-With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). The first answer counts, and the question goes away in the other place. The plugin brings the [MCP server](#mcp-server), hooks around Claude's tool `AskUserQuestion` and a short skill. It installs no program: first [install it](#install-it), new enough that `keelboard hook --help` prints how it is used. Then, in the folder of the project:
+With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md)). The first answer counts, and the question goes away in the other place. The plugin brings the skill `/keelboard:setup`, a hook that starts the project's board, hooks around Claude's tool `AskUserQuestion`, the [MCP server](#mcp-server) and a short skill for asking.
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
-claude plugin install keelboard@keelboard --scope local     # this project, only for you; without --scope: all your projects
+claude plugin install keelboard@keelboard
 ```
 
-**A board on http://127.0.0.1:8080 needs no settings.** The role is then named after the project's folder: `Garden Shop` is `garden-shop`. A name or a token in the project's [settings file](#mcp-server) goes before it. Set a name there if two projects have folders of the same name, or if the agent runs `keelboard` in its shell too, which doesn't get the folder's name.
+**It is there in all your projects, and does something only in a connected one.** `/keelboard:setup` connects a project, or `keelboard connect` by hand. In any other the hooks end at once and the MCP server has no tools. A project also counts as connected if its session has `KEELBOARD_URL` or a token; a name alone isn't enough. If you had the plugin before there was `connect`: [upgrade](run.md#upgrade).
 
-A session that is open already needs `/reload-plugins`. An MCP server that you added with `claude mcp add keelboard -- keelboard mcp` may stay: Claude Code starts the same command once, yours, with your settings.
+**After you have connected a project,** Claude's questions go to the board at once, and the MCP tools come with the next session, or after `/mcp` and "Reconnect". An MCP server that you added with `claude mcp add keelboard` is a second one now, with the same tools: `claude mcp remove keelboard`.
 
 | | What happens |
 |---|---|
@@ -114,22 +126,25 @@ A session that is open already needs `/reload-plugins`. An MCP server that you a
 | Nobody answers for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
 | A question with a preview; on a board that wasn't upgraded also one where you may choose several options | It is in the chat only, together with the others of the same call |
 | No board or no program | The questions are in the chat only, as without the plugin |
+| Claude Code opens in a connected project | The board starts, if it doesn't run. If it can't, one line says why |
 
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
-- **If a question doesn't come to the board,** `claude --debug-file hook.log` writes down why: look for "in the chat only". "no keelboard program here" can also mean that the desktop app doesn't find it: it may not know the `PATH` of your terminal.
-- **Off for one project:** `claude plugin disable keelboard@keelboard --scope local` in its folder; `enable` turns it on again. **Remove it:** `claude plugin uninstall keelboard@keelboard`, with the `--scope` it was installed with, and `claude plugin marketplace remove keelboard`. Your board stays as it is.
-- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard` with the same `--scope`, and a new session. This doesn't update the program: [install it](#install-it) again.
+- **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that neither the `keelboard` on the `PATH` nor the one in `~/.local/bin` is new enough, or that there is none.
+- **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
+- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. Taking the asks back at Esc needs 2.1.335 or newer.
 
 ### The hooks' commands
 
-`keelboard hook say-where`, `hook ask-user-question --wait 8h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they always end with exit code 0, and say on standard error what was in the way. They read one variable more than the others, `KEELBOARD_PROJECT_DIR`: the folder that the role is named after if neither a name nor a token is set.
+`keelboard hook start-board`, `hook say-where`, `hook ask-user-question --wait 8h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they always end with exit code 0, and say on standard error what was in the way. [`run.sh`](../plugin/run.sh) finds the program for them, and keeps still if there is none. It hands on the project's folder in `KEELBOARD_PROJECT_DIR`: with that set and no connection, nothing is sent anywhere.
 
 ## MCP server
 
-The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) first.
+The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) first. For Claude Code the [plugin](#claude-code-plugin) brings it; this is for other clients, and for Claude Code without the plugin.
 
-**Claude Code, for you in one project.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
+**In a connected project** it needs no settings, if the client starts it in the project's folder.
+
+**Claude Code, for you in one project that isn't connected.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
 
 ```json
 {"env": {"KEELBOARD_ROLE_NAME": "engineering"}}

@@ -2,8 +2,11 @@
 //! while nothing else does.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read, Write};
 use std::path::Path;
+use std::process;
+use std::thread;
+use std::time::Duration;
 
 use crate::config::DB_FILE;
 
@@ -19,8 +22,8 @@ type TryLock = fn(&fs::File) -> Result<(), fs::TryLockError>;
 
 /// An advisory lock on the directory itself (`flock`), released when dropped or when the process
 /// dies. The directory rather than a file in it: nothing to leave behind, and emptying the
-/// directory under a server doesn't free it. Servers and commands for keys share it, so two servers
-/// aren't refused here.
+/// directory under a server doesn't free it. Servers and commands for keys share it; two servers are kept
+/// apart by [`BoardLock`].
 /// Off Unix a directory can't be locked and this holds nothing.
 pub(crate) struct DirLock {
     #[cfg(unix)]
@@ -84,6 +87,82 @@ impl Drop for DirLock {
     }
 }
 
+/// Beside the database.
+pub(crate) const BOARD_FILE: &str = "board.pid";
+/// For somebody who looks at it in the same moment.
+const TAKE_AGAIN: Duration = Duration::from_millis(10);
+const TAKES: usize = 25;
+
+/// A board's claim to be the only one on its data: a file that it keeps locked from its start to its end. What
+/// is in there without the lock is left over, and the process number could be another program's by now.
+/// On a filesystem that can't lock there is no such claim, as with [`DirLock`].
+pub(crate) struct BoardLock(fs::File);
+
+/// The board on a data dir, as others see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    Nobody,
+    /// Its door isn't open yet.
+    Starting,
+    Open {
+        pid: u32,
+        port: u16,
+    },
+}
+
+impl BoardLock {
+    /// None if another board has it.
+    pub(crate) fn take(dir: &Path) -> io::Result<Option<Self>> {
+        let mut options = fs::File::options();
+        let options = options.read(true).write(true).create(true).truncate(false);
+        let file = options.open(dir.join(BOARD_FILE))?;
+        for _ in 0..TAKES {
+            match file.try_lock() {
+                Err(fs::TryLockError::WouldBlock) => thread::sleep(TAKE_AGAIN),
+                Ok(()) | Err(fs::TryLockError::Error(_)) => {
+                    file.set_len(0)?;
+                    return Ok(Some(BoardLock(file)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Its home door is open at `port`.
+    pub(crate) fn is_open(&mut self, port: u16) -> io::Result<()> {
+        write!(self.0, "{} {port}", process::id())
+    }
+
+    /// An error where the filesystem can't lock.
+    pub(crate) fn look(dir: &Path) -> io::Result<Seen> {
+        let mut file = match fs::File::open(dir.join(BOARD_FILE)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Seen::Nobody),
+            file => file?,
+        };
+        // Shared: those who look don't get in each other's way.
+        match file.try_lock_shared() {
+            Ok(()) => file.unlock().map(|()| Seen::Nobody),
+            Err(fs::TryLockError::Error(e)) => Err(e),
+            Err(fs::TryLockError::WouldBlock) => {
+                let mut said = String::new();
+                file.read_to_string(&mut said)?;
+                let numbers = said.split_once(' ');
+                let numbers = numbers.and_then(|(p, d)| Some((p.parse().ok()?, d.parse().ok()?)));
+                Ok(numbers.map_or(Seen::Starting, |(pid, port)| Seen::Open { pid, port }))
+            }
+        }
+    }
+}
+
+/// As with [`DirLock`].
+impl Drop for BoardLock {
+    fn drop(&mut self) {
+        // So that a number is left over only by a board that was killed.
+        let _ = self.0.set_len(0);
+        let _ = self.0.unlock();
+    }
+}
+
 /// Makes the renames in `dir` survive a power loss, where the filesystem can sync a directory.
 #[cfg(unix)]
 pub(crate) fn sync(dir: &Path) -> io::Result<()> {
@@ -117,6 +196,31 @@ mod tests {
         assert!(DirLock::take(&dir, fails).is_err());
         let held: TryLock = |_| Err(fs::TryLockError::WouldBlock);
         assert!(DirLock::shared_by(&dir, held).unwrap().is_none());
+    }
+
+    #[test]
+    fn somebody_who_looks_does_not_keep_a_board_from_its_claim() {
+        let dir = std::env::temp_dir().join(format!("keelboard-claim-{}", process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(BOARD_FILE), "1 1").unwrap();
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Nobody);
+        let looking = fs::File::open(dir.join(BOARD_FILE)).unwrap();
+        looking.lock_shared().unwrap();
+        let taking = {
+            let dir = dir.clone();
+            thread::spawn(move || BoardLock::take(&dir).unwrap())
+        };
+        thread::sleep(TAKE_AGAIN * 3);
+        looking.unlock().unwrap();
+        let mut board = taking.join().unwrap().expect("the look was over in time");
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Starting);
+        board.is_open(8080).unwrap();
+        let (pid, port) = (process::id(), 8080);
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Open { pid, port });
+        assert!(BoardLock::take(&dir).unwrap().is_none(), "a second one");
+        drop(board);
+        assert_eq!(BoardLock::look(&dir).unwrap(), Seen::Nobody);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

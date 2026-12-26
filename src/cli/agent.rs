@@ -57,6 +57,8 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
   template remove <name> --version <n>  asks that are up keep it
 
   mcp                        the same as MCP tools, for a client that starts this
+  doctor                     is all set up, and is the board closed to the network? In plain lines, not
+                             JSON. Exit code 1 if something is to be mended: each such line says how
 
 An ask, with an id of your own (lower-case letters, digits, -) that was never used:
   {"title": "Checkout button", "question": "Does the new one go live?",
@@ -412,7 +414,7 @@ impl AgentCommand {
             Some(done) => done.map(|reply| (reply, 0)),
             None => match ClientConfig::from_env() {
                 Ok(config) => self.call(&Client::new(config).on_notice(note)),
-                Err(e) => return refuse(&e.to_json(), &e.to_string(), Class::Setup),
+                Err(e) => return refuse(&e.to_json(), &e.to_string(), e.class()),
             },
         };
         let (reply, code) = match done {

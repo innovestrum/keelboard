@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-25: [the plugin and its hook](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8071228917), [the chat and the board at the same time](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8071294483), [the other rules](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8076450480))
 - Issue: #146
 - Changed by #149: a question that takes several options goes to the board too
+- Changed by [0022](0022-set-up-with-the-plugin.md): the hooks and the MCP server do something only in a connected project, a hook more starts its board, a second skill sets a project up, and `run.sh` finds the program for all of them
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 
 ## Context

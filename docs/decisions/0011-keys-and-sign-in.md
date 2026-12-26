@@ -5,7 +5,7 @@
 - The second PR adds the details under "How it is built"; the owner accepts them with its merge
 - Extended by [#83](https://github.com/innovestrum/keelboard/issues/83): Accepted (owner, 2026-12-22, [#83 decision](https://github.com/innovestrum/keelboard/issues/83#issuecomment-7936553910)): `owner-key --copy`, in [Copying the key](#copying-the-key-83) and in what a key stops
 - Extended by [#83](https://github.com/innovestrum/keelboard/issues/83) once more: Accepted (owner, 2026-12-22, [#83 decision](https://github.com/innovestrum/keelboard/issues/83#issuecomment-7947868711)): "Add a device" and the notice, with their limits, in [Adding a device, and the notice](#adding-a-device-and-the-notice-83) and in what a key stops
-- Changed by [0019](0019-two-doors.md) (#141, proposed): all of this holds for the outside door only. The home door asks for no key and gives none out
+- Changed by [0019](0019-two-doors.md) (#141): all of this holds for the outside door only. The home door asks for no key and gives none out
 - Builds on: [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md). Moves [0005](0005-blob-storage-and-rotation.md) and, with the second PR, 0009; see [What this moves](#what-this-moves).
 
 ## Context

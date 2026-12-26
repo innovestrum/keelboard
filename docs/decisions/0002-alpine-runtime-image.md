@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-21)
 - Issue: #2
+- Changed by [0022](0022-set-up-with-the-plugin.md): on the owner's own computer the board runs without a container; this image is the second way, for a server for example
 
 ## Context
 

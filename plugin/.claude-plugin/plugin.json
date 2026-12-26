@@ -1,6 +1,6 @@
 {
   "name": "keelboard",
-  "description": "Claude's questions are in the chat and on your keelboard board, and the first answer counts. Needs the keelboard program and a board",
+  "description": "Claude's questions are in the chat and on a board of your own, and the first answer counts. /keelboard:setup connects a project; in any other it does nothing",
   "author": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
   "homepage": "https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#claude-code-plugin",
   "repository": "https://github.com/innovestrum/keelboard",

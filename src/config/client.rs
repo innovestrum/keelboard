@@ -3,16 +3,18 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use axum::http::Uri;
 use serde_json::{json, Value};
 use thiserror::Error;
 
 use super::{variables, ConfigError};
-use crate::client::{Caller, Token, TokenError};
+use crate::client::text::shown;
+use crate::client::{Caller, Class, Token, TokenError};
 use crate::http::LOOPBACK;
 use crate::model::Role;
+use crate::project;
 
 pub const URL: &str = "KEELBOARD_URL";
 /// Not `KEELBOARD_ROLE`: that belongs to the agent harness of this repository.
@@ -20,8 +22,12 @@ pub const ROLE_NAME: &str = "KEELBOARD_ROLE_NAME";
 pub const TOKEN: &str = "KEELBOARD_TOKEN";
 pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
 
-/// The folder of the project, from Claude Code's plugin: without a name and a token the role is named after it.
+/// The folder of the project, from Claude Code's plugin. The role is named after it, and without a connection or
+/// another variable nothing is sent.
 pub const PROJECT_DIR: &str = "KEELBOARD_PROJECT_DIR";
+
+/// Each of them says who the caller is.
+const CALLER: [&str; 3] = [ROLE_NAME, TOKEN, TOKEN_FILE];
 
 const DEFAULT_URL: &str = "http://127.0.0.1:8080";
 
@@ -54,16 +60,30 @@ pub enum ClientConfigError {
     Https,
     #[error("{URL}: only localhost, 127.0.0.1 and [::1] work. Over plain http to another computer anybody on the way could read the token")]
     NotThisComputer,
+    #[error("this project isn't connected to a board. The owner connects it: /keelboard:setup in Claude Code, or `keelboard connect` in its folder")]
+    NotConnected,
+    /// Something else may have its port by now, another project's board for example.
+    #[error("the board of {0} isn't running. It starts with the next session of Claude Code there, or with `keelboard start`")]
+    NotRunning(String),
 }
 
 impl ClientConfigError {
-    /// In the form of every other failure of a call. What it needs is a person.
+    /// In the form of every other failure of a call.
     pub fn to_json(&self) -> Value {
         let code = match self {
             ClientConfigError::Token(_) => "bad_token",
+            ClientConfigError::NotConnected => "not_connected",
+            ClientConfigError::NotRunning(_) => "not_running",
             _ => "bad_setting",
         };
         json!({ "code": code, "message": self.to_string() })
+    }
+
+    pub fn class(&self) -> Class {
+        match self {
+            ClientConfigError::NotRunning(_) => Class::Away,
+            _ => Class::Setup,
+        }
     }
 }
 
@@ -107,11 +127,53 @@ impl Address {
 }
 
 impl ClientConfig {
+    /// The board of the project that this is called in, or the one that the variables name.
     pub fn from_env() -> Result<Self, ClientConfigError> {
-        Self::from_vars(&variables()?)
+        let vars = variables()?;
+        let folder = match vars.get(PROJECT_DIR) {
+            Some(folder) => folder.into(),
+            None => std::env::current_dir().unwrap_or_default(),
+        };
+        Self::of(vars, &folder)
     }
 
-    fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
+    /// For the project in `folder` and nothing else, as the plugin does it.
+    pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
+        let mut vars = variables()?;
+        let named = folder.to_string_lossy().into_owned();
+        vars.entry(PROJECT_DIR.into()).or_insert(named);
+        Self::of(vars, folder)
+    }
+
+    /// A variable goes before the same setting of the project, and one of the three that say who the caller is
+    /// before all three.
+    fn of(mut vars: HashMap<String, String>, folder: &Path) -> Result<Self, ClientConfigError> {
+        vars.retain(|_, value| !value.trim().is_empty());
+        let has = |name: &&str| vars.contains_key(*name);
+        let (names_a_caller, names_a_board) = (CALLER.iter().any(has), has(&URL));
+        // A name alone may stand in the user's profile, for every project there is.
+        let has_a_token = has(&TOKEN) || has(&TOKEN_FILE);
+        let Some(project) = project::of(folder) else {
+            // With the plugin every project comes here, and most have no board.
+            let is_connected = has_a_token || names_a_board || !has(&PROJECT_DIR);
+            return match is_connected {
+                true => Self::from_vars(&vars),
+                false => Err(ClientConfigError::NotConnected),
+            };
+        };
+        if !names_a_board && project.is_ours() && !project.is_running() {
+            return Err(ClientConfigError::NotRunning(shown(project.folder())));
+        }
+        vars.remove(PROJECT_DIR);
+        for (name, value) in project.for_a_caller() {
+            if !(names_a_caller && CALLER.contains(&&*name)) {
+                vars.entry(name).or_insert(value);
+            }
+        }
+        Self::from_vars(&vars)
+    }
+
+    pub(super) fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
         // An empty value is what an unset variable in a script leaves behind.
         let var = |name: &str| vars.get(name).map(|v| v.trim()).filter(|v| !v.is_empty());
         let address = Address::parse(var(URL).unwrap_or(DEFAULT_URL))?;
@@ -132,8 +194,21 @@ impl ClientConfig {
     }
 }
 
+/// The project of the session that the plugin's hooks run in, unless the session goes to a board of its own choice.
+pub(crate) fn plugin_project() -> Option<PathBuf> {
+    let vars = variables().ok()?;
+    let var = |name: &str| vars.get(name).filter(|value| !value.trim().is_empty());
+    let folder = var(PROJECT_DIR).filter(|_| var(URL).is_none())?;
+    Some(folder.into())
+}
+
+/// Of a board's address.
+pub(crate) fn port_of(url: &str) -> Option<u16> {
+    Address::parse(url).ok().map(|address| address.port)
+}
+
 /// `Garden Shop` is `garden-shop`. A name without a letter that a role can have leaves `claude`.
-fn role_of(dir: &Path) -> Role {
+pub(crate) fn role_of(dir: &Path) -> Role {
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
     let name = name.to_ascii_lowercase();
     let words = name.split(|c: char| !c.is_ascii_alphanumeric());

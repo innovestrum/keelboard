@@ -1,0 +1,31 @@
+#!/bin/sh
+# Starts the keelboard program for the plugin's hooks and its MCP server (ADR-0018, ADR-0022):
+#   run.sh hook <name> [...]    run.sh mcp
+#
+# Every session of every project comes here, so without the program it does nothing and shows no error.
+
+export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
+
+# The one on the PATH, or where get.sh puts it, which a desktop app may not know. An older one is passed over:
+# it doesn't know which project is connected, and would ask on whatever board it finds.
+for program in keelboard "$HOME/.local/bin/keelboard"; do
+    case "$("$program" hook --help 2>/dev/null)" in
+    # With `exec`: a shell in between would keep the program from noticing the end of Claude Code.
+    *"hook start-board"*) exec "$program" "$@" ;;
+    esac
+done
+
+if [ "$1" = hook ]; then
+    echo "keelboard: no program here that knows the hook $2" >&2
+    exit 0
+fi
+
+# A server without tools. Claude Code would mark one that ends at once as failed.
+while read -r line; do
+    id=$(printf '%s' "$line" | sed -nE 's/.*"id" *: *([0-9]+|"[^"\\]*").*/\1/p')
+    case "$line" in
+    *'"initialize"'*) result='{"protocolVersion":"2025-06-18","capabilities":{},"serverInfo":{"name":"keelboard","version":"0"}}' ;;
+    *) result='{"tools":[]}' ;;
+    esac
+    [ -z "$id" ] || printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$id" "$result"
+done

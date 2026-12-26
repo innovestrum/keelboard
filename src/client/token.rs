@@ -46,7 +46,7 @@ impl fmt::Debug for Token {
 
 #[derive(Debug, Error)]
 pub enum TokenError {
-    #[error("which role is this? For a board on this computer set KEELBOARD_ROLE_NAME, such as engineering. For its outside door set KEELBOARD_TOKEN_FILE to a file with the role's token that only you can read")]
+    #[error("which role is this? In the folder of a project that is connected (`keelboard connect`) it needs no name. For another board on this computer set KEELBOARD_ROLE_NAME, such as engineering. For an outside door set KEELBOARD_TOKEN_FILE to a file with the role's token that only you can read")]
     Missing,
     /// One of the two would be ignored, and the asks would come up under a role that nobody expects.
     #[error("KEELBOARD_ROLE_NAME and a token are both set: keep the name for a board on this computer, or the token, which says the role by itself")]

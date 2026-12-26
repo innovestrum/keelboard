@@ -12,6 +12,8 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
+use crate::config::{ClientConfig, ClientConfigError};
+
 mod protocol;
 mod tools;
 
@@ -38,10 +40,18 @@ const LAST_REPLIES: Duration = Duration::from_secs(1);
 /// Serves until the client closes `input`, or sends something and no longer reads `output`.
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
     let server = Arc::new(Server::new(output));
+    // The plugin starts this in every project, and one without a board is to notice nothing of it.
+    let is_connected = !matches!(
+        ClientConfig::from_env(),
+        Err(ClientConfigError::NotConnected)
+    );
     let tools = tools::list();
-    let about = About {
-        instructions: INSTRUCTIONS,
-        tools: &tools,
+    let about = match is_connected {
+        true => About {
+            instructions: INSTRUCTIONS,
+            tools: &tools,
+        },
+        false => About::NOTHING,
     };
     let done = server.listen(input, &about);
     server.let_calls_end();

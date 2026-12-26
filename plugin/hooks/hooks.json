@@ -1,13 +1,25 @@
 {
-  "description": "Claude's own questions are on the board as well as in the chat, and the first answer counts",
+  "description": "In a project that is connected to a board: starts the board, and has Claude's own questions there as well as in the chat, where the first answer counts",
   "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook start-board",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "AskUserQuestion",
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook say-where",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook say-where",
             "timeout": 20,
             "onFailure": "continue"
           }
@@ -20,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook ask-user-question --wait 8h",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook ask-user-question --wait 8h",
             "timeout": 29100,
             "onFailure": "continue"
           }
@@ -33,7 +45,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
           }
         ]
@@ -44,7 +56,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
           }
         ]
@@ -55,7 +67,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(keelboard hook --help 2>/dev/null)\" in *say-where*) ;; *) echo 'the question is in the chat only: no keelboard program here that knows this hook' >&2; exit 0;; esac; KEELBOARD_PROJECT_DIR=\"$CLAUDE_PROJECT_DIR\" exec keelboard hook chat-went-on",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
           }
         ]

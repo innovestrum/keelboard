@@ -1,9 +1,9 @@
 ---
 name: ask
-description: Ask the owner on their keelboard board. Use for a decision that is theirs, when they want to see or open the board, or when a keelboard call fails.
+description: Ask the owner on their keelboard board, in a project that has one. For a decision that is theirs, or when a keelboard call fails.
 ---
 
-The owner, a person, decides on a page of their own: http://127.0.0.1:8080, unless `KEELBOARD_URL` says otherwise.
+The owner, a person, decides on a page of their own. **If this project isn't connected to a board,** ask in the chat and leave it at that: only the owner starts `/keelboard:setup`.
 
 **A question with options, or in words:** use `AskUserQuestion`. It is in the chat and, by a hook, on the board for up to 8 hours: the first answer counts, and the question goes away in the other place. The hook adds the board's address: don't write it, and don't push the same one too. One with previews is in the chat only.
 
@@ -15,8 +15,4 @@ Ask what is the owner's to decide: money, a release, what users see, what is har
 
 **In `inbox`, ids that begin with `claude-` are the hook's,** which hands the answer to its session. One that stays there didn't reach Claude, or the chat had another answer: ask the owner before you act. A `reopened` one takes back what Claude went by.
 
-**The board beside the chat:** in the desktop app open the address with your browser tool when the owner wants to see it.
-
-**If something is missing,** say it once and ask in the chat. Install nothing unasked.
-- No program `keelboard`, or a role is asked for: https://github.com/innovestrum/keelboard/blob/main/docs/agents.md
-- `unreachable`: the board is off. `docker start keelboard` starts it if it runs in Docker; ask before you do.
+**If something is missing,** say it once and ask in the chat. Install nothing unasked. `not_running`: `keelboard start` in the project's folder, or `~/.local/bin/keelboard start`. Anything else: `keelboard doctor` there says what to do.

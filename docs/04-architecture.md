@@ -14,7 +14,7 @@ flowchart LR
       C["Command-line tool<br/>(built)"]
       W["Wake helper<br/>(planned)"]
     end
-    subgraph box["Container (built)"]
+    subgraph box["The board: a program or a container (built)"]
       G["HTTP server with<br/>address check<br/>(built)"]
       PG["Board page<br/>(built)"]
       AP["Page routes: sign in, read,<br/>wait, answer, remove,<br/>reopen, delete (built)"]
@@ -57,7 +57,8 @@ flowchart LR
 | **Event log** | A list of everything that happened, only ever added to. A reader remembers its place and continues from there. | Built |
 | **Files** | Attachments, kept next to the database under a total size limit. When space runs out, the oldest files that no open ask and no draft uses go first. | Built |
 | **HTTP server** | Answers a health check (`/healthz`), serves stored files and carries the page and agent routes. Limits slow and too many connections, and the size of what they send. | Built |
-| **Container image** | Runs the program with one command. | Built |
+| **Connection** | Says which project of this computer has which board, in the user's own folder and not in the project. The board of a connected project starts when Claude Code opens in it, and goes on when that is closed ([decision record 0022](decisions/0022-set-up-with-the-plugin.md)). | Built |
+| **Container image** | The second way to run a board, for a server for example. | Built |
 | **Export and import** | Backs up a running board into one file, or restores it into an empty data directory, on this machine or another. | Built |
 | **Backups** | The board makes one a day while something changes, and one before an upgrade changes the database. Each stays for 7 days after the next one, the newest always ([decision record 0013](decisions/0013-backups.md)). The owner's page says when they have stopped. | Built |
 | **Page routes** | What the board page calls: sign in, read the asks, wait for a change, answer, remove, reopen, delete ([decision record 0009](decisions/0009-default-page-and-api.md)). | Built |
