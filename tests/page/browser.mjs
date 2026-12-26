@@ -203,6 +203,8 @@ export class Page {
   /** What the browser asked before it left the page. The answer is always yes. */
   asked = [];
   #answer = null;
+  /** Whether the address is one that `intercept` was last asked for. */
+  #isAsked = () => false;
   /** What the tab shows. The browser names each document by its loader. `broke` are the errors that ended a script of it at the start. */
   #document = { loader: null, hasRun: false, broke: [] };
   /** The frame that each script context belongs to. */
@@ -300,11 +302,15 @@ export class Page {
    */
   async intercept(pattern, answer) {
     this.#answer = answer;
+    const parts = pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+    const asked = new RegExp(`^${parts.join(".*")}$`);
+    this.#isAsked = (url) => asked.test(url);
     await this.send("Fetch.enable", { patterns: [{ urlPattern: pattern }] });
   }
 
   async #reply({ requestId, request }) {
-    const reply = await this.#answer(request);
+    // One for the pattern before can come after the change, and isn't for this answer.
+    const reply = this.#isAsked(request.url) ? await this.#answer(request) : null;
     const { status = 200, type = "application/json", body = "", headers = {} } = reply ?? {};
     const [call, params] =
       reply === null ? ["continueRequest"]

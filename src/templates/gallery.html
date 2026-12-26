@@ -142,17 +142,21 @@
   function inTiles(many) {
     const [GAP, LEAST, MOST] = [12, 200, 4];
     const empty = (columns) => (columns - (many % columns)) % columns;
-    const fit = () => {
-      const most = Math.max(1, Math.min(many, MOST, Math.floor((main.clientWidth + GAP) / (LEAST + GAP))));
+    const fitting = (most) => {
       let best = most;
       for (let columns = most; columns > most / 2; columns--) if (empty(columns) < empty(best)) best = columns;
-      main.style.setProperty("--columns", main.classList.contains("line") ? many : best);
+      return best;
     };
+    // By the style alone: a frame can hear late how wide it is, and out of sight a browser puts off what an observer has to say.
+    const rules = Array.from({ length: Math.min(many, MOST) }, (_, n) => `@media (min-width: ${n && (n + 1) * (LEAST + GAP) - GAP}px) { main { --columns: ${fitting(n + 1)}; } }`);
+    document.head.append(part("style", {}, rules.join("\n")));
     main.classList.add("tiles");
-    // At once too: out of sight a browser puts off what an observer has to say.
-    fit();
-    new ResizeObserver(fit).observe(main);
-    return fit;
+    /** For a place that the page offers, which may be narrower than the frame. */
+    return () => {
+      const most = Math.floor((main.clientWidth + GAP) / (LEAST + GAP));
+      if (main.style.width) main.style.setProperty("--columns", fitting(Math.max(1, Math.min(many, MOST, most))));
+      else main.style.removeProperty("--columns");
+    };
   }
 
   /** One stop for Tab, and the arrows between them: the options are never 25 presses away. Gives what moves that stop. */

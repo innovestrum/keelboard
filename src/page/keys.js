@@ -193,7 +193,8 @@ let actedAt = -Infinity;
 /** The owner has gone to the button that sends by Tab, as to any other. */
 let isTabbed = false;
 
-const isTyping = () => performance.now() - typedAt < PAUSE;
+/** By when the key was pressed: a busy page can hear of it a second later. */
+const isTyping = ({ timeStamp }) => timeStamp - typedAt < PAUSE;
 const isText = (node) => node.matches?.("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])");
 
 /** The page can't tell what the owner was doing in there, so it takes it for typing. */
@@ -210,9 +211,14 @@ function ownDoing() {
   ledTo = null;
 }
 
-window.addEventListener("blur", () => setTimeout(() => {
+/** At once, or a busy page hears first what a template says. And later, as not every browser has moved the focus by then. */
+function noteFrame() {
   if (document.activeElement?.matches(".stage .frame")) isInFrame = true;
-}));
+}
+window.addEventListener("blur", () => {
+  noteFrame();
+  setTimeout(noteFrame);
+});
 window.addEventListener("focusin", noteReturn);
 window.addEventListener("pointerdown", () => {
   ownDoing();
@@ -226,7 +232,7 @@ const nameOf = ({ altKey, code }) => `${altKey ? "Alt+" : ""}${code}`;
  */
 function isMeantForTemplate(event) {
   if (!ledTo || event.metaKey || event.ctrlKey || isText(event.target) || ASK_KEYS.includes(nameOf(event))) return false;
-  return isTyping() || (event.code === "Space" && event.target === ledTo && ledTo === byId("send-all"));
+  return isTyping(event) || (event.code === "Space" && event.target === ledTo && ledTo === byId("send-all"));
 }
 
 window.addEventListener("keydown", (event) => {
@@ -239,8 +245,8 @@ window.addEventListener("keydown", (event) => {
     return;
   }
   if (isMeantForTemplate(event)) event.preventDefault();
-  else if (!isTyping() && document.activeElement !== ledTo) ledTo = null;
-  if (isText(target) || isTyping()) typedAt = performance.now();
+  else if (!isTyping(event) && document.activeElement !== ledTo) ledTo = null;
+  if (isText(target) || isTyping(event)) typedAt = event.timeStamp;
 }, true);
 
 const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
@@ -277,7 +283,7 @@ function pressed(event) {
   // To hold a key goes on only where it moves an enlarged picture.
   if (event.repeat && !(fullStage() && GOES_ON.test(code))) return;
   // To another ask, a key may lead at any time: nothing is marked by that.
-  if (isTyping() && !ASK_KEYS.includes(name)) return;
+  if (isTyping(event) && !ASK_KEYS.includes(name)) return;
   if (control === byId("send-all") && opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
   act();
 }
@@ -305,6 +311,7 @@ window.addEventListener("blur", () => {
 function keyFromFrame(code) {
   // In the full window the page has only these two, and both lead out of it.
   if (!keysOn || (fullStage() && !["KeyN", "Backspace"].includes(code))) return;
+  isInFrame = true;
   if (code === "Backspace") {
     const { back } = withBack()?.part ?? {};
     if (!back) return;

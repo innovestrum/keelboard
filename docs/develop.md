@@ -21,6 +21,8 @@ cargo test --test page -- --include-ignored
 PAGE_CHECK=archive cargo test --test page -- --ignored   # only the checks with this in their name
 ```
 
+It runs eight browsers beside each other and ends itself after 300 s: then it names the check that hangs, or says that the computer was too slow. No check may go by how quick the computer is. It waits for what the page says, holds up itself what it needs late, and gives keys the time at which they were pressed (`tests/page/keys.mjs`).
+
 The demo keeps its board in a temporary directory and deletes it at the end; `KEELBOARD_PORT` moves it off a taken port. `KEELBOARD_AUTO_SEND_SECS=20` shows in 20 seconds what the page otherwise does after 3 minutes.
 
 Ctrl-C or SIGTERM stops the board: in-flight requests, and the store calls they started, get the drain time; then SQLite closes cleanly.

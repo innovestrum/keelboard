@@ -21,19 +21,26 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     Enter: [13, "\r"], Space: [32, " "], Escape: [27], Tab: [9], PageUp: [33], PageDown: [34], End: [35], Home: [36],
     Backspace: [8], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Equal: [187, "="],
   };
-  /** A key by its place, as a keyboard gives it: with the letter of the layout, and what it types. */
-  async function key(page, named, { name = "", held = false, modifiers = named.startsWith("Alt+") ? 1 : 0 } = {}) {
+  /** When the last key was pressed, or the last place in a frame. */
+  let lastAt = 0;
+  /** A key by its place, as a keyboard gives it: with the letter of the layout, what it types, and when it was pressed. */
+  async function key(page, named, { name = "", held = false, modifiers = named.startsWith("Alt+") ? 1 : 0, timestamp = Date.now() / 1_000 } = {}) {
+    lastAt = timestamp;
     const code = named.replace("Alt+", "");
     const letter = name || (/^(?:Key|Digit)(.)$/.exec(code)?.[1].toLowerCase() ?? "");
     const [virtual, text = letter] = VIRTUAL[code] ?? [code.charCodeAt(code.length - 1), letter];
-    const event = { code, key: letter || (code === "Space" ? " " : code), windowsVirtualKeyCode: virtual, modifiers };
+    const event = { code, key: letter || (code === "Space" ? " " : code), windowsVirtualKeyCode: virtual, modifiers, timestamp };
     await page.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, autoRepeat: held, ...event });
     if (!held) await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     await seconds(0.06);
   }
-  const keys = async (page, ...codes) => {
-    for (const code of codes) await key(page, code);
-  };
+  /** As quickly as a person types, also where the computer is slow: after a pause a key means something else. */
+  async function type(page, start, codes) {
+    for (const [n, code] of codes.entries()) await key(page, code, { timestamp: start + n * 0.06 });
+  }
+  const keys = (page, ...codes) => type(page, Date.now() / 1_000, codes);
+  /** Right after the last key, or the press in a frame. */
+  const goOnTyping = (page, ...codes) => type(page, lastAt + 0.1, codes);
   /** The pause after which a key is meant for the page, without waiting for it. The check of our table does wait. */
   const pause = (page) => page.get("typedAt -= PAUSE; 0");
   const choice = (id) => `${cardOf(id)}.held.choice`;
@@ -68,6 +75,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     await seconds(0.3);
     const from = await page.get(`(({ x, y }) => ({ x, y }))(${cardOf("one")}.stage.frame.getBoundingClientRect())`);
     const spot = await frame.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+    lastAt = Date.now() / 1_000;
     await pressAt(page, { x: from.x + spot.x, y: from.y + spot.y });
     await seconds(0.3);
     return frame;
@@ -123,8 +131,13 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.get(`${part("one", "note")}.focus()`);
       await keys(page, "KeyW");
       await page.get(`${part("one", "note")}.blur()`);
-      await keys(page, "Digit2", "KeyL", "KeyA", "Enter");
+      await goOnTyping(page, "Digit2", "KeyL", "KeyA", "Enter");
       assert.deepEqual(await page.get(`[${choice("one")}, location.hash, ${SENDING}]`), [null, "", false], "the end of a text is taken for keys");
+      // The page can be busy for longer than that pause while the owner types on.
+      const isBusy = page.get("{ const end = performance.now() + 1_300; while (performance.now() < end); } 0");
+      await goOnTyping(page, "Digit2");
+      await isBusy;
+      assert.equal(await page.get(choice("one")), null, "what a busy page hears late is taken for keys");
       await pause(page);
       await keys(page, "Digit2");
       assert.equal(await page.get(choice("one")), "b", "after a pause they work again");
@@ -140,16 +153,18 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     async "keys: what a template tells of keys marks and sends nothing, also when the owner goes on typing"() {
       let last;
       const all = ["Digit2", "KeyL", "Enter"];
-      // The last as in a browser that doesn't say where a press was. It is taken for one or not; what follows is the same.
-      for (const [told, untold] of [[all, false], [["Digit2"], false], [["KeyL"], false], [[NEXT, "Digit1", "Enter"], false], [all, true]]) {
+      // The last but one as in a browser that doesn't say where a press was. It is taken for one or not; what follows is
+      // the same. In the last the page is so busy that the word of the template comes before what it has put off itself.
+      for (const [told, untold, late] of [[all, false], [["Digit2"], false], [["KeyL"], false], [[NEXT, "Digit1", "Enter"], false], [all, true], [all, false, true]]) {
         const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(LIAR(...told), SPOT), untold });
         // Something is there to be sent.
         await keys(page, NEXT, "Digit1", PREVIOUS);
         const before = page.requests.length;
+        if (late) await page.get("{ const real = setTimeout; window.setTimeout = (run, wait = 0, ...more) => real(run, wait + 100, ...more); } 0");
         await inFrame(page, "#spot");
-        await keys(page, "Digit2", "Space", "ArrowRight", "KeyL", "ArrowDown", "Enter", "Digit2", "Space", "Enter", "ArrowUp");
+        await goOnTyping(page, "Digit2", "Space", "ArrowRight", "KeyL", "ArrowDown", "Enter", "Digit2", "Space", "Enter", "ArrowUp");
         await seconds(0.2);
-        const which = `${told}, untold: ${untold}, at ${await page.get(at)}`;
+        const which = `${told}, untold: ${untold}, late: ${late}, at ${await page.get(at)}`;
         assert.deepEqual(await page.get(`[${choice("one")}, ${choice("two")}]`), [null, "a"], which);
         assert.equal(page.requests.slice(before).filter(({ url }) => /\/(answers|answer)$/.test(url)).length, 0, which);
         await last?.close();
@@ -162,7 +177,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const script = `document.querySelector("textarea").addEventListener("input", () => { parent.focus(); document.activeElement.blur(); });`;
       const page = await boardOf([["one", { template: "mine", data: {} }], ["two"]], { templates: mine(script, `<textarea style="height: 90px"></textarea>`) });
       await inFrame(page, "textarea");
-      await keys(page, "KeyW", "Digit2", "KeyL", "Enter", "Enter", "Digit1");
+      await goOnTyping(page, "KeyW", "Digit2", "KeyL", "Enter", "Enter", "Digit1");
       assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id]`), [null, "one"]);
       assert.equal(sent(page), 0);
       return page;
@@ -306,7 +321,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await inFrame(page, "#spot");
       await keys(page, "KeyL");
       await page.until("the button has the focus", `document.activeElement === ${part("one", "later")}`);
-      await keys(page, "KeyL", "Enter", "Space");
+      await goOnTyping(page, "KeyL", "Enter", "Space");
       assert.equal(await page.get(`${cardOf("one")}.answer`), null, "it goes with the next key");
       await pause(page);
       await keys(page, "Enter");
@@ -420,7 +435,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       assert.deepEqual(await held("one"), ["b", "o"], "in the note it takes a letter");
       // Half a word whose field has gone.
       await page.get(`${part("one", "note")}.blur()`);
-      await keys(page, "Backspace");
+      await goOnTyping(page, "Backspace");
       assert.deepEqual(await held("one"), ["b", "o"], "the end of a text is taken for a key");
       await pause(page);
       await keys(page, "Backspace");
@@ -493,7 +508,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await page.until("the button has the focus", back);
       assert.equal(await page.get(choice("one")), "b");
       // Whoever goes on typing in the template presses nothing with it.
-      await keys(page, "KeyX", "Enter", "Space");
+      await goOnTyping(page, "KeyX", "Enter", "Space");
       assert.equal(await page.get(choice("one")), "b", "the rest of a text presses it");
       await pause(page);
       await keys(page, "Enter");
@@ -695,12 +710,11 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const page = await boardOf([["one", TABLE], ["two"]]);
       const numbers = `${cardOf("one")}.stage?.numbers.join("")`;
       await page.until("it shows its numbers", `${numbers} === "ab"`);
-      // The new one never gets there.
-      await page.intercept("*/frame", () => ({ status: 500, body: "{}" }));
+      // The new one never gets there, and until it does the page's own list stays folded.
+      await page.intercept("*/frame", () => new Promise(() => {}));
       await push("one", { ...TABLE, options: [{ key: "a", label: "Remove them all" }, { key: "b", label: "Keep" }] });
       await page.until("it was corrected", `${cardOf("one")}.ask.version === 2`);
-      await page.get(`${cardOf("one")}.stage.coversAll = true; ${cardOf("one")}.render(); 0`);
-      assert.equal(await page.get(`${part("one", "options")}.hidden`), true);
+      assert.deepEqual(await page.get(`[Boolean(${cardOf("one")}.stage.ready), ${part("one", "options")}.hidden]`), [false, true]);
       await keys(page, "Digit2");
       assert.equal(await page.get(choice("one")), null);
       return page;

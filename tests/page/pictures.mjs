@@ -34,6 +34,16 @@ const WATCH = `(() => {
   };
   look();
 })()`;
+/**
+ * The page waits for the pictures for as long as they take, and not `PLACING` in src/page/place.js: on a busy computer that
+ * can be too short, and then their place gets its height in two steps, as it should. `hurry()` gives it that limit back.
+ */
+const PATIENT = `addEventListener("DOMContentLoaded", () => {
+  const { prototype } = Placement;
+  const { guess, release } = prototype;
+  window.hurry = () => Object.assign(prototype, { guess, release });
+  Object.assign(prototype, { guess() {}, release() {} });
+})`;
 
 export function pictureChecks({ board, browser, push, openTab, fresh, seconds, size }) {
   const store = (type, bytes) => board("blob", { type, bytes: [...bytes] });
@@ -130,7 +140,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       const page = await boardOf([
         ["title", async () => askWith(wide(5))], ["short", async () => askWith([[1920, 1080], [400, 900], [900, 900]], { tied: 3, ...SHORT })], ["long", async () => askWith(wide(3), { tied: 3, ...LONG })],
         ["phones", async () => askWith(Array(3).fill([400, 860]), { tied: 3 })],
-      ]);
+      ], { before: (page) => page.before(PATIENT) });
       const last = async () => (await page.get("places")).at(-1);
       const ROW = `JSON.stringify(((all) => [all.stages[0], all.small, all.options])(${PLACES}), (key, value) => (typeof value === "number" ? Math.round(value) : value))`;
       const asks = {};
@@ -182,6 +192,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
         assert.deepEqual(await page.get("places"), [asks[`${id}, 1806 px`]], `${id}: loaded again`);
       }
       // With a frame that takes 3 s the text is there before it, in the place that it keeps.
+      await page.get("hurry(), 0");
       await page.intercept("*/frame", async () => {
         await seconds(3);
         return null;

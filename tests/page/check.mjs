@@ -26,17 +26,21 @@ const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator](
 let running = null;
 process.on("exit", (code) => {
   if (code === 0) return;
-  console.error(running ? `It was in the check "${running.name}" for ${Math.round(process.uptime() - running.since)} s.` : "It was in no check.");
+  console.error(running ? `It was in the check "${running.name}" for ${ranFor()} s.` : "It was in no check.");
 });
+const ranFor = () => Math.round(process.uptime() - running.since);
 /** Without its Rust side there is nothing left to test, and Chrome must not stay behind. */
 process.stdin.on("end", () => {
   console.error("the board is gone");
   process.exit(1);
 });
+/** In seconds: for all checks together, and for one: the longest takes 35 s on a computer that is free. */
+const [LIMIT, HANGS] = [300, 90];
 setTimeout(() => {
-  console.error("the browser test takes too long");
+  const why = running && ranFor() >= HANGS ? "this check hangs" : "none has failed here and none hangs, so the computer is too slow or too busy for all of them";
+  console.error(`the browser test takes longer than ${LIMIT} s: ${why}`);
   process.exit(1);
-}, 300_000).unref();
+}, LIMIT * 1_000).unref();
 
 async function board(step, fields = {}) {
   console.log(JSON.stringify({ do: step, ...fields }));
@@ -319,10 +323,11 @@ async function visit(page, hidden) {
     document.dispatchEvent(new Event("visibilitychange"))`);
 }
 
-/** The owner goes to another tab and comes back. */
+/** The owner goes to another tab and comes back. What ends before the page has read the board anew is in its table already. */
 async function comeBack(page) {
   await visit(page, true);
   await visit(page, false);
+  await page.until("it has read the board anew", "!arrived");
 }
 
 /** Answered and settled. */
