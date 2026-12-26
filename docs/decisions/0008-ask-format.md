@@ -8,6 +8,7 @@
 - Changed by [0020](0020-trace-of-an-answer.md) (#141): `via` in an answer
 - Changed by [0021](0021-relayed-answer.md) (#145): `relayed` as `auth` and as the `kind` of `via`
 - Changed by #149: [several options in one answer](#several-options-149), `several` on an ask and `choices` in an answer. The way is the owner's (2026-12-25, [#149](https://github.com/innovestrum/keelboard/issues/149), "Owner (board, q149-1)"), the details as built accepted (owner, 2026-12-25, [#149 decision](https://github.com/innovestrum/keelboard/issues/149#issuecomment-8078924354))
+- Changed by [0024](0024-every-question-on-the-board.md) (#172): in `context` the page shows what stands between two lines of ` ``` ` as code. The format stays as it is
 - Builds on: [0007](0007-universal-board.md), point 2, which left the exact fields, the ids and the migration to this record.
 
 ## Context

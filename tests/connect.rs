@@ -312,7 +312,13 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
     );
     assert!(said.contains(&port.to_string()), "{said}");
 
-    for event in ["PreToolUse", "PermissionRequest", "Stop"] {
+    let (said, _) = given(home.hook(&shop, "PreToolUse"), &question("PreToolUse"));
+    let said = said.to_string();
+    assert!(
+        said.contains("(Not on the board: it doesn't answer"),
+        "{said}"
+    );
+    for event in ["PermissionRequest", "Stop"] {
         let (said, err) = given(home.hook(&shop, event), &question(event));
         assert!(
             said.is_null() && err.contains("isn't running"),

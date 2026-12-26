@@ -1,5 +1,6 @@
 //! Claude Code's hooks around its tool `AskUserQuestion` (ADR-0018). Claude's own questions are in the chat, and
-//! on the board as well: the first answer counts, and the question goes away in the other place.
+//! on the board as well: the first answer counts, and the question goes away in the other place. A question at
+//! the end of a message has the same, in [`in_text`] (ADR-0024).
 //!
 //! One hook adds the board's address to the question in the chat, [`say_where`]. The next puts the questions up
 //! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
@@ -24,6 +25,11 @@ use crate::model::Relayed;
 use crate::project::{self, StartError};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
 
+mod in_text;
+mod message;
+
+pub use in_text::question_in_text;
+
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
 const PREFIX: &str = "claude-";
@@ -31,8 +37,10 @@ const PREFIX: &str = "claude-";
 const PUSHED: i64 = 1;
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
-/// Ends the text of a question in the chat, and goes no further: neither the board nor Claude gets it.
-const ALSO_ON: &str = "\n(Also on the board: ";
+/// Either ends the text of a question in the chat, in brackets, and goes no further: neither the board nor
+/// Claude gets it.
+const ALSO_ON: &str = "Also on the board: ";
+const NOT_ON: &str = "Not on the board: ";
 /// For Claude, where the owner has said that they want none of several options.
 const NONE: &str = "None of these";
 /// Far more than four questions take.
@@ -72,6 +80,27 @@ pub enum Left {
     Slow,
     #[error("no answer on the board in time")]
     TimeOver,
+    #[error("the message doesn't end with a question")]
+    NoQuestion,
+    #[error("the question is on the board already")]
+    IsUp,
+    #[error("nobody is at this session who could answer")]
+    Unattended,
+}
+
+impl Left {
+    /// For the owner, who relies on the board. `None` where they don't: there is none, or nothing to put there.
+    fn why_not_on_board(&self) -> Option<&'static str> {
+        let away = "it doesn't answer, see `keelboard doctor`";
+        match self {
+            Left::Setup(ClientConfigError::NotConnected) => None,
+            Left::NoQuestion | Left::IsUp | Left::Unattended => None,
+            Left::Unfit(_) => Some("it can't show this one"),
+            Left::Setup(e) if e.class() == Class::Away => Some(away),
+            Left::Board(e) if e.class() == Class::Away => Some(away),
+            _ => Some("`keelboard doctor` says why"),
+        }
+    }
 }
 
 fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
@@ -85,21 +114,46 @@ pub fn start_board() -> Result<(), StartError> {
     project.map_or(Ok(()), |project| project.start().map(drop))
 }
 
-/// Returns the call in `input` with the board's address in its questions, if they can go up there.
+/// Before the tool: returns its call with the board's address in the questions, or why they aren't there. At the
+/// end of a turn: the same for a question in the message, as a line under it.
 pub fn say_where(input: impl Read) -> Result<Value, Left> {
     let call = Call::read(input)?;
-    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
-    client.cursor()?;
-    let mark = format!("{ALSO_ON}{})", client.page());
-    Round::new(client, &call)?;
+    if call.event == "Stop" {
+        return in_text::say_where(&call);
+    }
+    let is_asked = |question: &Value| question["question"].is_string();
+    if call.questions().is_empty() || !call.questions().iter().all(is_asked) {
+        return unfit("the call has no question");
+    }
+    let line = line_for(can_go_up(&call))?;
     let mut input = call.input;
     for question in list_in(&mut input, "questions") {
         let text = question["question"].as_str().unwrap_or_default();
-        question["question"] = format!("{text}{mark}").into();
+        question["question"] = format!("{text}\n({line})").into();
     }
     // Without a decision, auto mode could refuse a call that a hook has changed. This tool asks anyway.
     let output = json!({ "permissionDecision": "ask", "updatedInput": input });
     Ok(call_output(&call.event, output))
+}
+
+/// The address of the board that takes the questions of the call.
+fn can_go_up(call: &Call) -> Result<String, Left> {
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    client.cursor()?;
+    let page = client.page();
+    Round::new(client, call, call.asks()?)?;
+    Ok(page)
+}
+
+/// What the chat says about the board under a question. An error where it says nothing.
+fn line_for(page: Result<String, Left>) -> Result<String, Left> {
+    match page {
+        Ok(page) => Ok(format!("{ALSO_ON}{page}")),
+        Err(left) => match left.why_not_on_board() {
+            Some(why) => Ok(format!("{NOT_ON}{why}")),
+            None => Err(left),
+        },
+    }
 }
 
 /// Puts the questions of the call in `input` on the board, waits up to `wait` for the answers and returns them
@@ -109,33 +163,24 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let call = Call::read(input)?;
     let client = Client::new(ClientConfig::from_env()?).within(LOOK);
     let cursor = client.cursor()?;
-    let round = Arc::new(Round::new(client.within(CALL), &call)?);
-    end_with_the_session(&round).map_err(Left::Unwatched)?;
-    let done = round.answered(cursor, until);
-    let mut asks = round.lock();
-    if let Err(left) = done {
-        // The other hook is at the rest of them.
-        if matches!(left, Left::InChat) {
-            return Err(left);
-        }
-        let reason = match left {
-            Left::TimeOver => "It wasn't answered here in time. The question is in the chat.",
-            _ => "The question is in the chat only: not all of its asks could be answered here.",
-        };
-        round.take_back(&mut asks, reason);
-        return Err(left);
-    }
-    Ok(call.answered(&asks))
+    let round = Round::new(client.within(CALL), &call, call.asks()?)?;
+    Ok(call.answered(&round.wait(cursor, until)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
 /// puts the owner's answer from the chat there. `reply` gets what Claude is to read in place of the tool's
-/// result, also without a board.
+/// result, also without a board. A question in a text it takes back once the owner has written, or the
+/// session is over.
 pub fn chat_went_on(
     input: impl Read,
     reply: impl FnOnce(&Value) -> io::Result<()>,
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
+    match &*call.event {
+        "UserPromptSubmit" => return in_text::owner_wrote(&call),
+        "SessionEnd" => in_text::session_ended(&call)?,
+        _ => {}
+    }
     let mut put_off = Vec::new();
     let done = end_asks(&call, &mut put_off);
     let mut output = json!({});
@@ -259,8 +304,9 @@ fn list_in<'a>(object: &'a mut Map<String, Value>, name: &str) -> &'a mut [Value
 /// Takes the board's address out of the questions of a tool's input or its result, and says if there was one.
 fn unmark(object: &mut Map<String, Value>) -> bool {
     let plain = |text: &str| {
-        let (plain, address) = text.rsplit_once(ALSO_ON)?;
-        address.ends_with(')').then(|| plain.to_owned())
+        let (plain, line) = text.rsplit_once("\n(")?;
+        let is_ours = line.starts_with(ALSO_ON) || line.starts_with(NOT_ON);
+        (is_ours && line.ends_with(')')).then(|| plain.to_owned())
     };
     let mut was_marked = false;
     for question in list_in(object, "questions") {
@@ -293,6 +339,11 @@ struct Call {
     session: String,
     /// The name of the directory Claude works in: the owner may have several sessions.
     place: String,
+    /// Claude's last one, at the end of a turn.
+    message: String,
+    /// What has just been sent to Claude, by the owner or by Claude Code.
+    prompt: String,
+    prompt_id: String,
 }
 
 impl Call {
@@ -331,7 +382,30 @@ impl Call {
             was_marked,
             session,
             place,
+            message: text(take("last_assistant_message")),
+            prompt: text(take("prompt")),
+            prompt_id: text(take("prompt_id")),
         })
+    }
+
+    /// The questions as asks, with random ids.
+    fn asks(&self) -> Result<Vec<Asked>, Left> {
+        let mut random = [0; 8];
+        getrandom::fill(&mut random).map_err(|e| Left::Unfit(e.to_string()))?;
+        let random = hex(&random);
+        let numbered = self.questions().iter().zip(1..);
+        let asks = numbered.map(|(question, n)| {
+            let mut asked = Asked::new(format!("{PREFIX}{random}-{n}"), question)?;
+            asked.ask["refs"] = json!({ "call": self.key() });
+            Ok(asked)
+        });
+        let asks = asks.collect::<Result<Vec<_>, Left>>()?;
+        let different: HashSet<_> = asks.iter().map(|ask| &ask.question).collect();
+        // Claude Code tells the answers apart by the question.
+        if asks.is_empty() || different.len() < asks.len() {
+            return unfit("there is no question, or the same one twice");
+        }
+        Ok(asks)
     }
 
     fn questions(&self) -> &[Value] {
@@ -341,22 +415,23 @@ impl Call {
 
     /// The same before and after the tool. Claude Code gives the first hook no id of the call.
     fn key(&self) -> String {
-        let mut texts = Sha256::new();
-        for question in self.questions() {
-            texts.update(question["question"].to_string());
-        }
-        let hash = texts.finalize();
-        hash.iter().take(8).map(|b| format!("{b:02x}")).collect()
+        let texts = self.questions().iter();
+        short_hash(texts.map(|question| question["question"].to_string()))
     }
 
     /// Whether this ask is still open and of this session, and once the tool has its answers, of this call.
     fn has_left(&self, ask: &Value) -> bool {
+        let of = &ask["refs"]["call"];
+        self.is_mine(ask) && of.is_string() && (!self.is_over || *of == self.key())
+    }
+
+    /// Whether this ask is still open, and one of this session's hooks.
+    fn is_mine(&self, ask: &Value) -> bool {
         let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
         let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
             && ask["refs"]["session"] == self.session;
         // At another version another agent has corrected it, and taken it over.
-        let is_as_asked = ask["version"] == PUSHED;
-        is_open && is_ours && is_as_asked && (!self.is_over || ask["refs"]["call"] == self.key())
+        is_open && is_ours && ask["version"] == PUSHED
     }
 
     fn record(&self) -> String {
@@ -424,6 +499,22 @@ impl Call {
         let decision = json!({ "behavior": "allow", "updatedInput": input });
         call_output(&self.event, json!({ "decision": decision }))
     }
+}
+
+/// Enough of a hash to tell a few texts apart.
+fn short_hash<T: AsRef<str>>(texts: impl IntoIterator<Item = T>) -> String {
+    let mut all = Sha256::new();
+    for text in texts {
+        let text = text.as_ref();
+        // Without the length two texts could share their words in another way.
+        all.update(text.len().to_be_bytes());
+        all.update(text);
+    }
+    hex(&all.finalize()[..8])
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// What the owner has answered in the chat.
@@ -566,10 +657,19 @@ impl Asked {
         if !matches!(question["type"].as_str(), None | Some("choice" | "text")) {
             return unfit("the board has no such kind of question");
         }
-        let mut options = Vec::new();
+        let (mut options, mut previews) = (Vec::new(), Vec::new());
         for (key, option) in keyed_options(question) {
-            if !option["preview"].is_null() {
-                return unfit("an option has a preview, and the board wouldn't show it");
+            if let Some(preview) = option["preview"].as_str() {
+                // The page shows what stands in such a fence as it is, each letter as wide as the other.
+                let mut fence = "```".to_owned();
+                while preview.contains(&fence) {
+                    fence.push('`');
+                }
+                let preview = preview.trim_end();
+                previews.push(format!(
+                    "{}:\n{fence}\n{preview}\n{fence}",
+                    text(&option["label"])
+                ));
             }
             let mut shown = json!({ "key": key, "label": text(&option["label"]) });
             let detail = text(&option["description"]);
@@ -587,6 +687,9 @@ impl Asked {
             return unfit("a question has no text");
         }
         let mut ask = json!({ "title": title, "question": text, "options": options });
+        if !previews.is_empty() {
+            ask["context"] = previews.into();
+        }
         // A board from before this refuses the field, and the chat has the question.
         if question["multiSelect"] == true {
             ask["several"] = true.into();
@@ -626,20 +729,7 @@ struct Round {
 }
 
 impl Round {
-    fn new(client: Client, call: &Call) -> Result<Self, Left> {
-        let questions = call.questions();
-        let mut random = [0; 8];
-        getrandom::fill(&mut random).map_err(|e| Left::Unfit(e.to_string()))?;
-        let random = u64::from_ne_bytes(random);
-        let numbered = questions.iter().zip(1..);
-        let asks = numbered
-            .map(|(question, n)| Asked::new(format!("{PREFIX}{random:016x}-{n}"), question));
-        let mut asks = asks.collect::<Result<Vec<_>, _>>()?;
-        let different: HashSet<_> = asks.iter().map(|ask| &ask.question).collect();
-        // Claude Code tells the answers apart by the question.
-        if asks.is_empty() || different.len() < asks.len() {
-            return unfit("there is no question, or the same one twice");
-        }
+    fn new(client: Client, call: &Call, mut asks: Vec<Asked>) -> Result<Self, Left> {
         let mut waits = format!(
             "Claude Code in {}. The question is in its chat too, and the first answer counts.",
             call.place
@@ -652,7 +742,7 @@ impl Round {
         }
         for ask in &mut asks {
             ask.ask["blocks"] = waits.clone().into();
-            ask.ask["refs"] = json!({ "session": call.session, "call": call.key() });
+            ask.ask["refs"]["session"] = call.session.clone().into();
             // Before the chat names the board, and before one of several is up.
             let fields = ask.ask.as_object().cloned().unwrap_or_default();
             check_unpushed(fields).map_err(|e| Left::Unfit(e.to_string()))?;
@@ -666,6 +756,26 @@ impl Round {
 
     fn lock(&self) -> MutexGuard<'_, Vec<Asked>> {
         self.asks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts all of them up and returns them with their answers. If one gets none, or the session ends, it takes
+    /// them back.
+    fn wait(self, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+        let round = Arc::new(self);
+        end_with_the_session(&round).map_err(Left::Unwatched)?;
+        let done = round.answered(cursor, until);
+        let mut asks = round.lock();
+        let reason = match &done {
+            Ok(()) => return Ok(std::mem::take(&mut *asks)),
+            // The other hook is at the rest of them.
+            Err(Left::InChat) => return Err(Left::InChat),
+            Err(Left::TimeOver) => "It wasn't answered here in time. The question is in the chat.",
+            Err(_) => {
+                "The question is in the chat only: not all of its asks could be answered here."
+            }
+        };
+        round.take_back(&mut asks, reason);
+        done.map(|()| Vec::new())
     }
 
     /// Puts all of them up, and returns once each has an answer that is locked.
