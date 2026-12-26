@@ -14,12 +14,12 @@ class Licences(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
-    def package(self, name, licence, repository=None, **files):
+    def package(self, name, licence, repository=None, license_file=None, **files):
         folder = self.root / name
         folder.mkdir()
         for file, text in files.items():
             (folder / file).write_text(text)
-        return {"name": name, "version": "1.0.0", "license": licence, "repository": repository,
+        return {"name": name, "version": "1.0.0", "license": licence, "repository": repository, "license_file": license_file,
                 "manifest_path": str(folder / "Cargo.toml")}
 
     def crate(self, name, more="", dependencies=()):
@@ -56,11 +56,14 @@ class Licences(unittest.TestCase):
                     self.package("half", "MIT AND BSD-3-Clause", LICENSE=MIT),
                     self.package("another", "Apache-2.0", LICENSE=MIT),
                     self.package("unknown", "Made-Up-1.0", LICENSE=MIT),
-                    self.package("silent", None, LICENSE=MIT)]
+                    self.package("silent", None),
+                    self.package("part", "MIT")]
+        (self.root / "part/copied").mkdir()
+        (self.root / "part/copied/LICENSE").write_text(MIT)
         with self.assertRaises(SystemExit) as stopped:
             licences.of_crates(packages, self.root)
         said = str(stopped.exception)
-        for name in ("bare", "half", "another", "unknown", "silent"):
+        for name in ("bare", "half", "another", "unknown", "silent", "part"):
             self.assertIn(f"\n  {name} 1.0.0, ", said)
         self.assertIn("https://example.org/some/repo.git: some-repo.txt", said)
         self.assertNotIn("good", said)
@@ -77,7 +80,7 @@ class Licences(unittest.TestCase):
             ("MIT OR Apache-2.0", [MIT], True), ("MIT/Apache-2.0", [APACHE], True), ("MIT OR Apache-2.0", [], False),
             ("MIT AND Apache-2.0", [MIT], False), ("MIT AND Apache-2.0", [MIT, APACHE], True),
             ("(MIT OR Apache-2.0) AND Zlib", [MIT], False), ("Made-Up-1.0 OR MIT", [MIT], True),
-            ("Apache-2.0 WITH LLVM-exception", [APACHE], False), (None, [MIT], False),
+            ("Apache-2.0 WITH LLVM-exception", [APACHE], False), (None, [], False), (None, ["Any words"], True),
         ]:
             with self.subTest(licence=licence, texts=len(texts)):
                 self.assertIs(licences.fits(licence, texts), fits)
@@ -87,8 +90,14 @@ class Licences(unittest.TestCase):
                      ".github/LICENSE", "src/license.rs", "src/lib.rs", "vendor/LICENSE"):
             (self.root / file).parent.mkdir(parents=True, exist_ok=True)
             (self.root / file).write_text(file)
-        self.assertCountEqual(licences.texts(self.root, leave_out="vendor"), [
-            "LICENSE.httprouter", "src/tables/LICENSE-UNICODE", "LICENSES/MIT.txt", "NOTICE", "copying.md"])
+        own, deeper = licences.texts(self.root, leave_out="vendor")
+        self.assertCountEqual(own, ["LICENSE.httprouter", "LICENSES/MIT.txt", "NOTICE", "copying.md"])
+        self.assertEqual(deeper, ["src/tables/LICENSE-UNICODE"])
+
+    def test_takes_a_file_that_the_crate_names_and_an_old_encoding(self):
+        package = self.package("named", None, license_file="terms.txt")
+        (self.root / "named/terms.txt").write_bytes("© Zoë".encode("latin-1"))
+        self.assertEqual(licences.of_crates([package], self.root), [("named 1.0.0", "in its text", ["© Zoë"])])
 
     def test_writes_each_text_once(self):
         text = licences.write("1.0", [("Crates", [("a 1", "MIT", [MIT]), ("b 2", "MIT", [APACHE, MIT.replace("\n", "  \n")])])])

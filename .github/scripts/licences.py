@@ -5,7 +5,7 @@
 It needs that toolchain with the component `rust-src`. All texts that a crate brings go in, so nobody chooses for
 the reader between "MIT OR Apache-2.0".
 
-Threat model: catches a crate that has no licence text, or none that fits the licence in its Cargo.toml. It
+Threat model: catches a crate that has no licence text of its own, or none that fits the licence in its Cargo.toml. It
 believes what a crate says about itself: code that a crate copied from elsewhere without saying so isn't found.
 Standard library only.
 """
@@ -73,19 +73,36 @@ def crates(folder, *options):
     return [packages[key] for key in sorted(found)]
 
 
+def read(path):
+    """Old notices aren't always UTF-8, and it is the names of their authors that would be lost."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return path.read_text(encoding="latin-1")
+
+
 def texts(folder, leave_out="none"):
-    """All licence files below `folder`, those in a folder LICENSES too."""
-    files = (path for path in sorted(folder.rglob("*")) if path.is_file() and path.suffix not in CODE)
-    parts = ((path, path.relative_to(folder).parts) for path in files)
-    return [path.read_text(encoding="utf-8") for path, names in parts
-            if (NAME.match(names[-1]) or "LICENSES" in names) and not names[0].startswith(".") and names[0] != leave_out]
+    """The licence files of `folder` itself or its LICENSES, and those further down, which may be about a part only."""
+    own, deeper = [], []
+    for path in sorted(folder.rglob("*")):
+        names = path.relative_to(folder).parts
+        if names[0].startswith(".") or names[0] == leave_out or path.suffix in CODE or not path.is_file():
+            continue
+        if len(names) == 1 and NAME.match(names[0]) or names[0] == "LICENSES":
+            own.append(read(path))
+        elif NAME.match(names[-1]) or "LICENSES" in names:
+            deeper.append(read(path))
+    return own, deeper
 
 
 def fits(licence, found):
-    """Whether the texts cover this SPDX expression: one side of an OR, both sides of an AND."""
+    """Whether the texts cover this SPDX expression: one side of an OR, both sides of an AND.
+    A crate can name a file in place of an expression: then any text will do."""
+    if not licence:
+        return bool(found)
     found = [plain(text) for text in found]
     words = {"OR": "or", "/": "or", "AND": "and", "WITH": "and", "(": "(", ")": ")"}
-    names = re.findall(r"[()/]|[^\s()/]+", licence or "none")
+    names = re.findall(r"[()/]|[^\s()/]+", licence)
     # Nothing but these words, True and False gets to eval.
     return eval(" ".join(words.get(name) or str(any(name in MARKS and MARKS[name] in text for text in found))
                          for name in names))
@@ -96,13 +113,16 @@ def of_crates(packages, stored=STORED):
     parts, missing = [], []
     for package in packages:
         name, licence, source = f"{package['name']} {package['version']}", package["license"], package["repository"] or package["name"]
-        found = texts(Path(package["manifest_path"]).parent)
+        folder = Path(package["manifest_path"]).parent
+        found, deeper = texts(folder)
+        if package["license_file"]:
+            found.append(read(folder / package["license_file"]))
         copy = stored / ("-".join(source.removesuffix(".git").rstrip("/").split("/")[-2:]) + ".txt")
         if not fits(licence, found) and copy.is_file():
-            found.append(copy.read_text(encoding="utf-8"))
+            found.append(read(copy))
         if not fits(licence, found):
             missing.append(f"\n  {name}, licence {licence}, {source}: {copy.name}")
-        parts.append((name, licence, found))
+        parts.append((name, licence or "in its text", found + deeper))
     if missing:
         stop("no licence text that fits, neither in the crate nor in .github/licences. Copy the one of its repository "
              "there, under the name at the end of the line, and say in README.md where it is from:" + "".join(missing))
@@ -128,11 +148,14 @@ def rust(sysroot, version):
     own = re.search(r'<h2 id="in-tree-files">.*(?=<h2 id="out-of-tree-dependencies">)', page, re.DOTALL)
     if not own:
         stop("the page of the Rust standard library is built in another way now")
+    own_files, deeper = texts(source / "library", leave_out="vendor")
     lines = html.unescape(re.sub(r"<[^>]+>", "", own[0])).splitlines()
     found = ["\n".join(line.strip() for line in lines if line.strip()),
              (STORED / "rust-lang-rust.txt").read_text(encoding="utf-8"),
              (docs / "licenses/Unicode-3.0.txt").read_text(encoding="utf-8"),
-             *texts(source / "library", leave_out="vendor")]
+             *own_files, *deeper]
+    if not fits("MIT AND Unicode-3.0 AND Apache-2.0 WITH LLVM-exception", found):
+        stop("the standard library's own licence files aren't where they were in rust-src")
     inside = crates(source / "library", "--package", "std", "--features", "backtrace,panic-unwind")
     unwind = (source / "src/llvm-project/libunwind/LICENSE.TXT").read_text(encoding="utf-8")
     return ([(f"Rust standard library {version}", "MIT OR Apache-2.0, and others", found)],
