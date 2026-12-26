@@ -1,8 +1,8 @@
 # Setup, once per computer
 
-The board runs already (`docs/run.md`, Container). **Owner's yes** = ask in chat before the step; one question can cover both.
+The board runs already (`docs/run.md`, By hand). **Owner's yes** = ask in chat before the step; one question can cover both.
 
-1. **Owner's yes (installs a program).** In the primary checkout on `main`: `cargo install --path . --locked`. It needs Rust, and `~/.cargo/bin` in the session's `PATH`. The same again after an upgrade of the board that brings `unknown_call` or a new option.
+1. **Owner's yes (installs a program).** In the primary checkout on `main`: `cargo install --path . --locked`. It needs Rust, and `~/.cargo/bin` in the session's `PATH`. After that it comes with each upgrade of their board, which needs no new yes (`update-issue-status`).
 2. **Owner's yes (changes their Claude settings).** In `.claude/settings.local.json` of the primary checkout, which git ignores:
 
    ```json

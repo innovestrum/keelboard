@@ -18,7 +18,7 @@ Per ask, read the file, the pictures its `files` name, its issue (labels, commen
 - **Scope:** an ask that adds, cuts or moves scope says which roadmap step it lands in and what it pushes out.
 - **Conflicts:** an earlier owner decision line or Accepted decision record the ask would reverse is named in the context, with what changes. The refusals in `tests/contract.rs`, the format in `schema/question.schema.json`, ADR-0007 and ADR-0008 count as one for anything clients see.
 - **Shown, not described:** a behaviour choice carries a sample output or worked example (`AGENTS.md` §13.4); a thing that can be seen has its pictures, before and after where there are both, and they show what the text says.
-- **Merge ack:** every rule the owner accepts by merging is in the ask, each with what it means for them.
+- **The only yes** (`AGENTS.md` §2), on an idea or a merge: every rule the owner accepts with it is in the ask, each with what it means for them.
 - **Not for the board:** a permanent deletion, spending, a release or a public statement goes to chat (`AGENTS.md` §10).
 - **Words:** plain words in the owner's chat language, no internal ids or jargon the owner hasn't used, one decision per ask, distinct options, short enough for a phone ([lengths](../../docs/decisions/0008-ask-format.md#lengths)).
 - **Recommendation:** follows from the context; one the context argues against is an item.

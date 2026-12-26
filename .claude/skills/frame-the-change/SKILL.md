@@ -17,7 +17,7 @@ The owner asked for a change. Drive it from a tracked issue, not a dirty working
 
    Milestone and a `priority:*` label in the same call (Tracker notes).
 5. **Plan** — `plan-the-work` posts the plan on the issue.
-6. **Wait for the owner's ack before coding.** A "go" or "just do it" in the request's own turn counts. It is the only yes, so ask for all of it: what they will see (a prototype they can click, not a description), what it costs them, what can't be undone.
+6. **Wait for the owner's ack before coding.** A "go" or "just do it" in the request's own turn counts. It is the only yes, so ask for all of it: what they will see (a prototype they can click, not a description), the calls of `AGENTS.md` §2 in it, the rules they accept, what it costs them, what can't be undone.
 7. **Dispatch `issue-implementer`** once acked; it starts at `implement-a-change` and hands back a green, reviewed PR. Its `DONE` → `update-issue-status`; its `ESCALATE` → `ask-board`, then resume it with the answer.
 
 Skip only for: existing-issue work (dispatch straight away); exploration the owner framed as throwaway; a one-character fix approved in the same turn.

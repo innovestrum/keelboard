@@ -6,13 +6,16 @@ description: Activate after any unit of work on an issue finishes — a green, r
 **Merging** (main only, `AGENTS.md` §11):
 
 - Merge yourself once CI is green and a `<!-- code-review <sha> -->` verdict sits at the PR head with no open finding.
-- **One yes** (`AGENTS.md` §2): what the owner has agreed to as an idea or a prototype isn't asked again. Mark its record `Accepted (owner, <date>, <link to that yes>)`, merge, and tell them what they have now. **Ask before the merge** (`ask-board`) only for:
-  - a call of theirs (`AGENTS.md` §2) that they have never been asked, in the diff or among the hand-back's ack items;
-  - a result that differs from what they agreed to, in something they would notice;
-  - what can't be undone: data that an export wouldn't bring back, a deletion;
-  - a public text that they haven't seen, a release, spending: in chat only (`AGENTS.md` §10);
+- **One yes** (`AGENTS.md` §2): what the owner has agreed to as an idea or a prototype isn't asked again. **Ask before the merge** (`ask-board`) only for:
+  - a call of theirs (`AGENTS.md` §2) that they have never been asked, in the diff or among the hand-back's ack items; a CI gate removed or relaxed is one too;
+  - a `high` review finding that stays unfixed;
+  - a result that differs from what they agreed to, in something they would notice, and a changed look that they have seen nothing of;
+  - data that an export wouldn't bring back;
   - what they asked to see first.
-- **Their own board,** after a merge that they notice: an export into `~/keelboard-backups`, the new version tried on a copy, then the swap, and `mine` compared before and after. If anything differs, go back and tell them.
+
+  In chat only (`AGENTS.md` §10): a permanent deletion, spending, a release, a public statement. The README's own words to its readers are one, the other documents aren't.
+- **A record still `Proposed`** whose decision has that yes → one commit in the PR, `Accepted (owner, <date>, <link to the yes>)`, then CI again and the verdict carried over: `<!-- code-review <new sha> -->`, `clean, carried over from <sha>`, with what changed since. Better in the dispatch: have the implementer write it.
+- **Their own board,** after a merge that they notice, without asking again: build the program from `main`, then [`upgrade_board.sh`](upgrade_board.sh) `<program> <issue>`. It tries a copy first, compares the whole board, and goes back by itself. Tell them what is new, or that it went back. After an exit code other than 0 never import a backup over their data without their word in chat.
 - **You check the doc map** (`AGENTS.md` §3): map the diff's areas to the docs they should touch; a gap goes back to the implementer before merge.
 - `gh pr merge <N> --squash --delete-branch` as its own step, from the primary checkout on a clean `main`. Clean up only after `state == MERGED`: a cleanup chained after a refused merge deletes the worktree and posts a false "shipped". Then `git worktree remove .claude/worktrees/<issue>-<slug>` if gh didn't.
 - Watch `main`'s CI once per merge batch.
