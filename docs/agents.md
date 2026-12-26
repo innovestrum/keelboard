@@ -4,7 +4,7 @@ An agent puts up asks and reads the answers with the `keelboard` program, on the
 
 ## Install it
 
-In Claude Code `/keelboard:setup` does this. By hand, in a clone of the repository:
+For Claude Code the [plugin](#claude-code-plugin) does this [by itself](#the-first-start), or `/keelboard:setup`. By hand, in a clone of the repository:
 
 ```sh
 sh plugin/get.sh            # or: sh plugin/get.sh <folder>
@@ -136,7 +136,8 @@ claude plugin install keelboard@keelboard
 | Nobody answers a dialog for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
 | The board can't show a question, such as one with a very long preview. A board that wasn't upgraded can't show one where you may choose several options | It is in the chat only, together with the others of the same call. For a preview or a text that is too long the chat says so |
 | The board is off | The questions are in the chat only, and the line below them says so, once for each |
-| No program, or a project that is left out | As without the plugin |
+| A project that is left out | As without the plugin |
+| No program yet | As without the plugin, until it [is there](#the-first-start) |
 | Nobody is at the session, as with `claude -p` | A question at the end of a message stays there. A project that the board doesn't know yet stays unknown, unless the session names its board with `KEELBOARD_URL` and comes with no token |
 | Claude Code opens in a project | The board starts, if it doesn't run. If it can't, one line says why |
 
@@ -147,9 +148,18 @@ claude plugin install keelboard@keelboard
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. It needs 2.1.335 or newer: an older one doesn't take the asks back at Esc, and may handle the hook in the background wrongly.
 
+### The first start
+
+The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS, and compares its checksum ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). **Until the first release there is nothing to download,** and `/keelboard:setup` builds the program instead.
+
+- **You can work meanwhile.** It goes on in the background, also if you close Claude Code. Then the board starts, and above the reply to your next message is where it is. Claude's questions are there from then on; the MCP tools come with the next session.
+- **If it doesn't work,** one line says why, and only once. It tries again when you open Claude Code an hour later or more. All that was said is in `~/.claude/plugins/data/keelboard-keelboard/log`.
+- **An older program that you have** stays as it is, and one line names it. `/keelboard:setup` brings a newer one.
+- **`claude -p`, CI and cloud sessions** download nothing.
+
 ### The hooks' commands
 
-`keelboard hook start-board`, `hook say-where`, `hook ask-user-question --wait 8h`, `hook question-in-text --wait 72h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they end with exit code 0, and say on standard error what was in the way. Only `question-in-text` ends with 2 once the owner has answered: that wakes Claude. [`run.sh`](../plugin/run.sh) finds the program for them, and keeps still if there is none. It hands on the project's folder in `KEELBOARD_PROJECT_DIR`. With that set, only `~/.keelboard` says which project it is, and no variable that a repository brings along can name another one.
+`keelboard hook start-board`, `hook say-where`, `hook ask-user-question --wait 8h`, `hook question-in-text --wait 72h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they end with exit code 0, and say on standard error what was in the way. Only `question-in-text` ends with 2 once the owner has answered: that wakes Claude. [`run.sh`](../plugin/run.sh) finds the program for them, and if there is none, only the start of a session [does something](#the-first-start). It hands on the project's folder in `KEELBOARD_PROJECT_DIR`. With that set, only `~/.keelboard` says which project it is, and no variable that a repository brings along can name another one.
 
 ## MCP server
 

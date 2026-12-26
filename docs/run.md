@@ -315,7 +315,7 @@ For an outside door each board has keys of its own.
 
 ```sh
 keelboard stop                       # and once in the folder of each project with a board of its own
-claude plugin uninstall keelboard@keelboard && claude plugin marketplace remove keelboard
+claude plugin uninstall keelboard@keelboard && claude plugin marketplace remove keelboard      # first, or it gets the program again
 rm -r ~/.keelboard                   # all boards and their data
 rm ~/.local/bin/keelboard            # built with cargo: cargo uninstall keelboard, with the same --root
 rm ~/.local/bin/keelboard-LICENSES.txt      # the licences of what is in it, if get.sh brought the program

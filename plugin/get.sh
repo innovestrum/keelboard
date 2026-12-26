@@ -11,22 +11,24 @@ set -eu
 url="${KEELBOARD_DOWNLOAD_URL:-https://github.com/innovestrum/keelboard/releases/latest/download}"
 tmp=
 
+# <why> [<exit code>]
 stop() {
     echo "keelboard: $1. No program was changed." >&2
-    exit 1
+    exit "${2:-1}"
 }
 
+# Exit code 3: another try doesn't help.
 stop_and_build() {
     echo "You can build it on this computer, with Rust (https://rustup.rs) and a C compiler. It is in ~/.local/bin then:
   cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local" >&2
-    stop "$1"
+    stop "$1" 3
 }
 
-# <name> <where to>. curl refuses anything but HTTPS, after a redirect too. Look whether something came as well:
-# curl 8.14.1, which macOS 27 has, calls a failure that it doesn't retry a success (https://curl.se/bug/?i=17554).
+# <name> <where to> [<option> <value>]. curl refuses anything but HTTPS, after a redirect too. Its exit code isn't
+# enough: 8.14.1, which macOS 27 has, calls a failure that it doesn't retry a success (https://curl.se/bug/?i=17554).
 fetch() {
     curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
-        -o "$2" "$url/$1"
+        -o "$2" "$url/$1" ${3:+"$3" "$4"}
 }
 
 # <name> <where to>. The same, and compares its checksum.
@@ -53,7 +55,13 @@ main() {
     *) stop_and_build "there is no ready-made program for $system on $machine" ;;
     esac
     command -v curl >/dev/null || stop "this needs curl, and there is none"
-    { sums=$(fetch SHA256SUMS -) && [ -n "$sums" ]; } || stop_and_build "there is nothing to download at $url"
+    failed=
+    sums=$(fetch SHA256SUMS - -w '\n%{http_code}') || failed=yes
+    case "${sums##*[!0-9]}$failed" in
+    200) ;;
+    404*) stop_and_build "there is nothing to download at $url" ;;
+    *) stop "$url could not be reached" ;;
+    esac
 
     dir="${1:-$HOME/.local/bin}"
     mkdir -p "$dir"
