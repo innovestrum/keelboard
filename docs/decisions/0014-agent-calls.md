@@ -116,7 +116,7 @@ The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-ye
 
 - **Every role reads its project's set and proposes changes to it** (#175). The reply has `state`, `proposed` with the id of the `ask`, or `in use` and `removed` if the set is like that already. The owner answers that ask, and no call of an agent does. Files that `ask` names come behind the JSON, as with a push.
 - **The list** has `name`, `version`, `about`, `example` and `interface` of each, and `ours` for keelboard's own. An `about` over 300 characters is cut with "…", and in place of an example over 2 KiB stands `exampleBytes`. A file that this version can't read says so in `about` and takes no other out of the list.
-- **Saving the same file again,** or removing the same version again, succeeds and gives the same ask. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
+- **Saving the same file again,** or removing the same version again, succeeds and gives the same ask, until the owner has answered it. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
 - **Where an ask of a saved template is named,** in `push`, `mine`, `settle` and beside an answer, stands `template: {"name", "version"}`. It isn't a field of the ask itself.
 - **A body for saving may be 4 MiB,** so that the board judges the 1 MiB of the file. The token is checked before the body is read, and once more after it.
 

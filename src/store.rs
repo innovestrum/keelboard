@@ -176,7 +176,8 @@ alter table asks add column who text;
 ";
 
 /// A set of templates for each project (ADR-0017), and what waits for the owner's word on it. Until now all projects
-/// had one: whatever is saved goes into the set of each, so that none loses what it could use. `''` is the board's
+/// had one: whatever is saved goes into the set of each, so that none loses what it could use. One that never said its
+/// name is known by what its roles have done. `''` is the board's
 /// own project.
 const MIGRATION_11: &str = "
 create table sets(
@@ -191,7 +192,7 @@ insert into sets(project, name, version, is_current, html)
   select of.project, name, version, is_current, html from templates, (
     select '' as project
     union select key from projects where name is not null
-    union select substr(id, 1, instr(id, ':') - 1) from asks where instr(id, ':') > 0
+    union select substr(actor, 1, instr(actor, ':') - 1) from events where instr(actor, ':') > 0
   ) as of;
 drop table templates;
 alter table sets rename to templates;
@@ -201,6 +202,7 @@ create table proposals(
   project text not null,
   name text not null,
   version integer not null,
+  taken integer,
   instead_of integer,
   example text
 );

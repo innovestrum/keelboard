@@ -29,6 +29,11 @@ export function proposalChecks({ board, browser, openTab, fresh, answerTo, sendA
       return reply.json();
     };
   }
+  async function digit(page, n) {
+    const key = { key: `${n}`, code: `Digit${n}`, windowsVirtualKeyCode: 48 + n };
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: key.key, ...key });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  }
   const using = { id: "q", ask: { title: "Rows", question: "Which?", template: "rows", data: { rows: ["One"] } } };
   const labels = (id) => `[...${part(id, "options")}.querySelectorAll(".option")].map((node) => node.innerText.split("\\n")[0].trim()).join(" | ")`;
 
@@ -68,11 +73,23 @@ export function proposalChecks({ board, browser, openTab, fresh, answerTo, sendA
       await seconds(0.2);
       assert.equal(await page.get(`${cardOf(ID)}.held.choice`), null);
 
+
+      // In the full window neither: a number there is one that the template shows, and this one claims to.
+      await frame.get(`parent.postMessage({ keelboard: 1, can: ["full"], numbers: ["a", "b"] }, "*")`);
+      await seconds(0.2);
+      await page.get(`(${cardOf(ID)}.part.heading.focus(), ${cardOf(ID)}.stage.enlarge(false, true))`);
+      await seconds(1.2);
+      assert.equal(await page.get(`Boolean(fullStage())`), true);
+      await digit(page, 1);
+      await seconds(0.2);
+      assert.equal(await page.get(`${cardOf(ID)}.held.choice`), null, "a number in the full window said yes");
+      await page.get(`closeFull()`);
+      await page.until("the page is back", `!fullStage()`);
+
       await page.get(`${cardOf(ID)}.part.heading.focus()`);
       // Out of a frame the page takes the next second for typing.
       await seconds(1.2);
-      await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "1", text: "1", code: "Digit1", windowsVirtualKeyCode: 49 });
-      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "1", code: "Digit1", windowsVirtualKeyCode: 49 });
+      await digit(page, 1);
       await page.until("yes is chosen", `${cardOf(ID)}.held.choice === "a" && ${cardOf(ID)}.prepared`);
       await sendAll(page);
       await page.until("it is sent", `${SEND} === "1 answer sent"`);

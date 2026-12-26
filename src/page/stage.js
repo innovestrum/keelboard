@@ -419,7 +419,8 @@ class Stage {
     }
     if (typeof cut === "boolean") this.hearCut(cut);
     if (Array.isArray(can) && Array.isArray(numbers)) {
-      Object.assign(this, { can, numbers });
+      // Only the page knows which numbers stand for what, and a proposed template could claim that of the owner's yes.
+      Object.assign(this, { can, numbers: this.isExample ? [] : numbers });
       renderKeys();
     }
     if (ready) {

@@ -4859,6 +4859,50 @@ fn a_yes_that_is_taken_back_brings_back_what_was_there() {
     );
 }
 
+/// By the order in which the owner has said yes, not by the version: each removal brings the same one, none.
+#[test]
+fn a_no_takes_out_its_own_template_whatever_yes_stands_above_it() {
+    let mut s = store();
+    let id = |proposed: Proposed| proposed.ask.unwrap().ask.id;
+    let new = id(propose(&mut s, &ENG, "seats", &seats("A"), None).unwrap());
+    // Until the owner says yes there is nothing to take out.
+    let early = s.propose_removal(&ENG, "seats", 1, Language::English);
+    assert!(
+        matches!(&early, Err(Error::Invalid(why)) if why.contains("withdraw")),
+        "{early:?}"
+    );
+    says(&mut s, &new, "a");
+    let removal = |s: &mut Store| {
+        let current = in_set(s, &ENG, "seats").unwrap();
+        id(s.propose_removal(&ENG, "seats", current, Language::English)
+            .unwrap())
+    };
+    let out = removal(&mut s);
+    for no in ["b", "later"] {
+        says(&mut s, &out, "a");
+        assert_eq!(in_set(&s, &ENG, "seats"), None);
+        says(&mut s, &out, no);
+        assert_eq!(in_set(&s, &ENG, "seats"), Some(1), "{no}");
+    }
+    says(&mut s, &new, "b");
+    assert_eq!(in_set(&s, &ENG, "seats"), None);
+
+    // A yes that has left the board can't be taken back, nor can one that it had replaced.
+    says(&mut s, &new, "a");
+    says(&mut s, &out, "a");
+    let other = propose(&mut s, &ENG, "seats", &seats("B"), None).unwrap();
+    let other = template::accept(&mut s, &ENG, other);
+    assert_eq!(in_set(&s, &ENG, "seats"), Some(other));
+    let last = s
+        .propose_removal(&ENG, "seats", other, Language::English)
+        .unwrap();
+    template::accept(&mut s, &ENG, last);
+    for id in [&out, &new] {
+        says(&mut s, id, "b");
+        assert_eq!(in_set(&s, &ENG, "seats"), None, "{id}");
+    }
+}
+
 /// The yes and what it changes are one write.
 #[test]
 fn a_yes_whose_change_fails_is_no_yes() {
@@ -4889,14 +4933,31 @@ fn a_yes_whose_change_fails_is_no_yes() {
 fn templates_from_before_the_sets_are_in_the_set_of_every_project() {
     let dir = blob_dir("v10");
     common::schema_10_board(&dir);
-    let mut s = Store::open(dir.join("board.db")).unwrap();
+    let db = dir.join("board.db");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    // It has only saved a template, and never said its name.
+    conn.execute_batch(
+        "insert into events(at, actor, kind, payload)
+         values('2026-12-26T09:00:00Z', 'quiet:sales', 'template.saved', '{\"template\":\"seats\",\"version\":2}')",
+    )
+    .unwrap();
+    let mut s = Store::open(&db).unwrap();
+    let sets = {
+        let sql = "select distinct project from templates order by 1";
+        let mut sets = conn.prepare(sql).unwrap();
+        let sets = sets.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        sets.map(Result::unwrap).collect::<Vec<_>>()
+    };
+    // `cafe` is the board's own project, which has no key there.
+    assert_eq!(sets, ["", "garden-shop", "idle", "quiet"]);
+    drop(conn);
     let of = |key: &str| {
         Role::new("sales")
             .unwrap()
             .of(Some(ProjectKey::new(key).unwrap()))
     };
     let old = "2026-12-26T09:00:00Z";
-    for role in [&*ENG, &of("garden-shop"), &of("idle")] {
+    for role in [&*ENG, &of("garden-shop"), &of("idle"), &of("quiet")] {
         assert_eq!(
             (
                 in_set(&s, role, "seats"),

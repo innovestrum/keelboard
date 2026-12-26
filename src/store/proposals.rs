@@ -47,13 +47,13 @@ pub struct Proposed {
 
 /// A row of the table.
 struct Proposal {
-    ask: String,
     project: String,
     name: String,
     /// [`OURS`] takes the saved one out: then keelboard's own of that name is back, if there is one.
     version: i64,
-    /// What stood there before the owner's yes; `None` while there is none.
-    instead_of: Option<i64>,
+    /// While the owner's yes stands: which one it is among those for this name, in the order they came, and what
+    /// stood there before it.
+    taken: Option<(i64, i64)>,
     /// What the template gets in place of the ask's own texts, as JSON.
     example: Option<String>,
 }
@@ -312,14 +312,13 @@ fn pending(conn: &Connection, by: &Asker, name: &str) -> Result<Option<(Proposal
 
 fn find(conn: &Connection, ask: &str) -> Result<Option<Proposal>> {
     let sql =
-        "select ask, project, name, version, instead_of, example from proposals where ask = ?1";
+        "select project, name, version, taken, instead_of, example from proposals where ask = ?1";
     let found = conn.query_row(sql, [ask], |r| {
         Ok(Proposal {
-            ask: r.get(0)?,
-            project: r.get(1)?,
-            name: r.get(2)?,
-            version: r.get(3)?,
-            instead_of: r.get(4)?,
+            project: r.get(0)?,
+            name: r.get(1)?,
+            version: r.get(2)?,
+            taken: r.get::<_, Option<i64>>(3)?.zip(r.get(4)?),
             example: r.get(5)?,
         })
     });
@@ -327,43 +326,43 @@ fn find(conn: &Connection, ask: &str) -> Result<Option<Proposal>> {
 }
 
 /// Has the set follow what the owner now says to the ask `id`, if that is a proposal. A yes that is taken back, also
-/// after a reopening, brings back what stood there before it, unless another yes has changed that since.
+/// after a reopening, brings back what stood there before it, unless a later yes stands in its place.
 pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Result<()> {
     let Some(proposal) = find(tx, id)? else {
         return Ok(());
     };
     let Proposal {
-        ask,
         project,
         name,
         version,
-        instead_of,
         ..
-    } = proposal;
-    let current = current_saved(tx, &project, &name)?.unwrap_or(OURS);
-    let next = match (is_yes, instead_of) {
+    } = &proposal;
+    let current = current_saved(tx, project, name)?.unwrap_or(OURS);
+    let next = match (is_yes, proposal.taken) {
         (true, None) => {
             tx.execute(
-                "update proposals set instead_of = ?2 where ask = ?1",
-                params![ask, current],
+                "update proposals set instead_of = ?2, taken = (select coalesce(max(taken), 0) + 1
+                   from proposals where project = ?3 and name = ?4) where ask = ?1",
+                params![id, current, project, name],
             )?;
-            version
+            *version
         }
-        (false, Some(before)) => {
+        (false, Some((taken, before))) => {
             tx.execute(
-                "update proposals set instead_of = null where ask = ?1",
-                [&ask],
+                "update proposals set taken = null, instead_of = null where ask = ?1",
+                [id],
             )?;
-            // A later one that stands in its place must not bring back what the owner has just refused.
-            tx.execute(
-                "update proposals set instead_of = ?4
-                 where project = ?1 and name = ?2 and instead_of = ?3",
-                params![project, name, version, before],
-            )?;
-            if current == version {
-                before
-            } else {
+            // The next one must not bring back what the owner has just refused.
+            let is_under_another = tx.execute(
+                "update proposals set instead_of = ?4 where project = ?1 and name = ?2
+                   and taken = (select min(taken) from proposals
+                                where project = ?1 and name = ?2 and taken > ?3)",
+                params![project, name, taken, before],
+            )? > 0;
+            if is_under_another {
                 current
+            } else {
+                before
             }
         }
         _ => return Ok(()),
@@ -371,25 +370,27 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
     if next != current {
         tx.execute(
             "update templates set is_current = 0 where project = ?1 and name = ?2",
-            [&project, &name],
+            [project, name],
         )?;
         tx.execute(
             "update templates set is_current = 1 where project = ?1 and name = ?2 and version = ?3",
             params![project, name, next],
         )?;
-        log(
-            tx,
-            now,
-            Actor::Owner,
-            "template.set",
-            (&project, &name, next),
-        )?;
+        log(tx, now, Actor::Owner, "template.set", (project, name, next))?;
     }
     templates::sweep(tx)
 }
 
-/// A proposal is of use for as long as the owner can answer its ask, or reopen it.
+/// A proposal is of use for as long as the owner can answer its ask, or reopen it. Once a yes has left the board
+/// nothing takes it back, and so nothing under it can come back either.
 pub(super) fn sweep(tx: &Transaction) -> Result<()> {
+    tx.execute(
+        "update proposals set taken = null, instead_of = null
+         where taken < (select max(p.taken) from proposals p
+                        where p.project = proposals.project and p.name = proposals.name
+                          and not exists(select 1 from asks where id = p.ask))",
+        [],
+    )?;
     let sql = "delete from proposals where not exists(select 1 from asks where id = ask)";
     tx.execute(sql, [])?;
     Ok(())
