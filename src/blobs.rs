@@ -1,4 +1,4 @@
-//! Attachments: ids, the content types the board serves inline, and the volume their bytes live on.
+//! Attachments: ids, the content types the board serves inline, and the volume their bytes live on. (trial)
 //! The store keeps one row per blob and decides what rotation removes (ADR-0005).
 
 use std::collections::{HashMap, HashSet};
