@@ -33,7 +33,7 @@ Working on keelboard, human or agent: [`AGENTS.md`](../AGENTS.md) holds the rule
 
 ## The ready-made programs
 
-The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them with the run for 14 days, with the licence texts of all that is in them. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
+The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them for 14 days with a run on `main` or by hand, with the licence texts of all that is in them. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
 
 ```sh
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
