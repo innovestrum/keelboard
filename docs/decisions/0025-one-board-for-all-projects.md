@@ -1,6 +1,6 @@
 # 0025: One board for all projects of a computer
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-26, [#174 decision](https://github.com/innovestrum/keelboard/issues/174#issuecomment-8103622644))
 - Issue: #174, part of #142. Decided by the owner there ([2026-12-26](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)): the plugin is installed once, one board starts in whatever project Claude Code opens, and nothing is set up per project
 - Changes: point 6 of [0007](0007-universal-board.md), one project per board; in [0022](0022-set-up-with-the-plugin.md) the set-up in each project, and that a project nobody has connected is left alone
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0024](0024-every-question-on-the-board.md)
