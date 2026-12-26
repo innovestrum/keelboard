@@ -108,7 +108,8 @@ impl Home {
 
     fn pid(&self, folder: &Path) -> String {
         let place = self.place(folder).unwrap();
-        fs::read_to_string(place.join("data/board.pid")).unwrap()
+        let said = fs::read_to_string(place.join("data/board.pid")).unwrap();
+        said.split(' ').next().unwrap().to_owned()
     }
 
     fn log(&self, folder: &Path) -> String {
@@ -325,7 +326,7 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
     );
     // As a board leaves it that was killed.
     let left_over = home.place(&shop).unwrap().join("data/board.pid");
-    fs::write(left_over, "1").unwrap();
+    fs::write(left_over, format!("1 {port}")).unwrap();
     // Many at once, who don't get in each other's way.
     let looks = [(); 12].map(|()| {
         let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);
@@ -506,7 +507,7 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
     // The number of a board that was killed can be anybody's later.
     let mut other = Command::new("/bin/sleep").arg("60").spawn().unwrap();
     let left_over = home.place(&shop).unwrap().join("data/board.pid");
-    fs::write(left_over, other.id().to_string()).unwrap();
+    fs::write(left_over, format!("{} {port}", other.id())).unwrap();
     let said = home.well(&shop, &["stop"]);
     assert!(said.contains("wasn't running"), "{said}");
     assert!(other.try_wait().unwrap().is_none(), "it was ended");
@@ -515,115 +516,91 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
 }
 
 #[test]
-fn a_board_counts_only_once_it_has_its_port_and_a_number_that_is_left_over_is_nobodys() {
+fn a_board_counts_only_once_its_door_is_open() {
     let home = Home::new();
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
     home.well(&shop, &["stop"]);
-    let data = home.place(&shop).unwrap().join("data");
-    let mut other = Command::new("/bin/sleep").arg("60").spawn().unwrap();
-    fs::write(data.join("board.pid"), other.id().to_string()).unwrap();
-    // One that is at its backup, say, holds the data already.
-    let starting = fs::File::open(&data).unwrap();
-    starting.lock_shared().unwrap();
-    let said = home.refused(&shop, &["stop"]);
-    assert!(said.contains("starting or stopping"), "{said}");
+    let file = home.place(&shop).unwrap().join("data/board.pid");
+    // One that is at its backup, say.
+    let starting = fs::File::create(&file).unwrap();
+    starting.lock().unwrap();
     assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    let said = home.refused(&shop, &["stop"]);
+    assert!(said.contains("still starting"), "{said}");
+    // Nothing is wrong, so a session that opens now is told nothing, and starts no other one.
+    assert_eq!(home.start(&shop).0, Value::Null);
+    assert!(!is_there(port));
     drop(starting);
-    assert!(home.well(&shop, &["stop"]).contains("wasn't running"));
-    assert!(
-        other.try_wait().unwrap().is_none(),
-        "another program was ended"
-    );
-    other.kill().unwrap();
-    other.wait().unwrap();
 
-    // Somebody looks just when the board writes its own.
-    let looking = fs::File::open(data.join("board.pid")).unwrap();
+    // Somebody looks just when the board takes it.
+    let looking = fs::File::open(&file).unwrap();
     looking.lock_shared().unwrap();
     let program = env!("CARGO_BIN_EXE_keelboard");
     let start = home.command(&shop, program, &["start"]).spawn().unwrap();
-    while !is_there(port) {
-        sleep(Duration::from_millis(1));
-    }
+    sleep(Duration::from_millis(60));
     drop(looking);
     assert!(start.wait_with_output().unwrap().status.success());
     home.well(&shop, &["mine"]);
     home.well(&shop, &["stop"]);
 
-    // Without a number nobody would find the board, so it says so and ends.
-    fs::remove_file(data.join("board.pid")).unwrap();
-    fs::create_dir(data.join("board.pid")).unwrap();
+    // Without it nobody would find the board, so it says so and ends.
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
     let said = home.refused(&shop, &["start"]);
-    assert!(said.contains("board.pid") && !is_there(port), "{said}");
-    fs::remove_dir(data.join("board.pid")).unwrap();
+    assert!(said.contains("directory") && !is_there(port), "{said}");
+    fs::remove_dir(&file).unwrap();
 }
 
-/// Somebody has started it by hand.
+/// Such as one that somebody starts by hand on the data of a project.
 #[test]
-fn a_second_board_on_the_same_data_does_not_pass_for_the_first() {
+fn there_is_one_board_on_the_same_data_and_no_other_port_passes_for_the_projects() {
     let home = Home::new();
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
-    home.well(&shop, &["connect", "KEELBOARD_DRAIN_SECS=0"]);
-    let (pid, other) = (home.pid(&shop), free_port());
-    let second = || {
-        let mut second = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
-        second.env(
+    let other = free_port();
+    let by_hand = || {
+        let mut board = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
+        board.env(
             "KEELBOARD_DATA_DIR",
             home.place(&shop).unwrap().join("data"),
         );
-        let mut second = second
+        board
             .env("KEELBOARD_PORT", other.to_string())
             .spawn()
-            .unwrap();
-        // It says this once it has looked whose number is there.
-        let mut said = String::new();
-        BufReader::new(second.stdout.as_mut().unwrap())
-            .read_line(&mut said)
-            .unwrap();
-        assert!(said.contains("listening"), "{said}");
-        second
+            .unwrap()
     };
-    let kill = |signal: &str, pid: &str| {
-        let kill = Command::new("/bin/kill").args([signal, pid]).status();
-        assert!(kill.unwrap().success());
-    };
-    let mut hand = second();
-    assert_eq!(home.pid(&shop), pid);
-    kill("-TERM", &hand.id().to_string());
-    assert!(hand.wait().unwrap().success());
+    let refused = by_hand().wait_with_output().unwrap();
+    let said = String::from_utf8(refused.stderr).unwrap();
+    assert!(
+        !refused.status.success() && said.contains("another board has the data"),
+        "{said}"
+    );
+    assert!(is_there(port) && !is_there(other));
     home.well(&shop, &["mine"]);
 
-    let mut hand = second();
-    kill("-KILL", &pid);
+    // One that was killed keeps nobody out.
+    let killed = Command::new("/bin/kill")
+        .args(["-KILL", &home.pid(&shop)])
+        .status();
+    assert!(killed.unwrap().success());
     while is_there(port) {
         sleep(Duration::from_millis(10));
     }
-    // The dead one's number is still there, and by now it can be anybody's.
-    assert_eq!(home.pid(&shop), pid);
     assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
-    let said = home.refused(&shop, &["stop"]);
-    assert!(
-        said.contains("started by hand beside another one"),
-        "{said}"
-    );
+    let mut hand = by_hand();
+    let mut said = String::new();
+    BufReader::new(hand.stdout.as_mut().unwrap())
+        .read_line(&mut said)
+        .unwrap();
+    assert!(said.contains("listening"), "{said}");
+    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
     let said = home.refused(&shop, &["start"]);
-    assert!(said.contains("started it by hand"), "{said}");
-    kill("-TERM", &hand.id().to_string());
+    assert!(said.contains(&format!("on port {other}")), "{said}");
+    home.well(&shop, &["stop"]);
     assert!(hand.wait().unwrap().success());
     home.well(&shop, &["start"]);
-    assert!(is_there(port) && home.pid(&shop) != pid);
-
-    // Both are there: the project's own ends, and nobody is told that all is well.
-    let mut hand = second();
-    let said = home.refused(&shop, &["connect", "KEELBOARD_LANGUAGE=uk"]);
-    assert!(said.contains("End that one too"), "{said}");
-    assert!(!is_there(port) && is_there(other));
-    kill("-TERM", &hand.id().to_string());
-    assert!(hand.wait().unwrap().success());
-    home.well(&shop, &["start"]);
-    assert!(is_there(port));
+    home.well(&shop, &["mine"]);
 }
 
 #[test]

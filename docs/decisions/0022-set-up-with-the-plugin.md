@@ -32,18 +32,18 @@ To get to a first answer took six steps by hand, among them Docker, a build of a
 
 The plugin is on in every project. In one that isn't connected its hooks do nothing, and its MCP server has no tools and no instructions. The same without the program. A session that has `KEELBOARD_URL` or a token counts as connected too, as before. A name alone doesn't: many have it in their shell's profile, for all projects. An older program is passed over, since it would ask on whatever board has port 8080.
 
-**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether the project's own board has its doors open, and says "isn't running" otherwise.
+**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether the project's own board has its door open at that port, and says "isn't running" otherwise.
 
 ### A hook starts the board
 
 `keelboard hook start-board` on `SessionStart`. It is a command and not a line of shell, so it can be tested.
 
 - **It outlives the session.** It has a process group of its own, reads and writes nothing of the session's, and gets nothing of its environment but `HOME`, `PATH`, `TMPDIR` and `TZ`: a session may have keys to other services in there.
-- **Two sessions at once give one board:** a lock on the board's folder, which a change of the settings holds too, and then the lock that each board has on its data directory (0006).
+- **Two sessions at once give one board:** a lock on the board's folder, which a change of the settings holds too, and then the board's own.
 - **It says nothing when all is well,** and is done in about 0.2 seconds. If the board ends at once, the user sees why, one time in that session. After 5 seconds the session goes on in any case.
 - **After a restart of the computer** the board is there once Claude Code is opened in the project, and not before. `keelboard start` does it by hand.
 - **It isn't started again in the middle of a session.** The questions are in the chat then.
-- **The board writes its process id into its data directory,** once its doors are open, and keeps that file locked for as long as they are. So whoever finds the file locked has found the board, and its number. What is in there without the lock is left over, and could be another program's number by now. `keelboard stop` ends only the process behind the lock.
+- **Only one board on a data directory.** From its start to its end it keeps a file there locked, `board.pid`, and a second one is refused, also one that is started by hand or in another container. Once its doors are open it writes its process id and its port into it. So whoever finds the file locked has found the board: `keelboard stop` ends that process, and what is left over without the lock counts for nothing.
 - **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
 
 ### `/keelboard:setup`
@@ -95,7 +95,7 @@ It looks at four things and says for each what to do. Exit code 1 if one is wron
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** `board.json` is written beside and renamed. A start that is killed leaves the locks free. If a changed setting keeps the board from starting, `connect` puts the old ones back and starts it with those.
-- **A concurrent or repeated call:** a second start, connect or stop finds what is there and changes nothing. Two that connect at once take turns, so no two projects get one port. A second board that somebody starts by hand on the same data keeps the project's own from starting: that is said, and it has to be ended by hand too.
+- **A concurrent or repeated call:** a second start, connect or stop finds what is there and changes nothing. Two that connect at once take turns, so no two projects get one port. A board that somebody has started by hand on the same data, at another port, is named, and `keelboard stop` ends it.
 - **A hostile or malformed input:** a folder's name becomes letters, digits and dashes before it names anything. A `board.json` that can't be read is named and left alone, and is nobody's connection.
 - **A resource exhausted:** with a full disk the board doesn't start, and the session says why. A port that another program has taken is named, with the command for another one. The log starts afresh once it is over 1 MiB.
 - **Another account of the same computer** can't open `~/.keelboard`, but it reaches the home door (0019).

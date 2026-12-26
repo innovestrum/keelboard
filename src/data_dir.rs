@@ -18,22 +18,12 @@ pub(crate) fn import_unfinished(dir: &Path) -> bool {
     dir.join(STAGING_DIR).exists() && !dir.join(DB_FILE).exists()
 }
 
-/// Whether a board, or a command that changes its keys, uses `dir` now. Asking holds it for a moment, so only
-/// whoever starts or stops the board asks.
-pub(crate) fn is_held(dir: &Path) -> io::Result<bool> {
-    match DirLock::exclusive(dir) {
-        Ok(free) => Ok(free.is_none()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(e),
-    }
-}
-
 type TryLock = fn(&fs::File) -> Result<(), fs::TryLockError>;
 
 /// An advisory lock on the directory itself (`flock`), released when dropped or when the process
 /// dies. The directory rather than a file in it: nothing to leave behind, and emptying the
-/// directory under a server doesn't free it. Servers and commands for keys share it, so two servers
-/// aren't refused here.
+/// directory under a server doesn't free it. Servers and commands for keys share it; two servers are kept
+/// apart by [`BoardLock`].
 /// Off Unix a directory can't be locked and this holds nothing.
 pub(crate) struct DirLock {
     #[cfg(unix)]
@@ -97,58 +87,77 @@ impl Drop for DirLock {
     }
 }
 
-/// The process that serves the data dir, beside the database.
-pub(crate) const PID_FILE: &str = "board.pid";
+/// Beside the database.
+pub(crate) const BOARD_FILE: &str = "board.pid";
 /// For somebody who looks at it in the same moment.
 const TAKE_AGAIN: Duration = Duration::from_millis(10);
 const TAKES: usize = 25;
 
-/// The number of a board's process, in a file that it keeps locked for as long as its doors are open. What is
-/// in there without the lock is left over, and by now perhaps the number of another program.
-pub(crate) struct Number(fs::File);
+/// A board's claim to be the only one on its data: a file that it keeps locked from its start to its end. What
+/// is in there without the lock is left over, and the process number could be another program's by now.
+/// On a filesystem that can't lock there is no such claim, as with [`DirLock`].
+pub(crate) struct BoardLock(fs::File);
 
-impl Number {
-    /// None beside another board on the same data, which somebody has started by hand: the first one keeps it.
+/// The board on a data dir, as others see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Seen {
+    Nobody,
+    /// Or a board whose filesystem can't lock.
+    Starting,
+    Open {
+        pid: u32,
+        port: u16,
+    },
+}
+
+impl BoardLock {
+    /// None if another board has it.
     pub(crate) fn take(dir: &Path) -> io::Result<Option<Self>> {
         let mut options = fs::File::options();
         let options = options.read(true).write(true).create(true).truncate(false);
-        let mut number = Number(options.open(dir.join(PID_FILE))?);
+        let file = options.open(dir.join(BOARD_FILE))?;
         for _ in 0..TAKES {
-            match number.0.try_lock() {
+            match file.try_lock() {
                 Err(fs::TryLockError::WouldBlock) => thread::sleep(TAKE_AGAIN),
-                // On a filesystem that can't lock it goes without, as with the directory.
                 Ok(()) | Err(fs::TryLockError::Error(_)) => {
-                    number.0.set_len(0)?;
-                    write!(number.0, "{}", process::id())?;
-                    return Ok(Some(number));
+                    file.set_len(0)?;
+                    return Ok(Some(BoardLock(file)));
                 }
             }
         }
         Ok(None)
     }
 
-    /// What it says, if a board has it now.
-    pub(crate) fn of(dir: &Path) -> io::Result<Option<String>> {
-        let mut file = match fs::File::open(dir.join(PID_FILE)) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+    /// Its home door is open at `port`.
+    pub(crate) fn is_open(&mut self, port: u16) -> io::Result<()> {
+        write!(self.0, "{} {port}", process::id())
+    }
+
+    pub(crate) fn look(dir: &Path) -> io::Result<Seen> {
+        let mut file = match fs::File::open(dir.join(BOARD_FILE)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Seen::Nobody),
             file => file?,
         };
         // Shared: those who look don't get in each other's way.
         match file.try_lock_shared() {
-            Ok(()) => file.unlock().map(|()| None),
+            Ok(()) => file.unlock().map(|()| Seen::Nobody),
             Err(fs::TryLockError::Error(e)) => Err(e),
             Err(fs::TryLockError::WouldBlock) => {
-                let mut number = String::new();
-                file.read_to_string(&mut number)?;
-                Ok(Some(number))
+                let mut said = String::new();
+                file.read_to_string(&mut said)?;
+                let numbers = said.split_once(' ');
+                let numbers = numbers.and_then(|(p, d)| Some((p.parse().ok()?, d.parse().ok()?)));
+                Ok(numbers.map_or(Seen::Starting, |(pid, port)| Seen::Open { pid, port }))
             }
         }
     }
 }
 
 /// As with [`DirLock`].
-impl Drop for Number {
+impl Drop for BoardLock {
     fn drop(&mut self) {
+        // So that a number is left over only by a board that was killed.
+        let _ = self.0.set_len(0);
         let _ = self.0.unlock();
     }
 }

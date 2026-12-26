@@ -14,7 +14,7 @@ use thiserror::Error;
 use super::Project;
 use crate::client::text::shown;
 use crate::config::Config;
-use crate::data_dir::{self, DirLock, Number, PID_FILE};
+use crate::data_dir::{BoardLock, DirLock, Seen};
 use crate::server::LISTENING;
 
 const LOG: &str = "board.log";
@@ -49,8 +49,8 @@ pub enum StartError {
     /// The last line of its log.
     #[error("{0}")]
     Ended(String),
-    #[error("another board has the data in {0} and doesn't answer for this project: it is still starting, or somebody has started it by hand. End that one, or try it again")]
-    Beside(String),
+    #[error("a board that somebody has started by hand, on port {0}, has the data of this project. `keelboard stop` ends it")]
+    OtherPort(u16),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,19 +65,25 @@ pub enum StopError {
     Elsewhere(String),
     #[error("the board is being started or stopped right now. Try it again")]
     Busy,
-    #[error("the board is starting or stopping, or it was started by hand beside another one: {0} doesn't say which process it is. Try it again")]
-    Nameless(String),
+    #[error("the board is still starting, or its folder is on a filesystem without locks, and then it can't be told which process it is. Try it again in a moment")]
+    Starting,
     #[error("process {0}, the board, could not be stopped")]
     StillThere(u32),
-    #[error("the board is stopped, but another one, started by hand, has its data in {0}. End that one too")]
-    Beside(String),
 }
 
 impl Project {
-    /// Whether a board of the project is there and has its port. Until it has, another one may. Where that
-    /// can't be found out, it is said to.
+    /// Whether the project's board is there, at the port that a caller goes to. Another program may have that
+    /// port otherwise. Where it can't be found out, it is said to be.
     pub fn is_running(&self) -> bool {
-        Number::of(&self.data()).map_or(true, |number| number.is_some())
+        match BoardLock::look(&self.data()) {
+            Ok(Seen::Open { port, .. }) => self.has_port(port),
+            Ok(_) => false,
+            Err(_) => true,
+        }
+    }
+
+    fn has_port(&self, port: u16) -> bool {
+        self.ports().first() == Some(&port)
     }
 
     /// Starts the board if it doesn't run, and waits until it answers.
@@ -104,8 +110,13 @@ impl Project {
             return Ok(Started::Elsewhere);
         };
         let file = |source| self.failed(source);
-        if self.has_a_board() && self.is_there_soon()? {
-            return Ok(Started::Before);
+        match BoardLock::look(&self.data()) {
+            Ok(Seen::Open { port, .. }) if !self.has_port(port) => {
+                return Err(StartError::OtherPort(port));
+            }
+            Ok(Seen::Open { .. } | Seen::Starting) => return Ok(Started::Before),
+            // If one is there all the same, this one finds its port taken.
+            Ok(Seen::Nobody) | Err(_) => {}
         }
         let (mut log, from) = self.log().map_err(file)?;
         let mut board = Command::new(env::current_exe().map_err(StartError::Program)?);
@@ -123,27 +134,6 @@ impl Project {
             .process_group(0);
         let board = board.spawn().map_err(StartError::Program)?;
         came_up(board, || said_since(&mut log, from))
-    }
-
-    /// Whether a board holds the data, also one that is still starting.
-    fn has_a_board(&self) -> bool {
-        data_dir::is_held(&self.data()).unwrap_or(false)
-    }
-
-    /// Whether the board that has the data has its doors open within the time that a session waits. If it goes
-    /// away in that time, there is none.
-    fn is_there_soon(&self) -> Result<bool, StartError> {
-        let until = Instant::now() + UP_WITHIN;
-        while self.has_a_board() {
-            if self.is_running() {
-                return Ok(true);
-            }
-            if Instant::now() > until {
-                return Err(StartError::Beside(shown(&self.data())));
-            }
-            thread::sleep(LOOK_EVERY);
-        }
-        Ok(false)
     }
 
     /// The log, and where in it the next start begins.
@@ -174,14 +164,12 @@ impl Project {
         let Some(settings) = self.for_the_board() else {
             return Err(StopError::Elsewhere(shown(self.folder())));
         };
-        if !self.has_a_board() {
-            return Ok(Stopped::Before);
-        }
-        let path = self.data().join(PID_FILE);
-        let pid = Number::of(&self.data()).ok().flatten();
-        let pid = pid.and_then(|pid| pid.trim().parse::<u32>().ok());
-        let pid = pid.filter(|pid| *pid > 1);
-        let pid = pid.ok_or_else(|| StopError::Nameless(shown(&path)))?;
+        let data = self.data();
+        let pid = match BoardLock::look(&data) {
+            Ok(Seen::Open { pid, .. }) => pid,
+            Ok(Seen::Starting) | Err(_) => return Err(StopError::Starting),
+            Ok(Seen::Nobody) => return Ok(Stopped::Before),
+        };
         // The standard library can end only its own children.
         let mut kill = Command::new("/bin/sh");
         kill.args([
@@ -195,13 +183,9 @@ impl Project {
         }
         let drain = Config::from_vars(settings).unwrap_or_default().drain;
         let until = Instant::now() + drain.min(LONGEST_DRAIN) + DOWN_WITHIN;
-        while self.has_a_board() {
+        while !matches!(BoardLock::look(&data), Ok(Seen::Nobody)) {
             if Instant::now() > until {
-                let is_gone = matches!(Number::of(&self.data()), Ok(None));
-                return Err(match is_gone {
-                    true => StopError::Beside(shown(&self.data())),
-                    false => StopError::StillThere(pid),
-                });
+                return Err(StopError::StillThere(pid));
             }
             thread::sleep(LOOK_EVERY);
         }
