@@ -17,7 +17,7 @@ pub(super) struct Asks {
     pub question: String,
     /// The paragraphs of the message without it.
     pub rest: Vec<String>,
-    /// The message from there on, as far as it is about the question, and a link that ends the paragraph above.
+    /// Its paragraph from there on, the links that stand alone below, and one that ends the paragraph above.
     pub beside: String,
 }
 
@@ -47,11 +47,12 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
     let (at, question) = found?;
     let mut beside = blocks[at].text[question.start..].to_owned();
     let below = blocks[at + 1..].iter().map(|block| &*block.text);
-    // A heading, or a line on another issue: "#4: Which file?"
+    // Links in the options, or under another heading, are about something else.
     let below = below.take_while(|text| !text.starts_with('#'));
+    let below = below.flat_map(str::lines).map(str::trim);
     let above = at.checked_sub(1).map(|above| &*blocks[above].text);
     let above = above.and_then(|text| text.split_whitespace().last());
-    for text in below.chain(above.filter(|last| is_link(last))) {
+    for text in below.chain(above).filter(|text| is_link(text)) {
         beside += "\n";
         beside += text;
     }
@@ -355,7 +356,9 @@ mod tests {
         for message in [
             "It is here: http://a/1\nand there.\n\nIs it right?",
             "I made http://a/1. Is it right?\n\n#4: Which file? http://a/2",
-            "Is it right?\n\n## Open\n\n- http://a/1",
+            "Is it right?\n\n## Open\n\nhttp://a/1",
+            "Is it right?\n\n- Yes\n- Still open too: http://a/1",
+            "Is it right?\n\n| Open |\n|---|\n| http://a/1 |",
         ] {
             assert!(
                 asks(message).is_some_and(|asks| !asks.beside.contains("http")),
