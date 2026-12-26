@@ -1,0 +1,11 @@
+{
+  "title": "What agents ask you",
+  "question": "Which decisions in this project do you want to be asked about?",
+  "why": "Your answer goes into the project's rules for agents, so that every one of them knows it.",
+  "options": [
+    { "key": "a", "label": "The important ones", "detail": "Money, releases, what users see, and what is hard to undo." },
+    { "key": "b", "label": "Only what can't be undone", "detail": "Agents decide the rest and tell you afterwards." },
+    { "key": "c", "label": "Every choice between two ways", "detail": "More questions, and fewer surprises." }
+  ],
+  "recommended": "a"
+}

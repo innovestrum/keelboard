@@ -101,6 +101,28 @@ pub struct About<'a> {
 }
 
 impl About<'_> {
+    pub const NOTHING: About<'static> = About {
+        instructions: "",
+        tools: &Value::Null,
+    };
+
+    /// A client marks a server that says it has tools and shows none.
+    fn capabilities(&self) -> Value {
+        match self.tools {
+            Value::Null => json!({}),
+            _ => json!({ "tools": {} }),
+        }
+    }
+
+    /// The fields about this server that a client gets at first.
+    fn describe(&self, mut fields: Value) -> Value {
+        fields["capabilities"] = self.capabilities();
+        if !self.instructions.is_empty() {
+            fields["instructions"] = self.instructions.into();
+        }
+        fields
+    }
+
     pub fn read(&self, line: &[u8]) -> Incoming {
         let Ok(message) = serde_json::from_slice::<Value>(line) else {
             return Incoming::Answer(error(None, NOT_JSON, "this line isn't JSON"));
@@ -175,12 +197,11 @@ impl About<'_> {
             "tools/list" if params.contains_key("cursor") => {
                 return refused(WRONG_PARAMS, "there is no such cursor")
             }
+            "tools/list" if self.tools.is_null() => json!({ "tools": [] }),
             "tools/list" => json!({ "tools": self.tools }),
-            "server/discover" if request.stateless => json!({
-                "supportedVersions": supported(),
-                "capabilities": { "tools": {} },
-                "instructions": self.instructions,
-            }),
+            "server/discover" if request.stateless => {
+                self.describe(json!({ "supportedVersions": supported() }))
+            }
             "ping" if !request.stateless => return Incoming::Answer(request.result(json!({}))),
             _ => return refused(NO_SUCH_METHOD, "this server has only tools"),
         };
@@ -206,12 +227,10 @@ impl About<'_> {
             id,
             stateless: false,
         };
-        request.result(json!({
+        request.result(self.describe(json!({
             "protocolVersion": agreed.unwrap_or(&HANDSHAKE[0]),
-            "capabilities": { "tools": {} },
             "serverInfo": server_info(),
-            "instructions": self.instructions,
-        }))
+        })))
     }
 }
 

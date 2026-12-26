@@ -1,9 +1,9 @@
 {
   "mcpServers": {
     "keelboard": {
-      "command": "keelboard",
-      "args": ["mcp"],
-      "env": { "KEELBOARD_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" }
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/run.sh", "mcp"],
+      "env": { "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" }
     }
   }
 }

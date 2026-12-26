@@ -414,7 +414,7 @@ impl AgentCommand {
             Some(done) => done.map(|reply| (reply, 0)),
             None => match ClientConfig::from_env() {
                 Ok(config) => self.call(&Client::new(config).on_notice(note)),
-                Err(e) => return refuse(&e.to_json(), &e.to_string(), Class::Setup),
+                Err(e) => return refuse(&e.to_json(), &e.to_string(), e.class()),
             },
         };
         let (reply, code) = match done {

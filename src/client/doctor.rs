@@ -14,8 +14,11 @@ use serde_json::Value;
 use super::http::{exchange, Broken, Dial, Request, Stream};
 use super::text::shown;
 use super::{Caller, Client, ClientError};
-use crate::config::{has_home_bind, Address, ClientConfig, HOME_BIND};
+use crate::config::{
+    has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, OUTSIDE_PORT,
+};
 use crate::model::Role;
+use crate::project::{self, Project};
 
 const DOCS: &str = "https://github.com/innovestrum/keelboard/blob/main/docs";
 const PROGRAM: &str = "keelboard";
@@ -49,8 +52,8 @@ impl Finding {
     }
 }
 
-/// `project` is the folder that the agents' role is named after if no setting names one.
-pub fn examine(project: &Path) -> Vec<Finding> {
+/// For the project of `folder`.
+pub fn examine(folder: &Path) -> Vec<Finding> {
     // In a container the door is open to the container's own network, and has to be.
     if has_home_bind() {
         let says = format!("{HOME_BIND} is set, which is only for the inside of a container, and there the network is another one");
@@ -58,19 +61,29 @@ pub fn examine(project: &Path) -> Vec<Finding> {
         return vec![Finding::bad("door", says, mend)];
     }
     let mut findings = vec![program()];
-    let config = match ClientConfig::for_project(project) {
+    let project = project::of(folder);
+    let config = match ClientConfig::for_project(folder) {
         Ok(config) => config,
         Err(e) => {
-            let mend = format!("see {DOCS}/agents.md#say-which-role-it-is");
+            let mend = match e {
+                ClientConfigError::NotConnected | ClientConfigError::NotRunning(_) => {
+                    "do that. If the board doesn't start, `keelboard start` says why".to_owned()
+                }
+                _ => format!("see {DOCS}/agents.md#say-which-role-it-is"),
+            };
             findings.push(Finding::bad("board", e.to_string(), mend));
             return findings;
         }
     };
     let address = config.address.clone();
-    let (board, is_there) = board(config);
+    let is_ours = project.as_ref().is_some_and(Project::is_ours);
+    let (board, is_there) = board(config, is_ours);
     findings.push(board);
     if is_there {
         findings.push(door(&address, &network_addresses(), try_at));
+    }
+    if let Some(port) = outside_port(project.as_ref()) {
+        findings.push(outside_door(port, try_at));
     }
     findings
 }
@@ -81,30 +94,30 @@ fn program() -> Finding {
         return Finding::bad(about, "it can't tell where it is", "install it again");
     };
     let version = env!("CARGO_PKG_VERSION");
+    let name = shown(&this);
     let path = env::var_os("PATH").unwrap_or_default();
-    let again = "open a new terminal, or quit and reopen the desktop app: both read the PATH only when they start";
     match first_in(split_paths(&path)) {
-        Some(found) if found == this => {
-            Finding::good(about, format!("{} {version}", shown(&this)))
-        }
+        Some(found) if found == this => Finding::good(about, format!("{name} {version}")),
         Some(found) => Finding::bad(
             about,
-            format!(
-                "this is {}, but `keelboard` starts {}",
-                shown(&this),
-                shown(&found)
-            ),
+            format!("this is {name}, but `keelboard` starts {}", shown(&found)),
             "remove the older one, or put the folder of the newer one first in the PATH",
+        ),
+        None if first_in(plugin_folder().into_iter()).as_ref() == Some(&this) => Finding::good(
+            about,
+            format!("{name} {version}. The plugin finds it there. A terminal needs this whole path, or its folder in the PATH"),
         ),
         None => Finding::bad(
             about,
-            format!("{} isn't on the PATH of this session, so an agent or its plugin may not find it", shown(&this)),
-            format!(
-                "{again}. If that doesn't help, add {} to the PATH in the shell's profile (~/.zprofile on a Mac, ~/.profile on Linux) and do it again",
-                shown(this.parent().unwrap_or(&this))
-            ),
+            format!("{name} isn't on the PATH of this session, so an agent or its plugin may not find it"),
+            format!("put it into ~/.local/bin, where the plugin looks too, or add {} to the PATH in the shell's profile. A terminal and the desktop app read that only when they start", shown(this.parent().unwrap_or(&this))),
         ),
     }
+}
+
+/// Where `get.sh` puts the program, and the plugin looks if the `PATH` has none.
+fn plugin_folder() -> Option<PathBuf> {
+    Some(home_folder()?.join(".local/bin"))
 }
 
 fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -117,17 +130,19 @@ fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
 }
 
 /// The second is whether a board is there at all.
-fn board(config: ClientConfig) -> (Finding, bool) {
+fn board(config: ClientConfig, is_ours: bool) -> (Finding, bool) {
     let about = "board";
     let address = config.address.authority();
     let role = match &config.caller {
         Caller::Role(role) => format!("this project's agents ask as {role}"),
         Caller::Token(_) => "this project's agents come with a token".to_owned(),
     };
-    match Client::new(config).within(REPLY_WITHIN).mine() {
+    let client = Client::new(config).within(REPLY_WITHIN);
+    match client.mine() {
         Ok(said) if said["asks"].is_array() => {
             let says = format!("http://{address} answers, and {role}");
-            (Finding::good(about, says), true)
+            let found = other_version(&client, is_ours);
+            (found.unwrap_or_else(|| Finding::good(about, says)), true)
         }
         Err(e @ ClientError::Refused(_)) => {
             let mend = format!("the address may be that of the outside door, which takes tokens only, or the board is older than this program: {DOCS}/run.md#upgrade");
@@ -135,14 +150,32 @@ fn board(config: ClientConfig) -> (Finding, bool) {
         }
         Ok(_) | Err(ClientError::NotABoard { .. }) => {
             let says = format!("what answers at http://{address} is no keelboard");
-            let mend = format!("give the board another port, and its address in KEELBOARD_URL: {DOCS}/setup.md#a-second-board");
+            let mend = "another program has its port: `keelboard connect KEELBOARD_PORT=<another port>`, or in Docker another one in its -p";
             (Finding::bad(about, says, mend), false)
         }
         Err(e) => {
-            let mend = format!("start it: `docker start keelboard`, or what its container is called. If there is none yet: {DOCS}/setup.md");
+            let mend = match is_ours {
+                true => "it runs and doesn't reply: `keelboard stop`, then `keelboard start`",
+                false => "start it where it runs, in Docker with `docker start keelboard` or what its container is called",
+            };
             (Finding::bad(about, e.to_string(), mend), false)
         }
     }
+}
+
+/// A board goes on with the program that it was started with.
+fn other_version(client: &Client, is_ours: bool) -> Option<Finding> {
+    let this = env!("CARGO_PKG_VERSION");
+    let board = client.version().ok()??;
+    let says = format!("it runs keelboard {board}, and this program is {this}");
+    let mend = match is_ours {
+        true => {
+            "`keelboard stop`, then `keelboard start`. Whoever waits for an answer goes on waiting"
+                .to_owned()
+        }
+        false => format!("bring the older one up to date: {DOCS}/run.md#upgrade"),
+    };
+    (board != this).then(|| Finding::bad("board", says, mend))
 }
 
 /// What this computer is called in its networks. One is enough: a port that is open to a network is open
@@ -163,7 +196,10 @@ fn network_addresses() -> Vec<IpAddr> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
     Open,
+    /// It refuses.
     Closed,
+    /// No door is there.
+    Nobody,
     /// Nothing is known: a filter may have dropped the call, which stops no one else.
     Unknown,
 }
@@ -183,7 +219,7 @@ fn door(
             let mend = "run it once more with the home door in KEELBOARD_URL, such as http://127.0.0.1:8080, and without a token";
             return Finding::bad(about, says, mend);
         }
-        Way::Unknown => {
+        Way::Nobody | Way::Unknown => {
             let says = format!("it couldn't look whether the board is open to your network: http://{name} has stopped replying");
             return Finding::bad(about, says, "run it again");
         }
@@ -215,11 +251,42 @@ fn door(
         let mend = "something here may keep programs from the network, such as an agent's sandbox: run it in a terminal of your own";
         return Finding::bad(about, says, mend);
     }
-    let closed = that_are(Way::Closed);
+    let tried: Vec<_> = tried.iter().map(|(at, _)| at.to_string()).collect();
+    let tried = tried.join(" and ");
     Finding::good(
         about,
-        format!("closed to your network: nobody gets in without a key at {closed}"),
+        format!("closed to your network: nobody gets in without a key at {tried}"),
     )
+}
+
+/// The one for other devices, if the project's board has it or a variable names it.
+fn outside_port(project: Option<&Project>) -> Option<u16> {
+    let named = env::var(OUTSIDE_PORT).ok();
+    let known = || project?.for_a_caller().remove(OUTSIDE_PORT);
+    named.or_else(known)?.parse().ok()
+}
+
+fn outside_door(port: u16, try_at: impl Fn(&Address, SocketAddr) -> Way) -> Finding {
+    let about = "outside door";
+    let host = Ipv4Addr::LOCALHOST;
+    let address = Address {
+        host: host.to_string(),
+        port,
+    };
+    let name = address.authority();
+    match try_at(&address, SocketAddr::new(host.into(), port)) {
+        Way::Closed => Finding::good(about, format!("http://{name} asks for a key")),
+        Way::Open => Finding::bad(
+            about,
+            format!("http://{name} ASKS FOR NO KEY: that is a home door, and no tunnel may lead to it"),
+            format!("take away what leads there from other devices, and give this door a port of its own: {DOCS}/run.md#let-other-devices-in"),
+        ),
+        Way::Nobody | Way::Unknown => Finding::bad(
+            about,
+            format!("nobody replies at http://{name}, so other devices don't get in"),
+            format!("see {DOCS}/run.md#let-other-devices-in"),
+        ),
+    }
 }
 
 /// As a program elsewhere would try it: it says the name that the home door answers to, and a role.
@@ -237,7 +304,7 @@ fn try_at(home: &Address, at: SocketAddr) -> Way {
         Ok(reply) if reply.status == 200 && is_board(&reply.body) => Way::Open,
         // A refusal, or another service.
         Ok(_) | Err(Broken::Foreign(_)) => Way::Closed,
-        Err(Broken::NotConnected(e)) if e.kind() == ErrorKind::ConnectionRefused => Way::Closed,
+        Err(Broken::NotConnected(e)) if e.kind() == ErrorKind::ConnectionRefused => Way::Nobody,
         Err(_) => Way::Unknown,
     }
 }
@@ -325,8 +392,8 @@ mod tests {
 
     #[test]
     fn a_door_is_only_said_to_be_closed_if_it_was_seen() {
-        use Way::{Closed, Open, Unknown};
-        let good = seen(Open, &[Closed, Closed]);
+        use Way::{Closed, Nobody, Open, Unknown};
+        let good = seen(Open, &[Closed, Nobody]);
         assert!(
             good.mend.is_none() && good.says.starts_with("closed"),
             "{good:?}"
@@ -341,10 +408,22 @@ mod tests {
             // Another door than the one that needs looking at.
             (Closed, &[Closed]),
             (Unknown, &[Closed]),
+            (Nobody, &[Closed]),
         ] {
             let unseen = seen(here, ways);
             assert!(unseen.mend.is_some(), "{here:?} {ways:?}: {unseen:?}");
             assert!(!unseen.says.contains("closed"), "{unseen:?}");
+        }
+    }
+
+    #[test]
+    fn the_outside_door_is_well_only_if_it_is_there_and_refuses() {
+        let seen = |way: Way| outside_door(1, |_, _| way);
+        assert!(seen(Way::Closed).mend.is_none());
+        assert!(seen(Way::Open).says.contains("ASKS FOR NO KEY"));
+        for way in [Way::Nobody, Way::Unknown] {
+            let missing = seen(way);
+            assert!(missing.mend.is_some() && missing.says.starts_with("nobody"));
         }
     }
 }

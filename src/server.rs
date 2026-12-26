@@ -25,6 +25,15 @@ use crate::store::Store;
 mod accept;
 mod stall;
 
+/// In the first line that a board says, once it is there for everybody.
+pub(crate) const LISTENING: &str = " listening on ";
+/// Beside the database: the process that serves it, for `keelboard stop`. It is only right while a board
+/// holds the directory.
+pub(crate) const PID_FILE: &str = "board.pid";
+/// For somebody who only looks whether a board is there, and holds the directory for a moment.
+const CLAIM_AGAIN: Duration = Duration::from_millis(20);
+const CLAIMS: usize = 10;
+
 /// Why the process could not start or stop cleanly; `main` prints it and exits 1.
 #[derive(Debug, Error)]
 pub enum ServerError {
@@ -179,7 +188,16 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
 }
 
 fn claim(dir: &Path) -> Result<DirLock, ServerError> {
-    let locked = std::fs::create_dir_all(dir).and_then(|()| DirLock::shared(dir));
+    let shared = || {
+        for _ in 1..CLAIMS {
+            if let Some(lock) = DirLock::shared(dir)? {
+                return Ok(Some(lock));
+            }
+            std::thread::sleep(CLAIM_AGAIN);
+        }
+        DirLock::shared(dir)
+    };
+    let locked = std::fs::create_dir_all(dir).and_then(|()| shared());
     let lock = locked
         .map_err(|source| ServerError::DataDir {
             path: dir.to_owned(),
@@ -204,8 +222,12 @@ async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Route
         Some(port) => Some(bound(SocketAddr::new(config.bind, port)).await?),
         None => None,
     };
+    let pid = std::process::id().to_string();
+    if let Err(e) = std::fs::write(config.data_dir.join(PID_FILE), pid) {
+        eprintln!("keelboard: {PID_FILE}: {e}. `keelboard stop` won't find this board");
+    }
     println!(
-        "keelboard {} listening on {} (store {})",
+        "keelboard {}{LISTENING}{} (store {})",
         env!("CARGO_PKG_VERSION"),
         home.local_addr()?,
         config.db_path().display()

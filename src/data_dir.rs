@@ -15,6 +15,15 @@ pub(crate) fn import_unfinished(dir: &Path) -> bool {
     dir.join(STAGING_DIR).exists() && !dir.join(DB_FILE).exists()
 }
 
+/// Whether a board, or a command that changes its keys, uses `dir` now. Asking holds it for a moment.
+pub(crate) fn is_held(dir: &Path) -> io::Result<bool> {
+    match DirLock::exclusive(dir) {
+        Ok(free) => Ok(free.is_none()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 type TryLock = fn(&fs::File) -> Result<(), fs::TryLockError>;
 
 /// An advisory lock on the directory itself (`flock`), released when dropped or when the process

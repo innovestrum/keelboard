@@ -12,10 +12,15 @@ use tokio::sync::Semaphore;
 
 use crate::http::LOOPBACK;
 use crate::language::Language;
+use crate::project::Project;
 
 mod client;
+mod connection;
 
+pub(crate) use client::{plugin_project, role_of, PROJECT_DIR, URL};
 pub use client::{Address, ClientConfig, ClientConfigError};
+pub(crate) use connection::check_connection;
+pub use connection::{ConnectionError, Settings};
 
 pub const PORT: &str = "KEELBOARD_PORT";
 pub const HOME_BIND: &str = "KEELBOARD_HOME_BIND";
@@ -178,6 +183,20 @@ impl Config {
         Self::from_vars(variables()?)
     }
 
+    /// For a command that looks into a board's data: without `KEELBOARD_DATA_DIR`, the board of the project
+    /// that it is called in.
+    pub fn from_env_or_project() -> Result<Self, ConfigError> {
+        let mut vars = variables()?;
+        if !vars.contains_key(DATA_DIR) {
+            let here = std::env::current_dir().ok();
+            let project = here.and_then(|here| crate::project::of(&here));
+            for (name, value) in project.iter().filter_map(Project::for_the_board).flatten() {
+                vars.entry(name).or_insert(value);
+            }
+        }
+        Self::from_vars(vars)
+    }
+
     /// Parses an explicit variable set; `from_env` passes the process environment.
     pub fn from_vars<K, V>(vars: impl IntoIterator<Item = (K, V)>) -> Result<Self, ConfigError>
     where
@@ -294,6 +313,12 @@ impl Config {
 /// Only our image should set it.
 pub(crate) fn has_home_bind() -> bool {
     std::env::var_os(HOME_BIND).is_some()
+}
+
+/// Where the connections of this computer's projects are written down.
+pub(crate) fn home_folder() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    home.filter(|home| home.is_absolute())
 }
 
 /// The `KEELBOARD_*` variables of this process.

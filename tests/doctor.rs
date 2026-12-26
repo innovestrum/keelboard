@@ -218,7 +218,10 @@ fn what_is_missing_is_named_with_what_to_do() {
     };
     let (is_well, said) = on(None);
     assert!(!is_well && said.contains("isn't on the PATH"), "{said}");
-    assert!(said.contains("quit and reopen the desktop app"), "{said}");
+    assert!(
+        said.contains("into ~/.local/bin, where the plugin looks too"),
+        "{said}"
+    );
     // The folders with a text and with a folder of that name.
     for folder in ["Garden Shop", ""] {
         let (_, said) = on(Some(&computer.dir.join(folder)));
@@ -234,6 +237,37 @@ fn what_is_missing_is_named_with_what_to_do() {
     let (is_well, said) = computer.doctor(&[("KEELBOARD_HOME_BIND", "0.0.0.0")]);
     assert!(
         !is_well && said.contains("the inside of a container"),
+        "{said}"
+    );
+}
+
+/// A board goes on with the program that it was started with.
+#[test]
+fn a_board_of_another_version_is_named() {
+    let computer = Computer::new();
+    let board = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = board.local_addr().unwrap().port();
+    thread::spawn(move || {
+        for stream in board.incoming() {
+            let mut stream = stream.unwrap();
+            let mut request = [0; 4096];
+            let length = stream.read(&mut request).unwrap_or_default();
+            let (status, body) = match request[..length].starts_with(b"GET /api/agent/mine ") {
+                true => ("200 OK", r#"{"asks":[]}"#),
+                false => (
+                    "404 Not Found",
+                    r#"{"code":"unknown_call","message":"this board, keelboard 0.0.9, has no such call"}"#,
+                ),
+            };
+            let length = body.len();
+            let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {length}\r\n\r\n");
+            let _ = stream.write_all((head + body).as_bytes());
+        }
+    });
+    let (is_well, said) = computer.at(port);
+    assert!(!is_well, "{said}");
+    assert!(
+        line(&said, "board").contains("it runs keelboard 0.0.9, and this program is"),
         "{said}"
     );
 }

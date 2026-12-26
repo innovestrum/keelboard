@@ -16,8 +16,8 @@ stop() {
 }
 
 stop_and_build() {
-    echo "You can build it on this computer, with Rust (https://rustup.rs) and a C compiler. It is in ~/.cargo/bin then:
-  cargo install --git https://github.com/innovestrum/keelboard --locked" >&2
+    echo "You can build it on this computer, with Rust (https://rustup.rs) and a C compiler. It is in ~/.local/bin then:
+  cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local" >&2
     stop "$1"
 }
 

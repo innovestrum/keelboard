@@ -19,8 +19,14 @@ mod serving;
 mod temp;
 use temp::temp_dir;
 
+const PROJECT: &str = "/work/Garden \"Shop\"";
+
+fn root(path: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+}
+
 fn text(path: &str) -> String {
-    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+    fs::read_to_string(root(path)).unwrap()
 }
 
 fn json_in(path: &str) -> Value {
@@ -34,7 +40,8 @@ fn hook(event: &str) -> Value {
 }
 
 /// Each hook but the one that waits.
-const SHORT: [(&str, &str); 4] = [
+const SHORT: [(&str, &str); 5] = [
+    ("SessionStart", "start-board"),
     ("PreToolUse", "say-where"),
     ("PostToolUse", "chat-went-on"),
     ("Stop", "chat-went-on"),
@@ -53,10 +60,9 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
         "keelboard"
     );
     let server = json_in("plugin/.mcp.json")["mcpServers"]["keelboard"].clone();
-    // Claude Code starts one server for the same command, so `claude mcp add` beside the plugin does no harm.
-    let env = json!({ "KEELBOARD_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" });
-    let expected = json!({ "command": "keelboard", "args": ["mcp"], "env": env });
-    assert_eq!(server, expected);
+    let env = json!({ "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}" });
+    let args = json!(["${CLAUDE_PLUGIN_ROOT}/run.sh", "mcp"]);
+    assert_eq!(server, json!({ "command": "sh", "args": args, "env": env }));
     let hooks = json_in("plugin/hooks/hooks.json")["hooks"].clone();
     for on in ["PreToolUse", "PermissionRequest", "PostToolUse"] {
         assert_eq!(hooks[on][0]["matcher"], "AskUserQuestion");
@@ -67,10 +73,8 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
     }
     for (on, name) in SHORT {
         let line = hook(on)["command"].as_str().unwrap().to_owned();
-        assert!(
-            line.ends_with(&format!(" exec keelboard hook {name}")),
-            "{on}"
-        );
+        let expected = format!("exec sh \"${{CLAUDE_PLUGIN_ROOT}}/run.sh\" hook {name}");
+        assert_eq!(line, expected, "{on}");
     }
 }
 
@@ -94,7 +98,7 @@ fn the_hook_notices_the_end_of_the_session_and_has_time_to_take_the_asks_back() 
     let command = hook["command"].as_str().unwrap();
     // With a shell in between it wouldn't notice the end of Claude Code.
     let (_, wait) = command
-        .split_once(" exec keelboard hook ask-user-question --wait ")
+        .split_once("/run.sh\" hook ask-user-question --wait ")
         .unwrap();
     let hours: u64 = wait.strip_suffix('h').unwrap().parse().unwrap();
     assert!(hours * 3600 + 60 <= hook["timeout"].as_u64().unwrap());
@@ -116,8 +120,10 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
     let run = |event: &str| {
         let line = hook(event)["command"].as_str().unwrap().to_owned();
         let mut shell = Command::new("/bin/sh");
-        let shell = shell.args(["-c", &line]).env_clear().env("PATH", &dir);
-        let shell = shell.env("CLAUDE_PROJECT_DIR", "/work/Garden \"Shop\"");
+        let shell = shell.args(["-c", &line]).env_clear().env("HOME", &dir);
+        let path = format!("{}:/bin", dir.display());
+        let shell = shell.env("PATH", path).env("CLAUDE_PROJECT_DIR", PROJECT);
+        let shell = shell.env("CLAUDE_PLUGIN_ROOT", root("plugin"));
         let out = shell.stdin(Stdio::null()).output().unwrap();
         // Standard error with exit code 0 goes to Claude Code's debug log only.
         assert_eq!(
@@ -128,21 +134,26 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
         String::from_utf8(out.stderr).unwrap()
     };
     let older = "#!/bin/sh\necho 'unknown command' >&2\nexit 2\n";
-    let this = "#!/bin/sh\n[ $2 = --help ] && echo say-where && exit\necho \"$KEELBOARD_PROJECT_DIR\" >&2\n";
+    let this = "#!/bin/sh\n[ $2 = --help ] && echo hook start-board hook say-where hook ask-user-question hook chat-went-on && exit\necho \"$KEELBOARD_PROJECT_DIR\" >&2\n";
     for event in ["PermissionRequest"]
         .into_iter()
         .chain(SHORT.map(|(on, _)| on))
     {
-        assert!(run(event).contains("no keelboard program"), "none at all");
+        assert!(run(event).contains("no program here"), "none at all");
         fs::write(&program, older).unwrap();
         mode(&program, 0o755);
-        assert!(run(event).contains("no keelboard program"), "an older one");
+        assert!(run(event).contains("no program here"), "an older one");
         fs::write(&program, this).unwrap();
-        assert_eq!(run(event), "/work/Garden \"Shop\"\n");
+        assert_eq!(run(event), format!("{PROJECT}\n"));
         fs::remove_file(&program).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_keelboard"), &program).unwrap();
-        // It knows the command, and has no hook's JSON.
-        assert!(run(event).contains("isn't the JSON of a hook"));
+        // It knows the command, and has no hook's JSON. This one takes nothing from it.
+        let said = run(event);
+        let is_start = event == "SessionStart";
+        assert!(
+            said.contains("isn't the JSON of a hook") != is_start,
+            "{said}"
+        );
         fs::remove_file(&program).unwrap();
     }
     fs::remove_dir_all(dir).unwrap();

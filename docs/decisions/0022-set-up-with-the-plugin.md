@@ -1,0 +1,105 @@
+# 0022: The plugin connects a project, and the board runs as a plain program
+
+- Status: Proposed
+- Issue: #141. Decided by the owner there (2026-12-26): the plugin once on the computer, `/keelboard:setup` in each project, and a board without Docker that a hook starts when Claude Code opens
+- Builds on: [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0023](0023-ready-made-programs.md)
+- Changes: in 0018 the hooks and the MCP server answered wherever the plugin is on, now only in a connected project. Of 0002, the container is the second way to run a board
+
+## Context
+
+To get to a first answer took six steps by hand, among them Docker, a build of a minute or two, and a name for the agent. The first form of this record had the user's agent do them from a page. The owner found neither how to install it nor what goes into a project clear. A plugin for all projects needs a way to tell which of them have a board. And a container comes back after a restart only if somebody starts it.
+
+## Decision
+
+### A project is connected on this computer, not in its files
+
+`keelboard connect`, in the project's folder, gives it a board and starts that. Everything about it is in one folder, which only the user can open:
+
+```
+~/.keelboard/garden-shop/board.json     the project's folder, and its settings
+                        /board.log
+                        /data/          what KEELBOARD_DATA_DIR holds, backups too
+```
+
+- **The project's own files say nothing.** So a repository that somebody clones can't connect itself, start a program or choose where questions go. Nothing has to be kept out of git, and each person in a team connects for themselves.
+- **The folder decides,** or the nearest one above it that is connected. A session in a subfolder or in a worktree under `.claude/worktrees` is the same project. So `connect` refuses the home folder and `/`, and in such a worktree it connects the project itself.
+- **The settings are the `KEELBOARD_*` variables** that exist already, by the same names: `keelboard connect KEELBOARD_LANGUAGE=uk`. There is no second format. Three are refused: `KEELBOARD_DATA_DIR`, which is given, `KEELBOARD_HOME_BIND`, which would open the door without a key, and `KEELBOARD_TOKEN`, a secret.
+- **A board that runs in another way,** in Docker for example, is connected with its address: `keelboard connect KEELBOARD_URL=http://127.0.0.1:8080`. Nothing is started for it.
+- **Every command finds the board by the folder,** the agents' as well as `owner-key` or `backups`. The role is named after the project (0018). A variable of the session goes before a setting of the connection.
+- **Ports:** 8080 for the first project, then 8082, 8084 and so on, the first where nobody listens and that no other project has. The next number up is for its outside door.
+
+### What isn't connected is left alone
+
+The plugin is on in every project. In one that isn't connected its hooks do nothing, and its MCP server has no tools and no instructions. The same without the program. "Connected" also means that the session has `KEELBOARD_URL`, `KEELBOARD_ROLE_NAME` or a token, as before.
+
+**A call goes only to the project's own board.** If that isn't running, something else may have its port, another project's board for example. So a command first looks whether a board holds this data directory, and says "isn't running" otherwise.
+
+### A hook starts the board
+
+`keelboard hook start-board` on `SessionStart`. It is a command and not a line of shell, so it can be tested.
+
+- **It outlives the session.** It has a process group of its own, reads and writes nothing of the session's, and gets nothing of its environment but `HOME`, `PATH`, `TMPDIR` and `TZ`: a session may have keys to other services in there.
+- **Two sessions at once give one board:** a lock on the project's folder, and then the lock that each board has on its data directory (0006).
+- **It says nothing when all is well,** and is done in about 0.2 seconds. If the board ends at once, the user sees why, one time in that session. After 5 seconds the session goes on in any case.
+- **After a restart of the computer** the board is there once Claude Code is opened in the project, and not before. `keelboard start` does it by hand.
+- **It isn't started again in the middle of a session.** The questions are in the chat then.
+- **The board writes its process id into its data directory.** `keelboard stop` ends that process, and only while a board holds the directory: a number that is left over could be another program's by now.
+- **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
+
+### `/keelboard:setup`
+
+A skill that only the user can start, by typing it. It says what it will do and asks once, with two questions: whether to do it, and who opens the board, only this computer (recommended) or other devices too. Then it fetches the program with `get.sh` (0023), connects the project, checks what it has opened, and puts a first ask on the board: which decisions the user wants to be asked about. The answer becomes the line in `CLAUDE.md` or `AGENTS.md`, so the project's file changes by the user's own word.
+
+- **Without asking it only looks.** It never opens a port to a network without the answer to that question, never makes or reads a key, never answers an ask, and changes no shell profile.
+- **The program goes to `~/.local/bin`.** Where that isn't on the `PATH`, the plugin looks there by itself. The desktop app reads the `PATH` only when it starts, so without this it would have to be opened again.
+- **While there is no release,** `get.sh` finds nothing. The skill looks for that first, and offers the build with Rust, or stops before it asks anything.
+- **Other devices:** the outside door with its key, as in 0019. The user makes the key in a terminal of their own.
+
+### `keelboard doctor`
+
+It looks at four things and says for each what to do. Exit code 1 if one is wrong.
+
+| It looks at | And finds |
+|---|---|
+| The program | nowhere that the plugin looks, or another `keelboard` before it |
+| The board | the project isn't connected, no board there, another service there, a refused role, or a board of another version. If all is well: its address and the role |
+| The home door | whether it opens without a key at the computer's own address in the network |
+| The outside door, if there is one | whether it is there, and refuses without a key |
+
+**How it looks at the home door:** as a program elsewhere in the network would try it, with `Host: 127.0.0.1` and a role's name. It asks the system for the address that this computer has in its network. Docker publishes `-p 8080:8080` on all addresses at once, so one is enough. It never sends a token there. "Closed" it says only if that address refused it. With no network, or no reply, it says that it couldn't look.
+
+### From Docker to the plain program
+
+`keelboard connect --import <file>` fills the new board from an export (0006) before its first start. An owner's key, the sign-ins and the tokens stay behind, as with every import. The old container and its volume are left as they are. Nobody has to move: `KEELBOARD_URL` connects the container.
+
+## What it doesn't do
+
+- **One board for several projects** is [#142](https://github.com/innovestrum/keelboard/issues/142).
+- **A project folder that is moved** is a new one. Its path is in `board.json`, to be changed by hand.
+- **A worktree outside the project's folder** isn't connected.
+- **`doctor` doesn't see** a tunnel or a proxy to the home door, Docker before 28 on Linux, or a port that somebody published on one chosen address.
+- **Two builds with `-dev`** can't be told apart (0023).
+
+## Rejected
+
+- **A setting in the project,** in `.claude/settings.local.json` or a file of ours. Another program would write into Claude Code's file, one made by hand isn't kept out of git, and a cloned repository could bring one along.
+- **Connected by default,** with a board on 8080 for all: a project would ask on another one's board.
+- **`launchd` and `systemd`,** which start a program with the computer. Two different ways to install and remove, for boards that nobody asks on until Claude Code is open. It can be added.
+- **`nohup … &` in `hooks.json`,** as in the trial. It worked, but not even a failed start can be told in it without a script around it.
+- **Docker as the first way.** It has to be installed, and to run. On the owner's Mac it restarted by itself one night, and the board stayed off.
+- **An address for stopping the board** in place of the process id: one more call that anybody at the home door could make.
+- **A page that the user's agent reads,** the first form of this record: it needs an address in the first sentence, and mixes what a person reads with what an agent does.
+- **An install script,** `curl … | sh`. It asks for trust in what nobody reads. An agent can say what it will do and ask first, and `get.sh` lies in the plugin, to be read.
+- **JSON from `doctor` and `connect`,** as from the agents' commands. A person runs them too.
+
+## Failure and abuse cases
+
+- **A crash or kill mid-operation:** `board.json` is written beside and renamed. A start that is killed leaves the locks free. If a changed setting keeps the board from starting, `connect` puts the old ones back and starts it with those.
+- **A concurrent or repeated call:** a second start, connect or stop finds what is there and changes nothing. Two that connect at once take turns, so no two projects get one port.
+- **A hostile or malformed input:** a folder's name becomes letters, digits and dashes before it names anything. A `board.json` that can't be read is named and left alone, and is nobody's connection.
+- **A resource exhausted:** with a full disk the board doesn't start, and the session says why. A port that another program has taken is named, with the command for another one. The log starts afresh once it is over 1 MiB.
+- **Another account of the same computer** can't open `~/.keelboard`, but it reaches the home door (0019).
+
+## Compliance
+
+`tests/connect.rs` and `tests/plugin.rs` hold: a project that isn't connected starts and sends nothing; the board outlives the session that started it; two at once give one; a failed start is said and ends in time; a stopped project's questions don't reach another board on its port; an export is taken over. `tests/doctor.rs` runs the checks of both doors. A review refuses a line in the skill that opens a port, makes a key or answers an ask without the user, and any reading of a connection out of the project's files.
