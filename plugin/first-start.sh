@@ -65,11 +65,14 @@ get_and_start() {
     case "$said" in
     '{"systemMessage":"keelboard: '*) leave "$(printf '%s' "$said" | sed "s|keelboard: |&$got; |")" ;;
     *)
-        # Nothing to say here: there was a board before, or this folder is on none. The one for all projects has to
-        # run all the same, for the other sessions: from the home folder it is that one.
-        if board=$(cd "$HOME" && "$own" start); then
+        # Nothing to say here. The session names a board of its own choice, and then nothing is started for it.
+        if [ -n "${KEELBOARD_URL:-}${KEELBOARD_TOKEN:-}${KEELBOARD_TOKEN_FILE:-}" ]; then
+            leave "{\"systemMessage\":\"keelboard: $got\"}"
+        # Or there was a board before, or this folder is on none. The one for all projects has to run all the same, for
+        # the other sessions: from the home folder it is that one.
+        elif board=$(cd "$HOME" && "$own" start); then
             url=$(printf '%s\n' "$board" | sed -n 's/^board: *//p')
-            leave "{\"systemMessage\":\"keelboard: $got${url:+; the board is at $url}\"}"
+            leave "{\"systemMessage\":\"keelboard: $got${url:+; the board for all your projects is at $url}\"}"
         else
             trouble "$got; the board didn't start, so questions are in the chat only. /keelboard:setup looks after it"
         fi

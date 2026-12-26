@@ -210,7 +210,9 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     }
     fs::remove_file(new.at("hold")).unwrap();
     let told = new.is_told(&shop);
-    let ends = format!("the licences beside it; the board is at http://127.0.0.1:{port}");
+    let ends = format!(
+        "the licences beside it; the board for all your projects is at http://127.0.0.1:{port}"
+    );
     assert!(told.ends_with(&ends) && is_there(port), "{told}");
     assert_eq!(new.sees(&cafe), None);
     assert_eq!(new.asked().len(), 3, "{:?}", new.asked());
@@ -234,12 +236,66 @@ fn a_session_in_the_home_folder_brings_the_board_for_the_others() {
     fs::remove_file(new.at("hold")).unwrap();
     let told = new.is_told(&shop);
     assert!(
-        told.contains("; the board is at http://127.0.0.1:"),
+        told.contains("; the board for all your projects is at http://127.0.0.1:"),
         "{told}"
     );
     let asking = new.with_plugin(new.0.hook(&shop, "PreToolUse"));
     let (said, _) = given(asking, &question("PreToolUse"));
     assert!(said.to_string().contains("Also on the board: "), "{said}");
+}
+
+#[test]
+fn a_session_that_names_a_board_itself_gets_the_program_and_no_board() {
+    for (name, value) in [
+        ("KEELBOARD_URL", "http://127.0.0.1:1"),
+        ("KEELBOARD_TOKEN_FILE", "/nowhere"),
+    ] {
+        let new = Fresh::new();
+        let shop = new.0.folder("shop");
+        new.release();
+        let mut opened = new.opened(&shop);
+        opened.env(name, value);
+        assert_eq!(given(opened, "{}").0, Value::Null);
+        let told = new.is_told(&shop);
+        assert!(told.ends_with("the licences beside it"), "{name}: {told}");
+        assert!(!new.at(".keelboard/_board").exists(), "{name}");
+    }
+}
+
+#[test]
+fn a_board_that_does_not_start_is_said_with_the_program() {
+    let new = Fresh::new();
+    new.release();
+    let port = new.0.board();
+    new.0.well(&new.0 .0, &["stop"]);
+    let _taken = std::net::TcpListener::bind(("127.0.0.1", port)).unwrap();
+    new.open(&new.0 .0);
+    let told = new.is_told(&new.0 .0);
+    assert!(
+        told.contains("fetched its program") && told.contains("; the board didn't start, so"),
+        "{told}"
+    );
+}
+
+#[test]
+fn a_program_that_comes_meanwhile_stays_and_is_no_failure() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    new.release();
+    new.write("hold", "");
+    new.open(&shop);
+    until("a download", || new.asked().first().cloned());
+    new.write(".local/bin/keelboard", "built here");
+    fs::remove_file(new.at("hold")).unwrap();
+    let log = || fs::read_to_string(new.at("plugin data/log")).unwrap();
+    until("its end", || {
+        log().contains("is there by now").then_some(())
+    });
+    // A line would be there within a few milliseconds.
+    sleep(Duration::from_millis(500));
+    assert_eq!(new.sees(&shop), None);
+    let left = fs::read_to_string(new.program()).unwrap();
+    assert_eq!(left, "built here");
 }
 
 #[test]

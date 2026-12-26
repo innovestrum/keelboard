@@ -29,7 +29,8 @@ stop_and_build() {
 # <name> <where to> [<option> <value>]. curl refuses anything but HTTPS, after a redirect too. Its exit code isn't
 # enough: 8.14.1, which macOS 27 has, calls a failure that it doesn't retry a success (https://curl.se/bug/?i=17554).
 fetch() {
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 500 --retry-max-time 500 \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+        --max-time 500 --retry-max-time 500 \
         -o "$2" "$url/$1" ${3:+"$3" "$4"}
 }
 
