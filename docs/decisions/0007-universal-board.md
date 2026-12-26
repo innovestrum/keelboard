@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-21, [#39 decision](https://github.com/innovestrum/keelboard/issues/39#issuecomment-7898863790))
 - Issue: #39
 - Changed by [0017](0017-templates.md) (accepted for what is built, #44): templates that agents write come before project pages and hold code too, in the same kind of frame; the confirm step of point 1 is the answer block of the page. Point 3 stands: asks and answers are data
-- Changed by [0025](0025-one-board-for-all-projects.md) (proposed, #174): point 6. One board is for all projects of a computer, and an ask's id has its project in front
+- Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): point 6. One board is for all projects of a computer, and an ask's id has its project in front
 - Supersedes: the "cruiso ask schema unchanged" line of [0001](0001-rust-sqlite-event-log.md). The rest of 0001 stands.
 
 ## Context
