@@ -3,7 +3,9 @@
 # checksums, starts the program once and puts both in place (ADR-0023). A program that is there already goes on
 # running, and stays if anything fails.
 #
-#   sh get.sh [<folder>]        ~/.local/bin if there is none
+#   sh get.sh [--if-none] [<folder>]        ~/.local/bin if there is none
+#
+# --if-none: a program that somebody else puts there meanwhile stays.
 #
 # KEELBOARD_DOWNLOAD_URL is the place it comes from, the newest release if it isn't set. HTTPS only.
 set -eu
@@ -27,7 +29,7 @@ stop_and_build() {
 # <name> <where to> [<option> <value>]. curl refuses anything but HTTPS, after a redirect too. Its exit code isn't
 # enough: 8.14.1, which macOS 27 has, calls a failure that it doesn't retry a success (https://curl.se/bug/?i=17554).
 fetch() {
-    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 30 \
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 20 --max-time 500 --retry-max-time 500 \
         -o "$2" "$url/$1" ${3:+"$3" "$4"}
 }
 
@@ -45,6 +47,8 @@ sha256() {
 }
 
 main() {
+    if_none=
+    [ "${1:-}" != --if-none ] || { if_none=yes && shift; }
     system=$(uname -s)
     machine=$(uname -m)
     # In a shell under Rosetta, uname says x86_64 on Apple silicon.
@@ -82,6 +86,7 @@ main() {
 
     replaced=
     [ ! -e "$program" ] || replaced=yes
+    if [ -n "$if_none" ] && [ -n "$replaced" ]; then stop "$program is there by now"; fi
     # The texts first, so that no new program is ever without them.
     mv -f "$tmp/licences" "$licences" || stop "$licences could not be replaced"
     mv -f "$tmp/program" "$program" || stop "$program could not be replaced. Only the licence texts beside it are new"

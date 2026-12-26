@@ -200,7 +200,9 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     let new = Fresh::new();
     let (shop, cafe) = (new.0.folder("shop"), new.0.folder("cafe"));
     new.release();
-    new.0.board();
+    // This computer had a board before.
+    let port = new.0.board();
+    new.0.well(&new.0 .0, &["stop"]);
     new.write("hold", "");
     let opened = [&shop, &cafe, &shop, &cafe].map(|folder| send(new.opened(folder), "{}"));
     for hook in opened {
@@ -208,13 +210,36 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     }
     fs::remove_file(new.at("hold")).unwrap();
     let told = new.is_told(&shop);
-    // This computer had a board before, and its address isn't news.
-    assert!(
-        told.ends_with("The board starts with Claude Code in a project"),
-        "{told}"
-    );
+    let ends = format!("the licences beside it; the board is at http://127.0.0.1:{port}");
+    assert!(told.ends_with(&ends) && is_there(port), "{told}");
     assert_eq!(new.sees(&cafe), None);
     assert_eq!(new.asked().len(), 3, "{:?}", new.asked());
+}
+
+/// The first session is in no project, and the second one is there before the program.
+#[test]
+fn a_session_in_the_home_folder_brings_the_board_for_the_others() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    new.release();
+    // Only so that no other test takes its port. It is off.
+    new.0.board();
+    new.0.well(&new.0 .0, &["stop"]);
+    new.write("hold", "");
+    new.open(&new.0 .0);
+    new.open(&shop);
+    // Meanwhile the user can read that it is on its way.
+    let log = fs::read_to_string(new.at("plugin data/log")).unwrap();
+    assert!(log.starts_with("Fetching the program, since "), "{log}");
+    fs::remove_file(new.at("hold")).unwrap();
+    let told = new.is_told(&shop);
+    assert!(
+        told.contains("; the board is at http://127.0.0.1:"),
+        "{told}"
+    );
+    let asking = new.with_plugin(new.0.hook(&shop, "PreToolUse"));
+    let (said, _) = given(asking, &question("PreToolUse"));
+    assert!(said.to_string().contains("Also on the board: "), "{said}");
 }
 
 #[test]

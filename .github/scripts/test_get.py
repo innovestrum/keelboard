@@ -134,6 +134,17 @@ class Get(unittest.TestCase):
         self.assertEqual(self.texts.stat().st_mode & 0o777, 0o644)
         self.assert_nothing_else()
 
+    def test_leaves_one_that_came_meanwhile_if_told_so(self):
+        """Somebody builds the program while this one is on its way."""
+        path = self.pretend(chmod='printf built >"$HOME/.local/bin/keelboard"; exec /bin/chmod "$@"')
+        done = self.get("--if-none", path=path)
+        self.assertIn("is there by now", done.stderr)
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual([p.name for p in self.program.parent.iterdir()], ["keelboard"])
+        self.assertEqual(self.program.read_bytes(), b"built")
+        self.program.unlink()
+        self.assertEqual(self.get("--if-none").returncode, 0)
+
     def test_takes_another_folder(self):
         folder = self.root / "with a space"
         self.assertEqual(self.get(folder).returncode, 0)

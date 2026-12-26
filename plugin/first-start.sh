@@ -42,7 +42,8 @@ get_and_start() {
     done
     # A project can bring variables along. This one would name another place.
     unset KEELBOARD_DOWNLOAD_URL
-    sh "${0%/*}/get.sh"
+    echo "Fetching the program, since $(date)"
+    sh "${0%/*}/get.sh" --if-none
     case $? in
     0) ;;
     3)
@@ -50,6 +51,8 @@ get_and_start() {
         return
         ;;
     *)
+        # It came in another way meanwhile, and the next session starts the board.
+        [ ! -e "$own" ] || return
         # Its last line, up to the end of the first sentence.
         why=$(tail -n 1 "$data/log" | sed 's/^keelboard: //; s/\. .*//')
         trouble "the program could not be fetched, so questions are in the chat only. The reason: $why. It tries again by itself, in an hour at the earliest"
@@ -61,7 +64,16 @@ get_and_start() {
     said=$("$own" hook start-board)
     case "$said" in
     '{"systemMessage":"keelboard: '*) leave "$(printf '%s' "$said" | sed "s|keelboard: |&$got; |")" ;;
-    *) leave "{\"systemMessage\":\"keelboard: $got. The board starts with Claude Code in a project\"}" ;;
+    *)
+        # Nothing to say here: there was a board before, or this folder is on none. The one for all projects has to
+        # run all the same, for the other sessions: from the home folder it is that one.
+        if board=$(cd "$HOME" && "$own" start); then
+            url=$(printf '%s\n' "$board" | sed -n 's/^board: *//p')
+            leave "{\"systemMessage\":\"keelboard: $got${url:+; the board is at $url}\"}"
+        else
+            trouble "$got; the board didn't start, so questions are in the chat only. /keelboard:setup looks after it"
+        fi
+        ;;
     esac
 }
 
