@@ -32,7 +32,7 @@ impl ProjectKey {
     /// whole name: the board and a caller each make it by themselves, and it has to be the same.
     pub fn of_name(name: &str) -> Self {
         Self::new(slug(name)).unwrap_or_else(|_| {
-            let hash = Sha256::digest(name.trim());
+            let hash = Sha256::digest(name.trim().to_lowercase());
             let digits: String = hash[..4].iter().map(|byte| format!("{byte:02x}")).collect();
             ProjectKey(format!("project-{digits}"))
         })

@@ -24,7 +24,7 @@ The same again brings a newer one. `keelboard --version` says which you have; tw
 
 ## Say which role it is
 
-**In a project on the board there is nothing to say:** every command finds the project by the folder that it is called in, and the role is named after it, `Garden Shop` is `garden-shop`. **An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. For several roles in one project each agent says its name. So does one outside of any project, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after:
+**In a project on the board there is nothing to say:** every command finds the project by the folder that it is called in, and the role is named after it, `Garden Shop` is `garden-shop`. **An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. For several roles in one project each agent says its name. So does one outside of any project, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after. Through the plugin that takes a token:
 
 ```sh
 export KEELBOARD_ROLE_NAME=engineering

@@ -63,6 +63,7 @@ impl Computer {
             .arg("doctor")
             .env_clear()
             .env("PATH", self.dir.join("bin"))
+            .env("HOME", &self.dir)
             .envs(settings.iter().copied())
             .current_dir(self.dir.join("Garden Shop"))
             .output()

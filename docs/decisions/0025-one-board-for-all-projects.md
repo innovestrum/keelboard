@@ -37,12 +37,12 @@ It is written down in `~/.keelboard`, never in the project and never read out of
 | any other | itself, or a known one that it lies in |
 | the home folder, `/`, or a temporary one | none: no board, no ask, no line |
 
-The key is made of the folder's name. A second folder of that name gets `garden-shop-2`, and one without a Latin letter a key made of the whole name, `project-d2438fb2`: the board makes the key of its own project by the same rule. The page shows the folder's own name in any case, `b/shop` for a second `shop`. In `~/.keelboard`, `<key>/project.json` is a project on the one board, `<key>/board.json` one with a board of its own, as in 0022, and `_board/` the one board.
+The key is made of the folder's name. A second folder of that name gets `garden-shop-2`, and one without a Latin letter a key made of the whole name, `project-e833a4f7`: the board makes the key of its own project by the same rule. The page shows the folder's own name in any case, `b/shop` for a second `shop`. In `~/.keelboard`, `<key>/project.json` is a project on the one board, `<key>/board.json` one with a board of its own, as in 0022, and `_board/` the one board.
 
 ### What starts it
 
 - **The plugin's start hook,** in any project: it writes the project down, starts the board if it doesn't run, and tells it the name. The very first time on a computer it says one line in the chat, with the address. After that it is silent.
-- **With nobody at the session,** as with `claude -p`, a project that isn't known yet stays unknown. If the session names a board itself, by `KEELBOARD_URL` or a token, it reaches that one, as before.
+- **With nobody at the session,** as with `claude -p`, a project that isn't known yet stays unknown. If the session names a board itself, by `KEELBOARD_URL`, the project is written down, so that the next session finds its asks. In the home folder or a temporary one it takes a token: there is no project that a role's name could belong to.
 - **The commands,** which nobody has to know: `keelboard disconnect` leaves a project out, `join` brings it back, `connect` gives it a board of its own, `board` changes the one board, or names one that runs in Docker.
 - **A project that was connected before** keeps its board. `keelboard join` moves it over; the asks on the old board stay there.
 - **`/keelboard:setup`** is needed only for the program, for other devices and to look what is wrong. It writes nothing into a project any more, and the first question on the board is gone with it.
@@ -53,7 +53,8 @@ With asks from two projects or more: whose each ask is, in the list, on the ask 
 
 ## What it doesn't do
 
-- **`KEELBOARD_PROJECT_NAME` of a board isn't to be changed** once several projects are on it. The asks without a project in their id would go to the new name. A name whose project has open asks with it in front is refused at the start: its agents could no longer reach them.
+- **`KEELBOARD_PROJECT_NAME` of a board isn't to be changed** once several projects are on it. The asks without a project in their id would go to the new name. A name whose project has asks with it in front is refused at the start: its agents could no longer reach them.
+- **A name without a Latin letter that somebody types** for a board has to be spelled as the folder's is, `й` as one character or as two. The board compares it byte by byte, but for upper and lower case.
 - **A folder that is moved or renamed** is a new project. Its asks stay under the old one.
 - **A repository that you clone** into a folder with the name of the board's own project, before that one has been opened, gets its key, and so its asks. Open your own first.
 - **Projects aren't shut off from each other** at the home door: any program of yours can name any project (0019). It is an order, not a wall.

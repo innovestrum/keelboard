@@ -123,9 +123,9 @@ fn with_the_plugin_and_nothing_else_a_question_in_a_new_project_is_on_the_board(
     let mut projects: Vec<_> = projects.map(|ask| ask["project"].clone()).collect();
     projects.sort_by_key(Value::to_string);
     // Made of the whole name, which has no letter that a key can have.
-    assert_eq!(projects, ["garden-shop", "project-d2438fb2"]);
+    assert_eq!(projects, ["garden-shop", "project-e833a4f7"]);
     assert_eq!(shown["projects"]["garden-shop"]["name"], "Garden Shop");
-    assert_eq!(shown["projects"]["project-d2438fb2"]["name"], "Кафе");
+    assert_eq!(shown["projects"]["project-e833a4f7"]["name"], "Кафе");
     // One answer reaches the session that asked, and the other one goes on waiting.
     let asks = shown["asks"].as_array().unwrap().iter();
     let mut of_shop = asks.filter(|ask| ask["project"] == "garden-shop");
@@ -440,7 +440,7 @@ fn a_board_named_after_a_folder_has_that_folders_asks_whatever_the_name() {
     let home = Home::new();
     let (cafe, port) = (home.folder("Кафе"), free_port());
     let port_is = format!("KEELBOARD_PORT={port}");
-    home.well(&home.0, &["board", &port_is, "KEELBOARD_PROJECT_NAME=Кафе"]);
+    home.well(&home.0, &["board", &port_is, "KEELBOARD_PROJECT_NAME=кафе"]);
     home.start(&cafe);
     push(&home, &cafe, "q1");
     let shown = board(port);
@@ -455,12 +455,14 @@ fn a_board_takes_no_name_that_would_put_open_asks_out_of_reach() {
     home.start(&shop);
     push(&home, &shop, "q1");
     let refused = home.refused(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
-    assert!(refused.contains("open asks"), "{refused}");
+    assert!(refused.contains("asks of that one"), "{refused}");
     assert!(is_there(port), "the board wasn't started again");
     assert_eq!(ids(&home, &shop, "mine"), ["q1"]);
     let withdraw = ["withdraw", "q1", "--version", "1", "--reason", "moot"];
     home.well(&shop, &withdraw);
-    home.well(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
+    // It has ended, and its agents can still read what became of it.
+    home.refused(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
+    assert_eq!(ids(&home, &shop, "mine"), ["q1"]);
 }
 
 /// The owner is invited to change the path in there after a move, and a slip mustn't bring back what they left out.
@@ -530,9 +532,18 @@ fn a_session_that_names_a_board_reaches_it_from_any_folder_and_a_token_as_the_ro
         let said = mine(folder, &with_token);
         assert!(has_q1(&said), "{}: {said}", folder.display());
     }
-    // By its name alone a session is in the project of its folder, and that one asks nothing.
+    // By its name alone a session is in the project of its folder, also if nobody is at it. Two of one name are two.
     let with_name = [("KEELBOARD_URL", &*url), ("KEELBOARD_ROLE_NAME", "shop")];
-    let said = mine(&fresh, &with_name);
-    assert!(said.contains(r#"\"asks\":[]"#), "{said}");
-    assert!(home.place(&fresh).is_none(), "it was written down");
+    let twin = home.folder("other/fresh");
+    for folder in [&fresh, &twin] {
+        let said = mine(folder, &with_name);
+        assert!(said.contains(r#"\"asks\":[]"#), "{said}");
+    }
+    assert_eq!(
+        (key(&home, &fresh), key(&home, &twin)),
+        ("fresh".into(), "fresh-2".into())
+    );
+    // The home folder is no project that the name could be in.
+    let said = mine(&home.0, &with_name);
+    assert!(!said.contains(r#"\"asks\""#), "{said}");
 }

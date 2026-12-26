@@ -153,22 +153,9 @@ pub(crate) fn enter(folder: &Path) -> Result<Place, ConnectError> {
     Ok(place(folder))
 }
 
-/// The project that `folder` would be, for a session that names its board. Nothing is written down.
-pub(crate) fn would_be(folder: &Path) -> Result<Member, ConnectError> {
-    let given = fs::canonicalize(folder).map_err(at(folder))?;
-    let folder = match place(folder) {
-        Place::New(folder) => folder,
-        _ => given,
-    };
-    // Without a home folder nothing is written down anywhere, and no other project can have the key.
-    let Some(home) = home_folder() else {
-        let name = folder.file_name().unwrap_or_default().to_string_lossy();
-        return Ok(Member {
-            key: ProjectKey::of_name(&name),
-            dir: PathBuf::new(),
-            record: Record::new(folder),
-        });
-    };
+/// The project that `folder` would be, for somebody who only looks. Another one may be faster and get the key.
+pub(crate) fn would_be(folder: PathBuf) -> Result<Member, ConnectError> {
+    let home = home_folder().ok_or(ConnectError::NoHome)?;
     member_at(&root(&fs::canonicalize(&home).map_err(at(&home))?), folder)
 }
 

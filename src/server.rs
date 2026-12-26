@@ -57,7 +57,7 @@ pub enum ServerError {
     #[error("store {path}: {source}")]
     Store { path: PathBuf, source: crate::Error },
     /// Its agents would look for them among those without a project in their id.
-    #[error("KEELBOARD_PROJECT_NAME is the project {0} now, and that one has open asks here from when it wasn't. Its agents could no longer reach them. Set it back, and settle or remove those asks first")]
+    #[error("KEELBOARD_PROJECT_NAME is the project {0} now, and the board has asks of that one from when it wasn't. Its agents could no longer reach them. Set the name back. It can be changed once those asks have ended and are deleted in the archive")]
     AsksOfItsOwn(ProjectKey),
     /// Migrating anyway would leave no way back to the build that was running until now.
     #[error("this build would change the database for good, and the backup before that failed: {0}. The database is as it was")]
@@ -177,8 +177,8 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
         source,
     })?;
     if let Some(own) = config.project_name.as_deref().map(ProjectKey::of_name) {
-        let has_open = store.has_open_asks(&own);
-        if has_open.map_err(|source| ServerError::Store {
+        let has_any = store.has_asks_of(&own);
+        if has_any.map_err(|source| ServerError::Store {
             path: path.clone(),
             source,
         })? {

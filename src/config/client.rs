@@ -145,34 +145,32 @@ impl ClientConfig {
             };
         };
         let here = match project::place(&folder) {
-            Place::New(_) if is_attended() => {
+            // Such as `claude -p` in a fresh checkout, if it says itself which board it is for.
+            Place::New(_) if is_attended() || goes_elsewhere(&vars) => {
                 let entered = project::enter(&folder);
                 entered.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?
             }
             here => here,
         };
-        Self::at(here, &folder, vars)
+        Self::at(here, vars)
     }
 
     /// For the project of `folder`, for somebody who only looks: nothing is written down.
     pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
-        Self::at(project::place(folder), folder, given()?)
+        Self::at(project::place(folder), given()?)
     }
 
-    fn at(
-        here: Place,
-        folder: &Path,
-        vars: HashMap<String, String>,
-    ) -> Result<Self, ClientConfigError> {
+    fn at(here: Place, vars: HashMap<String, String>) -> Result<Self, ClientConfigError> {
         match here {
             Place::Own(project) => Self::on_its_own(vars, &project),
             Place::Member(member) => Self::on_the_board(vars, &member),
-            // Such as `claude -p` in a fresh checkout. The session says itself which board it is for.
-            Place::New(_) | Place::Nowhere if goes_elsewhere(&vars) => {
+            Place::New(folder) if goes_elsewhere(&vars) => {
                 let would_be = project::would_be(folder);
                 let member = would_be.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?;
                 Self::on_the_board(vars, &member)
             }
+            // A name alone would be one of the board's own project, and any repository can bring one along.
+            Place::Nowhere if names_a_token(&vars) => Self::from_vars(&vars),
             Place::New(_) => Err(ClientConfigError::NotConnected(NOT_YET)),
             Place::LeftOut | Place::Nowhere => Err(ClientConfigError::NotConnected(LEFT_OUT)),
         }
