@@ -503,7 +503,7 @@ class Card {
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
   show(ask, answer, heard) {
-    const text = JSON.stringify([ask, refLinks]);
+    const text = JSON.stringify([ask, linksOf(ask)]);
     const wasClosed = this.ask ? this.closed : false;
     const answered = answer?.at !== this.answer?.at;
     const { letter } = this;
@@ -525,10 +525,11 @@ class Card {
     if (text !== this.shown) {
       this.shown = text;
       this.part.title.textContent = this.part.heading.textContent = ask.title;
-      this.part.from.textContent = ask.role;
       this.part.toArchive.href = archiveAddress(ask.id);
       showTexts(this.part, ask, this.name);
     }
+    // Another project's first ask changes what is said of this one.
+    this.part.from.textContent = whose(ask);
     this.fill(this.closed ? { ...this.saved, ...(isOlder(answer, ask) && { choice: null }) } : this.held);
     // The same from elsewhere, or from here before a reload. `over` is the answer that the draft was begun after.
     if (answered && (!this.draft || (same(this.draft, this.saved) && this.draft.over !== answer?.at))) {
@@ -801,7 +802,7 @@ class Card {
   }
 
   renderAge() {
-    this.part.meta.textContent = t("ask.from", { role: this.ask.role, ago: ago(this.ask.createdAt) });
+    this.part.meta.textContent = t(bySource("ask.from"), { role: whose(this.ask), ago: ago(this.ask.createdAt) });
     const fate = this.fate();
     this.part.fate.textContent = fate;
     this.part.fate.hidden = !fate;

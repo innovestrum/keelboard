@@ -66,7 +66,7 @@ function goAlong(by) {
     if (inList.length) goToCard(along(inList, inList.indexOf(opened), by));
     return;
   }
-  const all = [...rows.values()];
+  const all = [...rows.values()].filter(isInSight);
   if (!all.length) return;
   if (place().id !== null) goTo(archiveAddress(along(all, all.indexOf(single), by).ask.id));
   else along(all, all.findIndex(({ root }) => root.contains(document.activeElement)), by).part.title.focus();

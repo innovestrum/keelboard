@@ -17,6 +17,7 @@ import { layoutChecks } from "./layout.mjs";
 import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
+import { projectChecks } from "./projects.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
@@ -292,7 +293,7 @@ async function sendAnswer(id, fields, { byProgram = false } = {}) {
   const { version } = asks.find((ask) => ask.id === id);
   const body = JSON.stringify({ ...fields, for: T1, askVersion: version });
   if (byProgram) delete headers["Keelboard-Page"];
-  const reply = await fetch(`${base}/api/asks/${id}/answer`, { method: "POST", headers, body });
+  const reply = await fetch(`${base}/api/asks/${encodeURIComponent(id)}/answer`, { method: "POST", headers, body });
   assert.equal(reply.status, 200);
 }
 
@@ -3433,6 +3434,8 @@ Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled,
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
 Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
+
+Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, press }));
 
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 

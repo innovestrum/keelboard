@@ -19,7 +19,7 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
     require-trusted-types-for 'script'; trusted-types 'none'";
 
 /// In the order in which `index.html` loads them.
-const SCRIPTS: [(&str, &str); 18] = [
+const SCRIPTS: [(&str, &str); 19] = [
     ("/say.js", include_str!("page/say.js")),
     ("/base.js", include_str!("page/base.js")),
     ("/qr.js", include_str!("page/qr.js")),
@@ -32,6 +32,7 @@ const SCRIPTS: [(&str, &str); 18] = [
     ("/place.js", include_str!("page/place.js")),
     ("/stage.js", include_str!("page/stage.js")),
     ("/card.js", include_str!("page/card.js")),
+    ("/projects.js", include_str!("page/projects.js")),
     ("/roles.js", include_str!("page/roles.js")),
     ("/question.js", include_str!("page/question.js")),
     ("/archive.js", include_str!("page/archive.js")),

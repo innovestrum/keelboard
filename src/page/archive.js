@@ -36,7 +36,7 @@ const archiveAddress = (id) => `#archive/${id}`;
 /** The address says what the page shows: the open asks, one of them, `#<id>`, `#archive`, or one ask of it, `#archive/<id>`. */
 function place() {
   const [archive, id] = /^#archive(?:\/(.*))?$/.exec(location.hash) ?? [];
-  const [, ask] = (archive === undefined && /^#([a-z0-9][a-z0-9-]{0,63})$/.exec(location.hash)) || [];
+  const [, ask] = (archive === undefined && /^#((?:[a-z][a-z0-9-]{0,31}:)?[a-z0-9][a-z0-9-]{0,63})$/.exec(location.hash)) || [];
   return { archive: archive !== undefined, id: id || null, ask: ask ?? null };
 }
 
@@ -126,7 +126,6 @@ function showArchive({ asks, answers }) {
     const key = endKey(ask);
     return [key, { key, ask, answer: Object.hasOwn(answers, ask.id) ? answers[ask.id] : null, gone: "" }];
   }));
-  byId("archive-count").textContent = latest.size;
   // Nothing is shown yet of an ask whose address came before its end.
   if (arrived || (place().id !== null && !single)) refreshRows();
   else for (const row of rows.values()) Object.assign(row, latest.get(row.key) ?? { gone: whereNow(row.ask) });
@@ -179,9 +178,12 @@ function newRow(key) {
   return row;
 }
 
+/** With several projects the filter is for the archive too. */
+const isInSight = (row) => !isShared || isOfRole(row);
+
 function renderRow(row) {
   const { root, part, ask, answer, gone } = row;
-  if (!canDelete(row)) picked.delete(row.key);
+  if (!canDelete(row) || !isInSight(row)) picked.delete(row.key);
   root.classList.toggle("gone", Boolean(gone));
   root.classList.toggle("picked", picked.has(row.key));
   part.pick.checked = picked.has(row.key);
@@ -189,7 +191,8 @@ function renderRow(row) {
   part.pick.setAttribute("aria-label", t("archive.select", ask));
   part.title.textContent = ask.title;
   part.title.href = archiveAddress(ask.id);
-  part.from.textContent = ask.role;
+  part.from.textContent = whose(ask);
+  root.hidden = !isInSight(row);
   part.decision.replaceChildren(decisionOf(ask, answer));
   part.note.textContent = gone || noteOf(ask, answer);
   part.note.hidden = !part.note.textContent;
@@ -226,16 +229,19 @@ function noteOf(ask, answer) {
 function renderArchive() {
   const { archive, id } = place();
   showTitle();
+  if (latest) byId("archive-count").textContent = [...latest.values()].filter(isInSight).length;
   if (!archive || !signIn) return;
   const one = id !== null;
+  renderRoles();
   for (const row of rows.values()) renderRow(row);
+  const shown = [...rows.values()].filter(isInSight).length;
   const more = [...(latest?.keys() ?? [])].filter((key) => !rows.has(key)).length;
   byId("archive-more").hidden = one || !more;
   byId("archive-more").textContent = t("archive.more", { n: more });
-  byId("archive-table").hidden = one || !rows.size;
-  byId("archive-empty").hidden = !latest || Boolean(one ? single : rows.size || more);
-  byId("archive-empty").textContent = one ? notHere(id) : t("archive.empty");
-  byId("archive-actions").hidden = one ? !single : !rows.size;
+  byId("archive-table").hidden = one || !shown;
+  byId("archive-empty").hidden = !latest || Boolean(one ? single : shown || more);
+  byId("archive-empty").textContent = one ? notHere(id) : rows.size ? t("archive.emptyProject", { role: sourceName(onlyRole) }) : t("archive.empty");
+  byId("archive-actions").hidden = one ? !single : !shown;
   renderAll();
   renderEntry(one);
   renderActions(one);
@@ -243,7 +249,7 @@ function renderArchive() {
 
 function renderAll() {
   const all = byId("archive-all");
-  const able = [...rows.values()].filter(canDelete).length;
+  const able = [...rows.values()].filter((row) => canDelete(row) && isInSight(row)).length;
   all.disabled = !able;
   all.checked = able > 0 && picked.size === able;
   all.indeterminate = picked.size > 0 && !all.checked;
@@ -261,10 +267,10 @@ function renderEntry(one) {
   if (byId("archive-title").textContent !== title) byId("archive-title").textContent = title;
   byId("archive-about").hidden = one && !shown;
   byId("archive-about").textContent = shown
-    ? t("archive.one", { role: shown.ask.role, ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
+    ? t(bySource("archive.one"), { role: whose(shown.ask), ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
     : t("archive.about");
   const entry = byId("archive-entry");
-  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, refLinks]) : "";
+  const drawn = shown ? JSON.stringify([shown.ask, shown.answer, linksOf(shown.ask)]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
   if (entry.drawn === drawn) return;
   entry.drawn = drawn;
@@ -470,7 +476,7 @@ function settleDoubt() {
 
 byId("archive-all").addEventListener("change", ({ target }) => {
   picked.clear();
-  if (target.checked) for (const row of rows.values()) if (canDelete(row)) picked.add(row.key);
+  if (target.checked) for (const row of rows.values()) if (canDelete(row) && isInSight(row)) picked.add(row.key);
   tellArchive("");
   renderArchive();
 });

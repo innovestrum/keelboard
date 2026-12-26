@@ -5,9 +5,9 @@ import assert from "node:assert/strict";
 import { cardOf, part } from "./templates.mjs";
 
 /** The rows of each group in the list, as the owner sees them. */
-const LIST = `Object.fromEntries([...document.querySelectorAll("#list ul")].filter((ul) => ul.offsetParent).map((ul) => [ul.id.replace("list-", ""), [...ul.querySelectorAll(".title")].map((title) => title.textContent.replace("Title ", "")).join()]))`;
+export const LIST = `Object.fromEntries([...document.querySelectorAll("#list ul")].filter((ul) => ul.offsetParent).map((ul) => [ul.id.replace("list-", ""), [...ul.querySelectorAll(".title")].map((title) => title.textContent.replace("Title ", "")).join()]))`;
 /** The buttons of the filter, with the number of asks that wait. The pressed one stands in brackets. */
-const FILTER = `(document.getElementById("roles").offsetParent ? [...document.querySelectorAll("#roles button")].map((b) => (b.ariaPressed === "true" ? "[" + b.innerText + "]" : b.innerText).replace(/\\s+/g, " ")).join(" ") : "none")`;
+export const FILTER = `(document.getElementById("roles").offsetParent ? [...document.querySelectorAll("#roles button")].map((b) => (b.ariaPressed === "true" ? "[" + b.innerText + "]" : b.innerText).replace(/\\s+/g, " ")).join(" ") : "none")`;
 /** Also before the page's scripts have run. */
 const OPENED = `(typeof opened === "undefined" ? null : (opened?.ask.id ?? null))`;
 const HASH = "location.hash";
@@ -145,7 +145,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await choose(page, "design");
       await choose(page, "design");
       await add(page, "a1", { role: "art" });
-      assert.equal(await page.get(`[${FILTER}, document.activeElement.dataset.role].join(": ")`), "All 5 art 1 [design 2] engineering 2: design");
+      assert.equal(await page.get(`[${FILTER}, document.activeElement.dataset.source].join(": ")`), "All 5 art 1 [design 2] engineering 2: design");
 
       // Not even where nothing is open. The page doesn't say then that there is no ask at all.
       for (const id of ["d1", "d2"]) {

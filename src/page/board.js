@@ -47,7 +47,7 @@ function openCard(card) {
 
 /** Without an open ask its place says so. */
 function showNothing() {
-  byId("nothing").textContent = onlyRole ? t("list.emptyRole", { role: onlyRole }) : t("list.empty");
+  byId("nothing").textContent = onlyRole ? t(bySource("list.emptyRole"), { role: sourceName(onlyRole) }) : t("list.empty");
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
 }
 
@@ -145,7 +145,7 @@ function count() {
   const later = all.filter((card) => card.postponed && isOfRole(card)).length;
   const others = all.filter((card) => card.waiting && !isOfRole(card)).length;
   const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
-  const elsewhere = others ? [el("span", { textContent: ` · ${t("list.countOthers", { n: others })}` })] : [];
+  const elsewhere = others ? [el("span", { textContent: ` · ${t(bySource("list.countOthers"), { n: others })}` })] : [];
   byId("count").replaceChildren(later ? `${text} · ${t("list.countLater", { n: later })}` : text, ...elsewhere);
   const untouched = all.filter((card) => isListed(card) && isUntouched(card));
   for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? t("answer.next") : t("answer.done");
@@ -158,9 +158,11 @@ function count() {
 function showBoard(board) {
   const focused = document.activeElement;
   const owner = [...cards.values()].find((card) => card.holds(focused));
-  byId("name").textContent = board.name ?? t("board.name");
+  takeProjects(board);
+  keepSource();
+  byId("name").textContent = boardName(board.asks);
+  byId("title-others").textContent = t(bySource("list.others"));
   clockAhead = Date.parse(board.now) - Date.now();
-  refLinks = board.refLinks ?? {};
   inPlace(() => showAsks(board));
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
@@ -187,10 +189,12 @@ function showAsks({ asks, answers, listening = {} }) {
     if (known?.sending) continue;
     // What ended before is in the archive, unless text for it wasn't sent.
     if (!known && ask.status !== "open" && !drafts.has(keyOf(ask))) continue;
-    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : t("list.notShown", ask));
+    if (!known && ask.status === "open") fresh.push(isOfRole({ ask }) ? ask.title : t(bySource("list.notShown"), { title: ask.title, role: whose(ask) }));
     // `constructor` is a valid id, and every object inherits something under that name.
     const answer = Object.hasOwn(answers, ask.id) ? answers[ask.id] : null;
-    const heard = Object.hasOwn(listening, ask.role) ? listening[ask.role] : "unknown";
+    const [, project = ""] = /^([^:]*:)/.exec(ask.id) ?? [];
+    const agent = `${project}${ask.role}`;
+    const heard = Object.hasOwn(listening, agent) ? listening[agent] : "unknown";
     (known ?? add(ask)).show(ask, answer, heard);
   }
   dropGone(asks);
@@ -246,7 +250,7 @@ function clearList() {
   holdsEnded = false;
   for (const card of [...cards.values()]) {
     if (!card.done || card === opened) continue;
-    keepRoleButton(card.ask.role);
+    keepRoleButton(sourceOf(card.ask));
     card.discard();
   }
   arrange();
