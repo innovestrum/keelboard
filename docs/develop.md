@@ -33,13 +33,21 @@ Working on keelboard, human or agent: [`AGENTS.md`](../AGENTS.md) holds the rule
 
 ## The ready-made programs
 
-The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them with the run for 14 days. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
+The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them with the run for 14 days, with the licence texts of all that is in them. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
 
 ```sh
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
-gh run download <run> -n keelboard-programs       # the four and SHA256SUMS. chmod +x: the download loses it
+gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
 .github/scripts/program_try.sh target/release/keelboard 0.1.0-dev      # what each of them goes through
 python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
+```
+
+**The workflow is red and names a crate without a licence text?** Copy the text from the crate's repository into [`.github/licences/`](../.github/licences/README.md). `LICENSES.txt` on your own computer, with the Rust version of the `Dockerfile`:
+
+```sh
+rust=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' Dockerfile)
+rustup toolchain install "$rust" --profile minimal --component rust-src
+RUSTUP_TOOLCHAIN=$rust python3 .github/scripts/licences.py /tmp/LICENSES.txt
 ```
 
 `version` in `Cargo.toml` is the only number; `keelboard --version` says it. On `main` it ends in `-dev`.
