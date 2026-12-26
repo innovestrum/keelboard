@@ -10,7 +10,7 @@ In Claude Code `/keelboard:setup` does this. By hand, in a clone of the reposito
 sh plugin/get.sh            # or: sh plugin/get.sh <folder>
 ```
 
-It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. **Until the first release it finds nothing,** and says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
+It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). Beside it go the licence texts of all that is in it, as `keelboard-LICENSES.txt`. If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. **Until the first release it finds nothing,** and says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
 
 ```sh
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local

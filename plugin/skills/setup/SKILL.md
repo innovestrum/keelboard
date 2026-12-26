@@ -28,7 +28,7 @@ In the project's folder run `keelboard doctor`, and if there is no such command,
 
 Say this in a few short lines, without what is there already:
 
-- the program keelboard, one file of about 5 MB, goes into `~/.local/bin`;
+- the program keelboard, one file of about 5 MB, goes into `~/.local/bin`, and beside it `keelboard-LICENSES.txt`, the licence texts of what is in it. If it is built here, there is only the program;
 - there is one board for all their projects, a page on this computer. Its data is in `~/.keelboard`, and nothing goes to the internet;
 - it starts by itself when Claude Code opens in a project. Nothing is written into a project.
 
@@ -45,7 +45,7 @@ After a no, stop.
 sh "${CLAUDE_PLUGIN_ROOT}/get.sh"
 ```
 
-It prints where the program is. What it says about the `PATH` is only for a user who wants to type `keelboard` in a terminal: the plugin finds it without that, and a shell profile is never yours to change unasked.
+It prints where the program is, and where the licence texts are: tell the user both. What it says about the `PATH` is only for a user who wants to type `keelboard` in a terminal: the plugin finds it without that, and a shell profile is never yours to change unasked.
 
 **To build it instead,** if there is nothing to download and they have said yes to that:
 
