@@ -313,6 +313,9 @@ async fn peek(
     }
     if !inbox.left.is_empty() {
         let is_new = |id| shared.board.is_new_left(&by, id);
+        let own = inbox.asks.iter().filter(|(ask, _)| can_be_settled(ask));
+        let own = own.filter(|(ask, _)| !inbox.left.contains(&ask.ask.id));
+        reply["ownToSettle"] = own.count().into();
         reply["newLeft"] = inbox.left.iter().any(is_new).into();
         reply["left"] = inbox.left.iter().map(|id| short_id(id)).collect();
     }

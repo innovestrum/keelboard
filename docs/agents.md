@@ -40,7 +40,7 @@ A board's [outside door](run.md#let-other-devices-in) takes no name, only a toke
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `KEELBOARD_ROLE_NAME` | what the agent says, else the project's name | The role, at the home door. Another `role` beside it is refused. The variable is refused beside a token: one of the two would be ignored. A `role` that the agent says beside a token is refused by `push` only, and the other calls are those of the token's role. |
+| `KEELBOARD_ROLE_NAME` | what the agent says, else the project's name | The role, at the home door. Another `role` beside it is refused. The variable is refused beside a token: one of the two would be ignored. Another `role` that the agent says beside a token is refused by `push` only, and the other calls are those of the token's role. |
 | `KEELBOARD_TOKEN_FILE` | none | The file with the role's token. Refused if other users can open it: `chmod 600`. |
 | `KEELBOARD_TOKEN` | none | The token itself, where a file isn't possible. Set one of the three. |
 | `KEELBOARD_URL` | the board that the project is on, else `http://127.0.0.1:8080` | The board. Only `localhost`, `127.0.0.1` or `[::1]`: over plain `http` to another computer anybody on the way could read the token, and `https` comes with hosting. |

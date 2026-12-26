@@ -378,10 +378,12 @@ impl Client {
     /// How a wait ended with this `inbox`.
     fn waited(&self, inbox: Value, watch: &Watch) -> Result<Waited> {
         let cursor = self.cursor_of(&inbox)?;
-        Ok(match watch.has_moved(cursor) || watch.has_more(&inbox) {
-            true => Waited::New(inbox),
-            false => Waited::TimeOver(inbox),
-        })
+        Ok(
+            match watch.has_moved(cursor, &inbox) || watch.has_more(&inbox) {
+                true => Waited::New(inbox),
+                false => Waited::TimeOver(inbox),
+            },
+        )
     }
 
     /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
@@ -695,7 +697,7 @@ impl Watch {
             || entries(&self.seen)
                 .any(|ask| ask["askedBy"].is_string() && (self.resent || ask["new"] == true));
         let cursor = std::mem::replace(&mut self.cursor, since);
-        let has_moved = self.has_moved(cursor);
+        let has_moved = self.has_moved(cursor, &self.seen);
         self.go_to(cursor);
         is_untold || has_moved
     }
@@ -703,9 +705,9 @@ impl Watch {
     /// Goes on from a reply. True if it has something that the one before hadn't.
     fn take_in(&mut self, seen: Value, cursor: i64, is_plain: bool) -> bool {
         let is_new = self.has_more(&seen);
+        let has_moved = self.has_moved(cursor, &seen);
         self.seen = seen;
         if is_plain {
-            let has_moved = self.has_moved(cursor);
             self.go_to(cursor);
             return is_new || has_moved;
         }
@@ -715,12 +717,14 @@ impl Watch {
     }
 
     /// Whether a reading at `cursor`, which didn't say what is known here, tells of something new. A session's goes
-    /// back also when another one has settled what both were told of, and that is no news.
-    fn has_moved(&self, cursor: i64) -> bool {
-        cursor > self.cursor || (cursor < self.cursor && !self.is_session)
+    /// back also when another one has settled what both were told of, and that is no news. After a restore there may
+    /// be some, so what it has asked itself and not settled counts then: better told twice than never.
+    fn has_moved(&self, cursor: i64, seen: &Value) -> bool {
+        let is_restored = || !self.is_session || has_own_work(seen);
+        cursor > self.cursor || (cursor < self.cursor && is_restored())
     }
 
-    /// If a restore was the reason, the board says so at once when it is asked with the higher one.
+    /// The higher one stays: asked with it, a board that has never got so far says so at once.
     fn go_to(&mut self, cursor: i64) {
         self.cursor = match self.is_session {
             true => self.cursor.max(cursor),
@@ -731,6 +735,14 @@ impl Watch {
     fn has_more(&self, seen: &Value) -> bool {
         left(seen).any(|id| left(&self.seen).all(|had| had != id))
     }
+}
+
+/// Whether an inbox or a [`PEEK`] has something to settle that the caller has asked itself.
+fn has_own_work(seen: &Value) -> bool {
+    let is_own = |ask: &Value| ask["askedBy"].is_null() && ask["kind"] != "reopened";
+    // An older board tells no difference.
+    let peeked = seen.get("ownToSettle").or_else(|| seen.get("toSettle"));
+    entries(seen).any(is_own) || peeked.and_then(Value::as_u64) > Some(0)
 }
 
 fn entries(inbox: &Value) -> impl Iterator<Item = &Value> {

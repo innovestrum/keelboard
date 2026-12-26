@@ -781,12 +781,25 @@ fn a_session_with_a_cursor_from_before_a_restore_is_told_what_there_is() {
     let claude = Claude::new(&shop, "s").seen();
     claude.push("q", Some("engineering"));
     shop.answer("q");
-    for quiet in [&[][..], &["--quiet", "1s"]] {
-        assert_eq!(
-            waited(&claude, &json!(999), quiet),
-            (true, vec!["q".into()])
-        );
+    // By the second time the board has gone further than that cursor, with what others did.
+    let other = Claude::new(&shop, "t").seen();
+    other.push("q2", Some("product"));
+    shop.answer("q2");
+    let further = other.run(&["inbox"]).1["cursor"].clone();
+    for since in [&json!(999), &further] {
+        for quiet in [&[][..], &["--quiet", "1s"]] {
+            let told = waited(&claude, since, quiet);
+            assert_eq!(told, (true, vec!["q".into()]), "{since} {quiet:?}");
+        }
     }
+    // A caller without a session is told of the lower cursor, with nothing else to tell.
+    let program = env!("CARGO_BIN_EXE_keelboard");
+    let args = [
+        "inbox", "--wait", "3s", "--since", "999", "--role", "design",
+    ];
+    let output = shop.home.command(&shop.folder, program, &args).output();
+    let (code, inbox) = read(output.unwrap());
+    assert_eq!((code, &inbox["cursor"]), (0, &json!(0)));
 }
 
 /// With a number that a Claude Code had before it: the shell is the server's parent, and writes what that left.

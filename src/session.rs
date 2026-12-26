@@ -78,7 +78,8 @@ impl Claude {
     pub fn is_at(self, id: &str, given: Option<&str>) -> io::Result<()> {
         let folder = folder().ok_or(io::ErrorKind::NotFound)?;
         make(&folder)?;
-        let mut before = self.session();
+        let found = self.session();
+        let mut before = found.clone();
         if before.as_ref().is_none_or(|session| session.id != id) {
             // It can be resumed, and this file is another one's now.
             if let Some(left) = before.take() {
@@ -99,7 +100,7 @@ impl Claude {
                 .or_else(|| before.as_ref()?.name.clone()),
             role: before.and_then(|before| before.role),
         };
-        if self.session().as_ref() == Some(&new) {
+        if found.as_ref() == Some(&new) {
             // Its age says when the session was last heard of. Written again, it could undo what `says` has just
             // written.
             let record = File::options().write(true).open(folder.join(self.record()));
