@@ -76,9 +76,10 @@ def crates(folder, *options):
 def read(path):
     """Old notices aren't always UTF-8, and it is the names of their authors that would be lost."""
     try:
-        return path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        return path.read_text(encoding="latin-1")
+        text = path.read_text(encoding="latin-1")
+    return stop(f"{path} isn't plain text") if "\0" in text else text
 
 
 def texts(folder, leave_out="none"):
@@ -96,13 +97,10 @@ def texts(folder, leave_out="none"):
 
 
 def fits(licence, found):
-    """Whether the texts cover this SPDX expression: one side of an OR, both sides of an AND.
-    A crate can name a file in place of an expression: then any text will do."""
-    if not licence:
-        return bool(found)
+    """Whether the texts cover this SPDX expression: one side of an OR, both sides of an AND."""
     found = [plain(text) for text in found]
     words = {"OR": "or", "/": "or", "AND": "and", "WITH": "and", "(": "(", ")": ")"}
-    names = re.findall(r"[()/]|[^\s()/]+", licence)
+    names = re.findall(r"[()/]|[^\s()/]+", licence or "none")
     # Nothing but these words, True and False gets to eval.
     return eval(" ".join(words.get(name) or str(any(name in MARKS and MARKS[name] in text for text in found))
                          for name in names))
@@ -115,12 +113,15 @@ def of_crates(packages, stored=STORED):
         name, licence, source = f"{package['name']} {package['version']}", package["license"], package["repository"] or package["name"]
         folder = Path(package["manifest_path"]).parent
         found, deeper = texts(folder)
+        # A crate can name a file in place of an expression.
+        named = not licence and package["license_file"]
         if package["license_file"]:
             found.append(read(folder / package["license_file"]))
         copy = stored / ("-".join(source.removesuffix(".git").rstrip("/").split("/")[-2:]) + ".txt")
-        if not fits(licence, found) and copy.is_file():
+        if not named and not fits(licence, found) and copy.is_file():
             found.append(read(copy))
-        if not fits(licence, found):
+            named = not licence
+        if not named and not fits(licence, found):
             missing.append(f"\n  {name}, licence {licence}, {source}: {copy.name}")
         parts.append((name, licence or "in its text", found + deeper))
     if missing:

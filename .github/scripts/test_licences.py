@@ -56,7 +56,7 @@ class Licences(unittest.TestCase):
                     self.package("half", "MIT AND BSD-3-Clause", LICENSE=MIT),
                     self.package("another", "Apache-2.0", LICENSE=MIT),
                     self.package("unknown", "Made-Up-1.0", LICENSE=MIT),
-                    self.package("silent", None),
+                    self.package("silent", None, NOTICE="x"),
                     self.package("part", "MIT")]
         (self.root / "part/copied").mkdir()
         (self.root / "part/copied/LICENSE").write_text(MIT)
@@ -80,7 +80,7 @@ class Licences(unittest.TestCase):
             ("MIT OR Apache-2.0", [MIT], True), ("MIT/Apache-2.0", [APACHE], True), ("MIT OR Apache-2.0", [], False),
             ("MIT AND Apache-2.0", [MIT], False), ("MIT AND Apache-2.0", [MIT, APACHE], True),
             ("(MIT OR Apache-2.0) AND Zlib", [MIT], False), ("Made-Up-1.0 OR MIT", [MIT], True),
-            ("Apache-2.0 WITH LLVM-exception", [APACHE], False), (None, [], False), (None, ["Any words"], True),
+            ("Apache-2.0 WITH LLVM-exception", [APACHE], False), (None, [MIT], False),
         ]:
             with self.subTest(licence=licence, texts=len(texts)):
                 self.assertIs(licences.fits(licence, texts), fits)
@@ -98,6 +98,11 @@ class Licences(unittest.TestCase):
         package = self.package("named", None, license_file="terms.txt")
         (self.root / "named/terms.txt").write_bytes("© Zoë".encode("latin-1"))
         self.assertEqual(licences.of_crates([package], self.root), [("named 1.0.0", "in its text", ["© Zoë"])])
+
+    def test_stops_at_a_file_that_is_no_text(self):
+        (self.root / "NOTICE").write_text("© Zoë", encoding="utf-16")
+        with self.assertRaisesRegex(SystemExit, "NOTICE isn't plain text"):
+            licences.texts(self.root)
 
     def test_writes_each_text_once(self):
         text = licences.write("1.0", [("Crates", [("a 1", "MIT", [MIT]), ("b 2", "MIT", [APACHE, MIT.replace("\n", "  \n")])])])
