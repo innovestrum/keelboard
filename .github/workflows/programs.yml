@@ -20,8 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The oldest macOS that GitHub has, so that the trial says as much as it can.
-        runner: [macos-15, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+        # The oldest macOS that GitHub has, so that the trial says as much as it can. A PR doesn't wait for Apple
+        # silicon: often there is no such Mac free for a quarter of an hour, and the job ends without a start.
+        runner: ${{ fromJSON(github.event_name == 'pull_request' && '["macos-15-intel", "ubuntu-latest", "ubuntu-24.04-arm"]' || '["macos-15", "macos-15-intel", "ubuntu-latest", "ubuntu-24.04-arm"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -93,6 +94,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   together:
+    # A PR has only three of the four.
+    if: github.event_name != 'pull_request'
     needs: [build, licences]
     runs-on: ubuntu-latest
     timeout-minutes: 5
