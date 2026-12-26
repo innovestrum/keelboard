@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-26, [#141 decision](https://github.com/innovestrum/keelboard/issues/141#issuecomment-8082946645))
 - Issue: #141. Decided by the owner there (2026-12-26): the plugin once on the computer, `/keelboard:setup` in each project, and a board without Docker that a hook starts when Claude Code opens
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): one board for all projects. The plugin puts each project on it by itself, and `connect` is for one that is to have a board of its own
-- Changed by #177 (proposed): the start hook gets a missing program by itself ([0023](0023-ready-made-programs.md#the-first-start)), so `/keelboard:setup` isn't needed for it once there is a release
+- Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): the start hook gets a missing program by itself ([0023](0023-ready-made-programs.md#the-first-start)), so `/keelboard:setup` isn't needed for it once there is a release
 - Builds on: [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0023](0023-ready-made-programs.md)
 - Changes: in 0018 the hooks and the MCP server answered wherever the plugin is on, now only in a connected project. Of 0002, the container is the second way to run a board
 

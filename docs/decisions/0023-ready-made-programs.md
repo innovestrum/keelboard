@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-26, [#165 decision](https://github.com/innovestrum/keelboard/issues/165#issuecomment-8081062968))
 - Issue: #165, and #166 for the licence texts. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
-- Changed by #177 (proposed): [the first start](#the-first-start) gets the program by itself. That nothing has to be set up is the owner's word ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)); how it is done here is new
+- Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): [the first start](#the-first-start) gets the program by itself. That nothing has to be set up is the owner's word ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)); how it is done here is new
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
