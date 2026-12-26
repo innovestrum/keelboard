@@ -48,7 +48,9 @@ export class Browser {
       // As on a computer with a mouse: a runner has none, and the page goes by that.
       "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
       // For the board behind an HTTPS address, `https.mjs`.
-      `--host-resolver-rules=MAP ${HTTPS_NAME} 127.0.0.1`, "--ignore-certificate-errors"];
+      `--host-resolver-rules=MAP ${HTTPS_NAME} 127.0.0.1`, "--ignore-certificate-errors",
+      // Or a Mac asks the person in front of it for a keychain when the test has a HOME of its own.
+      "--use-mock-keychain"];
     const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {
       stdio: ["ignore", "ignore", "pipe"],
     });
