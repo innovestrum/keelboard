@@ -37,9 +37,11 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 ### Getting it
 
-`plugin/get.sh [<folder>]`, 80 lines of shell that need `curl`. It is part of the plugin, so a skill has it where the user has the plugin, and somebody can read it first. Nothing calls it yet: how the set-up uses it is [#141](https://github.com/innovestrum/keelboard/issues/141).
+`plugin/get.sh [<folder>]`, under 100 lines of shell that need `curl`. It is part of the plugin, so a skill has it where the user has the plugin, and somebody can read it first. `/keelboard:setup` calls it ([0022](0022-set-up-with-the-plugin.md)).
 
 - **It picks the file, compares its checksum, starts it once with `--version`,** and only then renames it to `keelboard`. A rename leaves the program that runs its own file. If anything fails, the old one stays.
+- **The licence texts come with it** (#168), as `keelboard-LICENSES.txt` in the same folder, and the script says where they are. Both files are fetched and compared before either is put in place, the texts first. So a new program is never without its texts. If the second rename fails, the old program stays with the new texts beside it, the script says so, and a second try mends it.
+- **Why beside the program:** the script writes only into the folder that it was given, whichever that is, and one rule fits all. A file that isn't executable is no command, also in a folder on the `PATH`.
 - **`~/.local/bin`** needs no administrator, and Claude Code installs itself there too. Neither macOS nor every Linux has it on the `PATH`. The script says so, with the line to add, and names another `keelboard` that comes first. Claude's desktop app takes the `PATH` from the shell's profile when it starts (found for #141), so the same line serves it once it is opened again. It changes no profile: that takes the user's yes.
 - **HTTPS only,** after a redirect too. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release, such as one release: `https://github.com/innovestrum/keelboard/releases/download/v0.1.0`.
 - **No ready one,** for FreeBSD say, or no release yet: it says how to build it.
@@ -69,7 +71,7 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 **What is assumed.** No lawyer has looked at it.
 
 - **A file beside the program in the same release is part of the same distribution.** No licence says so in these words. It is what others ask for: [Kotlin](https://kotlinlang.org/docs/native-binary-licenses.html) wants the files "in your binary distribution", "accessible to users of your distribution in a readable form".
-- **For `get.sh` that isn't enough, read strictly.** It puts the program alone on a computer, and that is a copy without the text. [Google's rules](https://opensource.google/documentation/reference/thirdparty/licenses) have a command-line program print the notices, or bring a file with them that the user can open. So the text should reach the user as well: [#168](https://github.com/innovestrum/keelboard/issues/168), before the first release.
+- **For `get.sh` that wouldn't be enough, read strictly.** The program alone on a computer is a copy without the text. [Google's rules](https://opensource.google/documentation/reference/thirdparty/licenses) have a command-line program print the notices, or bring a file with them that the user can open. So `get.sh` brings the file and says where it is ([#168](https://github.com/innovestrum/keelboard/issues/168)). Whoever fetches a program from the release page by hand finds the texts beside it there.
 - **A crate's own word on its licence is believed.** Code that it copied from elsewhere without saying so isn't found.
 - **The few start files that come from GCC** are taken to be under its runtime exception, which asks for nothing in a program.
 
@@ -83,9 +85,11 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 ### The first release, step by step
 
-None of this has happened. Each step is a person's, or an agent's after the owner's word in chat.
+Only what is ticked has happened. Each step is a person's, or an agent's after the owner's word in chat.
 
-1. Before it, once: `get.sh` or the program brings the licence texts to the user ([#168](https://github.com/innovestrum/keelboard/issues/168)), and immutable releases are turned on.
+1. Before it, once:
+   - [x] `get.sh` brings the licence texts to the user ([#168](https://github.com/innovestrum/keelboard/issues/168))
+   - [ ] immutable releases are turned on
 2. A PR takes `-dev` off the version. The plugin gets a `version` then too (0018).
 3. `gh workflow run programs` on `main`, and the run is green.
 4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`. Look into `LICENSES.txt`: its first line has the version of the release.
@@ -101,7 +105,8 @@ No image goes to a registry, and nothing to crates.io.
 - **[upload-rust-binary-action](https://github.com/taiki-e/upload-rust-binary-action)** and the like: they upload to a release, with the right to write.
 - **[cargo-about](https://github.com/EmbarkStudios/cargo-about)** 0.9.3 for the licence texts. For a crate without one it takes the general text, which names no author, and says so [only in its debug log](https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L157). It knows nothing of SQLite's words, the standard library or musl.
 - **[cargo-3pl](https://github.com/ankane/cargo-3pl)** 0.2.0: it can fail on a missing text, but lists the crates of all systems and of the tests too.
-- **`keelboard` prints the texts, for now:** 250 KB more in the program, and its build would need the file first. #168 weighs it again.
+- **`keelboard` prints the texts:** 250 KB more in the program, and its build would need the file first.
+- **`~/.local/share/keelboard/` for the texts:** the usual place beside `~/.local/bin`. But `get.sh ~/tools` would then write into `~/share`, which nobody named, or need a second rule.
 - **`cargo binstall`:** only for people who have cargo.
 - **One Mac program for both processors:** twice the size, and it saves one line in the script.
 - **Building the Intel program on Apple silicon now:** it couldn't be tried on its own kind.
@@ -111,9 +116,9 @@ No image goes to a registry, and nothing to crates.io.
 
 ## Failure and abuse cases
 
-- A crash or kill mid-operation: `get.sh` writes into a hidden file of its own beside the program. The old program is whole, and at most that file is left.
-- A concurrent or repeated call: two calls have two such files, and the last rename wins. If a release comes out between the checksums and the program, they don't match, and a second try gets both from the new one.
-- A hostile or malformed input: a wrong or missing checksum, `http`, a redirect to it, and a server without a valid certificate are refused. Whoever controls the release or this repository controls the program.
+- A crash or kill mid-operation: `get.sh` writes into a hidden folder of its own beside the program. The old program is whole, and at most that folder is left. Between the two renames the old program has the new texts.
+- A concurrent or repeated call: two calls have two such folders, and the last rename wins. If a release comes out between the checksums and the files, they don't match, and a second try gets all from the new one. Two calls that fetch two different releases at the same moment can leave the program of one with the texts of the other. There is no lock against that: the next call puts it right.
+- A hostile or malformed input: a wrong or missing checksum, of the program or of the texts, `http`, a redirect to it, and a server without a valid certificate are refused. Whoever controls the release or this repository controls the program.
 - A resource exhausted: with a full disk the download fails before anything is replaced.
 
 ## Compliance
