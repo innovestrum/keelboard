@@ -11,6 +11,8 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -136,9 +138,14 @@ impl Drop for Home {
     }
 }
 
+/// Below those that the system gives out by itself, and each one only once: the tests run beside each other.
+/// It isn't bound to try it: a program that another test starts just then would hold a copy for a moment.
 fn free_port() -> u16 {
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    free.local_addr().unwrap().port()
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + u16::try_from(std::process::id() % 8_000).unwrap();
+    let mut ports = std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::SeqCst));
+    let free = ports.find(|port| !is_there(*port));
+    free.unwrap()
 }
 
 fn send(mut command: Command, input: &str) -> Child {
@@ -528,13 +535,94 @@ fn a_board_that_is_starting_is_not_taken_for_one_that_runs_and_its_old_number_is
     let said = home.refused(&shop, &["stop"]);
     assert!(said.contains("still starting"), "{said}");
     assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
-    drop((starting, taken));
+    drop(starting);
+
+    // Somebody looks at the data just when a board claims it.
+    fs::write(data.join("board.pid"), other.id().to_string()).unwrap();
+    let looking = fs::File::open(&data).unwrap();
+    looking.lock().unwrap();
+    let mut board = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
+    board.env("KEELBOARD_DATA_DIR", &data);
+    let board = board
+        .env("KEELBOARD_PORT", port.to_string())
+        .spawn()
+        .unwrap();
+    sleep(Duration::from_millis(100));
+    drop(looking);
+    let said = board.wait_with_output().unwrap();
+    assert!(
+        String::from_utf8_lossy(&said.stderr).contains("in use"),
+        "{said:?}"
+    );
+    assert!(!data.join("board.pid").exists());
+    drop(taken);
+
+    // Without a number nobody would find the board, so it says so and ends.
+    fs::create_dir(data.join("board.pid")).unwrap();
+    let said = home.refused(&shop, &["start"]);
+    assert!(said.contains("board.pid") && !is_there(port), "{said}");
+    fs::remove_dir(data.join("board.pid")).unwrap();
     assert!(
         other.try_wait().unwrap().is_none(),
         "another program was ended"
     );
     other.kill().unwrap();
     other.wait().unwrap();
+}
+
+#[test]
+fn a_second_board_on_the_same_data_leaves_the_number_of_the_first() {
+    let home = Home::new();
+    let shop = home.folder("Garden Shop");
+    let port = home.connect(&shop);
+    let (pid, other) = (home.pid(&shop), free_port());
+    let mut second = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &[]);
+    second.env(
+        "KEELBOARD_DATA_DIR",
+        home.place(&shop).unwrap().join("data"),
+    );
+    let mut second = second
+        .env("KEELBOARD_PORT", other.to_string())
+        .spawn()
+        .unwrap();
+    while !is_there(other) {
+        assert!(second.try_wait().unwrap().is_none(), "it ended");
+        sleep(Duration::from_millis(10));
+    }
+    let kill = Command::new("/bin/kill")
+        .arg(second.id().to_string())
+        .status();
+    assert!(kill.unwrap().success() && second.wait().unwrap().success());
+    assert_eq!(home.pid(&shop), pid);
+    home.well(&shop, &["mine"]);
+    home.well(&shop, &["stop"]);
+    assert!(!is_there(port));
+}
+
+#[test]
+fn a_disconnect_that_waits_for_a_change_keeps_it() {
+    let home = Home::new();
+    let shop = home.folder("Garden Shop");
+    home.connect(&shop);
+    let record = home.place(&shop).unwrap().join("board.json");
+    let changing = fs::File::open(home.place(&shop).unwrap()).unwrap();
+    changing.lock().unwrap();
+    let disconnect = home
+        .command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["disconnect"])
+        .spawn();
+    sleep(Duration::from_millis(300));
+    let mut new: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert!(new["off"].is_null(), "it didn't wait");
+    new["settings"]["KEELBOARD_LANGUAGE"] = "uk".into();
+    fs::write(&record, new.to_string()).unwrap();
+    drop(changing);
+    let done = disconnect.unwrap().wait_with_output().unwrap();
+    assert!(done.status.success(), "{done:?}");
+    let left: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert_eq!(
+        (&left["off"], &left["settings"]["KEELBOARD_LANGUAGE"]),
+        (&json!(true), &json!("uk"))
+    );
 }
 
 #[test]

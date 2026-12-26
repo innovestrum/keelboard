@@ -1,7 +1,7 @@
 //! The process lifecycle: open the store, bind, serve until told to stop, drain, close the store.
 
 use std::future::Future;
-use std::io;
+use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -198,7 +198,18 @@ fn again(claim: impl Fn() -> io::Result<Option<DirLock>>) -> io::Result<Option<D
     claim()
 }
 
-/// Its number, for as long as it runs.
+/// Writes down which process this is. A second board on the same data, which somebody has started by hand,
+/// leaves the number of the first.
+fn note_number(path: &Path) -> io::Result<()> {
+    let new = std::fs::File::create_new(path);
+    let written = new.and_then(|mut file| write!(file, "{}", std::process::id()));
+    match written {
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && path.is_file() => Ok(()),
+        written => written,
+    }
+}
+
+/// Takes the number away again, if it is this one's.
 fn leave(dir: &Path) {
     let path = dir.join(PID_FILE);
     let own = std::process::id().to_string();
@@ -243,10 +254,9 @@ async fn doors(config: &Config, board: &Board) -> Result<Vec<(TcpListener, Route
         Some(port) => Some(bound(SocketAddr::new(config.bind, port)).await?),
         None => None,
     };
-    let pid = std::process::id().to_string();
-    let path = config.data_dir.join(PID_FILE);
     // Without it every caller would take the board for one that isn't there.
-    std::fs::write(&path, pid).map_err(|source| ServerError::DataDir { path, source })?;
+    let path = config.data_dir.join(PID_FILE);
+    note_number(&path).map_err(|source| ServerError::DataDir { path, source })?;
     println!(
         "keelboard {}{LISTENING}{} (store {})",
         env!("CARGO_PKG_VERSION"),
