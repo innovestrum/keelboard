@@ -107,8 +107,8 @@ impl Store {
         Ok(out)
     }
 
-    /// The other roles of the project in whose name a session that is gone has left an answer behind: one that
-    /// says its role in other words than the last time would wait in vain.
+    /// The other roles of the project that have an answer and nobody known who is told of it: one that says its
+    /// role in other words than the last time, or for the first time, would wait in vain.
     pub fn unclaimed(&self, by: &Asker) -> Result<Vec<String>> {
         let mut roles = Vec::new();
         for ask in known(&self.conn)? {
@@ -118,7 +118,6 @@ impl Store {
             };
             let is_left = by.from.session.is_some()
                 && by.role.project() == ask.whose.role.project()
-                && ask.whose.session.is_some()
                 && ask.status == "open"
                 && !by.owns(&ask.whose)
                 && as_its_role.sees(&ask.whose);

@@ -706,7 +706,7 @@ impl Store {
         tx.execute(
             "insert into asks(id, role, status, version, doc, session, no_role, who)
              values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             on conflict(id) do update set version = ?4, doc = ?5, session = ?6, who = ifnull(?8, who)",
+             on conflict(id) do update set version = ?4, doc = ?5, session = ?6",
             params![
                 id,
                 role.key(),

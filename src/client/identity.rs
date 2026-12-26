@@ -72,8 +72,9 @@ impl Known {
         Ok(())
     }
 
-    /// The `role` of an ask is said for the call. Where something is set, the board compares the two.
-    pub fn take_role(&self, ask: &mut Map<String, Value>) -> Result<()> {
+    /// The `role` of a new ask is said for the call. Where something is set, the board compares the two. In a
+    /// correction it is as a rule what the board has written there itself, so nobody has said it.
+    pub fn take_role(&self, ask: &mut Map<String, Value>, is_correction: bool) -> Result<()> {
         let in_ask = ask.get("role").and_then(Value::as_str);
         if !self.is_open {
             // Only the board knows whose a token is, and it refuses an ask of another role.
@@ -87,6 +88,14 @@ impl Known {
             return Ok(());
         };
         let said = Said::parse(text).map_err(|e| ClientError::Ask(e.to_string()))?;
+        if is_correction {
+            // The board knows the role, and only has to know whose call it is.
+            ask.remove("role");
+            if self.said().or_else(|| self.session()?.role).is_none() {
+                *self.said.lock().unwrap_or_else(PoisonError::into_inner) = Some(said);
+            }
+            return Ok(());
+        }
         if self.said().is_some_and(|other| other.role != said.role) {
             return Err(ClientError::Ask(
                 "the ask has another role than the call".into(),
@@ -97,6 +106,22 @@ impl Known {
         Ok(())
     }
 
+    fn session(&self) -> Option<Session> {
+        let known = self.claude.and_then(Claude::session);
+        match &self.session {
+            Some(id) => known
+                .filter(|known| known.id == *id)
+                .or_else(|| Some(Session::of(id))),
+            None => known,
+        }
+    }
+
+    /// The sessions that run at this moment, if the caller is one.
+    pub fn there(&self) -> Vec<String> {
+        let is_session = self.is_open && self.session().is_some();
+        is_session.then(session::there).unwrap_or_default()
+    }
+
     /// Asked for each call: a wait of hours goes on while sessions come and go.
     pub fn now(&self) -> Identity {
         if !self.is_open {
@@ -105,14 +130,9 @@ impl Known {
                 from: None,
             };
         }
-        let known = self.claude.and_then(Claude::session);
-        let session = match &self.session {
-            Some(id) => known
-                .filter(|known| known.id == *id)
-                .or_else(|| Some(Session::of(id))),
-            None => known,
-        };
-        let (id, name, role) = session.map_or((None, None, None), |s| (Some(s.id), s.name, s.role));
+        let (id, name, role) = self
+            .session()
+            .map_or((None, None, None), |s| (Some(s.id), s.name, s.role));
         let said = self.said().or(role);
         let caller = match (&self.caller, &said) {
             (Caller::Role(called), Some(said)) => {

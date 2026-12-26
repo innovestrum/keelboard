@@ -224,6 +224,18 @@ impl Board {
         self.signals.borrow().listening.are_new(by, problems)
     }
 
+    /// The same for what sessions that are gone have left.
+    pub(crate) fn told_left(&self, by: &Asker, left: Vec<String>) {
+        self.listeners(|listening| {
+            listening.told_left(by, left);
+            false
+        });
+    }
+
+    pub(crate) fn is_new_left(&self, by: &Asker, id: &String) -> bool {
+        self.signals.borrow().listening.is_new_left(by, id)
+    }
+
     pub(crate) fn heard(&self, ask: &Whose) -> Heard {
         self.signals.borrow().listening.heard(ask, Moment::now())
     }

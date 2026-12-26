@@ -152,11 +152,12 @@ impl Said {
     /// `Product manager`, `product-manager` and `PRODUCT MANAGER` are one role. Words in other letters than a role
     /// can have, or too long for one, get a name that is made of all of them.
     pub fn parse(text: &str) -> Result<Self> {
-        let Some(name) = name(text) else {
-            return Err(Error::Invalid(format!(
+        let unfit = || {
+            Error::Invalid(format!(
                 "a role is said in a few words, up to {MAX_NAME} characters"
-            )));
+            ))
         };
+        let name = name(text).ok_or_else(unfit)?;
         let lower = name.to_lowercase();
         let short = slug(&lower);
         let letters = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count();
@@ -167,10 +168,9 @@ impl Said {
             let digits: String = hash[..4].iter().map(|byte| format!("{byte:02x}")).collect();
             Role::new(format!("role-{digits}"))?
         };
-        Ok(Said {
-            name: readable(&name),
-            role,
-        })
+        // Its first letter can become two, and of `-` nothing is left.
+        let name = self::name(&readable(&name)).ok_or_else(unfit)?;
+        Ok(Said { role, name })
     }
 }
 
@@ -203,11 +203,15 @@ mod tests {
             ("product-manager", "product-manager", "Product manager"),
             ("Product Manager", "product-manager", "Product Manager"),
             ("qa", "qa", "QA"),
+            ("engineering-", "engineering", "Engineering"),
+            ("product--manager", "product-manager", "Product manager"),
+            ("snake__case", "snake-case", "Snake case"),
             ("розробка", "role-358fd5f7", "Розробка"),
             ("Розробка", "role-358fd5f7", "Розробка"),
         ] {
             let said = Said::parse(text).unwrap();
             assert_eq!((said.role.as_str(), &*said.name), (role, name), "{text}");
+            assert_fits(said);
         }
         let role = |text: &str| Said::parse(text).unwrap().role;
         // Two that have only a few letters in common are two.
@@ -216,9 +220,21 @@ mod tests {
             role("the engineering of the northern shops"),
             role("the engineering of the northern shows")
         );
-        for bad in ["", " \n", "Owner"] {
+        for text in ["ß".repeat(60), "a-".repeat(40), "- x".into(), "ﬁ b-".into()] {
+            assert_fits(Said::parse(&text).unwrap());
+        }
+        for bad in ["", " \n", "---", "Owner"] {
             assert!(Said::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    /// A call with it isn't refused for its name.
+    fn assert_fits(said: Said) {
+        let from = Origin {
+            name: Some(said.name),
+            ..Origin::default()
+        };
+        assert_eq!(Origin::parse(&from.header()), Some(from));
     }
 
     #[test]

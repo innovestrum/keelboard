@@ -50,7 +50,9 @@ pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Re
         config,
         Ok(ClientConfig { is_open: true, .. }) | Err(ClientConfigError::NotRunning(_))
     ) {
-        Claude::of_server().stays();
+        if let Some(claude) = Claude::of_server() {
+            claude.stays();
+        }
     }
     let tools = tools::list();
     let about = match is_connected {

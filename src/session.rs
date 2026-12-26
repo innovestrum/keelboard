@@ -63,9 +63,10 @@ impl Claude {
         std::env::var(CLAUDE).ok()?.parse().ok().map(Claude)
     }
 
-    /// For an MCP server, which Claude Code starts itself.
-    pub fn of_server() -> Self {
-        Claude(parent_id())
+    /// For an MCP server, which Claude Code starts itself. Another client has none, though its number may have
+    /// been that of a Claude Code.
+    pub fn of_server() -> Option<Self> {
+        std::env::var_os(SESSION_ID).map(|_| Claude(parent_id()))
     }
 
     pub fn session(self) -> Option<Session> {
@@ -77,12 +78,19 @@ impl Claude {
     pub fn is_at(self, id: &str, given: Option<&str>) -> io::Result<()> {
         let folder = folder().ok_or(io::ErrorKind::NotFound)?;
         make(&folder)?;
-        let mut before = self.session().filter(|session| session.id == id);
-        if before.is_none() {
+        let mut before = self.session();
+        if before.as_ref().is_none_or(|session| session.id != id) {
+            // It can be resumed, and this file is another one's now.
+            if let Some(left) = before.take() {
+                write(&folder, &past(&left.id), &left)?;
+            }
+            // It may have been at several. A role that it has said in one of them is its role.
+            let others = all(&folder).map(|(_, session)| session);
+            let others = others.chain(read(&folder.join(past(id))));
+            before = others
+                .filter(|s| s.id == id)
+                .max_by_key(|s| s.role.is_some());
             clear(&folder);
-            before = all(&folder)
-                .map(|(_, session)| session)
-                .find(|s| s.id == id);
         }
         let new = Session {
             id: id.into(),
@@ -91,7 +99,8 @@ impl Claude {
                 .or_else(|| before.as_ref()?.name.clone()),
             role: before.and_then(|before| before.role),
         };
-        self.write(&folder, &new)
+        // Also if nothing is new: its age says when the session was last heard of.
+        write(&folder, &self.record(), &new)
     }
 
     /// Notes the role that was said, if it is the first one of the session.
@@ -99,20 +108,10 @@ impl Claude {
         match (folder(), self.session()) {
             (Some(folder), Some(session)) if session.role.is_none() => {
                 let role = Some(role.clone());
-                self.write(&folder, &Session { role, ..session })
+                write(&folder, &self.record(), &Session { role, ..session })
             }
             _ => Ok(()),
         }
-    }
-
-    /// Written beside and renamed: a reader finds the old one or the new one.
-    fn write(self, folder: &Path, session: &Session) -> io::Result<()> {
-        if self.session().as_ref() == Some(session) {
-            return Ok(());
-        }
-        let beside = folder.join(format!(".{}-{}", self.0, std::process::id()));
-        fs::write(&beside, serde_json::to_vec(session)?)?;
-        fs::rename(&beside, folder.join(self.record()))
     }
 
     fn record(self) -> String {
@@ -126,9 +125,6 @@ impl Claude {
     /// From now on, and until this process ends, the session of this Claude Code is there. Two servers of one
     /// Claude Code take turns.
     pub fn stays(self) {
-        if std::env::var_os(SESSION_ID).is_none() {
-            return;
-        }
         thread::spawn(move || {
             let held = self.hold();
             // A filesystem without locks: then no session is there for the others, and each has all of its role.
@@ -181,6 +177,21 @@ fn all(folder: &Path) -> impl Iterator<Item = (Claude, Session)> {
         let is_record = path.extension().is_some_and(|end| end == "json");
         is_record.then(|| Some((claude, read(&path)?))).flatten()
     })
+}
+
+/// Where a session's record is once its Claude Code is at another one. The id is another program's word, and may
+/// not lead out of the folder; nor may it look like the number of a process.
+fn past(id: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    let id: String = id.chars().filter(|c| is_plain(*c)).take(100).collect();
+    format!("past-{id}.json")
+}
+
+/// Written beside and renamed: a reader finds the old one or the new one.
+fn write(folder: &Path, record: &str, session: &Session) -> io::Result<()> {
+    let beside = folder.join(format!(".{record}-{}", std::process::id()));
+    fs::write(&beside, serde_json::to_vec(session)?)?;
+    fs::rename(&beside, folder.join(record))
 }
 
 fn read(record: &Path) -> Option<Session> {

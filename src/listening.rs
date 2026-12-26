@@ -72,6 +72,8 @@ struct Ear {
     fetched: Vec<Fetched>,
     /// The same for problems in templates.
     problems: Vec<ToldProblems>,
+    /// The asks of sessions that are gone, in the last inbox reply.
+    left: Vec<String>,
     /// What the pages were told last.
     told: Option<Heard>,
 }
@@ -120,6 +122,7 @@ impl Listening {
             quiet_since: None,
             fetched: Vec::new(),
             problems: Vec::new(),
+            left: Vec::new(),
             told: None,
         });
         ear.by.clone_from(by);
@@ -158,6 +161,20 @@ impl Listening {
             return;
         }
         self.ear(by).problems = problems;
+    }
+
+    pub fn told_left(&mut self, by: &Asker, left: Vec<String>) {
+        if left.is_empty() && !self.ears.contains_key(&who(by)) {
+            return;
+        }
+        self.ear(by).left = left;
+    }
+
+    /// Whether the last inbox reply didn't hold this ask of a session that is gone. After a restart it is new once
+    /// more.
+    pub fn is_new_left(&self, by: &Asker, id: &String) -> bool {
+        let ear = self.ears.get(&who(by));
+        !ear.is_some_and(|ear| ear.left.contains(id))
     }
 
     /// Whether the last inbox reply didn't hold all of them. After a restart they are new once more.
@@ -215,7 +232,9 @@ impl Listening {
             }
         }
         self.ears.retain(|_, ear| {
-            ear.told == Some(Heard::Yes) || !ear.fetched.is_empty() || !ear.problems.is_empty()
+            let was_told =
+                !(ear.fetched.is_empty() && ear.problems.is_empty() && ear.left.is_empty());
+            ear.told == Some(Heard::Yes) || was_told
         });
         changed
     }

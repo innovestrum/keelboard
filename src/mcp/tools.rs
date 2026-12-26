@@ -112,13 +112,16 @@ fn client(role: Option<&str>) -> Result<Client> {
     let config = ClientConfig::from_env().map_err(Failed::Setup)?;
     let note = |line: &str| drop(writeln!(io::stderr(), "keelboard: {}", plain(line)));
     let claude = Claude::of_server();
-    let client = Client::new(config).on_notice(note).at(Some(claude), None);
+    let client = Client::new(config).on_notice(note).at(claude, None);
     if let Some(role) = role {
         let client = client.with_role(role)?;
         let _ = ROLE.set(role.to_owned());
         return Ok(client);
     }
-    match ROLE.get().filter(|_| claude.session().is_none()) {
+    match ROLE
+        .get()
+        .filter(|_| claude.and_then(Claude::session).is_none())
+    {
         Some(role) => Ok(client.with_role(role)?),
         None => Ok(client),
     }
@@ -133,8 +136,9 @@ fn push(mut args: Arguments, role: Option<&str>) -> Result<Value> {
             for (field, path) in paths_in(&ask) {
                 absolute(&field, path)?;
             }
-            // Some put it where the ask has a place for it.
-            let in_ask = ask.get("role").and_then(Value::as_str).map(str::to_owned);
+            // Some put it where the ask has a place for it. In a correction it is what the board has written there.
+            let in_ask = ask.get("role").filter(|_| version.is_none());
+            let in_ask = in_ask.and_then(Value::as_str).map(str::to_owned);
             Ok(client(role.or(in_ask.as_deref()))?.push(&id, ask, version)?)
         }
         (Some(id), None, true, Some(version)) => Ok(client(role)?.publish(&id, version)?),

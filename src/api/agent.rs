@@ -270,6 +270,9 @@ async fn inbox(
         let mut entry = inbox_entry(exchange, problems.as_ref());
         if inbox.left.contains(&exchange.ask.id) {
             entry["askedBy"] = "an earlier session".into();
+            if shared.board.is_new_left(&by, &exchange.ask.id) {
+                entry["new"] = true.into();
+            }
         }
         if let Some(problems) = told_problems(&exchange.ask, problems.as_ref()) {
             if shared.board.are_new(&by, &problems) {
@@ -280,6 +283,7 @@ async fn inbox(
         asks.push(entry);
     }
     shared.board.told_problems(&by, told);
+    shared.board.told_left(&by, inbox.left);
     let mut reply = json!({ "cursor": inbox.cursor, "asks": asks });
     if !inbox.unclaimed.is_empty() {
         reply["unclaimed"] =
@@ -306,6 +310,11 @@ async fn peek(
     let told = told.filter_map(|(ask, problems)| told_problems(&ask.ask, problems.as_ref()));
     if told.into_iter().any(|p| shared.board.are_new(&by, &p)) {
         reply["newProblems"] = true.into();
+    }
+    if !inbox.left.is_empty() {
+        let is_new = |id| shared.board.is_new_left(&by, id);
+        reply["newLeft"] = inbox.left.iter().any(is_new).into();
+        reply["left"] = inbox.left.iter().map(|id| short_id(id)).collect();
     }
     Ok(json_response(&reply))
 }

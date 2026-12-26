@@ -91,6 +91,8 @@ struct Watch {
     /// Why the board doesn't reply, while it doesn't.
     away: Option<ClientError>,
     pause: Duration,
+    /// The sessions that ran then. What one leaves that has gone since, the board tells at once.
+    there: Vec<String>,
 }
 
 /// Why a [`Watch`] stops.
@@ -156,7 +158,7 @@ impl Client {
         mut ask: Map<String, Value>,
         version: Option<i64>,
     ) -> Result<Value> {
-        self.identity.take_role(&mut ask)?;
+        self.identity.take_role(&mut ask, version.is_some())?;
         let files = Outgoing::take(&mut ask)?;
         let mut call = json!({ "id": self.checked(id)?, "ask": ask });
         if let Some(version) = version {
@@ -218,8 +220,7 @@ impl Client {
     pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
         let until = Instant::now() + limit;
         let mut watch = self.watch("inbox", until)?;
-        let news = |since| since != watch.cursor;
-        if since.map_or_else(|| has_work(&watch.seen, watch.resent), news) {
+        if watch.has_news(since) {
             return Ok(Waited::New(watch.seen));
         }
         loop {
@@ -227,10 +228,10 @@ impl Client {
                 Stop::News => return Ok(Waited::New(watch.seen)),
                 Stop::Back => {}
                 Stop::Over => {
-                    return match watch.away {
+                    return match watch.away.take() {
                         // The board may have come back during the last pause.
                         Some(away) => match self.once(&get("inbox".into()), SHORTEST_WAIT) {
-                            Ok(inbox) => self.waited(inbox, watch.cursor),
+                            Ok(inbox) => self.waited(inbox, &watch),
                             Err(Failed::ForGood(error)) => Err(error),
                             Err(Failed::Passing { .. }) => Err(away),
                         },
@@ -253,8 +254,8 @@ impl Client {
     ) -> Result<Waited> {
         let until = Instant::now() + limit;
         let mut watch = self.watch(PEEK, until)?;
-        let has_work = self.to_settle(&watch.seen)? > 0 || watch.seen["newProblems"] == true;
-        let mut news = since.map_or(has_work, |since| since != watch.cursor);
+        self.to_settle(&watch.seen)?;
+        let mut news = watch.has_news(since);
         loop {
             let now = Instant::now();
             let end = if news { until.min(now + quiet) } else { until };
@@ -277,7 +278,7 @@ impl Client {
                     let inbox = self.json_of(&last)?;
                     return match news {
                         true => Ok(Waited::New(inbox)),
-                        false => self.waited(inbox, watch.cursor),
+                        false => self.waited(inbox, &watch),
                     };
                 }
             }
@@ -300,6 +301,7 @@ impl Client {
 
     /// The first reading of a wait.
     fn watch(&self, call: &'static str, until: Instant) -> Result<Watch> {
+        let there = self.identity.there();
         let first = until.min(Instant::now() + PATIENCE);
         let first = self.patiently(&get(call.into()), Some(first))?;
         let seen = self.json_of(&first)?;
@@ -310,6 +312,7 @@ impl Client {
             resent: first.resent,
             away: None,
             pause: FIRST_PAUSE,
+            there,
         })
     }
 
@@ -321,10 +324,13 @@ impl Client {
                 return Ok(Stop::Over);
             }
             let asked = Instant::now();
-            // A board that is back answers this at once. A wait would tell nothing until it is over.
-            let read = match watch.away {
-                Some(_) => watch.call.into(),
-                None => format!("{}?since={}", watch.call, watch.cursor),
+            let there = self.identity.there();
+            let has_one_gone = watch.there.iter().any(|id| !there.contains(id));
+            // The board answers this at once. A wait would tell nothing until it is over: not of a board that is
+            // back, nor of what a session has left.
+            let read = match watch.away.is_some() || has_one_gone {
+                true => watch.call.into(),
+                false => format!("{}?since={}", watch.call, watch.cursor),
             };
             match self.once(&get(read), left.min(REPLY_WITHIN)) {
                 Ok(seen) => {
@@ -333,11 +339,11 @@ impl Client {
                         (self.notice)("the board is back");
                     }
                     watch.pause = FIRST_PAUSE;
-                    let known = std::mem::replace(&mut watch.cursor, self.cursor_of(&seen)?);
-                    // A session that has gone leaves something here that the owner has said before.
-                    let has_more = work_in(&seen) > work_in(&watch.seen);
+                    let is_new = watch.is_new(&seen, self.cursor_of(&seen)?);
+                    watch.cursor = self.cursor_of(&seen)?;
                     watch.seen = seen;
-                    if watch.cursor != known || has_more {
+                    watch.there = there;
+                    if is_new {
                         return Ok(Stop::News);
                     }
                     if asked.elapsed() < SHORTEST_WAIT {
@@ -366,11 +372,11 @@ impl Client {
         }
     }
 
-    /// How a wait ended that knew `cursor` before this `inbox`.
-    fn waited(&self, inbox: Value, cursor: i64) -> Result<Waited> {
-        Ok(match self.cursor_of(&inbox)? == cursor {
-            true => Waited::TimeOver(inbox),
-            false => Waited::New(inbox),
+    /// How a wait ended with this `inbox`.
+    fn waited(&self, inbox: Value, watch: &Watch) -> Result<Waited> {
+        Ok(match watch.is_new(&inbox, self.cursor_of(&inbox)?) {
+            true => Waited::New(inbox),
+            false => Waited::TimeOver(inbox),
         })
     }
 
@@ -674,13 +680,43 @@ fn resent(error: ClientError, may_have_arrived: bool) -> ClientError {
     }
 }
 
-/// How much there is to settle, by an inbox or a [`PEEK`].
-fn work_in(seen: &Value) -> u64 {
-    let asks = seen["asks"].as_array().into_iter().flatten();
-    let to_settle = asks.filter(|ask| ask["answerVersion"].is_i64() || ask["kind"] == "removed");
-    seen["toSettle"]
-        .as_u64()
-        .unwrap_or(to_settle.count() as u64)
+impl Watch {
+    /// Whether the first reading has something for whoever last heard of the cursor `since`.
+    fn has_news(&self, since: Option<i64>) -> bool {
+        let Some(since) = since else {
+            return has_work(&self.seen, self.resent);
+        };
+        // The board knows what this session was told of what another one has left.
+        let is_untold = self.seen["newLeft"] == true
+            || entries(&self.seen)
+                .any(|ask| ask["askedBy"].is_string() && (self.resent || ask["new"] == true));
+        is_untold || moved(since, self.cursor, &self.seen)
+    }
+
+    /// Whether the reply `seen` has something that the one before hadn't.
+    fn is_new(&self, seen: &Value, cursor: i64) -> bool {
+        moved(self.cursor, cursor, seen)
+            || left(seen).any(|id| left(&self.seen).all(|had| had != id))
+    }
+}
+
+/// Whether the owner has done something between two cursors. That of a session goes back when another one has
+/// settled what both were told of, and then there is nothing to do. After a restore there can be.
+fn moved(from: i64, to: i64, seen: &Value) -> bool {
+    to > from || (to < from && has_work(seen, false))
+}
+
+fn entries(inbox: &Value) -> impl Iterator<Item = &Value> {
+    inbox["asks"].as_array().into_iter().flatten()
+}
+
+/// The ids of what sessions that are gone have left, by an inbox or a [`PEEK`].
+fn left(seen: &Value) -> impl Iterator<Item = &str> {
+    let told = entries(seen).filter(|ask| ask["askedBy"].is_string());
+    let peeked = seen["left"].as_array().into_iter().flatten();
+    told.map(|ask| &ask["id"])
+        .chain(peeked)
+        .filter_map(Value::as_str)
 }
 
 /// Whether an agent has something to do. A reopened ask stays in the inbox until the owner answers again,
@@ -688,12 +724,12 @@ fn work_in(seen: &Value) -> u64 {
 /// problem that no inbox has held yet does: the page can tell it before the agent begins to wait. If an inbox
 /// was lost on the way (`resent`), the board takes its problems for told, and nobody has read them.
 fn has_work(inbox: &Value, resent: bool) -> bool {
-    let asks = inbox.get("asks").and_then(Value::as_array);
     let is_work = |ask: &Value| {
         let problems = &ask["problems"];
         problems["new"] == true
             || (resent && problems.is_object())
             || (ask["kind"] != "reopened" && ask["kind"] != "problem")
     };
-    asks.is_some_and(|asks| asks.iter().any(is_work))
+    let peeked = || inbox["toSettle"].as_u64() > Some(0) || inbox["newProblems"] == true;
+    entries(inbox).any(is_work) || peeked()
 }
