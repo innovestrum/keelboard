@@ -139,7 +139,7 @@ impl ClientConfig {
             let here = project::place(&std::env::current_dir().unwrap_or_default());
             return match here {
                 Place::Own(project) => Self::on_its_own(vars, &project),
-                Place::Member(member) if !names_a_token(&vars) => Self::on_the_board(vars, &member),
+                Place::Member(member) => Self::on_the_board(vars, &member),
                 // An agent that says who it is, as before there were projects.
                 _ => Self::from_vars(&vars),
             };
@@ -151,25 +151,27 @@ impl ClientConfig {
             }
             here => here,
         };
-        match here {
-            Place::Own(project) => Self::on_its_own(vars, &project),
-            Place::Member(member) => Self::on_the_board(vars, &member),
-            Place::New(_) => Err(ClientConfigError::NotConnected(NOT_YET)),
-            Place::LeftOut | Place::Nowhere => Err(ClientConfigError::NotConnected(LEFT_OUT)),
-        }
+        Self::at(here, &folder, vars)
     }
 
     /// For the project of `folder`, for somebody who only looks: nothing is written down.
     pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
-        let mut vars = given()?;
-        let names_a_board = goes_elsewhere(&vars);
-        match project::place(folder) {
+        Self::at(project::place(folder), folder, given()?)
+    }
+
+    fn at(
+        here: Place,
+        folder: &Path,
+        vars: HashMap<String, String>,
+    ) -> Result<Self, ClientConfigError> {
+        match here {
             Place::Own(project) => Self::on_its_own(vars, &project),
             Place::Member(member) => Self::on_the_board(vars, &member),
-            Place::New(_) | Place::Nowhere if names_a_board => {
-                let named = folder.to_string_lossy().into_owned();
-                vars.entry(PROJECT_DIR.into()).or_insert(named);
-                Self::from_vars(&vars)
+            // Such as `claude -p` in a fresh checkout. The session says itself which board it is for.
+            Place::New(_) | Place::Nowhere if goes_elsewhere(&vars) => {
+                let would_be = project::would_be(folder);
+                let member = would_be.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?;
+                Self::on_the_board(vars, &member)
             }
             Place::New(_) => Err(ClientConfigError::NotConnected(NOT_YET)),
             Place::LeftOut | Place::Nowhere => Err(ClientConfigError::NotConnected(LEFT_OUT)),
@@ -189,6 +191,8 @@ impl ClientConfig {
         Self::from_vars(&vars)
     }
 
+    /// With a token it is the role that the token was made for, in the board's own project: the owner has given it
+    /// out. A repository can't bring one along, only the path of a file that it would have to guess.
     fn on_the_board(
         mut vars: HashMap<String, String>,
         member: &Member,

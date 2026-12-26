@@ -645,17 +645,11 @@ fn at_home_a_role_says_its_project_and_a_malformed_one_is_no_role() {
         assert_eq!(mine(header).as_array().unwrap().len(), 1, "{header}");
         assert_eq!(mine(header)[0]["id"], "q", "{header}");
     }
-    // A token says the role, and the project stands before it as before a name.
-    let mut access = Access::open(&board.owner.data_dir).unwrap();
-    let token = access.new_role_token(&eng()).unwrap();
-    let bearer = format!("Authorization: Bearer garden-shop:{}", token.reveal());
-    assert_eq!(mine(&bearer), mine(shop));
     for (bad, code) in [
         ("Role Garden:engineering", "401 no_role"),
         ("Role :engineering", "401 no_role"),
         ("Role garden-shop:", "401 no_role"),
         ("Role a:b:engineering", "401 no_role"),
-        ("Bearer garden-shop:kbr_0", "401 no_token"),
     ] {
         let reply = board.get("/api/agent/inbox", &[&format!("Authorization: {bad}")]);
         assert_eq!(reply.refusal(), code, "{bad}");
@@ -701,44 +695,24 @@ fn a_project_says_its_name_and_a_bad_one_changes_nothing() {
     assert_eq!(board.cursor(), after);
 }
 
-/// A token is for the board that it was made on: outside it reaches no other project (ADR-0025).
+/// The owner made it for a role of the board's own project (ADR-0025), and no word of a caller's changes that.
 #[test]
-fn outside_a_token_opens_the_boards_own_project_only() {
+fn a_token_opens_the_boards_own_project_only() {
     let board = Served::new();
     let mut access = Access::open(&board.owner.data_dir).unwrap();
     let token = access.new_role_token(&eng()).unwrap();
-    let shop = Role::new("engineering").unwrap();
-    let shop = shop.of(Some(ProjectKey::new("garden-shop").unwrap()));
+    let shop = eng().of(Some(ProjectKey::new("garden-shop").unwrap()));
     board.store(move |s| s.push(&shop, "garden-shop:q", ask(), None).unwrap());
-    let before = board.cursor();
-    let other = format!("Authorization: Bearer garden-shop:{}", token.reveal());
-    let get =
-        |header: &str, path: &str| send(board.outside(), &format!("GET {path}"), &[header], "");
-    for path in [
-        "/api/agent/inbox",
-        "/api/agent/mine",
-        "/api/agent/mine?id=q",
-        "/api/agent/template",
-    ] {
-        assert_eq!(get(&other, path).refusal(), "403 other_project", "{path}");
-    }
-    for (path, body) in [
-        ("push", json!({ "id": "new", "ask": ask() })),
-        (
-            "withdraw",
-            json!({ "id": "q", "version": 1, "reason": "moot" }),
-        ),
-        ("project", json!({ "name": "Mine" })),
-    ] {
-        let line = format!("POST /api/agent/{path}");
-        let reply = send(board.outside(), &line, &[&other, JSON], &body.to_string());
-        assert_eq!(reply.refusal(), "403 other_project", "{path}");
-    }
-    assert_eq!(board.cursor(), before);
     let own = bearer(token.reveal());
-    let mine = get(&own, "/api/agent/mine").json()["asks"].clone();
-    assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
-    assert_ne!(get(&own, "/api/agent/mine?id=garden-shop:q").status, 200);
+    let other = format!("Authorization: Bearer garden-shop:{}", token.reveal());
+    for door in [board.home(), board.outside()] {
+        let get = |header: &str, path: &str| send(door, &format!("GET {path}"), &[header], "");
+        assert_eq!(get(&other, "/api/agent/mine").refusal(), "401 no_token");
+        let mine = get(&own, "/api/agent/mine").json()["asks"].clone();
+        assert_eq!(mine.as_array().unwrap().len(), 1, "{mine}");
+        let theirs = get(&own, "/api/agent/mine?id=garden-shop:q");
+        assert_ne!(theirs.status, 200, "{}", theirs.text);
+    }
 }
 
 /// The program on the agent's side, with nothing but its settings.

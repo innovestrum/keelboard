@@ -4,6 +4,7 @@ use std::fmt;
 use crate::browser::Browser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::error::Error;
 
@@ -27,9 +28,14 @@ impl ProjectKey {
         }
     }
 
-    /// `Garden Shop` is `garden-shop`. None if no letter is left that a key can have.
-    pub fn of_name(name: &str) -> Option<Self> {
-        Self::new(slug(name)).ok()
+    /// `Garden Shop` is `garden-shop`. A name without a letter that a key can have gets one that is made of the
+    /// whole name: the board and a caller each make it by themselves, and it has to be the same.
+    pub fn of_name(name: &str) -> Self {
+        Self::new(slug(name)).unwrap_or_else(|_| {
+            let hash = Sha256::digest(name.trim());
+            let digits: String = hash[..4].iter().map(|byte| format!("{byte:02x}")).collect();
+            ProjectKey(format!("project-{digits}"))
+        })
     }
 
     pub fn as_str(&self) -> &str {

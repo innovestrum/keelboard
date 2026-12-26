@@ -129,6 +129,12 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       assert.equal(await page.get(`document.querySelectorAll("#list .topic:not([hidden])").length`), 0, "two projects are one thing");
       assert.equal(await page.get(`document.querySelectorAll("#rail img, #open img").length`), 0);
       assert.ok((await page.get(FILTER)).includes(hostile));
+
+      // Two of one name are told apart, and a third one isn't touched.
+      for (const id of ["cafe", "bar"]) await named(id, "Corner");
+      await page.until("the names are there", `${FILTER}.includes("Corner")`);
+      assert.deepEqual(await page.get(FROM), { q1: "Guest shop", "cafe:q1": "Corner (cafe)", "bar:q1": "Corner (bar)" });
+      assert.equal(await page.get(FILTER), "[All 3] Corner (bar) 1 Corner (cafe) 1 Guest shop 1");
       return Object.assign(page, { base });
     },
   };

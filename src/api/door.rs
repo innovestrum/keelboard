@@ -122,25 +122,16 @@ impl Door {
         }
     }
 
-    /// Passes a role's token and says whose it is. At home the role's name is enough. In front of either stands the
-    /// caller's project (ADR-0025).
+    /// Passes a role's token and says whose it is. At home the role's name is enough, and its project can stand
+    /// in front of it (ADR-0025). A token is for the board's own project.
     pub(super) async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
         if self.is_home() && bearer(headers).is_none() {
             return named_role(headers).ok_or_else(no_role);
         }
-        let said = bearer(headers).map(with_project).transpose()?;
-        let holder = match said {
-            Some((project, key)) => {
-                let key = key.to_owned();
-                let holder = self.ask(move |access| access.holder(&key)).await?;
-                holder.map(|holder| (project, holder))
-            }
-            None => None,
-        };
-        let holder = match holder {
-            Some((project, Holder::Role(role))) => return Ok(role.of(project)),
-            other => other,
-        };
+        let holder = self.holder(headers).await?;
+        if let Some(Holder::Role(role)) = holder {
+            return Ok(role);
+        }
         if bearer(headers).is_some() {
             self.log_refusal();
         }
@@ -280,15 +271,6 @@ fn no_role() -> Refused {
         StatusCode::UNAUTHORIZED,
         "no_role",
         "say which role this is, with KEELBOARD_ROLE_NAME or Authorization: Role <name>: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`. In front of it can stand its project: Role <project>:<name>",
-    )
-}
-
-/// The owner gave the token out for a role of this board's project, and it opens nothing more than that.
-pub(super) fn other_project() -> Refused {
-    Refused::new(
-        StatusCode::FORBIDDEN,
-        "other_project",
-        "at this door a token is for the board's own project. Leave out the project in front of it",
     )
 }
 

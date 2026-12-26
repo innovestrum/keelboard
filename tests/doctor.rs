@@ -110,7 +110,7 @@ fn a_good_set_up_is_said_to_be_one_and_nothing_is_changed() {
     assert!(is_well, "{said}");
     assert!(line(&said, "program").starts_with("ok "), "{said}");
     assert!(
-        line(&said, "board").ends_with("ask as garden-shop"),
+        line(&said, "board").ends_with("ask as garden-shop, in the project garden-shop"),
         "{said}"
     );
     let door = line(&said, "door");

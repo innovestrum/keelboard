@@ -19,6 +19,7 @@ use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, BoardLock, DirLock, BOARD_FILE};
 use crate::http::{self, Board, HostPolicy};
+use crate::model::ProjectKey;
 use crate::store::Store;
 
 // TODO(#35): axum 0.9 released → back to `axum::serve`; see the module.
@@ -55,6 +56,9 @@ pub enum ServerError {
     Access(#[from] AccessError),
     #[error("store {path}: {source}")]
     Store { path: PathBuf, source: crate::Error },
+    /// Its agents would look for them among those without a project in their id.
+    #[error("KEELBOARD_PROJECT_NAME is the project {0} now, and that one has open asks here from when it wasn't. Its agents could no longer reach them. Set it back, and settle or remove those asks first")]
+    AsksOfItsOwn(ProjectKey),
     /// Migrating anyway would leave no way back to the build that was running until now.
     #[error("this build would change the database for good, and the backup before that failed: {0}. The database is as it was")]
     NoBackup(BackupError),
@@ -172,6 +176,15 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
         path: path.clone(),
         source,
     })?;
+    if let Some(own) = config.project_name.as_deref().map(ProjectKey::of_name) {
+        let has_open = store.has_open_asks(&own);
+        if has_open.map_err(|source| ServerError::Store {
+            path: path.clone(),
+            source,
+        })? {
+            return Err(ServerError::AsksOfItsOwn(own));
+        }
+    }
     let store = store.with_blob_quota(config.blob_quota);
     let board = Board::new(store);
     let runtime = tokio::runtime::Builder::new_current_thread()

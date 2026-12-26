@@ -9,7 +9,15 @@ let isShared = false;
 /** The projects whose asks come from more than one role. */
 let mixed = new Set();
 
-const projectName = (key) => (Object.hasOwn(projects, key) && projects[key].name) || key || t("project.none");
+/** The names that more than one of them has. */
+let twins = new Set();
+
+/** Of two with one name each has its key behind it: an answer for the wrong one would be worse than a long name. */
+function projectName(key) {
+  const name = Object.hasOwn(projects, key) && projects[key].name;
+  if (!name) return key || t("project.none");
+  return twins.has(name) ? `${name} (${key})` : name;
+}
 /** Text kept in the browser may be for an ask from before there were projects: that was the board's own. */
 const linksOf = ({ project = "" }) => (Object.hasOwn(projects, project) ? projects[project].refLinks : {});
 
@@ -28,6 +36,8 @@ const bySource = (key) => (isShared ? `${key}Project` : key);
 
 function takeProjects({ asks, projects: known = {} }) {
   projects = known;
+  const names = Object.values(known).map(({ name }) => name);
+  twins = new Set(names.filter((name, at) => names.indexOf(name) !== at));
   const roles = new Map();
   for (const { project = "", role } of asks) roles.set(project, (roles.get(project) ?? new Set()).add(role));
   isShared = roles.size > 1;

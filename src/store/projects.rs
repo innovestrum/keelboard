@@ -57,6 +57,15 @@ impl Store {
         Ok(tx.commit()?)
     }
 
+    /// Whether an ask with `project` in front of its id waits for anybody: for the owner, or as a draft or an answer
+    /// for its agents.
+    pub fn has_open_asks(&self, project: &ProjectKey) -> Result<bool> {
+        let sql =
+            "select exists(select 1 from asks where id glob ?1 and status in ('open', 'draft'))";
+        let ids = format!("{project}:*");
+        Ok(self.conn.query_row(sql, [ids], |r| r.get(0))?)
+    }
+
     /// Every project that has said its name.
     pub fn projects(&self) -> Result<Vec<ProjectInfo>> {
         let mut stmt = self

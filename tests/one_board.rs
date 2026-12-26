@@ -122,9 +122,10 @@ fn with_the_plugin_and_nothing_else_a_question_in_a_new_project_is_on_the_board(
     let projects = shown["asks"].as_array().unwrap().iter();
     let mut projects: Vec<_> = projects.map(|ask| ask["project"].clone()).collect();
     projects.sort_by_key(Value::to_string);
-    assert_eq!(projects, ["garden-shop", "project"]);
+    // Made of the whole name, which has no letter that a key can have.
+    assert_eq!(projects, ["garden-shop", "project-d2438fb2"]);
     assert_eq!(shown["projects"]["garden-shop"]["name"], "Garden Shop");
-    assert_eq!(shown["projects"]["project"]["name"], "Кафе");
+    assert_eq!(shown["projects"]["project-d2438fb2"]["name"], "Кафе");
     // One answer reaches the session that asked, and the other one goes on waiting.
     let asks = shown["asks"].as_array().unwrap().iter();
     let mut of_shop = asks.filter(|ask| ask["project"] == "garden-shop");
@@ -152,6 +153,12 @@ fn two_folders_of_one_name_with_one_role_and_one_id_settle_only_their_own() {
     assert_eq!(
         (key(&home, &one), key(&home, &two)),
         ("shop".into(), "shop-2".into())
+    );
+    let named = board(port)["projects"].clone();
+    let name = |key: &str| named[key]["name"].clone();
+    assert_eq!(
+        (name("shop"), name("shop-2")),
+        (json!("shop"), json!("b/shop"))
     );
     // Both roles are named after the folder.
     let page = |reply: Value| reply["page"].as_str().unwrap().to_owned();
@@ -425,4 +432,107 @@ fn a_board_that_is_there_already_is_used_and_an_older_one_gets_nothing() {
         .unwrap()
         .to_lowercase();
     assert!(asked.contains("authorization: role shop:shop"), "{asked}");
+}
+
+/// With a letter that no key has, the board and the folder have to come to the same key by themselves.
+#[test]
+fn a_board_named_after_a_folder_has_that_folders_asks_whatever_the_name() {
+    let home = Home::new();
+    let (cafe, port) = (home.folder("Кафе"), free_port());
+    let port_is = format!("KEELBOARD_PORT={port}");
+    home.well(&home.0, &["board", &port_is, "KEELBOARD_PROJECT_NAME=Кафе"]);
+    home.start(&cafe);
+    push(&home, &cafe, "q1");
+    let shown = board(port);
+    assert_eq!(shown["asks"][0]["id"], "q1");
+    assert_eq!(shown["projects"].as_object().unwrap().len(), 1, "{shown}");
+}
+
+#[test]
+fn a_board_takes_no_name_that_would_put_open_asks_out_of_reach() {
+    let home = Home::new();
+    let (shop, port) = (home.folder("shop"), home.board());
+    home.start(&shop);
+    push(&home, &shop, "q1");
+    let refused = home.refused(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
+    assert!(refused.contains("open asks"), "{refused}");
+    assert!(is_there(port), "the board wasn't started again");
+    assert_eq!(ids(&home, &shop, "mine"), ["q1"]);
+    let withdraw = ["withdraw", "q1", "--version", "1", "--reason", "moot"];
+    home.well(&shop, &withdraw);
+    home.well(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
+}
+
+/// The owner is invited to change the path in there after a move, and a slip mustn't bring back what they left out.
+#[test]
+fn a_record_that_cannot_be_read_is_nobodys_project_and_nothing_goes_up() {
+    let home = Home::new();
+    let shop = home.folder("shop");
+    home.board();
+    home.well(&shop, &["disconnect"]);
+    let place = home.place(&shop).unwrap();
+    fs::write(place.join("project.json"), "{ \"project\": ").unwrap();
+    let (said, _) = home.start(&shop);
+    let said = said["systemMessage"].as_str().unwrap();
+    assert!(said.contains("project.json can't be read"), "{said}");
+    let asking = home.hook(&shop, "PreToolUse");
+    let (_, err) = given(asking, &question("PreToolUse"));
+    assert!(err.is_empty() || err.contains("can't be read"), "{err}");
+    let refused = home.refused(&shop, &["join"]);
+    assert!(refused.contains("can't be read"), "{refused}");
+    let known = fs::read_dir(home.0.join(".keelboard")).unwrap();
+    let mut known: Vec<_> = known.map(|entry| entry.unwrap().file_name()).collect();
+    known.sort();
+    assert_eq!(known, ["_board", "shop"]);
+}
+
+/// The server of the plugin, for a session that says itself which board it is for.
+#[test]
+fn a_session_that_names_a_board_reaches_it_from_any_folder_and_a_token_as_the_role_it_was_made_for()
+{
+    let home = Home::new();
+    let port = free_port();
+    let settings = [
+        "board",
+        &format!("KEELBOARD_PORT={port}"),
+        "KEELBOARD_PROJECT_NAME=shop",
+    ];
+    home.well(&home.0, &settings);
+    let (shop, cafe, fresh) = (
+        home.folder("shop"),
+        home.folder("cafe"),
+        home.folder("fresh"),
+    );
+    for folder in [&shop, &cafe] {
+        home.start(folder);
+        push(&home, folder, "q1");
+    }
+    let token = home.0.join("token");
+    fs::write(&token, home.well(&shop, &["role-token", "shop"])).unwrap();
+    fs::set_permissions(&token, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let url = format!("http://127.0.0.1:{port}");
+    let mine = |folder: &Path, settings: &[(&str, &str)]| {
+        let run = format!("{PLUGIN}/run.sh");
+        let mut server = home.command(folder, "/bin/sh", &[&run, "mcp"]);
+        server.env("CLAUDE_PROJECT_DIR", folder);
+        server.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
+        server.envs(settings.iter().copied());
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "mine", "arguments": {} } });
+        let said = send(server, &format!("{call}\n")).wait_with_output();
+        String::from_utf8(said.unwrap().stdout).unwrap()
+    };
+    let has_q1 = |said: &str| said.contains(r#"\"id\":\"q1\""#);
+    let with_token = [
+        ("KEELBOARD_URL", &*url),
+        ("KEELBOARD_TOKEN_FILE", token.to_str().unwrap()),
+    ];
+    for folder in [&cafe, &fresh, &home.0] {
+        let said = mine(folder, &with_token);
+        assert!(has_q1(&said), "{}: {said}", folder.display());
+    }
+    // By its name alone a session is in the project of its folder, and that one asks nothing.
+    let with_name = [("KEELBOARD_URL", &*url), ("KEELBOARD_ROLE_NAME", "shop")];
+    let said = mine(&fresh, &with_name);
+    assert!(said.contains(r#"\"asks\":[]"#), "{said}");
+    assert!(home.place(&fresh).is_none(), "it was written down");
 }

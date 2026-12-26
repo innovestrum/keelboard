@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -11,12 +12,10 @@ use super::{
 };
 use crate::client::text::shown;
 use crate::config::{check_member, home_folder, Settings, PROJECT_DIR, PROJECT_NAME, REF_LINKS};
-use crate::model::{slug, ProjectKey};
+use crate::model::ProjectKey;
 
 /// Beside `board.json`, which is about a board of the project's own.
 const MEMBER: &str = "project.json";
-/// For a folder whose name has no letter that a key can have.
-const NAMELESS: &str = "project";
 const MAX_KEY: usize = 32;
 
 /// How keelboard is in a folder.
@@ -154,6 +153,25 @@ pub(crate) fn enter(folder: &Path) -> Result<Place, ConnectError> {
     Ok(place(folder))
 }
 
+/// The project that `folder` would be, for a session that names its board. Nothing is written down.
+pub(crate) fn would_be(folder: &Path) -> Result<Member, ConnectError> {
+    let given = fs::canonicalize(folder).map_err(at(folder))?;
+    let folder = match place(folder) {
+        Place::New(folder) => folder,
+        _ => given,
+    };
+    // Without a home folder nothing is written down anywhere, and no other project can have the key.
+    let Some(home) = home_folder() else {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        return Ok(Member {
+            key: ProjectKey::of_name(&name),
+            dir: PathBuf::new(),
+            record: Record::new(folder),
+        });
+    };
+    member_at(&root(&fs::canonicalize(&home).map_err(at(&home))?), folder)
+}
+
 /// The folder of the project that `folder` belongs to, whatever is known of it.
 pub(super) fn folder_of(root: &Path, folder: &Path) -> Result<PathBuf, ConnectError> {
     let given = project_folder(&fs::canonicalize(folder).map_err(at(folder))?);
@@ -183,22 +201,24 @@ fn left_out(root: &Path, folder: &Path) -> Result<PathBuf, ConnectError> {
 
 /// The project in `folder` as it is written down, or as it would be.
 fn member_at(root: &Path, folder: PathBuf) -> Result<Member, ConnectError> {
-    let known = members(root).0.into_iter();
+    let (known, unread) = members(root);
     if let Some(known) = known.into_iter().find(|member| member.folder() == folder) {
         return Ok(known);
     }
-    let boards = super::all(root).0.into_iter();
-    let own = boards.filter(|board| board.record.project == folder);
+    let (boards, broken) = super::all(root);
+    // It could be this very project, and one that was left out.
+    if let Some(path) = unread.iter().chain(&broken).next() {
+        return Err(ConnectError::Broken(shown(path)));
+    }
+    let own = boards
+        .into_iter()
+        .filter(|board| board.record.project == folder);
     let dir = own.map(|board| board.dir).next();
     let (key, dir) = match dir.and_then(|dir| Some((key_of(&dir)?, dir))) {
         Some(known) => known,
         None => free_key(root, &folder),
     };
-    let record = Record {
-        project: folder,
-        settings: Settings::new(),
-        off: false,
-    };
+    let record = Record::new(folder);
     Ok(Member { key, dir, record })
 }
 
@@ -209,8 +229,7 @@ fn key_of(dir: &Path) -> Option<ProjectKey> {
 /// `shop`, or for another folder of that name `shop-2`.
 fn free_key(root: &Path, folder: &Path) -> (ProjectKey, PathBuf) {
     let name = folder.file_name().unwrap_or_default().to_string_lossy();
-    let name = Some(slug(&name)).filter(|name| !name.is_empty());
-    let name = name.unwrap_or_else(|| NAMELESS.into());
+    let name = ProjectKey::of_name(&name).to_string();
     let numbered = (2..).map(|n| {
         let number = format!("-{n}");
         let short = &name[..name.len().min(MAX_KEY - number.len())];
@@ -265,13 +284,20 @@ impl Member {
         &self.record.project
     }
 
-    /// What the page calls it.
+    /// What the page calls it: as its folder, `shop`, or `b/shop` if there is another `shop`.
     pub fn name(&self) -> String {
-        let given = self.record.settings.get(PROJECT_NAME).cloned();
-        given.unwrap_or_else(|| {
-            let name = self.folder().file_name().unwrap_or_default();
-            name.to_string_lossy().into_owned()
-        })
+        if let Some(given) = self.record.settings.get(PROJECT_NAME) {
+            return given.clone();
+        }
+        let of = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+        let name = of(self.folder().file_name());
+        let others = self.dir.parent().map(|root| members(root).0);
+        let mut others = others.into_iter().flatten().filter(|other| other != self);
+        let is_twin = others.any(|other| other.folder().file_name() == self.folder().file_name());
+        match self.folder().parent().filter(|_| is_twin) {
+            Some(above) => format!("{}/{name}", of(above.file_name())),
+            None => name,
+        }
     }
 
     /// As in `KEELBOARD_REF_LINKS`.
@@ -309,8 +335,9 @@ mod tests {
             ("/y/garden_shop", "garden-shop-3"),
             (long, "a-very-long-name-of-a-folder-tha"),
             (long, "a-very-long-name-of-a-folder-t-2"),
-            ("/w/магазин", "project"),
-            ("/x/2024", "project-2"),
+            ("/w/магазин", "project-8a1e7483"),
+            ("/x/магазин", "project-8a1e7483-2"),
+            ("/x/2024", "project-6557739a"),
         ] {
             let (free, dir) = free_key(&root, Path::new(folder));
             assert_eq!(free.as_str(), key, "{folder}");

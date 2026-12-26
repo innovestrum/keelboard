@@ -102,18 +102,15 @@ impl Api {
     /// The key of the board's own project, if it has a name. Its asks have nothing in front of their ids, whether
     /// their agents name it or not.
     fn own_project(&self) -> Option<ProjectKey> {
-        self.project_name.as_deref().and_then(ProjectKey::of_name)
+        self.project_name.as_deref().map(ProjectKey::of_name)
     }
 
     /// Who calls, as [`Door::role`] knows them, in which project.
     async fn role(&self, headers: &HeaderMap) -> Result<Role, Refused> {
         let role = self.door.role(headers).await?;
-        if role.project().is_none() || role.project() == self.own_project().as_ref() {
-            return Ok(role.of(None));
-        }
-        match self.door.is_home() {
-            true => Ok(role),
-            false => Err(door::other_project()),
+        match role.project() == self.own_project().as_ref() {
+            true => Ok(role.of(None)),
+            false => Ok(role),
         }
     }
 }

@@ -25,7 +25,7 @@ use crate::data_dir::DirLock;
 mod place;
 mod running;
 
-pub(crate) use place::enter;
+pub(crate) use place::{enter, would_be};
 pub use place::{join, leave_out, place, Member, Place};
 pub use running::{StartError, Started, StopError, Stopped};
 
@@ -48,6 +48,16 @@ struct Record {
     /// Left out, or disconnected from the board of its own. The asks are kept for the next time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     off: bool,
+}
+
+impl Record {
+    fn new(project: PathBuf) -> Self {
+        Record {
+            project,
+            settings: Settings::new(),
+            off: false,
+        }
+    }
 }
 
 /// A project that has a board of its own, or had one. The one for all projects is one too, of its own folder.
@@ -193,11 +203,7 @@ pub fn change_the_board(changes: &Changes) -> Result<(Project, bool), ConnectErr
     let old = Project::read(&dir);
     let is_new = old.is_none();
     let new = old.clone().unwrap_or_else(|| Project {
-        record: Record {
-            project: dir.clone(),
-            settings: Settings::new(),
-            off: false,
-        },
+        record: Record::new(dir.clone()),
         dir,
     });
     let board = put_up(old, new, changes, &known)?;

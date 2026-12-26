@@ -32,7 +32,7 @@ export KEELBOARD_ROLE_NAME=engineering
 
 Any name will do: up to 32 lower-case letters, digits and `-`, a letter first, not `owner`. **A mistyped name is another role:** its asks come up under that name, and it finds none of the others'. Set it once for a project, so that it is the same in every call.
 
-A board's [outside door](run.md#let-other-devices-in) takes no name, only a token. Make one as in [Keys](run.md#keys), and set `KEELBOARD_TOKEN_FILE=~/engineering.token` in place of the name. It works at home too, so agents that have one need no change.
+A board's [outside door](run.md#let-other-devices-in) takes no name, only a token. Make one as in [Keys](run.md#keys), and set `KEELBOARD_TOKEN_FILE=~/engineering.token` in place of the name. It works at home too, so agents that have one need no change. Its asks are those of the project that the board itself is named after, in whatever folder it is used.
 
 | Variable | Default | Meaning |
 |---|---|---|

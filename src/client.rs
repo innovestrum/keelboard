@@ -579,8 +579,9 @@ impl Client {
             return Failed::ForGood(self.no_board(why));
         };
         let code = code.to_owned();
-        if let (Some(project), "no_role" | "no_token") = (self.caller.project(), &*code) {
-            let older = format!("the board doesn't take the role or the token of the project {project}. One older than this program knows no projects: bring it up to date");
+        // A name that this program sends is well-formed, so the board doesn't know what stands in front of it.
+        if let (Some(project), "no_role") = (self.caller.project(), &*code) {
+            let older = format!("the board is older than this program and knows no projects, such as {project}: bring it up to date");
             body.insert("message".into(), older.into());
         }
         let refusal = Refusal {
