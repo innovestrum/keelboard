@@ -4897,10 +4897,24 @@ fn a_no_takes_out_its_own_template_whatever_yes_stands_above_it() {
         .propose_removal(&ENG, "seats", other, Language::English)
         .unwrap();
     template::accept(&mut s, &ENG, last);
+    let third = propose(&mut s, &ENG, "seats", &seats("C"), None).unwrap();
+    let third = template::accept(&mut s, &ENG, third);
     for id in [&out, &new] {
+        // The yes that still stands there, said once more.
+        let noted = AnswerIn {
+            note: "As I said.".into(),
+            ..from_page(&s, id, "a")
+        };
+        s.answer_ask(id, noted).unwrap();
+        assert_eq!(in_set(&s, &ENG, "seats"), Some(third), "{id}");
         says(&mut s, id, "b");
-        assert_eq!(in_set(&s, &ENG, "seats"), None, "{id}");
+        assert_eq!(in_set(&s, &ENG, "seats"), Some(third), "{id}");
     }
+    // After a no it is a new one, and the last yes counts.
+    says(&mut s, &new, "a");
+    assert_eq!(in_set(&s, &ENG, "seats"), Some(1));
+    says(&mut s, &new, "b");
+    assert_eq!(in_set(&s, &ENG, "seats"), Some(third));
 }
 
 /// The yes and what it changes are one write.

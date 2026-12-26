@@ -51,9 +51,10 @@ struct Proposal {
     name: String,
     /// [`OURS`] takes the saved one out: then keelboard's own of that name is back, if there is one.
     version: i64,
-    /// While the owner's yes stands: which one it is among those for this name, in the order they came, and what
-    /// stood there before it.
-    taken: Option<(i64, i64)>,
+    /// While the owner's yes stands: which one it is among those for this name, in the order they came.
+    taken: Option<i64>,
+    /// What stood there before it. `None` beside `taken` once a later yes can't be taken back any more.
+    instead_of: Option<i64>,
     /// What the template gets in place of the ask's own texts, as JSON.
     example: Option<String>,
 }
@@ -318,7 +319,8 @@ fn find(conn: &Connection, ask: &str) -> Result<Option<Proposal>> {
             project: r.get(0)?,
             name: r.get(1)?,
             version: r.get(2)?,
-            taken: r.get::<_, Option<i64>>(3)?.zip(r.get(4)?),
+            taken: r.get(3)?,
+            instead_of: r.get(4)?,
             example: r.get(5)?,
         })
     });
@@ -338,8 +340,10 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
         ..
     } = &proposal;
     let current = current_saved(tx, project, name)?.unwrap_or(OURS);
-    let next = match (is_yes, proposal.taken) {
-        (true, None) => {
+    let next = match (is_yes, proposal.taken, proposal.instead_of) {
+        // The same yes with another note is no new one.
+        (true, Some(_), _) | (false, None, _) => return Ok(()),
+        (true, None, _) => {
             tx.execute(
                 "update proposals set instead_of = ?2, taken = (select coalesce(max(taken), 0) + 1
                    from proposals where project = ?3 and name = ?4) where ask = ?1",
@@ -347,11 +351,14 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
             )?;
             *version
         }
-        (false, Some((taken, before))) => {
+        (false, Some(taken), before) => {
             tx.execute(
                 "update proposals set taken = null, instead_of = null where ask = ?1",
                 [id],
             )?;
+            let Some(before) = before else {
+                return Ok(());
+            };
             // The next one must not bring back what the owner has just refused.
             let is_under_another = tx.execute(
                 "update proposals set instead_of = ?4 where project = ?1 and name = ?2
@@ -365,7 +372,6 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
                 before
             }
         }
-        _ => return Ok(()),
     };
     if next != current {
         tx.execute(
@@ -385,7 +391,7 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
 /// nothing takes it back, and so nothing under it can come back either.
 pub(super) fn sweep(tx: &Transaction) -> Result<()> {
     tx.execute(
-        "update proposals set taken = null, instead_of = null
+        "update proposals set instead_of = null
          where taken < (select max(p.taken) from proposals p
                         where p.project = proposals.project and p.name = proposals.name
                           and not exists(select 1 from asks where id = p.ask))",
