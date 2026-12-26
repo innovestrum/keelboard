@@ -18,7 +18,7 @@ use crate::config::{
     has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, OUTSIDE_PORT,
 };
 use crate::model::Role;
-use crate::project::{self, Project};
+use crate::project::{self, Place, Project};
 
 const DOCS: &str = "https://github.com/innovestrum/keelboard/blob/main/docs";
 const PROGRAM: &str = "keelboard";
@@ -61,12 +61,16 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
         return vec![Finding::bad("door", says, mend)];
     }
     let mut findings = vec![program()];
-    let project = project::of(folder);
+    let project = match project::place(folder) {
+        Place::Own(project) => Some(project),
+        Place::Member(_) => project::the_board(),
+        _ => None,
+    };
     let config = match ClientConfig::for_project(folder) {
         Ok(config) => config,
         Err(e) => {
             let mend = match e {
-                ClientConfigError::NotConnected | ClientConfigError::NotRunning(_) => {
+                ClientConfigError::NotConnected(_) | ClientConfigError::NotRunning(_) => {
                     "do that. If the board doesn't start, `keelboard start` says why".to_owned()
                 }
                 _ => format!("see {DOCS}/agents.md#say-which-role-it-is"),
@@ -76,8 +80,7 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
         }
     };
     let address = config.address.clone();
-    let is_ours = project.as_ref().is_some_and(Project::is_ours);
-    let (board, is_there) = board(config, is_ours);
+    let (board, is_there) = board(config, project.as_ref());
     findings.push(board);
     if is_there {
         findings.push(door(&address, &network_addresses(), try_at));
@@ -130,12 +133,21 @@ fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<PathBuf> {
 }
 
 /// The second is whether a board is there at all.
-fn board(config: ClientConfig, is_ours: bool) -> (Finding, bool) {
+fn board(config: ClientConfig, project: Option<&Project>) -> (Finding, bool) {
     let about = "board";
+    let is_ours = project.is_some_and(Project::is_ours);
+    let changes = match project.is_some_and(Project::is_the_board) {
+        true => "keelboard board",
+        false => "keelboard connect",
+    };
     let address = config.address.authority();
     let role = match &config.caller {
         Caller::Role(role) => format!("this project's agents ask as {role}"),
         Caller::Token(_) => "this project's agents come with a token".to_owned(),
+    };
+    let role = match config.caller.project() {
+        Some(project) => format!("{role}, in the project {project}"),
+        None => role,
     };
     let client = Client::new(config).within(REPLY_WITHIN);
     match client.mine() {
@@ -150,7 +162,7 @@ fn board(config: ClientConfig, is_ours: bool) -> (Finding, bool) {
         }
         Ok(_) | Err(ClientError::NotABoard { .. }) => {
             let says = format!("what answers at http://{address} is no keelboard");
-            let mend = "another program has its port: `keelboard connect KEELBOARD_PORT=<another port>`, or in Docker another one in its -p";
+            let mend = format!("another program has its port: `{changes} KEELBOARD_PORT=<another port>`, or in Docker another one in its -p");
             (Finding::bad(about, says, mend), false)
         }
         Err(e) => {

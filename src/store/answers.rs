@@ -11,7 +11,7 @@ use super::{
     read_answer, shown_ask, stored_json, str_field, templates, Store,
 };
 use crate::error::{Error, Result};
-use crate::model::{Actor, AnswerIn, LongText, Prepared, Versioned};
+use crate::model::{short_id, Actor, AnswerIn, LongText, Prepared, Versioned};
 
 /// The words of a template that go with one answer: the owner has to read them before sending.
 pub const MAX_WORDS_CHARS: usize = 4000;
@@ -81,9 +81,7 @@ fn save(tx: &Transaction, now: &str, id: &str, input: AnswerIn) -> Result<Versio
     let answer = put_answer(tx, id, before.as_ref(), doc)?;
     let mut payload = json!({ "version": answer.version });
     name_way(&mut payload, &input)?;
-    let role = str_field(&live.doc, "role");
-    let (kind, subject) = ("ask.answered", Some(id));
-    append(tx, now, Actor::Owner, kind, subject, role, payload)?;
+    append(tx, now, Actor::Owner, "ask.answered", Some(&live), payload)?;
     Ok(answer)
 }
 
@@ -165,7 +163,7 @@ pub(super) fn check_chosen(
     choice: Option<&str>,
     choices: Option<&[String]>,
 ) -> Result<()> {
-    let id = &live.id;
+    let id = short_id(&live.id);
     let invalid = |what: String| Err(Error::Invalid(format!("{id} {what}")));
     match (is_several(&live.doc), choice, choices) {
         (true, Some(_), _) => return invalid("takes several options: name them in choices".into()),

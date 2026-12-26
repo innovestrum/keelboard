@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use crate::api::PUSH_TYPE;
 use crate::blobs::BlobId;
 use crate::config::ClientConfig;
-use crate::model::is_name_byte;
+use crate::model::{is_name_byte, with_project};
 
 pub mod doctor;
 mod error;
@@ -142,7 +142,7 @@ impl Client {
         version: Option<i64>,
     ) -> Result<Value> {
         let files = Outgoing::take(&mut ask)?;
-        let mut call = json!({ "id": checked(id)?, "ask": ask });
+        let mut call = json!({ "id": self.checked(id)?, "ask": ask });
         if let Some(version) = version {
             call["version"] = version.into();
         }
@@ -165,8 +165,11 @@ impl Client {
 
     /// Where the owner sees the ask: whoever put it up can hand them the link.
     fn with_page(&self, id: &str, mut reply: Value) -> Value {
+        // Only the board knows whether this project is its own one, whose asks go by their id alone.
+        let address = reply.as_object_mut().and_then(|r| r.remove("address"));
+        let address = address.as_ref().and_then(Value::as_str).unwrap_or(id);
         if reply["state"] == "open" {
-            reply["page"] = format!("{}/#{id}", self.page()).into();
+            reply["page"] = format!("{}/#{address}", self.page()).into();
         }
         reply
     }
@@ -176,9 +179,15 @@ impl Client {
         format!("http://{}", self.host)
     }
 
+    /// Says how the owner calls this caller's project, and where the refs of its asks lead, as in
+    /// `KEELBOARD_REF_LINKS`.
+    pub fn name_project(&self, name: &str, ref_links: &str) -> Result<Value> {
+        self.post("project", &json!({ "name": name, "refLinks": ref_links }))
+    }
+
     /// Puts up the draft whose `version` was reviewed.
     pub fn publish(&self, id: &str, version: i64) -> Result<Value> {
-        let call = json!({ "id": checked(id)?, "version": version, "publish": true });
+        let call = json!({ "id": self.checked(id)?, "version": version, "publish": true });
         Ok(self.with_page(id, self.post("push", &call)?))
     }
 
@@ -349,7 +358,7 @@ impl Client {
 
     /// Locks an answer, or acknowledges a removal. `record` says where the decision is written down.
     pub fn settle(&self, id: &str, what: Settles, record: Option<&str>) -> Result<Value> {
-        let mut call = json!({ "id": checked(id)? });
+        let mut call = json!({ "id": self.checked(id)? });
         if let Settles::Answer(version) = what {
             call["answerVersion"] = version.into();
         }
@@ -360,7 +369,7 @@ impl Client {
     }
 
     pub fn withdraw(&self, id: &str, version: i64, reason: &str) -> Result<Value> {
-        let call = json!({ "id": checked(id)?, "version": version, "reason": reason });
+        let call = json!({ "id": self.checked(id)?, "version": version, "reason": reason });
         self.post("withdraw", &call)
     }
 
@@ -386,7 +395,7 @@ impl Client {
 
     /// One ask with its texts: an own one, or another role's draft.
     pub fn read(&self, id: &str) -> Result<Value> {
-        self.call(&get(format!("mine?id={}", checked(id)?)))
+        self.call(&get(format!("mine?id={}", self.checked(id)?)))
     }
 
     /// The same, and its files saved in `dir`. `saved` in the reply says which is where, and which one the
@@ -424,7 +433,7 @@ impl Client {
         let version = version.map(|version| format!("&version={version}"));
         let query = format!(
             "template?name={}{}",
-            checked(name)?,
+            self.checked(name)?,
             version.unwrap_or_default()
         );
         let mut reply = self.call(&get(query))?;
@@ -444,7 +453,7 @@ impl Client {
 
     /// Saves the file `path` under `name`. One that is there already is replaced if it is at `version`.
     pub fn save_template(&self, name: &str, path: &Path, version: Option<i64>) -> Result<Value> {
-        let mut call = json!({ "name": checked(name)?, "html": files::read_template(path)? });
+        let mut call = json!({ "name": self.checked(name)?, "html": files::read_template(path)? });
         if let Some(version) = version {
             call["version"] = version.into();
         }
@@ -452,17 +461,33 @@ impl Client {
     }
 
     pub fn remove_template(&self, name: &str, version: i64) -> Result<Value> {
-        let call = json!({ "name": checked(name)?, "version": version });
+        let call = json!({ "name": self.checked(name)?, "version": version });
         self.post("template/remove", &call)
     }
 
     fn file(&self, ask: &str, file: BlobId) -> Result<Option<Reply>> {
-        let request = get(format!("mine?id={}&file={file}", checked(ask)?));
+        let request = get(format!("mine?id={}&file={file}", self.checked(ask)?));
         match self.patiently(&request, None) {
             Ok(reply) => Ok(Some(reply)),
             Err(ClientError::Refused(refusal)) if refusal.code == "not_found" => Ok(None),
             Err(e) => Err(e),
         }
+    }
+
+    /// An id that can stand in a query as it is. Every call asks here first: a key pasted in its place would
+    /// come back in the board's refusal. The id of an ask of this project can have the project in front, as in the
+    /// link to it.
+    fn checked<'a>(&self, id: &'a str) -> Result<&'a str> {
+        let (project, short) = with_project(id).unwrap_or((None, id));
+        let id = match project.as_ref() == self.caller.project() {
+            true => short,
+            false => id,
+        };
+        if !id.is_empty() && id.bytes().all(is_name_byte) {
+            return Ok(id);
+        }
+        let rule = "an id has only lower-case letters, digits and -";
+        Err(ClientError::Ask(rule.into()))
     }
 
     fn post(&self, call: &str, body: &Value) -> Result<Value> {
@@ -544,7 +569,7 @@ impl Client {
 
     fn refusal(&self, reply: &Reply) -> Failed {
         let body = serde_json::from_slice(&reply.body).ok();
-        let body = body.unwrap_or_default();
+        let mut body: Map<String, Value> = body.unwrap_or_default();
         let Some(code) = Map::get(&body, "code").and_then(Value::as_str) else {
             // From something between here and the board, which is away.
             if matches!(reply.status, 502..=504) {
@@ -553,9 +578,14 @@ impl Client {
             let why = format!("it answers {} without a code", reply.status);
             return Failed::ForGood(self.no_board(why));
         };
+        let code = code.to_owned();
+        if let (Some(project), "no_role" | "no_token") = (self.caller.project(), &*code) {
+            let older = format!("the board doesn't take the role or the token of the project {project}. One older than this program knows no projects: bring it up to date");
+            body.insert("message".into(), older.into());
+        }
         let refusal = Refusal {
             status: reply.status,
-            code: code.to_owned(),
+            code,
             body,
         };
         match refusal.is_passing() {
@@ -606,16 +636,6 @@ fn get(call: String) -> Request<'static> {
         content_type: JSON,
         body: Vec::new(),
     }
-}
-
-/// An id that can stand in a query as it is. Every call asks here first: a key pasted in its place would
-/// come back in the board's refusal.
-fn checked(id: &str) -> Result<&str> {
-    if !id.is_empty() && id.bytes().all(is_name_byte) {
-        return Ok(id);
-    }
-    let rule = "an id has only lower-case letters, digits and -";
-    Err(ClientError::Ask(rule.into()))
 }
 
 /// A refusal of the second try can be about what the first one did, and only the caller can tell.

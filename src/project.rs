@@ -1,5 +1,6 @@
-//! Which project of this computer has which board (ADR-0022). A connection is written down in the user's own
-//! folder, `~/.keelboard`, and never read out of a project's files: a cloned repository can't make one.
+//! The boards of this computer: the one for all projects (ADR-0025), and those that a project has for itself
+//! (ADR-0022). Whose is which is written down in the user's own folder, `~/.keelboard`, and never read out of a
+//! project's files: a cloned repository can't change it. Which project a folder is, [`place`](place()) says.
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder};
@@ -16,17 +17,22 @@ use thiserror::Error;
 use crate::archive::{self, ArchiveError};
 use crate::client::text::shown;
 use crate::config::{
-    check_connection, home_folder, port_of, role_of, ConnectionError, Settings, DATA_DIR, DB_FILE,
-    OUTSIDE_PORT, PORT, PROJECT_DIR, PROJECT_NAME, URL,
+    check_board, check_connection, home_folder, port_of, ConnectionError, Settings, DATA_DIR,
+    DB_FILE, OUTSIDE_PORT, PORT, PROJECT_DIR, PROJECT_NAME, URL,
 };
 use crate::data_dir::DirLock;
 
+mod place;
 mod running;
 
+pub(crate) use place::enter;
+pub use place::{join, leave_out, place, Member, Place};
 pub use running::{StartError, Started, StopError, Stopped};
 
 const FOLDER: &str = ".keelboard";
 const RECORD: &str = "board.json";
+/// The one board of this computer. No key of a project has a `_`.
+const THE_BOARD: &str = "_board";
 /// Claude Code makes its worktrees there, and they come and go.
 const WORKTREES: &str = ".claude/worktrees";
 /// Each project has an even one, and the next for its outside door.
@@ -34,17 +40,17 @@ const PORTS: std::ops::RangeInclusive<u16> = 8080..=8998;
 /// Longer than a board takes to stop and to start.
 const TURN: Duration = Duration::from_secs(30);
 
-/// What `board.json` holds.
+/// What `board.json` holds, and `project.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Record {
     project: PathBuf,
     settings: Settings,
-    /// Disconnected. The asks are kept for the next time.
+    /// Left out, or disconnected from the board of its own. The asks are kept for the next time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     off: bool,
 }
 
-/// A project that has a board, or had one.
+/// A project that has a board of its own, or had one. The one for all projects is one too, of its own folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
     /// Its folder in `~/.keelboard`.
@@ -58,6 +64,8 @@ pub enum ConnectError {
     NoHome,
     #[error("{0} can't be a project: every folder in it would be connected too")]
     TooWide(String),
+    #[error("{0} is no project: neither the home folder nor / nor a temporary folder is one")]
+    NoProject(String),
     #[error("{path}: {source}")]
     File { path: String, source: io::Error },
     #[error("{0} can't be read, so it isn't known whose board that is. Mend it, or move its folder away")]
@@ -70,7 +78,7 @@ pub enum ConnectError {
         "no port from 8080 to 8999 is free: name one, `keelboard connect KEELBOARD_PORT=<port>`"
     )]
     NoPort,
-    #[error("this project has a board already, in {0}, and an import only fills an empty one")]
+    #[error("there is a board already, in {0}, and an import only fills an empty one")]
     HasBoard(String),
     #[error("the import: {0}")]
     Import(ArchiveError),
@@ -78,6 +86,9 @@ pub enum ConnectError {
     Stop(#[from] StopError),
     #[error("the board didn't start: {0}. {1}")]
     Start(StartError, &'static str),
+    /// With nothing changed.
+    #[error(transparent)]
+    Session(#[from] StartError),
 }
 
 /// What one `connect` changes. A setting without a value is taken out.
@@ -94,30 +105,32 @@ fn at(path: &Path) -> impl FnOnce(io::Error) -> ConnectError + '_ {
     }
 }
 
-/// The connected project that `folder` belongs to: the nearest one, from the folder upwards.
-pub fn of(folder: &Path) -> Option<Project> {
-    let root = home_folder()?.join(FOLDER);
-    let (known, broken) = all(&root);
-    for path in broken {
-        eprintln!("keelboard: {} can't be read", shown(&path));
-    }
-    // One that was disconnected doesn't fall to a connected folder above it.
-    nearest(&fs::canonicalize(folder).ok()?, known).filter(|project| !project.record.off)
+fn root(home: &Path) -> PathBuf {
+    home.join(FOLDER)
 }
 
-fn nearest(folder: &Path, known: Vec<Project>) -> Option<Project> {
+/// The one of `known` that `folder` belongs to: the nearest, from the folder upwards.
+fn nearest<T>(folder: &Path, known: Vec<T>, record: impl Fn(&T) -> &Record) -> Option<T> {
     let above = known
         .into_iter()
-        .filter(|project| folder.starts_with(&project.record.project));
-    above.max_by_key(|project| project.record.project.components().count())
+        .filter(|one| folder.starts_with(&record(one).project));
+    above.max_by_key(|one| record(one).project.components().count())
 }
 
-/// Each project that is written down, and each record that can't be read.
+/// Each project that has a board of its own, and each record that can't be read.
 fn all(root: &Path) -> (Vec<Project>, Vec<PathBuf>) {
+    let (known, broken) = read_all(root, RECORD);
+    let known = known.into_iter();
+    let known = known.map(|(dir, record)| Project { dir, record });
+    (known.collect(), broken)
+}
+
+/// The records of that name, each with the folder it is in, and those that can't be read.
+fn read_all(root: &Path, name: &str) -> (Vec<(PathBuf, Record)>, Vec<PathBuf>) {
     let (mut known, mut broken) = (Vec::new(), Vec::new());
     for entry in fs::read_dir(root).into_iter().flatten().flatten() {
         let dir = entry.path();
-        let path = dir.join(RECORD);
+        let path = dir.join(name);
         match fs::read(&path) {
             Err(e)
                 if matches!(
@@ -128,7 +141,7 @@ fn all(root: &Path) -> (Vec<Project>, Vec<PathBuf>) {
                 .ok()
                 .and_then(|text| serde_json::from_slice(&text).ok())
             {
-                Some(record) => known.push(Project { dir, record }),
+                Some(record) => known.push((dir, record)),
                 None => broken.push(path),
             },
         }
@@ -140,24 +153,19 @@ fn all(root: &Path) -> (Vec<Project>, Vec<PathBuf>) {
 pub fn connect(folder: &Path, changes: &Changes) -> Result<Project, ConnectError> {
     let home = home_folder().ok_or(ConnectError::NoHome)?;
     let home = fs::canonicalize(&home).map_err(at(&home))?;
-    let folder = project_folder(&fs::canonicalize(folder).map_err(at(folder))?);
+    let folder = place::folder_of(&root(&home), folder)?;
     if home.starts_with(&folder) {
         return Err(ConnectError::TooWide(shown(&folder)));
     }
-    let root = home.join(FOLDER);
-    let mut private = DirBuilder::new();
-    private.recursive(true).mode(0o700);
-    private.create(&root).map_err(at(&root))?;
+    let root = root(&home);
+    make(&root)?;
     let _turn = turn(&root)?;
-    let (known, broken) = all(&root);
-    if let Some(path) = broken.first() {
-        return Err(ConnectError::Broken(shown(path)));
-    }
-    let old = nearest(&folder, known.clone());
-    let mut new = match &old {
+    let known = whole(&root)?;
+    let old = nearest(&folder, known.clone(), |project| &project.record);
+    let new = match &old {
         Some(old) => old.clone(),
         None => Project {
-            dir: free_folder(&root, &role_of(&folder).to_string()),
+            dir: place::dir_of(&root, &folder)?,
             record: Record {
                 settings: named(&folder),
                 project: folder,
@@ -165,17 +173,70 @@ pub fn connect(folder: &Path, changes: &Changes) -> Result<Project, ConnectError
             },
         },
     };
+    put_up(old, new, changes, &known)
+}
+
+/// The one board of this computer, if it was ever started or named.
+pub fn the_board() -> Option<Project> {
+    let dir = root(&fs::canonicalize(home_folder()?).ok()?).join(THE_BOARD);
+    Project::read(&dir)
+}
+
+/// Changes the one board and starts it. Whether it is new comes with it.
+pub fn change_the_board(changes: &Changes) -> Result<(Project, bool), ConnectError> {
+    let home = home_folder().ok_or(ConnectError::NoHome)?;
+    let root = root(&fs::canonicalize(&home).map_err(at(&home))?);
+    make(&root)?;
+    let _turn = turn(&root)?;
+    let known = whole(&root)?;
+    let dir = root.join(THE_BOARD);
+    let old = Project::read(&dir);
+    let is_new = old.is_none();
+    let new = old.clone().unwrap_or_else(|| Project {
+        record: Record {
+            project: dir.clone(),
+            settings: Settings::new(),
+            off: false,
+        },
+        dir,
+    });
+    let board = put_up(old, new, changes, &known)?;
+    Ok((board, is_new))
+}
+
+fn make(dir: &Path) -> Result<(), ConnectError> {
+    let mut private = DirBuilder::new();
+    private.recursive(true).mode(0o700);
+    private.create(dir).map_err(at(dir))
+}
+
+/// Every board that is known, or why one can't be read.
+fn whole(root: &Path) -> Result<Vec<Project>, ConnectError> {
+    let (known, broken) = all(root);
+    match broken.first() {
+        Some(path) => Err(ConnectError::Broken(shown(path))),
+        None => Ok(known),
+    }
+}
+
+/// Writes `new` down with `changes` and starts it in place of `old`. If that fails, all is as before.
+fn put_up(
+    old: Option<Project>,
+    mut new: Project,
+    changes: &Changes,
+    known: &[Project],
+) -> Result<Project, ConnectError> {
     new.record.off = false;
-    new.change(changes, &known)?;
+    new.change(changes, known)?;
     if old.as_ref() == Some(&new) && changes.import.is_none() {
         let started = new.start();
-        started.map_err(|e| ConnectError::Start(e, "The project stays connected"))?;
+        started.map_err(|e| ConnectError::Start(e, "Its settings are as they were"))?;
         return Ok(new);
     }
     if changes.import.is_some() && new.data().join(DB_FILE).exists() {
         return Err(ConnectError::HasBoard(shown(&new.dir)));
     }
-    private.create(&new.dir).map_err(at(&new.dir))?;
+    make(&new.dir)?;
     // Held to the end: a session that opens meanwhile would start the board as it was before.
     let held = turn(&new.dir)?;
     if let Some(old) = old.as_ref().filter(|old| old.is_ours()) {
@@ -222,14 +283,6 @@ fn named(folder: &Path) -> Settings {
     Settings::from([(PROJECT_NAME.into(), name.into_owned())])
 }
 
-/// Two projects can have folders of the same name.
-fn free_folder(root: &Path, name: &str) -> PathBuf {
-    let numbered = (2..).map(|n| root.join(format!("{name}-{n}")));
-    let mut names = std::iter::once(root.join(name)).chain(numbered);
-    let free = names.find(|dir| !dir.exists());
-    free.expect("there is always another number")
-}
-
 /// The first port that nobody has, and neither the one after it, for the outside door.
 fn free_port(known: &[Project], is_free: impl Fn(u16) -> bool) -> Option<u16> {
     let taken: Vec<u16> = known.iter().flat_map(Project::ports).collect();
@@ -247,7 +300,37 @@ fn is_free(port: u16) -> bool {
     nobody && TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
+/// Written beside and renamed: a reader finds the old one or the new one.
+fn write(dir: &Path, name: &str, record: &Record) -> Result<(), ConnectError> {
+    let (path, beside) = (dir.join(name), dir.join(format!(".{name}")));
+    let text = serde_json::to_vec_pretty(record).map_err(io::Error::other);
+    let written = text.and_then(|text| fs::write(&beside, text));
+    written
+        .and_then(|()| fs::rename(&beside, &path))
+        .map_err(at(&path))
+}
+
 impl Project {
+    fn read(dir: &Path) -> Option<Project> {
+        let text = fs::read(dir.join(RECORD)).ok()?;
+        let record = serde_json::from_slice(&text).ok()?;
+        let dir = dir.to_owned();
+        Some(Project { dir, record })
+    }
+
+    /// Whether it is the one for all projects.
+    pub fn is_the_board(&self) -> bool {
+        self.dir.ends_with(THE_BOARD)
+    }
+
+    /// For a sentence about it.
+    pub(crate) fn whose(&self) -> String {
+        match self.is_the_board() {
+            true => "the board for all projects".into(),
+            false => format!("the board of {}", shown(self.folder())),
+        }
+    }
+
     /// The project's own folder.
     pub fn folder(&self) -> &Path {
         &self.record.project
@@ -275,13 +358,17 @@ impl Project {
         self.is_ours().then_some(settings)
     }
 
+    /// Its home door's.
+    pub fn address(&self) -> Option<String> {
+        let settings = &self.record.settings;
+        let ours = || Some(format!("http://127.0.0.1:{}", settings.get(PORT)?));
+        settings.get(URL).cloned().or_else(ours)
+    }
+
     /// What a caller of the board goes by.
     pub fn for_a_caller(&self) -> Settings {
         let mut settings = self.record.settings.clone();
-        if let Some(port) = settings.get(PORT).filter(|_| self.is_ours()) {
-            let url = format!("http://127.0.0.1:{port}");
-            settings.insert(URL.into(), url);
-        }
+        settings.extend(self.address().map(|url| (URL.into(), url)));
         let folder = self.folder().to_string_lossy().into_owned();
         settings.insert(PROJECT_DIR.into(), folder);
         settings
@@ -311,25 +398,19 @@ impl Project {
             let port = free_port(known, is_free).ok_or(ConnectError::NoPort)?;
             settings.insert(PORT.into(), port.to_string());
         }
-        Ok(check_connection(settings)?)
+        Ok(match self.is_the_board() {
+            true => check_board(&self.record.settings),
+            false => check_connection(&self.record.settings),
+        }?)
     }
 
     /// The same project, as `board.json` has it now.
     fn as_written(&self) -> Option<Project> {
-        let text = fs::read(self.dir.join(RECORD)).ok()?;
-        let record = serde_json::from_slice(&text).ok()?;
-        let dir = self.dir.clone();
-        Some(Project { dir, record })
+        Self::read(&self.dir)
     }
 
-    /// Written beside and renamed: a reader finds the old one or the new one.
     fn write(&self) -> Result<(), ConnectError> {
-        let (path, beside) = (self.dir.join(RECORD), self.dir.join(".board.json"));
-        let text = serde_json::to_vec_pretty(&self.record).map_err(io::Error::other);
-        let written = text.and_then(|text| fs::write(&beside, text));
-        written
-            .and_then(|()| fs::rename(&beside, &path))
-            .map_err(at(&path))
+        write(&self.dir, RECORD, &self.record)
     }
 
     fn fill(&self, export: &Path) -> Result<(), ConnectError> {
@@ -346,13 +427,24 @@ impl Project {
             Some(old) => old
                 .write()
                 .map(|()| old.record.off || old.start_in_turn(held).is_ok()),
-            None => fs::remove_dir_all(&self.dir)
-                .map(|()| true)
-                .map_err(at(&self.dir)),
+            None => self.forget().map(|()| true).map_err(at(&self.dir)),
         };
         if let Err(e) = undone {
             eprintln!("keelboard: {e}");
         }
+    }
+
+    /// Of a board that didn't start, all but what is known of the project itself.
+    fn forget(&self) -> io::Result<()> {
+        let _ = fs::remove_file(self.dir.join(RECORD));
+        let _ = fs::remove_file(self.log_path());
+        match fs::remove_dir_all(self.data()) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        // With something of the project in it, it stays.
+        let _ = fs::remove_dir(&self.dir);
+        Ok(())
     }
 
     /// Ends the connection and stops the board. What it holds stays.
@@ -388,7 +480,7 @@ mod tests {
     fn a_folder_belongs_to_the_nearest_connected_one_above_it() {
         let known = || vec![project("/w/shop", &[]), project("/w/shop/api", &[])];
         let of = |folder: &str| {
-            let found = nearest(Path::new(folder), known());
+            let found = nearest(Path::new(folder), known(), |project| &project.record);
             found.map(|project| project.record.project)
         };
         for (folder, belongs) in [

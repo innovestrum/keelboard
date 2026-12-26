@@ -164,9 +164,9 @@ fn the_board_shows_open_and_ended_asks_and_answers() {
     assert_eq!(status, 200);
     assert!(head.contains("content-type: application/json"), "{head}");
     assert!(head.contains("cache-control: no-store"), "{head}");
-    assert_eq!(board["name"], "Guest shop");
     let links = json!({ "issue": "https://tracker.example/{}" });
-    assert_eq!(board["refLinks"], links);
+    let project = json!({ "guest-shop": { "name": "Guest shop", "refLinks": links } });
+    assert_eq!(board["projects"], project);
     assert_eq!(board["cursor"], 9);
     // By `removedAt` and `settledAt` the page tells whether the agent has seen a removal.
     let has = |ask: &Value| ["withdrawnAt", "removedAt", "settledAt"].map(|at| ask[at].is_string());

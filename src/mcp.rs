@@ -40,10 +40,10 @@ const LAST_REPLIES: Duration = Duration::from_secs(1);
 /// Serves until the client closes `input`, or sends something and no longer reads `output`.
 pub fn serve(input: impl BufRead, output: impl Write + Send + 'static) -> io::Result<()> {
     let server = Arc::new(Server::new(output));
-    // The plugin starts this in every project, and one without a board is to notice nothing of it.
+    // The plugin starts this in every project, and one that was left out is to notice nothing of it.
     let is_connected = !matches!(
         ClientConfig::from_env(),
-        Err(ClientConfigError::NotConnected)
+        Err(ClientConfigError::NotConnected(_))
     );
     let tools = tools::list();
     let about = match is_connected {

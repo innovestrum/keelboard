@@ -29,18 +29,22 @@ use connect::{ProjectCommand, ProjectError};
 
 /// The second half of the help, after the agents' commands.
 const BOARD_HELP: &str = "\
-For the board of a project on this computer, in the folder of the project. In Claude Code
-/keelboard:setup does it all:
+For the board of this computer, which is for all projects. Claude Code's plugin starts it with a session
+and puts each project on it, so nobody needs these:
 
-       keelboard connect              give the project a board, and start it. With settings behind it,
-                                      such as KEELBOARD_LANGUAGE=uk, it changes them, and without a
-                                      value, KEELBOARD_LANGUAGE=, it takes one out
-       keelboard connect --import <file>     the same, with what an export holds
-       keelboard disconnect           stop the board and leave the project alone. The asks are kept
-       keelboard start, keelboard stop       the board. Claude Code's plugin starts it with a session
+       keelboard start, keelboard stop       the board
+       keelboard board KEELBOARD_LANGUAGE=uk        change a setting of the board. Without a value,
+                                      KEELBOARD_LANGUAGE=, it takes one out. KEELBOARD_URL names one that
+                                      runs already, such as in Docker
+       keelboard board --import <file>       a new one, with what an export holds
+       keelboard join                 in a project's folder: put it on the board. It takes the settings
+                                      KEELBOARD_PROJECT_NAME, KEELBOARD_REF_LINKS and KEELBOARD_ROLE_NAME
+       keelboard disconnect           in a project's folder: leave it alone. The asks are kept
+       keelboard connect              in a project's folder: give it a board of its own, and start that. It
+                                      takes settings and --import too
 
-For the owner, not for agents. In the folder of a connected project these are about its board. In a
-container they run with docker exec keelboard keelboard <command>:
+For the owner, not for agents. They are about the board of all projects, or the one that the project of
+this folder has for itself. In a container they run with docker exec keelboard keelboard <command>:
 
        keelboard                      serve a board, set up by the environment alone
        keelboard export <file>        write the whole board to a new file
@@ -99,7 +103,7 @@ pub enum UsageError {
     #[error("the command is: hook start-board, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
     Hook,
     #[error(
-        "connect takes settings such as KEELBOARD_LANGUAGE=uk, each once, and --import <file>, which fills a new board and so goes without KEELBOARD_URL"
+        "connect, board and join take settings such as KEELBOARD_LANGUAGE=uk, each once. connect and board also take --import <file>, which fills a new board and so goes without KEELBOARD_URL"
     )]
     Connect,
     #[error("{0} takes one file")]
@@ -182,7 +186,15 @@ impl Command {
         }
         match name.to_str() {
             Some("doctor") => no_arguments("doctor", args).map(|()| Command::Doctor),
-            Some("connect") => connect::parse(args).map(Command::Project),
+            Some("join") => {
+                connect::parse_join(args).map(|c| Command::Project(ProjectCommand::Join(c)))
+            }
+            Some("board") => {
+                connect::parse(args).map(|c| Command::Project(ProjectCommand::Board(c)))
+            }
+            Some("connect") => {
+                connect::parse(args).map(|c| Command::Project(ProjectCommand::Connect(c)))
+            }
             Some("disconnect") => project("disconnect", ProjectCommand::Disconnect, args),
             Some("start") => project("start", ProjectCommand::Start, args),
             Some("stop") => project("stop", ProjectCommand::Stop, args),

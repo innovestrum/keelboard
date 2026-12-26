@@ -12,14 +12,14 @@ use tokio::sync::Semaphore;
 
 use crate::http::LOOPBACK;
 use crate::language::Language;
-use crate::project::Project;
+use crate::project::{self, Place, Project};
 
 mod client;
 mod connection;
 
-pub(crate) use client::{is_attended, plugin_project, port_of, role_of, PROJECT_DIR, URL};
+pub(crate) use client::{is_attended, plugin_project, port_of, PROJECT_DIR, URL};
 pub use client::{Address, ClientConfig, ClientConfigError};
-pub(crate) use connection::check_connection;
+pub(crate) use connection::{check_board, check_connection, check_member};
 pub use connection::{ConnectionError, Settings};
 
 pub const PORT: &str = "KEELBOARD_PORT";
@@ -184,13 +184,16 @@ impl Config {
     }
 
     /// For a command that looks into a board's data: without `KEELBOARD_DATA_DIR`, the board of the project
-    /// that it is called in.
+    /// that it is called in, or the one for all projects.
     pub fn from_env_or_project() -> Result<Self, ConfigError> {
         let mut vars = variables()?;
         if !vars.contains_key(DATA_DIR) {
             let here = std::env::current_dir().ok();
-            let project = here.and_then(|here| crate::project::of(&here));
-            for (name, value) in project.iter().filter_map(Project::for_the_board).flatten() {
+            let board = match here.map(|here| project::place(&here)) {
+                Some(Place::Own(project)) => Some(project),
+                _ => project::the_board(),
+            };
+            for (name, value) in board.iter().filter_map(Project::for_the_board).flatten() {
                 vars.entry(name).or_insert(value);
             }
         }
@@ -364,7 +367,7 @@ fn language_codes() -> String {
 }
 
 /// `issue=https://tracker.example/issues/{}`, with a space or a new line before the next one: no address has either.
-fn parse_ref_links(list: &str) -> Result<BTreeMap<String, String>, ConfigError> {
+pub(crate) fn parse_ref_links(list: &str) -> Result<BTreeMap<String, String>, ConfigError> {
     let mut links = BTreeMap::new();
     for link in list.split_whitespace() {
         let known = link.split_once('=');

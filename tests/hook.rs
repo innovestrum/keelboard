@@ -1348,6 +1348,7 @@ fn a_message_without_a_question_or_a_project_without_a_board_costs_nothing() {
         let (code, err) = left(given(command, &said(REPORT).to_string()));
         assert!(code == Some(0) && err.contains("nobody is at"), "{err}");
     }
+    // The home folder is no project.
     let not_connected = |args: &[&str]| {
         let mut command = keelboard(&board.dir, args);
         command.env("KEELBOARD_PROJECT_DIR", &board.dir);
@@ -1361,7 +1362,7 @@ fn a_message_without_a_question_or_a_project_without_a_board_costs_nothing() {
     let args = ["hook", "question-in-text", "--wait", "30s"];
     let child = given(not_connected(&args), &said(REPORT).to_string());
     let (code, err) = left(child);
-    assert!(code == Some(0) && err.contains("isn't connected"), "{err}");
+    assert!(code == Some(0) && err.contains("it is no project"), "{err}");
     assert_eq!(asks(&board).len(), 0);
 }
 

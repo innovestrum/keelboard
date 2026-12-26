@@ -16,7 +16,9 @@ use serde_json::{json, Value};
 use crate::blobs::{self, Blob, BlobId, BlobMeta, DirVolume, MemVolume, Upload, Volume};
 use crate::config::DEFAULT_BLOB_QUOTA;
 use crate::error::{Error, Result};
-use crate::model::{is_name_byte, Actor, Event, Exchange, OwnerAuth, Pushed, Role, Versioned};
+use crate::model::{
+    id_beside, is_name_byte, short_id, Actor, Event, Exchange, OwnerAuth, Pushed, Role, Versioned,
+};
 use crate::templates::{Templates, GALLERY};
 
 mod agents;
@@ -26,6 +28,7 @@ mod ending;
 mod files;
 mod lengths;
 mod problems;
+mod projects;
 mod relay;
 pub(crate) mod templates;
 
@@ -146,8 +149,19 @@ create unique index templates_current on templates(name) where is_current;
 /// which would drop `choices` without a word and take the answer for one in the owner's own words.
 const MIGRATION_8: &str = "";
 
+/// Projects (ADR-0025). The asks that are there stay as they are: they belong to the board's own project, which has
+/// nothing in front of an id. The number also keeps out an older build, which would take two roles of one name in
+/// two projects for one.
+const MIGRATION_9: &str = "
+create table projects(
+  key text primary key,
+  name text not null,
+  ref_links text not null
+);
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 8] = [
+const MIGRATIONS: [&str; 9] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -156,8 +170,9 @@ const MIGRATIONS: [&str; 8] = [
     MIGRATION_6,
     MIGRATION_7,
     MIGRATION_8,
+    MIGRATION_9,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 8;
+pub(crate) const SCHEMA_VERSION: i64 = 9;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -448,7 +463,7 @@ impl Store {
              where (?1 is null or role = ?1) and (?2 is null or status = ?2)
              order by rowid",
         )?;
-        let rows = stmt.query_map(params![role.map(Role::as_str), status], |r| {
+        let rows = stmt.query_map(params![role.map(Role::key), status], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, i64>(1)?,
@@ -536,7 +551,10 @@ impl Store {
             }
         }
         if items.is_empty() {
-            return Err(Error::Invalid(format!("{id} has no file to show")));
+            return Err(Error::Invalid(format!(
+                "{} has no file to show",
+                short_id(id)
+            )));
         }
         doc["data"] = json!({ "items": items });
         let gallery = self.templates.html(GALLERY);
@@ -652,9 +670,10 @@ impl Store {
         if_version: Option<i64>,
         uploads: &[Upload],
     ) -> Result<Pushed> {
-        check_id(id)?;
+        let id = &*role.full_id(id)?;
+        check_id(short_id(id))?;
         let new = files::take_in(&self.conn, id, &mut doc, uploads)?;
-        let json = check_pushed(role, id, &doc)?;
+        let json = check_pushed(role, short_id(id), &doc)?;
         let now = self.now();
         let tx = self.conn.transaction()?;
         let is_draft = str_field(&doc, "status") == Some("draft");
@@ -688,31 +707,25 @@ impl Store {
              on conflict(id) do update set version = ?4, doc = ?5",
             params![
                 id,
-                role.as_str(),
+                role.key(),
                 if is_draft { "draft" } else { "open" },
                 version,
                 doc.to_string()
             ],
         )?;
-        append(
-            &tx,
-            &now,
-            Actor::Role(role),
-            if is_draft {
-                "draft.pushed"
-            } else {
-                "ask.pushed"
-            },
-            Some(id),
-            Some(role.as_str()),
-            templates::pushed_payload(version, &doc),
-        )?;
-        templates::sweep(&tx)?;
         let ask = Versioned {
             id: id.into(),
             version,
             doc,
         };
+        let kind = if is_draft {
+            "draft.pushed"
+        } else {
+            "ask.pushed"
+        };
+        let payload = templates::pushed_payload(version, &ask.doc);
+        append(&tx, &now, Actor::Role(role), kind, Some(&ask), payload)?;
+        templates::sweep(&tx)?;
         let out = drafts::pushed(&tx, ask)?;
         // After the ask is written: room is made for its new files, and never at the cost of an old one
         // that it names.
@@ -740,21 +753,14 @@ impl Store {
         templates::sweep(&tx)?;
         let mut payload = json!({ "version": version });
         name_auth(&mut payload, auth);
-        append(
-            &tx,
-            &now,
-            Actor::Owner,
-            "ask.removed",
-            Some(id),
-            str_field(&doc, "role"),
-            payload,
-        )?;
-        tx.commit()?;
-        Ok(Versioned {
+        let ask = Versioned {
             id: id.into(),
             version,
             doc,
-        })
+        };
+        append(&tx, &now, Actor::Owner, "ask.removed", Some(&ask), payload)?;
+        tx.commit()?;
+        Ok(ask)
     }
 }
 
@@ -838,6 +844,7 @@ impl Store {
         for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
             self.problems(&id?)?;
         }
+        self.projects()?;
         let mut cursor = i64::MIN;
         while let Some(last) = self.events_since(cursor, 500)?.last() {
             cursor = last.seq;
@@ -1151,18 +1158,21 @@ fn name_auth(doc: &mut Value, auth: Option<OwnerAuth>) {
     }
 }
 
+/// `about` is the ask, if the event is about one.
 fn append(
     tx: &Transaction,
     at: &str,
     actor: Actor,
     kind: &str,
-    subject: Option<&str>,
-    role: Option<&str>,
+    about: Option<&Versioned>,
     payload: Value,
 ) -> Result<i64> {
+    let subject = about.map(|ask| &ask.id);
+    // With its project, as `Role::key` has it.
+    let role = about.and_then(|ask| Some(id_beside(&ask.id, str_field(&ask.doc, "role")?)));
     tx.execute(
         "insert into events(at, actor, kind, subject, role, payload) values(?1, ?2, ?3, ?4, ?5, ?6)",
-        params![at, actor.as_str(), kind, subject, role, payload.to_string()],
+        params![at, actor.key(), kind, subject, role, payload.to_string()],
     )?;
     Ok(tx.last_insert_rowid())
 }

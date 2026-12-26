@@ -13,14 +13,14 @@ use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
 
 impl Store {
-    /// One ask whole: `role`'s own in any state, or another role's while it is a draft.
+    /// One ask whole: `role`'s own in any state, or another role's of its project while it is a draft.
     pub fn readable(&self, role: &Role, id: &str) -> Result<Exchange> {
-        let ask = live_ask(&self.conn, id)?;
+        let ask = live_ask(&self.conn, &role.full_id(id)?)?;
         if ask.is_draft() {
             return Ok(Exchange { ask, answer: None });
         }
         let ask = own_ask(&self.conn, role, id)?;
-        let answer = read_answer(&self.conn, id)?;
+        let answer = read_answer(&self.conn, &ask.id)?;
         Ok(Exchange { ask, answer })
     }
 
@@ -37,7 +37,7 @@ impl Store {
 
     /// The ask under `id`, if there is one; refused if it is another role's.
     pub(crate) fn own(&self, role: &Role, id: &str) -> Result<Option<Versioned>> {
-        match read_ask(&self.conn, id)? {
+        match read_ask(&self.conn, &role.full_id(id)?)? {
             Some(_) => own_ask(&self.conn, role, id).map(Some),
             None => Ok(None),
         }
@@ -50,16 +50,18 @@ impl Store {
         let sql = "select coalesce((select seq from events
                                     where role = ?1 and actor = ?2 and kind <> 'ask.deleted'
                                     order by seq desc limit 1), 0)";
-        let asked = params![role.as_str(), Actor::Owner.as_str()];
+        let asked = params![role.key(), Actor::Owner.key()];
         Ok(self.conn.query_row(sql, asked, |r| r.get(0))?)
     }
 
-    /// The `refs.topic` of every open ask of another role (ADR-0008: the same text is the same thing).
+    /// The `refs.topic` of every open ask of another role in its project (ADR-0008: the same text is the same
+    /// thing).
     pub(crate) fn topics_of_others(&self, role: &Role) -> Result<HashSet<String>> {
         let sql = "select distinct doc ->> '$.refs.topic' from asks
-                   where role <> ?1 and status = 'open' and doc ->> '$.refs.topic' is not null";
+                   where role <> ?1 and status = 'open' and doc ->> '$.refs.topic' is not null
+                     and substr(id, 1, instr(id, ':')) = ?2";
         let mut stmt = self.conn.prepare(sql)?;
-        let topics = stmt.query_map([role.as_str()], |r| r.get(0))?;
+        let topics = stmt.query_map([role.key(), role.prefix()], |r| r.get(0))?;
         Ok(topics.collect::<rusqlite::Result<_>>()?)
     }
 }
@@ -78,16 +80,8 @@ pub(super) fn check_files(
     if named.is_empty() {
         return Ok(());
     }
-    let own = refs_of(
-        conn,
-        "select doc from asks where role = ?1",
-        [role.as_str()],
-    )?;
-    let others = refs_of(
-        conn,
-        "select doc from asks where role <> ?1",
-        [role.as_str()],
-    )?;
+    let own = refs_of(conn, "select doc from asks where role = ?1", [role.key()])?;
+    let others = refs_of(conn, "select doc from asks where role <> ?1", [role.key()])?;
     let mut stored = conn.prepare("select 1 from blobs where id = ?1")?;
     for (field, file) in named {
         let foreign = others.contains(&file) && !own.contains(&file);

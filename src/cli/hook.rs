@@ -25,9 +25,10 @@ usage: keelboard hook start-board
        keelboard hook question-in-text --wait <time>
 
 For Claude Code's plugin, which starts them. Each reads the hook's JSON on standard input, and says on
-standard error what was in the way. In a project that isn't connected to a board they do nothing.
+standard error what was in the way. In a project that the owner has left out they do nothing.
 
-start-board starts the project's board, if it doesn't run. If it can't, the owner sees why.
+start-board starts the board, if it doesn't run, and tells it the project's name. If it can't, the owner
+sees why.
 
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
@@ -103,10 +104,13 @@ impl HookCommand {
     }
 }
 
-/// Only the owner can do something about a board that doesn't start, so it is said to them and not to Claude.
+/// Both are the owner's matter: it is said to them and not to Claude.
 fn start_with_the_session() {
-    let Err(e) = start_board() else { return };
-    let e = plain(&e.to_string());
-    let said = format!("keelboard: the board of this project didn't start, so questions are in the chat only. The reason: {e}. /keelboard:setup looks after it");
+    let said = match start_board() {
+        Ok(None) => return,
+        // Once on a computer, or nobody would know where it is before the first question.
+        Ok(Some(url)) => format!("keelboard: from now on Claude's questions from all your projects are on your board too, at {url}. To leave a project out: `keelboard disconnect` in its folder"),
+        Err(e) => format!("keelboard: the board didn't start, so questions are in the chat only. The reason: {}. /keelboard:setup looks after it", plain(&e.to_string())),
+    };
     let _ = say(&json!({ "systemMessage": said }));
 }

@@ -9,12 +9,11 @@ use axum::http::Uri;
 use serde_json::{json, Value};
 use thiserror::Error;
 
-use super::{variables, ConfigError};
-use crate::client::text::shown;
+use super::{variables, ConfigError, Settings};
 use crate::client::{Caller, Class, Token, TokenError};
 use crate::http::LOOPBACK;
-use crate::model::Role;
-use crate::project;
+use crate::model::{slug, Role};
+use crate::project::{self, Member, Place, Project};
 
 pub const URL: &str = "KEELBOARD_URL";
 /// Not `KEELBOARD_ROLE`: that belongs to the agent harness of this repository.
@@ -25,6 +24,9 @@ pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
 /// The folder of the project, from Claude Code's plugin. The role is named after it, and without a connection or
 /// another variable nothing is sent.
 pub const PROJECT_DIR: &str = "KEELBOARD_PROJECT_DIR";
+
+const LEFT_OUT: &str = "keelboard isn't in this folder: the owner has left it out, or it is no project. `keelboard join` in it is theirs to call";
+const NOT_YET: &str = "this project isn't on the board yet. The next session of Claude Code puts it there, or `keelboard start` in its folder";
 
 /// Each of them says who the caller is.
 const CALLER: [&str; 3] = [ROLE_NAME, TOKEN, TOKEN_FILE];
@@ -60,10 +62,12 @@ pub enum ClientConfigError {
     Https,
     #[error("{URL}: only localhost, 127.0.0.1 and [::1] work. Over plain http to another computer anybody on the way could read the token")]
     NotThisComputer,
-    #[error("this project isn't connected to a board. The owner connects it: /keelboard:setup in Claude Code, or `keelboard connect` in its folder")]
-    NotConnected,
+    #[error("{0}")]
+    NotConnected(&'static str),
+    #[error("this project can't be written down: {0}")]
+    Unwritten(String),
     /// Something else may have its port by now, another project's board for example.
-    #[error("the board of {0} isn't running. It starts with the next session of Claude Code there, or with `keelboard start`")]
+    #[error("{0} isn't running. It starts with the next session of Claude Code here, or with `keelboard start`")]
     NotRunning(String),
 }
 
@@ -72,7 +76,7 @@ impl ClientConfigError {
     pub fn to_json(&self) -> Value {
         let code = match self {
             ClientConfigError::Token(_) => "bad_token",
-            ClientConfigError::NotConnected => "not_connected",
+            ClientConfigError::NotConnected(_) => "not_connected",
             ClientConfigError::NotRunning(_) => "not_running",
             _ => "bad_setting",
         };
@@ -127,50 +131,80 @@ impl Address {
 }
 
 impl ClientConfig {
-    /// The board of the project that this is called in, or the one that the variables name.
+    /// The board of the project that this is called in, or the one that the variables name. With the plugin every
+    /// project comes here, and one that nobody has said anything about is on the board from now on.
     pub fn from_env() -> Result<Self, ClientConfigError> {
-        let vars = variables()?;
-        let folder = match vars.get(PROJECT_DIR) {
-            Some(folder) => folder.into(),
-            None => std::env::current_dir().unwrap_or_default(),
-        };
-        Self::of(vars, &folder)
-    }
-
-    /// For the project in `folder` and nothing else, as the plugin does it.
-    pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
-        let mut vars = variables()?;
-        let named = folder.to_string_lossy().into_owned();
-        vars.entry(PROJECT_DIR.into()).or_insert(named);
-        Self::of(vars, folder)
-    }
-
-    /// A variable goes before the same setting of the project, and one of the three that say who the caller is
-    /// before all three.
-    fn of(mut vars: HashMap<String, String>, folder: &Path) -> Result<Self, ClientConfigError> {
-        vars.retain(|_, value| !value.trim().is_empty());
-        let has = |name: &&str| vars.contains_key(*name);
-        let (names_a_caller, names_a_board) = (CALLER.iter().any(has), has(&URL));
-        // A name alone may stand in the user's profile, for every project there is.
-        let has_a_token = has(&TOKEN) || has(&TOKEN_FILE);
-        let Some(project) = project::of(folder) else {
-            // With the plugin every project comes here, and most have no board.
-            let is_connected = has_a_token || names_a_board || !has(&PROJECT_DIR);
-            return match is_connected {
-                true => Self::from_vars(&vars),
-                false => Err(ClientConfigError::NotConnected),
+        let vars = given()?;
+        let Some(folder) = vars.get(PROJECT_DIR).map(PathBuf::from) else {
+            let here = project::place(&std::env::current_dir().unwrap_or_default());
+            return match here {
+                Place::Own(project) => Self::on_its_own(vars, &project),
+                Place::Member(member) if !names_a_token(&vars) => Self::on_the_board(vars, &member),
+                // An agent that says who it is, as before there were projects.
+                _ => Self::from_vars(&vars),
             };
         };
-        if !names_a_board && project.is_ours() && !project.is_running() {
-            return Err(ClientConfigError::NotRunning(shown(project.folder())));
-        }
-        vars.remove(PROJECT_DIR);
-        for (name, value) in project.for_a_caller() {
-            if !(names_a_caller && CALLER.contains(&&*name)) {
-                vars.entry(name).or_insert(value);
+        let here = match project::place(&folder) {
+            Place::New(_) if is_attended() => {
+                let entered = project::enter(&folder);
+                entered.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?
             }
+            here => here,
+        };
+        match here {
+            Place::Own(project) => Self::on_its_own(vars, &project),
+            Place::Member(member) => Self::on_the_board(vars, &member),
+            Place::New(_) => Err(ClientConfigError::NotConnected(NOT_YET)),
+            Place::LeftOut | Place::Nowhere => Err(ClientConfigError::NotConnected(LEFT_OUT)),
         }
+    }
+
+    /// For the project of `folder`, for somebody who only looks: nothing is written down.
+    pub fn for_project(folder: &Path) -> Result<Self, ClientConfigError> {
+        let mut vars = given()?;
+        let names_a_board = goes_elsewhere(&vars);
+        match project::place(folder) {
+            Place::Own(project) => Self::on_its_own(vars, &project),
+            Place::Member(member) => Self::on_the_board(vars, &member),
+            Place::New(_) | Place::Nowhere if names_a_board => {
+                let named = folder.to_string_lossy().into_owned();
+                vars.entry(PROJECT_DIR.into()).or_insert(named);
+                Self::from_vars(&vars)
+            }
+            Place::New(_) => Err(ClientConfigError::NotConnected(NOT_YET)),
+            Place::LeftOut | Place::Nowhere => Err(ClientConfigError::NotConnected(LEFT_OUT)),
+        }
+    }
+
+    // A variable goes before the same setting of the project, and one of the three that say who the caller is
+    // before all three. Which project it is no variable says: a project can bring variables along.
+
+    fn on_its_own(
+        mut vars: HashMap<String, String>,
+        project: &Project,
+    ) -> Result<Self, ClientConfigError> {
+        if !vars.contains_key(URL) && project.is_ours() && !project.is_running() {
+            return Err(ClientConfigError::NotRunning(project.whose()));
+        }
+        fill(&mut vars, project.for_a_caller());
         Self::from_vars(&vars)
+    }
+
+    fn on_the_board(
+        mut vars: HashMap<String, String>,
+        member: &Member,
+    ) -> Result<Self, ClientConfigError> {
+        if !goes_elsewhere(&vars) {
+            let board = project::the_board();
+            let board = board.filter(|board| !board.is_ours() || board.is_running());
+            let board =
+                board.ok_or_else(|| ClientConfigError::NotRunning("the board".to_owned()))?;
+            vars.extend(board.address().map(|url| (URL.into(), url)));
+        }
+        fill(&mut vars, member.for_a_caller());
+        let ClientConfig { address, caller } = Self::from_vars(&vars)?;
+        let caller = caller.of(Some(member.key().clone()));
+        Ok(ClientConfig { address, caller })
     }
 
     pub(super) fn from_vars(vars: &HashMap<String, String>) -> Result<Self, ClientConfigError> {
@@ -194,12 +228,38 @@ impl ClientConfig {
     }
 }
 
-/// The project of the session that the plugin's hooks run in, unless the session goes to a board of its own choice.
-pub(crate) fn plugin_project() -> Option<PathBuf> {
-    let vars = variables().ok()?;
-    let var = |name: &str| vars.get(name).filter(|value| !value.trim().is_empty());
-    let folder = var(PROJECT_DIR).filter(|_| var(URL).is_none())?;
-    Some(folder.into())
+/// The settings of the project, where no variable says something else.
+fn fill(vars: &mut HashMap<String, String>, settings: Settings) {
+    let names_a_caller = CALLER.iter().any(|name| vars.contains_key(*name));
+    vars.remove(PROJECT_DIR);
+    for (name, value) in settings {
+        if !(names_a_caller && CALLER.contains(&&*name)) {
+            vars.entry(name).or_insert(value);
+        }
+    }
+}
+
+fn names_a_token(vars: &HashMap<String, String>) -> bool {
+    vars.contains_key(TOKEN) || vars.contains_key(TOKEN_FILE)
+}
+
+/// The variables that say something.
+fn given() -> Result<HashMap<String, String>, ConfigError> {
+    let mut vars = variables()?;
+    vars.retain(|_, value| !value.trim().is_empty());
+    Ok(vars)
+}
+
+/// Whether the session has a board of its own choice: it names one, or has a token, which is one board's.
+fn goes_elsewhere(vars: &HashMap<String, String>) -> bool {
+    vars.contains_key(URL) || names_a_token(vars)
+}
+
+/// The folder of the session that the plugin's hooks run in, and whether that goes to a board of its own choice.
+pub(crate) fn plugin_project() -> Option<(PathBuf, bool)> {
+    let vars = given().ok()?;
+    let folder = vars.get(PROJECT_DIR)?;
+    Some((folder.into(), goes_elsewhere(&vars)))
 }
 
 /// Whether somebody is at the session of Claude Code that has started this. `claude -p` would wait for a hook
@@ -221,13 +281,7 @@ pub(crate) fn port_of(url: &str) -> Option<u16> {
 /// `Garden Shop` is `garden-shop`. A name without a letter that a role can have leaves `claude`.
 pub(crate) fn role_of(dir: &Path) -> Role {
     let name = dir.file_name().unwrap_or_default().to_string_lossy();
-    let name = name.to_ascii_lowercase();
-    let words = name.split(|c: char| !c.is_ascii_alphanumeric());
-    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    let name = words.join("-");
-    let name = name.trim_start_matches(|c: char| !c.is_ascii_lowercase());
-    let name = name[..name.len().min(32)].trim_end_matches('-');
-    let role = Role::new(name).or_else(|_| Role::new("claude"));
+    let role = Role::new(slug(&name)).or_else(|_| Role::new("claude"));
     role.expect("this name is well-formed")
 }
 

@@ -10,7 +10,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use super::text::{key_in, shown};
-use crate::model::Role;
+use crate::model::{ProjectKey, Role};
 
 const PREFIX: &str = "kbr_";
 const DIGITS: usize = 64;
@@ -26,17 +26,39 @@ pub enum Caller {
 }
 
 impl Caller {
-    /// For the one header that carries it.
-    pub(super) fn authorization(&self) -> String {
+    /// The same in `project` (ADR-0025). Without one it is the board's own project.
+    #[must_use]
+    pub fn of(self, project: Option<ProjectKey>) -> Self {
         match self {
-            Caller::Token(token) => format!("Bearer {}", token.0),
-            Caller::Role(role) => format!("Role {role}"),
+            Caller::Token(token) => Caller::Token(Token { project, ..token }),
+            Caller::Role(role) => Caller::Role(role.of(project)),
+        }
+    }
+
+    pub fn project(&self) -> Option<&ProjectKey> {
+        match self {
+            Caller::Token(token) => token.project.as_ref(),
+            Caller::Role(role) => role.project(),
+        }
+    }
+
+    /// For the one header that carries it. An older board refuses one with a project, and so nothing of this
+    /// project gets among the asks of the one that board is for.
+    pub(super) fn authorization(&self) -> String {
+        match (self, self.project()) {
+            (Caller::Token(token), Some(project)) => format!("Bearer {project}:{}", token.secret),
+            (Caller::Token(token), None) => format!("Bearer {}", token.secret),
+            (Caller::Role(role), _) => format!("Role {}", role.key()),
         }
     }
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub struct Token(String);
+pub struct Token {
+    secret: String,
+    /// The caller's. The token itself says only the role.
+    project: Option<ProjectKey>,
+}
 
 impl fmt::Debug for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -77,7 +99,10 @@ impl Token {
         if digits.len() != DIGITS || !digits.bytes().all(hex) {
             return Err(TokenError::NotOne(found_in.into()));
         }
-        Ok(Token(text.into()))
+        Ok(Token {
+            secret: text.into(),
+            project: None,
+        })
     }
 
     pub fn from_file(path: &Path) -> Result<Self, TokenError> {
@@ -118,7 +143,7 @@ mod tests {
     fn a_token_is_taken_in_its_exact_form_and_never_shown() {
         let text = format!("kbr_{}", "0f".repeat(32));
         let token = Token::parse(&format!("{text}\r\n"), "x").unwrap();
-        assert_eq!(token.0, text);
+        assert_eq!(token.secret, text);
         assert_eq!(format!("{token:?}"), "Token(..)");
         let split = format!("{}\r\nX-Evil: 1{}", &text[..20], &text[20..]);
         for bad in ["", "kbr_", &text[..67], &text.to_uppercase(), &split] {

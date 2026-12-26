@@ -12,8 +12,8 @@ use keelboard::blobs::{DirVolume, MemVolume, OPAQUE};
 use keelboard::browser::Browser;
 use keelboard::store::{MAX_ANSWER_DATA_BYTES, MAX_DOC_BYTES, MAX_TEMPLATE_BYTES, MAX_WORDS_CHARS};
 use keelboard::{
-    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, Pushed, Relayed,
-    Role, Store, Templates, Upload, Via, Volume,
+    AnswerIn, BlobId, BlobMeta, Error, LongText, Prepared, Problem, ProblemWhen, ProjectKey,
+    Pushed, Relayed, Role, Store, Templates, Upload, Via, Volume,
 };
 use serde_json::{json, Value};
 
@@ -1316,7 +1316,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 8);
+    assert_eq!(v, 9);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2725,8 +2725,10 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
         [&long],
     )
     .unwrap();
-    conn.execute_batch("drop table problems; drop table templates; pragma user_version = 4;")
-        .unwrap();
+    conn.execute_batch(
+        "drop table problems; drop table templates; drop table projects; pragma user_version = 4;",
+    )
+    .unwrap();
     drop(conn);
     let mut s = Store::open(&db).unwrap();
     s.settle(&ENG, "q", Some(1), None).unwrap();
@@ -2748,7 +2750,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 8, "an older build would open it");
+    assert_eq!(version, 9, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -3003,8 +3005,121 @@ fn a_schema_7_board_keeps_all_it_has_and_shuts_out_the_build_before() {
     drop(Store::open(&db).unwrap());
     assert_eq!(all(), before);
     let number = "select cast(user_version as text) from pragma_user_version";
-    assert_eq!(rows(number), ["8"]);
+    assert_eq!(rows(number), ["9"]);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- several projects on one board (ADR-0025) ----
+
+fn of(project: &str) -> Role {
+    ENG.clone().of(Some(ProjectKey::new(project).unwrap()))
+}
+
+fn ask_about(topic: &str) -> Value {
+    let mut ask = ask(&ENG, T1);
+    ask["refs"] = json!({ "topic": topic });
+    ask
+}
+
+/// Every way to an ask, with the id that another project's agents use for theirs, and with the whole one.
+#[test]
+fn the_same_role_and_id_in_two_projects_are_two_and_neither_reaches_the_other() {
+    let mut s = store();
+    let (shop, cafe) = (of("shop"), of("cafe"));
+    // The board's own project is a third one.
+    for role in [&shop, &cafe, &ENG] {
+        let pushed = s.push(role, "q1", ask_about("Colours"), None).unwrap();
+        assert_eq!(pushed.ask.version, 1, "it is new in {}", role.key());
+    }
+    s.answer_ask("shop:q1", answer(Some("a"), "", T1)).unwrap();
+    for role in [&cafe, &ENG] {
+        assert_eq!(s.unsettled(role).unwrap().len(), 0);
+        assert_eq!(s.owner_cursor(role).unwrap(), 0, "it wakes for nothing");
+        assert_eq!(s.list(Some(role), None).unwrap().len(), 1);
+        assert!(s.readable(role, "q1").unwrap().answer.is_none());
+        let settled = s.settle(role, "q1", Some(1), None);
+        assert!(matches!(settled, Err(Error::NotAnswered(_))));
+        for id in ["shop:q1", "nobody:q1", ":q1", "shop:shop:q1"] {
+            let missing = |refused: Result<(), Error>| {
+                assert!(
+                    matches!(refused, Err(Error::NotFound(_))),
+                    "{id}: {refused:?}"
+                );
+            };
+            missing(s.readable(role, id).map(drop));
+            missing(s.settle(role, id, Some(1), None).map(drop));
+            missing(s.withdraw(role, id, 1, "moot").map(drop));
+            missing(s.publish(role, id, 1).map(drop));
+            missing(s.relay(role, relayed(id, Some("a"), "yes")).map(drop));
+            missing(s.push(role, id, ask(&ENG, T1), Some(1)).map(drop));
+        }
+        // Nor does a new ask take the place of another project's.
+        let mut taking = ask(&ENG, T1);
+        taking["replaces"] = "shop:q1".into();
+        assert!(s.push(role, "q2", taking, None).is_err());
+    }
+    let mine = s.unsettled(&shop).unwrap();
+    assert_eq!((mine.len(), &*mine[0].ask.id), (1, "shop:q1"));
+    // As it stands in the link to the page.
+    s.settle(&shop, "shop:q1", Some(1), None).unwrap();
+    for id in ["cafe:q1", "q1"] {
+        assert_eq!(s.ask(id).unwrap().unwrap().doc["status"], "open");
+    }
+}
+
+#[test]
+fn an_ask_takes_the_place_of_one_of_its_own_project_and_ids_are_used_up_for_each() {
+    let mut s = store();
+    let (shop, cafe) = (of("shop"), of("cafe"));
+    for role in [&shop, &cafe] {
+        s.push(role, "old", ask(&ENG, T1), None).unwrap();
+    }
+    let mut newer = ask(&ENG, T1);
+    newer["replaces"] = "old".into();
+    for _ in 0..2 {
+        let pushed = s.push(&shop, "new", newer.clone(), None).unwrap();
+        assert_eq!(pushed.replaced.unwrap().ask.id, "shop:old");
+    }
+    assert_eq!(s.ask("shop:old").unwrap().unwrap().doc["replacedBy"], "new");
+    assert_eq!(s.ask("cafe:old").unwrap().unwrap().doc["status"], "open");
+    s.delete_now("shop:old").unwrap();
+    let used = s.push(&shop, "old", ask(&ENG, T1), None);
+    assert!(matches!(used, Err(Error::IdUsed(_))));
+    s.push(&ENG, "old", ask(&ENG, T1), None).unwrap();
+}
+
+#[test]
+fn a_file_of_another_project_can_not_be_named() {
+    let mut s = store();
+    let file = s.put_blob(b"plan", "image/png").unwrap().id;
+    let mut showing = ask(&ENG, T1);
+    showing["files"] = json!([{ "name": "plan.png", "url": file.url() }]);
+    s.push(&of("shop"), "q", showing.clone(), None).unwrap();
+    for role in [of("cafe"), ENG.clone()] {
+        let refused = s.push(&role, "q", showing.clone(), None);
+        assert!(matches!(refused, Err(Error::UnknownFile { .. })), "{role}");
+        assert!(s.readable_file(&role, "shop:q", file).is_err());
+    }
+}
+
+#[test]
+fn a_project_says_its_name_and_only_a_new_one_is_written_down() {
+    let mut s = store();
+    let links = [("pr".to_owned(), "https://a.example/{}".to_owned())].into();
+    for _ in 0..2 {
+        s.name_project(&of("shop"), " Garden Shop ", &links)
+            .unwrap();
+    }
+    let known = s.projects().unwrap();
+    assert_eq!((known.len(), &*known[0].name), (1, "Garden Shop"));
+    assert_eq!(known[0].ref_links, links);
+    assert_eq!(s.events_since(0, 10).unwrap().len(), 1);
+    for bad in ["", "  ", &"x".repeat(81)] {
+        assert!(s.name_project(&of("shop"), bad, &links).is_err());
+    }
+    // The board's own has its name from the board's settings.
+    s.name_project(&ENG, "Mine", &links).unwrap();
+    assert_eq!(s.projects().unwrap().len(), 1);
 }
 
 // ---- an answer from elsewhere (ADR-0021) ----
