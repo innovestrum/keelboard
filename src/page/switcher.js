@@ -7,6 +7,8 @@
 /** The width of a mark in the row with the room after it, and that of the key at the end. */
 const MARK = 27;
 const KEY = 28;
+/** From this width of the list on the line with the number has room for whole words and what waits elsewhere. */
+const ROOMY = 260;
 /** With more projects than this a field to look for one stands above the list. */
 const FEW = 7;
 /** The parts of the picture for each. */
@@ -232,10 +234,10 @@ function archiveWords() {
 /** The number, and beside it what is new in another project, or how much waits there. */
 function countWords() {
   const waiting = waitingIn(onlyProject);
-  const isShort = onlyProject !== null || !wide.matches;
-  const text = waiting ? t(isShort ? "list.waitingShort" : "list.waitingAll", { n: waiting }) : t("list.nothingShort");
+  const fresh = onlyProject === null ? undefined : [...cards.values()].find((card) => card.isNew && !isOfShown(card));
+  const isRoomy = wide.matches && (onlyProject === null || (!fresh && byId("list").getBoundingClientRect().width >= ROOMY));
+  const text = waiting ? t(isRoomy ? "list.waitingAll" : "list.waitingShort", { n: waiting }) : t("list.nothingShort");
   if (onlyProject === null) return [text, ""];
-  const fresh = [...cards.values()].find((card) => card.isNew && !isOfShown(card));
   if (fresh) return [text, t("list.newIn", { name: projectName(projectOf(fresh.ask)) }), fresh];
   // With nothing here the page leads on by itself: `showNothing`.
   const others = waiting && waitingIn(null) - waiting;
@@ -375,3 +377,11 @@ function longInRow() {
   const { width } = byId("list").getBoundingClientRect();
   return (name) => wide.matches && ruler.measureText(name).width > width - 24 - 16 - 31;
 }
+
+/** How many marks and words have room goes by the width of the list. */
+let widthThen = 0;
+new ResizeObserver(([{ contentRect: { width } }]) => {
+  if (Math.abs(width - widthThen) < 1) return;
+  widthThen = width;
+  if (isShared) renderHead();
+}).observe(byId("list"));

@@ -22,7 +22,7 @@ const CHOOSER = `(document.getElementById("chooser").open ? [...document.querySe
 const ELSEWHERE = `(document.getElementById("send-elsewhere").offsetParent ? document.getElementById("send-elsewhere").innerText : "")`;
 const AT = `(document.activeElement.closest(".row")?.querySelector(".names").innerText ?? document.activeElement.id)`;
 
-export function projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, seconds, pointAt, tapAt, comeBack, SEND, NOTE, away }) {
+export function projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, seconds, pointAt, tapAt, comeBack, size, SEND, NOTE, away }) {
   const named = (id, name, refLinks) => board("project", { id, name, refLinks });
   const middle = (page, selector) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
   async function click(page, selector) {
@@ -118,7 +118,7 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await go(page, "q2");
       await prepare(page, "q2", null, "half a note");
       await page.get(`${cardOf("cafe:q1")}.mark.click()`);
-      assert.deepEqual(await page.get(`[${NAME}, ${MARKS}, ${COUNT}, ${LIST}, ${OPENED}]`), ["Café Linden", "All GS [CL] BA", "2 wait · 3 elsewhere", { waiting: "cafe:q1,cafe:q2" }, "cafe:q1"]);
+      assert.deepEqual(await page.get(`[${NAME}, ${MARKS}, ${COUNT}, ${LIST}, ${OPENED}]`), ["Café Linden", "All GS [CL] BA", "2 asks wait · 3 elsewhere", { waiting: "cafe:q1,cafe:q2" }, "cafe:q1"]);
       assert.deepEqual(await page.get(ROWS), { "cafe:q1": "", "cafe:q2": "" }, "a row says what the title says");
       assert.equal(await page.get(`document.activeElement === ${part("cafe:q1", "heading")}`), true);
       await go(page, "cafe:q2");
@@ -185,6 +185,9 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await key(page, "KeyP", "KeyR", "KeyI");
       assert.deepEqual(await page.get(CHOOSER), ["RI rink New 1 Archive 0"]);
       await key(page, "Enter");
+      // In a narrower window fewer have room, at once.
+      await size(page, 800);
+      await page.until("the row is shorter", `(({ scrollWidth, clientWidth, children }) => scrollWidth <= clientWidth && children.length < 6)(document.getElementById("marks"))`);
       // The one that is chosen has its mark in the row, whatever its place.
       assert.deepEqual(await page.get(`[${NAME}, document.querySelector("#marks [aria-pressed=true]").innerText]`), ["rink", "RI"]);
       await key(page, "KeyP", "KeyZ", "KeyZ");
@@ -248,7 +251,7 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       assert.equal(await page.get(`[...document.querySelectorAll("#marks button")].at(-1).ariaLabel`), "Café Linden: 2 asks wait, with a new one");
       assert.equal(await page.get(`document.getElementById("announcer").textContent`), "New ask: Title cafe:q2 (project Café Linden, not in the list now)");
       await click(page, "#elsewhere");
-      assert.deepEqual(await page.get(`[${NAME}, ${OPENED}, ${MARKS}, ${COUNT}]`), ["Café Linden", "cafe:q2", "All GS [CL]", "2 wait · 1 elsewhere"]);
+      assert.deepEqual(await page.get(`[${NAME}, ${OPENED}, ${MARKS}, ${COUNT}]`), ["Café Linden", "cafe:q2", "All GS [CL]", "2 asks wait · 1 elsewhere"]);
       return page;
     },
 
