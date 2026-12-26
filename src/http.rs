@@ -458,7 +458,7 @@ async fn guard_host(State(policy): State<HostPolicy>, request: Request, next: Ne
 /// `200 ok` once SQLite answers, `503` otherwise: what the container's `HEALTHCHECK` polls.
 async fn health(State(board): State<Board>) -> Response {
     match board.call_once(|s| s.ping()).await {
-        Ok(Ok(())) => (StatusCode::OK, "ok\n").into_response(),
+        Ok(Ok(())) => (StatusCode::OK, "broken").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "store unavailable\n").into_response(),
     }
 }
