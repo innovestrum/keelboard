@@ -113,9 +113,9 @@ function chooseNumber({ key }) {
   if (!fullStage()) card.showOption(key);
 }
 
-function putOff() {
+function putOff({ timeStamp }) {
   const card = askInHand();
-  if (!card || performance.now() - openedAt < UNREAD) return;
+  if (!card || timeStamp - openedAt < UNREAD) return;
   focusAsk(card);
   card.postpone();
 }
@@ -141,8 +141,8 @@ function withBack() {
   return card && !card.part.back.hidden ? card : null;
 }
 
-function turnBack() {
-  if (performance.now() - openedAt < UNREAD) return;
+function turnBack({ timeStamp }) {
+  if (timeStamp - openedAt < UNREAD) return;
   const card = withBack();
   if (!fullStage()) focusAsk(card);
   card.turnBack();
@@ -285,7 +285,7 @@ function pressed(event) {
   // To another ask, a key may lead at any time: nothing is marked by that.
   if (isTyping(event) && !ASK_KEYS.includes(name)) return;
   if (control === byId("send-all") && opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
-  act();
+  act(event);
 }
 window.addEventListener("keydown", pressed);
 

@@ -306,12 +306,21 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await seconds(0.6);
       await keys(page, "KeyL");
       await page.until("the next one is open", `opened.ask.id === "two"`);
-      await keys(page, "KeyL");
+      // Also where the page is so busy that it hears of the key later.
+      const whileBusy = async (code) => {
+        const isBusy = page.get("{ const end = performance.now() + 700; while (performance.now() < end); } 0");
+        await goOnTyping(page, code);
+        await isBusy;
+      };
+      await whileBusy("KeyL");
       await seconds(0.3);
       assert.equal(await page.get(`${cardOf("two")}.answer`), null, "a second L meets an ask that nobody has read");
       await seconds(0.4);
       await keys(page, "KeyL");
       await page.until("later it does", `opened.ask.id === "three"`);
+      await page.get(`${cardOf("three")}.pick("b")`);
+      await whileBusy("Backspace");
+      assert.equal(await page.get(choice("three")), "b", "a Backspace right after it takes back what nobody has read");
       return page;
     },
 

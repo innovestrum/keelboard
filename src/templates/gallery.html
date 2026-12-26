@@ -148,7 +148,7 @@
       return best;
     };
     // By the style alone: a frame can hear late how wide it is, and out of sight a browser puts off what an observer has to say.
-    const rules = Array.from({ length: Math.min(many, MOST) }, (_, n) => `@media (min-width: ${n && (n + 1) * (LEAST + GAP) - GAP}px) { main { --columns: ${fitting(n + 1)}; } }`);
+    const rules = Array.from({ length: Math.max(1, Math.min(many, MOST)) }, (_, n) => `@media (min-width: ${n && (n + 1) * (LEAST + GAP) - GAP}px) { main { --columns: ${fitting(n + 1)}; } }`);
     document.head.append(part("style", {}, rules.join("\n")));
     main.classList.add("tiles");
     /** For a place that the page offers, which may be narrower than the frame. */

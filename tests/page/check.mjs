@@ -37,7 +37,7 @@ process.stdin.on("end", () => {
 /** In seconds: for all checks together, and for one: the longest takes 35 s on a computer that is free. */
 const [LIMIT, HANGS] = [300, 90];
 setTimeout(() => {
-  const why = running && ranFor() >= HANGS ? "this check hangs" : "none has failed here and none hangs, so the computer is too slow or too busy for all of them";
+  const why = running && ranFor() >= HANGS ? "this check hangs" : "none has failed here. Either the computer is too slow or too busy for all of them, or this check has just begun to hang";
   console.error(`the browser test takes longer than ${LIMIT} s: ${why}`);
   process.exit(1);
 }, LIMIT * 1_000).unref();
