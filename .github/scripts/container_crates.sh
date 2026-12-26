@@ -11,18 +11,19 @@ folder="${2:?$usage}"
 alpine="$(sed -n 's/^FROM \(alpine:[^ ]*\).*/\1/p' "$(dirname "$0")/../../Dockerfile")"
 mkdir -p "$folder"
 
-# --no-cache: a changed mount alone doesn't make Docker run a step again.
+# Not with --no-cache: Docker then gives the step an empty mount. A step that it has run before it doesn't run again, but
+# each runner is new.
 case "$1" in
   get)
-    docker build --no-cache --output "type=local,dest=$folder" - <<EOF
+    docker build --output "type=local,dest=$folder" - <<EOF
 FROM $alpine AS mount
-RUN --mount=type=cache,target=/src/target tar -cf /crates.tar -C /src/target .
+RUN --mount=type=cache,target=/src/target ls /src/target/*/release >/dev/null && tar -cf /crates.tar -C /src/target .
 FROM scratch
 COPY --from=mount /crates.tar /
 EOF
     ;;
   put)
-    docker build --no-cache -f - "$folder" <<EOF
+    docker build -f - "$folder" <<EOF
 FROM $alpine
 RUN --mount=type=bind,target=/from --mount=type=cache,target=/src/target tar -xf /from/crates.tar -C /src/target
 EOF
