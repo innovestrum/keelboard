@@ -11,7 +11,7 @@ It must have:
     what it needs in the options. `push` and `try` say in dataLacks what `data` lacks
 
 The ask that uses it (an option's key is one letter):
-  {"title": "Checkout", "question": "Which one goes live?", "context": ["A paragraph each."],
+  {"title": "Checkout", "question": "Which one goes live?",
    "options": [{"key": "a", "label": "Blue"}, {"key": "b", "label": "Red"}], "recommended": "a",
    "template": "<name>", "data": {"rows": [{"name": "Blue", "photo": {"path": "blue.png"}}]}}
 
@@ -30,7 +30,7 @@ The answer:
 - Each call replaces words and data together; {choice: "a"} alone only chooses. answer(null) takes all three back, {words: ""} only words and data.
 - `choice` beside words ties them to that option: with another one nothing can be sent. So a button for another brings new words or none: answer({choice: "a", words: ""}). Leave `choice` out if they are true with any.
 - Draw everything from ask.current, at the start and in onchange: outside, the owner can choose, or take words and data away: "" and null.
-- ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items still exist. Nothing is sent, new marks too, before the owner confirms on the page. `try` plays it if ask.json is a list of two asks, before and after.
+- ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items still exist. Nothing is sent, new marks too, before the owner confirms on the page. `try` plays it with a list of two asks in ask.json.
 - answer() returns {ok: true} or {ok: false, problem}. Other names are refused. Over a limit nothing goes: use maxlength.
 - It counts only while the owner clicks, drags or types in it, not from onchange.
 - `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB comes as dataBytes, whole in `mine <id>`. The owner can send an option alone: show what is missing.
@@ -46,6 +46,7 @@ Scripts may add them. After DOMContentLoaded, kb-media's `player` is its <video>
 Also:
 - Title, question, options, note and Send are around it.
 - preventDefault() keeps a key from the page: letters, digits, Enter, Space, Backspace, ←→, Alt+↑↓.
+- A copied `gallery` has tiles, no large picture.
 - 280 to 1280 px wide, as high as its content: no vh, sticky or fixed. Narrow: @media (max-width: 560px).
 - Bare HTML has the board's look, on --page. Colours: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
 - An ask: 64 KB at most. More is a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().

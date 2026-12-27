@@ -52,15 +52,15 @@ page of your own. Say the rest simply, and show it if they didn't understand.
        --files <dir>         save its files there
 
   template list              the forms an ask can name, each with an example of its data (a name with ? may be left out)
-  Take one that can show it. One nearly can: propose a change. None: a new one, if it will serve
-  again: it costs minutes and many tokens. The owner allows it on the board, then use it:
+  Take one that can show it. One nearly can: propose a change under its name. None: a new one, if it
+  will serve again: it costs minutes and many tokens. The owner allows it on the board, then use it:
   template guide             how to write one, 5 KB of text
   template try <file.html>   write a file that shows it in a browser, without a board
        --data <ask.json>     with this ask and its files; --out <file> names the file to write
   template save <name> <file.html>      ask the owner whether this project may use it; --version <n> to replace one
        --data <ask.json>     with this ask as the example they see
   template read <name> --out <file>     its file, to start another one from; --version <n> for an older one
-  template remove <name> --version <n>  ask the owner whether it may go; asks that are up keep it
+  template remove <name> --version <n>  ask the owner whether it may go, only if they want that; asks that are up keep it
 
   mcp                        the same as MCP tools, for a client that starts this
   doctor                     is all set up, and is the board closed to the network? In plain lines, not

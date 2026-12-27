@@ -92,10 +92,10 @@
       "type": "object",
       "properties": {
         "id": {"type": "string"},
-        "version": {"type": "integer", "description": "Of the ask"},
+        "version": {"type": "integer"},
         "choice": {"type": "string", "description": "Key of an option, unless the quote is the answer"},
         "choices": {"type": "array", "description": "Keys, for `several`"},
-        "quote": {"type": "string", "description": "Their own words. This, or a `link` to them"},
+        "quote": {"type": "string", "description": "Their own words. Or give `link`"},
         "link": {"type": "string"},
         "record": {"type": "string"}
       },
@@ -131,7 +131,7 @@
   },
   {
     "name": "template",
-    "description": "Forms for an ask's `data`: `list`. Take one that can show it. One nearly can: propose a change. None: a new one, if it will serve again: it costs minutes and many tokens. `guide`, `try`, `save`: the owner allows it on the board, then use it.",
+    "description": "Forms for an ask's `data`: `list`. Take one that can show it. One nearly can: propose a change under its name. None: a new one, if it will serve again: it costs minutes and many tokens. `guide`, `try`, `save`; the owner allows it before you use it. `remove` only if they want it.",
     "inputSchema": {
       "type": "object",
       "properties": {
