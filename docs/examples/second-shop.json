@@ -1,0 +1,37 @@
+{
+  "title": "The second shop",
+  "question": "Where do we open the second shop?",
+  "why": "Three places are free from March.",
+  "options": [
+    {"key": "a", "label": "Mill Lane 12", "detail": "Many people pass, and few customers of the first shop live here."},
+    {"key": "b", "label": "Station Square 3", "detail": "The most people, but they hurry to a train and carry bags."},
+    {"key": "c", "label": "Park Road 40", "detail": "Quiet and cheap. People come here on Sundays only."}
+  ],
+  "recommended": "a",
+  "template": "second-shop",
+  "data": {
+    "size": [520, 290],
+    "home": {"name": "First shop", "at": [230, 120]},
+    "scale": {"width": 100, "label": "500 m"},
+    "places": [
+      {"option": "a", "at": [360, 147], "way": "M230,120 L345,104 L360,147"},
+      {"option": "b", "at": [470, 255], "way": "M230,120 L246,235 L258,285 L395,262 L470,255", "left": true},
+      {"option": "c", "at": [97, 32], "way": "M230,120 L120,118 L97,32"}
+    ],
+    "facts": [
+      {"label": "Rent a month", "values": [{"option": "a", "n": 1900, "text": "€1,900"}, {"option": "b", "n": 2600, "text": "€2,600"}, {"option": "c", "n": 1200, "text": "€1,200"}]},
+      {"label": "People an hour", "values": [{"option": "a", "n": 900, "text": "900"}, {"option": "b", "n": 1400, "text": "1,400"}, {"option": "c", "n": 350, "text": "350"}]},
+      {"label": "From the first shop", "values": [{"option": "a", "n": 10, "text": "10 min"}, {"option": "b", "n": 25, "text": "25 min"}, {"option": "c", "n": 13, "text": "13 min"}]}
+    ],
+    "map": {
+      "park": ["M-5,-5 H78 L92,50 L103,98 L60,104 L-5,86 Z", "M425,110 L520,92 V150 L470,158 L432,150 Z"],
+      "water": ["M-20,222 C70,186 130,250 230,232 S390,176 540,196"],
+      "rail": ["M280,300 L400,281 L530,274"],
+      "street": ["M170,-5 L178,119 L189,221", "M288,-5 L290,112 L299,201", "M405,-5 L412,91 L425,170", "M470,-5 L476,80",
+        "M110,75 L230,66 L340,58 L520,28", "M128,165 L236,170 L305,163 L425,146", "M-5,165 L128,165", "M60,122 L66,205",
+        "M66,235 L72,300", "M196,250 L202,300", "M320,225 L330,272", "M-5,262 L138,262 L254,262", "M440,215 L445,257", "M500,215 L505,250", "M392,232 L530,222"],
+      "road": ["M-10,130 L120,118 L230,120 L345,104 L530,70", "M230,-10 L230,120 L246,235 L258,300", "M345,104 L372,185 L395,262 L402,300",
+        "M120,118 L97,32 L88,-10", "M120,118 L136,215 L142,300", "M142,290 L258,285 L395,262 L530,250"]
+    }
+  }
+}

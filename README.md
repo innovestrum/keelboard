@@ -40,21 +40,23 @@ calls a question an **ask**, and you can answer all of them [without the mouse](
 
 ## What an agent can show
 
-Some questions need more than words. An agent can show you:
-
-- **Before and after:** two pictures side by side, or one in place of the other at a click.
-- **A gallery:** several pictures, clips or sounds, and you choose one or several.
-- **A table:** the numbers behind each option.
-- **A form of your own:** if nothing else fits, an agent can make one, like the one with the slider.
-  You see it on the board first, and your project uses it only after your yes. It is shut off from the
-  rest of the page, and only you can send.
+To decide well, you have to understand the question first. When words aren't enough, an agent can show
+it to you, and so build a bridge:
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/compare-dark.png"><img src="assets/compare-light.png" alt="The old and the new basket of the shop side by side, with a button for each." width="400"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/gallery-dark.png"><img src="assets/gallery-light.png" alt="Three layouts for the page of a plant: one large, all three in a row below it, each with its own button." width="400"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/table-dark.png"><img src="assets/table-light.png" alt="A table of who pays for the delivery of large plants: orders, cost and what is left for the shop." width="400"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/form-dark.png"><img src="assets/form-light.png" alt="A slider for the order value from which delivery is free, with the number of orders and the cost for each value." width="400"></picture>
+  <img src="assets/bridge.svg" alt="Where do we open the second shop? On the left a wall of words: Mill Lane 12, €1,900 rent, 900 people, narrow gate, loud street. The agent shows each of them, as a map, bars, people, a gate that opens and a sound, and these are the stones of a bridge. You walk over it, see the shop and choose." width="800">
 </p>
+
+Both of these are on the real page. Press a place on the map to see its rent, how many people pass and
+the way there. Open the gate to see whether it hits you.
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/map-dark.png"><img src="assets/map-light.png" alt="A map of an invented town with the first shop and three places for the second. Mill Lane 12 is pressed: the way to it, its rent, the people who pass and the minutes on foot, each beside the other two places." width="400"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/gate-dark.png"><img src="assets/gate-light.png" alt="The gate of the yard from above, half open, in two ways. The one that swings out hits you where you stand, the one that slides doesn't." width="400"></picture>
+</p>
+
+An agent needs some minutes to make such a form, and your project uses it only after your yes. Ready
+from the start: a table, a gallery of pictures or sounds, and two pictures side by side.
 
 ## Light as a feather
 
