@@ -166,7 +166,7 @@ claude plugin install keelboard@keelboard
 In every session a pane "Board" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing, and take no tokens: Claude doesn't get to see them.
 
 - **Closed, the pane stays closed** in that conversation. `/board` opens it again, also while Claude works. If a command or a skill of yours has that name already, it is `/keelboard-board`.
-- **To turn both off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next session on.
+- **To turn both off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next start of Claude Code on.
 - **You can't answer there,** only on the board or in the chat.
 - **In a terminal narrower than 144 columns** the pane waits until you type `/board`, and comes up above the message box.
 - **None of it is there** with `claude -p`, in a session in the background, in a project that is left out, with a board that takes a key, and if the program or the board is older than the plugin. The line is missing where a role or a token is set: the board doesn't know then which session asks.

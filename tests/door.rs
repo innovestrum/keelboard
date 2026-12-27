@@ -486,16 +486,20 @@ fn a_poll_whose_key_ends_while_it_waits_gets_no_board() {
             fs::remove_file(b.owner.data_dir.join("access.db")).unwrap();
         }),
     ];
-    for (how, end) in ends {
+    for ((how, end), (path, version)) in ends
+        .into_iter()
+        .flat_map(|end| [("/api/board", "cursor"), ("/api/waiting", "version")].map(|at| (end, at)))
+    {
         let board = Served::new();
         let (addr, header) = (board.addr, board.owner.header());
-        let cursor = board.get("/api/board", &[&header]).2["cursor"].clone();
+        let since = board.get(path, &[&header]).2[version].to_string();
+        let since = since.trim_matches('"').to_owned();
         let poll = std::thread::spawn(move || {
-            let line = format!("GET /api/board?since={cursor}");
+            let line = format!("GET {path}?since={since}");
             reply(open(addr, &line, &[&header]))
         });
         std::thread::sleep(SETTLED);
-        assert!(!poll.is_finished(), "{how}: the poll didn't wait");
+        assert!(!poll.is_finished(), "{path}, {how}: the poll didn't wait");
         end(&board);
         board.store(|s| push(s, "secret"));
         let woken = poll.join().unwrap();

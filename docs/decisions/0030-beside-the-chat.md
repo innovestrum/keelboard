@@ -32,7 +32,7 @@ What the pane shows and nothing else: the board's language, and for each project
 
 ### When it asks
 
-One request is held for both the pane and the line. With the pane closed there is one only while Claude works, for 20 s after that, because the hook that puts a question up begins when the turn is over, and as long as a question of the session waits. Otherwise nothing is asked.
+One request is held for both the pane and the line. With the pane closed, or in a terminal behind the tab of another one, there is one only while Claude or a subagent works, for 20 s after that, because the hook that puts a question up begins when the turn is over, and as long as a question of the session waits, also while the board is off. Otherwise nothing is asked. Whether the pane is behind another in the desktop app, Claude Code's documentation doesn't say, so there it goes on asking.
 
 A session that has a set role or a token (`KEELBOARD_ROLE_NAME`, `KEELBOARD_TOKEN_FILE`) isn't known to the board ([0026](0026-roles-and-sessions.md)), so it has the pane and never the line.
 
@@ -42,7 +42,7 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 
 ### Closed, and off
 
-- **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing.
+- **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that, and `/resume` goes by what was said of the conversation it leads to. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing.
 - **`KEELBOARD_PANE=off`** behind `keelboard board` is for all projects, behind `keelboard join` for one, and what a project says goes first. It takes the line away as well: whoever wants none of it says so once.
 
 ## Rejected
@@ -60,7 +60,7 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 - **A crash or kill mid-operation:** nothing is kept but "closed". A board that restarts is asked again after a second, and is off after the second failure. If the module fails, Claude Code skips it and all else goes on.
 - **A concurrent or repeated call:** the pane is opened by its name, so there is one. A reply that comes after its request was given up is dropped. Two sessions write two keys.
 - **A hostile or malformed input:** an ask's id gets into a link only if it looks like one. A website reaches neither route: `/api/waiting` is refused as `/api/board` is, and `/open` tells it nothing. A repository can bring `KEELBOARD_URL` along, and with it a board of its own choice on this computer, as for every hook.
-- **A resource exhausted:** one connection for each session that shows the pane, of the 256 of a door. Each change of the board reads its open asks once for each of them.
+- **A resource exhausted:** one connection for each session that shows the pane, of the 256 of a door. Each change of the board reads its open asks once for each of them. The pane lists 50 asks and says how many more there are: past its limits Claude Code would draw nothing.
 
 ## Compliance
 

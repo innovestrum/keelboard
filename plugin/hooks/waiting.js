@@ -3,7 +3,7 @@
 
 const ID = /^[a-z0-9][a-z0-9:-]{0,99}$/
 // Control characters, and those that turn the direction of the text around.
-const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069]+/g
+const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]+/g
 
 export const plain = (text) => String(text ?? '').replace(UNSEEN, ' ').trim()
 

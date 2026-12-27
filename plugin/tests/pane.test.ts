@@ -8,13 +8,13 @@ const WORDS = {
   en: {
     'board.name': 'Board', 'list.nothingShort': 'Nothing waits', 'list.waitingAll': { one: '{n} ask waits', other: '{n} asks wait' },
     'project.none': 'Unnamed', 'pane.command': 'Show it', 'pane.looking': 'Looking…', 'pane.off': 'It is off', 'pane.all': 'Whole board',
-    'pane.own': 'Waits: “{question}”', 'pane.owns': { one: '{n} question waits', other: '{n} questions wait' }, 'pane.open': 'Open',
+    'pane.more': 'and {n} more', 'pane.own': 'Waits: “{question}”', 'pane.owns': { one: '{n} question waits', other: '{n} questions wait' }, 'pane.open': 'Open',
   },
   uk: {
     'board.name': 'Дошка', 'list.nothingShort': 'Нічого не чекає',
     'list.waitingAll': { one: '{n} питання чекає', few: '{n} питання чекають', many: '{n} питань чекають' },
     'project.none': 'Без назви', 'pane.command': 'Показати', 'pane.looking': 'Дивлюся…', 'pane.off': 'Не запущена', 'pane.all': 'Уся дошка',
-    'pane.own': 'Чекає: «{question}»', 'pane.owns': { one: '{n} чекає', few: '{n} чекають', many: '{n} чекають' }, 'pane.open': 'Відкрити',
+    'pane.more': 'і ще {n}', 'pane.own': 'Чекає: «{question}»', 'pane.owns': { one: '{n} чекає', few: '{n} чекають', many: '{n} чекають' }, 'pane.open': 'Відкрити',
   },
 }
 const TOLD = { board: 'http://127.0.0.1:18235', language: 'en', words: WORDS }
@@ -35,9 +35,9 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  * Claude Code around the plugin. `board()` is what the board says to a request: its JSON, a status, or null for one that
  * is off. One with a version is held until `board.changes()`.
  */
-function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], store = {}, taken = false } = {}) {
+function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
-  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
+  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, closed: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
   on('session.start', () => ({ cwd: '/work' }))
   on('session.attach', ($, e) => ({ clientId: e.clientId }))
@@ -63,7 +63,8 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
   on('store.set', ($, e) => { world.store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', ($, e) => { world.store.delete(e.key); return { value: undefined } })
   on('ui.open', () => { world.opened += 1; return { value: { isPlaced: true } } })
-  on('ui.close', () => ({ value: undefined }))
+  on('ui.close', () => { world.closed += 1; return { value: undefined } })
+  on('ui.panes', () => ({ value: [{ id: 'keelboard', title: '', isShown: world.isShown, isFocused: false, isPlaced: true }] }))
   on('http.fetch', async ($, e) => {
     world.asked.push({ url: (e.init?.method ?? 'GET') + ' ' + e.url, from: e.init?.headers?.['Keelboard-From'] })
     if (e.url.includes('?since=') && world.board) await new Promise<void>((go) => held.push(go))
@@ -71,7 +72,7 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
     const status = typeof world.board === 'number' ? world.board : 200
     return { value: { status, ok: status === 200, headers: {}, text: status === 200 ? JSON.stringify(world.board) : '' } }
   })
-  return Object.assign(world, { surfaces, changes: (to) => { world.board = to; held.splice(0).forEach((go) => go()) } })
+  return Object.assign(world, { surfaces, isShown, changes: (to) => { world.board = to; held.splice(0).forEach((go) => go()) } })
 }
 
 async function started($, world) {
@@ -211,6 +212,80 @@ test('while Claude works the board is asked, and a while after that no more', as
   expect(world.asked.length).toBe(asked)
 })
 
+test('the line is back after the board was off, with the pane closed and Claude idle', async ($, on) => {
+  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
+  await started($, world)
+  world.changes(null)
+  for (let tries = 0; tries < 4; tries += 1) await world.clock.advance(5_100)
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(hrefs(await tree(ui))).toEqual([])
+  await ui.unmount()
+  world.board = reply([OWN], 'v2')
+  await world.clock.advance(5_100)
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(hrefs(await tree(ui))).toEqual(['http://localhost:18235/open#a:own'])
+})
+
+test('a subagent that works alone counts as well', async ($, on) => {
+  const world = around(on, { store: { 'closed:s1': 1 } })
+  await started($, world)
+  await $.turn.start({ turnId: 'main', text: '' })
+  await $.turn.start({ turnId: 'sub', text: '', agentId: 'a1' })
+  await $.turn.complete({ turnId: 'main', reason: 'answer', answer: '', durationMs: 0, isAborted: false })
+  await world.clock.advance(60_000)
+  world.changes(reply([OWN], 'v2'))
+  await world.clock.advance(1_100)
+  expect(world.asked.at(-1)?.url).toMatch(/since=v2$/)
+})
+
+test('behind the tab of another pane nothing is asked, and in front of it again', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await world.clock.advance(5)
+  world.isShown = false
+  world.changes(reply(ASKS, 'v2'))
+  await world.clock.advance(5_000)
+  const asked = world.asked.length
+  await world.clock.advance(60_000)
+  expect(world.asked.length).toBe(asked)
+  world.isShown = true
+  await ui.unmount()
+  await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await world.clock.advance(5)
+  expect(world.asked.length).toBe(asked + 1)
+})
+
+test('after /resume the pane is as that conversation had it, closed or open', async ($, on) => {
+  const world = around(on, { store: { 'closed:s2': 1 } })
+  await started($, world)
+  await $.classic.SessionStart({ source: 'resume', session_id: 's2' })
+  expect([world.opened, world.closed]).toEqual([1, 1])
+  await $.classic.SessionStart({ source: 'resume', session_id: 's3' })
+  expect([world.opened, world.closed]).toEqual([2, 1])
+  // What was closed in one of them says nothing of the other.
+  await $.classic.SessionStart({ source: 'clear', session_id: 's4' })
+  expect([...world.store.keys()]).toEqual(['closed:s2'])
+})
+
+test('the start and the app at one moment ask the program once', async ($, on) => {
+  const world = around(on)
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  await world.clock.advance(1_100)
+  expect([world.programs, world.opened]).toEqual([1, 1])
+})
+
+test('of very many asks the pane lists the first, and says how many more there are', async ($, on) => {
+  const many = Array.from({ length: 70 }, (_, n) => ({ id: 'a:q' + n, title: 'x'.repeat(900) }))
+  const world = around(on, { board: { ...reply(many), projects: [{ name: 'A', asks: many }, { name: 'Last', asks: ASKS }] } })
+  await started($, world)
+  const drawn = await tree(await $.ui.mount({ ...PANE, surface: 'terminal' }))
+  expect(hrefs(drawn).length).toBe(51)
+  expect(drawn.includes('73 питання чекають') && drawn.includes('і ще 23')).toBe(true)
+  expect(drawn.includes('Last')).toBe(false)
+})
+
 test('after /clear the asks of the new conversation count, and a closed pane stays closed', async ($, on) => {
   const old = 40 * 24 * 60 * 60 * 1_000
   const world = around(on, { store: { 'closed:s1': old, 'closed:gone': 1 } })
@@ -238,6 +313,6 @@ test('words, links and texts by themselves', () => {
   expect([1, 2, 5, 11, 21, 22].map(says)).toEqual(['1 питання чекає', '2 питання чекають', '5 питань чекають', '11 питань чекають', '21 питання чекає', '22 питання чекають'])
   expect(speaker(WORDS, 'xx')('pane.own', { question: '{n} $& {question}' })).toBe('Waits: “{n} $& {question}”')
   expect(linkTo('http://localhost', 'q')).toBe('http://localhost/open#q')
-  expect([plain(null), plain(' a\u0000\u2066b ')]).toEqual(['', 'a b'])
+  expect([plain(null), plain(' a\u0000\u2066\u061cb ')]).toEqual(['', 'a b'])
   expect(taken({ projects: [{ name: 'a', asks: [{ id: 'A b' }] }] })[0].asks[0]).toEqual({ id: '', title: '', who: '', question: '' })
 })

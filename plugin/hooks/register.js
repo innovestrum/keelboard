@@ -8,6 +8,8 @@ const SOON = 1_000
 const LATER = 5_000
 /** The hook that puts a question of the chat on the board begins when the turn is over. */
 const AFTER_TURN = 20_000
+/** So many asks the pane lists. Past the limits of a drawing Claude Code would show none at all. */
+const MOST = 50
 /** As long as Claude Code keeps a conversation. */
 const KEPT = 30 * 24 * 60 * 60 * 1_000
 /** In the plugin's own store, with the session behind it: the owner has closed the pane there. */
@@ -26,15 +28,18 @@ let watching = null
 /** One look is to come, whatever is drawn. */
 let isDue = true
 let isPaneDrawn = false
+let isInTerminal = false
 let isPaneClosed = false
-let isWorking = false
-let quiet = null
+/** By the last reply. While the board is off it may still have one, and nothing else would look for it. */
+let hasOwn = false
+/** The turns that run or have just ended, those of subagents too: they ask in the session's name. */
+const turns = new Set()
 /** `/board`, or the longer one if another plugin or a skill of the owner's has that. */
 let command = null
 
 const waits = () => (seen?.isUp ? seen.projects.flatMap(({ asks }) => asks) : [])
 const ownOnes = () => waits().filter(({ question }) => question)
-const isNeeded = () => isDue || isPaneDrawn || isWorking || ownOnes().length > 0
+const isNeeded = () => isDue || isPaneDrawn || hasOwn || turns.size > 0
 const say = (name, values) => speaker(about.words, about.language)(name, values)
 
 /** The program finds the board as all other hooks of the plugin do. An older one, or none, says nothing. */
@@ -47,8 +52,13 @@ async function askProgram($) {
 
 /** Once, and only where something can be drawn: not in `claude -p`. The app comes a moment after the start. */
 async function begin($) {
-  if (hasAsked || (await $.session.surfaces()).length === 0) return
+  if (hasAsked) return
+  // At once: the start and the app can come here together.
   hasAsked = true
+  if ((await $.session.surfaces()).length === 0) {
+    hasAsked = false
+    return
+  }
   session = await $.session.id()
   about = await askProgram($)
   if (about) watch($)
@@ -64,6 +74,11 @@ async function arrive($) {
     command = 'keelboard-board'
     return $.command.register({ name: 'keelboard-board', ...spec })
   })
+}
+
+/** Not behind the tab of another pane. When it comes to the front it is drawn, and that begins anew. */
+async function isPaneShown($) {
+  return (await $.ui.panes()).some(({ id, isShown }) => id === PANE && isShown)
 }
 
 const openPane = ($) => $.ui.open({ id: PANE, title: say('board.name'), columns: 42 })
@@ -119,6 +134,7 @@ async function look($, mine) {
     // A board that is started elsewhere can speak another one than the program knows of.
     about.language = reply.language
     show($, { isUp: true, projects })
+    hasOwn = ownOnes().length > 0
   } catch {
     if (watching !== mine) return
     // Without a version it answers at once when it is back.
@@ -133,6 +149,7 @@ async function look($, mine) {
   }
   // Without a pane or a command there is still the line.
   if (isFirst && seen) await arrive($).catch(() => {})
+  if (isPaneDrawn && isInTerminal) isPaneDrawn = await isPaneShown($)
   if (watching !== mine) return
   if (isNeeded()) $.clock.after(pause, () => look($, mine))
   else watching = null
@@ -142,13 +159,20 @@ async function look($, mine) {
 async function moveTo($, { session_id: id, source }) {
   session = id
   if (!about) return
-  // After `/clear` it goes on in the same window, and what is closed there stays so.
-  if (isPaneClosed && source !== 'resume') await keepClosed($)
   watching?.abort()
   watching = null
   version = null
   isDue = true
   watch($)
+  if (source !== 'resume') {
+    // The same window goes on, and what is closed there stays so.
+    if (isPaneClosed) await keepClosed($)
+    return
+  }
+  isPaneClosed = Boolean(await $.store.get(CLOSED + session))
+  if (!isPaneClosed) return openPane($)
+  isPaneDrawn = false
+  await $.ui.close({ id: PANE })
 }
 
 async function keepClosed($) {
@@ -178,22 +202,16 @@ export function register(on) {
 
   // While Claude works, something can go up at any moment. Else nothing is asked with the pane closed.
   on('turn.start', ($, e, next) => {
-    if (e.agentId === undefined) {
-      quiet?.cancel()
-      isWorking = true
-      watch($)
-    }
+    turns.add(e.turnId)
+    watch($)
     return next(e)
   })
 
   on('turn.complete', ($, e, next) => {
-    if (e.agentId === undefined) {
-      quiet?.cancel()
-      quiet = $.clock.after(AFTER_TURN, () => {
-        isWorking = false
-        rest()
-      })
-    }
+    $.clock.after(AFTER_TURN, () => {
+      turns.delete(e.turnId)
+      rest()
+    })
     return next(e)
   })
 
@@ -242,13 +260,16 @@ export function register(on) {
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== PANE) return next(e)
     isPaneDrawn = true
+    isInTerminal = e.surface === 'terminal'
     watch($)
     const { Box, Text, Link } = $.ui.resolve(e)
     const line = (text, props = {}) => Text({ ...props, children: [text] })
 
     if (!seen) return line(about ? say('pane.looking') : '…', { dimColor: true })
     if (!seen.isUp) return line(say('pane.off'), { dimColor: true })
-    const count = waits().length
+    const all = waits()
+    const count = all.length
+    const drawn = new Set(all.slice(0, MOST))
     const summary = count ? say('list.waitingAll', { n: count }) : say('list.nothingShort')
     if (e.props.placement === 'widget') return line(summary)
 
@@ -259,21 +280,21 @@ export function register(on) {
         Box({
           flexDirection: 'row',
           flexWrap: 'wrap',
-          justifyContent: 'space-between',
+          // Not at the right edge: in the app that was cut.
           columnGap: 2,
           children: [
             line(summary, count ? { weight: 'semibold' } : { dimColor: true }),
             Text({ children: [Link({ href: linkTo(about.board), label: say('pane.all') })] }),
           ],
         }),
-        ...seen.projects.map(({ name, asks }) =>
+        ...seen.projects.filter(({ asks }) => asks.some((one) => drawn.has(one))).map(({ name, asks }) =>
           Box({
             flexDirection: 'column',
             // A step for the app. The terminal has no room smaller than a row.
             rowGap: 'xs',
             children: [
               line(name || say('project.none'), { dimColor: true, size: 'caption' }),
-              ...asks.map(({ id, title, who }) =>
+              ...asks.filter((one) => drawn.has(one)).map(({ id, title, who }) =>
                 Box({
                   flexDirection: 'column',
                   children: [
@@ -285,6 +306,7 @@ export function register(on) {
             ],
           }),
         ),
+        ...(count > MOST ? [line(say('pane.more', { n: count - MOST }), { dimColor: true })] : []),
       ],
     })
   })

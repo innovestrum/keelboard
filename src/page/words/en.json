@@ -654,6 +654,7 @@
   "pane.looking": "Looking at the board…",
   "pane.off": "The board is off",
   "pane.all": "Whole board",
+  "pane.more": "and {n} more on the board",
   "pane.own": "Waits on the board: “{question}”",
   "pane.owns": {
     "one": "{n} question of this chat waits on the board",
