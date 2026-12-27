@@ -52,13 +52,9 @@ async function askProgram($) {
 
 /** Once, and only where something can be drawn: not in `claude -p`. The app comes a moment after the start. */
 async function begin($) {
-  if (hasAsked) return
-  // At once: the start and the app can come here together.
+  // In this order: the start and the app can come here together, and either may be the one that sees the app.
+  if ((await $.session.surfaces()).length === 0 || hasAsked) return
   hasAsked = true
-  if ((await $.session.surfaces()).length === 0) {
-    hasAsked = false
-    return
-  }
   session = await $.session.id()
   about = await askProgram($)
   if (about) watch($)
@@ -76,9 +72,10 @@ async function arrive($) {
   })
 }
 
-/** Not behind the tab of another pane. When it comes to the front it is drawn, and that begins anew. */
-async function isPaneShown($) {
-  return (await $.ui.panes()).some(({ id, isShown }) => id === PANE && isShown)
+/** Behind the tab of another pane, with nothing else to ask for. Only the terminal is known to say it. */
+async function isHidden($) {
+  if (isDue || hasOwn || turns.size > 0 || !isInTerminal) return false
+  return !(await $.ui.panes()).some(({ id, isShown }) => id === PANE && isShown)
 }
 
 const openPane = ($) => $.ui.open({ id: PANE, title: say('board.name'), columns: 42 })
@@ -115,6 +112,12 @@ function rest() {
 }
 
 async function look($, mine) {
+  if (watching !== mine) return
+  if (await isHidden($)) {
+    // Whether it is drawn anew when it comes to the front, Claude Code doesn't promise.
+    $.clock.after(SOON, () => look($, mine))
+    return
+  }
   let pause = SOON
   const isFirst = seen === null
   try {
@@ -149,7 +152,6 @@ async function look($, mine) {
   }
   // Without a pane or a command there is still the line.
   if (isFirst && seen) await arrive($).catch(() => {})
-  if (isPaneDrawn && isInTerminal) isPaneDrawn = await isPaneShown($)
   if (watching !== mine) return
   if (isNeeded()) $.clock.after(pause, () => look($, mine))
   else watching = null
@@ -162,6 +164,7 @@ async function moveTo($, { session_id: id, source }) {
   watching?.abort()
   watching = null
   version = null
+  hasOwn = false
   isDue = true
   watch($)
   if (source !== 'resume') {

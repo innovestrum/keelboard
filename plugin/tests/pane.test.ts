@@ -35,7 +35,7 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  * Claude Code around the plugin. `board()` is what the board says to a request: its JSON, a status, or null for one that
  * is off. One with a version is held until `board.changes()`.
  */
-function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, store = {}, taken = false } = {}) {
+function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
   const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, closed: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
@@ -45,7 +45,11 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('session.id', () => ({ value: world.id }))
-  on('session.surfaces', () => ({ value: world.surfaces }))
+  on('session.surfaces', async () => {
+    const value = world.surfaces
+    if (slow) await clock.sleep(slow)
+    return { value }
+  })
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work' } }))
   on('process.run', ($, e) => {
     world.programs += 1
@@ -249,11 +253,11 @@ test('behind the tab of another pane nothing is asked, and in front of it again'
   const asked = world.asked.length
   await world.clock.advance(60_000)
   expect(world.asked.length).toBe(asked)
+  // And without a word from Claude Code that it is in front.
   world.isShown = true
-  await ui.unmount()
-  await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await world.clock.advance(5)
+  await world.clock.advance(1_100)
   expect(world.asked.length).toBe(asked + 1)
+  await ui.unmount()
 })
 
 test('after /resume the pane is as that conversation had it, closed or open', async ($, on) => {
@@ -274,6 +278,28 @@ test('the start and the app at one moment ask the program once', async ($, on) =
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await world.clock.advance(1_100)
   expect([world.programs, world.opened]).toEqual([1, 1])
+})
+
+test('an app that comes while the start still looks for one is not missed', async ($, on) => {
+  const world = around(on, { surfaces: [], slow: 1_000 })
+  await $.session.start({ surface: null, isInteractive: false, cwd: '/work' })
+  await world.clock.advance(5)
+  world.surfaces = ['desktop']
+  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
+  for (let n = 0; n < 5; n += 1) await world.clock.advance(1_000)
+  expect([world.programs, world.opened]).toEqual([1, 1])
+})
+
+test('a conversation that begins while the board is off has no question of the one before', async ($, on) => {
+  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
+  await started($, world)
+  world.changes(null)
+  for (let tries = 0; tries < 3; tries += 1) await world.clock.advance(5_100)
+  await $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+  for (let tries = 0; tries < 3; tries += 1) await world.clock.advance(5_100)
+  const asked = world.asked.length
+  await world.clock.advance(60_000)
+  expect(world.asked.length).toBe(asked)
 })
 
 test('of very many asks the pane lists the first, and says how many more there are', async ($, on) => {
