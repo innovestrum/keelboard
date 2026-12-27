@@ -1,7 +1,7 @@
 # 0029: The owner's answer wakes a closed session
 
-- Status: Proposed
-- Issue: #24, step 3c. The owner has said yes to waking closed sessions, and to it being on from the start ([#24](https://github.com/innovestrum/keelboard/issues/24)). The points under [What a woken session may do](#what-a-woken-session-may-do) are theirs to confirm
+- Status: Accepted (owner, 2026-12-27, [#24 decision](https://github.com/innovestrum/keelboard/issues/24#issuecomment-8118776449))
+- Issue: #24, step 3c. The owner has said yes to waking closed sessions, and to it being on from the start ([#24](https://github.com/innovestrum/keelboard/issues/24)).
 - Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
 - Builds on: [0018](0018-claude-code-plugin.md), [0020](0020-trace-of-an-answer.md), [0025](0025-one-board-for-all-projects.md)
 
