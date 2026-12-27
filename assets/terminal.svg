@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 662" width="460" height="662" role="img" aria-labelledby="t d">
-  <title id="t">A question of the agent, in the terminal</title>
+  <title id="t">You answer on the board, and the chat goes on</title>
   <desc id="d">1: Claude Code in a terminal. In the chat the agent asks, do we keep guest orders? Below it is a link, on the board. A pane at the right shows the two asks that wait, from two projects, and a line above the message box says that this one waits on the board. 2: You press the link, and on the board you write, keep them. 3: The line is gone, one ask waits, and the agent goes on: good, I keep them and repair them.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
@@ -8,8 +8,8 @@
     </linearGradient>
   </defs>
   <style>
-    /* Text never moves or hides. Base styles are the final frame; every animation shares one 16s loop, the same as in
-       desktop.svg: step 1 at 0.6s with its three places until 3.4s, the press at 5s, step 2 at 6s, step 3 at 9.3s,
+    /* One of the two ways of an answer; desktop.svg has the other. Text never moves or hides. Base styles are the final
+       frame; every animation shares one 16s loop, the same as there: step 1 at 0.6s with its three places until 3.4s, the press at 5s, step 2 at 6s, step 3 at 9.3s,
        then the finished picture for 5.6s. Made to be shown 400 wide, two side by side. */
     text { font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: #f3f7fc; }
     .m text { font-family: Menlo, Consolas, 'DejaVu Sans Mono', monospace; }
@@ -39,7 +39,7 @@
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
   </style>
   <rect x="1" y="1" width="458" height="660" rx="22" fill="url(#sea)" stroke="#3a527f"/>
-  <text x="20" y="42" font-size="22" class="b">In the terminal</text>
+  <text x="20" y="42" font-size="22" class="b">Answer on the board</text>
 
   <!-- ===== 1: the window while the question waits ===== -->
   <rect x="10" y="60" width="440" height="260" rx="8" fill="#101a2e" stroke="#4d6592" stroke-width="2"/>
@@ -48,6 +48,7 @@
   <circle cx="32" cy="77" r="12" fill="#a9c4f5"/>
   <text x="32" y="83" font-size="16" text-anchor="middle" class="b ink">1</text>
   <text x="52" y="83" font-size="18" class="b agent">The agent asks</text>
+  <text x="438" y="83" font-size="15" text-anchor="end" class="soft">Terminal</text>
   <rect x="316" y="95" width="133" height="176" fill="#1c2a49"/>
   <path d="M316,95 V271" stroke="#9fb6e0" stroke-width="2"/>
   <rect x="12" y="104" width="303" height="26" fill="#22304f"/>
@@ -104,6 +105,7 @@
   <circle cx="32" cy="495" r="12" fill="#8ee0bb"/>
   <text x="32" y="501" font-size="16" text-anchor="middle" class="b ink">3</text>
   <text x="52" y="501" font-size="18" class="b ok">The agent goes on</text>
+  <text x="438" y="501" font-size="15" text-anchor="end" class="soft">Terminal</text>
   <rect x="316" y="513" width="133" height="87" fill="#1c2a49"/>
   <path d="M316,513 V600" stroke="#9fb6e0" stroke-width="2"/>
   <path d="M21,613 l6,6 l-6,6" fill="none" stroke="#b9c8e2" stroke-width="2.500"/>
