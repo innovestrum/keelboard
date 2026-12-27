@@ -4,7 +4,7 @@
 - Issue: #183, part of #142. Decided by the owner there ([session and role](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8101381575), 2026-12-26): one project can have several coordinators and many agents, nothing is set up, and the agent that works chooses its role itself
 - Changes: in [0014](0014-agent-calls.md) and [0001](0001-rust-sqlite-event-log.md) that a role alone says whose an ask is. For a session that is known it is the session, and then the role
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): the owner's answer wakes a closed session of Claude Code, the hooks also write down what that takes, and a session's record is kept for 30 days
-- Changed by #230 (proposed): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
+- Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
 - Builds on: [0018](0018-claude-code-plugin.md), [0024](0024-every-question-on-the-board.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context

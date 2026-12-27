@@ -4,7 +4,7 @@
 - Issue: #141. What the owner decided is there: a trace in place of a lock, as small as possible
 - Changed by [0021](0021-relayed-answer.md) (#145): one more `kind`, `relayed`, and one more `auth` of that name
 - Changed by [0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175) (#175, accepted, owner, 2026-12-27): an ask that changes a project's templates takes only an answer whose `via.kind` is `page`. It is still a trace and no proof: a program that sends the page's sign gets through
-- Changed by #230 (proposed): the board says with such an answer [what to do about it](#what-to-do-about-it-230)
+- Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): the board says with such an answer [what to do about it](#what-to-do-about-it-230)
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0019](0019-two-doors.md). What it adds to them: [below](#what-this-moves)
 
 ## Context
