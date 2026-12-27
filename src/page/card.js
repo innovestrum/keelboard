@@ -101,7 +101,10 @@ window.addEventListener("pointerdown", ({ target }) => {
   if (!asking?.part.remove.contains(target)) asking?.arm(false);
 }, true);
 window.addEventListener("keydown", ({ key }) => {
-  if (key === "Escape") asking?.arm(false);
+  if (key !== "Escape" || !asking) return;
+  const card = asking;
+  card.arm(false);
+  card.leaveBin();
 }, true);
 // The press was in the frame of a template.
 window.addEventListener("blur", () => asking?.arm(false));
@@ -567,7 +570,10 @@ class Card {
       this.tell("");
     }
     // The owner was asked about it as it stood.
-    if (text !== this.shown || answered) this.arm(false);
+    if (this.armed && (text !== this.shown || answered)) {
+      this.arm(false);
+      this.leaveBin();
+    }
     if (text !== this.shown) {
       this.shown = text;
       this.part.title.textContent = this.part.heading.textContent = ask.title;
@@ -1032,6 +1038,14 @@ class Card {
     announce(armed ? t("answer.removeAgain") : "");
   }
 
+  /** A mouse has put the focus on the button of an ask that isn't the open one. There the next Enter would ask again. */
+  leaveBin() {
+    const { remove } = this.part;
+    if (document.activeElement !== remove || remove.tabIndex === 0) return;
+    if (opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
+    else remove.blur();
+  }
+
   /** What the button takes along, and from now on it is on its way. */
   leaveWith() {
     const { createdAt, version } = this.ask;
@@ -1122,6 +1136,7 @@ class Card {
     const body = { for: this.ask.createdAt };
     const { saved, code, text } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     this.arm(false);
+    this.leaveBin();
     if (saved || code === "not_found") {
       this.discard();
       announce(t("answer.removed"));
@@ -1176,9 +1191,6 @@ class Card {
   discard() {
     const near = nextAfter(this) ?? nearest(this);
     const held = this.holds(document.activeElement);
-    // The owner has removed it from beside the one they are at.
-    const isBeside = document.activeElement === this.part.remove && opened && opened !== this && !place().archive;
-    this.arm(false);
     this.stage?.stop();
     this.gallery?.stop();
     keepDraft(this.key, null);
@@ -1190,7 +1202,6 @@ class Card {
     // An ask that has just come gets its row with this.
     count();
     const isShown = near === opened && !place().archive;
-    if (isBeside) opened.part.heading.focus({ preventScroll: true });
-    else if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
+    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
   }
 }

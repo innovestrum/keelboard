@@ -334,7 +334,7 @@ function keepFocus(focused, owner) {
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
   if (!owner.expanded) {
     // Else the ask itself has gone to the background with its focus.
-    if (focused === owner.part.remove) owner.part.head.focus({ preventScroll: true });
+    if (focused === owner.part.remove && document.activeElement === document.body) owner.part.head.focus({ preventScroll: true });
     return;
   }
   const options = [...owner.part.options.querySelectorAll("input:enabled")];

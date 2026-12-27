@@ -295,10 +295,10 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
               button.textContent = t("answer." + word);
               const letters = document.createRange();
               letters.selectNodeContents(button);
-              // The letter of its key stands behind the word, and that of "Take back" only where it has room.
+              // The width of the button is a whole number here. The letter of its key stands behind the word, and that of "Take back" only where it has room.
               const key = name === "back" ? 0 : parseFloat(getComputedStyle(button, "::after").width) || 0;
               const room = button.clientWidth - letters.getBoundingClientRect().width - (key && key + 4);
-              if (room < 2 * parseFloat(getComputedStyle(button).paddingLeft) || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
+              if (room + 0.5 < 2 * parseFloat(getComputedStyle(button).paddingLeft) || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
             }
             return { row, tight };
           })()`);

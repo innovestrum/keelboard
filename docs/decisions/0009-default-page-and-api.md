@@ -311,12 +311,12 @@ The owner had typed "explain it better" by hand, and asked for a button that eve
 
 "Remove ask" stood beside "Take back" in the same grey, and the owner found the two very easy to mix up. One undoes what is prepared, the other takes the whole ask off the board, for good.
 
-- **A small bin in the row of the list,** at the right end of its second line: on the open ask, and with a mouse on the one that it points at. In one column there is no pointer, and only the open ask has it. An ask that has ended has none.
+- **A small bin in the row of the list,** at the right end of its second line: on the open ask, and with a mouse on the one that it points at. With a finger only the open ask has it. An ask that has ended has none.
 - **It asks once more in the same place,** "Remove without answering?" or "Remove with its answer?". Where that has no room in one line it takes two, in the height of the second line, so no row gets higher. On a phone it then has the whole width of its card.
 - **A press on the bin of another ask opens nothing** and leaves what is prepared where it is. While it asks, the row of that ask has a red frame. A screen reader hears the title with the question.
 - **The second press goes by the ask, not by the place.** The list may move between the two, with an answer from another device say. What has slid under the pointer is then asked about at most. The question ends with Escape, a press anywhere else, the way to another ask, and when its ask changes, gets an answer, ends or leaves the list. The second click of a double click doesn't count, nor does a held Enter.
 - **What the board refused, or gave no reply to,** is said in the row as "Not removed", because the ask may not be the open one. The reason stands in the ask.
-- **By keyboard it is one stop,** behind the row of the open ask. It has no key: a letter that removes would be pressed by accident. After the removal the focus is on the title of the open ask, never on another bin.
+- **By keyboard it is one stop,** behind the row of the open ask. It has no key: a letter that removes would be pressed by accident. After the removal, and when a question about another ask is cancelled, the focus is on the title of the open ask, never on another bin.
 - **A thumb gets 44 px in the corner of the card.** That card is open already, so a press beside the bin would do nothing else there. A swipe that begins on it still moves the list.
 - **A row without a second line,** in a list of one project, has the bin at the end of the title. Only a title whose last line is full gets one more line, and it has that always, not only while the bin shows. There the question covers the end of the title.
 

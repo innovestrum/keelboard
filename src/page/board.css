@@ -122,7 +122,8 @@ button.armed { color: var(--danger); }
 .bin > span:empty { display: none; }
 .item[aria-current="true"] ~ .bin, .bin:is(.armed, :focus) { display: flex; }
 .item:is([aria-current="true"], :has(~ .bin:is(.armed, :focus))):has(~ .bin:not([hidden])) .sub { padding-right: 32px; }
-@media (hover: hover) {
+/* Not where only a finger is: its tap leaves a hover, and would meet the button in place of the row. */
+@media (hover: hover) and (pointer: fine) {
   li:hover > .bin { display: flex; }
   li:hover > .item:has(~ .bin:not([hidden])) .sub { padding-right: 32px; }
   .bin:not(.armed):hover { color: var(--text); }
@@ -139,7 +140,7 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 @media (width < 1200px) {
   .bin.armed { right: 5px; max-width: calc(100% - 10px); font-size: 12px; }
   .bin.armed .icon { display: none; }
-  .bin.armed > span { padding: 1px 6px; }
+  .bin.armed > span { padding: 1px 4px; }
 }
 /* A finger gets 44 px of the row's own corner, where a press does nothing else. */
 @media not ((hover: hover) and (pointer: fine)) {

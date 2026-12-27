@@ -1,7 +1,7 @@
 // The button that removes an ask, in its row of the list (#225). `check.mjs` runs these with its own helpers.
 
 import assert from "node:assert/strict";
-import { cardOf, part, tapAt } from "./templates.mjs";
+import { bringIntoSight, cardOf, part, tapAt } from "./templates.mjs";
 
 const OPENED = `(opened?.ask.id ?? null)`;
 /** The rows from the top, as the eye finds them. */
@@ -114,7 +114,8 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
     },
 
     async "remove: a double click, a held key and whatever leads elsewhere remove nothing"() {
-      const page = await boardOf([["one"], ["two"], ["cafe:three"]], { name: "Guest shop" });
+      const table = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
+      const page = await boardOf([["one", table], ["two"], ["cafe:three"]], { name: "Guest shop" });
       const at = await toBin(page, "two");
       const ask = async (id = "two") => {
         await page.get(`asking?.arm(false)`);
@@ -130,6 +131,16 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
         "Escape, wherever the focus is": async () => {
           await page.get("opened.part.note.focus()");
           await page.press("Escape");
+        },
+        "Escape after the mouse": async () => {
+          await page.press("Escape");
+          assert.equal(await page.get("document.activeElement === opened.part.heading"), true, "the next Enter would ask again");
+        },
+        "a press in the frame of a template": async () => {
+          await page.until("the template runs", "opened.stage?.ready === true");
+          await bringIntoSight(page, "one");
+          await clickAt(page, await middle(page, "opened.stage.frame"));
+          await page.until("the frame has the focus", `document.activeElement.matches(".stage .frame")`);
         },
         "a press on the page": () => clickAt(page, { x: 700, y: 600 }),
         "the next ask": () => page.get("goAlong(1)"),
