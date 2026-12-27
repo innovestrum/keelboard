@@ -67,7 +67,15 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
             return Err(Left::TimeOver);
         }
         if !is_left_noted {
-            is_left_noted = waiting.note_left().is_ok();
+            match waiting.note_left() {
+                Ok(()) => is_left_noted = true,
+                // It takes no question of this session's either until it is back.
+                Err(e) if e.class() == Class::Away && started.elapsed() < START => {
+                    thread::sleep(PAUSE.min(left));
+                    continue;
+                }
+                Err(e) => return Err(e.into()),
+            }
         }
         // It would only lie in the queue there, and be gone with the session.
         if waiting.is_untouched() {
@@ -163,11 +171,16 @@ impl Waiting {
     }
 
     /// To be called before the session can have put up another one.
-    fn note_left(&self) -> Result<(), Left> {
+    fn note_left(&self) -> Result<(), ClientError> {
         let own = self.client.own_asks(None, CALL)?.1;
         let own = own.into_iter().flatten().map(|ask| ask.id);
         let left: Vec<_> = own.filter(|id| has_its_own_hook(id)).collect();
-        leave(&self.session, &left).map_err(Left::Unwatched)
+        if let Err(e) = leave(&self.session, &left) {
+            eprintln!(
+                "keelboard: what the session has left on the board can't be written down: {e}"
+            );
+        }
+        Ok(())
     }
 
     /// At once, or once the owner has done something after `since`.

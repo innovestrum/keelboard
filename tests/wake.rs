@@ -1352,14 +1352,32 @@ fn a_copy_that_no_program_is_left_for_holds_back_no_answer() {
     let computer = Computer::new();
     let mut copy = computer.copy_of_app("q");
     copy.push("next");
-    let (program, away) = (computer.home.0.join(".local/bin/claude"), "away");
-    fs::rename(&program, computer.home.0.join(away)).unwrap();
+    let (program, away) = (
+        computer.home.0.join(".local/bin/claude"),
+        computer.home.0.join("away"),
+    );
+    let has_copy = || {
+        let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
+        kept.contains("copies")
+    };
+    // An update puts another one in its place, and that more than once: each time counts for itself.
+    for _ in 0..3 {
+        fs::rename(&program, &away).unwrap();
+        sleep(QUIET);
+        fs::rename(&away, &program).unwrap();
+        let looks = computer.calls("agents").len();
+        computer.until("it is looked at again", |c| {
+            c.calls("agents").len() > looks + 1
+        });
+    }
+    assert!(has_copy(), "it is still to be ended");
+
+    fs::rename(&program, &away).unwrap();
     copy.lock = None;
     computer.answer("next");
     computer.keeps("next", "due");
     computer.is("next", "cannot", "noProgramApp");
-    let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
-    assert!(!kept.contains("copies"), "{kept}");
+    assert!(!has_copy());
 }
 
 /// The hook that put it up and waited for its answer has ended with the copy.

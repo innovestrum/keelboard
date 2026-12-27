@@ -104,7 +104,7 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **Which program.** Claude Code tells no hook which one it is, so the hook asks the system for the path of its process. The app has a `claude` of its own that no `PATH` finds, and with it a session is woken where there is none in the terminal.
 
-**Opened in the app, and nothing written in it since.** In the owner's app such a session kept what a hook brought in its queue until they wrote a word, and lost it with its end. So the hook takes no answer before that, and the page says to write "go on". If the answer is there before the session is opened, the hook at its start gives it as the session's first message (`initialUserMessage`), and the session goes on by itself. The same holds for an editor. An answer to a session of the app that is closed without a word stays due, and wakes it.
+**Opened in the app, and nothing written in it since.** In the owner's app such a session kept what a hook brought in its queue until they wrote a word. If it were closed before that, the answer would be gone. So the hook takes no answer before that, and the page says to write "go on". If the answer is there before the session is opened, the hook at its start gives it as the session's first message (`initialUserMessage`), and the session goes on by itself. The same holds for an editor. An answer to a session of the app that is closed without a word stays due, and wakes it.
 
 **Editors aren't woken.** Nobody has tried whether one goes on with a session that was in the background, or how it says that it can't.
 
