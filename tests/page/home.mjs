@@ -92,7 +92,7 @@ export function homeChecks({ board, browser, push, fresh, card, text, thief, ans
 
       // While it can still be changed, the ask itself warns of a program's answer.
       await page.until("the list marks it", `${text("two")}?.includes("Answered by a program")`);
-      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title two")).click()`);
+      await page.get(`[...document.querySelectorAll("#list .item")].find((b) => b.innerText.includes("Title two")).click()`);
       assert.match(await page.get(text("two")), /Answered just now by a program, not on the board's page\. Is it yours\?/);
       for (const id of ["three", "four"]) assert.doesNotMatch(await page.get(text(id)), /program/, id);
       await answer("two", home, {}, "later");
@@ -106,14 +106,14 @@ export function homeChecks({ board, browser, push, fresh, card, text, thief, ans
       // One press makes it the owner's own.
       await answer("three", home, {});
       await page.until("another one is marked", `${text("three")}.includes("Answered by a program")`);
-      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title three")).click()`);
+      await page.get(`[...document.querySelectorAll("#list .item")].find((b) => b.innerText.includes("Title three")).click()`);
       await page.get(`[...${card("three")}.querySelectorAll("button")].find((b) => b.innerText === "This is my answer").click()`);
       await press(page, "send-all");
       await until("it is confirmed", async () => (await answerTo("three")).via.kind === "page");
       await page.until("the mark is gone", `!${text("three")}.includes("program")`);
       await asOwnerOutside("three");
 
-      await page.get(`[...document.querySelectorAll("#list button")].find((b) => b.innerText.includes("Title one")).click()`);
+      await page.get(`[...document.querySelectorAll("#list .item")].find((b) => b.innerText.includes("Title one")).click()`);
       await page.get(`${card("one")}.querySelector("input").click()`);
       await press(page, "send-all");
       await until("the answer is there", async () => Boolean(await answerTo("one")));

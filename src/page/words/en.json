@@ -265,6 +265,7 @@
   "tag.readyTemplate": "Ready: in the template",
   "tag.sending": "Sending…",
   "tag.notSent": "Not sent",
+  "tag.notRemoved": "Not removed",
   "tag.off": "Off the board",
   "tag.removed": "Removed",
   "tag.replaced": "Replaced",

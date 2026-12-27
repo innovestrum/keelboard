@@ -20,10 +20,11 @@ import { loadingChecks } from "./loading.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { projectChecks } from "./projects.mjs";
+import { removeChecks } from "./remove.mjs";
 import { proposalChecks } from "./proposals.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
-import { cardOf, templateChecks } from "./templates.mjs";
+import { cardOf, part, templateChecks } from "./templates.mjs";
 import { wakeChecks } from "./wake.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -495,7 +496,7 @@ const checks = {
     assert.deepEqual(await whatRan(page), []);
     assert.deepEqual(thief.got, [], "the sign-in left the page");
     assert.equal(await page.get(`document.querySelector("#list .tag").textContent`), `Answered: ${payload("label")}`);
-    await page.get(`document.querySelector("#list button").click()`);
+    await page.get(`document.querySelector("#list .item").click()`);
     const frame = await browser.frameIn(page);
     await frame.until("the picture loads", "document.images[0]?.naturalWidth === 1");
     assert.equal(await frame.get(`document.images.length + document.querySelectorAll("b").length`), 1, "only the picture itself");
@@ -1412,11 +1413,15 @@ const checks = {
     assert.equal((await answerTo("one")).choice, null);
     await page.get("document.getElementById('name').focus()");
 
-    await page.tabTo("Remove ask");
+    // It stands in the row of the open ask, after it.
+    await page.tabTo("Title three");
+    await page.press("Tab");
+    const REMOVE = `document.activeElement.ariaLabel`;
+    assert.equal(await page.get(REMOVE), "Remove ask Title three");
     await page.press("Enter");
-    assert(await page.get(says("three", "Remove without answering?")));
+    assert.equal(await page.get(REMOVE), "Remove without answering? Title three");
     await page.press("Escape");
-    assert(await page.get(says("three", "Remove ask")));
+    assert.equal(await page.get(REMOVE), "Remove ask Title three");
     await page.press("Enter", "Enter");
     await page.until("it is gone", `!${card("three")}`);
     assert.match(await page.focused(), /^Title two/, "the focus is lost");
@@ -1475,7 +1480,7 @@ const checks = {
     const LABELS = { en: "Write your answer", uk: "Напишіть свою відповідь", ru: "Напишите свой ответ" };
     const BUTTONS = `[...opened.root.querySelectorAll(".tight button")].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.part)`;
     const LABEL = `opened.part.noteLabel.innerText`;
-    const PLACES = `[opened.part.later, opened.part.remove].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
+    const PLACES = `[opened.part.later, opened.part.back].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
     let last;
     for (const [language, label] of Object.entries(LABELS)) {
       await last?.close();
@@ -1485,13 +1490,14 @@ const checks = {
       await size(page, 1806, 1018);
       await page.load();
       await page.until("the ask shows", `opened?.ask.id === "one"`);
-      assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "remove"]], language);
+      assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "back"]], language);
+      assert.equal(await page.get("opened.part.back.disabled"), true, "there is nothing to take back");
       const before = await page.get(PLACES);
       const hint = `document.getElementById(opened.part.note.getAttribute("aria-describedby").split(" ")[1]).textContent`;
       assert.notEqual(await page.get(hint), "", "who listens isn't said at the field");
       await page.get("opened.part.note.focus()");
       await page.type("I did it");
-      assert.deepEqual(await page.get(BUTTONS), ["later", "back", "remove"], language);
+      assert.deepEqual(await page.get(`[${BUTTONS}, opened.part.back.disabled]`), [["later", "back"], false], language);
       assert.deepEqual(await page.get(PLACES), before, "the buttons have moved");
       await sendAll(page);
       await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
@@ -1502,9 +1508,9 @@ const checks = {
       // With options there is no such button either. "Next ask" stays while it leads somewhere.
       await push("two");
       await page.until("the other one is there", `Boolean(${card("two")})`);
-      assert.deepEqual(await page.get(`[${BUTTONS}, ${PLACES}]`), [["next", "later", "remove"], before], language);
+      assert.deepEqual(await page.get(`[${BUTTONS}, ${PLACES}]`), [["next", "later", "back"], before], language);
       await page.get("opened.part.next.click()");
-      assert.deepEqual(await page.get(`[opened.ask.id, ${BUTTONS}]`), ["two", ["later", "remove"]], language);
+      assert.deepEqual(await page.get(`[opened.ask.id, ${BUTTONS}]`), ["two", ["later", "back"]], language);
       assert.notEqual(await page.get(LABEL), label);
     }
     return last;
@@ -1535,7 +1541,7 @@ const checks = {
     await page.until("it has to be checked", `opened.old.length > 0`);
     await page.get(`opened.pick("b"); opened.part.extraBack.focus()`);
     await page.press("Enter");
-    assert.deepEqual(await page.get(`[opened.part.next.hidden, opened.part.back.hidden, document.activeElement === opened.part.heading]`), [true, true, true]);
+    assert.deepEqual(await page.get(`[opened.part.next.hidden, opened.part.back.disabled, document.activeElement === opened.part.heading]`), [true, true, true]);
     return page;
   },
 
@@ -2498,8 +2504,7 @@ const checks = {
 
     await sendRefused(page, "replaced", "The agent has replaced this ask with a new question. Your answer was not saved.");
     await open(page, "unwanted");
-    await click(page, "unwanted", "Remove ask");
-    await click(page, "unwanted", "Remove without answering?");
+    await page.get(`${part("unwanted", "remove")}.click(); ${part("unwanted", "remove")}.click()`);
     await page.until("the removal is explained", says("unwanted", "with a new question. Nothing was removed."));
 
     release(null);
@@ -3485,7 +3490,7 @@ const checks = {
   async "everything can be pressed with a thumb"() {
     const page = await show(["one", "two"], { phone: true });
     await page.get(`${card("one")}.querySelector("input").click()`);
-    await click(page, "one", "Remove ask");
+    await page.get(`${part("one", "remove")}.click()`);
     const small = `[...document.querySelectorAll("button, .option")]
       .filter((b) => b.offsetParent && b.offsetHeight < 44).map((b) => b.innerText)`;
     assert.deepEqual(await page.get(small), []);
@@ -3540,6 +3545,8 @@ Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
 
 Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
+
+Object.assign(checks, removeChecks({ board, push, openTab, fresh, sendAnswer, size, seconds, pointAt, HEARD }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

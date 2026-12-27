@@ -30,6 +30,7 @@ function add(ask) {
 /** Shows this ask in place of the one before, which keeps all that was marked. */
 function openCard(card) {
   const before = opened;
+  asking?.arm(false);
   if (before === card) {
     // The owner may come back to it out of the archive of another project.
     if (card && isShared && noteOpened(card, before)) count();
@@ -147,6 +148,7 @@ function arrange() {
     }
     if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
+  if (asking && !asking.item.isConnected) asking.arm(false);
   if (!moved) return;
   if (focused !== document.activeElement) focused.focus({ preventScroll: true });
   if (!at?.width) {
@@ -330,8 +332,11 @@ function openFirst() {
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
-  // The ask itself has gone to the background with its focus.
-  if (!owner.expanded) return;
+  if (!owner.expanded) {
+    // Else the ask itself has gone to the background with its focus.
+    if (focused === owner.part.remove) owner.part.head.focus({ preventScroll: true });
+    return;
+  }
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
   // The frame of a template is loaded anew with a corrected ask. The owner stays where they are looking.

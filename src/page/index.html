@@ -238,6 +238,10 @@
       <span class="title" data-part="title"></span>
       <span class="sub"><span class="hold"><span class="unseen" data-part="whose"></span></span><span class="muted" data-part="from"></span> <span class="tag" data-part="tag"></span></span>
     </button>
+    <button type="button" class="bin" data-part="remove" tabindex="-1">
+      <span data-part="removeWord"></span>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
+    </button>
   </li>
 </template>
 
@@ -316,9 +320,8 @@
         <button type="button" data-part="again" hidden></button>
         <button type="button" data-part="next">{{answer.next}}</button>
         <button type="button" data-part="later">{{answer.later}}</button>
-        <button type="button" class="quiet" data-part="back" hidden></button>
+        <button type="button" class="quiet" data-part="back" disabled></button>
         <button type="button" data-part="dismiss" hidden>{{answer.dismiss}}</button>
-        <button type="button" class="quiet" data-part="remove">{{answer.remove}}</button>
       </div>
       <p class="muted fate" data-part="fate" hidden></p>
       <p class="muted hint" data-part="hint"></p>

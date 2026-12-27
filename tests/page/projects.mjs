@@ -369,7 +369,8 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       // The keyboard goes from ask to ask, and the mark of the one with the focus unfolds. A screen reader has the name.
       await pointAt(page, { x: 700, y: 600 });
       await page.get(`${part("q1", "head")}.focus()`);
-      await page.press("Tab");
+      // The open ask has one more stop, the button that removes it.
+      await page.press("Tab", "Tab");
       assert.equal(await page.get(`document.activeElement === ${part("cafe:q1", "head")}`), true);
       await page.until("it unfolds", `${cardOf("cafe:q1")}.mark.getBoundingClientRect().width > 90`);
       const spoken = (await page.spoken()).filter(({ role }) => role === "button").map(({ name }) => name);

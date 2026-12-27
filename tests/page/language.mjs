@@ -69,7 +69,7 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
     for (let n = 1; n <= 21; n++) {
       await push(`n${n}`, ask());
       if (!says.counts[n]) continue;
-      await page.until(`${n} are there`, `document.querySelectorAll("#list button").length === ${n}`);
+      await page.until(`${n} are there`, `document.querySelectorAll("#list .item").length === ${n}`);
       assert.equal(await page.get(COUNT), says.counts[n]);
     }
     for (let n = 6; n <= 21; n++) await board("withdraw", { id: `n${n}`, reason: "Уже не нужно" });
@@ -147,7 +147,7 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
       await push("one", { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } });
       const page = await openTab();
       await page.load();
-      await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
+      await page.until("the template runs", `document.querySelectorAll("#list .item").length === 1 && ${cardOf("one")}.stage?.ready === true`);
       const frame = await browser.frameIn(page, "one");
       assert.deepEqual(await page.get(`[document.documentElement.lang, ${COUNT}, ${SEND}]`), ["en", "1 ask waits for you", "Send"]);
       await frame.until("it is drawn", `document.body.innerText.includes("Recommended")`);
@@ -163,7 +163,7 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
       await push("one", ask({ template: "speaks", data: {} }));
       const page = await openTab();
       await page.load();
-      await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
+      await page.until("the template runs", `document.querySelectorAll("#list .item").length === 1 && ${cardOf("one")}.stage?.ready === true`);
       const frame = await browser.frameIn(page, "one");
       assert.match(await frame.get(`document.querySelector("#n").textContent`), /^1\s234,5$/);
       let told;
@@ -182,7 +182,7 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
       await push("one", { template: "its", data: {} });
       const page = await openTab();
       await page.load();
-      await page.until("the template runs", `document.querySelectorAll("#list button").length === 1 && ${cardOf("one")}.stage?.ready === true`);
+      await page.until("the template runs", `document.querySelectorAll("#list .item").length === 1 && ${cardOf("one")}.stage?.ready === true`);
       assert.equal(await (await browser.frameIn(page, "one")).get("[first, document.documentElement.lang].join()"), "de,de");
       return page;
     },

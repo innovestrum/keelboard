@@ -29,7 +29,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     for (const [id, more] of asks) await push(id, typeof more === "function" ? await more() : more);
     const page = await openTab(options);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     return page;
   }
 
@@ -154,7 +154,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       await push("other");
       const page = await openTab();
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list button").length === 3`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 3`);
       const scrolls = (selector) => page.get(`(({ scrollHeight, clientHeight }) => scrollHeight > clientHeight)(document.querySelector(${JSON.stringify(selector)}))`);
       const isOne = (all) => Math.max(...all) - Math.min(...all) < 0.6;
       for (const [width, height] of [[1440, 850], [2000, 995], [2560, 1300]]) {
@@ -271,76 +271,38 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       return page;
     },
 
-    async "the question before removing stands where its button was, whatever else can be done"() {
-      let last;
-      for (const language of ["en", "uk", "ru"]) {
-        await fresh({ language });
-        await push("one");
-        // A note that went with "Later" can be made the answer, with one more button.
-        await push("two");
-        await sendAnswer("two", { choice: "later", note: "Some words" });
-        await last?.close();
-        const page = (last = await openTab());
-        await page.load();
-        await page.until("the asks show", `document.querySelectorAll(".card").length === 2`);
-        const REMOVE = `document.querySelector("${OPEN} [data-part=remove]")`;
-        const place = `(({ left, right, top, bottom }) => ({ left, right, top, bottom }))(${REMOVE}.getBoundingClientRect())`;
-        for (const [id, choice] of [["one", null], ["one", "a"], ["two", null], ["two", "a"]]) {
-          for (const width of [2000, 1440, 900, 375, 330, 320]) {
-            await size(page, width, 995);
-            await go(page, id);
-            await page.get(`${cardOf(id)}.pick(${JSON.stringify(choice)})`);
-            assert.equal(await page.get(`document.querySelector("${OPEN} [data-part=again]").checkVisibility()`), id === "two" && !choice, "one more button");
-            await page.get(`${REMOVE}.scrollIntoView({ block: "center" })`);
-            const button = await page.get(place);
-            await page.get(`${REMOVE}.click()`);
-            const armed = await page.get(place);
-            const meets = await page.get(`document.elementFromPoint(${(button.left + button.right) / 2}, ${(button.top + button.bottom) / 2}) === ${REMOVE}`);
-            const isWhole = await page.get(`(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(${REMOVE})`);
-            const isAsHigh = Math.abs(armed.bottom - armed.top - (button.bottom - button.top)) < 1;
-            assert(meets && isWhole && isAsHigh, `${language}, ${width} px, ${id}, ${choice}: ${JSON.stringify({ meets, isWhole, isAsHigh, button, armed })}`);
-            await page.get(`${cardOf(id)}.arm(false)`);
-          }
-        }
-      }
-      return last;
-    },
-
     async "the longest word of each language has room in its button"() {
       let last;
-      const WORDS = { next: ["next"], later: ["later"], back: ["back", "putBack"], remove: ["remove"], dismiss: ["dismiss"], again: ["again", "mine"], armed: ["removeAnswered", "removeUnanswered"] };
+      const WORDS = { next: ["next"], later: ["later"], back: ["back", "putBack"], dismiss: ["dismiss"], again: ["again", "mine"] };
       for (const language of ["en", "uk", "ru"]) {
         await fresh({ language });
         await push("one");
         const page = await openTab();
         await page.load();
         await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
-        for (const width of [2000, 1440, 900]) {
+        for (const width of [2000, 1440, 1280, 1000, 760]) {
           await size(page, width, 995);
           const found = await page.get(`(() => {
             const buttons = Object.fromEntries([...document.querySelectorAll("${OPEN} .tight button")].map((b) => [b.dataset.part, b]));
             const only = (...names) => Object.entries(buttons).forEach(([name, b]) => (b.hidden = !names.includes(name)));
-            only("next", "later", "back", "remove");
-            const [first, ...rest] = [buttons.next, buttons.later, buttons.back, buttons.remove].map((b) => b.getBoundingClientRect());
-            const row = { inOneRow: rest.every(({ top }) => top === first.top), equal: rest.every(({ width }) => Math.abs(width - first.width) < 0.6) };
+            only("next", "later", "back");
+            const [first, ...rest] = [buttons.next, buttons.later, buttons.back].map((b) => b.getBoundingClientRect());
+            const row = { inOneRow: rest.every(({ top }) => top === first.top), equal: ${width} < 1440 || rest.every(({ width }) => Math.abs(width - first.width) < 0.6) };
             const tight = [];
             for (const [name, words] of Object.entries(${JSON.stringify(WORDS)})) for (const word of words) {
-              const button = buttons[name === "armed" ? "remove" : name];
+              const button = buttons[name];
               only("next", "later", name);
-              button.hidden = false;
-              button.classList.toggle("armed", name === "armed");
               button.textContent = t("answer." + word);
               const letters = document.createRange();
               letters.selectNodeContents(button);
-              // The letter of its key stands behind the word.
-              const key = parseFloat(getComputedStyle(button, "::after").width) || 0;
+              // The letter of its key stands behind the word, and that of "Take back" only where it has room.
+              const key = name === "back" ? 0 : parseFloat(getComputedStyle(button, "::after").width) || 0;
               const room = button.clientWidth - letters.getBoundingClientRect().width - (key && key + 4);
               if (room < 2 * parseFloat(getComputedStyle(button).paddingLeft) || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
-              button.classList.remove("armed");
             }
             return { row, tight };
           })()`);
-          assert.deepEqual(found, { row: { inOneRow: width === 2000, equal: true }, tight: [] }, `${language}, ${width} px`);
+          assert.deepEqual(found, { row: { inOneRow: true, equal: true }, tight: [] }, `${language}, ${width} px`);
         }
         await last?.close();
         last = page;
@@ -493,7 +455,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       await settled("ended", LONG);
       const page = await openTab({ phone: true });
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list button").length === 2`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 2`);
       await go(page, "long");
       const more = (root) => `(({ offsetParent, innerText, ariaExpanded }) => (offsetParent ? [innerText, ariaExpanded].join() : ""))(document.querySelector("${root} .more"))`;
       const cut = (root) => page.get(`[...document.querySelectorAll("${root} :is(.story, .question, .options, .option, .option *)")].filter((node) => node.scrollHeight > node.clientHeight + 1 && node.clientHeight).map((node) => node.className)`);
