@@ -35,10 +35,13 @@ const LEAD_IN: usize = 6;
 pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left> {
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
-    let (asked, beside) = asked(&call)?;
+    let (mut asked, beside) = asked(&call)?;
     let client = call.client()?;
     let cursor = client.cursor()?;
-    look_for(&client, &call, &asked, &beside)?;
+    if let Some(older) = look_for(&client, &call, &asked, &beside)? {
+        // In one write: without the new one the board keeps the older one.
+        asked.ask["replaces"] = older.into();
+    }
     let round = Arc::new(Round::new(client.within(CALL), &call, vec![asked])?);
     if is_in_app() {
         let round = Arc::clone(&round);
@@ -164,6 +167,10 @@ fn asked(call: &Call) -> Result<(Asked, String), Left> {
         rest,
         beside,
     } = asks(&call.message).ok_or(Left::NoQuestion)?;
+    if call.is_subagent {
+        // It asks the agent that has started it.
+        return Err(Left::NoQuestion);
+    }
     if !is_attended() {
         return Err(Left::Unattended);
     }
@@ -220,8 +227,14 @@ fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
 }
 
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
-/// question that it comes back to while it waits.
-fn look_for(client: &Client, call: &Call, asked: &Asked, beside: &str) -> Result<(), Left> {
+/// question that it comes back to while it waits. Returns the one before it, whose place it takes: the board has only
+/// the session's last. One that the owner has put off with a note stays, for no agent would read that note any more.
+fn look_for(
+    client: &Client,
+    call: &Call,
+    asked: &Asked,
+    beside: &str,
+) -> Result<Option<String>, Left> {
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
     let linked = beside.split(&link).skip(1).filter_map(|rest| {
@@ -234,14 +247,18 @@ fn look_for(client: &Client, call: &Call, asked: &Asked, beside: &str) -> Result
     if open_asks(&mine).any(|ask| linked.iter().any(|id| ask["id"] == **id)) {
         return Err(Left::IsUp);
     }
+    let mut before = None;
     for ask in in_text(&mine, call) {
         let id = ask["id"].as_str().unwrap_or_default();
         let up = &client.read(id)?["ask"]["question"];
         if id != asked.id && is_same(up.as_str().unwrap_or_default(), &asked.question) {
             return Err(Left::IsUp);
         }
+        if id != asked.id && ask["state"] != "answered" && !is_put_off_with_a_note(&ask) {
+            before = Some(id.to_owned());
+        }
     }
-    Ok(())
+    Ok(before)
 }
 
 /// Word for word, or with a few more before one of them. A word more at the end asks something else: "Shall I

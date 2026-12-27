@@ -488,6 +488,8 @@ struct Call {
     /// The questions had the board's address in them.
     was_marked: bool,
     session: String,
+    /// It comes from an agent that the session has started.
+    is_subagent: bool,
     /// The title that somebody has given the session, or the name of the agent that it runs as.
     session_name: Option<String>,
     /// The name of the directory Claude works in: the owner may have several sessions.
@@ -545,6 +547,7 @@ impl Call {
             response,
             was_marked,
             session,
+            is_subagent: !is_own,
             session_name: title.or(agent),
             place,
             message: text(take("last_assistant_message")),
@@ -898,8 +901,14 @@ impl Asked {
         })
     }
 
-    /// The answer in the words that Claude gets.
-    fn words_of(&self, answer: &Value) -> Option<String> {
+    /// It no longer takes the place of another ask. Says whether it was to.
+    fn leaves_the_older(&mut self) -> bool {
+        let fields = self.ask.as_object_mut();
+        fields.is_some_and(|fields| fields.remove("replaces").is_some())
+    }
+
+    /// The answer to an ask of the board in the words that Claude gets.
+    fn words_of(ask: &Value, answer: &Value) -> Option<String> {
         let note = answer["note"].as_str();
         if let Some(labels) = answer["labels"].as_array() {
             return Some(with_note(
@@ -910,7 +919,7 @@ impl Asked {
         let Some(choice) = answer["choice"].as_str() else {
             return note.map(Into::into);
         };
-        let mut options = self.ask["options"].as_array()?.iter();
+        let mut options = ask["options"].as_array()?.iter();
         let option = options.find(|option| option["key"] == choice)?;
         Some(with_note(option["label"].as_str()?, note))
     }
@@ -998,8 +1007,6 @@ impl Round {
                 let is_untouched =
                     |read: Value| read["state"] == "open" && read["version"] == version;
                 if read.is_ok_and(is_untouched) {
-                    // Before the call: if its reply is lost, the options may be up all the same.
-                    ask.ask = new;
                     let _ = self.client.push(&ask.id, fields, Some(version));
                 }
             }
@@ -1015,8 +1022,21 @@ impl Round {
             let fields = ask.ask.as_object().cloned().unwrap_or_default();
             // Before the call: if its reply is lost, the ask may be up all the same.
             ask.state = State::Up(PUSHED);
-            let reply = self.client.push(&ask.id, fields, None)?;
-            ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
+            let mut reply = self.client.push(&ask.id, fields, None);
+            if matches!(&reply, Err(ClientError::Refused(_))) && ask.leaves_the_older() {
+                // The owner has just answered that one, say. Then its own hook has the answer for Claude.
+                let fields = ask.ask.as_object().cloned().unwrap_or_default();
+                reply = self.client.push(&ask.id, fields, None);
+            }
+            if reply
+                .as_ref()
+                .is_err_and(|e| e.code() == "version_required")
+            {
+                // Another hook was called for the same message, and its ask has changed since.
+                ask.state = State::Ended;
+                return Err(Left::IsUp);
+            }
+            ask.state = State::Up(reply?["version"].as_i64().unwrap_or(PUSHED));
         }
         loop {
             let asked = Instant::now();
@@ -1107,10 +1127,13 @@ impl Round {
             }
             // Another agent has taken it on.
             "settled" if !is_from_the_page(answer) => Now::Gone,
-            "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
-                version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
-                text,
-            }),
+            // The options as the owner saw them: they can have come later.
+            "answered" | "settled" => {
+                Asked::words_of(&read["ask"], answer).map_or(Now::Gone, |text| Now::Said {
+                    version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
+                    text,
+                })
+            }
             _ => Now::Gone,
         })
     }

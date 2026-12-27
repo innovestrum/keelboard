@@ -1163,6 +1163,15 @@ fn questions_in_the_chat_wake_after_a_crash_and_none_is_left_that_nobody_waits_f
         let mut asks = page["asks"].as_array().unwrap().iter();
         let ask = asks.find(|ask| ask["question"] == *question).unwrap();
         asked.push(ask["id"].as_str().unwrap().to_owned());
+        if n == 0 {
+            // Without a note the next question would take its place.
+            let later = json!({
+                "choice": "later", "note": "After lunch", "for": ask["createdAt"], "askVersion": 1,
+            });
+            let path = format!("/api/asks/{}/answer", asked[0]);
+            let said = computer.post(&path, &later, &["Keelboard-Page: 1"]);
+            assert_eq!(said["choice"], "later", "{said}");
+        }
     }
     session.lock = None;
     computer.is(&asked[0], "asleep", "");

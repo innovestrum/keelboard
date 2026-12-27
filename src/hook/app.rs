@@ -51,6 +51,9 @@ struct Line {
     #[serde(rename = "type")]
     kind: String,
     uuid: String,
+    /// Of what was said to Claude, and of what its tools gave it: the same for all of a turn.
+    #[serde(default, rename = "promptId")]
+    prompt: Value,
     /// Of a subagent.
     #[serde(default, rename = "isSidechain")]
     is_beside: bool,
@@ -63,17 +66,14 @@ pub(super) fn buttons(call: &Call) -> Option<Vec<String>> {
     let until = Instant::now() + LOOKS;
     let since = SystemTime::now().checked_sub(BEFORE)?;
     let is_own = |file: &PathBuf| read(file).is_some_and(|it| it.cli_session_id == call.session);
-    let (mut own, mut under) = (None, None);
+    let mut own = None;
     loop {
-        // Once and for all: a later turn can end in the same words, and have a box too.
-        under = under.or_else(|| line_of(call));
         own = own.or_else(|| written_since(&folder, since).find(is_own));
         // One that is just being written is read again.
         let made = own.as_deref().and_then(read).map(|it| it.answer_box);
         let is_under = |made: &Value| {
-            under
-                .as_ref()
-                .is_some_and(|line| made["afterUuid"] == **line)
+            let line = made["afterUuid"].as_str();
+            line.is_some() && line == line_of(call).as_deref()
         };
         if let Some(made) = made.filter(is_under) {
             return labels(&made["actions"]);
@@ -116,19 +116,34 @@ fn read(file: &Path) -> Option<Session> {
     serde_json::from_slice(&text).ok()
 }
 
-/// The id of the line that has the hook's message, by which a box names it. It is the last one that was said, or the
-/// message isn't there yet.
+/// The id of the line that has the hook's message, by which a box names it: Claude's last one in the hook's turn. Other
+/// turns can end in the same words, also the next one, which a task that ends can begin.
 fn line_of(call: &Call) -> Option<String> {
     let tail = tail_of(Path::new(&call.conversation))?;
     let lines = tail.rsplit(|byte| *byte == b'\n');
-    let mut lines = lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok());
-    let is_said = |line: &Line| matches!(&*line.kind, "user" | "assistant") && !line.is_beside;
-    let last = lines.find(is_said)?;
-    let blocks = last.message["content"].as_array();
-    let text = blocks.and_then(|blocks| blocks.last()?["text"].as_str());
-    let text = text.unwrap_or_default().trim();
-    let is_same = !text.is_empty() && call.message.trim().ends_with(text);
-    (last.kind == "assistant" && is_same).then_some(last.uuid)
+    let lines = lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok());
+    let mut last = None;
+    for line in lines.filter(|line| !line.is_beside) {
+        match &*line.kind {
+            "assistant" => last = last.or(Some(line)),
+            "user" if line.prompt == *call.prompt_id => {
+                let last = last.filter(|line| line.has_words_of(&call.message))?;
+                return Some(last.uuid);
+            }
+            "user" => last = None,
+            _ => {}
+        }
+    }
+    None
+}
+
+impl Line {
+    fn has_words_of(&self, message: &str) -> bool {
+        let blocks = self.message["content"].as_array();
+        let text = blocks.and_then(|blocks| blocks.last()?["text"].as_str());
+        let text = text.unwrap_or_default().trim();
+        !text.is_empty() && message.trim().ends_with(text)
+    }
 }
 
 fn tail_of(conversation: &Path) -> Option<Vec<u8>> {

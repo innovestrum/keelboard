@@ -1411,8 +1411,11 @@ fn an_ask_that_the_board_does_not_give_back_keeps_no_other() {
     let board = Served::new();
     let first = in_text(&board, REPORT);
     let id = up(&board, 1).remove(0);
-    let second = in_text(&board, "And where does it go?");
-    let other = up(&board, 2).into_iter().find(|up| *up != id).unwrap();
+    // The hook of this one is gone.
+    let other = "claude-0ther-1".to_owned();
+    let ask = json!({ "title": "x", "question": "Which font?", "refs": { "session": "5e55" } });
+    let push = board.command("engineering", &["push", &other, "-"]);
+    given(push, &ask.to_string()).wait().unwrap();
     for (stays, goes) in [(&id, &other), (&id, &id)] {
         let stuck = (stays != goes).then(|| stays.clone());
         let proxy = Proxy::new(board.addr, move |_, request| {
@@ -1435,9 +1438,7 @@ fn an_ask_that_the_board_does_not_give_back_keeps_no_other() {
         let is_open = ask_of(&board, stays)["status"] == "open";
         assert_eq!(is_open, stays != goes);
     }
-    for child in [first, second] {
-        assert_eq!(left(child).0, Some(0));
-    }
+    assert_eq!(left(first).0, Some(0));
 }
 
 #[test]
@@ -1481,12 +1482,12 @@ fn a_question_that_claude_comes_back_to_is_on_the_board_once() {
     )
     .wait()
     .unwrap();
-    let second = in_text(&board, "And where does it go?");
-    assert_eq!(up(&board, 3).len(), 3);
     signal("-TERM", first.id());
     assert_eq!(left(first).0, Some(0));
     let reason = "The session that asked has ended or was interrupted.";
     assert_eq!(ask_of(&board, &id)["withdrawReason"], reason);
+    let second = in_text(&board, "And where does it go?");
+    assert_eq!(up(&board, 3).len(), 3);
     // Nobody is left to take this one back but the owner's next message.
     signal("-KILL", second.id());
     left(second);
@@ -1553,6 +1554,121 @@ fn previews_are_on_the_board_as_they_stand() {
     assert_eq!(answers(&ended(child).0), &json!({ COLOUR: "Red" }));
 }
 
+const NEXT: &str = "And where does it go?";
+
+/// The one of `asks` that isn't in `before`, once it is up.
+fn new_one(board: &Served, before: &[String]) -> String {
+    until(|| up(board, 0).into_iter().find(|id| !before.contains(id)))
+}
+
+#[test]
+fn a_new_question_takes_the_place_of_the_sessions_one_before_it_and_of_no_other() {
+    let board = Served::new();
+    let push = board.command("engineering", &["push", "pictures-1", "-"]);
+    let pushed = json!({ "title": "Pictures", "question": "Which one do you like?", "refs": { "session": "5e55" } });
+    given(push, &pushed.to_string()).wait().unwrap();
+    let dialog = given(hook(&board, "30s"), &call(&[question(COLOUR)]).to_string());
+    up(&board, 2);
+    let args = ["hook", "question-in-text", "--wait", "30s"];
+    let mut elsewhere = said(REPORT);
+    elsewhere["session_id"] = "0ther".into();
+    let elsewhere = given(board.command("engineering", &args), &elsewhere.to_string());
+    let others = up(&board, 3);
+    let first = in_text(&board, REPORT);
+    let id = new_one(&board, &others);
+
+    let mut of_agent = said(NEXT);
+    of_agent["agent_id"] = "a9".into();
+    let of_agent = given(board.command("engineering", &args), &of_agent.to_string());
+    for quiet in [of_agent, in_text(&board, "The build is done.")] {
+        assert_eq!(left(quiet).0, Some(0));
+    }
+    assert_eq!(statuses(&board), ["open"; 4]);
+
+    let second = in_text(&board, NEXT);
+    let (code, _) = left(first);
+    assert_eq!(code, Some(0), "nobody is woken for it");
+    let last = new_one(&board, &[&others[..], std::slice::from_ref(&id)].concat());
+    let (old, new) = (ask_of(&board, &id), ask_of(&board, &last));
+    assert_eq!(
+        (&old["status"], &old["replacedBy"]),
+        (&json!("withdrawn"), &json!(last))
+    );
+    assert_eq!(
+        (&new["status"], &new["replaces"]),
+        (&json!("open"), &json!(id))
+    );
+    for other in &others {
+        assert_eq!(ask_of(&board, other)["status"], "open", "{other}");
+    }
+
+    // Put off with a note, it stays: only there an agent can read that.
+    says(&board, &last, Some("later"), "After lunch");
+    let third = in_text(&board, "Which font?");
+    let font = new_one(&board, &[&others[..], &[id, last.clone()]].concat());
+    assert_eq!(ask_of(&board, &last)["status"], "open");
+    says(&board, &last, None, "At the top");
+    says(&board, &font, None, "A plain one");
+    for child in [second, third] {
+        assert_eq!(left(child).0, Some(2));
+    }
+    for child in [dialog, elsewhere] {
+        signal("-TERM", child.id());
+        child.wait_with_output().unwrap();
+    }
+}
+
+#[test]
+fn an_answer_at_the_moment_of_the_next_question_reaches_claude() {
+    let board = Served::new();
+    let first = in_text(&board, REPORT);
+    let id = up(&board, 1).remove(0);
+    let (come, sent) = channel();
+    let (done, answered) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        if request.starts_with("POST /api/agent/push") && request.contains("replaces") {
+            come.send(()).unwrap();
+            answered.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let args = ["hook", "question-in-text", "--wait", "30s"];
+    let mut command = board.command("engineering", &args);
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let second = given(command, &said(NEXT).to_string());
+    sent.recv_timeout(SOON).unwrap();
+    says(&board, &id, None, "Blue");
+    done.send(()).unwrap();
+    let (code, told) = left(first);
+    assert!(code == Some(2) && told.contains("\"Blue\""), "{told}");
+    let next = new_one(&board, &[id]);
+    says(&board, &next, None, "At the top");
+    assert_eq!(left(second).0, Some(2));
+}
+
+#[test]
+fn a_question_that_does_not_get_up_leaves_the_one_before_it() {
+    let board = Served::new();
+    let first = in_text(&board, REPORT);
+    let id = up(&board, 1).remove(0);
+    let proxy = Proxy::new(board.addr, |_, request| {
+        match request.starts_with("POST /api/agent/push") {
+            true => says_back(
+                "422 Unprocessable Content",
+                r#"{"code":"invalid","message":"x"}"#,
+            ),
+            false => Act::Pass,
+        }
+    });
+    let args = ["hook", "question-in-text", "--wait", "30s"];
+    let mut command = board.command("engineering", &args);
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    assert_eq!(left(given(command, &said(NEXT).to_string())).0, Some(0));
+    assert_eq!(statuses(&board), ["open"]);
+    says(&board, &id, None, "Blue");
+    assert_eq!(left(first).0, Some(2));
+}
+
 /// Claude's desktop app and Claude Code at the end of a turn, each with its file. All of it is made up.
 struct App {
     session: &'static str,
@@ -1584,7 +1700,10 @@ impl App {
     fn converses(&self, lines: &[(&str, &str, &str)]) {
         let line = |(kind, uuid, text): &(&str, &str, &str)| {
             let content = json!([{ "type": "text", "text": text }]);
-            let line = json!({ "type": kind, "uuid": uuid, "message": { "content": content } });
+            let mut line = json!({ "type": kind, "uuid": uuid, "message": { "content": content } });
+            if *kind == "user" {
+                line["promptId"] = uuid.replace('u', "p").into();
+            }
             format!("{line}\n")
         };
         let after = "{\"type\":\"system\",\"uuid\":\"s1\"}\n";
@@ -1662,6 +1781,13 @@ fn the_apps_buttons_come_to_its_question_and_a_press_wakes_claude() {
     asked["options"] = ask["options"].clone();
     asked["refs"]["version"] = "2".into();
     assert_eq!(ask, asked, "nothing else has changed");
+    // Another hook for the same message, as with the plugin in two places.
+    let (code, err) = left(app.ends_turn(&board, APP, None));
+    assert!(
+        code == Some(0) && err.contains("on the board already"),
+        "{err}"
+    );
+    assert_eq!(ask_of(&board, &id)["status"], "open");
     says(&board, &id, Some("b"), "The second line");
     let (code, told) = left(child);
     let words = r#"owner's board: "Change something (note: The second line)"."#;
@@ -1682,19 +1808,23 @@ fn buttons_of_another_message_never_come_to_a_question() {
         ("0lder", &|app| app.keeps(app.session, "a0", &yes)),
         ("same", &|app| {
             let twice = [
+                ("user", "u0", "Hello"),
                 ("assistant", "a0", go_on),
-                ("user", "u2", "Yes"),
+                ("user", "u1", "Yes"),
                 ("assistant", "a1", go_on),
             ];
             app.converses(&twice);
             app.keeps(app.session, "a0", &yes);
         }),
-        ("0ver", &|app| {
-            app.converses(&[("assistant", "a1", go_on), ("user", "u2", "Yes")]);
+        ("turn", &|app| {
+            app.converses(&[("user", "u2", "Yes"), ("assistant", "a1", go_on)]);
             app.keeps(app.session, "a1", &yes);
         }),
         ("words", &|app| {
-            app.converses(&[("assistant", "a1", "Shall I stop?")]);
+            app.converses(&[
+                ("user", "u1", "Hello"),
+                ("assistant", "a1", "Shall I stop?"),
+            ]);
             app.keeps(app.session, "a1", &yes);
         }),
         ("half", &|app| {
@@ -1720,8 +1850,9 @@ fn buttons_of_another_message_never_come_to_a_question() {
         assert_eq!(ask["options"], json!([]), "{}", app.session);
     }
     for (app, child) in open {
-        app.converses(&[("assistant", "a1", go_on)]);
+        // In this order, or the wrong one would be right for a moment.
         app.makes(&["Go on", "Stop"]);
+        app.converses(&[("user", "u1", "Hello"), ("assistant", "a1", go_on)]);
         assert_eq!(
             app.shown(&board),
             json!(["Go on", "Stop"]),
@@ -1809,17 +1940,17 @@ fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
 fn buttons_of_the_next_turn_never_come_to_the_question_before_it() {
     let board = Served::new();
     let app = App::new(&board, "5e55", "Done. Shall I go on?");
-    let child = app.ends_turn(&board, APP, None);
-    let id = app.id(&board);
-    let looks = Duration::from_millis(1000);
-    std::thread::sleep(looks);
-    let next = [
+    let both = [
+        ("user", "u1", PRIVATE),
+        ("assistant", "a1", app.message),
         ("user", "u2", PRIVATE),
         ("assistant", "a2", "Shall I go on?"),
     ];
-    app.converses(&next);
+    app.converses(&both);
     app.keeps(app.session, "a2", &json!([{ "label": "Wrong" }]));
-    std::thread::sleep(looks);
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    std::thread::sleep(Duration::from_millis(1000));
     assert_eq!(ask_of(&board, &id)["options"], json!([]));
     app.makes(&BUTTONS);
     assert_eq!(app.shown(&board), json!(BUTTONS));
