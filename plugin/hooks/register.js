@@ -48,7 +48,7 @@ const turn = { over: 0, answer: null }
 let ends = []
 /** So many: the hook that puts a question up can be later than the beginning of the next turn. */
 const MOST_ENDS = 3
-/** The message that was drawn last for the first time, `{ id, text }`, and the ids of all. */
+/** The message of this turn that was drawn last for the first time, `{ id, text }`, and the ids of all. */
 let last = null
 const drawn = new Set()
 /** The calls that ask in a dialog: the id of each, with its questions. A hook adds to them that they are on the board. */
@@ -97,8 +97,10 @@ async function recall($) {
 
 /** When the turn is over and its last message is drawn, whichever comes first. */
 function noteEnd() {
-  if (!last?.text || !turn.answer?.endsWith(last.text) || ends[0]?.id === last.id) return
-  ends = [{ ...last, over: turn.over }, ...ends].slice(0, MOST_ENDS)
+  if (!last?.text || !turn.answer?.endsWith(last.text)) return
+  // One turn can end twice with the same message, and with another box of the app.
+  const others = ends.filter(({ id }) => id !== last.id)
+  ends = [{ ...last, over: turn.over }, ...others].slice(0, MOST_ENDS)
 }
 
 /** The id under which this question is drawn, if that is known by now. */
@@ -326,7 +328,10 @@ export function register(on) {
   // While Claude works, something can go up at any moment. Else nothing is asked with the pane closed.
   on('turn.start', ($, e, next) => {
     turns.add(e.turnId)
-    if (!e.agentId) turn.answer = null
+    if (!e.agentId) {
+      turn.answer = null
+      last = null
+    }
     watch($)
     return next(e)
   })
