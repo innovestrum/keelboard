@@ -681,7 +681,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         const isRefused = await page.get(`document.featurePolicy.features().includes("focus-without-user-activation")`);
         assert.equal(isRefused, false, "this Chrome can't be made to let a frame take the focus");
         // By a press, which is still fresh when the template starts. On a slow computer it would be long ago by then.
-        await (phone ? tapAt : pressAt)(page, await page.get(`(() => { const row = [...document.querySelectorAll("#list button")].find((one) => one.textContent.includes("Title one")); const { x, y } = row.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
+        await (phone ? tapAt : pressAt)(page, await page.get(`(() => { const row = [...document.querySelectorAll("#list .item")].find((one) => one.textContent.includes("Title one")); const { x, y } = row.getBoundingClientRect(); return { x: x + 9, y: y + 9 }; })()`));
         await page.get("signAt = performance.now() + 15000");
         await page.until("the template runs", `${isRunning("one")} || ${part("one", "stage")}.innerText.includes("stopped")`);
         return page;

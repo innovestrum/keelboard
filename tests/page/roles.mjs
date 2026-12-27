@@ -27,7 +27,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
     for (const [id, more] of asks) await push(id, more);
     const page = await openTab(options);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     return Object.assign(page, { base });
   }
   const choose = (page, role) => page.get(`(({ button }) => { button.focus(); button.click(); })({ button: [...document.querySelectorAll("#roles button")].find((b) => b.innerText.startsWith(${JSON.stringify(role)})) })`);

@@ -112,6 +112,42 @@ button.armed { color: var(--danger); }
 /* What has become of the ask is worth more room than whose it is. */
 .sub > .muted:has(+ .tag:not(.waiting)) { flex: 0 1000 auto; min-width: 3.2em; }
 
+/* What removes an ask, at the end of the second line of its row: on the open one, and with a mouse on the one that it
+   points at. What is seen is drawn behind the words. `--rim`: the room around it that a finger gets as well. */
+.bin { --rim: 0px; position: absolute; z-index: 2; right: 7px; bottom: 19px; display: none; align-items: center; justify-content: center; gap: 5px; min-width: 28px; min-height: 24px; margin: 0; padding: var(--rim); border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 13px; transform: translateY(50%); }
+.bin:hover { background: none; }
+.bin::before { position: absolute; z-index: -1; inset: var(--rim); border: 1px solid var(--line); border-radius: 6px; background: var(--card); content: ""; }
+.bin:focus-visible { border-radius: 6px; outline-offset: 1px; }
+.bin .icon { width: 15px; height: 15px; }
+.bin > span:empty { display: none; }
+.item[aria-current="true"] ~ .bin, .bin:is(.armed, :focus) { display: flex; }
+.item:is([aria-current="true"], :has(~ .bin:is(.armed, :focus))):has(~ .bin:not([hidden])) .sub { padding-right: 32px; }
+/* Not where only a finger is: its tap leaves a hover, and would meet the button in place of the row. */
+@media (hover: hover) and (pointer: fine) {
+  li:hover > .bin { display: flex; }
+  li:hover > .item:has(~ .bin:not([hidden])) .sub { padding-right: 32px; }
+  .bin:not(.armed):hover { color: var(--text); }
+  .bin:not(.armed):hover::before { border-color: var(--field); background: color-mix(in srgb, var(--text) 15%, var(--page)); }
+}
+/* It asks once more. Where the words don't fit in one line they take two, in the height of the second line. */
+.bin.armed { max-width: calc(100% - 14px); color: var(--danger); text-align: center; text-wrap: balance; }
+.bin.armed::before { border-color: var(--danger); }
+.bin.armed > span { padding: 1px 0 1px 8px; }
+.bin.armed .icon { flex: none; margin-right: 6px; }
+li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
+/* Which ask is meant, where it isn't the one beside the list. */
+.item:not([aria-current="true"]):has(~ .bin.armed) { background: var(--card) !important; box-shadow: 0 0 0 1px var(--danger); }
+@media (width < 1200px) {
+  .bin.armed { right: 5px; max-width: calc(100% - 10px); font-size: 12px; }
+  .bin.armed .icon { display: none; }
+  .bin.armed > span { padding: 1px 4px; }
+}
+/* A finger gets 44 px of the row's own corner, where a press does nothing else. */
+@media not ((hover: hover) and (pointer: fine)) {
+  .bin { --rim: 13px 7px 7px 9px; right: 0; bottom: 0; min-width: 44px; height: min(44px, 100%); transform: none; }
+  .bin.armed { --rim: 11px 5px 5px; right: 0; max-width: 100%; }
+}
+
 /* ---- whose asks the list shows ---- */
 
 #roles { display: flex; flex-wrap: wrap; gap: var(--xs); }
@@ -152,8 +188,7 @@ button.armed { color: var(--danger); }
 .all .sub > .muted:empty { display: none; }
 /* With one project a row says no more than its title, unless there is more to say. In one column all are of one height. */
 @media (width >= 760px) { .shared:not(.all) .sub:not(:has(> .muted:not(:empty), > .tag:not(.waiting))) { display: none; } }
-.all #list li { position: relative; }
-@media (hover: hover) { .all li:hover > .item:not([aria-current="true"]) { background: var(--page); } }
+@media (hover: hover) { #list li:hover > .item:not([aria-current="true"]) { background: var(--page); } }
 .all .at-ask { position: absolute; z-index: 1; bottom: 11px; left: var(--s); display: grid; grid-template-columns: 22px 0fr; place-items: start; width: auto; max-width: calc(100% - 16px); }
 .at-ask:hover { background: var(--colour); }
 .at-ask > :first-child { width: 22px; text-align: center; }
@@ -170,6 +205,7 @@ button.armed { color: var(--danger); }
 .item:focus-visible + .at-ask.long { bottom: 0; min-width: calc(100% - 16px); height: 27px; }
 .item:focus-visible + .at-ask.long .full { height: 27px; padding: 0 4px 0 2px; opacity: 1; }
 body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
+.all li:not(:hover) > .item:focus-visible ~ .bin:not(.armed), li:has(> .at-ask:hover) > .bin:not(.armed) { opacity: 0; }
 
 #marks { position: relative; display: flex; align-items: center; gap: 3px; height: 20px; }
 #marks > span { flex: none; }
@@ -543,10 +579,9 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
   .keys .asker button[aria-disabled="false"] { padding-right: 6px; }
   .keys .asker button[aria-disabled="false"] .caps { display: flex; }
-}
-/* With four in one row the longest words have no room for it. The legend has it at every width. */
-@media (1440px <= width < 1900px) {
-  .keys [data-part="back"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; font-size: 13px; content: "⌫" / ""; }
+  /* Without room beside the words it wraps out of sight. */
+  .keys [data-part="back"] { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; justify-content: center; gap: var(--s) var(--xs); height: 0; overflow: hidden; line-height: 34px; }
+  .keys [data-part="back"]::after { min-width: 18px; font-size: 13px; content: "⌫" / ""; }
 }
 #keys .erase { font-size: 13px; }
 
@@ -598,33 +633,32 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s); }
 #open .problem:empty { min-height: 0; margin: var(--m) 0 0; }
 .tight { column-gap: var(--xs); }
+/* Of one width, so that nothing moves when there is something to take back. */
+.tight button { flex: 1 1 0; }
+.tight [data-part="dismiss"] { flex: none; }
+.tight button:disabled { opacity: 0.45; }
+.tight button:disabled:hover { background: none; }
 .tight button { padding: var(--xs); font-size: 14px; white-space: nowrap; }
 .tight .quiet { margin: 0; }
 /* A row of its own, so that the others stand as they do without it. */
 .tight [data-part="again"] { flex-basis: 100%; }
-.tight [data-part="remove"] { margin-left: auto; }
 /* "Next ask" keeps its room when it goes, or a second press there would meet "Later". */
 .tight [data-part="next"][hidden]:has(+ [data-part="later"]:not([hidden])) { display: block !important; visibility: hidden; }
-/* The question before removing stands where the button was, so a second press meets it. */
-.tight .armed { flex: 1 1 0; padding-block: 0; line-height: 17px; white-space: normal; }
-.tight:has(.armed) [data-part="back"] { display: none; }
 @media (width >= 760px) {
-  /* Equal ones. The last place is that of "Remove", so "Take back" comes and goes beside it. */
-  .tight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s); }
+  .tight { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s); }
   .tight .quiet { border-color: var(--line); }
   .tight [data-part="again"] { grid-column: 1 / -1; }
-  .tight [data-part="remove"] { grid-column: -2 / -1; margin: 0; }
-  .tight .armed { grid-column: -3 / -1; }
 }
-@media (width >= 1900px) {
-  /* Room for the longest word of each language, also in a wider font than that of a Mac. */
-  .tight { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--xs); }
+/* Here "Later" gives room to the two that are longer, "Следующий" and "Put it back". None changes its width with its words. */
+@media (760px <= width < 1440px) {
+  .tight { grid-template-columns: minmax(max-content, 1.15fr) minmax(0, 0.85fr) minmax(0, 1.15fr); gap: var(--xs); }
   .tight button { font-size: 13px; }
 }
 @media (hover: hover) and (pointer: fine) {
   .asker button { min-height: 28px; margin: -4px 0; }
   .asker button::before { inset: 0; }
   .tight button { min-height: 36px; }
+  .keys .tight [data-part="back"] { line-height: 26px; }
   .note-line { margin-bottom: var(--xs); }
   .note-line button { min-height: 28px; margin-block: calc(-1 * var(--xs)); padding-block: 0; }
   .window-close { min-height: 36px; }
@@ -688,6 +722,10 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #list ul { display: contents; }
   #list > p { display: none; }
   #list li { display: flex; flex: 0 0 168px; min-width: 0; }
+  .bin.armed { left: 0; }
+  .bin.armed > span { padding: 0; }
+  /* The button takes the place of whose it is, once there is more to say. */
+  .item[aria-current="true"]:has(~ .bin:not([hidden])) .sub > .muted:has(+ .tag:not(.waiting)) { display: none; }
   /* One title is as high as another, so nothing below moves with a new ask. */
   .item { grid-template-rows: 40px auto; min-width: 0; background: var(--card); font-size: 14px; }
   .item .title { -webkit-line-clamp: 2; }
@@ -752,6 +790,20 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   body:not(.shut) > #rail > :is(#list, #roles) { width: var(--list); }
   #list, #rail, .column, #archive-view { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   #list li + li { margin-top: var(--xs); }
+  /* A row without a second line has the button at the end of its title. Only where that line is full it gets one more. */
+  .shared:not(.all) #list li:not(:has(> .item > .sub > .muted:not(:empty), > .item > .sub > .tag:not(.waiting))) {
+    .title::after { display: inline-block; width: 34px; height: 1px; content: ""; }
+    /* So what the title begins with can still be read. */
+    .bin { --most: 144px; }
+    .bin.armed { max-width: var(--most); }
+    @media (width < 1200px) { .bin { --most: 108px; } }
+    @media (hover: hover) and (pointer: fine) { .bin { bottom: 18px; } }
+    /* Such a row is 36 px high, and no more of it can be the button's. */
+    @media not ((hover: hover) and (pointer: fine)) {
+      .bin { --rim: 6px 7px 6px 9px; height: 36px; }
+      .bin.armed { --rim: 3px 5px 5px; max-width: calc(var(--most) + 10px); }
+    }
+  }
   #list > p { margin: var(--m) 0 var(--xs); }
   /* Four rows, and a cut one that says there are more: the asks need the room. */
   #roles { flex: none; max-height: 154px; margin: var(--xs) calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; scrollbar-width: none; }

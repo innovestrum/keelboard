@@ -30,6 +30,7 @@ function add(ask) {
 /** Shows this ask in place of the one before, which keeps all that was marked. */
 function openCard(card) {
   const before = opened;
+  asking?.arm(false);
   if (before === card) {
     // The owner may come back to it out of the archive of another project.
     if (card && isShared && noteOpened(card, before)) count();
@@ -147,6 +148,7 @@ function arrange() {
     }
     if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
+  if (asking && !asking.item.isConnected) asking.arm(false);
   if (!moved) return;
   if (focused !== document.activeElement) focused.focus({ preventScroll: true });
   if (!at?.width) {

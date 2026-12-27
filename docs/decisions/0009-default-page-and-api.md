@@ -11,6 +11,7 @@
 - Changed by #66, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)): `files` and `ours` on the route for a frame, and pictures, clips and sounds only in frames ([0017](0017-templates.md#our-own-templates))
 - Changed by #149: [boxes where several options can be chosen](#several-options-149)
 - Changed by #219: [a button that sends a question back](#a-question-that-isnt-clear-219) when the owner doesn't understand it, and the keys Alt (⌥) and E
+- Changed by #225, accepted (owner, 2026-12-27, [#225 decision](https://github.com/innovestrum/keelboard/issues/225#issuecomment-8121990299)): [the button that removes an ask stands in the list](#the-button-that-removes-an-ask-225), and "Take back" always in its row
 - Changed by #205: [bold, code, headings, lists and tables in a text are drawn](#the-marks-of-a-chat-205)
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
@@ -230,7 +231,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **One set of sizes** for the room between things: 4, 8, 12, 16 and 24 px, `--xs` to `--xl` in `board.css`.
 - **One left and one right edge** in each column. What stands in a column has its width from the window and not from what a scrollbar leaves, so nothing moves when one comes or goes.
 - **The first lines of the three columns stand on one line,** and from 1280 px the list ends where the answer does.
-- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it. The question before removing stands where that button was, and "Take back" makes room for it. In one column they stand in a row as wide as their words, and "Same answer again" or "This is my answer" has a row of its own.
+- **"Next ask", "Later" and "Take back" stand in one row,** in this order at every width and equally wide. "Take back" is always there (#225): pale, and nothing to press or to reach by Tab, until there is something to take back. So nothing moves with the first choice. From 760 to 1440 px "Later" is narrower, because "Следующий" and "Put it back" need more than a third. "Same answer again" or "This is my answer" has a row of its own.
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.
@@ -306,6 +307,19 @@ The owner had typed "explain it better" by hand, and asked for a button that eve
 - **After it** the button says "Asked to explain" and does nothing more, until the owner writes something or the agent corrects the ask. An ask about a template or a rule can't be corrected: there the agent settles it and proposes anew.
 - **From the frame of a template the key only leads to the button.** An agent's code could make the key up.
 
+### The button that removes an ask (#225)
+
+"Remove ask" stood beside "Take back" in the same grey, and the owner found the two very easy to mix up. One undoes what is prepared, the other takes the whole ask off the board, for good.
+
+- **A small bin in the row of the list,** at the right end of its second line: on the open ask, and with a mouse on the one that it points at. With a finger only the open ask has it. An ask that has ended has none.
+- **It asks once more in the same place,** "Remove without answering?" or "Remove with its answer?". Where that has no room in one line it takes two, in the height of the second line, so no row gets higher. On a phone it then has the whole width of its card.
+- **A press on the bin of another ask opens nothing** and leaves what is prepared where it is. While it asks, the row of that ask has a red frame. A screen reader hears the title with the question.
+- **The second press goes by the ask, not by the place.** The list may move between the two, with an answer from another device say. What has slid under the pointer is then asked about at most. The question ends with Escape, a press anywhere else, the way to another ask, and when its ask changes, gets an answer, ends or leaves the list. The second click of a double click doesn't count, nor does a held Enter.
+- **What the board refused, or gave no reply to,** is said in the row as "Not removed", because the ask may not be the open one. The reason stands in the ask.
+- **By keyboard it is one stop,** behind the row of the open ask. It has no key: a letter that removes would be pressed by accident. The bin of an ask that isn't open doesn't take the focus from where it is, also not in the note, so no later Enter presses it. Only out of the frame of a template it goes to the title of what is open: in there the page wouldn't hear of Escape.
+- **A thumb gets 44 px in the corner of the card.** That card is open already, so a press beside the bin would do nothing else there. A swipe that begins on it still moves the list.
+- **A row without a second line,** in a list of one project, has the bin at the end of the title. Only a title whose last line is full gets one more line, and it has that always, not only while the bin shows. There the question covers the end of the title.
+
 ### The keyboard (#68)
 
 The owner answers a sitting of asks without the mouse.
@@ -326,9 +340,9 @@ The owner answers a sitting of asks without the mouse.
 | ← → | pictures | pictures | pictures, or move an enlarged one |
 | Space, S, F | flip or play, side by side, full window | the same | the same, and Space enlarges a picture |
 
-- **Backspace is the button "Take back"** and does nothing where that isn't there, so it never reaches an answer that was sent. The bar of the full window says what it did. Where a click on a picture has opened the full window, the focus is in the frame, and what comes out of a frame takes nothing back (0017): Backspace then closes the window and leads to the button, and Enter there does it. It isn't 0, which is the original size there (#123).
+- **Backspace is the button "Take back"** and does nothing where that is pale, so it never reaches an answer that was sent. The bar of the full window says what it did. Where a click on a picture has opened the full window, the focus is in the frame, and what comes out of a frame takes nothing back (0017): Backspace then closes the window and leads to the button, and Enter there does it. It isn't 0, which is the original size there (#123).
 - **A right click closes the full window** wherever it lands, once the button is up, so that nothing below is hit. Shift with it keeps the browser's menu, to save a picture. A finger that rests on the screen doesn't close it. "Close" shows both ways, Esc and a mouse, where there is a mouse (#123).
-- **The caps on the page:** N at the note, L on "Later", and ⌫ on "Take back" from 1440 to 1900 px. With all four actions in one row there is no room for it beside the longest words, so there only the legend has it. Where "Clear choice" leaves no room beside the label of the note, N goes first and then the end of the label, so that the row stays one and the note doesn't move (#134). "Explain better" has ⌥ or Alt and E from 1440 px while it does something, on two caps as in the legend: on one they ran together (#219).
+- **The caps on the page:** N at the note, L on "Later", and ⌫ on "Take back" from 1440 px. In a wide font the last has no room beside the longest words and isn't shown: the legend has it. Where "Clear choice" leaves no room beside the label of the note, N goes first and then the end of the label, so that the row stays one and the note doesn't move (#134). "Explain better" has ⌥ or Alt and E from 1440 px while it does something, on two caps as in the legend: on one they ran together (#219).
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
 - **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" and "Explain better" act at once, as their buttons do, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
 - **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. Two keys have a modifier. One is to another ask, with exactly Alt, or to another project, with Shift too: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
@@ -443,6 +457,7 @@ Until then the row of an ask that had ended stayed until the owner sent somethin
 - **A bar over the whole width, with the option and the time in sight** (#102). Built first; the owner found it too large.
 - **The request to explain as something that "Send" takes along** (#219). It needs a second press, and until then the owner thinks that the agent knows.
 - **"Explain better" in the zone of the answer** (#219). As a text at the end of the question it was no button, and Tab came to it before the options. As a button among the actions, in the colour of the accent, it distracted. Both were built, and the owner turned them down.
+- **The button that removes an ask at the edge of its card, or in a menu "…" beside "Explain better"** (#225). Both were on pictures beside the list, and the owner chose the list. The menu needs a press more and doesn't say what is in it.
 - **The options always open beside the question** (#67), also where a template offers them all. Both were built; the owner chose one rule for every width: the options stand once.
 - **J and K, plain ↑ ↓ or ← → for another ask** (#68). The owner turned the letters down. ↑ ↓ scroll and go through the options, and ← → go through the pictures.
 - **Sending with one Enter** (#68). A second Enter on "Next ask" would then send everything.

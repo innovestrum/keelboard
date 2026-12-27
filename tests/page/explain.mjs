@@ -24,7 +24,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
     for (const [id, more] of asks) await push(id, more);
     const page = await openTab(tab);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     await go(page, asks[0][0]);
     return page;
   }

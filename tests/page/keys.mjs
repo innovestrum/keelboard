@@ -56,7 +56,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     const page = await openTab(options);
     if (options.untold) await tellNoPress(page);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     return page;
   }
   /** A gallery of two pictures, each for an option or for none. */
@@ -163,7 +163,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       assert.equal(await page.get(choice("one")), "b", "after a pause they work again");
       await page.get(`document.getElementById("keys-switch").click()`);
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list button").length === 2`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 2`);
       await keys(page, "Digit1", NEXT, "KeyA");
       assert.deepEqual(await page.get(`[${choice("one")}, opened.ask.id, location.hash, document.body.classList.contains("keys")]`), ["b", "two", "", false]);
       assert.equal(sent(page), 0);
@@ -547,7 +547,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await push("one", await twoPictures(["a", "b"]));
       const own = await openTab();
       await own.load();
-      await own.until("the ask shows", `document.querySelectorAll("#list button").length === 1`);
+      await own.until("the ask shows", `document.querySelectorAll("#list .item").length === 1`);
       await own.until("the template runs", `${cardOf("one")}.stage?.can.includes("full")`);
       const frame = await browser.frameIn(own, "one");
       await own.get(`${part("one", "heading")}.focus()`);
@@ -685,7 +685,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, NEXT);
       await page.get(press);
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list button").length === 2 && Boolean(opened)`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 2 && Boolean(opened)`);
       assert.deepEqual(await page.get(legend), [true, "Turn on"]);
       await page.get(press);
       assert.deepEqual(await page.get(legend), [true, "Turn off"]);

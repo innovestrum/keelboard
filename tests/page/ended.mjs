@@ -7,7 +7,7 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
   const OPENED = "(opened?.ask.id ?? null)";
   const SHOWN = `document.querySelector(".card:not([hidden])").innerText`;
   /** The rows in the list, each with its place. */
-  const ROWS = `[...document.querySelectorAll("#list button")].map((b) => [b.querySelector(".title").textContent.slice(6), Math.round(b.getBoundingClientRect().top)])`;
+  const ROWS = `[...document.querySelectorAll("#list .item")].map((b) => [b.querySelector(".title").textContent.slice(6), Math.round(b.getBoundingClientRect().top)])`;
   const LISTED = `${ROWS}.map(([id]) => id).join()`;
   const ENDED = `[...document.querySelectorAll("#list-ended .title")].map((n) => n.textContent.slice(6)).join()`;
   const BUTTONS = `[...document.querySelectorAll("#roles button")].map((b) => b.dataset.role || "all").join()`;
@@ -27,7 +27,7 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
       const tab = async (options) => {
         const page = await openTab(options);
         await page.load();
-        await page.until("the asks show", `document.querySelectorAll("#list button").length === 8`);
+        await page.until("the asks show", `document.querySelectorAll("#list .item").length === 8`);
         await page.get("window.isSame = true");
         return page;
       };

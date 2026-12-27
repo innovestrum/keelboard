@@ -22,7 +22,7 @@ export function severalChecks({ board, browser, push, openTab, fresh, answerTo, 
     for (const [id, more] of asks) await push(id, more);
     const page = await openTab(tab);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     await page.get(`goToCard(${cardOf(asks[0][0])})`);
     return page;
   }

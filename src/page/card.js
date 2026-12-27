@@ -95,6 +95,17 @@ function optionLine(now, then, several) {
   return tParts(name, { now: quoted(now ?? ""), then: quoted(then ?? "") });
 }
 
+/** The ask whose button asks once more before it removes. Its row may move meanwhile: the next press counts for this ask or for none. */
+let asking = null;
+window.addEventListener("pointerdown", ({ target }) => {
+  if (!asking?.part.remove.contains(target)) asking?.arm(false);
+}, true);
+window.addEventListener("keydown", ({ key }) => {
+  if (key === "Escape") asking?.arm(false);
+}, true);
+// The press was in the frame of a template, or in another window.
+window.addEventListener("blur", () => asking?.arm(false));
+
 class Card {
   static count = 0;
 
@@ -125,7 +136,6 @@ class Card {
     this.heard = "";
     /** The owner has just sent an answer and hasn't been told yet who listens. */
     this.untold = false;
-    this.armed = false;
     /** The template at work, while the card is open. */
     this.stage = null;
     /** The same for the files of the ask. */
@@ -191,7 +201,7 @@ class Card {
     next.addEventListener("click", () => this.next());
     back.addEventListener("click", () => {
       this.turnBack();
-      // It was hidden for a moment, and that takes the focus.
+      // It was off for a moment, and that takes the focus.
       back.focus();
     });
     // The second click of a double click meets the next ask, which the owner hasn't read.
@@ -206,8 +216,18 @@ class Card {
     remove.addEventListener("click", (event) => {
       if (event.detail <= 1) this.remove();
     });
-    this.root.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && this.armed) this.arm(false);
+    // Of an ask that isn't open it takes no focus, or Enter would press it later, when the owner is back at the open one.
+    remove.addEventListener("mousedown", (event) => {
+      if (remove.tabIndex === 0) return;
+      event.preventDefault();
+      // From in there the page wouldn't hear of Escape.
+      if (!document.activeElement.matches(".stage .frame")) return;
+      const title = place().archive ? byId("archive-title") : opened.part.heading;
+      title.focus({ preventScroll: true });
+    });
+    // Held down, a key presses a button again and again.
+    remove.addEventListener("keydown", (event) => {
+      if (event.repeat && event.key !== "Tab") event.preventDefault();
     });
   }
 
@@ -482,6 +502,10 @@ class Card {
     else this.takeBack();
   }
 
+  get canTurnBack() {
+    return !this.closed && !this.gone && !this.old.length && Boolean(this.draft || this.isTakenBack);
+  }
+
   /** What the owner has just taken back can still be brought back. */
   get isTakenBack() {
     return this.undo?.by === "back";
@@ -527,7 +551,7 @@ class Card {
   /** After a button that goes with its press. "Send" would be too far: a second Enter would send everything. */
   focusOn() {
     const { next, back, heading } = this.part;
-    [next, back, heading].find((node) => !node.hidden).focus();
+    [next, back, heading].find((node) => !node.hidden && !node.disabled).focus();
   }
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
@@ -551,6 +575,8 @@ class Card {
       this.refusal = "";
       this.tell("");
     }
+    // The owner was asked about it as it stood.
+    if (text !== this.shown || answered) this.arm(false);
     if (text !== this.shown) {
       this.shown = text;
       this.part.title.textContent = this.part.heading.textContent = ask.title;
@@ -819,7 +845,8 @@ class Card {
     part.explain.title = t(this.isSentBack ? "explain.asked.how" : "explain.do.how");
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
-    part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
+    part.back.hidden = frozen;
+    part.back.disabled = !this.canTurnBack;
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
@@ -829,14 +856,28 @@ class Card {
     part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
     // A screen reader reads it with the note, also while it is hidden.
     if (part.hint.hidden) part.hint.textContent = "";
-    part.remove.hidden = frozen;
-    part.remove.textContent = this.removeText();
-    part.remove.classList.toggle("armed", this.armed);
+    this.renderRemove();
   }
 
   /** Which row of the list is the one on the screen. In the archive none is. */
   renderPlace() {
-    this.part.head.ariaCurrent = this.expanded && !place().archive ? "true" : null;
+    const isOpen = this.expanded && !place().archive;
+    this.part.head.ariaCurrent = isOpen ? "true" : null;
+    // By keyboard one ask can be removed, the open one.
+    this.part.remove.tabIndex = isOpen ? 0 : -1;
+  }
+
+  /** The button in its row. It asks in its own place, and opens nothing. */
+  renderRemove() {
+    const { remove, removeWord } = this.part;
+    remove.hidden = this.closed || this.gone;
+    if (remove.hidden && this.armed) asking = null;
+    const { armed } = this;
+    const words = t(!armed ? "answer.remove" : this.answered ? "answer.removeAnswered" : "answer.removeUnanswered");
+    removeWord.textContent = armed ? words : "";
+    remove.title = armed ? "" : words;
+    remove.ariaLabel = `${words} ${this.ask.title}`;
+    remove.classList.toggle("armed", armed);
   }
 
   renderAge() {
@@ -865,7 +906,7 @@ class Card {
   renderMark(isLong) {
     const key = projectOf(this.ask);
     this.mark ??= this.newMark();
-    if (!this.mark.isConnected) this.item.append(this.mark);
+    if (!this.mark.isConnected) this.part.head.after(this.mark);
     const { mark } = this;
     const name = projectName(key);
     const [letters, full] = paint(mark, key).children;
@@ -924,6 +965,8 @@ class Card {
     if (saidInChat(this.ask) || this.isOverruled) return ["", t("archive.inChat")];
     if (this.ask.withdrawnAt) return ["", t(this.ask.replacedBy ? "tag.replaced" : "tag.withdrawn")];
     if (this.sending === "answer") return ["ready", t("tag.sending")];
+    // The reason stands in the ask.
+    if (this.told === "remove" && !this.closed && !this.expanded) return ["warning", t("tag.notRemoved")];
     if (this.crossed) return ["warning", t("tag.crossed")];
     if (this.prepared) return this.readyTag();
     if (this.draft && this.old.length && !this.postponed) return ["warning", t("tag.check")];
@@ -968,11 +1011,6 @@ class Card {
     return isDirect(this.answer) && !this.reopened && !this.prepared && !this.closed && !this.gone;
   }
 
-  removeText() {
-    if (!this.armed) return t("answer.remove");
-    return t(this.answered ? "answer.removeAnswered" : "answer.removeUnanswered");
-  }
-
   /** The line under the form; an empty one clears it. */
   tell(text, about = "") {
     this.told = about;
@@ -984,16 +1022,28 @@ class Card {
     this.root.hidden = !open;
     if (!open) {
       this.arm(false);
+      if (this.told === "remove" && !this.refusal) this.tell("");
       this.unfolded = false;
     }
     this.render();
   }
 
+  /** For a screen reader, which is at the open ask. */
+  named(text) {
+    return this.expanded ? text : `${this.ask.title}: ${text}`;
+  }
+
+  get armed() {
+    return asking === this;
+  }
+
   arm(armed) {
     if (this.armed === armed) return;
-    this.armed = armed;
-    this.render();
-    announce(armed ? t("answer.removeAgain") : "");
+    const before = asking;
+    asking = armed ? this : null;
+    before?.renderRemove();
+    this.renderRemove();
+    announce(armed ? this.named(t("answer.removeAgain")) : "");
   }
 
   /** What the button takes along, and from now on it is on its way. */
@@ -1084,12 +1134,12 @@ class Card {
       return;
     }
     const body = { for: this.ask.createdAt };
-    const { saved, code } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
+    const { saved, code, text } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     this.arm(false);
     if (saved || code === "not_found") {
       this.discard();
       announce(t("answer.removed"));
-    }
+    } else if (!this.expanded) announce(this.named(text));
     this.render();
     readAgain();
   }

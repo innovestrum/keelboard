@@ -153,7 +153,7 @@ function toNote() {
 /** The ask in hand, if its button takes something back or brings it back. */
 function withBack() {
   const card = askInHand();
-  return card && !card.part.back.hidden ? card : null;
+  return card?.canTurnBack ? card : null;
 }
 
 function turnBack({ timeStamp }) {

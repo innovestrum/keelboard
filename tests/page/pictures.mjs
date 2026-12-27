@@ -63,7 +63,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
     await before(page);
     await size(page, options.phone ? 375 : width, options.phone ? 700 : height);
     await page.load();
-    await page.until("the asks show", `document.querySelectorAll("#list button").length === ${asks.length}`);
+    await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${asks.length}`);
     return page;
   }
   const which = (id) => `(${cardOf(id)}.stage ?? ${cardOf(id)}.gallery)`;
@@ -185,7 +185,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       for (const id of ["title", "long"]) {
         await size(page, 1806, 1018);
         await page.load();
-        await page.until("the asks show", `document.querySelectorAll("#list button").length === 4`);
+        await page.until("the asks show", `document.querySelectorAll("#list .item").length === 4`);
         await page.get(`${WATCH}; goToCard(${cardOf(id)}); places.length = 0`);
         await open(page, id);
         await page.get(`places[0] === "hidden" && places.shift(), 0`);
@@ -236,7 +236,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       const page = await openTab();
       await size(page, 1806, 1018);
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list button").length === ${Object.keys(asks).length}`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === ${Object.keys(asks).length}`);
       const seen = {};
       for (const id of Object.keys(asks)) {
         const frame = await open(page, id);
@@ -283,7 +283,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       const other = await openTab();
       await size(other, 1806, 1018);
       await other.load();
-      await other.until("the ask shows", `document.querySelectorAll("#list button").length === 1`);
+      await other.until("the ask shows", `document.querySelectorAll("#list .item").length === 1`);
       const its = await open(other, "one");
       await seconds(0.3);
       assert.deepEqual([await other.get("opened.stage.ours"), await placeOf(other), (await its.get(PLACES)).small.length], [false, "", 0], "under the name of ours");
