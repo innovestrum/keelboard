@@ -9,7 +9,7 @@ const ROWS = `[...document.querySelectorAll("#list li")].filter((li) => li.offse
 /** Those whose button can be seen, and the one that asks. */
 const SEEN = `[...cards.values()].filter(({ part }) => part.remove.checkVisibility({ opacityProperty: true })).map((card) => card.ask.id).join()`;
 const ASKS = `(asking ? [asking.ask.id, asking.part.remove.innerText] : null)`;
-/** The focus has left the button for the open ask: there the next Enter would ask again. */
+/** The keyboard is at the open ask. */
 const LED = `(document.activeElement === opened.part.heading)`;
 const [BARE, ANSWERED] = ["Remove without answering?", "Remove with its answer?"];
 
@@ -49,7 +49,7 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
       assert.equal(await page.get(SEEN), "one,two");
       await clickAt(page, at);
       assert.deepEqual(await page.get(`[${ASKS}, ${OPENED}, opened.held.choice, opened.prepared]`), [["two", BARE], "one", "a", true]);
-      assert.equal(await page.get(HEARD), "Press again to remove the ask. Escape cancels.");
+      assert.equal(await page.get(HEARD), "Title two: Press again to remove the ask. Escape cancels.");
       assert.equal(await page.get(`${bin("two")}.ariaLabel`), `${BARE} Title two`);
       // It is still marked when the pointer has gone.
       await pointAt(page, { x: 700, y: 600 });
@@ -94,11 +94,11 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
       await clickAt(page, await toBin(page, "four"));
       await push("four", { question: "Another question?" });
       await page.until("the correction is there", `${cardOf("four")}.ask.question === "Another question?"`);
-      assert.deepEqual(await page.get(`[${ASKS}, ${LED}]`), [null, true], "the text has changed");
+      assert.deepEqual(await page.get(ASKS), null, "the text has changed");
       await clickAt(page, await toBin(page, "four"));
       await sendAnswer("four", { choice: "a" });
       await page.until("the answer is there", `${cardOf("four")}.answered`);
-      assert.deepEqual(await page.get(`[${ASKS}, ${LED}]`), [null, true], "an answer has come");
+      assert.deepEqual(await page.get(ASKS), null, "an answer has come");
       await clickAt(page, await toBin(page, "four"));
       assert.deepEqual(await page.get(ASKS), ["four", ANSWERED]);
       await page.press("Escape");
@@ -134,19 +134,17 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
           await page.get("opened.part.note.focus()");
           await page.press("Escape");
         },
-        "Escape after the mouse": async () => {
-          await page.press("Escape");
-          assert.equal(await page.get(LED), true, "the next Enter would ask again");
-        },
-        "another window": async () => {
-          await page.get(`window.dispatchEvent(new Event("blur"))`);
-          await page.until("the focus isn't on the button any more", LED);
-        },
+        "another window": () => page.get(`window.dispatchEvent(new Event("blur"))`),
         "a press in the frame of a template": async () => {
           await page.until("the template runs", "opened.stage?.ready === true");
           await bringIntoSight(page, "one");
           await clickAt(page, await middle(page, "opened.stage.frame"));
           await page.until("the frame has the focus", `document.activeElement.matches(".stage .frame")`);
+          assert.equal(await page.get(ASKS), null, "it still asks");
+          // From in there the bin takes the focus back to the page, or Escape would go to the template.
+          await clickAt(page, await toBin(page, "two"));
+          assert.deepEqual(await page.get(`[${ASKS}?.[0], ${LED}]`), ["two", true]);
+          await page.press("Escape");
         },
         "a press on the page": () => clickAt(page, { x: 700, y: 600 }),
         "the next ask": () => page.get("goAlong(1)"),
@@ -201,6 +199,18 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
       assert.deepEqual(stops, ["one head", "one remove", "two head", "three head"]);
       const names = (await page.spoken()).filter(({ role, name }) => role === "button" && name.startsWith("Remove")).map(({ name }) => name);
       assert.deepEqual(names, ["Remove ask Title one"]);
+
+      // Nor the mouse, on the button of another ask: Enter would press it later.
+      await page.get("opened.part.note.focus()");
+      const [on, off] = [await toBin(page, "two"), { x: 700, y: 600 }];
+      await pointAt(page, on);
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...on, button: "left", clickCount: 1 });
+      await pointAt(page, off);
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...off, button: "left", clickCount: 1 });
+      assert.deepEqual(await page.get(`[${ASKS}, document.activeElement === opened.part.note]`), [null, true], "a press that slides off it");
+      await clickAt(page, await toBin(page, "two"));
+      assert.deepEqual(await page.get(`[${ASKS}?.[0], document.activeElement === opened.part.note]`), ["two", true], "a press on it");
+      await page.press("Escape");
 
       // From where the page puts the focus, neither key removes.
       await page.get(`goToCard(${cardOf("two")})`);

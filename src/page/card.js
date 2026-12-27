@@ -101,17 +101,10 @@ window.addEventListener("pointerdown", ({ target }) => {
   if (!asking?.part.remove.contains(target)) asking?.arm(false);
 }, true);
 window.addEventListener("keydown", ({ key }) => {
-  if (key !== "Escape" || !asking) return;
-  const card = asking;
-  card.arm(false);
-  card.leaveBin();
+  if (key === "Escape") asking?.arm(false);
 }, true);
-// The press was in the frame of a template, which not every browser has given the focus by now, or in another window.
-window.addEventListener("blur", () => {
-  const card = asking;
-  card?.arm(false);
-  setTimeout(() => card?.leaveBin());
-});
+// The press was in the frame of a template, or in another window.
+window.addEventListener("blur", () => asking?.arm(false));
 
 class Card {
   static count = 0;
@@ -222,6 +215,13 @@ class Card {
     // The second click of a double click must not confirm what the first one asked.
     remove.addEventListener("click", (event) => {
       if (event.detail <= 1) this.remove();
+    });
+    // Of an ask that isn't open it takes no focus, or Enter would press it later, when the owner is back at the open one.
+    remove.addEventListener("mousedown", (event) => {
+      if (remove.tabIndex === 0) return;
+      event.preventDefault();
+      // From in there the page wouldn't hear of Escape.
+      if (document.activeElement.matches(".stage .frame")) opened?.part.heading.focus({ preventScroll: true });
     });
     // Held down, a key presses a button again and again.
     remove.addEventListener("keydown", (event) => {
@@ -574,10 +574,7 @@ class Card {
       this.tell("");
     }
     // The owner was asked about it as it stood.
-    if (this.armed && (text !== this.shown || answered)) {
-      this.arm(false);
-      this.leaveBin();
-    }
+    if (text !== this.shown || answered) this.arm(false);
     if (text !== this.shown) {
       this.shown = text;
       this.part.title.textContent = this.part.heading.textContent = ask.title;
@@ -1029,6 +1026,11 @@ class Card {
     this.render();
   }
 
+  /** For a screen reader, which is at the open ask. */
+  named(text) {
+    return this.expanded ? text : `${this.ask.title}: ${text}`;
+  }
+
   get armed() {
     return asking === this;
   }
@@ -1039,15 +1041,7 @@ class Card {
     asking = armed ? this : null;
     before?.renderRemove();
     this.renderRemove();
-    announce(armed ? t("answer.removeAgain") : "");
-  }
-
-  /** A mouse has put the focus on the button of an ask that isn't the open one. There the next Enter would ask again. */
-  leaveBin() {
-    const { remove } = this.part;
-    if (document.activeElement !== remove || remove.tabIndex === 0) return;
-    if (opened && !place().archive) opened.part.heading.focus({ preventScroll: true });
-    else remove.blur();
+    announce(armed ? this.named(t("answer.removeAgain")) : "");
   }
 
   /** What the button takes along, and from now on it is on its way. */
@@ -1140,11 +1134,10 @@ class Card {
     const body = { for: this.ask.createdAt };
     const { saved, code, text } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     this.arm(false);
-    this.leaveBin();
     if (saved || code === "not_found") {
       this.discard();
       announce(t("answer.removed"));
-    } else if (!this.expanded) announce(`${this.ask.title}: ${text}`);
+    } else if (!this.expanded) announce(this.named(text));
     this.render();
     readAgain();
   }

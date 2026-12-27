@@ -332,11 +332,8 @@ function openFirst() {
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
-  if (!owner.expanded) {
-    // Else the ask itself has gone to the background with its focus.
-    if (focused === owner.part.remove && document.activeElement === document.body) owner.part.head.focus({ preventScroll: true });
-    return;
-  }
+  // The ask itself has gone to the background with its focus.
+  if (!owner.expanded) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
   const option = focused.type === "radio" && options.find((input) => input.value === focused.value);
   // The frame of a template is loaded anew with a corrected ask. The owner stays where they are looking.
