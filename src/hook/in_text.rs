@@ -63,11 +63,15 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
 /// Claude Code hands this over as a notice of its own and not as the owner's message, which is right. So it
 /// says where Claude can see for itself who has answered.
 fn for_claude(ask: &Asked, words: &str) -> String {
+    let before = ask.noted_before.as_ref().map(|note| {
+        format!(" The question before it they had put off, and written there: {note}.")
+    });
     format!(
-        "Your question {} has an answer on the owner's board: {}. `mine` with the id {} shows it, and how it was given.",
+        "Your question {} has an answer on the owner's board: {}. `mine` with the id {} shows it, and how it was given.{}",
         json!(cut(ask.question.clone(), 200)),
         json!(words),
-        ask.id
+        ask.id,
+        before.unwrap_or_default()
     )
 }
 

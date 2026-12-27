@@ -42,6 +42,8 @@ const TOOL: &str = "AskUserQuestion";
 pub(crate) const PREFIX: &str = "claude-";
 /// The version of an ask that nobody has changed. One that got its options later says its own, see [`left_at`].
 const PUSHED: i64 = 1;
+/// Its name in the ask's `refs`. The page would show it if a project had a link for refs of this name.
+const LEFT_AT: &str = "hookVersion";
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
 /// Either ends the text of a question in the chat, in brackets, and goes no further: neither the board nor
@@ -695,7 +697,7 @@ impl Call {
 
 /// The version at which the hooks have left an ask. At another one another agent has corrected it.
 fn left_at(ask: &Value) -> i64 {
-    let version = ask["refs"]["version"].as_str();
+    let version = ask["refs"][LEFT_AT].as_str();
     let version = version.and_then(|version| version.parse().ok());
     version.unwrap_or(PUSHED)
 }
@@ -814,6 +816,8 @@ struct Asked {
     question: String,
     ask: Value,
     state: State,
+    /// What the owner has written on the one whose place it took.
+    noted_before: Option<Value>,
 }
 
 enum State {
@@ -898,6 +902,7 @@ impl Asked {
             ask,
             question: text,
             state: State::New,
+            noted_before: None,
         })
     }
 
@@ -994,7 +999,7 @@ impl Round {
         let mut new = ask.ask.clone();
         new["options"] = options.collect();
         if let State::Up(version) = ask.state {
-            new["refs"]["version"] = (version + 1).to_string().into();
+            new["refs"][LEFT_AT] = (version + 1).to_string().into();
         }
         let fields = new.as_object().cloned().unwrap_or_default();
         if check_unpushed(fields.clone()).is_err() {
@@ -1036,7 +1041,10 @@ impl Round {
                 ask.state = State::Ended;
                 return Err(Left::IsUp);
             }
-            ask.state = State::Up(reply?["version"].as_i64().unwrap_or(PUSHED));
+            let reply = reply?;
+            ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
+            // Put off just now, so the ask has gone all the same.
+            ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         }
         loop {
             let asked = Instant::now();

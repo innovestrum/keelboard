@@ -1619,31 +1619,36 @@ fn a_new_question_takes_the_place_of_the_sessions_one_before_it_and_of_no_other(
 }
 
 #[test]
-fn an_answer_at_the_moment_of_the_next_question_reaches_claude() {
-    let board = Served::new();
-    let first = in_text(&board, REPORT);
-    let id = up(&board, 1).remove(0);
-    let (come, sent) = channel();
-    let (done, answered) = channel::<()>();
-    let proxy = Proxy::new(board.addr, move |_, request| {
-        if request.starts_with("POST /api/agent/push") && request.contains("replaces") {
-            come.send(()).unwrap();
-            answered.recv_timeout(SOON).unwrap();
-        }
-        Act::Pass
-    });
-    let args = ["hook", "question-in-text", "--wait", "30s"];
-    let mut command = board.command("engineering", &args);
-    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
-    let second = given(command, &said(NEXT).to_string());
-    sent.recv_timeout(SOON).unwrap();
-    says(&board, &id, None, "Blue");
-    done.send(()).unwrap();
-    let (code, told) = left(first);
-    assert!(code == Some(2) && told.contains("\"Blue\""), "{told}");
-    let next = new_one(&board, &[id]);
-    says(&board, &next, None, "At the top");
-    assert_eq!(left(second).0, Some(2));
+fn an_answer_or_a_note_at_the_moment_of_the_next_question_reaches_claude() {
+    let noted = r#" The question before it they had put off, and written there: "Blue"."#;
+    for (choice, is_noted) in [(None, false), (Some("later"), true)] {
+        let board = Served::new();
+        let first = in_text(&board, REPORT);
+        let id = up(&board, 1).remove(0);
+        let (come, sent) = channel();
+        let (done, answered) = channel::<()>();
+        let proxy = Proxy::new(board.addr, move |_, request| {
+            if request.starts_with("POST /api/agent/push") && request.contains("replaces") {
+                come.send(()).unwrap();
+                answered.recv_timeout(SOON).unwrap();
+            }
+            Act::Pass
+        });
+        let args = ["hook", "question-in-text", "--wait", "30s"];
+        let mut command = board.command("engineering", &args);
+        command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        let second = given(command, &said(NEXT).to_string());
+        sent.recv_timeout(SOON).unwrap();
+        says(&board, &id, choice, "Blue");
+        done.send(()).unwrap();
+        let (code, told) = left(first);
+        assert_eq!(code, Some(if is_noted { 0 } else { 2 }), "{told}");
+        assert!(is_noted || told.contains("\"Blue\""), "{told}");
+        let next = new_one(&board, &[id]);
+        says(&board, &next, None, "At the top");
+        let (code, told) = left(second);
+        assert_eq!((code, told.contains(noted)), (Some(2), is_noted), "{told}");
+    }
 }
 
 #[test]
@@ -1748,7 +1753,9 @@ impl App {
     }
 
     fn id(&self, board: &Served) -> String {
-        let is_own = |(_, ask): &(String, Value)| ask["refs"]["session"] == self.session;
+        let is_own = |(_, ask): &(String, Value)| {
+            ask["refs"]["session"] == self.session && ask["status"] == "open"
+        };
         until(|| asks(board).into_iter().find(is_own)).0
     }
 
@@ -1771,15 +1778,18 @@ const BUTTONS: [&str; 2] = ["Yes, <b>go</b>", "Change something"];
 fn the_apps_buttons_come_to_its_question_and_a_press_wakes_claude() {
     let board = Served::new();
     let app = App::new(&board, "5e55", REPORT);
+    let older = in_text(&board, "Which font?");
+    let before = up(&board, 1);
     let child = app.ends_turn(&board, APP, None);
-    let id = app.id(&board);
+    let id = new_one(&board, &before);
+    assert_eq!(left(older).0, Some(0));
     let mut asked = ask_of(&board, &id);
     assert_eq!(asked["options"], json!([]), "up before the app has any");
     app.makes(&BUTTONS);
     assert_eq!(app.shown(&board), json!(BUTTONS));
     let ask = ask_of(&board, &id);
     asked["options"] = ask["options"].clone();
-    asked["refs"]["version"] = "2".into();
+    asked["refs"]["hookVersion"] = "2".into();
     assert_eq!(ask, asked, "nothing else has changed");
     // Another hook for the same message, as with the plugin in two places.
     let (code, err) = left(app.ends_turn(&board, APP, None));
@@ -1792,7 +1802,7 @@ fn the_apps_buttons_come_to_its_question_and_a_press_wakes_claude() {
     let (code, told) = left(child);
     let words = r#"owner's board: "Change something (note: The second line)"."#;
     assert!(code == Some(2) && told.contains(words), "{told}");
-    assert_eq!(statuses(&board), ["settled"]);
+    assert_eq!(ask_of(&board, &id)["status"], "settled");
     assert!(!format!("{ask}{told}").contains(PRIVATE));
 }
 
@@ -1964,17 +1974,23 @@ fn buttons_of_the_next_turn_never_come_to_the_question_before_it() {
 #[test]
 fn a_question_that_the_owner_has_put_off_or_answered_gets_no_options() {
     let board = Served::new();
-    let app = App::new(&board, "5e55", REPORT);
-    let child = app.ends_turn(&board, APP, None);
-    let id = app.id(&board);
-    says(&board, &id, Some("later"), "After lunch");
-    app.makes(&BUTTONS);
-    std::thread::sleep(Duration::from_millis(1500));
-    let ask = id.clone();
-    let ask = board.store(move |s| s.ask(&ask).unwrap().unwrap());
-    assert_eq!((ask.version, &ask.doc["options"]), (1, &json!([])));
-    says(&board, &id, None, "In words");
-    assert_eq!(left(child).0, Some(2));
+    // The answer of a program waits until the owner confirms it.
+    for (session, choice, via) in [
+        ("5e55", Some("later"), Via::Page { browser: None }),
+        ("0ther", None, Via::Direct),
+    ] {
+        let app = App::new(&board, session, REPORT);
+        let child = app.ends_turn(&board, APP, None);
+        let id = app.id(&board);
+        says_by(&board, &id, choice, "After lunch", via);
+        app.makes(&BUTTONS);
+        std::thread::sleep(Duration::from_millis(1500));
+        let ask = id.clone();
+        let ask = board.store(move |s| s.ask(&ask).unwrap().unwrap());
+        assert_eq!((ask.version, &ask.doc["options"]), (1, &json!([])));
+        says(&board, &id, None, "In words");
+        assert_eq!(left(child).0, Some(2), "{session}");
+    }
 }
 
 /// Whichever comes second, the chat's word or the options: the question goes, and an answer is handed on.
