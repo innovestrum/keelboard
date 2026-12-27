@@ -26,7 +26,7 @@ use crate::data_dir;
 use crate::http::Board;
 use crate::model::short_id;
 use crate::project::{self, Place as Project};
-use crate::session::{self, Again, Place, Session};
+use crate::session::{self, Again, Place, Seen, Session};
 use crate::store::{Owed, Store};
 
 mod claude;
@@ -74,7 +74,10 @@ impl Pace {
             false => time,
         };
         Pace {
-            start: faster(PACE.start),
+            start: match is_wanted("hold") {
+                true => LONG,
+                false => faster(PACE.start),
+            },
             gather: faster(PACE.gather),
             comes_up: faster(PACE.comes_up),
             looks: PACE.looks.map(faster),
@@ -189,13 +192,15 @@ pub(crate) struct Waker {
     saving: Mutex<()>,
     /// Something is due.
     news: Notify,
+    /// Something was taken, and isn't on the disk yet.
+    taken: Notify,
 }
 
 /// The sessions on the page as they were when it was drawn.
 #[derive(Debug, Default)]
 struct Drawn {
     is_open: BTreeMap<String, bool>,
-    claudes: Vec<session::Claude>,
+    claudes: Vec<Seen>,
     stamp: Option<SystemTime>,
 }
 
@@ -210,9 +215,9 @@ struct Woken {
 
 impl Drawn {
     /// Notes by what a change will be seen.
-    fn watch(&mut self, open: &[(session::Claude, String)], stamp: Option<SystemTime>) {
-        let shown = open.iter().filter(|(_, id)| self.is_open.contains_key(id));
-        self.claudes = shown.map(|(claude, _)| *claude).collect();
+    fn watch(&mut self, mut claudes: Vec<Seen>, stamp: Option<SystemTime>) {
+        claudes.retain(|seen| self.is_open.contains_key(&seen.session));
+        self.claudes = claudes;
         self.stamp = stamp;
     }
 }
@@ -263,6 +268,7 @@ impl Waker {
             shown: Mutex::default(),
             saving: Mutex::default(),
             news: Notify::new(),
+            taken: Notify::new(),
         };
         if is_new {
             if let Err(e) = waker.save() {
@@ -270,6 +276,7 @@ impl Waker {
                 return None;
             }
         }
+        waker.end_doubts();
         Some(waker)
     }
 
@@ -299,8 +306,8 @@ impl Waker {
         })
     }
 
-    /// Notes that `session` has got these answers by itself, from its hook or an `inbox`. Not only in memory: after a
-    /// restart they would be due once more.
+    /// Notes that `session` has got these answers by itself, from its hook or an `inbox`, or they would be due once
+    /// more after a restart. A call of an agent's doesn't wait for the disk.
     pub fn took<'a>(
         &self,
         session: Option<&String>,
@@ -334,7 +341,7 @@ impl Waker {
             }
         }
         if is_new {
-            self.note();
+            self.taken.notify_one();
         }
     }
 
@@ -346,24 +353,27 @@ impl Waker {
             return false;
         }
         let stamp = session::stamp();
-        if stamp == shown.stamp && shown.claudes.iter().all(|claude| claude.is_open()) {
+        let is_same = |seen: &Seen| seen.claude.is_open() == seen.is_open;
+        if stamp == shown.stamp && shown.claudes.iter().all(is_same) {
             return false;
         }
-        let open = session::open();
+        let claudes = session::claudes();
         let mut changed = false;
         for (session, was_open) in &mut shown.is_open {
-            let is_open = open.iter().any(|(_, id)| id == session);
+            let mut own = claudes.iter().filter(|seen| seen.session == *session);
+            let is_open = own.any(|seen| seen.is_open);
             changed |= std::mem::replace(was_open, is_open) != is_open;
         }
-        shown.watch(&open, stamp);
+        shown.watch(claudes, stamp);
         changed
     }
 
     /// What there is to say on the page about the sessions of these asks, each with the ask's place.
     pub fn look(&self, asked: &[Asked]) -> Vec<(usize, Shown)> {
         let stamp = session::stamp();
-        let (open, known) = (session::open(), session::known());
-        let there: Vec<_> = open.iter().map(|(_, id)| id.clone()).collect();
+        let (claudes, known) = (session::claudes(), session::known());
+        let there = claudes.iter().filter(|seen| seen.is_open);
+        let there: Vec<_> = there.map(|seen| seen.session.clone()).collect();
         let mut standings = HashMap::new();
         let mut shown = Vec::new();
         for ask in asked {
@@ -381,7 +391,7 @@ impl Waker {
             is_open: is_open.collect(),
             ..Drawn::default()
         };
-        drawn.watch(&open, stamp);
+        drawn.watch(claudes, stamp);
         *lock(&self.shown) = drawn;
         shown
     }
@@ -397,8 +407,9 @@ impl Waker {
         match (said, standing) {
             (Some(How::Taken), _) => None,
             (Some(How::Due), Standing::Closed(_)) => Some(How::Waking),
+            (Some(How::Due), _) => None,
             // The owner has opened it themselves.
-            (Some(How::Due | How::Cannot(_)), Standing::Open) => None,
+            (Some(How::Cannot(_)), Standing::Open) => None,
             // It has gone on, and is closed again.
             (Some(How::Woken | How::NeedsOwner), Standing::Closed(_))
                 if is_fetched || !self.is_coming_up(&ask.session) =>
@@ -485,12 +496,17 @@ impl Waker {
         }
     }
 
-    /// The sessions that have something due.
-    fn sleepers(&self) -> Vec<String> {
+    /// What is due, by the session.
+    fn sleepers(&self) -> Vec<(String, Vec<Owed>)> {
         let kept = lock(&self.kept);
         let due = kept.wakes.iter().filter(|wake| wake.how == How::Due);
-        let due: BTreeSet<_> = due.map(|wake| wake.owed.session.clone()).collect();
-        due.into_iter().collect()
+        by_session(due.map(|wake| wake.owed.clone()))
+    }
+
+    /// The owner has thought again.
+    fn forget(&self, undone: &[Owed]) {
+        let is_undone = |wake: &Wake| wake.how == How::Due && undone.contains(&wake.owed);
+        lock(&self.kept).wakes.retain(|wake| !is_undone(wake));
     }
 
     /// Changes all that is due for the session, and returns it.
@@ -637,7 +653,8 @@ impl Waker {
     /// Those that are due for a look, with what they were woken with. One that has settled it all is left alone.
     fn due(&self) -> Vec<(String, Woken)> {
         let kept = lock(&self.kept);
-        let is_open = |owed: &Owed| kept.wakes.iter().any(|wake| wake.owed == *owed);
+        // Perhaps with another answer by now.
+        let is_open = |owed: &Owed| kept.wakes.iter().any(|wake| wake.owed.ask == owed.ask);
         let mut woken = lock(&self.woken);
         let mut due = Vec::new();
         for (session, woken) in woken.iter_mut() {
@@ -690,34 +707,47 @@ impl Waker {
         is_new
     }
 
-    /// What the board before this one was at when it ended.
-    fn pick_up(&self) {
-        let given: Vec<Wake> = {
+    /// Finds out about each wake that the board before this one was at when it ended. Before the doors open: a hook that
+    /// asks is told by this whether its session has the answer.
+    fn end_doubts(&self) {
+        let is_waking = |wake: &&Wake| wake.how == How::Waking;
+        let left = {
             let kept = lock(&self.kept);
-            let given = kept.wakes.iter().filter(|wake| wake.how.is_given());
-            given.cloned().collect()
+            let left = kept.wakes.iter().filter(is_waking);
+            by_session(left.map(|wake| wake.owed.clone()))
         };
-        let (there, mut known) = (session::there(), session::known());
-        let mut is_new = false;
-        for (session, asks) in by_session(given.iter().map(|wake| wake.owed.clone())) {
+        if left.is_empty() {
+            return;
+        }
+        let mut known = session::known();
+        for (session, asks) in left {
             let again = known.remove(&session).and_then(|known| known.again);
             let claude = again.as_ref();
             let claude = claude.and_then(|again| self.claude(&session, again));
             // That it is open says nothing: the owner can have done that, and started this board with it.
-            let runs = claude.is_some_and(|claude| claude.is_in_background());
-            let is_waking = |wake: &&Wake| wake.how == How::Waking && wake.owed.session == session;
-            let waking = given.iter().filter(is_waking);
-            let waking: Vec<_> = waking.map(|wake| wake.owed.clone()).collect();
-            is_new |= match runs {
-                true => self.say(&waking, How::Woken),
-                false => self.say(&waking, How::Cannot(Why::Interrupted)),
+            let how = match claude.is_some_and(|claude| claude.is_in_background()) {
+                true => How::Woken,
+                false => How::Cannot(Why::Interrupted),
             };
-            if runs || there.contains(&session) {
+            self.say(&asks, how);
+        }
+        self.note();
+    }
+
+    /// Looks after those that the board before this one has woken, if they are still open.
+    fn pick_up(&self) {
+        let given = {
+            let kept = lock(&self.kept);
+            let given = kept.wakes.iter().filter(|wake| wake.how.is_given());
+            by_session(given.map(|wake| wake.owed.clone()))
+        };
+        let (there, mut known) = (session::there(), session::known());
+        for (session, asks) in given {
+            let again = known.remove(&session).and_then(|known| known.again);
+            let is_listed = || again.is_some_and(|again| self.is_listed(&session, &again));
+            if there.contains(&session) || is_listed() {
                 self.watch(session, asks, false);
             }
-        }
-        if is_new {
-            self.note();
         }
     }
 
@@ -786,7 +816,18 @@ fn prompt(asks: &[Owed]) -> String {
 
 /// Wakes whoever has an answer, for as long as the board runs.
 pub(crate) async fn run(board: Board, waker: Arc<Waker>) {
-    tokio::join!(record_all(&board, &waker), wake_all(&board, &waker));
+    tokio::join!(
+        record_all(&board, &waker),
+        wake_all(&board, &waker),
+        save_all(&waker)
+    );
+}
+
+async fn save_all(waker: &Arc<Waker>) {
+    loop {
+        waker.taken.notified().await;
+        on_thread(waker, Waker::note).await;
+    }
 }
 
 async fn record_all(board: &Board, waker: &Arc<Waker>) {
@@ -826,9 +867,8 @@ async fn record(board: &Board, waker: &Arc<Waker>) -> Option<i64> {
 }
 
 async fn wake_all(board: &Board, waker: &Arc<Waker>) {
-    on_thread(waker, Waker::pick_up).await;
-    board.changed_beside();
     sleep(waker.pace.start).await;
+    on_thread(waker, Waker::pick_up).await;
     loop {
         for (session, woken) in waker.due() {
             let has_read = |owed: &Owed| board.fetched_at(&owed.ask, owed.version).is_some();
@@ -839,7 +879,21 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
             }
         }
         // One that hasn't come up is closed again by now.
-        for session in waker.sleepers() {
+        for (session, due) in waker.sleepers() {
+            let read = move |s: &mut Store| {
+                let mut undone = Vec::new();
+                for owed in &due {
+                    if !s.is_owed(owed)? {
+                        undone.push(owed.clone());
+                    }
+                }
+                Ok(undone)
+            };
+            // Without the board's word nothing is started.
+            let Ok(Ok(undone)) = board.call(read).await else {
+                continue;
+            };
+            waker.forget(&undone);
             on_thread(waker, move |waker| waker.wake(&session)).await;
             board.changed_beside();
         }

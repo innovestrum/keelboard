@@ -25,6 +25,8 @@ const PROGRAM: &str = "claude";
 const STARTS_WITHIN: Duration = Duration::from_secs(150);
 /// Each takes a tenth of a second.
 const REPLIES_WITHIN: Duration = Duration::from_secs(20);
+/// The board opens its doors only after that.
+const REPLIES_AT_THE_START: Duration = Duration::from_secs(4);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// Of the id of a session in the background, which is how its own id begins.
 const SHORT: usize = 8;
@@ -116,19 +118,19 @@ impl Claude<'_> {
 
     /// None if it doesn't say.
     pub fn now(&self) -> Option<Now> {
-        Some(read_state(&self.listed()?, self.session))
+        Some(read_state(&self.listed(REPLIES_WITHIN)?, self.session))
     }
 
     /// Whether it runs in the background, and not where the owner has opened it.
     pub fn is_in_background(&self) -> bool {
-        let listed = self.listed().unwrap_or_default();
+        let listed = self.listed(REPLIES_AT_THE_START).unwrap_or_default();
         let mut own = running(&listed, self.session);
         own.any(|one| one.kind.as_deref() == Some("background"))
     }
 
-    fn listed(&self) -> Option<Vec<Listed>> {
+    fn listed(&self, within: Duration) -> Option<Vec<Listed>> {
         let args = ["agents", "--json", "--all"];
-        let (is_well, said) = self.run(&args, REPLIES_WITHIN).ok()?;
+        let (is_well, said) = self.run(&args, within).ok()?;
         serde_json::from_str(said.trim()).ok().filter(|_| is_well)
     }
 

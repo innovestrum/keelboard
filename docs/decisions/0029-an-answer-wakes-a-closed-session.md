@@ -30,12 +30,12 @@ Claude Code can go on with a closed session in the background: `claude --resume 
 | The board ends | |
 |---|---|
 | after the answer, before the start is written down | the next board wakes the session. Nothing is lost |
-| after that, before or while `claude` starts | the next board looks whether Claude Code has the session in the background. If not, the page says that it didn't wake, and it isn't tried again |
+| after that, before or while `claude` starts | the next board looks, before it opens its doors, whether Claude Code has the session in the background. If not, the page says that it didn't wake, and it isn't tried again |
 | after that | nothing: the session no longer needs the board |
 
 So the worst case is a session that the owner has to open, and never two that act on one answer. The answer itself is never lost: a session that is opened gets it from its hook, unless it was woken with it. That it is open is no sign of a wake: the owner may have opened it. An answer that an agent took by itself, from its hook or with `inbox`, is written down as well, so that it isn't due again after a restart.
 
-A failed wake isn't repeated, and a changed answer is a new one. Without the file, after an upgrade or an import, the board begins with the next answer.
+A failed wake isn't repeated, and a changed answer is a new one. One that the owner puts off or takes back before the start wakes nobody. Without the file, after an upgrade or an import, the board begins with the next answer.
 
 ### Is it open?
 

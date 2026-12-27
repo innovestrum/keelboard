@@ -162,6 +162,16 @@ impl Computer {
         (text("state"), text("why"))
     }
 
+    /// On the disk.
+    fn keeps(&self, id: &str, state: &str) {
+        self.until(&format!("{id} is {state}"), |c| {
+            let kept = fs::read(c.home.0.join("data/wakes.json")).unwrap();
+            let kept: Value = serde_json::from_slice(&kept).unwrap();
+            let mut wakes = kept["wakes"].as_array().unwrap().iter();
+            wakes.any(|wake| wake["ask"].as_str().unwrap().ends_with(id) && wake["state"] == state)
+        });
+    }
+
     fn is(&self, id: &str, state: &str, why: &str) {
         let wanted = (state.to_owned(), why.to_owned());
         self.until(&format!("{id} is {wanted:?}"), |c| c.shown(id) == wanted);
@@ -551,16 +561,81 @@ fn an_answer_that_an_agent_has_taken_by_itself_wakes_nobody_after_a_restart() {
     computer.answer("by-hook");
     assert!(session.hears().unwrap().contains("(by-hook)"));
     session.lock = None;
+    computer.kill();
     // This one was due already.
-    computer.says("slow", "");
+    computer.start("hold", &[]);
     session.push("by-inbox");
     computer.answer("by-inbox");
+    computer.keeps("by-inbox", "due");
     session.runs(&["inbox"]);
+    computer.keeps("by-inbox", "taken");
     computer.kill();
     for _ in 0..2 {
         computer.start("", &[]);
         computer.stays_at(0);
         computer.kill();
+    }
+}
+
+/// Until the session is started they can think again.
+#[test]
+fn an_answer_that_the_owner_takes_back_in_time_wakes_nobody() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE);
+    for id in ["put-off", "changed"] {
+        session.push(id);
+    }
+    computer.kill();
+    computer.start("hold", &[]);
+    for id in ["put-off", "changed"] {
+        computer.answer(id);
+        computer.keeps(id, "due");
+    }
+    computer.answers(&["put-off"], "later", &["Keelboard-Page: 1"]);
+    computer.answer("changed");
+    computer.kill();
+    computer.start("", &[]);
+    computer.until("the other one wakes", |c| c.wakes().len() == 1);
+    assert!(
+        computer.wakes()[0].contains("your ask changed on"),
+        "{:?}",
+        computer.wakes()
+    );
+    computer.stays_at(1);
+    computer.is("put-off", "asleep", "");
+}
+
+#[test]
+fn a_page_that_waits_hears_of_a_session_that_opens_or_closes() {
+    let computer = Computer::new();
+    let mut session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    let mut lock = None;
+    for state in ["", "asleep", ""] {
+        let page = computer.page();
+        let path = format!(
+            "GET /api/board?since={}&signIns=0&beside={}",
+            page["cursor"], page["beside"]
+        );
+        let addr = SocketAddr::from(([127, 0, 0, 1], computer.port));
+        let waits = open(addr, &path, &[]);
+        match state {
+            "" => session = session.opens(),
+            _ => lock = session.lock.take(),
+        }
+        drop(lock.take());
+        let since = Instant::now();
+        let page = reply(waits).2;
+        assert!(
+            since.elapsed() < Duration::from_secs(10),
+            "{state}: by the limit only"
+        );
+        assert_eq!(
+            page["asks"][0]["wake"]["state"]
+                .as_str()
+                .unwrap_or_default(),
+            state
+        );
     }
 }
 

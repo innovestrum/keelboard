@@ -272,19 +272,28 @@ pub(crate) fn stamp() -> Option<SystemTime> {
 
 /// The sessions that run on this computer.
 pub(crate) fn there() -> Vec<String> {
-    let there = open().into_iter().map(|(_, id)| id);
-    there.take(MAX_THERE).collect()
+    let there = claudes().into_iter().filter(|seen| seen.is_open);
+    there.map(|seen| seen.session).take(MAX_THERE).collect()
 }
 
-/// The same, each with its Claude Code.
-pub(crate) fn open() -> Vec<(Claude, String)> {
+/// A Claude Code, and the session that it was at last.
+#[derive(Debug, Clone)]
+pub(crate) struct Seen {
+    pub claude: Claude,
+    pub session: String,
+    pub is_open: bool,
+}
+
+pub(crate) fn claudes() -> Vec<Seen> {
     let Some(folder) = folder() else {
         return Vec::new();
     };
-    let there = all(&folder).filter(|(claude, _)| claude.is_there(&folder));
-    there
-        .map(|(claude, session)| (claude, session.id))
-        .collect()
+    let seen = all(&folder).map(|(claude, session)| Seen {
+        claude,
+        session: session.id,
+        is_open: claude.is_there(&folder),
+    });
+    seen.collect()
 }
 
 fn folder() -> Option<PathBuf> {

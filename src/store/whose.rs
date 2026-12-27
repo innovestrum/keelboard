@@ -158,23 +158,31 @@ impl Store {
         let answered = answered.query_map(params![since, ANSWERED], |r| r.get::<_, String>(0))?;
         let mut owed = Vec::new();
         for ask in answered {
-            let ask = ask?;
-            let session = whose(&self.conn, &ask)?.and_then(|whose| whose.session);
-            let is_open =
-                read_ask(&self.conn, &ask)?.is_some_and(|ask| ask.doc["status"] == "open");
-            let answer = self.answer(&ask)?.filter(is_decision);
-            let answer = answer.filter(|answer| answer.doc.get("reopened").is_none());
-            let answer = answer.filter(|answer| answer.doc["via"]["kind"] == "page");
-            if let (true, Some(session), Some(answer)) = (is_open, session, answer) {
-                let version = answer.version;
-                owed.push(Owed {
-                    ask,
-                    version,
-                    session,
-                });
-            }
+            owed.extend(self.owed(ask?)?);
         }
         Ok((self.last_answer()?, owed))
+    }
+
+    /// Whether the answer still stands as it was: the owner can have changed it, put the ask off or taken it back.
+    pub(crate) fn is_owed(&self, owed: &Owed) -> Result<bool> {
+        Ok(self.owed(owed.ask.clone())?.as_ref() == Some(owed))
+    }
+
+    fn owed(&self, ask: String) -> Result<Option<Owed>> {
+        let session = whose(&self.conn, &ask)?.and_then(|whose| whose.session);
+        let is_open = read_ask(&self.conn, &ask)?.is_some_and(|ask| ask.doc["status"] == "open");
+        let answer = self.answer(&ask)?.filter(is_decision);
+        let answer = answer.filter(|answer| answer.doc.get("reopened").is_none());
+        let answer = answer.filter(|answer| answer.doc["via"]["kind"] == "page");
+        let (true, Some(session), Some(answer)) = (is_open, session, answer) else {
+            return Ok(None);
+        };
+        let version = answer.version;
+        Ok(Some(Owed {
+            ask,
+            version,
+            session,
+        }))
     }
 
     /// The ids of the asks that the owner can answer.
