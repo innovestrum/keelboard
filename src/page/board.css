@@ -412,12 +412,6 @@ body:has(textarea:focus) #news-bar { display: none; }
 
 .column p, .column blockquote { margin: 0 0 var(--m); }
 .column .question { margin-bottom: var(--m); }
-/* The button goes on in the last line of the question, and takes one of its own only if that is full. */
-.asked { margin-bottom: var(--m); font-size: 17px; line-height: 24px; }
-.asked .question { display: inline; margin-right: var(--s); }
-.asked button { display: inline-flex; align-items: center; gap: var(--xs); margin: -12px -1px; padding-inline: 0; color: var(--accent); font-size: 13px; line-height: 20px; text-align: left; }
-.asked button:hover { background: none; text-decoration: underline; }
-.asked button[aria-disabled="true"] { color: var(--muted); cursor: default; text-decoration: none; }
 .column :is(.story, .option) pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .column [data-part="context"] > :last-child { margin-bottom: 0; }
 .column [data-part="context"] :is(p, li), .column bdi, blockquote { white-space: pre-line; }
@@ -508,7 +502,6 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
 .keys [data-part="noteLabel"]::after { margin: 1px 0 0 var(--xs); content: var(--KeyN, "N") / ""; }
-.keys [data-part="explain"][aria-disabled="false"]::after { content: var(--KeyE, "E") / ""; }
 /* The key and the button of the mouse that close it, of one size. */
 .window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
 .right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
@@ -527,9 +520,7 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 }
 @media (width >= 1440px) {
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
-}
-/* With four in one row the longest words have no room for it. The legend has it at every width. */
-@media (1440px <= width < 1900px) {
+  .keys [data-part="explain"][aria-disabled="false"]::after { content: var(--KeyE, "E") / ""; }
   .keys [data-part="back"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; font-size: 13px; content: "⌫" / ""; }
 }
 #keys .erase { font-size: 13px; }
@@ -581,29 +572,30 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .column .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: var(--xs) 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s); }
 #open .problem:empty { min-height: 0; margin: var(--m) 0 0; }
-.tight { column-gap: var(--xs); }
-.tight button { padding: var(--xs); font-size: 14px; white-space: nowrap; }
-.tight .quiet { margin: 0; }
+/* Three equal ones in a row. The third place is that of "Take back" above and of "Remove" below, so nothing moves
+   when the first of them comes. */
+.tight { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 480px; }
+.tight button { padding: var(--xs); font-size: 13px; white-space: nowrap; }
+.tight .quiet { margin: 0; border-color: var(--line); }
 /* A row of its own, so that the others stand as they do without it. */
-.tight [data-part="again"] { flex-basis: 100%; }
-.tight [data-part="remove"] { margin-left: auto; }
+.tight [data-part="again"] { grid-column: 1 / -1; }
+.tight [data-part="remove"] { grid-column: -2 / -1; }
+/* To be seen among the others, but no option and not "Send". */
+.tight [data-part="explain"] { display: flex; grid-column: span 2; align-items: center; justify-content: center; gap: 6px; border-color: var(--accent); color: var(--accent); font-weight: 500; }
+.tight [data-part="explain"]:hover { background: var(--accent-soft); }
+.tight [data-part="explain"] .icon { width: 22px; height: 22px; stroke-width: 1.8; }
+.tight [data-part="explain"][aria-disabled="true"] { border-color: var(--line); background: none; color: var(--muted); cursor: default; }
 /* "Next ask" keeps its room when it goes, or a second press there would meet "Later". */
 .tight [data-part="next"][hidden]:has(+ [data-part="later"]:not([hidden])) { display: block !important; visibility: hidden; }
 /* The question before removing stands where the button was, so a second press meets it. */
-.tight .armed { flex: 1 1 0; padding-block: 0; line-height: 17px; white-space: normal; }
-.tight:has(.armed) [data-part="back"] { display: none; }
-@media (width >= 760px) {
-  /* Equal ones. The last place is that of "Remove", so "Take back" comes and goes beside it. */
-  .tight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s); }
-  .tight .quiet { border-color: var(--line); }
-  .tight [data-part="again"] { grid-column: 1 / -1; }
-  .tight [data-part="remove"] { grid-column: -2 / -1; margin: 0; }
-  .tight .armed { grid-column: -3 / -1; }
-}
-@media (width >= 1900px) {
-  /* Room for the longest word of each language, also in a wider font than that of a Mac. */
-  .tight { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--xs); }
-  .tight button { font-size: 13px; }
+.tight .armed { grid-column: -3 / -1; padding-block: 0; line-height: 17px; white-space: normal; }
+.tight:has(.armed) [data-part="explain"] { display: none; }
+@media (760px <= width < 1280px) {
+  /* The column is too narrow for three. */
+  .tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tight :is([data-part="back"], [data-part="remove"]) { order: 1; }
+  .tight:has(.armed) [data-part="explain"] { display: flex; }
+  .tight:has(.armed) [data-part="back"] { display: none; }
 }
 @media (hover: hover) and (pointer: fine) {
   .tight button { min-height: 36px; }

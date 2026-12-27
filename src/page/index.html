@@ -262,10 +262,7 @@
         <p data-part="record" hidden><span class="muted">{{ask.record}}</span> <span data-part="recordText"></span></p>
         <p><a data-part="toArchive">{{ask.toArchive}}</a></p>
       </div>
-      <div class="asked">
-        <h3 class="question" data-part="question"></h3>
-        <button type="button" class="quiet" data-part="explain"></button>
-      </div>
+      <h3 class="question" data-part="question"></h3>
       <div data-part="form">
         <div class="corrected" data-part="corrected" hidden>
           <div role="alert">
@@ -313,6 +310,10 @@
         <button type="button" data-part="next">{{answer.next}}</button>
         <button type="button" data-part="later">{{answer.later}}</button>
         <button type="button" class="quiet" data-part="back" hidden></button>
+        <button type="button" data-part="explain">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-6.5L7 21.5v-4H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5z"/><path d="M9.7 8.4a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.2.8-1.2 1.5M12 14.4v.1"/></svg>
+          <span data-part="explainWord"></span>
+        </button>
         <button type="button" data-part="dismiss" hidden>{{answer.dismiss}}</button>
         <button type="button" class="quiet" data-part="remove">{{answer.remove}}</button>
       </div>

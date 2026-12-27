@@ -815,7 +815,8 @@ class Card {
     part.later.hidden = part.explain.hidden = frozen;
     // Not `disabled`: that would throw the keyboard out of it.
     part.explain.ariaDisabled = String(this.isSentBack);
-    part.explain.textContent = t(this.isSentBack ? "explain.asked" : "explain.do");
+    part.explainWord.textContent = t(this.isSentBack ? "explain.asked" : "explain.do");
+    part.explain.title = t(this.isSentBack ? "explain.asked.how" : "explain.do.how");
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
@@ -1022,7 +1023,7 @@ class Card {
 
   /** The owner doesn't understand the question. The answer in words that says so waits for no other. */
   async sendBack() {
-    if (!this.isSentBack) await this.sendAtOnce(null, t("explain.words"), t("explain.asked"));
+    if (!this.isSentBack) await this.sendAtOnce(null, t("explain.words"), t("explain.asked.how"));
   }
 
   /** By itself, and not with what is prepared. `words` go before the note, and `said` is for a screen reader. */

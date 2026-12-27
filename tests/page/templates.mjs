@@ -1326,8 +1326,7 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         assert.equal(await page.get(`${cardOf("one")}.goesByItself`), true, "the browser vouches for the key");
         assert.deepEqual(await frame.get(`[...document.querySelectorAll("tbody button")].map((b) => b.getAttribute("aria-pressed"))`), ["true", "false"]);
         await tab(page, "to the second row", isAt("b"));
-        await tab(page, "out of the frame", () => page.get(`document.activeElement.dataset.part === "explain"`));
-        await tab(page, "to the line for the options", () => page.get(`document.activeElement.dataset.part === "showAll"`));
+        await tab(page, "out of the frame", () => page.get(`document.activeElement.dataset.part === "showAll"`));
         await last?.close();
         last = page;
       }

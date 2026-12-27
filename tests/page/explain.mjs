@@ -5,14 +5,15 @@ import assert from "node:assert/strict";
 import { bringIntoSight, cardOf, part, pressAt } from "./templates.mjs";
 
 const SENTENCE = "Explain it better, I don't understand the question.";
-const [DO, ASKED] = ["Have the agent explain it better", "The agent is to explain it better"];
+const [DO, ASKED] = ["Explain better", "Asked to explain"];
+const HOW = "The agent that asked explains it again, more simply.";
 const WITHOUT = { options: undefined, recommended: undefined };
 const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
 const SPOT = `<title>x</title><script type="application/json" id="example">{}</script><p style="height: 90px">Here</p>`;
 
 export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }) {
   const explain = (id) => part(id, "explain");
-  const says = (id) => `${explain(id)}.textContent`;
+  const says = (id) => `${part(id, "explainWord")}.textContent`;
   const noteOf = (id) => `${part(id, "note")}.value`;
   const held = (id) => `${cardOf(id)}.held.choice`;
   const go = (page, id) => page.get(`goToCard(${cardOf(id)})`);
@@ -47,7 +48,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       const page = await boardOf([["one"], ["bare", WITHOUT], ["table", TABLE], ["many", { several: true }]]);
       await page.get(`window.heard = []; new MutationObserver(() => heard.push(${HEARD})).observe(document.getElementById("announcer"), { childList: true }); ${explain("one")}.click()`);
       await page.until("the next one is open", `opened.ask.id === "bare"`);
-      await page.until("a screen reader hears it", `heard.includes("${ASKED}")`);
+      await page.until("a screen reader hears it", `heard.includes("The agent that asked is to explain it again.")`);
       await page.get(`${part("bare", "note")}.focus()`);
       await page.type("What is a section?");
       await page.get(`${explain("bare")}.click()`);
@@ -256,43 +257,54 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       const spoken = await page.spoken();
       const named = spoken.filter(({ name }) => name === DO).map(({ role }) => role).filter((role) => !role.includes("Text"));
       assert.deepEqual(named, ["button"], "its name is its words, without the key");
+      assert.equal(await page.get(`${explain("three")}.title`), HOW);
       assert(spoken.some(({ role, name }) => role === "heading" && name === "Question three?"), "the heading is only the question");
       return page;
     },
 
-    async "explain: its words show at every width and in each language, beside the question and in no option"() {
+    async "explain: a button with an icon and its words at every width, below the answer, and nothing moves with a choice"() {
       let page;
-      const inLine = [];
-      for (const [language, words] of [["en", DO], ["uk", "Хай агент пояснить краще"], ["ru", "Пусть агент объяснит лучше"]]) {
-        await page?.close();
-        page = await boardOf([["one", { question: "Now?" }], ["long", { question: "Which of these pages do we show to a guest who has no account at the shop?" }]], { language });
-        for (const width of [320, 390, 760, 1440, 1800]) {
-          await size(page, width, 844);
-          for (const id of ["one", "long"]) {
-            await go(page, id);
-            const seen = await page.get(`(() => {
-              const [button, question, options] = [${explain(id)}, ${part(id, "question")}, ${part(id, "options")}];
-              const box = button.getBoundingClientRect();
-              const last = [...question.getClientRects()].at(-1);
-              const text = document.createRange();
-              text.selectNodeContents(button);
-              const words = text.getBoundingClientRect();
+      const SAID = [["en", DO, ASKED], ["uk", "Поясни краще", "Агент пояснить"], ["ru", "Объясни лучше", "Агент объяснит"]];
+      for (const [language, ...both] of SAID) {
+        for (const [phone, widths] of [[true, [320, 390]], [false, [740, 760, 1200, 1280, 1440, 1800, 2250]]]) {
+          await page?.close();
+          page = await boardOf([["one"], ["two"]], { language, tab: { phone } });
+          for (const width of widths) {
+            await size(page, width, 1018);
+            const seen = () => page.get(`(() => {
+              const box = (node) => node.getBoundingClientRect();
+              const isOver = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+              const button = ${explain("one")};
+              const [own, word, icon, note] = [button, ${part("one", "explainWord")}, button.querySelector("svg"), ${part("one", "note")}].map(box);
+              const others = [...button.parentElement.children].filter((other) => other !== button && other.checkVisibility({ visibilityProperty: true })).map(box);
+              const { borderColor, color } = getComputedStyle(button);
               return {
-                words: button.innerText, isShown: button.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
-                isCut: button.scrollWidth > button.clientWidth || words.right > innerWidth || document.documentElement.scrollWidth > innerWidth,
-                room: button.parentElement.getBoundingClientRect().right - last.right - box.width, isOption: options.contains(button), rows: Math.round((words.top - last.top) / 24), lines: Math.round(words.height / 20),
-                isOver: words.bottom > options.getBoundingClientRect().top || (words.top < last.bottom && words.left < last.right && words.top > last.top + 12),
+                words: button.innerText.trim(), isWhole: word.left >= icon.right && icon.left > own.left && word.right < own.right && button.scrollWidth <= button.clientWidth,
+                icon: [icon.width, icon.height], isBelow: own.top >= note.bottom, isOver: others.some((other) => isOver(own, other)),
+                stands: borderColor === color, high: own.height >= (matchMedia("(pointer: coarse)").matches ? 44 : 36), isWide: document.documentElement.scrollWidth > innerWidth,
               };
             })()`);
-            const { rows, room, ...rest } = seen;
-            assert.deepEqual(rest, { words, isShown: true, isCut: false, isOption: false, lines: 1, isOver: false }, `${language}, ${id}, ${width} px`);
-            // How wide the words are goes by the fonts of the computer, and so does the gap before them, of up to 16 px.
-            if (room < 0 || room > 16) assert.equal(rows, room > 0 ? 0 : 1, `${language}, ${id}, ${width} px: a line of its own only where the last one is full`);
-            if (id === "one") inLine.push(room > 16);
+            const places = () => page.get(`["next", "later", "explain", "remove", "hint"].map((name) => ${cardOf("one")}.part[name].getBoundingClientRect()).map(({ left, top, width }) => [left, top, width].map(Math.round).join(" ")).join()`);
+            const is = { isWhole: true, icon: [22, 22], isBelow: true, isOver: false, high: true, isWide: false };
+            const which = `${language}, ${width} px`;
+            assert.deepEqual(await seen(), { words: both[0], stands: true, ...is }, which);
+            const before = await places();
+            await page.get(`${cardOf("one")}.pick("a")`);
+            assert.deepEqual(await seen(), { words: both[0], stands: true, ...is }, `${which}, with a choice`);
+            assert.equal(await page.get(`${part("one", "back")}.checkVisibility()`), true);
+            assert.equal(await places(), before, `${which}: something has moved`);
+            await page.get(`${cardOf("one")}.takeBack()`);
+          }
+          await page.get(`${explain("one")}.click()`);
+          await page.until("it is sent back", `opened.ask.id === "two"`);
+          await go(page, "one");
+          for (const width of widths) {
+            await size(page, width, 1018);
+            const cut = await page.get(`((button) => [button.innerText.trim(), button.scrollWidth <= button.clientWidth])(${explain("one")})`);
+            assert.deepEqual(cut, [both[1], true], `${language}, ${width} px, after it`);
           }
         }
       }
-      assert(inLine.includes(true), "no question was short enough to see it");
       return page;
     },
   };

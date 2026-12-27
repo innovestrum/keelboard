@@ -230,7 +230,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **One set of sizes** for the room between things: 4, 8, 12, 16 and 24 px, `--xs` to `--xl` in `board.css`.
 - **One left and one right edge** in each column. What stands in a column has its width from the window and not from what a scrollbar leaves, so nothing moves when one comes or goes.
 - **The first lines of the three columns stand on one line,** and from 1280 px the list ends where the answer does.
-- **The four actions are equally wide:** in one row from 1900 px, else two by two. "Remove ask" has the last place, so "Take back" comes and goes without moving it. The question before removing stands where that button was, and "Take back" makes room for it. In one column they stand in a row as wide as their words, and "Same answer again" or "This is my answer" has a row of its own.
+- **The actions stand in three equal columns:** "Next ask", "Later" and "Take back", and below them ["Explain better"](#a-question-that-isnt-clear-219), as wide as two, and "Remove ask" (#219; before that four equal ones). "Take back" has a place that is empty without it, so nothing moves when it comes and goes. From 760 to 1280 px the column has room for two only: "Explain better" has a row of its own, and "Take back" stands beside "Remove ask". The question before removing stands where that button was, and what is beside it makes room for it. "Same answer again" or "This is my answer" has a row of its own.
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.
@@ -275,7 +275,7 @@ With "Send answer" on each card every press started an agent, on answers the own
 - **With a phone's keyboard open** the zone stays under the keyboard, and the room above belongs to the text. The button is back once the keyboard is closed. This was tried in Chrome on a computer, not on a real phone.
 - **What stays here is said beside the button** while it applies. The zone has a few words, so that they and the longest button fit one row at 320 px: "1 not sent" (refused), "1 no reply", "1 to check" (the question has changed; also for a mix). They lead to the card, which gives the reason, and with several from one to the next. In the wide page a box names each ask with its reason.
 - **What has to be checked isn't counted** on the button.
-- **"Later" and "Remove ask" act at once.** Neither is something an agent starts to work on. So does ["Have the agent explain it better"](#a-question-that-isnt-clear-219), on which one is to start.
+- **"Later" and "Remove ask" act at once.** Neither is something an agent starts to work on. So does ["Explain better"](#a-question-that-isnt-clear-219), on which one is to start.
 - **After sending** the button says "2 answers sent", or "2 sent at 14:05" if it went by itself, until the owner goes on. A screen reader hears the titles, and each refused one with its reason. What was refused stays as it was prepared; an option alone too, for example when the ask has ended. The focus stays on the button, unless the owner is writing somewhere. Without a reply the page says that it doesn't know, and the next reading of the board tells.
 - **Whether an agent listens** stays with each ask, before and after.
 
@@ -296,12 +296,13 @@ With "Send answer" on each card every press started an agent, on answers the own
 
 The owner had typed "explain it better" by hand, and asked for a button that everybody sees at once.
 
-- **"Have the agent explain it better" always stands on an open ask,** in words and in the last line of the question. It takes a line of its own only where that one is full. It is text without a box, so nobody takes it for an option.
+- **"Explain better" always stands among the actions below the note,** with a frame, and a speech bubble with a question mark in it as its icon. Frame, icon and word have the colour of the accent, so it is seen among its neighbours; it isn't filled as "Send" is, and has neither the circle nor the place of an option. What follows, "The agent that asked explains it again, more simply.", is its description: a pointer and a screen reader get it.
+- **It comes behind the options for the keyboard too,** as it does for the eye. In front of them Tab and Space, which chose the first option, would send the question back.
 - **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook an answer as from the chat (0024). There is no kind or field for it.
 - **It goes at once, without "Send":** the owner can't go on with this ask before the agent has. The next ask opens, as after "Later".
 - **What was chosen doesn't go and isn't marked any more.** The agent would take it for the decision, and the next sending would replace the request with it. Words from a template go along if they belong to no option. Else they stay, with the way back to their option. So do a note and words that were made for an older text of the ask.
 - **Pressed by mistake** it can be changed like any answer, until the agent takes it on. The sentence isn't in the note then: with whatever the owner answers, an agent must not read that the question isn't clear.
-- **After it** the button says "The agent is to explain it better" and does nothing more, until the owner writes something or the agent corrects the ask. An ask about a template or a rule can't be corrected: there the agent settles it and proposes anew.
+- **After it** the button says "Asked to explain" and does nothing more, until the owner writes something or the agent corrects the ask. An ask about a template or a rule can't be corrected: there the agent settles it and proposes anew.
 - **From the frame of a template E only leads to the button.** An agent's code could make the key up.
 
 ### The keyboard (#68)
@@ -316,7 +317,7 @@ The owner answers a sitting of asks without the mouse.
 | Enter | to "Send 2 answers"; there it sends | | |
 | N, and Escape out of it | the note | | closes it, to the note |
 | L | later | | |
-| E | ["Have the agent explain it better"](#a-question-that-isnt-clear-219) | | |
+| E | ["Explain better"](#a-question-that-isnt-clear-219) | | |
 | Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
 | A | the archive | the open asks | |
 | P, with several projects | the list of projects | the same | |
@@ -326,7 +327,7 @@ The owner answers a sitting of asks without the mouse.
 
 - **Backspace is the button "Take back"** and does nothing where that isn't there, so it never reaches an answer that was sent. The bar of the full window says what it did. Where a click on a picture has opened the full window, the focus is in the frame, and what comes out of a frame takes nothing back (0017): Backspace then closes the window and leads to the button, and Enter there does it. It isn't 0, which is the original size there (#123).
 - **A right click closes the full window** wherever it lands, once the button is up, so that nothing below is hit. Shift with it keeps the browser's menu, to save a picture. A finger that rests on the screen doesn't close it. "Close" shows both ways, Esc and a mouse, where there is a mouse (#123).
-- **The caps on the page:** N at the note, E on "Have the agent explain it better", L on "Later", and ⌫ on "Take back" from 1440 to 1900 px. With all four actions in one row there is no room for it beside the longest words, so there only the legend has it. Where "Clear choice" leaves no room beside the label of the note, N goes first and then the end of the label, so that the row stays one and the note doesn't move (#134).
+- **The caps on the page:** N at the note, and from 1440 px E on "Explain better", L on "Later" and ⌫ on "Take back". Where "Clear choice" leaves no room beside the label of the note, N goes first and then the end of the label, so that the row stays one and the note doesn't move (#134).
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
 - **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" and E act at once, as their buttons do, but not on an ask that has been open for less than half a second: a second L was meant for the one before.
 - **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. The one key with a modifier is the one to another ask, with exactly Alt, or to another project, with Shift too: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
@@ -439,6 +440,7 @@ Until then the row of an ask that had ended stayed until the owner sent somethin
 - **Leaving out the note that has the caret** when sending by itself (#102). Nobody moves the caret out before they leave, so the last answer would nearly always stay behind.
 - **A bar over the whole width, with the option and the time in sight** (#102). Built first; the owner found it too large.
 - **The request to explain as something that "Send" takes along** (#219). It needs a second press, and until then the owner thinks that the agent knows.
+- **The same as a line of text at the end of the question** (#219). Built first; the owner turned it down: a text isn't seen, and it stood away from where they answer.
 - **The options always open beside the question** (#67), also where a template offers them all. Both were built; the owner chose one rule for every width: the options stand once.
 - **J and K, plain ↑ ↓ or ← → for another ask** (#68). The owner turned the letters down. ↑ ↓ scroll and go through the options, and ← → go through the pictures.
 - **Sending with one Enter** (#68). A second Enter on "Next ask" would then send everything.
