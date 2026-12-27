@@ -1470,7 +1470,7 @@ const checks = {
 
   async "an ask without options asks for words, and no button on it only looks like an answer"() {
     const LABELS = { en: "Write your answer", uk: "Напишіть свою відповідь", ru: "Напишите свой ответ" };
-    const BUTTONS = `[...opened.root.querySelectorAll(".tight button")].filter((b) => b.checkVisibility()).map((b) => b.dataset.part)`;
+    const BUTTONS = `[...opened.root.querySelectorAll(".tight button")].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.part)`;
     const LABEL = `opened.part.noteLabel.innerText`;
     const PLACES = `[opened.part.later, opened.part.remove].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
     let last;
@@ -1484,6 +1484,8 @@ const checks = {
       await page.until("the ask shows", `opened?.ask.id === "one"`);
       assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "remove"]], language);
       const before = await page.get(PLACES);
+      const hint = `document.getElementById(opened.part.note.getAttribute("aria-describedby").split(" ")[1]).textContent`;
+      assert.notEqual(await page.get(hint), "", "who listens isn't said at the field");
       await page.get("opened.part.note.focus()");
       await page.type("I did it");
       assert.deepEqual(await page.get(BUTTONS), ["later", "back", "remove"], language);
@@ -1491,6 +1493,8 @@ const checks = {
       await sendAll(page);
       await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
       assert.equal((await answerTo("one")).choice, null);
+      await page.until("the page has it", "opened.answered");
+      assert.equal(await page.get(hint), "", "an answered ask still says who waits for an answer");
 
       // With options there is no such button either. "Next ask" stays while it leads somewhere.
       await push("two");
@@ -1501,6 +1505,35 @@ const checks = {
       assert.notEqual(await page.get(LABEL), label);
     }
     return last;
+  },
+
+  async "a second press on \"Next ask\" meets nothing where no other ask waits"() {
+    let last;
+    for (const phone of [false, true]) {
+      await last?.close();
+      const page = (last = await show(["one", "two"], { phone }));
+      const PLACE = `(({ left, right }) => [left, right].map(Math.round))(opened.part.later.getBoundingClientRect())`;
+      const before = await page.get(PLACE);
+      await prepare(page, "one", "a");
+      await page.get("opened.part.next.click()");
+      assert.deepEqual(await page.get(`[opened.ask.id, opened.part.next.hidden]`), ["two", true]);
+      assert.deepEqual(await page.get(PLACE), before, `"Later" has moved, phone: ${phone}`);
+      // Wherever the page stands now: what lies in that place is no button.
+      const under = await page.get(`((next) => { next.scrollIntoView({ block: "center" }); const { left, top, width, height } = next.getBoundingClientRect(); return document.elementFromPoint(left + width / 2, top + height / 2).closest("button")?.innerText ?? null; })(opened.part.next)`);
+      assert.equal(under, null, `phone: ${phone}`);
+    }
+    return last;
+  },
+
+  async "the focus stays in the ask where neither \"Next ask\" nor \"Take back\" is there to take it"() {
+    const page = await show(["one"]);
+    await page.get(`opened.take({ choice: "a", extra: { words: "for a", data: null, wordsFor: "a", madeFor: 1, template: null } }, true)`);
+    await push("one", { question: "Another question?" });
+    await page.until("it has to be checked", `opened.old.length > 0`);
+    await page.get(`opened.pick("b"); opened.part.extraBack.focus()`);
+    await page.press("Enter");
+    assert.deepEqual(await page.get(`[opened.part.next.hidden, opened.part.back.hidden, document.activeElement === opened.part.heading]`), [true, true, true]);
+    return page;
   },
 
   async "a second Enter after the last ask was checked sends nothing"() {

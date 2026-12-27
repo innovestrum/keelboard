@@ -505,7 +505,7 @@ class Card {
     if (this.prepared !== was) announce(this.prepared ? t("answer.ready") : this.blocked ? this.whyBlocked() : t("answer.unmarked"));
   }
 
-  /** Goes on to an ask that still has nothing prepared. Without one the focus goes to the button that sends. */
+  /** Goes on to an ask that still has nothing prepared. */
   next() {
     const next = nextAfter(this);
     if (next) goToCard(next);
@@ -513,8 +513,8 @@ class Card {
 
   /** After a button that goes with its press. "Send" would be too far: a second Enter would send everything. */
   focusOn() {
-    const { next, back } = this.part;
-    (next.hidden ? back : next).focus();
+    const { next, back, heading } = this.part;
+    [next, back, heading].find((node) => !node.hidden).focus();
   }
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
@@ -809,6 +809,8 @@ class Card {
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
     part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
     part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
+    // A screen reader reads it with the note, also while it is hidden.
+    if (part.hint.hidden) part.hint.textContent = "";
     part.remove.hidden = frozen;
     part.remove.textContent = this.removeText();
     part.remove.classList.toggle("armed", this.armed);
