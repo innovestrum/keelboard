@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    cut, is_from_the_page, joined, with_note, Call, Left, PARENT_CHECK, PAUSE, POLL, PREFIX,
+    cut, is_from_the_page, joined, with_note, Call, Left, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk};
 use crate::config::is_attended;
 use crate::session::{wait_alone, Claude};
+use crate::wake;
 
 /// The board may just be starting: after a restart of the computer the first session starts it.
 const START: Duration = Duration::from_secs(20);
@@ -29,6 +30,7 @@ const WORDS: usize = 300;
 pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     let started = Instant::now();
     let until = started + wait;
+    let parent = parent_id();
     let call = Call::read(input)?;
     if !is_attended() {
         return Err(Left::Unattended);
@@ -50,6 +52,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     }
     let mut waiting = Waiting {
         client: client?,
+        parent,
         claude,
         is_reached: false,
         sent: Vec::new(),
@@ -60,6 +63,11 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         let left = until.saturating_duration_since(asked);
         if left.is_zero() {
             return Err(Left::TimeOver);
+        }
+        // It would only lie in the queue there, and be gone with the session.
+        if waiting.is_untouched(&call.session) {
+            thread::sleep(PAUSE.min(left));
+            continue;
         }
         let has_moved = match waiting.look(cursor, left.min(POLL)) {
             Ok(Seen::News(told)) => return Ok(told),
@@ -77,6 +85,26 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
             thread::sleep(PAUSE.min(until.saturating_duration_since(Instant::now())));
         }
     }
+}
+
+/// For a session that is opened again, not in a terminal, and has an answer waiting: what it goes on with. Without it
+/// the session does nothing before somebody writes in it. It takes nothing, so that the page and the hook that waits
+/// go on as before where Claude Code makes nothing of this.
+pub(super) fn first_message(call: &Call) -> Option<String> {
+    let claude = Claude::of_command()?;
+    let is_untouched = claude.session().is_some_and(|now| now.is_untouched);
+    if call.source != "resume" || !is_untouched {
+        return None;
+    }
+    let client = call.client().ok().filter(Client::is_session)?;
+    let (_, own) = client.own_asks(None, CALL).ok()?;
+    let is_waiting = |ask: &OwnAsk| {
+        let is_new = ask.state == "answered" && !ask.fetched && !has_its_own_hook(&ask.id);
+        is_new && news_of(&client, ask).is_ok_and(|news| news.is_some())
+    };
+    let own = own?.into_iter().filter(is_waiting);
+    let ids: Vec<_> = own.map(|ask| ask.id).collect();
+    (!ids.is_empty()).then(|| wake::opened_with(&ids))
 }
 
 fn client_of(call: &Call) -> Result<Client, Left> {
@@ -113,6 +141,8 @@ enum Seen {
 
 struct Waiting {
     client: Client,
+    /// Claude Code, while it is there.
+    parent: u32,
     claude: Option<Claude>,
     /// The board has replied, so one that is away comes back.
     is_reached: bool,
@@ -121,6 +151,11 @@ struct Waiting {
 }
 
 impl Waiting {
+    fn is_untouched(&self, session: &str) -> bool {
+        let now = self.claude.and_then(Claude::session);
+        now.is_some_and(|now| now.id == session && now.is_untouched)
+    }
+
     /// At once, or once the owner has done something after `since`.
     fn look(&mut self, since: Option<i64>, limit: Duration) -> Result<Seen, Left> {
         let (cursor, own) = self.client.own_asks(since, limit)?;
@@ -141,6 +176,10 @@ impl Waiting {
         // The agent's own wait has the answers when it ends, and has told the board before it does.
         if news.is_empty() || self.claude.is_some_and(Claude::is_waiting) {
             return Ok(Seen::Nothing(cursor));
+        }
+        if parent_id() != self.parent {
+            // Nobody is left to wake, and the answer is still to be had.
+            return Err(Left::NoSession);
         }
         let (asks, texts): (Vec<_>, Vec<_>) = news.into_iter().unzip();
         let sent = std::mem::replace(&mut self.sent, asks.clone());

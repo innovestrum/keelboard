@@ -18,7 +18,8 @@ mod client;
 mod connection;
 
 pub(crate) use client::{
-    is_attended, plugin_project, plugin_waits, port_of, PROJECT_DIR, ROLE_NAME, URL,
+    is_attended, is_in_background, plugin_project, plugin_waits, port_of, PROJECT_DIR, ROLE_NAME,
+    URL,
 };
 pub use client::{Address, ClientConfig, ClientConfigError};
 pub(crate) use connection::{check_board, check_connection, check_member};

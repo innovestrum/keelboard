@@ -248,6 +248,12 @@ impl Board {
         }
     }
 
+    /// Whether a hook may take an answer for its session now, or is to try again in a moment.
+    pub(crate) fn may_take(&self, by: &Asker) -> bool {
+        self.waker()
+            .is_none_or(|waker| waker.may_take(by.from.session.as_ref()))
+    }
+
     pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
         let signals = self.signals.borrow();
         signals.listening.has_fetched(by, ask, version) || self.was_woken_with(by, ask, version)

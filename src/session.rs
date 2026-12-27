@@ -12,13 +12,14 @@ use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::parent_id;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
 use crate::asker::{name, Said, MAX_THERE};
-use crate::config::{home_folder, is_attended, plugin_project, plugin_waits};
+use crate::config::{home_folder, is_attended, is_in_background, plugin_project, plugin_waits};
 use crate::project;
 
 /// No key of a project has a `_`.
@@ -28,7 +29,7 @@ const FOLDER: &str = "_sessions";
 const CLAUDE: &str = "CLAUDE_PID";
 /// In all that it starts.
 const SESSION_ID: &str = "CLAUDE_CODE_SESSION_ID";
-/// In what Claude Code starts: how it was started itself, and with which program.
+/// In what Claude Code starts: how it was started itself, and in its shell also with which program.
 const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
 const EXECPATH: &str = "CLAUDE_CODE_EXECPATH";
 const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
@@ -49,6 +50,13 @@ pub(crate) struct Session {
     /// Its plugin has the hook that waits for the answers to its own asks. One from before doesn't say so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
+    /// It was opened again, not in a terminal, and nobody has written in it since. Claude Code can keep what a hook
+    /// brings it until somebody does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_untouched: bool,
+    /// One of the app that has gone on in the background, and hasn't been opened in the app since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_copy: bool,
     /// Missing of a session at which nobody was, such as `claude -p`, and from an older plugin or program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<Again>,
@@ -74,7 +82,7 @@ pub(crate) struct Again {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Place {
-    /// In the background too.
+    /// In the background too, if it wasn't the app's before.
     Terminal,
     App,
     Editor,
@@ -82,7 +90,7 @@ pub(crate) enum Place {
 
 impl Again {
     /// For the hook of a session whose conversation is in that file.
-    pub fn of_hook(conversation: &str) -> Option<Self> {
+    pub fn of_hook(conversation: &str, event: Event) -> Option<Self> {
         if !is_attended() {
             return None;
         }
@@ -93,16 +101,40 @@ impl Again {
             Ok("claude-vscode") => Place::Editor,
             Ok(_) => return None,
         };
+        let program = path(EXECPATH).or_else(|| match event {
+            Event::Written => None,
+            _ => Claude::of_command()?.program(),
+        });
         let again = Again {
             folder: plugin_project()?.0,
             conversation: conversation.into(),
             place,
-            program: path(EXECPATH).filter(|path| path.is_absolute()),
+            program: program.filter(|path| path.is_absolute()),
             config: path(CONFIG_DIR).filter(|path| path.is_absolute()),
         };
         let is_whole = again.folder.is_absolute() && again.conversation.is_absolute();
         is_whole.then_some(again)
     }
+
+    /// One of the app stays the app's while it goes on in the background.
+    fn after(self, before: &Self) -> Self {
+        let is_copy = before.place == Place::App && is_in_background();
+        Again {
+            place: if is_copy { before.place } else { self.place },
+            program: self.program.or_else(|| before.program.clone()),
+            ..self
+        }
+    }
+}
+
+/// What a hook knows of the session beside which one it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Event {
+    /// It was opened again.
+    Resumed,
+    /// Somebody has written in it.
+    Written,
+    Other,
 }
 
 impl Session {
@@ -113,6 +145,8 @@ impl Session {
             name: None,
             role: None,
             waits: false,
+            is_untouched: false,
+            is_copy: false,
             again: None,
         }
     }
@@ -140,11 +174,19 @@ impl Claude {
 
     /// Notes at which session this one is now. A title may have been given since, and one that is resumed goes on
     /// with its role.
-    pub fn is_at(self, id: &str, given: Option<&str>, again: Option<Again>) -> io::Result<()> {
+    pub fn is_at(
+        self,
+        id: &str,
+        given: Option<&str>,
+        again: Option<Again>,
+        event: Event,
+    ) -> io::Result<()> {
         let folder = folder().ok_or(io::ErrorKind::NotFound)?;
         make(&folder)?;
         let found = self.session();
         let mut before = found.clone();
+        // Where it was open last. `before` can be one that is older and has its role.
+        let last = known().remove(id).and_then(|last| last.again);
         if before.as_ref().is_none_or(|session| session.id != id) {
             // It can be resumed, and this file is another one's now.
             if let Some(left) = before.take() {
@@ -158,15 +200,31 @@ impl Claude {
                 .max_by_key(|s| s.role.is_some());
             clear(&folder);
         }
+        let place = again.as_ref().map(|again| again.place);
+        let is_untouched = match (event, &found) {
+            (Event::Written, _) => false,
+            // A hook of the start can come after the first word.
+            (_, Some(found)) if found.id == id => found.is_untouched,
+            (event, _) => event == Event::Resumed && place.is_some_and(|p| p != Place::Terminal),
+        };
+        let again = match (again, last) {
+            (Some(again), Some(last)) => Some(again.after(&last)),
+            (again, last) => again.or(last),
+        };
+        let is_app = again
+            .as_ref()
+            .is_some_and(|again| again.place == Place::App);
         let new = Session {
             id: id.into(),
             name: given
                 .and_then(name)
                 .or_else(|| before.as_ref()?.name.clone()),
             // A script may go on with a session of the owner's for a moment.
-            again: again.or_else(|| before.as_ref()?.again.clone()),
+            again,
             role: before.and_then(|before| before.role),
             waits: plugin_waits(),
+            is_untouched,
+            is_copy: is_app && is_in_background(),
         };
         if found.as_ref() == Some(&new) {
             // Its age says when the session was last heard of. Written again, it could undo what `says` has just
@@ -186,6 +244,18 @@ impl Claude {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Hooks aren't told it, and the desktop app has one of its own that no `PATH` finds.
+    fn program(self) -> Option<PathBuf> {
+        if let Ok(program) = fs::read_link(format!("/proc/{}/exe", self.0)) {
+            return Some(program);
+        }
+        let mut ps = Command::new("/bin/ps");
+        let said = ps.args(["-o", "comm=", "-p", &self.0.to_string()]).output();
+        let said = String::from_utf8(said.ok()?.stdout).ok()?;
+        // Elsewhere it is a name without its folder, which nobody takes for a program.
+        Some(said.trim().into())
     }
 
     fn record(self) -> String {
@@ -282,6 +352,7 @@ pub(crate) struct Seen {
     pub claude: Claude,
     pub session: String,
     pub is_open: bool,
+    pub is_untouched: bool,
 }
 
 pub(crate) fn claudes() -> Vec<Seen> {
@@ -292,6 +363,7 @@ pub(crate) fn claudes() -> Vec<Seen> {
         claude,
         session: session.id,
         is_open: claude.is_there(&folder),
+        is_untouched: session.is_untouched,
     });
     seen.collect()
 }

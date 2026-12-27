@@ -30,7 +30,9 @@ use crate::session::{self, Again, Place, Seen, Session};
 use crate::store::{Owed, Store};
 
 mod claude;
+mod copy;
 use claude::{Claude, Now, Started};
+use copy::AppCopy;
 
 /// Beside the database, and not in it: an older program can go on with the same board (ADR-0027).
 const FILE: &str = "wakes.json";
@@ -50,6 +52,10 @@ struct Pace {
     /// From then on, and until when. Claude Code itself ends one that is idle after about an hour.
     again: Duration,
     until: Duration,
+    /// One of the app, until it has ended: so long the app can't go on with it. A look costs 0.05 s of a processor.
+    copy: Duration,
+    /// So long after a hook has taken an answer the turn that it starts may not show yet.
+    begins: Duration,
 }
 
 const PACE: Pace = Pace {
@@ -63,6 +69,8 @@ const PACE: Pace = Pace {
     ],
     again: Duration::from_secs(60),
     until: LONG,
+    copy: Duration::from_secs(3),
+    begins: Duration::from_secs(10),
 };
 const LONG: Duration = Duration::from_secs(60 * 60);
 
@@ -83,6 +91,9 @@ impl Pace {
             looks: PACE.looks.map(faster),
             again: faster(PACE.again),
             until: PACE.until,
+            copy: faster(PACE.copy),
+            // The hooks don't hurry there.
+            begins: PACE.begins,
         }
     }
 }
@@ -103,9 +114,11 @@ fn at(step: &str) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Why {
-    /// It belongs to the desktop app, or to an editor.
+    /// What it takes for one of the desktop app where there is no more to say: to open it there.
     App,
     Editor,
+    /// It is open, and nobody has written in it since. What a hook brings it may stay in its queue until then.
+    Untouched,
     NoProgram,
     NoFolder,
     /// Claude Code clears old ones away.
@@ -118,6 +131,24 @@ pub(crate) enum Why {
     /// The board ended while it was at it.
     Interrupted,
     Other,
+    /// The same for one of the app, where there is another thing to do about it.
+    NoProgramApp,
+    TrustApp,
+    OffApp,
+    SignedOutApp,
+}
+
+impl Why {
+    fn of_app(self) -> Self {
+        match self {
+            Why::NoProgram => Why::NoProgramApp,
+            Why::Trust => Why::TrustApp,
+            Why::Off => Why::OffApp,
+            Why::SignedOut => Why::SignedOutApp,
+            Why::Interrupted | Why::Other => Why::App,
+            why => why,
+        }
+    }
 }
 
 /// One answer, and what has become of its session.
@@ -141,6 +172,12 @@ pub(crate) enum How {
     Woken,
     /// It is up, and Claude Code waits for the owner there, mostly for a permission.
     NeedsOwner,
+    /// One of the app: it has gone on, and is the app's again.
+    Ended,
+    /// The same, but it had stopped where it needed the owner.
+    EndedForOwner,
+    /// Only for the page, in place of `Woken`: one of the app, which can't go on with it meanwhile.
+    WokenApp,
     Cannot(Why),
     /// An agent got it by itself, and the page has the usual words for that.
     Taken,
@@ -149,7 +186,8 @@ pub(crate) enum How {
 impl How {
     /// Whether the session has the answer by this, or is about to.
     fn is_given(self) -> bool {
-        matches!(self, How::Waking | How::Woken | How::NeedsOwner)
+        use How::{Ended, EndedForOwner, NeedsOwner, Waking, Woken};
+        matches!(self, Waking | Woken | NeedsOwner | Ended | EndedForOwner)
     }
 }
 
@@ -159,6 +197,9 @@ struct Kept {
     /// The `seq` of the last answer that was looked at. No session is woken for one before it.
     seen: i64,
     wakes: Vec<Wake>,
+    /// The sessions of the app that go on in the background until the board ends that.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    copies: BTreeSet<String>,
 }
 
 /// For the page, about one ask.
@@ -170,11 +211,14 @@ pub(crate) struct Shown {
 }
 
 /// How a session is at this moment.
+#[derive(Debug, Clone)]
 enum Standing {
     /// No matter of ours: it isn't known here, or the owner has turned this off.
     Unknown,
     /// Its hook waits for its answers, or will at the end of the turn.
     Open,
+    /// Open too, but its hook waits until somebody writes in it.
+    Untouched,
     Closed(Result<Again, Why>),
 }
 
@@ -199,9 +243,16 @@ pub(crate) struct Waker {
 /// The sessions on the page as they were when it was drawn.
 #[derive(Debug, Default)]
 struct Drawn {
-    is_open: BTreeMap<String, bool>,
+    is_open: BTreeMap<String, Door>,
     claudes: Vec<Seen>,
     stamp: Option<SystemTime>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Door {
+    Closed,
+    Open,
+    Untouched,
 }
 
 #[derive(Debug, Clone)]
@@ -211,6 +262,8 @@ struct Woken {
     asks: Vec<Owed>,
     /// Not by the board before this one, whose memory of what an agent has read is gone.
     by_us: bool,
+    /// Of a session of the app.
+    copy: Option<AppCopy>,
 }
 
 impl Drawn {
@@ -262,7 +315,7 @@ impl Waker {
             // Nothing is owed for what was answered before there was this.
             kept: Mutex::new(kept.unwrap_or(Kept {
                 seen: last,
-                wakes: Vec::new(),
+                ..Kept::default()
             })),
             woken: Mutex::default(),
             shown: Mutex::default(),
@@ -360,8 +413,8 @@ impl Waker {
         let claudes = session::claudes();
         let mut changed = false;
         for (session, was_open) in &mut shown.is_open {
-            let mut own = claudes.iter().filter(|seen| seen.session == *session);
-            let is_open = own.any(|seen| seen.is_open);
+            let own = claudes.iter().filter(|seen| seen.session == *session);
+            let is_open = door(own);
             changed |= std::mem::replace(was_open, is_open) != is_open;
         }
         shown.watch(claudes, stamp);
@@ -372,21 +425,27 @@ impl Waker {
     pub fn look(&self, asked: &[Asked]) -> Vec<(usize, Shown)> {
         let stamp = session::stamp();
         let (claudes, known) = (session::claudes(), session::known());
-        let there = claudes.iter().filter(|seen| seen.is_open);
-        let there: Vec<_> = there.map(|seen| seen.session.clone()).collect();
         let mut standings = HashMap::new();
         let mut shown = Vec::new();
         for ask in asked {
             let standing = standings
                 .entry(&*ask.session)
-                .or_insert_with(|| self.standing(&ask.session, &there, &known));
-            if let Some(how) = self.how(ask, standing) {
+                .or_insert_with(|| self.standing(&ask.session, &claudes, &known));
+            let known = known.get(&ask.session);
+            let how = self.how(ask, standing);
+            if let Some(how) = how.and_then(|how| self.in_its_place(how, known?)) {
                 let session = ask.session.clone();
                 shown.push((ask.at, Shown { how, session }));
             }
         }
-        let is_open = standings.iter();
-        let is_open = is_open.map(|(id, now)| ((*id).to_owned(), matches!(now, Standing::Open)));
+        let is_open = standings.iter().map(|(id, now)| {
+            let door = match now {
+                Standing::Open => Door::Open,
+                Standing::Untouched => Door::Untouched,
+                Standing::Closed(_) | Standing::Unknown => Door::Closed,
+            };
+            ((*id).to_owned(), door)
+        });
         let mut drawn = Drawn {
             is_open: is_open.collect(),
             ..Drawn::default()
@@ -394,6 +453,19 @@ impl Waker {
         drawn.watch(claudes, stamp);
         *lock(&self.shown) = drawn;
         shown
+    }
+
+    /// The same for the page, which has other words where the session is the app's.
+    fn in_its_place(&self, how: How, known: &Session) -> Option<How> {
+        let place = known.again.as_ref().map(|again| again.place);
+        match how {
+            // The owner has been there since. Something came of it only if they have written there.
+            How::Ended if !known.is_copy => None,
+            How::EndedForOwner if !known.is_copy && !known.is_untouched => None,
+            How::Woken if self.has_copy(&known.id) => Some(How::WokenApp),
+            How::Cannot(why) if place == Some(Place::App) => Some(How::Cannot(why.of_app())),
+            how => Some(how),
+        }
     }
 
     fn how(&self, ask: &Asked, standing: &Standing) -> Option<How> {
@@ -408,11 +480,16 @@ impl Waker {
             (Some(How::Taken), _) => None,
             (Some(How::Due), Standing::Closed(_)) => Some(How::Waking),
             (Some(How::Due), _) => None,
+            (None | Some(How::Cannot(_)), Standing::Untouched) if !is_fetched => {
+                Some(How::Cannot(Why::Untouched))
+            }
             // The owner has opened it themselves.
-            (Some(How::Cannot(_)), Standing::Open) => None,
-            // It has gone on, and is closed again.
+            (Some(How::Cannot(_)), Standing::Open | Standing::Untouched) => None,
+            (Some(How::Ended | How::EndedForOwner), Standing::Open) => None,
+            // It has gone on, and is closed again. Of one of the app there is more to say in a moment.
             (Some(How::Woken | How::NeedsOwner), Standing::Closed(_))
-                if is_fetched || !self.is_coming_up(&ask.session) =>
+                if !kept.copies.contains(&ask.session)
+                    && (is_fetched || !self.is_coming_up(&ask.session)) =>
             {
                 None
             }
@@ -429,14 +506,16 @@ impl Waker {
     fn standing(
         &self,
         session: &str,
-        there: &[String],
+        claudes: &[Seen],
         known: &HashMap<String, Session>,
     ) -> Standing {
         let Some(known) = known.get(session).filter(|_| is_session_id(session)) else {
             return Standing::Unknown;
         };
-        if there.iter().any(|id| id == session) {
-            return Standing::Open;
+        match door(claudes.iter().filter(|seen| seen.session == session)) {
+            Door::Open => return Standing::Open,
+            Door::Untouched => return Standing::Untouched,
+            Door::Closed => {}
         }
         match &known.again {
             Some(again) if self.is_on_in(&again.folder) => {
@@ -466,15 +545,17 @@ impl Waker {
 
     /// Writes down what is due, up to `seen`, and forgets what is no longer among the `open` asks.
     fn record(&self, owed: Vec<Owed>, seen: i64, open: &BTreeSet<String>) {
-        let (there, known) = (session::there(), session::known());
+        let (claudes, known) = (session::claudes(), session::known());
         let mut new = Vec::new();
         for owed in owed {
-            let how = match self.standing(&owed.session, &there, &known) {
+            let how = match self.standing(&owed.session, &claudes, &known) {
                 _ if self.is_coming_up(&owed.session) => How::Due,
+                // Its hook takes it, or the copy ends before that.
+                _ if self.has_copy(&owed.session) => How::Due,
                 Standing::Closed(Ok(_)) => How::Due,
                 Standing::Closed(Err(why)) => How::Cannot(why),
                 // The hook of an open one has the answer.
-                Standing::Open | Standing::Unknown => continue,
+                Standing::Open | Standing::Untouched | Standing::Unknown => continue,
             };
             new.push(Wake { owed, how });
         }
@@ -529,11 +610,11 @@ impl Waker {
 
     /// Has the session go on, if it is still closed.
     fn wake(&self, session: &str) {
-        if self.is_coming_up(session) {
+        if self.is_coming_up(session) || self.has_copy(session) {
             // Its hook takes it, or else it is woken after that.
             return;
         }
-        let again = match self.standing(session, &session::there(), &session::known()) {
+        let again = match self.standing(session, &session::claudes(), &session::known()) {
             Standing::Closed(Ok(again)) if !self.is_listed(session, &again) => again,
             Standing::Closed(Err(why)) => {
                 self.turn_due(session, Some(How::Cannot(why)));
@@ -548,12 +629,19 @@ impl Waker {
         if asks.is_empty() {
             return;
         }
+        if again.place == Place::App {
+            // Before it is there: a board that ends in between must not forget to end it.
+            lock(&self.kept).copies.insert(session.to_owned());
+        }
         if let Err(e) = self.save() {
+            lock(&self.kept).copies.remove(session);
             eprintln!("keelboard: the session {session} isn't woken: {FILE}: {e}");
             self.say(&asks, How::Cannot(Why::Other));
             return;
         }
-        self.start(session, &again, asks);
+        if !self.start(session, &again, asks) {
+            lock(&self.kept).copies.remove(session);
+        }
         self.note();
     }
 
@@ -593,11 +681,12 @@ impl Waker {
         }
     }
 
-    fn start(&self, session: &str, again: &Again, asks: Vec<Owed>) {
+    /// False if it doesn't go on by this.
+    fn start(&self, session: &str, again: &Again, asks: Vec<Owed>) -> bool {
         at("planned");
         let Some(claude) = self.claude(session, again) else {
             self.say(&asks, How::Cannot(Why::NoProgram));
-            return;
+            return false;
         };
         let started = claude.start(&prompt(&asks));
         at("started");
@@ -606,6 +695,7 @@ impl Waker {
                 println!("keelboard: woke the session {session} with the owner's answer");
                 self.say(&asks, How::Woken);
                 self.watch(session.to_owned(), asks, true);
+                return true;
             }
             // The owner has opened it in the same moment, and its hook has the answer. An older Claude Code makes a
             // copy in any case.
@@ -623,10 +713,15 @@ impl Waker {
                 self.say(&asks, How::Cannot(why));
             }
         }
+        false
     }
 
     /// How long after its wake a session is to be looked at next.
     fn next_look_at(&self, woken: &Woken) -> Option<Duration> {
+        if woken.copy.is_some() {
+            let looked = u32::try_from(woken.looked).unwrap_or(u32::MAX - 1);
+            return Some(self.pace.copy * (looked + 1));
+        }
         let looks = &self.pace.looks;
         let last = looks[looks.len() - 1];
         let after = looks.get(woken.looked).copied().unwrap_or_else(|| {
@@ -650,7 +745,8 @@ impl Waker {
         due.chain(up).min().unwrap_or(LONG)
     }
 
-    /// Those that are due for a look, with what they were woken with. One that has settled it all is left alone.
+    /// Those that are due for a look, with what they were woken with. One that has settled it all is left alone, unless
+    /// it is one that the board has to end.
     fn due(&self) -> Vec<(String, Woken)> {
         let kept = lock(&self.kept);
         // Perhaps with another answer by now.
@@ -666,7 +762,7 @@ impl Waker {
                 woken.looked += 1;
                 is_due = true;
             }
-            if is_due && woken.asks.iter().any(is_open) {
+            if is_due && (woken.copy.is_some() || woken.asks.iter().any(is_open)) {
                 due.push((session.clone(), woken.clone()));
             }
         }
@@ -682,13 +778,15 @@ impl Waker {
         let Some(claude) = claude.and_then(|again| self.claude(session, again)) else {
             return false;
         };
-        let how = match claude.now() {
-            Some(Now::WaitsForTheOwner) => How::NeedsOwner,
+        let now = claude.now();
+        let how = match now {
             Some(Now::Stuck) if !may_have_read && claude.is_signed_out() => {
                 // Or its hook would take the answer to where nobody can read it.
                 claude.stop();
                 How::Cannot(Why::SignedOut)
             }
+            _ if self.has_copy(session) => self.look_at_copy(session, &claude, now, may_have_read),
+            Some(Now::WaitsForTheOwner) => How::NeedsOwner,
             Some(Now::Closed) if !may_have_read => {
                 eprintln!("keelboard: the session {session} has ended without reading the answer: `claude logs {}` may say why", &session[..8]);
                 How::Cannot(Why::Other)
@@ -698,7 +796,7 @@ impl Waker {
         };
         if matches!(how, How::Cannot(_)) {
             // The next answer is another try.
-            lock(&self.woken).remove(session);
+            self.forget_copy(session);
         }
         let is_new = self.say(asks, how);
         if is_new {
@@ -734,7 +832,8 @@ impl Waker {
         self.note();
     }
 
-    /// Looks after those that the board before this one has woken, if they are still open.
+    /// Looks after those that the board before this one has woken, if they are still open. One of the app also if all
+    /// of it is settled: it is still to be ended.
     fn pick_up(&self) {
         let given = {
             let kept = lock(&self.kept);
@@ -742,7 +841,16 @@ impl Waker {
             by_session(given.map(|wake| wake.owed.clone()))
         };
         let (there, mut known) = (session::there(), session::known());
+        let copies = lock(&self.kept).copies.clone();
+        for session in copies {
+            let own = given.iter().find(|(id, _)| *id == session);
+            let asks = own.map(|(_, asks)| asks.clone()).unwrap_or_default();
+            self.watch(session, asks, false);
+        }
         for (session, asks) in given {
+            if self.has_copy(&session) {
+                continue;
+            }
             let again = known.remove(&session).and_then(|known| known.again);
             let is_listed = || again.is_some_and(|again| self.is_listed(&session, &again));
             if there.contains(&session) || is_listed() {
@@ -754,12 +862,22 @@ impl Waker {
     /// To be looked at from now on.
     fn watch(&self, session: String, asks: Vec<Owed>, by_us: bool) {
         let woken = Woken {
+            copy: self.has_copy(&session).then(AppCopy::default),
             at: Instant::now(),
             looked: 0,
             asks,
             by_us,
         };
         lock(&self.woken).insert(session, woken);
+    }
+}
+
+/// Of all that were at one session.
+fn door<'a>(mut seen: impl Iterator<Item = &'a Seen>) -> Door {
+    match seen.find(|seen| seen.is_open) {
+        None => Door::Closed,
+        Some(seen) if seen.is_untouched => Door::Untouched,
+        Some(_) => Door::Open,
     }
 }
 
@@ -785,12 +903,12 @@ fn is_session_id(id: &str) -> bool {
 
 fn can_go_on(again: &Again) -> Result<(), Why> {
     match again.place {
-        Place::App => Err(Why::App),
+        // Nobody has tried whether an editor goes on with one that was in the background, nor how it says so.
         Place::Editor => Err(Why::Editor),
-        Place::Terminal if !again.folder.is_dir() => Err(Why::NoFolder),
-        Place::Terminal if !again.conversation.is_file() => Err(Why::NoConversation),
-        Place::Terminal if claude::program(again).is_none() => Err(Why::NoProgram),
-        Place::Terminal => Ok(()),
+        _ if !again.folder.is_dir() => Err(Why::NoFolder),
+        _ if !again.conversation.is_file() => Err(Why::NoConversation),
+        _ if claude::program(again).is_none() => Err(Why::NoProgram),
+        Place::Terminal | Place::App => Ok(()),
     }
 }
 
@@ -804,14 +922,21 @@ pub(crate) fn is_prompt(text: &str) -> bool {
 /// English, whatever the owner speaks: it is for Claude, and an id is all that is the board's in it. A session in the
 /// background is told by Claude Code to commit and push its work without asking, which an open one isn't.
 fn prompt(asks: &[Owed]) -> String {
+    let ids: Vec<_> = asks.iter().map(|owed| short_id(&owed.ask)).collect();
+    format!(
+        "{} You are in the background now, and that allows nothing new: commit, push or open a pull request only if \
+         you would have done so anyway.",
+        opened_with(&ids)
+    )
+}
+
+/// The same for a session that its owner opens.
+pub(crate) fn opened_with<T: AsRef<str>>(asks: &[T]) -> String {
     let answered = match asks {
-        [one] => format!("your ask {} on the board. Read it", short_id(&one.ask)),
+        [one] => format!("your ask {} on the board. Read it", one.as_ref()),
         _ => format!("{} of your asks on the board. Read them", asks.len()),
     };
-    format!(
-        "{PROMPT}{answered} with inbox and go on. You are in the background now, and that allows nothing \
-         new: commit, push or open a pull request only if you would have done so anyway."
-    )
+    format!("{PROMPT}{answered} with inbox and go on.")
 }
 
 /// Wakes whoever has an answer, for as long as the board runs.

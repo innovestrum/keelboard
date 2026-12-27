@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 use super::Why;
@@ -69,6 +70,8 @@ pub(super) enum Started {
 pub(super) enum Now {
     Closed,
     Runs,
+    /// Its turn is over, and nothing that it has started runs any more.
+    Rests,
     /// For a permission, or for an answer in its own window.
     WaitsForTheOwner,
     /// It has stopped and says no more than that it can't go on by itself.
@@ -84,6 +87,30 @@ struct Listed {
     pid: Option<u32>,
     status: Option<String>,
     state: Option<String>,
+}
+
+/// Of a file that Claude Code keeps for each of its processes. `claude agents` doesn't say this.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Process {
+    session_id: String,
+    /// No terminal shows it.
+    #[serde(default)]
+    unwatched: bool,
+}
+
+/// Of the file that it keeps for each session in the background.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Job {
+    in_flight: InFlight,
+}
+
+/// Commands and subagents that still run, and what it has planned for later.
+#[derive(Debug, Deserialize)]
+struct InFlight {
+    tasks: u64,
+    queued: u64,
 }
 
 impl Claude<'_> {
@@ -111,9 +138,31 @@ impl Claude<'_> {
         }
     }
 
-    /// Ends the session in the background, so that it can be opened again.
-    pub fn stop(&self) {
-        let _ = self.run(&["stop", &self.session[..SHORT]], REPLIES_WITHIN);
+    /// Ends the session in the background, so that it can be opened again. Its place in `claude agents` stays:
+    /// `claude rm` would delete the worktree that it worked in, where the session goes on once it is opened.
+    pub fn stop(&self) -> bool {
+        let done = self.run(&["stop", &self.session[..SHORT]], REPLIES_WITHIN);
+        done.is_ok_and(|(is_well, _)| is_well)
+    }
+
+    /// Whether nothing is lost and nobody disturbed if it is stopped now. Not if Claude Code doesn't say so.
+    pub fn can_be_ended(&self) -> bool {
+        let listed = self.listed(REPLIES_WITHIN).unwrap_or_default();
+        let mut own = running(&listed, self.session);
+        let own = own.find(|one| one.kind.as_deref() == Some("background"));
+        let is_at_rest = |one: &&Listed| matches!(one.status.as_deref(), Some("idle" | "waiting"));
+        let Some(pid) = own.filter(is_at_rest).and_then(|one| one.pid) else {
+            return false;
+        };
+        let own = home_folder().map(|home| home.join(".claude"));
+        let Some(folder) = self.again.config.clone().or(own) else {
+            return false;
+        };
+        let job = format!("jobs/{}/state.json", &self.session[..SHORT]);
+        let process: Option<Process> = read(&folder.join(format!("sessions/{pid}.json")));
+        let job: Option<Job> = read(&folder.join(job));
+        process.is_some_and(|process| process.unwatched && process.session_id == self.session)
+            && job.is_some_and(|job| job.in_flight.tasks == 0 && job.in_flight.queued == 0)
     }
 
     /// None if it doesn't say.
@@ -180,6 +229,10 @@ impl Claude<'_> {
     }
 }
 
+fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
 /// `backgrounded · 7c5dcf5d`, or why not, in the words of Claude Code 2.1.358.
 fn read_start(is_well: bool, said: &str, session: &str) -> Result<Started, Why> {
     if !is_well {
@@ -210,6 +263,8 @@ fn read_state(listed: &[Listed], session: &str) -> Now {
         None => Now::Closed,
         Some(one) if one.status.as_deref() == Some("waiting") => Now::WaitsForTheOwner,
         Some(one) if one.state.as_deref() == Some("blocked") => Now::Stuck,
+        // Not by `state`, which is what a model makes of its last words.
+        Some(one) if one.status.as_deref() == Some("idle") => Now::Rests,
         Some(_) => Now::Runs,
     }
 }
@@ -269,7 +324,9 @@ mod tests {
             (r#","state":"stopped""#, Now::Closed),
             (r#","state":"working""#, Now::Closed),
             (r#","pid":7,"status":"busy""#, Now::Runs),
-            (r#","pid":7,"status":"idle","state":"done""#, Now::Runs),
+            // A command that it has left running.
+            (r#","pid":7,"status":"busy","state":"done""#, Now::Runs),
+            (r#","pid":7,"status":"idle","state":"done""#, Now::Rests),
             (
                 r#","pid":7,"status":"waiting","state":"blocked""#,
                 Now::WaitsForTheOwner,

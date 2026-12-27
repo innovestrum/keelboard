@@ -26,7 +26,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{Again, Claude};
+use crate::session::{Again, Claude, Event};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -38,7 +38,7 @@ pub use pushed::answers;
 
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
-const PREFIX: &str = "claude-";
+pub(crate) const PREFIX: &str = "claude-";
 /// The version of an ask that nobody has changed.
 const PUSHED: i64 = 1;
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
@@ -137,6 +137,8 @@ pub struct Begun {
     pub made: Option<String>,
     /// For Claude, about what the owner wants to be asked in this project (ADR-0028).
     pub rule: Option<String>,
+    /// What the session begins with by itself, as if somebody had written it.
+    pub first: Option<String>,
 }
 
 /// At the start of a session, after `/clear` and a compaction too: writes down which one it is, starts the board that
@@ -172,9 +174,12 @@ pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
         _ => {}
     }
     // The others bring along what was said in them, or a summary of it.
-    let is_new = call.is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let is_new = call
+        .as_ref()
+        .is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let first = call.as_ref().and_then(pushed::first_message);
     let rule = rule(is_new).unwrap_or_default();
-    Ok(Begun { made, rule })
+    Ok(Begun { made, rule, first })
 }
 
 /// A subagent gets nothing of what its session began with.
@@ -516,8 +521,14 @@ impl Call {
     /// For the other processes of the session, so that they know which one it is.
     fn note_session(&self) {
         if let Some(claude) = Claude::of_command() {
-            let again = Again::of_hook(&self.conversation);
-            if let Err(e) = claude.is_at(&self.session, self.session_name.as_deref(), again) {
+            let event = match (&*self.event, &*self.source) {
+                ("SessionStart", "resume") => Event::Resumed,
+                ("UserPromptSubmit", _) => Event::Written,
+                _ => Event::Other,
+            };
+            let again = Again::of_hook(&self.conversation, event);
+            let name = self.session_name.as_deref();
+            if let Err(e) = claude.is_at(&self.session, name, again, event) {
                 eprintln!("keelboard: the session can't be written down: {e}");
             }
         }
@@ -1082,8 +1093,14 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         end_of_session()?
     };
     let round = Arc::clone(round);
+    let session = Claude::of_command().and_then(Claude::session);
+    let stays = session.is_some_and(|session| session.is_copy);
     thread::spawn(move || {
         runtime.block_on(end);
+        if stays {
+            // The board ends it after each turn, and an answer to what it has asked wakes it again (ADR-0029).
+            std::process::exit(0);
+        }
         // Kept until the exit, so that no other ask goes up.
         let mut asks = round.lock();
         round.take_back(
