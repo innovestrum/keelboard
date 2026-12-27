@@ -135,7 +135,13 @@ fn only_a_session_that_may_have_read_a_rule_hears_that_it_is_out() {
     assert_eq!(told(&home, &shop, "SessionStart", "clear"), Value::Null);
     for source in ["resume", "fork", "compact"] {
         let said = told(&home, &shop, "SessionStart", source);
-        assert!(said.to_string().contains("no longer count"), "{source}");
+        let said = said.as_str().unwrap();
+        assert!(said.contains("no longer count"), "{source}");
+        // The owner may have said something in this very session.
+        assert!(
+            said.contains("What the owner has said to you themselves"),
+            "{said}"
+        );
     }
     // Without a board a session begins as always.
     home.well(&shop, &["stop"]);
@@ -230,7 +236,7 @@ fn a_board_that_the_folder_had_for_itself_is_said_to_be_stopped_and_comes_back()
     push(&home, &api, "open");
     home.start(&home.folder("shop"));
     let said = home.well(&api, &["join", "--with", "../shop"]);
-    assert!(said.contains("had for itself is stopped"), "{said}");
+    assert!(said.contains("had for itself isn't used"), "{said}");
     assert!(ids(&home, &api).is_empty());
     home.well(&api, &["join", "--apart"]);
     home.well(&api, &["connect"]);
@@ -264,6 +270,12 @@ fn folders_never_belong_to_each_other_in_a_ring_and_a_part_goes_along() {
     with(&b, &c);
     push(&home, &a, "q");
     assert_eq!(ids(&home, &c), ["q"]);
+    let said = with(&a, &home.folder("e"));
+    assert!(
+        said.contains("one project with c. What it has asked as that stays there"),
+        "{said}"
+    );
+    with(&a, &c);
     with(&c, &home.folder("d"));
     push(&home, &c, "r");
     assert_eq!(ids(&home, &a), ["r"]);

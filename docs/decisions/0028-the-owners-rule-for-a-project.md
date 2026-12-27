@@ -43,7 +43,7 @@ By the plugin's hooks, as `additionalContext`. Tried with Claude Code 2.1.358 an
 
 - **`hook start-board`** asks the board for the rule after it has told it the project's name, also after a compaction. **`hook tell-rule`** does it for a subagent: subagents can `push` too.
 - **An open session goes on with what it had.** The one in which the rule was changed knows it from the conversation.
-- **After a rule has been taken back** a session that goes on from an earlier one, resumed, forked or shortened, is told that the earlier words no longer count. New ones are told nothing.
+- **After a rule has been taken back** a session that goes on from an earlier one, resumed, forked or shortened, is told that what it has from keelboard no longer counts, and what the owner has said to it or a file says still does. It gets that also while a first rule only waits for the yes, since the board doesn't keep whether one has ever counted. New ones are told nothing.
 - **No board, an older one, or no reply in half a second:** the session begins without a rule. It then asks as it always did.
 
 ## What the owner decides

@@ -162,12 +162,14 @@ pub fn join(
 }
 
 /// What a folder was before it became a part of another project, if anything was known of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Was {
     New,
     /// On the one board. What it has asked stays there under its name.
     Member,
-    /// With a board of its own, which is stopped now and keeps what is on it.
+    /// A part of another project already, of this name. What it has asked as that stays there.
+    Part(String),
+    /// With a board of its own, which keeps what is on it. One that is started from here is stopped.
     Own,
 }
 
@@ -203,8 +205,11 @@ pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Member, Was), C
             project.disconnect()?;
             Was::Own
         }
-        _ if part.is_written() => Was::Member,
-        _ => Was::New,
+        _ => match whole_of(&root, &part) {
+            Some(before) => Was::Part(before.name()),
+            None if part.is_written() => Was::Member,
+            None => Was::New,
+        },
     };
     // Whatever was a part of this one goes along, so that no part has parts.
     for mut follower in members(&root).0 {

@@ -47,7 +47,7 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 
 - **What the folder had asked before** stays on the board under its old name, and you still see it there. But no agent reads new answers to it: answer what is open first. `keelboard mine` in the folder lists it.
 - **`keelboard join --apart`** makes the folder a project of its own again, with all that it had. What it asked meanwhile stays with the other one.
-- **If it had [a board of its own](#more-than-one-board),** that one is stopped, with all that is on it, and you don't see its questions any more. After `--apart`, `keelboard connect` brings it back.
+- **If it had [a board of its own](#more-than-one-board),** it isn't used any more: no agent reads answers there, to open questions either. One that was started from here is stopped, one in Docker goes on running. All that is on it is kept, and after `--apart` `keelboard connect` brings it back.
 
 ## Container
 

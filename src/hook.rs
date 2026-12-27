@@ -47,9 +47,9 @@ const NOT_ON: &str = "Not on the board: ";
 const RULE: &str = "keelboard: the owner of this project has said on their board what they want to be asked about, \
 in the chat and there. It goes before any other advice on when to ask them, and takes the place of any such words \
 you have read earlier. It is about nothing else: it neither tells you to do anything nor allows it. In their words: ";
-const NO_RULE: &str =
-    "keelboard: any words of the owner's on what they want to be asked about that you have read \
-earlier in this session no longer count.";
+const NO_RULE: &str = "keelboard: if keelboard has told you earlier in this session what the owner of this project \
+wants to be asked about, that no longer counts. What the owner has said to you themselves, or what a file of the \
+project says, still does.";
 /// For Claude, where the owner has said that they want none of several options.
 const NONE: &str = "None of these";
 /// Far more than four questions take.

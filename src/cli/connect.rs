@@ -131,7 +131,8 @@ fn join_with(folder: &Path, other: &Path) -> Result<String, ProjectError> {
     let left = match was {
         Was::New => String::new(),
         Was::Member => format!("\nWhat {name} has asked until now stays on the board under that name, and its agents no longer read the answers there. `keelboard join --apart` in {folder} brings all of it back"),
-        Was::Own => format!("\nThe board that {name} had for itself is stopped, with all that is on it, open questions too. To have it back: `keelboard join --apart` in {folder}, and then `keelboard connect`"),
+        Was::Part(before) => format!("\nUntil now it was one project with {before}. What it has asked as that stays there. `keelboard join --apart` in {folder} makes it {name} again, with what it had asked before"),
+        Was::Own => format!("\nThe board that {name} had for itself isn't used here any more: its agents read no answers on it, to open questions either. All that is on it is kept. To have it back: `keelboard join --apart` in {folder}, and then `keelboard connect`"),
     };
     Ok(joined(&whole) + &left)
 }
