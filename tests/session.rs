@@ -1003,6 +1003,23 @@ fn waiting(home: &Home, folder: &Path, event: &str) -> Command {
     hook
 }
 
+/// Killed outright, Claude Code tells nobody. A shell is in its place here, and `hook` is of the session `s`.
+fn ends_with_a_killed_session(home: &Home, folder: &Path, hook: &Command) {
+    let line = "exec 3<&0; (exec sh \"$0\" hook answers --wait 30s <&3) & wait";
+    let mut shell = home.command(folder, "/bin/sh", &["-c", line]);
+    shell.arg(format!("{PLUGIN}/run.sh"));
+    for (name, value) in hook.get_envs() {
+        shell.env(name, value.unwrap());
+    }
+    let session = send(shell, &over("s", "Stop"));
+    sleep(Duration::from_millis(1500));
+    kill("-KILL", session.id());
+    // Its output ends with the last one that has it.
+    let started = Instant::now();
+    let output = session.wait_with_output().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10), "{output:?}");
+}
+
 /// How a hook in the background has ended: whether it wakes the session, and with what.
 fn woken(hook: Child) -> (bool, String) {
     let output = hook.wait_with_output().unwrap();
@@ -1250,6 +1267,7 @@ fn a_session_that_is_resumed_waits_for_a_board_that_is_just_starting() {
     let (_, pushed) = read(at(push).output().unwrap());
     assert_eq!(pushed["wakes"], true, "{pushed}");
     home.well(&folder, &["stop"]);
+    ends_with_a_killed_session(&home, &folder, &at(waiting(&home, &folder, "Stop")));
 
     let hook = send(at(waiting(&home, &folder, "SessionStart")), &starts);
     sleep(Duration::from_millis(1500));
@@ -1281,22 +1299,7 @@ fn the_wait_ends_with_the_session_and_leaves_its_asks() {
     assert_eq!(woken(hook), (false, String::new()));
     claude.hook("SessionStart", &begins("s", "resume", &json!({})));
 
-    // Killed outright, it tells nobody. The shell in between is its place here.
-    let line = "exec 3<&0; (exec 4>&-; exec sh \"$0\" hook answers --wait 30s <&3) & wait";
-    let mut shell = claude.waiting("Stop");
-    let mut inner = shop.home.command(&shop.folder, "/bin/sh", &["-c", line]);
-    inner.arg(format!("{PLUGIN}/run.sh"));
-    for (name, value) in shell.get_envs() {
-        inner.env(name, value.unwrap());
-    }
-    shell.stdin(std::process::Stdio::null());
-    let session = send(inner, &over("s", "Stop"));
-    sleep(Duration::from_millis(1500));
-    kill("-KILL", session.id());
-    // Its output ends with the last one that has it.
-    let started = Instant::now();
-    let output = session.wait_with_output().unwrap();
-    assert!(started.elapsed() < Duration::from_secs(10), "{output:?}");
+    ends_with_a_killed_session(&shop.home, &shop.folder, &claude.waiting("Stop"));
     assert_eq!(shop.shown("garden-shop:q")["id"], "garden-shop:q");
 }
 
@@ -1323,13 +1326,13 @@ fn an_answer_whose_handing_on_got_no_reply_still_wakes_the_session() {
         "a look, the answer, and it was told twice"
     );
 
-    // Nothing is heard of it for longer than a call is tried.
+    // Nothing is heard of it for longer than a call is tried, and than a board is given to start.
     claude.push("claude-md", None);
     shop.says("claude-md", "", PAGE);
     let tries = AtomicU8::new(0);
     let cuts = Proxy::new(shop.addr(), move |_, request| {
         let told = request.starts_with("POST /api/agent/inbox/told ");
-        match told && tries.fetch_add(1, Ordering::Relaxed) < 5 {
+        match told && tries.fetch_add(1, Ordering::Relaxed) < 15 {
             true => Act::Cut(20),
             false => Act::Pass,
         }
@@ -1393,6 +1396,12 @@ fn nobody_is_waited_for_in_a_script_or_where_the_session_is_not_known() {
     let again = shop.home.0.join("q.json");
     let again = ["push", "q", again.to_str().unwrap()];
     assert_eq!(claude.run(&again).1["wakes"], true);
+    // With a plugin from before this hook.
+    let record = claude.file("json");
+    let noted = fs::read_to_string(&record).unwrap();
+    fs::write(&record, noted.replace(r#","waits":true"#, "")).unwrap();
+    assert_eq!(claude.run(&again).1["wakes"], Value::Null);
+    fs::write(&record, noted).unwrap();
     for (name, value, why) in [
         (
             "CLAUDE_CODE_SESSION_ATTENDED",

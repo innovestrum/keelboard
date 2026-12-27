@@ -129,6 +129,11 @@ impl Known {
         claude.and_then(|claude| claude.waits().ok())
     }
 
+    /// Whether a hook waits for the answers to what the session asks.
+    pub fn is_waited_for(&self) -> bool {
+        self.is_open && self.session().is_some_and(|session| session.waits)
+    }
+
     pub fn is_session(&self) -> bool {
         self.is_open && self.session().is_some()
     }

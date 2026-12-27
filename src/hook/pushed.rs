@@ -33,7 +33,10 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     if !is_attended() {
         return Err(Left::Unattended);
     }
-    let client = client_of(&call, started + START)?;
+    let mut client = client_of(&call);
+    if client.as_ref().is_err_and(|e| !is_starting(e)) {
+        return client.map(|_| String::new());
+    }
     if call.event == "SessionStart" {
         // The hook that starts the board does it too, but may come later.
         call.note_session();
@@ -41,9 +44,14 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     let claude = Claude::of_command();
     end_with_the_session(claude, call.session.clone());
     let _alone = alone(&call.session)?;
+    while client.as_ref().is_err_and(is_starting) && started.elapsed() < START {
+        thread::sleep(PAUSE);
+        client = client_of(&call);
+    }
     let mut waiting = Waiting {
-        client,
+        client: client?,
         claude,
+        is_reached: false,
         sent: Vec::new(),
     };
     let mut cursor = None;
@@ -57,7 +65,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
             Ok(Seen::News(told)) => return Ok(told),
             Ok(Seen::Nothing(now)) => cursor.replace(now) != Some(now),
             Err(Left::Board(e)) if e.class() == Class::Away => {
-                if cursor.is_none() && started.elapsed() > START {
+                if !waiting.is_reached && started.elapsed() > START {
                     return Err(e.into());
                 }
                 false
@@ -71,18 +79,16 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     }
 }
 
-/// Without a board that runs there is none.
-fn client_of(call: &Call, until: Instant) -> Result<Client, Left> {
-    loop {
-        match call.client() {
-            Ok(client) if !client.is_session() => return Err(Left::NoSession),
-            Ok(client) => return Ok(client.within(START)),
-            Err(Left::Setup(e)) if e.class() == Class::Away && Instant::now() < until => {
-                thread::sleep(PAUSE);
-            }
-            Err(e) => return Err(e),
-        }
+fn client_of(call: &Call) -> Result<Client, Left> {
+    match call.client()? {
+        client if client.is_session() => Ok(client.within(START)),
+        _ => Err(Left::NoSession),
     }
+}
+
+/// Without a board that runs there is no client yet.
+fn is_starting(left: &Left) -> bool {
+    matches!(left, Left::Setup(e) if e.class() == Class::Away)
 }
 
 fn alone(session: &str) -> Result<File, Left> {
@@ -108,6 +114,8 @@ enum Seen {
 struct Waiting {
     client: Client,
     claude: Option<Claude>,
+    /// The board has replied, so one that is away comes back.
+    is_reached: bool,
     /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
     sent: Vec<OwnAsk>,
 }
@@ -116,6 +124,7 @@ impl Waiting {
     /// At once, or once the owner has done something after `since`.
     fn look(&mut self, since: Option<i64>, limit: Duration) -> Result<Seen, Left> {
         let (cursor, own) = self.client.own_asks(since, limit)?;
+        self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
         own.retain(|ask| !has_its_own_hook(&ask.id));
         if own.is_empty() {

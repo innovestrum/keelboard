@@ -211,7 +211,7 @@ impl Client {
         if reply["state"] == "open" || reply["state"] == "proposed" {
             reply["page"] = format!("{}/#{address}", self.page()).into();
             // An older board doesn't say it, and there the plugin's hook can't wait for the answer.
-            if is_own == Some(true.into()) && self.is_session() && is_attended() {
+            if is_own == Some(true.into()) && self.identity.is_waited_for() && is_attended() {
                 reply["wakes"] = true.into();
             }
         }
