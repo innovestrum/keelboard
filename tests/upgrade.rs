@@ -377,17 +377,20 @@ fn after_a_kill_the_next_upgrade_waits_until_the_first_try_has_ended() {
     let before = user.board();
     let new = user.program("new", "new", WELL);
     let real = env!("CARGO_BIN_EXE_keelboard");
-    let slow = format!("'{real}' & trap \"sleep 2; kill $!; exit\" TERM; wait; exit ;;");
+    let slow = format!("'{real}' & trap \"sleep 2; echo 'new ended' >>$HOME/ran; kill $!; exit\" TERM; wait; exit ;;");
     let text = fs::read_to_string(&new).unwrap();
     let ends_late = text.replacen("0*/.trial/*) ;;", &format!("0*/.trial/*) {slow}"), 1);
     fs::write(&new, ends_late).unwrap();
     let output = user.upgrade(&new, "kill:tried").output().unwrap();
     assert_eq!(output.status.code(), Some(137), "{output:?}");
-    let begun = Instant::now();
     let output = user.upgrade(&new, "").output().unwrap();
     assert!(output.status.success(), "{output:?}");
-    assert!(begun.elapsed() > Duration::from_millis(1500));
-    assert_eq!(user.ran().matches("new tries").count(), 2);
+    let ran = user.ran();
+    let tries = ran
+        .lines()
+        .filter(|l| ["new tries", "new ended"].contains(l));
+    let tries: Vec<_> = tries.take(3).collect();
+    assert_eq!(tries, ["new tries", "new ended", "new tries"], "{ran}");
     assert_eq!(user.runs(), "new");
     user.is_well(&before, "the second one");
 }

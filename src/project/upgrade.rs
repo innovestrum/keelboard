@@ -158,8 +158,11 @@ impl Watch {
         watch.spawn().map(Watch)
     }
 
-    fn end(mut self) -> io::Result<()> {
-        self.say("done")?;
+    /// Waits for it. If the try isn't over it ends that first, because its input closes here.
+    fn end(mut self, is_over: bool) -> io::Result<()> {
+        if is_over {
+            self.say("done")?;
+        }
         self.0.wait().map(drop)
     }
 
@@ -337,8 +340,9 @@ impl Project {
             }
             Ok(())
         });
-        self.end_trial(held).map_err(file)?;
-        watch.end().map_err(file)?;
+        let ended = self.end_trial(held);
+        watch.end(ended.is_ok()).map_err(file)?;
+        ended.map_err(file)?;
         tried.and_then(|()| at("stop").map_err(file))
     }
 
