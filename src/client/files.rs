@@ -199,6 +199,20 @@ pub(super) fn read_whole(path: &Path) -> Result<Vec<u8>, ClientError> {
     opened.read()
 }
 
+/// The ask in the file `path`, for a push.
+pub(crate) fn read_ask(path: &Path) -> Result<Map<String, Value>, ClientError> {
+    ask_of(&read_whole(path)?, &shown(path))
+}
+
+/// The ask that `text` is, which came from `named`.
+pub(crate) fn ask_of(text: &[u8], named: &str) -> Result<Map<String, Value>, ClientError> {
+    let bad = |why: &str| ClientError::Ask(format!("{named}: {why}"));
+    match serde_json::from_slice(text).map_err(|e| bad(&e.to_string()))? {
+        Value::Object(ask) => Ok(ask),
+        _ => Err(bad("an ask is a JSON object")),
+    }
+}
+
 fn read_all(files: &[Named]) -> Result<Vec<Vec<u8>>, ClientError> {
     let opened: Vec<_> = files
         .iter()

@@ -163,6 +163,38 @@ impl Store {
         Ok((self.last_answer()?, owed))
     }
 
+    /// What sessions that have ended have left with an answer, or reopened by the owner: asks of the whole project,
+    /// under whatever role. None for a caller without a session, which can't say who is there.
+    pub(crate) fn left_behind(&self, by: &Asker) -> Result<Vec<Owed>> {
+        let mut left = Vec::new();
+        for Known { id, status, whose } in known(&self.conn)? {
+            let is_beside = by.role.project() == whose.role.project() && !by.has_asked(&whose);
+            let session = whose.session.filter(|id| !by.from.there.contains(id));
+            let (Some(session), "open", true) = (session, &*status, is_beside) else {
+                continue;
+            };
+            if let Some(answer) = read_answer(&self.conn, &id)?.filter(is_decision) {
+                left.push(Owed {
+                    ask: id,
+                    version: answer.version,
+                    session,
+                });
+            }
+        }
+        Ok(match by.from.session {
+            Some(_) => left,
+            None => Vec::new(),
+        })
+    }
+
+    /// The asks of the role of `by` that it isn't told of, because another session that is there waits for them.
+    pub(crate) fn with_another(&self, by: &Asker) -> Result<Vec<String>> {
+        let known = known(&self.conn)?.into_iter();
+        let others =
+            known.filter(|ask| ask.is_open() && ask.whose.role == by.role && !by.sees(&ask.whose));
+        Ok(others.map(|ask| ask.id).collect())
+    }
+
     /// Whether the answer still stands as it was: the owner can have changed it, put the ask off or taken it back.
     pub(crate) fn is_owed(&self, owed: &Owed) -> Result<bool> {
         Ok(self.owed(owed.ask.clone())?.as_ref() == Some(owed))

@@ -31,12 +31,21 @@ use crate::store::Store;
 /// The most data of a template that an inbox carries for one answer: ten of 16 KiB would fill much of an
 /// agent's context.
 const INLINE_DATA_BYTES: usize = 2 * 1024;
+const AN_EARLIER_SESSION: &str = "an earlier session";
+/// To do first with an answer that isn't known to be the owner's (ADR-0020). It stands with the answer, because no agent
+/// has to know of `via`.
+const CONFIRM_DIRECT: &str =
+    "a program sent this, perhaps not the owner: before you settle or act, ask them in the chat, \
+or have them confirm it on the page";
+const CONFIRM_UNKNOWN: &str =
+    "nobody knows whether the owner sent this: ask them in the chat before you settle or act";
 
 /// Behind the check for a role's token.
 pub(super) fn routes() -> Router<Shared> {
     Router::new()
         .route("/agent/inbox", get(inbox).fallback(unknown_call))
         .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
+        .route("/agent/inbox/left", get(left).fallback(unknown_call))
         .route("/agent/inbox/told", post(told).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/relay", post(relay).fallback(unknown_call))
@@ -172,8 +181,9 @@ async fn push(State(shared): State<Shared>, request: Request) -> Result<Response
         }
         (None, true, Some(version)) if files.uploads.is_empty() => {
             let publish = move |s: &mut Store| {
+                let was_up = s.own(&by, &id)?.is_some_and(|live| !live.is_draft());
                 let out = s.publish(&by, &id, version);
-                let out = out.and_then(|pushed| pushed_reply(s, pushed));
+                let out = out.and_then(|pushed| pushed_reply(s, &by, pushed, was_up));
                 or_answer(s, out)
             };
             board.call(publish).await
@@ -203,13 +213,15 @@ fn put_up(
     if live.is_none() && version.is_some() {
         return Err(Error::NotFound(id.into()));
     }
+    let known = live.as_ref().map(|live| live.version);
     let created = live.and_then(|live| live.doc.get("createdAt").cloned());
     ask.entry("role").or_insert_with(|| by.role.as_str().into());
     ask.entry("status").or_insert_with(|| "open".into());
     ask.entry("createdAt")
         .or_insert_with(|| created.unwrap_or_else(|| store.now().into()));
     let pushed = store.push_with_files(by, id, ask.into(), version, &files.uploads)?;
-    let mut reply = pushed_reply(store, pushed)?;
+    let is_same = known == Some(pushed.ask.version);
+    let mut reply = pushed_reply(store, by, pushed, is_same)?;
     let downloads = files.downloads();
     if !downloads.is_empty() {
         reply["downloads"] = downloads.into();
@@ -217,7 +229,13 @@ fn put_up(
     Ok(reply)
 }
 
-pub(super) fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
+/// `is_same` says that the board had all of it already, and has changed nothing.
+pub(super) fn pushed_reply(
+    store: &Store,
+    by: &Asker,
+    pushed: crate::Pushed,
+    is_same: bool,
+) -> crate::Result<Value> {
     let answer = store.answer(&pushed.ask.id)?;
     let mut reply = json!({
         "id": short_id(&pushed.ask.id),
@@ -230,8 +248,21 @@ pub(super) fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Resul
         reply["address"] = pushed.ask.id.clone().into();
     }
     let whose = store.whose(&pushed.ask.id)?;
-    if whose.is_some_and(|whose| whose.session.is_some()) {
+    if whose.as_ref().is_some_and(|whose| by.has_asked(whose)) {
         reply["ownSession"] = true.into();
+    }
+    if is_same {
+        reply["unchanged"] = true.into();
+        let theirs = whose.and_then(|whose| whose.session);
+        let theirs = theirs.filter(|_| by.from.session.is_some());
+        if let Some(theirs) = theirs.filter(|id| Some(id) != by.from.session.as_ref()) {
+            // The answer goes there, and not to whoever has pushed the same again.
+            reply["staysWith"] = match by.from.there.contains(&theirs) {
+                true => "another session",
+                false => AN_EARLIER_SESSION,
+            }
+            .into();
+        }
     }
     if let Some(template) = saved_in(&pushed.ask) {
         reply["template"] = template;
@@ -271,7 +302,7 @@ async fn inbox(
     for (exchange, problems) in &inbox.asks {
         let mut entry = inbox_entry(exchange, problems.as_ref());
         if inbox.left.contains(&exchange.ask.id) {
-            entry["askedBy"] = "an earlier session".into();
+            entry["askedBy"] = AN_EARLIER_SESSION.into();
             if shared.board.is_new_left(&by, &exchange.ask.id) {
                 entry["new"] = true.into();
             }
@@ -347,6 +378,21 @@ fn own_entry(board: &Board, by: &Asker, exchange: &Exchange) -> Value {
 /// Whether the owner has done something to the ask that its session has to hear of.
 fn is_decided(Exchange { ask, answer }: &Exchange) -> bool {
     matches!(state(ask, answer.as_ref()), "answered" | "removed")
+}
+
+/// For a session that has just begun and hasn't said its role: the ids of what others have left with the owner's word on
+/// it. One that the board is waking with the answer has it in a moment. Nothing is taken by this, nor told: `inbox`
+/// says what is the caller's.
+async fn left(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(by): Extension<Asker>,
+) -> Result<Response, Refused> {
+    let mut left = board.call(move |s| s.left_behind(&by)).await??;
+    if let Some(waker) = board.waker() {
+        left.retain(|owed| !waker.is_handing_over(owed));
+    }
+    let left: Vec<_> = left.iter().map(|owed| short_id(&owed.ask)).collect();
+    Ok(json_response(&json!({ "left": left })))
 }
 
 #[derive(Deserialize)]
@@ -669,7 +715,13 @@ fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
         }
         asks.push(entry);
     }
-    Ok(json!({ "asks": asks }))
+    let mut reply = json!({ "asks": asks });
+    let others = store.with_another(by)?;
+    if !others.is_empty() {
+        // Their ids and no more: what the owner says to them is for that session (ADR-0026).
+        reply["withAnotherSession"] = others.iter().map(|id| short_id(id)).collect();
+    }
+    Ok(reply)
 }
 
 // ---- what the calls have in common ----
@@ -773,6 +825,15 @@ fn said(ask: &Versioned, answer: &Versioned, detail: Detail) -> Value {
         }
     }
     put_trace(&mut out, answer);
+    let can_be_settled = out.get("answerVersion").is_some() && ask.doc["status"] == "open";
+    let confirm = match out["via"]["kind"].as_str() {
+        Some("page" | "relayed") => None,
+        Some("direct") => Some(CONFIRM_DIRECT),
+        _ => Some(CONFIRM_UNKNOWN),
+    };
+    if let Some(confirm) = confirm.filter(|_| can_be_settled) {
+        out["next"] = confirm.into();
+    }
     if let Some(note) = note(answer) {
         out["note"] = note.into();
     }

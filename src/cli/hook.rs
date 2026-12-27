@@ -32,7 +32,8 @@ standard error what was in the way. In a project that the owner has left out the
 
 start-board starts the board, if it doesn't run, and tells it the project's name. If it can't, the owner
 sees why. It also writes down in ~/.keelboard which session this is, so that an answer finds it, and tells
-Claude what the owner wants to be asked about in this project. tell-rule does that for a subagent.
+Claude what the owner wants to be asked about in this project, and a new session which answered asks others
+have left. tell-rule tells a subagent the first of the two.
 
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
@@ -130,7 +131,7 @@ impl HookCommand {
     }
 }
 
-/// How the board is, is said to the owner and not to Claude. The project's rule is for Claude.
+/// How the board is, is said to the owner and not to Claude. The project's rule and what others have left are for Claude.
 fn start_with_the_session(input: impl io::Read) {
     let begun = start_board(input);
     let said = match &begun {
@@ -144,8 +145,10 @@ fn start_with_the_session(input: impl io::Read) {
         output["systemMessage"] = said.into();
     }
     let begun = begun.unwrap_or_default();
+    let told: Vec<_> = begun.rule.into_iter().chain(begun.left).collect();
+    let told = (!told.is_empty()).then(|| told.join("\n"));
     let more = [
-        ("additionalContext", begun.rule),
+        ("additionalContext", told),
         ("initialUserMessage", begun.first),
     ];
     for (name, text) in more {

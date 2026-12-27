@@ -367,6 +367,14 @@ impl Waker {
         })
     }
 
+    /// Whether the session is about to have this answer, though it isn't there yet.
+    pub fn is_handing_over(&self, owed: &Owed) -> bool {
+        let is_on_its_way =
+            |wake: &Wake| wake.owed == *owed && matches!(wake.how, How::Due | How::Waking);
+        let is_on_its_way = lock(&self.kept).wakes.iter().any(is_on_its_way);
+        is_on_its_way || self.is_coming_up(&owed.session)
+    }
+
     /// Notes that `session` has got these answers by itself, from its hook or an `inbox`, or they would be due once
     /// more after a restart. A call of an agent's doesn't wait for the disk.
     pub fn took<'a>(

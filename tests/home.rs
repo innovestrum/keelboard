@@ -344,6 +344,45 @@ fn an_answer_says_from_where_and_how_it_came_and_nothing_more() {
     assert_eq!(pretended.refusal(), "400 malformed");
 }
 
+/// No agent has to know what `via` means: what to do comes with the answer, for as long as it can be acted on.
+#[test]
+fn an_answer_that_may_not_be_the_owners_says_what_to_do_first() {
+    let origin = ["Origin", CHROME];
+    for (sign, kind, says) in [
+        (&[][..], "direct", "a program sent this"),
+        (&origin, "unknown", "nobody knows whether"),
+        (&[PAGE, "Origin", CHROME], "page", ""),
+    ] {
+        let board = Served::new();
+        answered(&board, true, sign, "a");
+        let settle = |version: i64| {
+            let settle = json!({ "id": "q", "answerVersion": version });
+            board.post("/api/agent/settle", &[ENG], &settle).json()
+        };
+        let read = |path: &str| board.get(path, &[ENG]).json();
+        // In a list, with the one ask, and in a refusal that brings the answer.
+        for answer in [
+            &read("/api/agent/inbox")["asks"][0],
+            &read("/api/agent/mine?id=q")["answer"],
+            &settle(9)["answer"],
+        ] {
+            assert_eq!(answer["via"]["kind"], kind, "{answer}");
+            let next = answer["next"].as_str().unwrap_or_default();
+            assert_eq!(next.is_empty(), says.is_empty(), "{answer}");
+            assert!(next.starts_with(says), "{next}");
+            assert!(says.is_empty() || next.contains("before you settle or act"));
+        }
+        assert_eq!(settle(1)["answer"]["next"], Value::Null, "too late");
+        assert_eq!(read("/api/agent/mine?id=q")["answer"]["next"], Value::Null);
+    }
+    let board = Served::new();
+    let later = json!({ "choice": "later", "for": T1, "askVersion": 1 });
+    board.post("/api/asks/q/answer", &[], &later);
+    let later = board.get("/api/agent/mine?id=q", &[ENG]).json();
+    assert_eq!(later["answer"]["kind"], "later");
+    assert_eq!(later["answer"]["next"], Value::Null, "nothing to act on");
+}
+
 /// Its page was open during the upgrade and doesn't send the sign yet. A false alarm would be worse than none.
 #[test]
 fn an_answer_from_a_page_of_an_older_build_is_not_taken_for_a_programs() {

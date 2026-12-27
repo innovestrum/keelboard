@@ -17,6 +17,7 @@ use crate::blobs::BlobId;
 use crate::config::{is_attended, ClientConfig};
 use crate::model::{is_name_byte, with_project};
 use crate::session::Claude;
+use crate::store::is_id;
 
 pub mod doctor;
 mod error;
@@ -29,8 +30,8 @@ mod token;
 mod trial;
 
 pub use error::{Class, ClientError, Refusal};
-pub(crate) use files::paths_in;
 use files::Outgoing;
+pub(crate) use files::{ask_of, paths_in, read_ask};
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
 use identity::Identity;
 pub use token::{Caller, Token, TokenError};
@@ -183,6 +184,16 @@ impl Client {
         let mut reply = self.post_with("push", call, &files)?;
         files.name_downloads(&mut reply);
         Ok(self.with_page(id, reply))
+    }
+
+    /// The ids of what sessions that have ended have left with the owner's word on it, in the whole project. An older
+    /// board refuses this.
+    pub(crate) fn left_behind(&self) -> Result<Vec<String>> {
+        let reply = self.call(&get("inbox/left".into()))?;
+        let ids = reply["left"].as_array().into_iter().flatten();
+        // A session can name any board, and these go to its agent.
+        let ids = ids.filter_map(Value::as_str).filter(|id| is_id(id));
+        Ok(ids.map(Into::into).collect())
     }
 
     /// [`Client::post`] with `files` behind it, if there are any.
@@ -641,7 +652,12 @@ impl Client {
 
     fn call(&self, request: &Request) -> Result<Value> {
         let reply = self.patiently(request, None)?;
-        self.json_of(&reply)
+        let mut json = self.json_of(&reply)?;
+        if reply.resent && json["staysWith"].is_null() {
+            // The first try may be what the board had already.
+            json.as_object_mut().and_then(|r| r.remove("unchanged"));
+        }
+        Ok(json)
     }
 
     /// Sends `request`, and the same bytes again while the board is away or busy. The board takes every call

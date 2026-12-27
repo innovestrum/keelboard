@@ -44,7 +44,7 @@ async fn propose(
         let Some(ask) = proposed else {
             return Ok(json!({ "state": "in use" }));
         };
-        let mut ask = pushed_reply(store, ask)?;
+        let mut ask = pushed_reply(store, &by, ask, false)?;
         let mut reply = json!({ "state": "proposed", "ask": ask["id"].take() });
         for field in ["address", "ownSession", "replaced"] {
             if let Some(told) = ask.get_mut(field) {

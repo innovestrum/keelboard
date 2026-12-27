@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::client::text::{json_line, plain, shown};
 use crate::client::{
-    ask_paths, paths_in, try_template, Class, Client, ClientError, Settles, Waited,
+    ask_paths, paths_in, read_ask, try_template, Class, Client, ClientError, Settles, Waited,
 };
 use crate::config::{ClientConfig, ClientConfigError};
 use crate::model::Relayed;
@@ -129,8 +129,14 @@ fn client(role: Option<&str>) -> Result<Client> {
 
 fn push(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (id, version) = (args.text("id")?, args.number("version")?);
-    let (ask, publish) = (args.object("ask")?, args.flag("publish")?);
+    let (ask, file) = (args.object("ask")?, args.text("askPath")?);
+    let publish = args.flag("publish")?;
     args.no_more()?;
+    let ask = match (ask, file) {
+        (Some(_), Some(_)) => return usage("ask and askPath are two asks: keep one of them"),
+        (ask, None) => ask,
+        (None, Some(file)) => Some(read_ask(&absolute("askPath", &file)?)?),
+    };
     match (id, ask, publish, version) {
         (Some(id), Some(ask), false, version) => {
             for (field, path) in paths_in(&ask) {
@@ -142,7 +148,7 @@ fn push(mut args: Arguments, role: Option<&str>) -> Result<Value> {
             Ok(client(role.or(in_ask.as_deref()))?.push(&id, ask, version)?)
         }
         (Some(id), None, true, Some(version)) => Ok(client(role)?.publish(&id, version)?),
-        _ => usage("it takes id and ask, or id, version and publish: true"),
+        _ => usage("it takes id and ask or askPath, or id, version and publish: true"),
     }
 }
 
@@ -351,6 +357,19 @@ mod tests {
             Map::from_iter([("action".into(), "guide".into())]),
         );
         assert!(!is_error && text.len() <= 5 * 1024, "{} bytes", text.len());
+    }
+
+    /// Told only by the refusal, it cost an agent a whole ask to find out.
+    #[test]
+    fn a_push_says_how_many_paragraphs_an_ask_takes() {
+        let schema = include_str!("../../schema/question.schema.json");
+        let schema: Value = serde_json::from_str(schema).unwrap();
+        let ask = &list()[0]["inputSchema"]["properties"]["ask"]["properties"];
+        assert!(ask["context"]["maxItems"].is_u64());
+        assert_eq!(
+            ask["context"]["maxItems"],
+            schema["properties"]["context"]["maxItems"]
+        );
     }
 
     /// Every session of every agent pays for this text.

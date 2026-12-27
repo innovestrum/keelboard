@@ -942,6 +942,10 @@ fn a_push_whose_reply_was_cut_is_sent_again_byte_for_byte() {
     assert_eq!(seen.len(), 4);
     assert!(seen.iter().all(|request| *request == seen[0]));
     assert_eq!(board.store(|s| s.blobs().unwrap().len()), 1);
+    // The agent has pushed it once. Only a second time is nothing new.
+    assert_eq!(up.out.get("unchanged"), None);
+    let again = board.eng(&["push", "q", "ask.json"]);
+    assert_eq!((again.code, &again.out["unchanged"]), (0, &json!(true)));
 }
 
 #[test]
