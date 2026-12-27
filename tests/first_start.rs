@@ -11,16 +11,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-#[path = "common/agents.rs"]
-mod agents;
-use agents::mode;
 #[path = "common/computer.rs"]
 mod computer;
-#[path = "common/serving.rs"]
-mod serving;
 #[path = "common/temp.rs"]
 mod temp;
-use computer::{given, is_there, question, send, Home, PLUGIN};
+use computer::{given, is_there, question, send, write_program, Home, PLUGIN};
 use temp::temp_dir;
 
 const PLACE: &str = "https://github.com/innovestrum/keelboard/releases/latest/download";
@@ -67,8 +62,7 @@ impl Fresh {
     fn write(&self, path: &str, text: &str) {
         let file = self.at(path);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(&file, text).unwrap();
-        mode(&file, 0o755);
+        write_program(&file, text);
     }
 
     /// A release for each kind of computer. Its program starts the one that is tested.

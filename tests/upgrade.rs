@@ -14,8 +14,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-#[path = "common/agents.rs"]
-mod agents;
 #[path = "common/client.rs"]
 mod client;
 #[allow(dead_code)] // the other old boards
@@ -23,13 +21,10 @@ mod client;
 mod common;
 #[path = "common/computer.rs"]
 mod computer;
-#[path = "common/serving.rs"]
-mod serving;
 #[path = "common/temp.rs"]
 mod temp;
-use agents::mode;
 use client::{open, reply};
-use computer::{is_there, Home};
+use computer::{is_there, write_program, Home};
 
 const WAIT: Duration = Duration::from_secs(20);
 /// Of `user_version` in the header of a database.
@@ -104,8 +99,7 @@ esac
 exec '{real}' "$@"
 "#
         );
-        fs::write(&path, text).unwrap();
-        mode(&path, 0o755);
+        write_program(&path, &text);
         path
     }
 
@@ -383,7 +377,7 @@ fn after_a_kill_the_next_upgrade_waits_until_the_first_try_has_ended() {
     let slow = format!("'{real}' & trap \"sleep 2; echo 'new ended' >>$HOME/ran; kill $!; exit\" TERM; wait; exit ;;");
     let text = fs::read_to_string(&new).unwrap();
     let ends_late = text.replacen("0*/.trial/*) ;;", &format!("0*/.trial/*) {slow}"), 1);
-    fs::write(&new, ends_late).unwrap();
+    write_program(&new, &ends_late);
     let output = user.upgrade(&new, "kill:tried").output().unwrap();
     assert_eq!(output.status.code(), Some(137), "{output:?}");
     let output = user.upgrade(&new, "").output().unwrap();
@@ -504,7 +498,7 @@ fn an_answer_or_a_session_in_the_middle_is_not_lost_and_starts_no_old_board() {
             slow.replace("go", "try")
         ),
     );
-    fs::write(&new, trial).unwrap();
+    write_program(&new, &trial);
     let upgrade: Child = user.upgrade(&new, "").spawn().unwrap();
     until("it is tried", || user.ran().contains("new tries"));
     // The board is in use all the while.

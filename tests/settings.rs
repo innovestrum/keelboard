@@ -17,7 +17,7 @@ mod computer;
 #[path = "common/temp.rs"]
 mod temp;
 use client::{open, reply, Reply};
-use computer::{given, Home, PLUGIN};
+use computer::{given, write_program, Home, PLUGIN};
 
 const ASK: &str = r#"{"title": "T", "question": "Q?", "options": [{"key": "a", "label": "A"}]}"#;
 
@@ -324,7 +324,7 @@ fn the_skill_gets_what_there_is_whatever_is_wrong() {
     let program = home.0.join(".local/bin/keelboard");
     fs::rename(&program, home.0.join("kept")).unwrap();
     assert!(look("/usr/bin:/bin").starts_with("no program"));
-    fs::write(&program, "#!/bin/sh\nexit 2\n").unwrap();
+    write_program(&program, "#!/bin/sh\nexit 2\n");
     let said = look("/usr/bin:/bin");
     assert!(
         said.contains("older") && said.contains(".local/bin/keelboard"),
