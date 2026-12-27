@@ -19,10 +19,14 @@
   .home { fill: var(--text); stroke: var(--card); stroke-width: 3; }
   .tag { position: absolute; transform: translate(-50%, 11px); padding: 0 6px; border-radius: 6px; background: var(--card); font-size: 14px; white-space: nowrap; }
   button.place { position: absolute; transform: translate(-19px, -50%); display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 12px 0 5px;
-    border: 2px solid var(--accent); border-radius: 19px; background: var(--card); color: var(--text); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    border: 2px solid var(--accent); border-radius: 24px; background: var(--card); color: var(--text); font: inherit; font-weight: 600; line-height: 1.2; text-align: left; white-space: nowrap; cursor: pointer; }
   button.place.left { flex-direction: row-reverse; transform: translate(calc(19px - 100%), -50%); padding: 0 5px 0 12px; }
+  button.place small { display: block; color: var(--ok); font-size: 12px; }
   button.place i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); font-style: normal; font-size: 14px; }
-  button.place[aria-pressed=true], button.place[aria-pressed=true] i { background: var(--accent); color: var(--page); }
+  button.place[aria-pressed=true], button.place[aria-pressed=true] :is(i, small) { background: var(--accent); color: var(--page); }
+  /* Where the page has keys, the number is one of them. */
+  button.place kb-key { width: 24px; height: 24px; margin-left: 2px; font-size: 13px; }
+  .kb-keys button.place:has(> kb-key:not([hidden])) i { display: none; }
   #scale { position: absolute; left: 12px; bottom: 9px; border: solid var(--muted); border-width: 0 2px 2px; color: var(--muted); font-size: 12px; text-align: center; }
   #facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; margin: 14px 0 10px; }
   .fact span { color: var(--muted); font-size: 14px; }
@@ -32,7 +36,7 @@
   .bar.on { color: var(--text); font-weight: 700; }
   .bar.on b { background: var(--accent); }
   #detail { margin: 0; min-height: 1.5em; }
-  @media (max-width: 460px) { button.place { font-size: 12px; gap: 5px; } .tag { font-size: 12px; } }
+  @media (max-width: 460px) { button.place { padding-right: 9px; font-size: 12px; gap: 4px; } button.place.left { padding: 0 5px 0 9px; } button.place small { font-size: 11px; } button.place i { width: 22px; height: 22px; } .tag { font-size: 12px; } }
 </style>
 <div id="map"></div>
 <div id="facts"></div>
@@ -70,8 +74,10 @@
   const buttons = places.map((place) => {
     const button = add(byId("map"), "button", place.left ? "place left" : "place");
     button.type = "button";
+    add(button, "kb-key", "").setAttribute("option", place.option);
     add(button, "i", "", number(place.option));
-    add(button, "span", "", ask.options.find((option) => option.key === place.option)?.label ?? place.option);
+    const name = add(button, "span", "", ask.options.find((option) => option.key === place.option)?.label ?? place.option);
+    if (place.option === ask.recommended) add(name, "small", "", ask.labels?.recommended ?? "Recommended");
     put(button, place.at);
     button.onclick = () => { ask.answer({ choice: place.option }); show(); };
     return button;

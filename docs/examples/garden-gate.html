@@ -19,7 +19,7 @@
   .leaf { stroke: var(--accent); stroke-width: 8; stroke-linecap: round; }
   .hit .leaf { stroke: var(--danger); }
   .hinge { fill: var(--text); }
-  .you { cursor: grab; touch-action: none; }
+  .you { cursor: grab; }
   .you ellipse { fill: var(--muted); }
   .hit .you ellipse { fill: var(--danger); }
   .you circle { fill: var(--card); }
@@ -78,6 +78,8 @@
     add(card, "kb-pick", "").setAttribute("option", way.option);
 
     const at = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    // Or a finger scrolls the page: `touch-action` does nothing on a part of an SVG.
+    person.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
     person.onpointerdown = (event) => { person.setPointerCapture(event.pointerId); event.preventDefault(); };
     person.onpointermove = (event) => {
       if (!person.hasPointerCapture(event.pointerId)) return;
