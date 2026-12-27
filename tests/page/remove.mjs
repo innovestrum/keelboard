@@ -9,6 +9,8 @@ const ROWS = `[...document.querySelectorAll("#list li")].filter((li) => li.offse
 /** Those whose button can be seen, and the one that asks. */
 const SEEN = `[...cards.values()].filter(({ part }) => part.remove.checkVisibility({ opacityProperty: true })).map((card) => card.ask.id).join()`;
 const ASKS = `(asking ? [asking.ask.id, asking.part.remove.innerText] : null)`;
+/** The focus has left the button for the open ask: there the next Enter would ask again. */
+const LED = `(document.activeElement === opened.part.heading)`;
 const [BARE, ANSWERED] = ["Remove without answering?", "Remove with its answer?"];
 
 export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, seconds, pointAt, HEARD }) {
@@ -92,11 +94,11 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
       await clickAt(page, await toBin(page, "four"));
       await push("four", { question: "Another question?" });
       await page.until("the correction is there", `${cardOf("four")}.ask.question === "Another question?"`);
-      assert.equal(await page.get(ASKS), null, "the text has changed");
+      assert.deepEqual(await page.get(`[${ASKS}, ${LED}]`), [null, true], "the text has changed");
       await clickAt(page, await toBin(page, "four"));
       await sendAnswer("four", { choice: "a" });
       await page.until("the answer is there", `${cardOf("four")}.answered`);
-      assert.equal(await page.get(ASKS), null, "an answer has come");
+      assert.deepEqual(await page.get(`[${ASKS}, ${LED}]`), [null, true], "an answer has come");
       await clickAt(page, await toBin(page, "four"));
       assert.deepEqual(await page.get(ASKS), ["four", ANSWERED]);
       await page.press("Escape");
@@ -134,7 +136,11 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
         },
         "Escape after the mouse": async () => {
           await page.press("Escape");
-          assert.equal(await page.get("document.activeElement === opened.part.heading"), true, "the next Enter would ask again");
+          assert.equal(await page.get(LED), true, "the next Enter would ask again");
+        },
+        "another window": async () => {
+          await page.get(`window.dispatchEvent(new Event("blur"))`);
+          await page.until("the focus isn't on the button any more", LED);
         },
         "a press in the frame of a template": async () => {
           await page.until("the template runs", "opened.stage?.ready === true");
@@ -225,8 +231,14 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
 
       const from = await middle(page, bin("two"));
       const before = await page.get("list.scrollLeft");
-      await page.send("Input.synthesizeScrollGesture", { ...from, xDistance: -150, speed: 800, gestureSourceType: "touch" });
-      await page.until("the list has moved", `list.scrollLeft > ${before} + 80`);
+      // By single touches: Chrome's own gesture for it scrolled nothing on CI's Linux.
+      const touch = (type, x) => page.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: from.y }] });
+      await touch("touchStart", from.x);
+      for (let way = 20; way <= 200; way += 20) await touch("touchMove", from.x - way);
+      await touch("touchEnd");
+      await seconds(1);
+      const now = await page.get(`({ at: list.scrollLeft, width: list.scrollWidth, shown: list.clientWidth, under: document.elementFromPoint(${from.x}, ${from.y})?.outerHTML.slice(0, 80) })`);
+      assert(now.at > before + 80, `the list hasn't moved: ${JSON.stringify({ from, before, now })}`);
       assert.deepEqual(await page.get(`[${ASKS}, ${OPENED}]`), [null, "two"]);
 
       await page.get(`showRow()`);

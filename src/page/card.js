@@ -106,8 +106,12 @@ window.addEventListener("keydown", ({ key }) => {
   card.arm(false);
   card.leaveBin();
 }, true);
-// The press was in the frame of a template.
-window.addEventListener("blur", () => asking?.arm(false));
+// The press was in the frame of a template, which not every browser has given the focus by now, or in another window.
+window.addEventListener("blur", () => {
+  const card = asking;
+  card?.arm(false);
+  setTimeout(() => card?.leaveBin());
+});
 
 class Card {
   static count = 0;
