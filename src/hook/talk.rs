@@ -31,6 +31,12 @@ impl Line {
         self.kind == "assistant"
     }
 
+    /// What a tool gave, and not something that was said to Claude.
+    pub fn is_result(&self) -> bool {
+        let mut blocks = self.blocks().iter();
+        blocks.any(|block| block["type"] == "tool_result")
+    }
+
     pub fn blocks(&self) -> &[Value] {
         let blocks = self.message["content"].as_array();
         blocks.map(Vec::as_slice).unwrap_or_default()

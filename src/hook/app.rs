@@ -33,7 +33,9 @@ const MOST: u64 = 8 << 20;
 const WRAP_UP: &str = "mcp__ccd_turn__wrap_up";
 /// So its result begins if the app shows a box.
 const SHOWN: &str = "Shown in the next-step box";
-/// In its result if the app has something to say about the call, such as that it leaves some of the buttons out.
+/// In its result if the app leaves some of the buttons out.
+const LEFT_OUT: &str = "app drops";
+/// In its result if the app has anything to say about the call.
 const ADVICE: &str = "Do not call wrap_up again";
 /// Buttons that need no explanation beside them.
 const PLAIN: usize = 2;
@@ -64,18 +66,27 @@ pub(super) struct Closing {
     pub labels: Vec<String>,
 }
 
-/// The last call in the hook's turn that the app has taken.
+/// The call with which the hook's turn closes, if the app has taken it. One after which Claude has worked on, or was
+/// told something, belongs to an earlier end of the same turn.
 pub(super) fn closing(call: &Call) -> Option<Closing> {
     let turn = turn_of(call);
     let mut results = HashMap::new();
     // From the end, so the result of a call comes before it.
-    for block in turn.iter().flat_map(|line| line.blocks().iter().rev()) {
-        if block["type"] == "tool_result" {
-            results.insert(block["tool_use_id"].as_str(), block);
-        } else if block["type"] == "tool_use" && block["name"] == WRAP_UP {
-            let result = results.get(&block["id"].as_str());
-            if let Some(result) = result.filter(|result| result["is_error"] != true) {
-                return Some(Closing::of(&block["input"], &text_of(&result["content"])));
+    for line in &turn {
+        if !line.is_claudes() && !line.is_result() {
+            return None;
+        }
+        for block in line.blocks().iter().rev() {
+            if block["type"] == "tool_result" {
+                results.insert(block["tool_use_id"].as_str(), block);
+            } else if block["type"] == "tool_use" {
+                if block["name"] != WRAP_UP {
+                    return None;
+                }
+                let result = results.get(&block["id"].as_str());
+                if let Some(result) = result.filter(|result| result["is_error"] != true) {
+                    return Some(Closing::of(&block["input"], &text_of(&result["content"])));
+                }
             }
         }
     }
@@ -103,7 +114,7 @@ impl Closing {
             let is_whole = replies.len() <= PLAIN
                 || (replies.iter().all(has_line) && !result.contains(ADVICE));
             // The buttons are for the steps then.
-            is_whole && !has_steps && replies.iter().all(is_shown)
+            is_whole && !result.contains(LEFT_OUT) && !has_steps && replies.iter().all(is_shown)
         });
         Closing {
             ask: Some(ask),

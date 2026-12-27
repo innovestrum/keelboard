@@ -72,7 +72,7 @@ Before its last message it calls the app's tool, `mcp__ccd_turn__wrap_up`, with 
 
 - **The board asks the `ask`,** also if the message has no question. The tool tells Claude not to repeat it there, and in five of six such calls the message had none: until now the board missed those. All of the message stands before the question.
 - **Not the question in the message, if that is another one.** The buttons answer the `ask`, and a "Yes" under another question of the same turn would be a wrong button. If it is the same one, it isn't shown twice.
-- **The last call of the hook's turn counts** (`prompt_id`) that the app hasn't refused, and none of a subagent. Its result says whether there is a box: "Shown in the next-step box". Without one, as after a call with `recap` alone, the message decides as in a terminal.
+- **The call that closes the hook's turn counts** (`prompt_id`): the last one that the app hasn't refused, and none of a subagent. If Claude has worked on after it, or was told something, the turn has another end now, and the message decides. The call's result says whether there is a box: "Shown in the next-step box". Without one, as after a call with `recap` alone, the message decides too, as in a terminal.
 - **What Claude calls for isn't always what the app shows.** It leaves out a reply that would be a command or has invisible characters in it, and takes the first two of three without a `line`. In each of these cases, and with `steps` of a plan, the question comes without options.
 - After such a call nobody looks into the file below: the app makes no other box.
 

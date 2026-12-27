@@ -2239,15 +2239,23 @@ fn the_same_question_with_other_buttons_takes_the_place_of_the_first() {
         code == Some(0) && err.contains("on the board already"),
         "{err}"
     );
-    app.message = "The bread is done.";
+    // The turn goes on, and ends with the same message.
     app.closes(&[(input(["Cake", "Coffee"]), IN_BOX)]);
     let second = app.ends_turn(&board, APP, None);
     let next = new_one(&board, std::slice::from_ref(&id));
     assert_eq!(ask_of(&board, &id)["replacedBy"], json!(next));
     assert_eq!(app.shown(&board), json!(["Cake", "Coffee"]));
-    assert_eq!(left(first).0, Some(0));
-    signal("-TERM", second.id());
-    left(second);
+    // The app leaves these out, so the box has none, and no older ones either.
+    app.closes(&[(input(["/cake", "/coffee"]), IN_BOX)]);
+    let third = app.ends_turn(&board, APP, None);
+    let last = new_one(&board, &[id, next.clone()]);
+    assert_eq!(ask_of(&board, &next)["replacedBy"], json!(last));
+    assert_eq!(ask_of(&board, &last)["options"], json!([]));
+    for child in [first, second] {
+        assert_eq!(left(child).0, Some(0));
+    }
+    signal("-TERM", third.id());
+    left(third);
 }
 
 #[test]
@@ -2263,7 +2271,13 @@ fn a_box_with_buttons_that_may_not_be_there_has_its_question_alone() {
         { "label": "One", "line": "x" }, { "label": "Two", "line": "x" }, { "label": "Three", "line": "x" },
     ]);
     let advised = "Shown in the next-step box. Do not call wrap_up again this turn; x";
-    let cases: [(&'static str, Value, &str, usize); 11] = [
+    let less = "Shown in the next-step box. The app drops a reply whose label x";
+    let row = |n| json!({ "label": format!("{n}"), "line": "x" });
+    let long = "x".repeat(801);
+    let cases: [(&'static str, Value, &str, usize); 14] = [
+        ("less", labels(&["Yes", "No"]), less, 0),
+        ("many", (0..10).map(row).collect(), IN_BOX, 0),
+        ("large", labels(&["Yes", &long]), IN_BOX, 0),
         (
             "c0mm1t",
             json!([{ "label": "Not now" }, { "action": "commit" }]),
@@ -2346,4 +2360,74 @@ fn a_box_of_another_turn_of_a_subagent_or_that_nobody_sees_asks_nothing() {
     assert_eq!(app.shown(&board), json!(BUTTONS));
     signal("-TERM", child.id());
     left(child);
+}
+
+#[test]
+fn a_box_that_does_not_close_the_turn_or_does_not_fit_leaves_it_to_the_message() {
+    let board = Served::new();
+    let input = |ask: &str| json!({ "ask": ask, "actions": [{ "label": "Yes" }] });
+    let long = "x".repeat(2001);
+    // After the call Claude was told something, or has worked on: its message is another end of the turn.
+    let told = json!({ "content": "Go on" });
+    let told = json!({ "type": "user", "uuid": "u2", "promptId": "p1", "message": told });
+    let block = json!({ "type": "tool_use", "id": "w", "name": "Bash", "input": {} });
+    let work = json!({ "type": "assistant", "uuid": "w1", "message": { "content": [block] } });
+    let block = json!({ "type": "tool_result", "tool_use_id": "w", "content": "x" });
+    let done = json!({ "type": "user", "uuid": "w2", "promptId": "p1", "message": { "content": [block] } });
+    let worked = format!("{work}\n{done}\n");
+    for (session, ask, between) in [
+        ("t0ld", "Shall I commit?", format!("{told}\n")),
+        ("w0rked", "Shall I commit?", worked),
+        ("l0ng", &long, String::new()),
+    ] {
+        let app = App::new(&board, session, REPORT);
+        app.closes(&[(input(ask), IN_BOX)]);
+        let lines = std::fs::read_to_string(&app.conversation).unwrap();
+        let last = lines.trim_end().rfind('\n').unwrap() + 1;
+        let lines = format!("{}{between}{}", &lines[..last], &lines[last..]);
+        std::fs::write(&app.conversation, lines).unwrap();
+        let child = app.ends_turn(&board, APP, None);
+        let asked = ask_of(&board, &app.id(&board));
+        assert_eq!(
+            (&asked["question"], &asked["options"]),
+            (&json!(ASKED), &json!([])),
+            "{session}"
+        );
+        signal("-TERM", child.id());
+        left(child);
+    }
+}
+
+#[test]
+fn an_ask_that_the_message_above_the_box_names_is_not_put_up_twice() {
+    let board = Served::new();
+    let push = board.command("engineering", &["push", "pictures-1", "-"]);
+    let pushed = json!({ "title": "Pictures", "question": "Which one do you like?" });
+    given(push, &pushed.to_string()).wait().unwrap();
+    let link = format!("http://{}/#pictures-1", board.addr);
+    for (message, is_up) in [
+        (
+            format!("There are two.\n\nSee {link}\n\nI wait for you."),
+            true,
+        ),
+        (
+            format!("For {link} I need a font.\n\nThere are two.\n\nBoth are free."),
+            false,
+        ),
+    ] {
+        let mut app = App::new(&board, "5e55", "x");
+        app.message = Box::leak(message.into_boxed_str());
+        app.closes(&[(json!({ "ask": "Which one is it?" }), IN_BOX)]);
+        let child = app.ends_turn(&board, APP, None);
+        if !is_up {
+            app.id(&board);
+            signal("-TERM", child.id());
+        }
+        let (code, err) = left(child);
+        assert_eq!(
+            (code, err.contains("on the board already")),
+            (Some(0), is_up),
+            "{err}"
+        );
+    }
 }

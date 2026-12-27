@@ -19,6 +19,7 @@ use super::{
 };
 use crate::client::{Client, ClientError};
 use crate::config::{is_attended, is_in_app};
+use crate::store::check_unpushed;
 use crate::wake;
 
 /// Of what stood before the question, in characters: five comfortable paragraphs (ADR-0008). The chat has all.
@@ -29,20 +30,23 @@ const TITLE: usize = 60;
 const TAKE_BACK: Duration = Duration::from_secs(2);
 /// Words before a question that Claude comes back to: "Still open from this morning:".
 const LEAD_IN: usize = 6;
+/// Paragraphs of the message that can be about the question in the box below it.
+const BESIDE: usize = 2;
 
 /// Puts the question at the end of the message on the board, waits up to `wait` for the answer, and returns
 /// what Claude is to read.
 pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left> {
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
-    let (mut asked, beside) = asked(&call)?;
+    let mut question = question_of(&call)?;
     let client = call.client()?;
     let cursor = client.cursor()?;
-    if let Some(older) = look_for(&client, &call, &asked, &beside)? {
+    if let Some(older) = look_for(&client, &call, &question)? {
         // In one write: without the new one the board keeps the older one.
-        asked.ask["replaces"] = older.into();
+        question.asked.ask["replaces"] = older.into();
     }
-    let round = Arc::new(Round::new(client.within(CALL), &call, vec![asked])?);
+    let round = Round::new(client.within(CALL), &call, vec![question.asked])?;
+    let round = Arc::new(round);
     if is_in_app() {
         let round = Arc::clone(&round);
         // They come some seconds after the turn, or never. The question is up meanwhile.
@@ -77,10 +81,10 @@ fn for_claude(ask: &Asked, words: &str) -> String {
 
 /// The line under a question in the message, for the owner.
 pub(super) fn say_where(call: &Call) -> Result<Value, Left> {
-    let (asked, beside) = asked(call)?;
-    let once = short_hash([&call.session, &asked.question]);
+    let question = question_of(call)?;
+    let once = short_hash([&call.session, &question.asked.question]);
     let sign = std::env::temp_dir().join(format!("keelboard-said-{once}"));
-    let page = page_for(call, asked, &beside);
+    let page = page_for(call, question);
     let is_missing = |left: &Left| left.why_not_on_board().is_some();
     if page.as_ref().is_err_and(is_missing) && !is_first(&sign) {
         return page.map(Value::from);
@@ -93,11 +97,11 @@ pub(super) fn say_where(call: &Call) -> Result<Value, Left> {
 }
 
 /// The address of the board that takes the question.
-fn page_for(call: &Call, asked: Asked, beside: &str) -> Result<String, Left> {
+fn page_for(call: &Call, question: Question) -> Result<String, Left> {
     let client = call.client()?;
-    look_for(&client, call, &asked, beside)?;
+    look_for(&client, call, &question)?;
     let page = client.page();
-    Round::new(client, call, vec![asked])?;
+    Round::new(client, call, vec![question.asked])?;
     Ok(page)
 }
 
@@ -163,18 +167,18 @@ fn is_from_claude_code(prompt: &str) -> bool {
     name.is_some_and(|name| name.contains('-'))
 }
 
-/// The question at the end of the message as an ask, and what stands beside it. The same message gives the same
-/// one, so that two hooks mean one.
-fn asked(call: &Call) -> Result<(Asked, String), Left> {
-    let found = question_of(call).ok_or(Left::NoQuestion)?;
-    let (
-        Asks {
-            question,
-            rest,
-            beside,
-        },
-        labels,
-    ) = found;
+/// The question at the end of a turn.
+struct Question {
+    asked: Asked,
+    /// Where Claude can have named an ask of the board with its link.
+    beside: String,
+    /// Claude has put it into the box of the app, with its buttons if it has any.
+    is_boxed: bool,
+}
+
+/// The same turn gives the same one, so that two hooks mean one.
+fn question_of(call: &Call) -> Result<Question, Left> {
+    let (asks, labels) = asks_of(call).ok_or(Left::NoQuestion)?;
     if call.is_subagent {
         // It asks the agent that has started it.
         return Err(Left::NoQuestion);
@@ -182,35 +186,60 @@ fn asked(call: &Call) -> Result<(Asked, String), Left> {
     if !is_attended() {
         return Err(Left::Unattended);
     }
-    let of = short_hash([&call.session, &call.prompt_id, &call.message]);
-    let id = format!("{PREFIX}{of}-1");
-    // The page's list has only the title to tell two of them apart.
-    let title = cut(question.clone(), TITLE);
-    let options = labels.iter().map(|label| json!({ "label": label }));
-    let options: Value = options.collect();
-    let question = json!({ "question": question, "header": title, "options": options });
-    let mut asked = Asked::new(id, &question)?;
-    let context = last_of(rest);
+    let is_boxed = labels.is_some();
+    let labels = labels.unwrap_or_default();
+    // One turn can end twice with the same message, and with another box.
+    let turn = [
+        &call.session,
+        &call.prompt_id,
+        &call.message,
+        &asks.question,
+    ];
+    let of = short_hash(turn.into_iter().chain(&labels));
+    let mut asked = ask_with(format!("{PREFIX}{of}-1"), &asks.question, &labels)?;
+    let context = last_of(asks.rest);
     if !context.is_empty() {
         asked.ask["context"] = json!([context]);
     }
-    Ok((asked, beside))
+    Ok(Question {
+        asked,
+        beside: asks.beside,
+        is_boxed,
+    })
 }
 
-/// The question that the message ends with, or the one that Claude has put into the box of the app, with its buttons.
-/// That one goes first, for the buttons answer it, and the message can end with another one.
-fn question_of(call: &Call) -> Option<(Asks, Vec<String>)> {
+fn ask_with(id: String, question: &str, labels: &[String]) -> Result<Asked, Left> {
+    let options = labels.iter().map(|label| json!({ "label": label }));
+    let options: Value = options.collect();
+    // The page's list has only the title to tell two of them apart.
+    let title = cut(question.to_owned(), TITLE);
+    let question = json!({ "question": question, "header": title, "options": options });
+    Asked::new(id, &question)
+}
+
+/// Whether the board takes it like this.
+fn fits(question: &str, labels: &[String]) -> bool {
+    let ask = ask_with(PREFIX.into(), question, labels);
+    let fields = ask.ok().and_then(|ask| ask.ask.as_object().cloned());
+    fields.is_some_and(|fields| check_unpushed(fields).is_ok())
+}
+
+/// The question that the message ends with, or the one that Claude has put into the box of the app, with the labels
+/// of its buttons. That one goes first, for the buttons answer it, and the message can end with another one.
+fn asks_of(call: &Call) -> Option<(Asks, Option<Vec<String>>)> {
     let in_message = asks(&call.message);
     let closing = is_in_app().then(|| closing(call)).flatten();
     let closing = closing.unwrap_or_default();
-    let Some(question) = closing.ask else {
-        return Some((in_message?, Vec::new()));
+    let Some(question) = closing.ask.filter(|ask| fits(ask, &[])) else {
+        return Some((in_message?, None));
     };
+    let labels = Some(closing.labels).filter(|labels| fits(&question, labels));
     let asked = match in_message {
         Some(asked) if is_same(&asked.question, &question) => Asks { question, ..asked },
         _ => {
             let rest = paragraphs(&call.message);
-            let beside = rest.last().cloned().unwrap_or_default();
+            // The box stands below all of them.
+            let beside = rest[rest.len().saturating_sub(BESIDE)..].join("\n");
             Asks {
                 question,
                 rest,
@@ -218,7 +247,7 @@ fn question_of(call: &Call) -> Option<(Asks, Vec<String>)> {
             }
         }
     };
-    Some((asked, closing.labels))
+    Some((asked, Some(labels.unwrap_or_default())))
 }
 
 /// The last paragraphs, with a sign if some are left out. An ask has room for four texts, so they are one.
@@ -264,12 +293,8 @@ fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
 /// question that it comes back to while it waits. Returns the one before it, whose place it takes: the board has only
 /// the session's last. One that the owner has put off with a note stays, for no agent would read that note any more.
-fn look_for(
-    client: &Client,
-    call: &Call,
-    asked: &Asked,
-    beside: &str,
-) -> Result<Option<String>, Left> {
+fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<String>, Left> {
+    let Question { asked, beside, .. } = question;
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
     let linked = beside.split(&link).skip(1).filter_map(|rest| {
@@ -287,7 +312,8 @@ fn look_for(
         let id = ask["id"].as_str().unwrap_or_default();
         let up = &client.read(id)?["ask"];
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
-        if id != asked.id && is_same && !has_others(up, &asked.ask) {
+        let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);
+        if id != asked.id && is_same && !is_other {
             return Err(Left::IsUp);
         }
         if id != asked.id && ask["state"] != "answered" && !is_put_off_with_a_note(&ask) {
@@ -297,14 +323,10 @@ fn look_for(
     Ok(before)
 }
 
-/// The same words with other options are another question. Those that the app makes come only later, so they don't say.
-fn has_others(up: &Value, new: &Value) -> bool {
-    let labels = |ask: &Value| -> Vec<Value> {
-        let options = ask["options"].as_array().into_iter().flatten();
-        options.map(|option| option["label"].clone()).collect()
-    };
-    let (up, new) = (labels(up), labels(new));
-    !up.is_empty() && !new.is_empty() && up != new
+/// The same words above other buttons are another question. Those that the app makes come only later.
+fn labels_in(ask: &Value) -> Vec<&Value> {
+    let options = ask["options"].as_array().into_iter().flatten();
+    options.map(|option| &option["label"]).collect()
 }
 
 /// Word for word, or with a few more before one of them. A word more at the end asks something else: "Shall I
