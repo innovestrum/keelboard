@@ -276,7 +276,7 @@ impl Computer {
             computer: self,
             folder: self.home.folder(name),
             id: id.into(),
-            pid: NEXT.fetch_add(1, Ordering::Relaxed),
+            program: Program::with(&[]),
             mode: "default",
             env: env
                 .iter()
@@ -350,12 +350,31 @@ impl Drop for Computer {
     }
 }
 
+/// In the place of Claude Code: a hook looks how it was started.
+struct Program(Child);
+
+impl Program {
+    fn with(flags: &[&str]) -> Self {
+        let mut program = Command::new("/bin/sh");
+        // One more command, or the shell would become it and lose the flags.
+        let program = program.args(["-c", "read line; exit", "claude"]);
+        Program(program.args(flags).stdin(Stdio::piped()).spawn().unwrap())
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// One of Claude Code, of which only what the plugin does is there.
 struct Session<'a> {
     computer: &'a Computer,
     folder: PathBuf,
     id: String,
-    pid: u32,
+    program: Program,
     /// Of its permissions, as Claude Code says it.
     mode: &'static str,
     env: Vec<(String, String)>,
@@ -371,7 +390,7 @@ impl Session<'_> {
 
     fn record(&self) -> PathBuf {
         let sessions = self.computer.home.0.join(".keelboard/_sessions");
-        sessions.join(format!("{}.json", self.pid))
+        sessions.join(format!("{}.json", self.program.0.id()))
     }
 
     fn opens(mut self) -> Self {
@@ -395,7 +414,9 @@ impl Session<'_> {
 
     fn within(&self, mut command: Command) -> Command {
         command
-            .env("CLAUDE_PID", self.pid.to_string())
+            .env("CLAUDE_PID", self.program.0.id().to_string())
+            // Or it would be the shell.
+            .env("CLAUDE_CODE_EXECPATH", "/gone/claude")
             .env("CLAUDE_CODE_SESSION_ID", &self.id)
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         command
@@ -1478,7 +1499,7 @@ fn a_question_that_was_left_is_waited_for_also_if_the_board_comes_up_after_the_s
     for env in [&terminal, &APP] {
         let mut session = computer.session_with("Garden Shop", ONE, env);
         // Another process of Claude Code than the one that was noted at its start.
-        session.pid = NEXT.fetch_add(1, Ordering::Relaxed);
+        session.program = Program::with(&[]);
         let waits = send(session.started(1), &session.says("SessionStart", "resume"));
         let session = session.opens();
         sleep(QUIET);
@@ -1637,6 +1658,50 @@ fn a_session_goes_on_in_the_mode_that_it_had_last() {
     }
 }
 
+/// The turn began in another one, and is closed before its end.
+#[test]
+fn a_mode_that_is_changed_in_the_middle_of_a_turn_counts_and_that_of_a_subagent_does_not() {
+    let computer = Computer::new();
+    let mut session = computer.session_with("Garden Shop", ONE, &APP);
+    let mode = |session: &Session| {
+        let record = fs::read(session.record()).unwrap();
+        let record: Value = serde_json::from_slice(&record).unwrap();
+        record["again"]["mode"].as_str().unwrap().to_owned()
+    };
+    session.mode = "bypassPermissions";
+    session.is_written_in("Go on");
+    assert_eq!(mode(&session), "bypassPermissions");
+    session.mode = "default";
+    let mut dialog: Value = serde_json::from_str(&session.says("PermissionRequest", "")).unwrap();
+    dialog["tool_name"] = "AskUserQuestion".into();
+    dialog["tool_input"] = json!({ "questions": [{
+        "question": "Which?", "header": "H", "multiSelect": false,
+        "options": [{ "label": "A", "description": "" }, { "label": "B", "description": "" }],
+    }] });
+    let asks = |session: &Session, dialog: &Value, n: usize| {
+        let hook = session.hook("/PermissionRequest/0/hooks/0");
+        let mut hook = send(hook, &dialog.to_string());
+        computer.until("it is on the board", |c| {
+            c.page()["asks"].as_array().unwrap().len() == n
+        });
+        hook.kill().unwrap();
+        hook.wait().unwrap();
+    };
+    asks(&session, &dialog, 1);
+    assert_eq!(mode(&session), "default");
+
+    dialog["permission_mode"] = "bypassPermissions".into();
+    dialog["agent_id"] = "a1".into();
+    dialog["tool_input"]["questions"][0]["question"] = "And which now?".into();
+    asks(&session, &dialog, 2);
+    assert_eq!(mode(&session), "default");
+
+    session.mode = "plan";
+    let end = session.says("Interrupt", "");
+    given(session.hook("/Interrupt/0/hooks/0"), &end);
+    assert_eq!(mode(&session), "plan");
+}
+
 #[test]
 fn a_session_whose_mode_nobody_can_say_does_not_wake() {
     let computer = Computer::new();
@@ -1719,22 +1784,23 @@ fn a_session_that_was_started_with_a_flag_that_limits_it_does_not_wake() {
     let mut session = computer.session("Garden Shop", ONE);
     session.push("q");
     let mut opens = |flags: &[&str], state: &str, why: &str| {
-        let mut claude = Command::new("/bin/sh")
-            .args(["-c", "read line; exit", "claude"])
-            .args(flags)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        session.pid = claude.id();
+        session.program = Program::with(flags);
         given(session.started(0), &session.says("SessionStart", "resume"));
         session.is_written_in("Hello");
-        drop(claude.stdin.take());
-        claude.wait().unwrap();
         computer.is("q", state, why);
     };
     opens(&["--disallowedTools", "Bash"], "cannot", "rights");
     opens(&["--model", "haiku"], "asleep", "");
     opens(&["--settings=/x.json"], "cannot", "rights");
+    // It ran already when the plugin came, so no hook has seen its start.
+    session.program = Program::with(&["--tools", "Read"]);
+    given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+    computer.is("q", "cannot", "rights");
+    // Or none could say how it was started.
+    let mut record: Value = serde_json::from_slice(&fs::read(session.record()).unwrap()).unwrap();
+    assert_eq!(record["again"]["is_limited"].take(), true);
+    fs::write(session.record(), record.to_string()).unwrap();
+    computer.is("q", "cannot", "rights");
     computer.answer("q");
     computer.stays_at(0);
 }

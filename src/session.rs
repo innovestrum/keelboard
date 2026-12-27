@@ -79,7 +79,8 @@ pub(crate) struct Again {
     /// As its last message or turn had it. Missing until there was one, and from an older plugin or program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<Mode>,
-    /// It was started with a flag that takes something away from it, and that would be gone in the background.
+    /// It was started with a flag that takes something away from it, and that would be gone in the background. Missing
+    /// where nobody can say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_limited: Option<bool>,
 }
@@ -150,13 +151,15 @@ impl Again {
             Ok("claude-vscode") => Place::Editor,
             Ok(_) => return None,
         };
-        // Neither changes while it runs.
-        let claude = Claude::of_command().filter(|_| event != Event::Written);
-        let program = path(EXECPATH).or_else(|| claude?.program());
+        let claude = Claude::of_command();
+        let program = path(EXECPATH).or_else(|| match event {
+            Event::Written => None,
+            _ => claude?.program(),
+        });
         // The app gives such flags to all of its sessions, for its own files, and in the background Claude Code keeps
         // those that it was given.
         let is_seen = place == Place::Terminal && !is_in_background();
-        let is_limited = claude.filter(|_| is_seen).map(Claude::is_limited);
+        let is_limited = claude.filter(|_| is_seen).and_then(Claude::is_limited);
         let again = Again {
             folder: plugin_project()?.0,
             conversation: conversation.into(),
@@ -325,12 +328,15 @@ impl Claude {
     }
 
     /// Also if only its prompt has such a word in it: then it is one session more that the owner opens by hand.
-    fn is_limited(self) -> bool {
+    /// `None` if its arguments can't be read.
+    fn is_limited(self) -> Option<bool> {
         let args = fs::read(format!("/proc/{}/cmdline", self.0)).ok();
         let args = args.map(|args| String::from_utf8_lossy(&args).into_owned());
-        let args = args.or_else(|| self.ps("args=")).unwrap_or_default();
-        let mut words = args.split(|c: char| c == '\0' || c.is_whitespace());
-        words.any(|word| LIMITS.contains(&word.split('=').next().unwrap_or(word)))
+        let args = args.or_else(|| self.ps("args="))?;
+        let words = args.split(|c: char| c == '\0' || c.is_whitespace());
+        let mut words = words.filter(|word| !word.is_empty()).peekable();
+        words.peek()?;
+        Some(words.any(|word| LIMITS.contains(&word.split('=').next().unwrap_or(word))))
     }
 
     fn record(self) -> String {

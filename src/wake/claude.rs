@@ -20,7 +20,7 @@ use super::Why;
 use crate::client::text::plain;
 use crate::config::home_folder;
 use crate::project::PASSED_ON;
-use crate::session::{Again, Mode};
+use crate::session::{Again, Mode, Place};
 
 const PROGRAM: &str = "claude";
 /// Its own service may take two minutes to start, say its docs.
@@ -106,9 +106,10 @@ struct Process {
 struct Job {
     #[serde(default)]
     in_flight: Option<InFlight>,
-    /// Those that it goes on with. With others Claude Code begins a copy by another id in its place.
+    /// Those that it goes on with. With others Claude Code begins a copy by another id in its place. The list is there
+    /// also if it is empty.
     #[serde(default)]
-    respawn_flags: Vec<String>,
+    respawn_flags: Option<Vec<String>>,
     /// One that it has made for this session, and deletes with the job.
     #[serde(default)]
     worktree_path: Option<PathBuf>,
@@ -129,7 +130,7 @@ impl Job {
     /// `None` if it can't be said.
     fn way(&self, mode: &'static str) -> Option<Way> {
         let mut kept = None;
-        let mut flags = self.respawn_flags.iter();
+        let mut flags = self.respawn_flags.as_ref()?.iter();
         let mut is_known = true;
         while let Some(flag) = flags.next() {
             match (&**flag, flags.next()) {
@@ -159,7 +160,9 @@ fn way(again: &Again, session: &str) -> Option<Way> {
     let mode = again.mode.and_then(Mode::name)?;
     let path = job(again, session)?;
     if matches!(path.try_exists(), Ok(false)) {
-        return Some(Way::Told(mode));
+        // Of one from the terminal nobody may have seen how it was started.
+        let is_seen = again.place != Place::Terminal || again.is_limited.is_some();
+        return is_seen.then_some(Way::Told(mode));
     }
     read::<Job>(&path)?.way(mode)
 }
@@ -429,6 +432,7 @@ mod tests {
             let job = format!(r#"{{"respawnFlags":[{flags}]{more}}}"#);
             assert_eq!(way(&job), wanted, "{job}");
         }
+        assert_eq!(way("{}"), None, "nobody says what is kept");
     }
 
     #[test]
