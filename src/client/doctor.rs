@@ -15,7 +15,8 @@ use super::http::{exchange, Broken, Dial, Request, Stream};
 use super::text::shown;
 use super::{Caller, Client, ClientError, Identity};
 use crate::config::{
-    has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, OUTSIDE_PORT,
+    has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, LANGUAGE,
+    OUTSIDE_PORT,
 };
 use crate::model::Role;
 use crate::project::{self, Place, Project};
@@ -63,6 +64,8 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
     let mut findings = vec![program()];
     let place = project::place(folder);
     let is_out = matches!(place, Place::LeftOut | Place::Nowhere);
+    findings.extend(about_project(&place));
+    let language = language_of(&place);
     let project = match place {
         Place::Own(project) => Some(project),
         Place::Member(_) => project::the_board(),
@@ -86,9 +89,13 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
         }
     };
     let address = config.address.clone();
-    let (board, is_there) = board(config, project.as_ref());
+    let role = role(&config.caller);
+    let client = Client::new(config).within(REPLY_WITHIN);
+    let (board, is_there) = board(&client, &address.authority(), &role, project.as_ref());
     findings.push(board);
     if is_there {
+        findings.extend(set_up_so(&client));
+        findings.extend(language);
         findings.push(door(&address, &network_addresses(), try_at));
     }
     if let Some(port) = outside_port(project.as_ref()) {
@@ -138,28 +145,77 @@ pub(crate) fn first_in(mut folders: impl Iterator<Item = PathBuf>) -> Option<Pat
     })
 }
 
+/// What the project is called, and which folders are in it.
+fn about_project(place: &Place) -> Option<Finding> {
+    let says = match place {
+        Place::Own(project) => format!("{}, with a board of its own", shown(project.folder())),
+        Place::Member(member) => {
+            let parts = member.parts().into_iter();
+            let parts: String = parts
+                .map(|part| format!(", one project with {}", shown(&part)))
+                .collect();
+            format!("{}, in {}{parts}", member.name(), shown(member.folder()))
+        }
+        _ => return None,
+    };
+    Some(Finding::good("project", says))
+}
+
+/// Known of a board that is started from here.
+fn language_of(place: &Place) -> Option<Finding> {
+    let settings = match place {
+        Place::Own(project) => project.for_the_board(),
+        Place::Member(_) => project::the_board()?.for_the_board(),
+        _ => None,
+    }?;
+    let language = settings.get(LANGUAGE).map_or("en", String::as_str);
+    Some(Finding::good(
+        "language",
+        format!("the page speaks {language}"),
+    ))
+}
+
+/// What the owner can change about its asks. Nothing of an older board, which doesn't know the calls.
+fn set_up_so(client: &Client) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    if let Ok(reply) = client.rule() {
+        let says = match reply["rule"].as_str() {
+            None | Some("") => "none, so agents ask what they take for the owner's decision".into(),
+            Some(words) => format!("the owner wants to be asked about this: «{words}»"),
+        };
+        findings.push(Finding::good("rule", says));
+    }
+    if let Ok(reply) = client.templates() {
+        let names = reply["templates"].as_array().into_iter().flatten();
+        let names: Vec<_> = names.filter_map(|one| one["name"].as_str()).collect();
+        findings.push(Finding::good("templates", names.join(", ")));
+    }
+    findings
+}
+
+fn role(caller: &Caller) -> String {
+    let role = match caller {
+        Caller::Role(role) => format!("this project's agents ask as {role}"),
+        Caller::Token(_) => "this project's agents come with a token".to_owned(),
+    };
+    match caller.project() {
+        Some(project) => format!("{role}, in the project {project}"),
+        None => role,
+    }
+}
+
 /// The second is whether a board is there at all.
-fn board(config: ClientConfig, project: Option<&Project>) -> (Finding, bool) {
+fn board(client: &Client, address: &str, role: &str, project: Option<&Project>) -> (Finding, bool) {
     let about = "board";
     let is_ours = project.is_some_and(Project::is_ours);
     let changes = match project.is_some_and(Project::is_the_board) {
         true => "keelboard board",
         false => "keelboard connect",
     };
-    let address = config.address.authority();
-    let role = match &config.caller {
-        Caller::Role(role) => format!("this project's agents ask as {role}"),
-        Caller::Token(_) => "this project's agents come with a token".to_owned(),
-    };
-    let role = match config.caller.project() {
-        Some(project) => format!("{role}, in the project {project}"),
-        None => role,
-    };
-    let client = Client::new(config).within(REPLY_WITHIN);
     match client.mine() {
         Ok(said) if said["asks"].is_array() => {
             let says = format!("http://{address} answers, and {role}");
-            let found = other_version(&client, is_ours);
+            let found = other_version(client, is_ours);
             (found.unwrap_or_else(|| Finding::good(about, says)), true)
         }
         Err(e @ ClientError::Refused(_)) => {

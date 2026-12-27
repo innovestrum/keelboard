@@ -33,6 +33,7 @@ mod problems;
 mod projects;
 pub mod proposals;
 mod relay;
+mod rules;
 pub(crate) mod templates;
 mod whose;
 
@@ -40,6 +41,7 @@ pub use crate::templates::file::MAX_TEMPLATE_BYTES;
 pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
+pub use rules::MAX_RULE_CHARS;
 
 /// The blob directory, next to the database file.
 pub const BLOBS_DIR: &str = "blobs";
@@ -208,8 +210,19 @@ create table proposals(
 );
 ";
 
+/// The owner's rule for a project (ADR-0028): the words, by the ask that brought them before the owner. `taken` is the
+/// order of the yes, as in `proposals`, and `''` the board's own project.
+const MIGRATION_12: &str = "
+create table rules(
+  ask text primary key,
+  project text not null,
+  words text not null,
+  taken integer
+);
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 11] = [
+const MIGRATIONS: [&str; 12] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -221,8 +234,9 @@ const MIGRATIONS: [&str; 11] = [
     MIGRATION_9,
     MIGRATION_10,
     MIGRATION_11,
+    MIGRATION_12,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 11;
+pub(crate) const SCHEMA_VERSION: i64 = 12;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 

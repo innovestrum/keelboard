@@ -45,6 +45,7 @@ mod ended;
 mod frame;
 mod project;
 mod refusal;
+mod rule;
 mod sign_in;
 mod template;
 mod upload;
@@ -144,6 +145,7 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
     let agents = agent::routes().with_state(shared.clone());
     let agents = agents.merge(template::routes().with_state(shared.clone()));
     let agents = agents.merge(project::routes().with_state(shared.clone()));
+    let agents = agents.merge(rule::routes().with_state(shared.clone()));
     let templates = template::file_routes().with_state(shared.clone());
     let push = agent::push_route().with_state(shared.clone());
     let routes = guarded(owners.with_state(shared.clone()), Needs::SignIn, &api)

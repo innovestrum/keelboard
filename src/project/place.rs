@@ -48,8 +48,27 @@ pub fn place(folder: &Path) -> Place {
         return Place::Nowhere;
     };
     let home = fs::canonicalize(&home).unwrap_or(home);
-    let folder = project_folder(&folder);
-    let root = root(&home);
+    match place_alone(&folder, &home) {
+        Place::Member(member) => match whole_of(&root(&home), &member) {
+            // Its folder may be gone by now, and it goes on without.
+            Some(whole) => place_alone(whole.folder(), &home),
+            None => Place::Member(member),
+        },
+        alone => alone,
+    }
+}
+
+/// The project that `member` is a part of. Never one that is a part itself, see [`join_with`].
+fn whole_of(root: &Path, member: &Member) -> Option<Member> {
+    let key = member.record.part_of.as_deref()?;
+    let mut known = members(root).0.into_iter();
+    known.find(|whole| whole.key.as_str() == key && whole.record.part_of.is_none())
+}
+
+/// The same for the folder by itself, whatever it is a part of.
+fn place_alone(folder: &Path, home: &Path) -> Place {
+    let folder = project_folder(folder);
+    let root = root(home);
     let (boards, broken) = super::all(&root);
     let (members, unread) = members(&root);
     for path in broken.iter().chain(&unread) {
@@ -72,7 +91,7 @@ pub fn place(folder: &Path) -> Place {
             Some(inside) => Place::New(inside),
             None => Place::Member(member),
         },
-        _ => new_place(folder, &home),
+        _ => new_place(folder, home),
     }
 }
 
@@ -142,6 +161,66 @@ pub fn join(
     Ok(new)
 }
 
+/// Makes `folder` one project with the one in `other`: its sessions ask under that project's name and rule. Returns
+/// that one, and the project that `folder` was until now, if it was known: what that has asked stays under its name.
+pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Option<Member>), ConnectError> {
+    let root = make_root()?;
+    let _turn = turn(&root)?;
+    let whole = match place(other) {
+        Place::Member(member) => member,
+        Place::New(folder) => member_at(&root, folder)?,
+        Place::Own(project) => member_at(&root, project.folder().to_owned())?,
+        Place::LeftOut | Place::Nowhere => return Err(ConnectError::NoWhole(shown(other))),
+    };
+    let here = alone(folder)?;
+    let mut part = match &here {
+        Place::Member(member) => member.clone(),
+        Place::New(folder) => member_at(&root, folder.clone())?,
+        Place::Own(project) => member_at(&root, project.folder().to_owned())?,
+        Place::LeftOut | Place::Nowhere => member_at(&root, known_above(&root, folder)?.project)?,
+    };
+    if part.key == whole.key || part.record.part_of.as_deref() == Some(whole.key.as_str()) {
+        return Err(ConnectError::OneProject(whole.name()));
+    }
+    let was = (part.is_written() && part.record.part_of.is_none()).then(|| part.clone());
+    if let Place::Own(project) = here {
+        project.disconnect()?;
+    }
+    whole.write()?;
+    // Whatever was a part of this one goes along, so that no part has parts.
+    for mut follower in members(&root).0 {
+        if follower.record.part_of.as_deref() == Some(part.key.as_str()) {
+            follower.record.part_of = Some(whole.key.to_string());
+            follower.write()?;
+        }
+    }
+    part.record.part_of = Some(whole.key.to_string());
+    part.record.off = false;
+    part.write()?;
+    Ok((whole, was))
+}
+
+/// Makes `folder` a project of its own again, with all that it has asked before.
+pub fn part(folder: &Path) -> Result<Member, ConnectError> {
+    let root = make_root()?;
+    let _turn = turn(&root)?;
+    match alone(folder)? {
+        Place::Member(mut member) if member.record.part_of.is_some() => {
+            member.record.part_of = None;
+            member.write()?;
+            Ok(member)
+        }
+        _ => Err(ConnectError::NoPart(shown(folder))),
+    }
+}
+
+fn alone(folder: &Path) -> Result<Place, ConnectError> {
+    let home = home_folder().ok_or(ConnectError::NoHome)?;
+    let home = fs::canonicalize(&home).map_err(at(&home))?;
+    let folder = fs::canonicalize(folder).map_err(at(folder))?;
+    Ok(place_alone(&folder, &home))
+}
+
 /// Writes down a project that nobody has said anything about yet, and says how keelboard is in it now.
 pub(crate) fn enter(folder: &Path) -> Result<Place, ConnectError> {
     let root = make_root()?;
@@ -175,15 +254,23 @@ pub(super) fn dir_of(root: &Path, folder: &Path) -> Result<PathBuf, ConnectError
     Ok(member_at(root, folder.to_owned())?.dir)
 }
 
-/// The folder that was left out and holds `folder`. Refused if there is none, and it is no project.
+/// The folder of the project that was left out, and that `folder` belongs to. Refused if there is none, and it is no
+/// project.
 fn left_out(root: &Path, folder: &Path) -> Result<PathBuf, ConnectError> {
+    let record = known_above(root, folder)?;
+    let known = members(root).0.into_iter();
+    let member = known.into_iter().find(|member| member.record == record);
+    let whole = member.and_then(|member| whole_of(root, &member));
+    Ok(whole.map_or(record, |whole| whole.record).project)
+}
+
+/// The nearest folder that something is written down about, as it is written.
+fn known_above(root: &Path, folder: &Path) -> Result<Record, ConnectError> {
     let folder = project_folder(&fs::canonicalize(folder).map_err(at(folder))?);
     let boards = super::all(root).0.into_iter().map(|board| board.record);
     let members = members(root).0.into_iter().map(|member| member.record);
     let known = nearest(&folder, boards.chain(members).collect(), |record| record);
-    known
-        .map(|record| record.project)
-        .ok_or_else(|| ConnectError::NoProject(shown(&folder)))
+    known.ok_or_else(|| ConnectError::NoProject(shown(&folder)))
 }
 
 /// The project in `folder` as it is written down, or as it would be.
@@ -279,12 +366,27 @@ impl Member {
         let of = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
         let name = of(self.folder().file_name());
         let others = self.dir.parent().map(|root| members(root).0);
-        let mut others = others.into_iter().flatten().filter(|other| other != self);
+        // The name of one that is a part shows nowhere.
+        let others = others.into_iter().flatten();
+        let mut others = others.filter(|other| other != self && other.record.part_of.is_none());
         let is_twin = others.any(|other| other.folder().file_name() == self.folder().file_name());
         match self.folder().parent().filter(|_| is_twin) {
             Some(above) => format!("{}/{name}", of(above.file_name())),
             None => name,
         }
+    }
+
+    /// The other folders that are one project with this one.
+    pub fn parts(&self) -> Vec<PathBuf> {
+        let known = self.dir.parent().map(|root| members(root).0);
+        let known = known.into_iter().flatten();
+        let parts =
+            known.filter(|other| other.record.part_of.as_deref() == Some(self.key.as_str()));
+        parts.map(|part| part.record.project).collect()
+    }
+
+    fn is_written(&self) -> bool {
+        self.dir.join(MEMBER).exists()
     }
 
     /// As in `KEELBOARD_REF_LINKS`.

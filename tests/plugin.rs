@@ -44,8 +44,9 @@ fn hook_at((event, n): (&str, usize)) -> Value {
 }
 
 /// Each hook but the two that wait, by its place.
-const SHORT: [((&str, usize), &str); 8] = [
+const SHORT: [((&str, usize), &str); 9] = [
     (("SessionStart", 0), "start-board"),
+    (("SubagentStart", 0), "tell-rule"),
     (("UserPromptSubmit", 0), "chat-went-on"),
     (("PreToolUse", 0), "say-where"),
     (("PostToolUse", 0), "chat-went-on"),
@@ -107,6 +108,17 @@ fn the_texts_are_small_and_say_who_answers() {
     assert!(head.len() < 200, "{} bytes", head.len());
     assert!(body.len() < 2000, "{} bytes", body.len());
     assert!(body.contains("**Only the owner answers.**"));
+}
+
+/// Claude Code shows no skill whose command its own `allowed-tools` don't name, letter for letter.
+#[test]
+fn the_settings_open_with_the_state_and_only_by_the_owner() {
+    let skill = text("plugin/skills/settings/SKILL.md");
+    let look = r#"sh "${CLAUDE_PLUGIN_ROOT}/run.sh" doctor"#;
+    assert!(skill.contains(&format!("\n!`{look}`\n")));
+    assert!(skill.contains(&format!("\nallowed-tools: Bash({look}) ")));
+    assert!(skill.contains("\ndisable-model-invocation: true\n"));
+    assert!(skill.len() < 8500, "{} bytes", skill.len());
 }
 
 #[test]

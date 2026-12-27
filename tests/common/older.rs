@@ -2,7 +2,7 @@
 
 /// The tables stand as the migrations of that build wrote them: an import compares their text.
 pub const BEFORE_SETS: &str = "
-drop table proposals;
+drop table proposals; drop table rules;
 drop table templates;
 create table templates(
   name text not null,

@@ -150,6 +150,10 @@ pub enum AgentCommand {
         files: Option<PathBuf>,
     },
     Template(TemplateCommand),
+    /// What the owner wants to be asked about in this project.
+    Rule,
+    /// Asks them whether these words are to be that. Without any there is to be no rule.
+    ProposeRule(String),
     /// Any of them, in the role that is said for it.
     As(String, Box<AgentCommand>),
 }
@@ -173,6 +177,7 @@ pub(super) fn parser(name: &str) -> Option<fn(Arguments) -> Parsed> {
         "withdraw" => withdraw,
         "mine" => mine,
         "template" => template::parse,
+        "rule" => rule,
         _ => return None,
     })
 }
@@ -405,6 +410,17 @@ fn withdraw(mut args: Arguments) -> Parsed {
     })
 }
 
+fn rule(args: Arguments) -> Parsed {
+    let words = args.all_words()?;
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words[..] {
+        [] => Ok(AgentCommand::Rule),
+        ["set", words] if !words.trim().is_empty() => Ok(AgentCommand::ProposeRule(words.into())),
+        ["clear"] => Ok(AgentCommand::ProposeRule(String::new())),
+        _ => wrong("the command is: rule, rule set \"<the owner's words>\", or rule clear"),
+    }
+}
+
 fn mine(mut args: Arguments) -> Parsed {
     let files = args.take("--files").map(PathBuf::from);
     if args.words.is_empty() && files.is_none() {
@@ -518,6 +534,8 @@ impl AgentCommand {
                 files: Some(dir),
             } => client.read_with_files(&id, &dir),
             AgentCommand::Template(command) => command.call(client),
+            AgentCommand::Rule => client.rule(),
+            AgentCommand::ProposeRule(words) => client.propose_rule(&words),
             // Taken apart before.
             AgentCommand::As(_, command) => return command.call(client),
         };

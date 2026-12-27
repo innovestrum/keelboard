@@ -2,13 +2,13 @@
 //! or no in an ordinary ask that shows it. The set goes by the answer that stands. Nothing but an answer from the
 //! board's page counts, and the texts of such an ask are the board's: no agent can say what "yes" means.
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, ToSql, Transaction};
 use serde_json::{json, Map, Value};
 
 use super::templates::{self, current_saved, current_version, set_of, OURS};
 use super::{
-    agents, append, check_pushed, drafts, files, is_decision, is_used, marks, put_ask, read_answer,
-    read_ask, Store,
+    agents, append, check_pushed, drafts, files, is_decision, is_used, marks, merge, put_ask,
+    read_answer, read_ask, rules, Store,
 };
 use crate::asker::Asker;
 use crate::blobs::{path_in, Upload};
@@ -21,7 +21,7 @@ use crate::templates::file::{is_same, stamped, Sheet};
 
 /// The option that brings the change.
 pub(super) const YES: &str = "a";
-const NO: &str = "b";
+pub(super) const NO: &str = "b";
 
 /// A template as an agent proposes it.
 #[derive(Debug, Clone, Copy, Default)]
@@ -215,6 +215,78 @@ impl Proposal {
     }
 }
 
+/// An ask of the board's own words on its way to the owner, in place of the `older` one if there is any.
+pub(super) struct Wanted<'a> {
+    pub by: &'a Asker,
+    pub id: String,
+    pub doc: Value,
+    pub older: Option<Versioned>,
+}
+
+/// It is among the asks, and nobody has been told yet.
+pub(super) struct Put(Versioned);
+
+impl std::ops::Deref for Put {
+    type Target = Versioned;
+
+    fn deref(&self) -> &Versioned {
+        &self.0
+    }
+}
+
+impl Wanted<'_> {
+    pub fn put(self, tx: &Transaction, now: &str, new: &[files::NewFile]) -> Result<Put> {
+        self.put_with(tx, now, new, json!({}))
+    }
+
+    /// `marks` are fields that only the board writes, so no check of a push sees them.
+    fn put_with(
+        self,
+        tx: &Transaction,
+        now: &str,
+        new: &[files::NewFile],
+        marks: Value,
+    ) -> Result<Put> {
+        let Wanted {
+            by,
+            id,
+            mut doc,
+            older,
+        } = self;
+        let role = &by.role;
+        doc["role"] = role.as_str().into();
+        doc["createdAt"] = now.into();
+        if let Some(older) = older {
+            doc["replaces"] = short_id(&older.id).into();
+            drafts::replace_older(tx, now, by, &id, &doc)?;
+        }
+        check_pushed(role, short_id(&id), &doc)?;
+        agents::check_files(tx, by, &id, &doc, new)?;
+        merge(&mut doc, marks);
+        if let Some(project) = role.project() {
+            marks::meet(tx, project.as_str(), project.as_str())?;
+        }
+        let ask = Versioned {
+            id,
+            version: 1,
+            doc,
+        };
+        put_ask(tx, by, &ask)?;
+        Ok(Put(ask))
+    }
+}
+
+impl Put {
+    pub fn tell(self, tx: &Transaction, now: &str, by: &Asker) -> Result<Pushed> {
+        let Put(ask) = self;
+        let payload = templates::pushed_payload(ask.version, &ask.doc);
+        let by = Actor::Role(&by.role);
+        append(tx, now, by, "ask.pushed", Some(&ask), payload)?;
+        templates::sweep(tx)?;
+        drafts::pushed(tx, ask)
+    }
+}
+
 impl Wish<'_> {
     /// Writes the ask and what it is about, in place of the `older` one if there is any.
     fn put_up(self, tx: &Transaction, now: &str, older: Option<Versioned>) -> Result<Pushed> {
@@ -222,34 +294,24 @@ impl Wish<'_> {
             by,
             name,
             version,
-            mut doc,
+            doc,
             ..
         } = self;
         let role = &by.role;
-        let id = &*fresh_id(tx, by, name, version)?;
-        doc["role"] = role.as_str().into();
-        doc["createdAt"] = now.into();
-        if let Some(older) = older {
-            doc["replaces"] = short_id(&older.id).into();
-            drafts::replace_older(tx, now, by, id, &doc)?;
-        }
-        check_pushed(role, short_id(id), &doc)?;
-        agents::check_files(tx, by, id, &doc, self.new)?;
-        if version != OURS {
-            doc[templates::VERSION_FIELD] = version.into();
-        }
-        if let Some(project) = role.project() {
-            marks::meet(tx, project.as_str(), project.as_str())?;
-        }
-        let ask = Versioned {
-            id: id.into(),
-            version: 1,
+        let wanted = Wanted {
+            by,
+            id: fresh_id(tx, by, name, version)?,
             doc,
+            older,
         };
-        put_ask(tx, by, &ask)?;
+        let marks = match version {
+            OURS => json!({}),
+            version => json!({ templates::VERSION_FIELD: version }),
+        };
+        let ask = wanted.put_with(tx, now, self.new, marks)?;
         tx.execute(
             "insert into proposals(ask, project, name, version, example) values(?1, ?2, ?3, ?4, ?5)",
-            params![id, set_of(role), name, version, self.example],
+            params![ask.id, set_of(role), name, version, self.example],
         )?;
         log(
             tx,
@@ -258,17 +320,7 @@ impl Wish<'_> {
             "template.proposed",
             (set_of(role), name, version),
         )?;
-        let payload = templates::pushed_payload(ask.version, &ask.doc);
-        append(
-            tx,
-            now,
-            Actor::Role(role),
-            "ask.pushed",
-            Some(&ask),
-            payload,
-        )?;
-        templates::sweep(tx)?;
-        drafts::pushed(tx, ask)
+        ask.tell(tx, now, by)
     }
 }
 
@@ -299,13 +351,27 @@ fn fresh_id(conn: &Connection, by: &Asker, name: &str, version: i64) -> Result<S
 fn pending(conn: &Connection, by: &Asker, name: &str) -> Result<Option<(Proposal, Versioned)>> {
     let sql = "select ask from proposals p join asks a on a.id = p.ask
                where project = ?1 and name = ?2 and status = 'open' order by a.rowid desc";
+    let ask = pending_of(conn, by, sql, &[&set_of(&by.role), &name])?;
+    Ok(match ask {
+        Some(ask) => find(conn, &ask.id)?.zip(Some(ask)),
+        None => None,
+    })
+}
+
+/// The first ask of those that `sql` gives which is `by`'s own and has no decision so far.
+pub(super) fn pending_of(
+    conn: &Connection,
+    by: &Asker,
+    sql: &str,
+    params: &[&dyn ToSql],
+) -> Result<Option<Versioned>> {
     let mut stmt = conn.prepare(sql)?;
-    for id in stmt.query_map([set_of(&by.role), name], |r| r.get::<_, String>(0))? {
+    for id in stmt.query_map(params, |r| r.get::<_, String>(0))? {
         let id = id?;
         let is_own = super::whose::whose(conn, &id)?.is_some_and(|whose| by.owns(&whose));
         let is_decided = read_answer(conn, &id)?.is_some_and(|answer| is_decision(&answer));
         if is_own && !is_decided {
-            return Ok(find(conn, &id)?.zip(read_ask(conn, &id)?));
+            return read_ask(conn, &id);
         }
     }
     Ok(None)
@@ -330,6 +396,7 @@ fn find(conn: &Connection, ask: &str) -> Result<Option<Proposal>> {
 /// Has the set follow what the owner now says to the ask `id`, if that is a proposal. A yes that is taken back, also
 /// after a reopening, brings back what stood there before it, unless a later yes stands in its place.
 pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Result<()> {
+    rules::decide(tx, now, id, is_yes)?;
     let Some(proposal) = find(tx, id)? else {
         return Ok(());
     };
@@ -390,6 +457,7 @@ pub(super) fn decide(tx: &Transaction, now: &str, id: &str, is_yes: bool) -> Res
 /// A proposal is of use for as long as the owner can answer its ask, or reopen it. Once a yes has left the board
 /// nothing takes it back, and so nothing under it can come back either.
 pub(super) fn sweep(tx: &Transaction) -> Result<()> {
+    rules::sweep(tx)?;
     tx.execute(
         "update proposals set instead_of = null
          where taken < (select max(p.taken) from proposals p
@@ -404,20 +472,22 @@ pub(super) fn sweep(tx: &Transaction) -> Result<()> {
 
 /// Its texts are the board's, and so is what its options mean.
 pub(super) fn refuse_push(conn: &Connection, id: &str) -> Result<()> {
-    match find(conn, id)? {
-        Some(_) => Err(Error::Invalid(format!(
-            "{} is about a template: change it with template save, or withdraw it",
-            short_id(id)
-        ))),
-        None => Ok(()),
-    }
+    let (about, change) = match find(conn, id)? {
+        Some(_) => ("a template", "template save"),
+        None if rules::proposed(conn, id)?.is_some() => ("the project's rule", "rule set"),
+        None => return Ok(()),
+    };
+    Err(Error::Invalid(format!(
+        "{} is about {about}: change it with {change}, or withdraw it",
+        short_id(id)
+    )))
 }
 
 /// For an answer that didn't come from the board's page.
 pub(super) fn refuse_elsewhere(conn: &Connection, id: &str) -> Result<()> {
-    match find(conn, id)? {
-        Some(_) => Err(Error::OnlyOnPage(id.into())),
-        None => Ok(()),
+    match find(conn, id)?.is_some() || rules::proposed(conn, id)?.is_some() {
+        true => Err(Error::OnlyOnPage(id.into())),
+        false => Ok(()),
     }
 }
 
@@ -435,6 +505,7 @@ pub(super) fn put_example(conn: &Connection, id: &str, doc: &mut Value) -> Resul
 
 /// Every one reads back as the page needs it.
 pub(super) fn check_kept(conn: &Connection) -> Result<()> {
+    rules::check_kept(conn)?;
     let mut stmt = conn.prepare("select example from proposals where example is not null")?;
     for example in stmt.query_map([], |r| r.get::<_, String>(0))? {
         serde_json::from_str::<Map<String, Value>>(&example?)?;

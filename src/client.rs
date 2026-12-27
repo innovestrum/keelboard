@@ -210,6 +210,17 @@ impl Client {
         self.post("project", &json!({ "name": name, "refLinks": ref_links }))
     }
 
+    /// What the owner wants to be asked about in this caller's project, as `rule`: empty if that no longer counts, null
+    /// if there never was any.
+    pub fn rule(&self) -> Result<Value> {
+        self.call(&get("rule".into()))
+    }
+
+    /// Asks the owner whether `words` are to be that from now on, or with none in them, whether nothing is.
+    pub fn propose_rule(&self, words: &str) -> Result<Value> {
+        Ok(self.with_its_page(self.post("rule", &json!({ "rule": words }))?))
+    }
+
     /// Puts up the draft whose `version` was reviewed.
     pub fn publish(&self, id: &str, version: i64) -> Result<Value> {
         let call = json!({ "id": self.checked(id)?, "version": version, "publish": true });

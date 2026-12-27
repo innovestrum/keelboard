@@ -70,7 +70,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | Where | What |
 |---|---|
 | `schema/question.schema.json` | The ask format ([ADR-0008](decisions/0008-ask-format.md)) |
-| `src/store.rs`, `src/store/` | The event log and what follows from it: asks, answers, drafts, files, each project's set of templates and what is proposed for it. One transaction per write, and all refusals |
+| `src/store.rs`, `src/store/` | The event log and what follows from it: asks, answers, drafts, files, each project's set of templates, the owner's rule for it, and what is proposed for both. One transaction per write, and all refusals |
 | `src/api.rs`, `src/api/` | What the page and the agents call; `door.rs` decides who may, `refusal.rs` has every status and code ([ADR-0009](decisions/0009-default-page-and-api.md), [ADR-0014](decisions/0014-agent-calls.md)) |
 | `src/page.rs`, `src/page/` | The owner's page: plain HTML, CSS and JavaScript with no build step, and the policy it is served with. `keys.js` is the keyboard, `words/` has a file of all its texts for each language |
 | `src/templates.rs`, `src/templates/` | The three templates that come with keelboard, and the guide for writing one ([ADR-0017](decisions/0017-templates.md)) |
@@ -80,7 +80,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/client.rs`, `src/cli.rs`, `src/mcp.rs` | The agent's side: the calls, and the two ways to them ([ADR-0015](decisions/0015-command-line-for-agents.md), [ADR-0016](decisions/0016-mcp-server.md)). `src/cli.rs` also has the commands for the board itself |
 | `src/asker.rs`, `src/store/whose.rs`, `src/session.rs`, `src/client/identity.rs` | Whose an ask is and who is told of its answer: the rule, the board's side of it, which sessions of Claude Code there are, and what a call says of itself ([ADR-0026](decisions/0026-roles-and-sessions.md)) |
 | `src/project.rs`, `src/project/` | Which project a folder is, which board it is on, and starting and stopping that ([ADR-0025](decisions/0025-one-board-for-all-projects.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)); `upgrade.rs` gives it a newer program ([ADR-0027](decisions/0027-upgrade-of-a-board-in-use.md)) |
-| `src/hook.rs`, `src/hook/`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, with the skill that sets it up on a computer, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)) |
+| `src/hook.rs`, `src/hook/`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, with the skill `/keelboard:settings`, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)) |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs |

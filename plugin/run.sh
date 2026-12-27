@@ -1,6 +1,6 @@
 #!/bin/sh
 # Starts the keelboard program for the plugin's hooks and its MCP server (ADR-0018, ADR-0025):
-#   run.sh hook <name> [...]    run.sh mcp
+#   run.sh hook <name> [...]    run.sh mcp    run.sh doctor
 #
 # Every session of every project comes here, so without the program it shows no error, and only the start of a
 # session does something: it gets it.
@@ -12,9 +12,21 @@ export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 for program in keelboard "$HOME/.local/bin/keelboard"; do
     case "$("$program" hook --help 2>/dev/null)" in
     # With `exec`: a shell in between would keep the program from noticing the end of Claude Code.
-    *"hook start-board"*) exec "$program" "$@" ;;
+    *"hook start-board"*)
+        # For the skill `settings`: Claude Code doesn't show one whose command fails, as `doctor` does at a fault.
+        [ "$1" != doctor ] || { "$program" doctor; exit 0; }
+        exec "$program" "$@"
+        ;;
     esac
 done
+
+if [ "$1" = doctor ]; then
+    echo "no program that this plugin can use"
+    for old in "$(command -v keelboard)" "$HOME/.local/bin/keelboard"; do
+        if [ -e "$old" ] || [ -L "$old" ]; then echo "an older one, or one that doesn't start: $old"; fi
+    done
+    exit 0
+fi
 
 if [ "$1" = hook ]; then
     echo "keelboard: no program here that knows the hook $2" >&2

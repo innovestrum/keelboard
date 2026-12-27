@@ -3,12 +3,23 @@
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|resume|clear|fork",
+        "matcher": "startup|resume|clear|fork|compact",
         "hooks": [
           {
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook start-board",
             "timeout": 20
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook tell-rule",
+            "timeout": 5
           }
         ]
       }

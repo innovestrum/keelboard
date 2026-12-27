@@ -36,7 +36,7 @@ trouble() {
 get_and_start() {
     for old in "$(command -v keelboard)" "$own"; do
         if [ -e "$old" ] || [ -L "$old" ]; then
-            trouble "$old is too old for this plugin, or doesn't start, so questions are in the chat only. /keelboard:setup looks after it"
+            trouble "$old is too old for this plugin, or doesn't start, so questions are in the chat only. /keelboard:settings looks after it"
             return
         fi
     done
@@ -47,7 +47,7 @@ get_and_start() {
     case $? in
     0) ;;
     3)
-        trouble "there is no ready-made program for this computer yet, so questions are in the chat only. /keelboard:setup can build it here, with Rust"
+        trouble "there is no ready-made program for this computer yet, so questions are in the chat only. /keelboard:settings can build it here, with Rust"
         return
         ;;
     *)
@@ -74,7 +74,7 @@ get_and_start() {
             url=$(printf '%s\n' "$board" | sed -n 's/^board: *//p')
             leave "{\"systemMessage\":\"keelboard: $got${url:+; the board for all your projects is at $url}\"}"
         else
-            trouble "$got; the board didn't start, so questions are in the chat only. /keelboard:setup looks after it"
+            trouble "$got; the board didn't start, so questions are in the chat only. /keelboard:settings looks after it"
         fi
         ;;
     esac

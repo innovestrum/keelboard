@@ -22,6 +22,10 @@ use crate::project::{
 pub enum ProjectCommand {
     /// Onto the board of all projects.
     Join(Changes),
+    /// One project with the one in that folder.
+    JoinWith(PathBuf),
+    /// One of its own again.
+    JoinApart,
     /// That board itself.
     Board(Changes),
     /// A board of its own.
@@ -71,11 +75,19 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Changes, Usa
 }
 
 /// The same without a file: a project brings none along.
-pub(super) fn parse_join(args: impl Iterator<Item = OsString>) -> Result<Changes, UsageError> {
-    let changes = parse(args)?;
-    match changes.import {
-        None => Ok(changes),
-        Some(_) => Err(UsageError::Connect),
+pub(super) fn parse_join(
+    args: impl Iterator<Item = OsString>,
+) -> Result<ProjectCommand, UsageError> {
+    let args: Vec<_> = args.collect();
+    match &args[..] {
+        [with, folder] if with == "--with" && !folder.is_empty() => {
+            Ok(ProjectCommand::JoinWith(folder.into()))
+        }
+        [apart] if apart == "--apart" => Ok(ProjectCommand::JoinApart),
+        _ => match parse(args.into_iter()) {
+            Ok(changes) if changes.import.is_none() => Ok(ProjectCommand::Join(changes)),
+            _ => Err(UsageError::Join),
+        },
     }
 }
 
@@ -84,6 +96,12 @@ impl ProjectCommand {
         let here = env::current_dir().unwrap_or_default();
         let said = match self {
             ProjectCommand::Join(changes) => join(&here, &changes)?,
+            ProjectCommand::JoinWith(folder) => join_with(&here, &here.join(folder))?,
+            ProjectCommand::JoinApart => {
+                let member = project::part(&here)?;
+                on_the_board(&member)?;
+                joined(&member)
+            }
             ProjectCommand::Board(changes) => change_the_board(&changes)?,
             ProjectCommand::Connect(changes) => connected(&project::connect(&here, &changes)?),
             ProjectCommand::Disconnect => {
@@ -101,14 +119,29 @@ impl ProjectCommand {
 
 fn join(folder: &Path, changes: &Changes) -> Result<String, ProjectError> {
     let member = project::join(folder, &changes.settings)?;
+    on_the_board(&member)?;
+    Ok(joined(&member))
+}
+
+fn join_with(folder: &Path, other: &Path) -> Result<String, ProjectError> {
+    let (whole, left) = project::join_with(folder, other)?;
+    on_the_board(&whole)?;
+    let left = left.map(|left| {
+        let (name, folder) = (left.name(), shown(left.folder()));
+        format!("\nWhat {name} has asked until now stays on the board under that name, and its agents no longer read the answers there. `keelboard join --apart` in {folder} brings all of it back")
+    });
+    Ok(joined(&whole) + &left.unwrap_or_default())
+}
+
+fn on_the_board(member: &Member) -> Result<(), ProjectError> {
     start_the_board()?;
-    if let Err(e) = introduce(&member) {
+    if let Err(e) = introduce(member) {
         eprintln!(
             "keelboard: the board doesn't know the project's name yet: {}",
             plain(&e.to_string())
         );
     }
-    Ok(joined(&member))
+    Ok(())
 }
 
 fn change_the_board(changes: &Changes) -> Result<String, ProjectError> {
@@ -211,6 +244,8 @@ fn joined(member: &Member) -> String {
         format!("project: {}", shown(member.folder())),
         format!("name:    {}", member.name()),
     ];
+    let parts = member.parts().into_iter();
+    lines.extend(parts.map(|part| format!("with:    {}", shown(&part))));
     if let Ok(ClientConfig { address, .. }) = ClientConfig::for_project(member.folder()) {
         let board = address.authority();
         lines.push(format!("board:   http://{board}, for all projects"));

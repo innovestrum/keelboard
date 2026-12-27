@@ -4,6 +4,7 @@
 - Issue: #174, part of #142. Decided by the owner there ([2026-12-26](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)): the plugin is installed once, one board starts in whatever project Claude Code opens, and nothing is set up per project
 - Changes: point 6 of [0007](0007-universal-board.md), one project per board; in [0022](0022-set-up-with-the-plugin.md) the set-up in each project, and that a project nobody has connected is left alone
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): an agent says its role itself, and of one role each session has its own answers. A role shows beside the mark wherever an agent has said one
+- Changed by #176 (Proposed): [two folders can be one project](#two-folders-as-one-project-176), by the owner's word. `/keelboard:settings` in place of `/keelboard:setup` ([0022](0022-set-up-with-the-plugin.md))
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0024](0024-every-question-on-the-board.md)
 
 ## Context
@@ -40,13 +41,24 @@ It is written down in `~/.keelboard`, never in the project and never read out of
 
 The key is made of the folder's name. A second folder of that name gets `garden-shop-2`, and one without a Latin letter a key made of the whole name, `project-e833a4f7`: the board makes the key of its own project by the same rule. The page shows the folder's own name in any case, `b/shop` for a second `shop`. In `~/.keelboard`, `<key>/project.json` is a project on the one board, `<key>/board.json` one with a board of its own, as in 0022, and `_board/` the one board.
 
+### Two folders as one project (#176)
+
+A shop and its API in two repositories are one project to their owner. `keelboard join --with <folder>` says so, and `--apart` takes it back.
+
+- **The folder's own record gets a line,** `part_of`, with the other one's key. Its key stays reserved, so `--apart` brings back the project with all its asks.
+- **The sessions in it are the other project's in everything:** role, asks, rule, templates, name, a board of its own, and being left out.
+- **Nothing moves.** What the folder has asked before keeps its id and stays on the page under the old name. No agent reads new answers there, and the command says so. To move asks would change ids that stand in chats, links and records.
+- **No part has parts:** whatever was a part of the folder goes along to the new one, and a folder can't become a part of its own part. So there is no ring, and one step finds the project.
+- **If the other folder is gone,** the project goes on without it. If its record is, the folder is a project of its own again.
+- **An older program doesn't know the line** and takes the folder for a project of its own.
+
 ### What starts it
 
 - **The plugin's start hook,** in any project: it writes the project down, starts the board if it doesn't run, and tells it the name. The very first time on a computer it says one line in the chat, with the address. After that it is silent.
 - **With nobody at the session,** as with `claude -p`, a project that isn't known yet stays unknown. If the session names a board itself, by `KEELBOARD_URL`, and comes with no token, the project is written down, so that the next session finds its asks. One with a token is in the board's own project and leaves nothing behind. In the home folder or a temporary one it takes a token: there is no project that a role's name could belong to.
 - **The commands,** which nobody has to know: `keelboard disconnect` leaves a project out, `join` brings it back, `connect` gives it a board of its own, `board` changes the one board, or names one that runs in Docker.
 - **A project that was connected before** keeps its board. `keelboard join` moves it over; the asks on the old board stay there.
-- **`/keelboard:setup`** is needed only for the program, for other devices and to look what is wrong. It writes nothing into a project any more, and the first question on the board is gone with it.
+- **Nothing has to be set up in a project.** `/keelboard:settings` ([0022](0022-set-up-with-the-plugin.md)) is for somebody who wants something else, and writes nothing into a project either.
 
 ### What the page shows
 

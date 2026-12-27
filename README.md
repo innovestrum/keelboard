@@ -69,38 +69,30 @@ keelboard is one small program, written in Rust. Your computer will hardly notic
 keelboard is a page on your own computer where Claude Code's questions wait for you. It works on a Mac
 and on Linux.
 
-You do both steps once, and then it works in all your projects.
+The plugin itself is a few small files. **When you open Claude Code after that, it downloads the program:**
+one file of about 5 MB, from [keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases)
+into `~/.local/bin`. Then it starts the board. [More about that](docs/agents.md#the-first-start).
 
-The plugin itself is a few small files. **The program comes from the internet, and the plugin downloads it by
-itself** when you open Claude Code: one file of about 5 MB, from
-[keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases) into `~/.local/bin`. Then it
-starts the board. [More about that](docs/agents.md#the-first-start).
-
-<!-- TODO(ADR-0023): with the first release its text takes the place of this whole Install. -->
-There is no release yet, so for now nothing is downloaded: step 2 builds the program on your computer. That
-takes [Rust](https://rustup.rs), a C compiler and a minute or two.
-
-**1. Get the plugin,** in a terminal:
+**1. Install the plugin,** in a terminal, once for all your projects:
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
 claude plugin install keelboard@keelboard
 ```
 
-**2. Build the program.** Open Claude Code in any project and type:
+**2. Open Claude Code** in any project. After your first message or two it says where the board is.
 
-```
-/keelboard:setup
-```
+<!-- TODO(ADR-0023): the first release is out → this paragraph goes. -->
+**There is no release yet, so nothing can be downloaded for now.** Type `/keelboard:settings` in Claude
+Code instead: after your yes it builds the program on your computer and starts the board. That takes
+[Rust](https://rustup.rs), a C compiler and a minute or two.
 
-It shows what it will install, waits for your yes, and does the rest. From then on the questions from
-every project are on the page, and each one says which project it is from. You can also look at one
-project alone.
+From then on the questions from every project are on the page, and each one says which project it is from.
+You can also look at one project alone.
 
-It also asks **who opens the board:**
-
-- **Only this computer.** You need no key, and there is nothing to sign in to.
-- **Also my phone or another computer.** Those need a key. This computer still doesn't.
+**You want something different in a project?** Type `/keelboard:settings` there. It shows how the board is set
+and changes what you ask for: what your agents ask you about, opening the board on your phone too, or
+leaving the project out.
 
 You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 
@@ -113,8 +105,8 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
   several people share isn't supported yet.
 - **The board starts with Claude Code,** and stays when you close it. After a restart of the computer it is
   back once you open Claude Code, and not before.
-- **You say what to ask.** Tell your agents which decisions are yours, for example in the project's
-  `CLAUDE.md`. [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to ask,
+- **You say what to ask.** Type `/keelboard:settings` in a project and say which decisions are yours. After
+  your yes on the board each new session there goes by your words. [keelson](https://github.com/innovestrum/keelson), a small set of rules that tells agents **when** to ask,
   goes further. keelboard is **where** they ask. Each works without the other.
 - **Other agents** can use it too, if they have a terminal: [how](docs/agents.md). So far only Claude Code
   has been tried.
