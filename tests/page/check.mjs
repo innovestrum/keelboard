@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { drawnChecks } from "./drawn.mjs";
 import { endedChecks } from "./ended.mjs";
 import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
@@ -407,7 +408,7 @@ async function endAnew(id) {
 
 // ---- hostile text ----
 
-const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "code", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
+const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "code", "heading", "head", "cell", "item", "bold", "inline", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
 const payload = (field) => `<img src=x onerror="pwn('${field}')"><b>\u202E${field}</b>`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -425,7 +426,7 @@ async function hostileBoard() {
     question: payload("question"),
     why: payload("why"),
     blocks: `${payload("blocks")} ${wide}`,
-    context: [`${payload("context")}<img src=x onerror="${steal}">`, `${wide}\n\`\`\`\n${payload("code")}\n\`\`\``, "javascript:pwn('link')", "</p></section><script>pwn('script')</script>"],
+    context: [`${payload("context")}<img src=x onerror="${steal}">`, `${wide}\n\`\`\`\n${payload("code")}\n\`\`\``, `javascript:pwn('link') **${payload("bold")}** \`${payload("inline")}\`\n# ${payload("heading")}\n|${payload("head")}|\n|-|\n|${payload("cell")}|\n- ${payload("item")}\n- [x](javascript:pwn('link'))`, "</p></section><script>pwn('script')</script>"],
     options: [{ key: "a", label: payload("label"), detail: payload("detail") }, { key: "b", label: wide }],
     files: [
       { name: payload("picture"), url: picture },
@@ -474,12 +475,12 @@ const checks = {
   async "code in a text stands as it is, and stays text"() {
     base = await board("fresh");
     const drawing = `+----+\n|  x |<b onclick=pwn()>\n\n+----+${"-".repeat(300)}`;
-    await push("one", { context: [`Wide:\n\`\`\`\n${drawing}\n\`\`\`\nand more`, "~~~~js\n```\n~~~~", "```\nno end"] });
+    await push("one", { context: [`Wide:\n\`\`\`\n${drawing}\n\`\`\`\nand more`, "~~~~js\n```\n~~~~", " ```sh\n # `a`\n ``` \nA **b**\n```\nno **end**", "```\nAdd:\n    ```\n    x\n    ```\n```\n- a\n     ```\n     z\n     ```\n```x``` **y**"] });
     const page = await openTab({ phone: true });
     await page.load();
     await page.until("the ask shows", card("one"));
     const seen = await page.get(`[...${card("one")}.querySelectorAll('[data-part="context"] > *')].map((n) => [n.tagName, n.textContent])`);
-    assert.deepEqual(seen, [["P", "Wide:"], ["PRE", drawing], ["P", "and more"], ["PRE", "```"], ["P", "```\nno end"]]);
+    assert.deepEqual(seen, [["P", "Wide:"], ["PRE", drawing], ["P", "and more"], ["PRE", "```"], ["PRE", " # `a`"], ["P", "A **b**\n```\nno **end**"], ["PRE", "Add:\n    ```\n    x\n    ```"], ["P", "- a"], ["PRE", "     z"], ["P", "x y"]]);
     const { font, space } = await page.get(`(({ fontFamily, whiteSpace }) => ({ font: fontFamily, space: whiteSpace }))(getComputedStyle(${card("one")}.querySelector("pre")))`);
     assert(font.includes("monospace") && space === "pre", `${font}, ${space}`);
     assert.equal(await page.get("document.documentElement.scrollWidth <= innerWidth"), true, "the page scrolls sideways");
@@ -3513,6 +3514,8 @@ Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, car
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
 
 Object.assign(checks, pictureChecks({ board, browser, push, openTab, fresh, seconds, size }));
+
+Object.assign(checks, drawnChecks({ push, openTab, fresh, settled, size, card, go }));
 
 Object.assign(checks, layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
