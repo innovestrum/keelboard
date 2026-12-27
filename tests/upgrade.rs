@@ -90,7 +90,7 @@ impl User {
         let text = format!(
             r#"#!/bin/sh
 case "$#$KEELBOARD_DATA_DIR" in
-0*/.trial/*) echo "{name} tries" >>"$HOME/ran" ;;
+0*/.trial/*) echo "{name} tries" >>"$HOME/ran"; echo $$ >"$HOME/tries" ;;
 *) echo "{name} $*" >>"$HOME/ran" ;;
 esac
 case "$#$KEELBOARD_DATA_DIR" in
@@ -291,7 +291,7 @@ fn a_newer_program_gets_the_board_with_all_that_is_on_it_and_the_old_one_can_com
 #[test]
 fn whatever_step_fails_the_old_program_runs_with_all_that_is_on_the_board() {
     let steps = [
-        "stage", "copy", "try", "tried", "stop", "keep", "swap", "start",
+        "stage", "copy", "try", "tried", "stop", "licences", "keep", "swap", "start",
     ];
     beside_each_other(&steps, |step| {
         let user = User::new();
@@ -306,7 +306,7 @@ fn whatever_step_fails_the_old_program_runs_with_all_that_is_on_the_board() {
         assert!(said.contains(&format!("a test, at {step}")), "{said}");
         // Nobody has started it again.
         assert_eq!(user.runs(), "old", "{step}");
-        let is_stopped = ["keep", "swap", "start"].contains(step);
+        let is_stopped = ["licences", "keep", "swap", "start"].contains(step);
         assert_eq!(user.pid() != pid, is_stopped, "{step}");
         let word = match is_stopped {
             true => "The one before runs again",
@@ -330,6 +330,7 @@ fn killed_at_any_step_the_next_session_has_the_board_with_all_that_is_on_it() {
         ("try", "old"),
         ("tried", "old"),
         ("stop", "old"),
+        ("licences", "old"),
         ("keep", "old"),
         ("swap", "old"),
         ("start", "new"),
@@ -343,17 +344,20 @@ fn killed_at_any_step_the_next_session_has_the_board_with_all_that_is_on_it() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(137), "{step}: {output:?}");
-        let left = user.place().join(".trial/data/board.pid");
-        let left = fs::read_to_string(left).unwrap_or_default();
-        assert_eq!(left.is_empty(), *step != "tried", "{step}: {left}");
+        // The old program may know nothing of the try, so its end doesn't wait for the next start.
+        let is_alive = |pid: &str| {
+            let look = Command::new("/bin/kill").args(["-0", pid]).output();
+            look.unwrap().status.success()
+        };
+        until(step, || !user.place().join(".trial").exists());
+        if let Ok(pid) = fs::read_to_string(user.home.0.join("tries")) {
+            until(step, || !is_alive(pid.trim()));
+        }
         // The plugin's hook, with the program that is in its place.
         assert_eq!(user.home.start(&user.shop).0, Value::Null, "{step}");
         assert_eq!(&user.runs(), runs, "{step}");
         assert!(is_there(user.port), "{step}");
         user.is_well(&before, step);
-        if let Some((_, port)) = left.split_once(' ') {
-            assert!(!is_there(port.parse().unwrap()), "the copy is still served");
-        }
         // The same command goes on from there.
         let before = user.board();
         let output = user.upgrade(&new, "").output().unwrap();
@@ -394,6 +398,30 @@ fn one_that_opens_only_the_copy_gives_way_to_the_old_one() {
     user.is_well(&before, "killed before the old one starts");
 }
 
+#[test]
+fn if_going_back_fails_too_it_says_which_program_is_in_its_place_and_nothing_is_lost() {
+    let user = User::new();
+    let before = user.board();
+    let new = user.program("new", "new", FAILS);
+    // Nothing was migrated, so sessions go on with the one that ran until now.
+    let words = said(&user.upgrade(&new, "fail:restart").output().unwrap());
+    assert!(words.contains("The old one is in its place"), "{words}");
+    assert_eq!(user.programs(), ["keelboard"]);
+    assert!(!is_there(user.port));
+    user.start();
+    assert_eq!(user.runs(), "old");
+    assert_eq!(user.board(), before);
+
+    let words = said(&user.upgrade(&new, "fail:back").output().unwrap());
+    assert!(words.contains("The new one is in its place"), "{words}");
+    assert_eq!(user.programs(), ["keelboard", "keelboard.before"]);
+    let old = user.home.0.join(".local/bin/keelboard.before");
+    let output = user.upgrade(&old, "").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(user.runs(), "old");
+    user.is_well(&before, "after both");
+}
+
 /// It never happens to a program that could open the copy, unless the disk fills up or the port goes just then.
 #[test]
 fn data_that_the_new_one_has_migrated_stay_and_the_old_one_does_not_touch_them() {
@@ -406,6 +434,7 @@ fn data_that_the_new_one_has_migrated_stay_and_the_old_one_does_not_touch_them()
         "the board is off, and all its data are there",
         "it was migrated, and no more",
         "schema 99",
+        "The new one is in its place",
     ] {
         assert!(words.contains(part), "{words}");
     }
@@ -433,8 +462,11 @@ fn an_answer_or_a_session_in_the_middle_is_not_lost_and_starts_no_old_board() {
     let new = user.program("new", "new", slow);
     let text = fs::read_to_string(&new).unwrap();
     let trial = text.replace(
-        r#"tries" >>"$HOME/ran" ;;"#,
-        &format!(r#"tries" >>"$HOME/ran"; {} ;;"#, slow.replace("go", "try")),
+        r#"echo $$ >"$HOME/tries" ;;"#,
+        &format!(
+            r#"echo $$ >"$HOME/tries"; {} ;;"#,
+            slow.replace("go", "try")
+        ),
     );
     fs::write(&new, trial).unwrap();
     let upgrade: Child = user.upgrade(&new, "").spawn().unwrap();
@@ -500,7 +532,12 @@ fn a_program_that_can_not_open_the_board_changes_and_stops_nothing() {
     signal("-STOP");
     let output = user.upgrade(&new, "").output().unwrap();
     signal("-CONT");
-    assert!(said(&output).contains("could not be stopped"), "{output:?}");
+    let words = said(&output);
+    assert!(words.contains("could not be stopped"), "{words}");
+    assert!(
+        words.contains("`keelboard start` brings it back"),
+        "{words}"
+    );
     assert_eq!(user.programs(), ["keelboard"]);
     assert!(!user.ran().contains("new \n"), "{}", user.ran());
     until("it has ended", || {
@@ -510,6 +547,41 @@ fn a_program_that_can_not_open_the_board_changes_and_stops_nothing() {
     });
     user.start();
     user.is_well(&before, "a board that didn't end");
+}
+
+#[test]
+fn what_it_can_not_replace_it_leaves_alone() {
+    let user = User::new();
+    let new = user.program("new", "new", WELL);
+    let refused = |new: &Path, why: &str| {
+        let output = user.upgrade(new, "").output().unwrap();
+        let words = said(&output);
+        assert_eq!(output.status.code(), Some(1), "{words}");
+        assert!(words.contains(why), "{words}");
+        assert!(!user.ran().contains("new"), "{why}: {}", user.ran());
+    };
+    // A file that it would delete before it reads it.
+    let staged = user.program(".local/bin/.keelboard.new", "staged", WELL);
+    refused(&staged, "Move it first");
+    assert!(staged.exists());
+    fs::remove_file(staged).unwrap();
+
+    let pid = user.pid();
+    let elsewhere = user.home.0.join("elsewhere");
+    fs::rename(user.installed(), &elsewhere).unwrap();
+    refused(&new, "is not there");
+    std::os::unix::fs::symlink(&elsewhere, user.installed()).unwrap();
+    refused(&new, "only a link");
+    assert_eq!(fs::read_link(user.installed()).unwrap(), elsewhere);
+    fs::rename(&elsewhere, user.installed()).unwrap();
+    assert_eq!(user.pid(), pid);
+
+    let docker = "KEELBOARD_URL=http://127.0.0.1:1";
+    user.home.well(&user.home.0, &["board", docker]);
+    refused(&new, "the image is the program");
+    fs::remove_dir_all(user.place()).unwrap();
+    refused(&new, "there is no board for all projects yet");
+    assert_eq!(user.programs(), ["keelboard"]);
 }
 
 /// With the real program alone, on data from before several schemas: the store's own backup is the way back.

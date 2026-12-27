@@ -170,7 +170,13 @@ fn upgrade(new: Option<PathBuf>) -> Result<String, ProjectError> {
         Some(before) => {
             let before = shown(&before);
             let back = match done.has_migrated {
-                true => "It can't open the board any more, because the new one has changed the database. The backup that was made just before is in `keelboard backups`".to_owned(),
+                true => {
+                    let backup = match done.has_backup {
+                        true => ". The backup that was made just before is in `keelboard backups`",
+                        false => "",
+                    };
+                    format!("It can't open the board any more, because the new one has changed its data{backup}")
+                }
                 false => format!("`keelboard upgrade {before}` goes back to it and keeps every answer, as long as no newer program has changed the database"),
             };
             format!("The board for all projects runs with the new program now, {program}.\nThe one before is {before} until the next upgrade. {back}.")

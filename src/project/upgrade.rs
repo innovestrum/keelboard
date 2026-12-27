@@ -3,11 +3,13 @@
 //! comes back gets the data as they are then.
 
 use std::env;
+use std::fmt::Display;
 use std::fs::{self, File, Permissions};
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process;
+use std::process::{self, Child, Command, Stdio};
 use std::time::Duration;
 
 use thiserror::Error;
@@ -27,6 +29,7 @@ const BEFORE: &str = "keelboard.before";
 const NEXT: &str = ".keelboard.new";
 /// `get.sh` puts them beside a program.
 const LICENCES: &str = "keelboard-LICENSES.txt";
+const NEXT_LICENCES: &str = ".keelboard-LICENSES.new";
 /// In the board's own folder: the copy, and all that the new program does with it.
 const TRIAL: &str = ".trial";
 /// A large board is backed up, read back and migrated in it.
@@ -40,6 +43,8 @@ pub struct Upgraded {
     pub before: Option<PathBuf>,
     /// The database has changed with it, and the one before can't open it any more.
     pub has_migrated: bool,
+    /// The store makes one before it migrates (ADR-0013). For the keys there is none.
+    pub has_backup: bool,
     /// The projects whose own boards run too. They go on with the program that they were started with.
     pub others: Vec<PathBuf>,
 }
@@ -58,18 +63,20 @@ pub enum UpgradeError {
     File { path: String, source: io::Error },
     #[error("the new program can't open this board: {0}. Nothing was changed")]
     Unfit(StartError),
-    #[error("{0}. No program was changed")]
+    #[error("{0} runs elsewhere, such as in Docker, where the image is the program: https://github.com/innovestrum/keelboard/blob/main/docs/run.md#upgrade. Nothing was changed")]
+    Elsewhere(String),
+    #[error("{0}. No program was changed. If the board ends after all, `keelboard start` brings it back")]
     Stop(StopError),
     #[error("the new program didn't start: {0}. The one before runs again, on the same data")]
     WentBack(StartError),
-    #[error("the board is off, and all its data are there. The program in {program} didn't start: {why}. Going back didn't help: {other}. Mend what the first one says, then `keelboard start`")]
+    #[error("the board is off, and all its data are there. The new program didn't start: {why}. Going back didn't help: {other}. The {in_place} one is in its place now. Mend what it says, then `keelboard start`")]
     Off {
-        program: String,
+        in_place: &'static str,
         why: StartError,
         other: StartError,
     },
-    #[error("the new program, {program}, is still starting. Its log says how far it is: {log}")]
-    Slow { program: String, log: String },
+    #[error("the {which} program is still starting. Its log says how far it is: {log}")]
+    Slow { which: &'static str, log: String },
 }
 
 /// Puts `new` in the place of the program in `~/.local/bin` and starts the board for all projects with it. `say` gets
@@ -81,7 +88,7 @@ pub fn upgrade(new: &Path, say: impl Fn(&str)) -> Result<Upgraded, UpgradeError>
     let held = turn(&board.dir).map_err(UpgradeError::Turn)?;
     let board = board.as_written().unwrap_or(board);
     if !board.is_ours() {
-        return Err(UpgradeError::Stop(StopError::Elsewhere(board.whose())));
+        return Err(UpgradeError::Elsewhere(board.whose()));
     }
 
     say("Trying the new program on a copy of the board's data. The board goes on meanwhile.");
@@ -101,23 +108,57 @@ pub fn upgrade(new: &Path, say: impl Fn(&str)) -> Result<Upgraded, UpgradeError>
         false => Ok(()),
     };
     if let Err(e) = swapped {
-        return Err(programs.go_back(&board, programs.failed(e), false));
+        return Err(programs.go_back(&board, programs.failed(e), None));
     }
     let program = programs.at(PROGRAM);
     let schemas = board.schemas();
     let started = at("start").map_err(StartError::Program);
     match started.and_then(|()| board.open_with(&program)) {
-        Err(why) => Err(programs.go_back(&board, why, is_new)),
-        Ok(Started::Slowly) => Err(UpgradeError::Slow {
-            program: shown(&program),
-            log: shown(&board.log_path()),
-        }),
-        Ok(_) => Ok(Upgraded {
-            program,
-            before: is_new.then(|| programs.at(BEFORE)),
-            has_migrated: board.schemas() != schemas,
-            others: board.others(),
-        }),
+        Err(why) if is_new => Err(programs.go_back(&board, why, Some(schemas))),
+        Err(why) => Err(programs.go_back(&board, why, None)),
+        Ok(Started::Slowly) => Err(board.slow("new")),
+        Ok(_) => {
+            let now = board.schemas();
+            Ok(Upgraded {
+                program,
+                before: is_new.then(|| programs.at(BEFORE)),
+                has_migrated: now != schemas,
+                has_backup: now[0] != schemas[0],
+                others: board.others(),
+            })
+        }
+    }
+}
+
+type Schemas = [Option<i64>; 2];
+
+/// Ends the try if this process is killed before that: the old program may know nothing of it. A process of its own,
+/// which notices when nobody has the other end of its input any more.
+struct Watch(Child);
+
+const WATCH: &str = r#"
+pid=
+while read -r said; do [ "$said" != done ] || exit 0; pid=$said; done
+if [ -n "$pid" ]; then
+    kill "$pid"; n=0
+    while kill -0 "$pid" && [ $((n += 1)) -lt 100 ]; do sleep 0.1; done
+fi
+rm -rf "$1""#;
+
+impl Watch {
+    fn over(trial: &Path) -> io::Result<Self> {
+        let mut watch = Command::new("/bin/sh");
+        watch.args(["-c", WATCH, "sh"]).arg(trial);
+        watch.stdin(Stdio::piped()).stdout(Stdio::null());
+        // Ctrl-C ends the upgrade, and not this.
+        watch.stderr(Stdio::null()).process_group(0);
+        watch.spawn().map(Watch)
+    }
+
+    /// The number of the board to end, and at last `done`.
+    fn say(&mut self, what: impl Display) -> io::Result<()> {
+        let input = self.0.stdin.as_mut().ok_or(io::ErrorKind::BrokenPipe)?;
+        writeln!(input, "{what}")
     }
 }
 
@@ -167,6 +208,11 @@ impl Programs {
     /// Copies `new` beside the program, and says whether it is another one.
     fn stage(&self, new: &Path) -> Result<bool, UpgradeError> {
         let next = self.at(NEXT);
+        if new.file_name() == next.file_name() {
+            let source = io::Error::other("an upgrade deletes a file of this name. Move it first");
+            let path = shown(new);
+            return Err(UpgradeError::File { path, source });
+        }
         let staged = || {
             at("stage")?;
             self.unstage();
@@ -190,10 +236,12 @@ impl Programs {
     fn bring_licences(&self, new: &Path) -> io::Result<()> {
         let (theirs, ours) = (new.with_file_name(LICENCES), self.at(LICENCES));
         let is_same = || fs::canonicalize(&theirs).ok() == fs::canonicalize(&ours).ok();
-        match theirs.is_file() && !is_same() {
-            true => fs::copy(&theirs, &ours).map(drop),
-            false => Ok(()),
+        if theirs.is_file() && !is_same() {
+            let beside = self.at(NEXT_LICENCES);
+            fs::copy(&theirs, &beside)?;
+            fs::rename(&beside, &ours)?;
         }
+        at("licences")
     }
 
     /// Puts the staged one in, and keeps the one that was there. At every moment a whole program is in its place.
@@ -223,32 +271,31 @@ impl Programs {
     }
 
     /// The one that was there gets the data as they are now. If the new one has migrated them, it refuses them and
-    /// changes nothing.
-    fn go_back(&self, board: &Project, why: StartError, swapped: bool) -> UpgradeError {
-        let back = match swapped {
-            true => self.swap_back().map_err(|e| (self.failed(e), false)),
-            false => Ok(()),
-        };
-        let started = back.and_then(|()| {
-            let started = at("restart").map_err(StartError::Program);
-            let started = started.and_then(|()| board.open_with(&self.at(PROGRAM)));
-            started.map_err(|e| (e, swapped))
-        });
-        let Err((other, is_back)) = started else {
-            self.unstage();
-            return UpgradeError::WentBack(why);
-        };
-        // Only the new one is known to open these data.
-        if is_back && self.swap().is_err() {
-            eprintln!("keelboard: the new program is in {}", shown(&self.at(NEXT)));
-        } else {
-            self.unstage();
-        }
-        UpgradeError::Off {
-            program: shown(&self.at(PROGRAM)),
+    /// changes nothing. `swapped` has the schemas from before the start of the new one, if that is in its place.
+    fn go_back(&self, board: &Project, why: StartError, swapped: Option<Schemas>) -> UpgradeError {
+        let off = |in_place, why, other| UpgradeError::Off {
+            in_place,
             why,
             other,
+        };
+        if swapped.is_some() {
+            if let Err(e) = self.swap_back() {
+                self.unstage();
+                return off("new", why, self.failed(e));
+            }
         }
+        let started = at("restart").map_err(StartError::Program);
+        let started = started.and_then(|()| board.open_with(&self.at(PROGRAM)));
+        let has_migrated = swapped.is_some_and(|before| board.schemas() != before);
+        let failed = match started {
+            Ok(Started::Slowly) => board.slow("old"),
+            Ok(_) => UpgradeError::WentBack(why),
+            // Only the new one is known to open these data.
+            Err(other) if has_migrated && self.swap().is_ok() => off("new", why, other),
+            Err(other) => off("old", why, other),
+        };
+        self.unstage();
+        failed
     }
 }
 
@@ -262,19 +309,30 @@ impl Project {
     fn try_out(&self, program: &Path, held: &DirLock) -> Result<(), StartError> {
         let file = |e| self.failed(e);
         self.end_trial(held).map_err(file)?;
-        let tried = self.copy_for_trial().map_err(file).and_then(|trial| {
+        let trial = self.trial();
+        let mut watch = Watch::over(&trial.dir).map_err(file)?;
+        let tried = self.copy_to(&trial).map_err(file).and_then(|()| {
             at("try").map_err(file)?;
-            let (started, mut board) = trial.launch(program, OPENS_WITHIN)?;
+            let mut launched = trial.launch(program)?;
+            watch.say(launched.board.id()).map_err(file)?;
+            let started = launched.opens(OPENS_WITHIN)?;
             at("tried").map_err(file)?;
             if started == Started::Slowly {
-                let _ = board.kill().and_then(|()| board.wait());
+                let _ = launched.board.kill();
+                let _ = launched.board.wait();
                 let minutes = OPENS_WITHIN.as_secs() / 60;
                 return Err(StartError::Ended(format!("not within {minutes} minutes")));
             }
             Ok(())
         });
-        let ended = self.end_trial(held).and_then(|()| at("stop"));
-        tried.and(ended.map_err(file))
+        self.end_trial(held).map_err(file)?;
+        watch.say("done").map_err(file)?;
+        tried.and_then(|()| at("stop").map_err(file))
+    }
+
+    fn slow(&self, which: &'static str) -> UpgradeError {
+        let log = shown(&self.log_path());
+        UpgradeError::Slow { which, log }
     }
 
     /// With none of the settings that lead out of the copy: another door, a folder for backups.
@@ -288,9 +346,8 @@ impl Project {
     }
 
     /// Files that asks name aren't in it: a board opens without them.
-    fn copy_for_trial(&self) -> io::Result<Project> {
+    fn copy_to(&self, trial: &Project) -> io::Result<()> {
         at("copy")?;
-        let trial = self.trial();
         make_private(&trial.data())?;
         for name in [DB_FILE, ACCESS_FILE] {
             let from = self.data().join(name);
@@ -298,10 +355,10 @@ impl Project {
                 copy_database(&from, &trial.data().join(name)).map_err(io::Error::other)?;
             }
         }
-        Ok(trial)
+        Ok(())
     }
 
-    /// Also what an upgrade that was killed has left: the copy holds texts and keys, and its board may run.
+    /// Also what one has left that ended together with the computer: the copy holds texts and keys.
     pub(super) fn end_trial(&self, held: &DirLock) -> io::Result<()> {
         let trial = self.trial();
         if !trial.dir.exists() {
@@ -312,12 +369,11 @@ impl Project {
     }
 
     fn open_with(&self, program: &Path) -> Result<Started, StartError> {
-        let (started, _) = self.launch(program, OPENS_WITHIN)?;
-        Ok(started)
+        self.launch(program)?.opens(OPENS_WITHIN)
     }
 
     /// Of its two databases. None for one that isn't there, or can't be read right now.
-    fn schemas(&self) -> [Option<i64>; 2] {
+    fn schemas(&self) -> Schemas {
         [DB_FILE, ACCESS_FILE].map(|name| {
             let db = archive::open(&self.data().join(name)).ok()?;
             let schema = db.pragma_query_value(None, "user_version", |row| row.get(0));

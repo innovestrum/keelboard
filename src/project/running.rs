@@ -122,20 +122,15 @@ impl Project {
             Ok(Seen::Nobody) | Err(_) => {}
         }
         let program = env::current_exe().map_err(StartError::Program)?;
-        let (started, _) = self.launch(&program, UP_WITHIN)?;
-        Ok(started)
+        self.launch(&program)?.opens(UP_WITHIN)
     }
 
-    /// Starts `program` as the board and gives it that long to open its door.
-    pub(super) fn launch(
-        &self,
-        program: &Path,
-        within: Duration,
-    ) -> Result<(Started, Child), StartError> {
+    /// Starts `program` as the board.
+    pub(super) fn launch(&self, program: &Path) -> Result<Launched, StartError> {
         let file = |source| self.failed(source);
         let settings = self.for_the_board();
         let settings = settings.ok_or_else(|| file(io::ErrorKind::InvalidFilename.into()))?;
-        let (mut log, from) = self.log().map_err(file)?;
+        let (log, from) = self.log().map_err(file)?;
         let mut board = Command::new(program);
         let known = PASSED_ON.into_iter();
         let known = known.filter_map(|name| Some((name, env::var_os(name)?)));
@@ -149,9 +144,8 @@ impl Project {
             .stderr(log.try_clone().map_err(file)?)
             // Whatever ends the session's processes together doesn't reach it.
             .process_group(0);
-        let mut board = board.spawn().map_err(StartError::Program)?;
-        let started = came_up(&mut board, within, || said_since(&mut log, from))?;
-        Ok((started, board))
+        let board = board.spawn().map_err(StartError::Program)?;
+        Ok(Launched { board, log, from })
     }
 
     /// The log, and where in it the next start begins.
@@ -173,12 +167,7 @@ impl Project {
     /// Ends the board as `docker stop` does, and waits until its data is free.
     pub fn stop(&self) -> Result<Stopped, StopError> {
         match DirLock::exclusive(&self.dir) {
-            Ok(Some(held)) => {
-                if let Err(e) = self.end_trial(&held) {
-                    eprintln!("keelboard: what is left of an upgrade: {e}");
-                }
-                self.stop_in_turn(&held)
-            }
+            Ok(Some(held)) => self.stop_in_turn(&held),
             _ => Err(StopError::Busy),
         }
     }
@@ -217,6 +206,22 @@ impl Project {
             thread::sleep(LOOK_EVERY);
         }
         Ok(Stopped::Now)
+    }
+}
+
+/// A board that has just been started.
+pub(super) struct Launched {
+    pub board: Child,
+    log: File,
+    /// Where in the log it begins.
+    from: u64,
+}
+
+impl Launched {
+    /// Gives it that long to open its door.
+    pub(super) fn opens(&mut self, within: Duration) -> Result<Started, StartError> {
+        let Launched { board, log, from } = self;
+        came_up(board, within, || said_since(log, *from))
     }
 }
 
