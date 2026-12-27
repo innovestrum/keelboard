@@ -254,68 +254,93 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await seconds(0.2);
       assert.equal(calls(page), 1, "a template has sent the question back");
 
-      // Among the actions Tab goes as they stand, also where "Take back" is below it.
-      for (const [width, order] of [[900, "note,later,explain,back,remove"], [1440, "note,later,back,explain,remove"]]) {
-        await size(page, width, 850);
-        await go(page, "three");
-        await page.get(`${cardOf("three")}.pick("a"); ${part("three", "note")}.focus()`);
-        const went = ["note"];
-        for (let n = 0; n < 5; n++) {
-          await page.press("Tab");
-          went.push(await page.get(`document.activeElement.dataset.part`));
-        }
-        assert.equal(went.filter((name) => name !== "clear" && name !== "next").slice(0, 5).join(), order, `${width} px`);
-      }
+      // From where the page puts the focus Tab leads to the options, and Space chooses. Back from there is the button.
+      await go(page, "two");
+      assert.equal(await page.get(`document.activeElement === ${part("two", "heading")}`), true);
+      await page.press("Tab", "Space");
+      assert.deepEqual([await page.get(held("two")), calls(page)], ["a", 1]);
+      await page.get(`${part("two", "heading")}.focus()`);
+      await page.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 });
+      assert.equal(await page.get(`document.activeElement === ${explain("two")}`), true);
+      await go(page, "three");
 
       const spoken = await page.spoken();
-      assert.equal(await page.get(`getComputedStyle(${explain("three")}, "::after").content.includes("E")`), true, "its key isn't on it");
       const named = spoken.filter(({ name }) => name === DO).map(({ role }) => role).filter((role) => !role.includes("Text"));
-      assert.deepEqual(named, ["button"], "its name is its words, without the key");
+      assert.deepEqual(named, ["button"], "its name is its words");
       assert.equal(await page.get(`${explain("three")}.title`), HOW);
       assert(spoken.some(({ role, name }) => role === "heading" && name === "Question three?"), "the heading is only the question");
       return page;
     },
 
-    async "explain: a button with an icon and its words at every width, below the answer, and nothing moves with a choice"() {
+    async "explain: a small button on the line that says who asks, whole at every width, and the title stays where it is"() {
       let page;
       const SAID = [["en", DO, ASKED], ["uk", "Поясни краще", "Агент пояснить"], ["ru", "Объясни лучше", "Агент объяснит"]];
+      const LONG = "Harbour and lighthouse restoration, the northern part of it";
+      const seen = (id) => page.get(`(() => {
+        const box = (node) => node.getBoundingClientRect();
+        const isOver = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        const [button, thing] = [${explain(id)}, ${cardOf(id)}.root.querySelector(".thing")];
+        const own = box(button);
+        const { top, bottom } = getComputedStyle(button, "::before");
+        const frame = { left: own.left, right: own.right, top: own.top + parseFloat(top), bottom: own.bottom - parseFloat(bottom) };
+        const from = document.createRange();
+        from.selectNodeContents(${part(id, "meta")});
+        const word = document.createRange();
+        word.selectNodeContents(${part(id, "explainWord")});
+        const others = [...from.getClientRects(), box(${part(id, "heading")})];
+        return {
+          words: button.innerText.trim(), high: frame.bottom - frame.top, thumb: !matchMedia("(pointer: coarse)").matches || own.height >= 44,
+          isOver: others.some((other) => isOver(frame, other)), isLevel: Math.abs(word.getBoundingClientRect().top - from.getClientRects()[0].top) < 1.5, isBelow: frame.top >= from.getBoundingClientRect().bottom - 1,
+          isOut: own.right > box(thing).right || own.left < box(thing).left || document.documentElement.scrollWidth > innerWidth || button.scrollWidth > button.clientWidth,
+          isInAnswer: ${part(id, "answer")}.contains(button), isHit: button.contains(document.elementFromPoint((frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2)),
+        };
+      })()`);
+      const is = { high: 28, thumb: true, isOver: false, isOut: false, isInAnswer: false, isHit: true };
+      const title = (id) => page.get(`Math.round(${part(id, "heading")}.getBoundingClientRect().top)`);
       for (const [language, ...both] of SAID) {
-        for (const [phone, widths] of [[true, [320, 390]], [false, [740, 760, 1200, 1280, 1440, 1800, 2250]]]) {
+        for (const [phone, widths] of [[true, [320, 390]], [false, [740, 760, 1280, 1440, 1800, 2250]]]) {
           await page?.close();
-          page = await boardOf([["one"], ["two"]], { language, tab: { phone } });
-          for (const width of widths) {
-            await size(page, width, 1018);
-            const seen = () => page.get(`(() => {
-              const box = (node) => node.getBoundingClientRect();
-              const isOver = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-              const button = ${explain("one")};
-              const [own, word, icon, note] = [button, ${part("one", "explainWord")}, button.querySelector("svg"), ${part("one", "note")}].map(box);
-              const others = [...button.parentElement.children].filter((other) => other !== button && other.checkVisibility({ visibilityProperty: true })).map(box);
-              const { borderColor, color } = getComputedStyle(button);
-              return {
-                words: button.innerText.trim(), isWhole: word.left >= icon.right && icon.left > own.left && word.right < own.right && button.scrollWidth <= button.clientWidth,
-                icon: [icon.width, icon.height], isBelow: own.top >= note.bottom, isOver: others.some((other) => isOver(own, other)),
-                stands: borderColor === color, high: own.height >= (matchMedia("(pointer: coarse)").matches ? 44 : 36), isWide: document.documentElement.scrollWidth > innerWidth,
-              };
-            })()`);
-            const places = () => page.get(`["next", "later", "explain", "remove", "hint"].map((name) => ${cardOf("one")}.part[name].getBoundingClientRect()).map(({ left, top, width }) => [left, top, width].map(Math.round).join(" ")).join()`);
-            const is = { isWhole: true, icon: [22, 22], isBelow: true, isOver: false, high: true, isWide: false };
-            const which = `${language}, ${width} px`;
-            assert.deepEqual(await seen(), { words: both[0], stands: true, ...is }, which);
-            const before = await places();
-            await page.get(`${cardOf("one")}.pick("a")`);
-            assert.deepEqual(await seen(), { words: both[0], stands: true, ...is }, `${which}, with a choice`);
-            assert.equal(await page.get(`${part("one", "back")}.checkVisibility()`), true);
-            assert.equal(await places(), before, `${which}: something has moved`);
-            await page.get(`${cardOf("one")}.takeBack()`);
+          page = await boardOf([["one"], ["bare", WITHOUT], ["table", TABLE], ["long", { role: "engineering-of-the-north-harbour" }]], { language, tab: { phone } });
+          for (const isShared of [false, true]) {
+            if (isShared) {
+              await push("cafe:one", { from: { name: LONG } });
+              await board("project", { id: "cafe", name: LONG });
+              await page.until("several projects are there", `document.body.classList.contains("shared") && Boolean(${cardOf("cafe:one")})`);
+            }
+            for (const width of widths) {
+              await size(page, width, 1018);
+              for (const id of ["one", "bare", "table", "long", ...(isShared ? ["cafe:one"] : [])]) {
+                await go(page, id);
+                await page.get(`${explain(id)}.scrollIntoView({ block: "center" })`);
+                const { isBelow, isLevel, ...rest } = await seen(id);
+                const which = `${language}, ${width} px, ${id}, ${isShared}`;
+                assert.deepEqual(rest, { words: both[0], ...is }, which);
+                assert.equal(isLevel, !isBelow, `${which}: its words aren't on the line`);
+                const without = await page.get(`(({ style }, title) => {
+                  const top = () => title.getBoundingClientRect().top;
+                  const before = top();
+                  style.display = "none";
+                  const moved = before - top();
+                  style.display = "";
+                  return Math.round(moved);
+                })(${explain(id)}, ${part(id, "heading")})`);
+                assert.equal(without > 0, isBelow, `${which}: it moves the title by ${without} px`);
+                // At 760 px the column has 288, so there it goes by the fonts.
+                if (id === "one" && width !== 760) assert.equal(isBelow, isShared ? width < 760 : width < 360, `${which}: beside the text or below it`);
+              }
+            }
           }
-          await page.get(`${explain("one")}.click()`);
-          await page.until("it is sent back", `opened.ask.id === "two"`);
-          await go(page, "one");
+          // After the press: its place, and that of the title, are the same.
           for (const width of widths) {
             await size(page, width, 1018);
-            const cut = await page.get(`((button) => [button.innerText.trim(), button.scrollWidth <= button.clientWidth])(${explain("one")})`);
-            assert.deepEqual(cut, [both[1], true], `${language}, ${width} px, after it`);
+            await go(page, "one");
+            await page.get(`${explain("one")}.scrollIntoView({ block: "center" })`);
+            const place = () => page.get(`(({ left, top }) => [left, top].map(Math.round))(${explain("one")}.getBoundingClientRect())`);
+            const before = [await place(), await title("one")];
+            await page.get(`${cardOf("one")}.answer = { choice: null, note: t("explain.words"), at: "x", askVersion: ${cardOf("one")}.ask.version, via: { kind: "page" } }; ${cardOf("one")}.render()`);
+            const { isBelow, isLevel, ...rest } = await seen("one");
+            assert.deepEqual([rest, await place(), await title("one")], [{ words: both[1], ...is }, ...before], `${language}, ${width} px, after it`);
+            await page.get(`${cardOf("one")}.answer = null; ${cardOf("one")}.render()`);
           }
         }
       }

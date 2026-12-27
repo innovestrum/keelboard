@@ -242,6 +242,19 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .heading, #archive-title { font-size: 21px; font-weight: 650; line-height: calc(1em + 6px); }
 .heading { text-wrap: balance; }
 .said > .heading { margin: var(--xs) 0 var(--m); }
+/* Who asks, and the small button that has them explain it better. Without room beside the text it stands below. */
+.asker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: var(--m); }
+.asker > .first { min-width: 0; margin: 0; }
+/* Where it seldom has room it never stands beside: the time gets longer, and would move the title with it. */
+@media (width < 760px) { .shared .asker > p { flex-basis: 100%; } }
+@media (width < 360px) { .asker > p { flex-basis: 100%; } }
+/* A thumb gets 44 px of it, and the line no more than without it. The frame is drawn round what is seen. */
+.asker button { position: relative; display: flex; flex: none; align-items: center; gap: 5px; margin: -12px 0; padding: 0 10px 0 8px; border: 0; background: none; color: var(--muted); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.asker button::before { position: absolute; inset: 8px 0; border: 1px solid var(--line); border-radius: 7px; content: ""; }
+.asker .icon { width: 16px; height: 16px; color: color-mix(in srgb, var(--accent) 75%, var(--muted)); }
+.asker button[aria-disabled="true"] { cursor: default; }
+.asker button[aria-disabled="true"] .icon { color: inherit; }
+@media (hover: hover) { .asker button[aria-disabled="false"]:hover { color: var(--text); } }
 :is(.story, [data-part="context"]) > * { max-width: 72ch; }
 /* In columns the last margin of a text is lost. */
 .story { margin-bottom: var(--m); }
@@ -498,7 +511,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 /* ---- the keys, while they are on and there is a keyboard ---- */
 
-kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys [data-part="explain"][aria-disabled="false"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
 .keys [data-part="noteLabel"]::after { margin: 1px 0 0 var(--xs); content: var(--KeyN, "N") / ""; }
@@ -520,7 +533,9 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 }
 @media (width >= 1440px) {
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
-  .keys [data-part="explain"][aria-disabled="false"]::after { content: var(--KeyE, "E") / ""; }
+}
+/* With four in one row the longest words have no room for it. The legend has it at every width. */
+@media (1440px <= width < 1900px) {
   .keys [data-part="back"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; font-size: 13px; content: "⌫" / ""; }
 }
 #keys .erase { font-size: 13px; }
@@ -572,32 +587,33 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .column .problem, #door .problem, #session .problem, #device .problem, .news .problem { min-height: 21px; margin: var(--xs) 0; color: var(--danger); font-size: 14px; line-height: 1.5; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--s); }
 #open .problem:empty { min-height: 0; margin: var(--m) 0 0; }
-/* Three equal ones in a row. The third place is that of "Take back" above and of "Remove" below, so nothing moves
-   when the first of them comes. */
-.tight { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 480px; }
-.tight button { padding: var(--xs); font-size: 13px; white-space: nowrap; }
-.tight .quiet { margin: 0; border-color: var(--line); }
+.tight { column-gap: var(--xs); }
+.tight button { padding: var(--xs); font-size: 14px; white-space: nowrap; }
+.tight .quiet { margin: 0; }
 /* A row of its own, so that the others stand as they do without it. */
-.tight [data-part="again"] { grid-column: 1 / -1; }
-.tight [data-part="remove"] { grid-column: -2 / -1; }
-/* To be seen among the others, but no option and not "Send". */
-.tight [data-part="explain"] { display: flex; grid-column: span 2; align-items: center; justify-content: center; gap: 6px; border-color: var(--accent); color: var(--accent); font-weight: 500; }
-.tight [data-part="explain"]:hover { background: var(--accent-soft); }
-.tight [data-part="explain"] .icon { width: 22px; height: 22px; stroke-width: 1.8; }
-.tight [data-part="explain"][aria-disabled="true"] { border-color: var(--line); background: none; color: var(--muted); cursor: default; }
+.tight [data-part="again"] { flex-basis: 100%; }
+.tight [data-part="remove"] { margin-left: auto; }
 /* "Next ask" keeps its room when it goes, or a second press there would meet "Later". */
 .tight [data-part="next"][hidden]:has(+ [data-part="later"]:not([hidden])) { display: block !important; visibility: hidden; }
 /* The question before removing stands where the button was, so a second press meets it. */
-.tight .armed { grid-column: -3 / -1; padding-block: 0; line-height: 17px; white-space: normal; }
-.tight:has(.armed) [data-part="explain"] { display: none; }
-@media (760px <= width < 1280px) {
-  /* The column is too narrow for three. Tab goes in the order of the eye where the browser can do that. */
-  .tight { grid-template-columns: repeat(2, minmax(0, 1fr)); reading-flow: grid-order; }
-  .tight :is([data-part="back"], [data-part="remove"]) { order: 1; }
-  .tight:has(.armed) [data-part="explain"] { display: flex; }
-  .tight:has(.armed) [data-part="back"] { display: none; }
+.tight .armed { flex: 1 1 0; padding-block: 0; line-height: 17px; white-space: normal; }
+.tight:has(.armed) [data-part="back"] { display: none; }
+@media (width >= 760px) {
+  /* Equal ones. The last place is that of "Remove", so "Take back" comes and goes beside it. */
+  .tight { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s); }
+  .tight .quiet { border-color: var(--line); }
+  .tight [data-part="again"] { grid-column: 1 / -1; }
+  .tight [data-part="remove"] { grid-column: -2 / -1; margin: 0; }
+  .tight .armed { grid-column: -3 / -1; }
+}
+@media (width >= 1900px) {
+  /* Room for the longest word of each language, also in a wider font than that of a Mac. */
+  .tight { grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--xs); }
+  .tight button { font-size: 13px; }
 }
 @media (hover: hover) and (pointer: fine) {
+  .asker button { min-height: 28px; margin: -4px 0; }
+  .asker button::before { inset: 0; }
   .tight button { min-height: 36px; }
   .note-line { margin-bottom: var(--xs); }
   .note-line button { min-height: 28px; margin-block: calc(-1 * var(--xs)); padding-block: 0; }
@@ -715,6 +731,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   /* The first lines of the three columns stand on one line, whatever their size: the largest gives it. */
   .first { min-height: 24px; line-height: 20px; }
   .first::before { font-size: 17px; line-height: 24px; content: "\200b" / ""; }
+  /* That line has its words 1 px below the middle. */
+  .asker button { top: 1px; }
   body:not(.shut) :is(#name, #link, #count, #list > p) { padding-inline: var(--s); }
   .shared #count { flex: none; height: 20px; }
   .shared #name { flex: none; }
@@ -833,7 +851,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     column-gap: calc(2 * var(--xl));
     > * { grid-column: 1; }
     /* How old the ask is gets wider with time, and must not push the text. */
-    > .first { width: 0; min-width: 100%; }
+    > .asker { width: 0; min-width: 100%; }
     > .heading { min-width: 240px; margin-top: 0; }
     > .story { grid-area: 1 / 2 / -1 / 3; }
   }

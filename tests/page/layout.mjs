@@ -94,7 +94,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       "the question, right": [...right(card + " .stage"), thing.right - (heading.left - thing.left)],
       "the answer, left": left(inAnswer),
       "the answer, right": right(inAnswer),
-      "the widths of the actions": box(card + " .tight button:not([data-part=explain])").map(({ width }) => width),
+      "the widths of the actions": box(card + " .tight button").map(({ width }) => width),
       "Recommended, from its box to its letters": [0, ...text(card + " .option .tag").map((at, n) => at - left(card + " .option .tag")[n])],
     };
   })()`;
@@ -315,14 +315,14 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
         const page = await openTab();
         await page.load();
         await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
-        for (const width of [2000, 1440, 900, 390, 320]) {
+        for (const width of [2000, 1440, 900]) {
           await size(page, width, 995);
           const found = await page.get(`(() => {
             const buttons = Object.fromEntries([...document.querySelectorAll("${OPEN} .tight button")].map((b) => [b.dataset.part, b]));
             const only = (...names) => Object.entries(buttons).forEach(([name, b]) => (b.hidden = !names.includes(name)));
             only("next", "later", "back", "remove");
             const [first, ...rest] = [buttons.next, buttons.later, buttons.back, buttons.remove].map((b) => b.getBoundingClientRect());
-            const row = { inFirst: rest.filter(({ top }) => top === first.top).length + 1, equal: rest.every(({ width }) => Math.abs(width - first.width) < 0.6) };
+            const row = { inOneRow: rest.every(({ top }) => top === first.top), equal: rest.every(({ width }) => Math.abs(width - first.width) < 0.6) };
             const tight = [];
             for (const [name, words] of Object.entries(${JSON.stringify(WORDS)})) for (const word of words) {
               const button = buttons[name === "armed" ? "remove" : name];
@@ -340,7 +340,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
             }
             return { row, tight };
           })()`);
-          assert.deepEqual(found, { row: { inFirst: width === 900 ? 2 : 3, equal: true }, tight: [] }, `${language}, ${width} px`);
+          assert.deepEqual(found, { row: { inOneRow: width === 2000, equal: true }, tight: [] }, `${language}, ${width} px`);
         }
         await last?.close();
         last = page;

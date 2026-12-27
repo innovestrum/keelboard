@@ -1475,7 +1475,7 @@ const checks = {
     const LABELS = { en: "Write your answer", uk: "Напишіть свою відповідь", ru: "Напишите свой ответ" };
     const BUTTONS = `[...opened.root.querySelectorAll(".tight button")].filter((b) => b.checkVisibility({ visibilityProperty: true })).map((b) => b.dataset.part)`;
     const LABEL = `opened.part.noteLabel.innerText`;
-    const PLACES = `[opened.part.later, opened.part.explain, opened.part.remove].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
+    const PLACES = `[opened.part.later, opened.part.remove].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
     let last;
     for (const [language, label] of Object.entries(LABELS)) {
       await last?.close();
@@ -1485,13 +1485,13 @@ const checks = {
       await size(page, 1806, 1018);
       await page.load();
       await page.until("the ask shows", `opened?.ask.id === "one"`);
-      assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "explain", "remove"]], language);
+      assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "remove"]], language);
       const before = await page.get(PLACES);
       const hint = `document.getElementById(opened.part.note.getAttribute("aria-describedby").split(" ")[1]).textContent`;
       assert.notEqual(await page.get(hint), "", "who listens isn't said at the field");
       await page.get("opened.part.note.focus()");
       await page.type("I did it");
-      assert.deepEqual(await page.get(BUTTONS), ["later", "back", "explain", "remove"], language);
+      assert.deepEqual(await page.get(BUTTONS), ["later", "back", "remove"], language);
       assert.deepEqual(await page.get(PLACES), before, "the buttons have moved");
       await sendAll(page);
       await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
@@ -1502,9 +1502,9 @@ const checks = {
       // With options there is no such button either. "Next ask" stays while it leads somewhere.
       await push("two");
       await page.until("the other one is there", `Boolean(${card("two")})`);
-      assert.deepEqual(await page.get(`[${BUTTONS}, ${PLACES}]`), [["next", "later", "explain", "remove"], before], language);
+      assert.deepEqual(await page.get(`[${BUTTONS}, ${PLACES}]`), [["next", "later", "remove"], before], language);
       await page.get("opened.part.next.click()");
-      assert.deepEqual(await page.get(`[opened.ask.id, ${BUTTONS}]`), ["two", ["later", "explain", "remove"]], language);
+      assert.deepEqual(await page.get(`[opened.ask.id, ${BUTTONS}]`), ["two", ["later", "remove"]], language);
       assert.notEqual(await page.get(LABEL), label);
     }
     return last;
