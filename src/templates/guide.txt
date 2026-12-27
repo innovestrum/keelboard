@@ -1,4 +1,6 @@
-A template is one HTML file with its own <style> and <script>. An ask names it and brings only its data.
+A template is one HTML file with its own <style> and <script>, for all questions of a kind: what belongs to
+one comes with the ask, as `data`. A good one lets the owner see or try how the options differ before they
+read, and has nothing that doesn't help to choose.
 
 {{calls}}
 
@@ -9,7 +11,7 @@ It must have:
     what it needs in the options. `push` and `try` say in dataLacks what `data` lacks
 
 The ask that uses it (an option's key is one letter):
-  {"title": "Checkout", "question": "Which one goes live?", "why": "Ads start Friday.", "context": ["A paragraph each."],
+  {"title": "Checkout", "question": "Which one goes live?", "context": ["A paragraph each."],
    "options": [{"key": "a", "label": "Blue"}, {"key": "b", "label": "Red"}], "recommended": "a",
    "template": "<name>", "data": {"rows": [{"name": "Blue", "photo": {"path": "blue.png"}}]}}
 
@@ -20,10 +22,10 @@ From its first line on, `ask`:
   ask.onchange = () => {...}  the owner changed that outside; not for your own answer()
   ask.answer({choice, words, data})  prepares the answer. The owner sees and sends it
   ask.covers = ["a", "b"]  optional: what can be chosen here. If all, the page folds its own list: show each `detail`
-  ask.labels    {recommended, before, after} in the page's language; an older board has none
+  ask.labels    {recommended, before, after} in the page's language
 
 The answer:
-- `data` is an object for you and the template's memory, up to 16384 bytes as JSON (a Cyrillic letter is 2). Names beside ids: others read it.
+- `data` is an object for you and the template's memory, up to 16384 bytes as JSON. Names beside ids: others read it.
 - `words` tell the owner the same, up to 4000 characters: a line per item, long texts in `data`.
 - Each call replaces words and data together; {choice: "a"} alone only chooses. answer(null) takes all three back, {words: ""} only words and data.
 - `choice` beside words ties them to that option: with another one nothing can be sent. So a button for another brings new words or none: answer({choice: "a", words: ""}). Leave `choice` out if they are true with any.
@@ -34,7 +36,7 @@ The answer:
 - `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB comes as dataBytes, whole in `mine <id>`. The owner can send an option alone: show what is missing.
 
 Ready elements:
-  <kb-media src="…" caption="…">  a picture (caption: its alt text) with full window and magnifier, video or sound
+  <kb-media src="…" caption="…">  a picture with full window and magnifier, video or sound
   <kb-compare caption="…"><kb-media …><kb-media …></kb-compare>  pictures to flip on one spot or side by side
   <kb-pick option="a">  a button with that option's label and detail. It calls answer({choice: "a"}) itself: onchange
     doesn't hear of it, and words for another option stay. Listen for its click
@@ -44,7 +46,6 @@ Scripts may add them. After DOMContentLoaded, kb-media's `player` is its <video>
 Also:
 - Title, question, options, note and Send are around it.
 - preventDefault() keeps a key from the page: letters, digits, Enter, Space, Backspace, ←→, Alt+↑↓.
-- A copied `gallery` has tiles, no large picture, as in `try`.
 - 280 to 1280 px wide, as high as its content: no vh, sticky or fixed. Narrow: @media (max-width: 560px).
 - Bare HTML has the board's look, on --page. Colours: var(--text) --muted --page --card --line --accent --soft --ok --warn --danger.
 - An ask: 64 KB at most. More is a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().

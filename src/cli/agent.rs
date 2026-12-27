@@ -21,6 +21,8 @@ use crate::session::Claude;
 pub const HELP: &str = r#"usage: keelboard <command>
 
 For agents: ask the owner, and read the answer. Each prints one line of JSON, errors too.
+What is hard to put into words, show at once, as they grasp it best, with "template" or "files", not on a
+page of your own. Say the rest simply, and show it if they didn't understand.
 
   push <id> <ask.json>       put up an ask; - in place of the file reads standard input. "page" in the
                              reply is its address: give it to the owner in the chat
@@ -50,7 +52,8 @@ For agents: ask the owner, and read the answer. Each prints one line of JSON, er
        --files <dir>         save its files there
 
   template list              the forms an ask can name, each with an example of its data (a name with ? may be left out)
-  The rest is for when the owner wants a new form or another look for one that is there:
+  Take one that can show it. One nearly can: propose a change. None: a new one, if it will serve
+  again: it costs minutes and many tokens. The owner allows it on the board, then use it:
   template guide             how to write one, 5 KB of text
   template try <file.html>   write a file that shows it in a browser, without a board
        --data <ask.json>     with this ask and its files; --out <file> names the file to write
@@ -78,7 +81,7 @@ With "several": true they may take any number of the options, and the answer has
 name, or from "type" beside "path". {"path": "rows.json"} anywhere in the ask's "data" sends that
 file too. For a path that is only a text there, give the object a field besides "path" and "type".
 "template" in the ask says how its "data" is drawn, for the owner to choose in. Three are there
-from the start, "template list" shows those of this project, and without one that fits send a plain ask:
+from the start, "template list" shows those of this project, and what is easy to say needs none:
   "table", one option's key per row:
     {"head": ["Who pays", "Left"], "rows": [["Shop", "78"], ["Customer", "86"]], "options": ["a", "b"]}
   "compare", two pictures that change places at a press; "options" get a button each below them:

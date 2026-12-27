@@ -8,6 +8,7 @@
 - Changed by [0024](0024-every-question-on-the-board.md): a question at the end of a message goes to the board too, and one with previews; if the board doesn't have a question, the chat says so
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): the hooks write down which session it is, and the page shows whose a question is
 - Changed by [0028](0028-the-owners-rule-for-a-project.md) (accepted, #176): the start hook hands Claude the owner's rule for the project, a hook on `SubagentStart` does so for subagents, and the second skill is `/keelboard:settings`
+- Changed by #206 (accepted, owner, 2026-12-27: [the first decision](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108883856), [no lists of cases](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108939504), [simple words](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143457), [shown the first time](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143721)): [what agents are told on showing](#what-agents-are-told-on-showing-206)
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 
 ## Context
@@ -67,6 +68,18 @@ The owner missed a sign of the board there. The address is in the question's own
 - **An ask that an agent pushes itself:** the reply of `push` has its address in `page`, for the command line and the MCP server, and the skill tells Claude to give it to the owner in the chat.
 
 **The rule that only the owner answers** is in the skill. It is a rule and not a lock (0019).
+
+### What agents are told on showing (#206)
+
+In trials agents saw by themselves that words wouldn't do, and then drew in the chat or made an HTML page of their own. They didn't know that the board is the place for it. The rule, in the MCP server's instructions and the skill:
+
+- **What is hard to put into words is shown on the board, in the first ask,** in the form in which the owner grasps it best.
+- **The rest is said in simple words,** in the chat as before. If the owner didn't understand, the next try is simpler or shown, not longer. This is the safety net and never a reason to try words first.
+- **No list of cases,** neither there nor in the tools: an agent would think of those only. The forms are named where they have to be called.
+- **Not everything is shown.** The owner weighed that and turned it down, for the tokens. The rule is about what is put before them to decide, not about how an agent writes elsewhere.
+- **Which form** is in the text of the tool `template`, and what makes a good one in its `guide`, so only an agent that is at it pays for that ([0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)).
+
+It had to fit: the instructions stay under 770 bytes, and with the skill's line a session gets 55 characters more. The sentence that the board writes down when, from where and how each answer came went out of the instructions for it; `keelboard --help` still has it.
 
 ## Rejected
 
