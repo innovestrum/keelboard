@@ -56,30 +56,21 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         claude,
         is_reached: false,
         sent: Vec::new(),
+        left: (call.event != "SessionStart").then(|| left(&call.session)),
         session: call.session.clone(),
     };
     let mut cursor = None;
-    let mut is_left_noted = call.event != "SessionStart";
     loop {
         let asked = Instant::now();
         let left = until.saturating_duration_since(asked);
         if left.is_zero() {
             return Err(Left::TimeOver);
         }
-        if !is_left_noted {
-            match waiting.note_left() {
-                Ok(()) => is_left_noted = true,
-                // It takes no question of this session's either until it is back.
-                Err(e) if e.class() == Class::Away && started.elapsed() < START => {
-                    thread::sleep(PAUSE.min(left));
-                    continue;
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
         // It would only lie in the queue there, and be gone with the session.
-        if waiting.is_untouched() {
+        if waiting.left.is_some() && waiting.is_untouched() {
             thread::sleep(PAUSE.min(left));
+            // What has come meanwhile, or was there before, is all new then.
+            cursor = None;
             continue;
         }
         let has_moved = match waiting.look(cursor, left.min(POLL)) {
@@ -162,6 +153,9 @@ struct Waiting {
     /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
     sent: Vec<OwnAsk>,
     session: String,
+    /// The questions of the chat that were on the board when the session was opened again, by their ids: the hooks that
+    /// had put them up are gone. Known from the first reply of the board, before there can be another one.
+    left: Option<Vec<String>>,
 }
 
 impl Waiting {
@@ -170,28 +164,25 @@ impl Waiting {
         now.is_some_and(|now| now.id == self.session && now.is_untouched)
     }
 
-    /// To be called before the session can have put up another one.
-    fn note_left(&self) -> Result<(), ClientError> {
-        let own = self.client.own_asks(None, CALL)?.1;
-        let own = own.into_iter().flatten().map(|ask| ask.id);
-        let left: Vec<_> = own.filter(|id| has_its_own_hook(id)).collect();
-        if let Err(e) = leave(&self.session, &left) {
-            eprintln!(
-                "keelboard: what the session has left on the board can't be written down: {e}"
-            );
-        }
-        Ok(())
-    }
-
     /// At once, or once the owner has done something after `since`.
     fn look(&mut self, since: Option<i64>, limit: Duration) -> Result<Seen, Left> {
         let (cursor, own) = self.client.own_asks(since, limit)?;
         self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
-        let left = left(&self.session);
+        let left = self.left.get_or_insert_with(|| {
+            let ids = own.iter().map(|ask| ask.id.clone());
+            let left: Vec<_> = ids.filter(|id| has_its_own_hook(id)).collect();
+            if let Err(e) = leave(&self.session, &left) {
+                eprintln!("keelboard: the hooks after this one won't wait for {left:?}: {e}");
+            }
+            left
+        });
         own.retain(|ask| !has_its_own_hook(&ask.id) || left.contains(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
+        }
+        if self.is_untouched() {
+            return Ok(Seen::Nothing(cursor));
         }
         own.retain(|ask| matches!(&*ask.state, "answered" | "removed"));
         own.retain(|ask| !ask.fetched || self.was_sent(ask));

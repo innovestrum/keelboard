@@ -1157,8 +1157,10 @@ fn a_session_of_the_app_goes_on_in_the_background_and_its_copy_ends_once_nothing
     computer.until("it is ended", |c| c.calls("stop 1a6f0c1e").len() == 1);
     copy.lock = None;
     computer.is("q", "ended", "");
-    let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
-    assert!(!kept.contains("copies"), "{kept}");
+    computer.until("it is written down", |c| {
+        let kept = fs::read_to_string(c.home.0.join("data/wakes.json")).unwrap();
+        !kept.contains("copies")
+    });
     assert_eq!(
         computer.calls("rm"),
         [""; 0],
@@ -1427,6 +1429,36 @@ fn a_question_that_a_copy_has_left_brings_its_answer_also_to_a_session_that_does
     assert!(first.as_str().unwrap().contains(&id), "{said}");
     session.is_written_in("go on");
     assert!(session.hears().unwrap().contains(&id));
+}
+
+/// As after a restart of the computer. That it can't be written down for the next hook doesn't matter to this one.
+#[test]
+fn a_question_that_was_left_is_waited_for_also_if_the_board_comes_up_after_the_session() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("Shall I commit it?");
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.end_all();
+    computer.kill();
+    let sessions = computer.home.0.join(".keelboard/_sessions");
+    fs::create_dir(sessions.join(format!("left-{ONE}"))).unwrap();
+    let terminal = [("CLAUDE_CODE_ENTRYPOINT", "cli")];
+    for env in [&terminal, &APP] {
+        let mut session = computer.session_with("Garden Shop", ONE, env);
+        // Another process of Claude Code than the one that was noted at its start.
+        session.pid = NEXT.fetch_add(1, Ordering::Relaxed);
+        let waits = send(session.started(1), &session.says("SessionStart", "resume"));
+        let session = session.opens();
+        sleep(QUIET);
+        computer.start("", &[]);
+        sleep(2 * QUIET);
+        computer.answer(&id);
+        session.is_written_in("go on");
+        assert!(within(waits, SOON).unwrap().contains(&id), "{env:?}");
+        computer.kill();
+    }
 }
 
 /// It would settle the ask, and nobody would hear of the answer.
