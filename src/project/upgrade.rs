@@ -75,8 +75,10 @@ pub enum UpgradeError {
         why: StartError,
         other: StartError,
     },
-    #[error("the {which} program is still starting. Its log says how far it is: {log}")]
-    Slow { which: &'static str, log: String },
+    #[error("the new program is in its place and still starting. The board's log says how far it is: {0}")]
+    Slow(String),
+    #[error("the new program didn't start: {why}. The one before is in its place again and still starting. The board's log says how far it is: {log}")]
+    SlowlyBack { why: StartError, log: String },
 }
 
 /// Puts `new` in the place of the program in `~/.local/bin` and starts the board for all projects with it. `say` gets
@@ -116,7 +118,7 @@ pub fn upgrade(new: &Path, say: impl Fn(&str)) -> Result<Upgraded, UpgradeError>
     match started.and_then(|()| board.open_with(&program)) {
         Err(why) if is_new => Err(programs.go_back(&board, why, Some(schemas))),
         Err(why) => Err(programs.go_back(&board, why, None)),
-        Ok(Started::Slowly) => Err(board.slow("new")),
+        Ok(Started::Slowly) => Err(UpgradeError::Slow(shown(&board.log_path()))),
         Ok(_) => {
             let now = board.schemas();
             Ok(Upgraded {
@@ -133,7 +135,8 @@ pub fn upgrade(new: &Path, say: impl Fn(&str)) -> Result<Upgraded, UpgradeError>
 type Schemas = [Option<i64>; 2];
 
 /// Ends the try if this process is killed before that: the old program may know nothing of it. A process of its own,
-/// which notices when nobody has the other end of its input any more.
+/// which notices when nobody has the other end of its input any more. It holds the board's lock as well, so that nobody
+/// begins another try before it has deleted this one.
 struct Watch(Child);
 
 const WATCH: &str = r#"
@@ -146,13 +149,18 @@ fi
 rm -rf "$1""#;
 
 impl Watch {
-    fn over(trial: &Path) -> io::Result<Self> {
+    fn over(trial: &Path, held: &DirLock) -> io::Result<Self> {
         let mut watch = Command::new("/bin/sh");
         watch.args(["-c", WATCH, "sh"]).arg(trial);
-        watch.stdin(Stdio::piped()).stdout(Stdio::null());
+        watch.stdin(Stdio::piped()).stdout(held.also_for()?);
         // Ctrl-C ends the upgrade, and not this.
         watch.stderr(Stdio::null()).process_group(0);
         watch.spawn().map(Watch)
+    }
+
+    fn end(mut self) -> io::Result<()> {
+        self.say("done")?;
+        self.0.wait().map(drop)
     }
 
     /// The number of the board to end, and at last `done`.
@@ -230,6 +238,7 @@ impl Programs {
 
     fn unstage(&self) {
         let _ = fs::remove_file(self.at(NEXT));
+        let _ = fs::remove_file(self.at(NEXT_LICENCES));
     }
 
     /// Before the program, as `get.sh` does it: none is ever there without them. One that was built here has none.
@@ -288,7 +297,10 @@ impl Programs {
         let started = started.and_then(|()| board.open_with(&self.at(PROGRAM)));
         let has_migrated = swapped.is_some_and(|before| board.schemas() != before);
         let failed = match started {
-            Ok(Started::Slowly) => board.slow("old"),
+            Ok(Started::Slowly) => UpgradeError::SlowlyBack {
+                log: shown(&board.log_path()),
+                why,
+            },
             Ok(_) => UpgradeError::WentBack(why),
             // Only the new one is known to open these data.
             Err(other) if has_migrated && self.swap().is_ok() => off("new", why, other),
@@ -310,7 +322,7 @@ impl Project {
         let file = |e| self.failed(e);
         self.end_trial(held).map_err(file)?;
         let trial = self.trial();
-        let mut watch = Watch::over(&trial.dir).map_err(file)?;
+        let mut watch = Watch::over(&trial.dir, held).map_err(file)?;
         let tried = self.copy_to(&trial).map_err(file).and_then(|()| {
             at("try").map_err(file)?;
             let mut launched = trial.launch(program)?;
@@ -326,13 +338,8 @@ impl Project {
             Ok(())
         });
         self.end_trial(held).map_err(file)?;
-        watch.say("done").map_err(file)?;
+        watch.end().map_err(file)?;
         tried.and_then(|()| at("stop").map_err(file))
-    }
-
-    fn slow(&self, which: &'static str) -> UpgradeError {
-        let log = shown(&self.log_path());
-        UpgradeError::Slow { which, log }
     }
 
     /// With none of the settings that lead out of the copy: another door, a folder for backups.

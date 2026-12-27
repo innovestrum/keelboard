@@ -228,7 +228,7 @@ sh plugin/get.sh "$new"            # or build it: cargo build --release, and the
 
 - **If anything goes wrong,** the old program runs on, or again, with every answer that was given until then, and the command says so. If neither of the two can start, such as when another program has taken the port, the board is off with all its data, and the command says what to mend. If the board only ends too slowly, no program is changed, and `keelboard start` brings it back. If it was interrupted, `keelboard start` or the next session goes on from there, and the same command can be run again.
 - **To go back later:** `keelboard upgrade ~/.local/bin/keelboard.before`. That is the program from before, and it stays until the next upgrade. It keeps every answer.
-- **It can't go back once the new one has changed the database,** and says so at once. The board made a backup just before, and it lies there for a week. What came after it is not in it: [restore](#restore) it only if you can do without that.
+- **It can't go back once the new one has changed the database,** and says so at once. If the asks were changed, the board made a backup just before, and it lies there for a week; for the file with the keys there is none. What came after the backup is not in it: [restore](#restore) it only if you can do without that.
 - **A project with [a board of its own](#more-than-one-board)** goes on with the old program until you run `keelboard stop && keelboard start` in its folder.
 
 In Docker, replace the container on the same volume:

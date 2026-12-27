@@ -4,8 +4,9 @@
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::net::SocketAddr;
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output};
 use std::thread::{scope, sleep};
@@ -31,6 +32,8 @@ use client::{open, reply};
 use computer::{is_there, Home};
 
 const WAIT: Duration = Duration::from_secs(20);
+/// Of `user_version` in the header of a database.
+const SCHEMA_AT: u64 = 60;
 const PICTURE: &str = "the bytes of a file";
 
 /// What a program does as the board, before it is keelboard. On the copy of the data it is keelboard at once.
@@ -367,6 +370,28 @@ fn killed_at_any_step_the_next_session_has_the_board_with_all_that_is_on_it() {
     });
 }
 
+/// The copy of the first one is deleted late, and that must not be the copy of the second.
+#[test]
+fn after_a_kill_the_next_upgrade_waits_until_the_first_try_has_ended() {
+    let user = User::new();
+    let before = user.board();
+    let new = user.program("new", "new", WELL);
+    let real = env!("CARGO_BIN_EXE_keelboard");
+    let slow = format!("'{real}' & trap \"sleep 2; kill $!; exit\" TERM; wait; exit ;;");
+    let text = fs::read_to_string(&new).unwrap();
+    let ends_late = text.replacen("0*/.trial/*) ;;", &format!("0*/.trial/*) {slow}"), 1);
+    fs::write(&new, ends_late).unwrap();
+    let output = user.upgrade(&new, "kill:tried").output().unwrap();
+    assert_eq!(output.status.code(), Some(137), "{output:?}");
+    let begun = Instant::now();
+    let output = user.upgrade(&new, "").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(begun.elapsed() > Duration::from_millis(1500));
+    assert_eq!(user.ran().matches("new tries").count(), 2);
+    assert_eq!(user.runs(), "new");
+    user.is_well(&before, "the second one");
+}
+
 #[test]
 fn one_that_opens_only_the_copy_gives_way_to_the_old_one() {
     let user = User::new();
@@ -428,6 +453,11 @@ fn data_that_the_new_one_has_migrated_stay_and_the_old_one_does_not_touch_them()
     let user = User::new();
     let before = user.board();
     let new = user.program("new", "new", MIGRATES_AND_FAILS);
+    let database = user.place().join("data/board.db");
+    let mut schema = [0; 4];
+    let db = fs::File::open(&database).unwrap();
+    db.read_exact_at(&mut schema, SCHEMA_AT).unwrap();
+    drop(db);
     let output = user.upgrade(&new, "").output().unwrap();
     let words = said(&output);
     for part in [
@@ -443,12 +473,12 @@ fn data_that_the_new_one_has_migrated_stay_and_the_old_one_does_not_touch_them()
     let place = fs::read_to_string(user.installed()).unwrap();
     assert!(place.contains("new tries"), "the old one is in its place");
 
-    let mut db = fs::File::options()
+    fs::File::options()
         .write(true)
-        .open(user.place().join("data/board.db"))
+        .open(&database)
+        .unwrap()
+        .write_all_at(&schema, SCHEMA_AT)
         .unwrap();
-    db.seek(SeekFrom::Start(60)).unwrap();
-    db.write_all(&10_u32.to_be_bytes()).unwrap();
     user.program(".local/bin/keelboard", "mended", WELL);
     user.start();
     user.is_well(&before, "mended");
