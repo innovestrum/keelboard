@@ -240,7 +240,7 @@ The hook copies a question from the chat as it is ([0024](0024-every-question-on
 
 - **Drawn in `why`, `context` and an option's `detail`,** on the card and in the archive: `**bold**`, `` `code` ``, headings with `#`, lists with `-`, `*` or numbers, also one in another, and tables. Between two lines of ` ``` ` stands code, as before.
 - **All else stays text:** `*italics*`, quotations, links, pictures, HTML, and the marks in a title, a question, `blocks` and a label. No address in a text becomes a link.
-- **In doubt it stays text too.** A list has two items or more, a table its line of `---`, and bold or code begins in no word and no path. So `*.rs`, `2 * 3 * 4`, a lone `|` and "3." at the start of a line stay as they were. Beside lines with `+` a `-` is a minus, for and against or old and new, so no list is drawn there. Nor is anything after a line of ` ``` ` that has no end.
+- **In doubt it stays text too.** A list has two items or more, a table its line of `---`, and bold or code begins in no word and no path. So `*.rs`, `2 * 3 * 4`, a lone `|` and "3." at the start of a line stay as they were. Beside lines with `+` a `-` is a minus, for and against or old and new, so no list is drawn there. Where a piece of code has no end, all after the last whole one stays text.
 - **Only for the eye:** what is stored, and what an agent reads, is the text as it was written. Each piece goes into its element as text, never as HTML.
 - **A table isn't split over two columns, nor a list that fits into one.** A table that is wider than its place, or higher than the window, scrolls in itself.
 
