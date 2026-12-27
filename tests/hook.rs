@@ -1554,6 +1554,10 @@ fn previews_are_on_the_board_as_they_stand() {
     assert_eq!(answers(&ended(child).0), &json!({ COLOUR: "Red" }));
 }
 
+/// As the app's tool answers.
+const IN_BOX: &str = "Shown in the next-step box. Your closing message is your answer to the user.";
+const NO_BOX: &str =
+    "Nothing is pending, so the app draws no box; the recap is the session's status.";
 const NEXT: &str = "And where does it go?";
 
 /// The one of `asks` that isn't in `before`, once it is up.
@@ -1716,6 +1720,35 @@ impl App {
         std::fs::write(&self.conversation, lines + after).unwrap();
     }
 
+    /// Claude closes its turn with the app's tool, and then says its message.
+    fn closes(&self, calls: &[(Value, &str)]) {
+        let line = |kind: &str, uuid: &str, block: Value| {
+            let message = json!({ "content": [block] });
+            let mut line = json!({ "type": kind, "uuid": uuid, "message": message });
+            if kind == "user" {
+                line["promptId"] = "p1".into();
+            }
+            line.to_string() + "\n"
+        };
+        let mut lines = line("user", "u1", json!({ "type": "text", "text": PRIVATE }));
+        for (n, (input, result)) in calls.iter().enumerate() {
+            let id = format!("t{n}");
+            let name = "mcp__ccd_turn__wrap_up";
+            let call = json!({ "type": "tool_use", "id": id, "name": name, "input": input });
+            lines += &line("assistant", &id, call);
+            let is_error = result.starts_with("<tool_use_error>");
+            let content = json!([{ "type": "text", "text": result }]);
+            let result = json!({ "type": "tool_result", "tool_use_id": id, "is_error": is_error, "content": content });
+            lines += &line("user", &format!("r{n}"), result);
+        }
+        lines += &line(
+            "assistant",
+            "a1",
+            json!({ "type": "text", "text": self.message }),
+        );
+        std::fs::write(&self.conversation, lines).unwrap();
+    }
+
     fn keeps(&self, session: &str, under: &str, actions: &Value) {
         let made =
             json!({ "afterUuid": under, "recap": PRIVATE, "ask": PRIVATE, "actions": actions });
@@ -1731,12 +1764,16 @@ impl App {
     fn ends_turn(&self, board: &Served, program: &str, url: Option<SocketAddr>) -> Child {
         let args = ["hook", "question-in-text", "--wait", "30s"];
         let mut command = board.command("engineering", &args);
-        command
-            .env("HOME", &board.dir)
-            .env("CLAUDE_CODE_ENTRYPOINT", program);
         if let Some(addr) = url {
             command.env("KEELBOARD_URL", format!("http://{addr}"));
         }
+        self.at_the_end(command, board, program)
+    }
+
+    fn at_the_end(&self, mut command: Command, board: &Served, program: &str) -> Child {
+        command
+            .env("HOME", &board.dir)
+            .env("CLAUDE_CODE_ENTRYPOINT", program);
         let mut input = said(self.message);
         input["session_id"] = self.session.into();
         input["transcript_path"] = self.conversation.to_str().into();
@@ -2078,4 +2115,235 @@ fn options_whose_push_got_no_reply_are_known_and_those_of_another_agent_are_not(
     assert!(code == Some(0) && is_theirs, "{err}");
     ended(app.writes(&board, board.addr));
     assert_eq!(ask_of(&board, &id)["status"], "open");
+}
+
+/// Claude is told to leave the question out of its message then.
+#[test]
+fn a_question_in_the_apps_box_is_on_the_board_at_once_with_its_buttons() {
+    let board = Served::new();
+    let done = "The bread is ready.\n\nBoth kinds are on the menu.";
+    let app = App::new(&board, "5e55", done);
+    let box_of = |ask: &str| {
+        json!({ "recap": PRIVATE, "ask": ask, "blocked": true,
+            "actions": [{ "label": "Hard" }, { "label": "Soft" }] })
+    };
+    let (first, ask) = (box_of("Which crust?"), "\u{2753} Which crust\ndoes it get?");
+    // The last one counts, and not one that the app refuses.
+    let calls = [
+        (first, IN_BOX),
+        (box_of(ask), IN_BOX),
+        (box_of("Which oven?"), "<tool_use_error>Error"),
+    ];
+    app.closes(&calls);
+    app.keeps(app.session, "a1", &json!([{ "label": "Wrong" }]));
+    let mut line = board.command("engineering", &["hook", "say-where"]);
+    line.env("TMPDIR", &board.dir);
+    let line = app
+        .at_the_end(line, &board, APP)
+        .wait_with_output()
+        .unwrap();
+    let line = String::from_utf8(line.stdout).unwrap();
+    assert!(line.contains("Also on the board: "), "{line}");
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    let asked = ask_of(&board, &id);
+    let question = "\u{2753} Which crust does it get?";
+    assert_eq!(
+        (&asked["title"], &asked["question"]),
+        (&json!(question), &json!(question))
+    );
+    assert_eq!(asked["context"], json!([done]));
+    let options = json!([{ "key": "a", "label": "Hard" }, { "key": "b", "label": "Soft" }]);
+    assert_eq!(asked["options"], options, "with the first push");
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(
+        ask_of(&board, &id),
+        asked,
+        "the app's file has nothing to add"
+    );
+    says(&board, &id, Some("b"), "");
+    let (code, told) = left(child);
+    let words = r#"has an answer on the owner's board: "Soft"."#;
+    assert!(code == Some(2) && told.contains(words), "{told}");
+    assert!(!format!("{asked}{told}").contains(PRIVATE));
+    // In a terminal there is no box, and the message has no question.
+    let app = App::new(&board, "terminal", done);
+    app.closes(&[(box_of(ask), IN_BOX)]);
+    let (code, err) = left(app.ends_turn(&board, "cli", None));
+    let has_none = err.contains("doesn't end with a question");
+    assert!(code == Some(0) && has_none, "{err}");
+}
+
+#[test]
+fn the_board_asks_what_the_buttons_of_the_box_answer() {
+    let board = Served::new();
+    let both = |ask: &str| json!({ "recap": "x", "ask": ask, "actions": [{ "label": "Yes" }, { "label": "No" }] });
+    // The same question in both places, another one in the message, and a box without any.
+    let cases: [(&'static str, Value, &str, &str, usize); 3] = [
+        (
+            "same",
+            both("Which colour does it get?!"),
+            IN_BOX,
+            "Which colour does it get?!",
+            2,
+        ),
+        (
+            "0ther",
+            both("Shall I delete the old page?"),
+            IN_BOX,
+            "Shall I delete the old page?",
+            2,
+        ),
+        ("n0ne", json!({ "recap": "x" }), NO_BOX, ASKED, 0),
+    ];
+    for (session, input, result, question, options) in cases {
+        let app = App::new(&board, session, REPORT);
+        app.closes(&[(input, result)]);
+        app.keeps(session, "a1", &json!([{ "label": "Wrong" }]));
+        let child = app.ends_turn(&board, APP, None);
+        let id = app.id(&board);
+        std::thread::sleep(Duration::from_millis(700));
+        let asked = ask_of(&board, &id);
+        assert_eq!(asked["question"], question, "{session}");
+        assert_eq!(
+            asked["options"].as_array().unwrap().len(),
+            options,
+            "{session}"
+        );
+        let is_told = asked["context"][0].as_str().unwrap().contains(ASKED);
+        assert_eq!(
+            is_told,
+            session == "0ther",
+            "{session}: only one that isn't asked here"
+        );
+        says(&board, &id, None, "In words");
+        assert_eq!(left(child).0, Some(2), "{session}");
+    }
+}
+
+#[test]
+fn the_same_question_with_other_buttons_takes_the_place_of_the_first() {
+    let board = Served::new();
+    let input = |labels: [&str; 2]| {
+        let actions = labels.map(|label| json!({ "label": label }));
+        json!({ "ask": "Which one is next?", "actions": actions })
+    };
+    let mut app = App::new(&board, "5e55", "The menu is done.");
+    app.closes(&[(input(["Bread", "Cake"]), IN_BOX)]);
+    let first = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    app.message = "Still open.";
+    app.closes(&[(input(["Bread", "Cake"]), IN_BOX)]);
+    let (code, err) = left(app.ends_turn(&board, APP, None));
+    assert!(
+        code == Some(0) && err.contains("on the board already"),
+        "{err}"
+    );
+    app.message = "The bread is done.";
+    app.closes(&[(input(["Cake", "Coffee"]), IN_BOX)]);
+    let second = app.ends_turn(&board, APP, None);
+    let next = new_one(&board, std::slice::from_ref(&id));
+    assert_eq!(ask_of(&board, &id)["replacedBy"], json!(next));
+    assert_eq!(app.shown(&board), json!(["Cake", "Coffee"]));
+    assert_eq!(left(first).0, Some(0));
+    signal("-TERM", second.id());
+    left(second);
+}
+
+#[test]
+fn a_box_with_buttons_that_may_not_be_there_has_its_question_alone() {
+    let board = Served::new();
+    let labels = |labels: &[&str]| {
+        labels
+            .iter()
+            .map(|l| json!({ "label": l }))
+            .collect::<Value>()
+    };
+    let rows = json!([
+        { "label": "One", "line": "x" }, { "label": "Two", "line": "x" }, { "label": "Three", "line": "x" },
+    ]);
+    let advised = "Shown in the next-step box. Do not call wrap_up again this turn; x";
+    let cases: [(&'static str, Value, &str, usize); 11] = [
+        (
+            "c0mm1t",
+            json!([{ "label": "Not now" }, { "action": "commit" }]),
+            IN_BOX,
+            0,
+        ),
+        ("c0mmand", labels(&["/clear", "No"]), IN_BOX, 0),
+        ("shell", labels(&["No", "!ls"]), IN_BOX, 0),
+        ("h1dden", labels(&["Yes\u{fe0f}", "No"]), IN_BOX, 0),
+        ("tag", labels(&["Yes<recap>", "No"]), IN_BOX, 0),
+        ("three", labels(&["One", "Two", "Three"]), IN_BOX, 0),
+        ("cut", rows.clone(), advised, 0),
+        ("r0ws", rows, IN_BOX, 3),
+        // It is about the words, and leaves no button out.
+        ("l0ng", labels(&["Yes", "No"]), advised, 2),
+        ("bl0cked", Value::Null, IN_BOX, 0),
+        ("text", json!("Yes"), IN_BOX, 0),
+    ];
+    let steps = json!([{ "text": "Bake", "number": 1 }]);
+    let steps = json!({ "ask": "Shall I go on?", "steps": steps, "actions": labels(&["Yes"]) });
+    let input = |actions| json!({ "ask": "Shall I go on?", "actions": actions });
+    let cases = cases.map(|(session, actions, result, n)| (session, input(actions), result, n));
+    for (session, input, result, options) in cases.into_iter().chain([("steps", steps, IN_BOX, 0)])
+    {
+        let app = App::new(&board, session, "Done.");
+        app.closes(&[(input, result)]);
+        let child = app.ends_turn(&board, APP, None);
+        let asked = ask_of(&board, &app.id(&board));
+        assert_eq!(asked["question"], "Shall I go on?", "{session}");
+        assert_eq!(
+            asked["options"].as_array().unwrap().len(),
+            options,
+            "{session}"
+        );
+        signal("-KILL", child.id());
+        left(child);
+    }
+}
+
+#[test]
+fn a_box_of_another_turn_of_a_subagent_or_that_nobody_sees_asks_nothing() {
+    let board = Served::new();
+    let input = json!({ "ask": "Shall I go on?", "actions": [{ "label": "Yes" }] });
+    let change = |app: &App, from: &str, to: &str| {
+        let lines = std::fs::read_to_string(&app.conversation).unwrap();
+        let changed = lines.replace(from, to);
+        assert_ne!(lines, changed);
+        std::fs::write(&app.conversation, changed).unwrap();
+    };
+    let far = "The app draws no box for this call; the recap is the session's status.";
+    let cases: [(&'static str, &str, Does); 5] = [
+        ("far", far, &|_| ()),
+        ("0lder", IN_BOX, &|app| change(app, "\"p1\"", "\"p0\"")),
+        ("agent", IN_BOX, &|app| {
+            change(
+                app,
+                "\"type\":\"assistant\"",
+                "\"type\":\"assistant\",\"isSidechain\":true",
+            );
+        }),
+        ("0ther", IN_BOX, &|app| change(app, "ccd_turn", "my_turn")),
+        ("n0ne", IN_BOX, &|app| {
+            std::fs::remove_file(&app.conversation).unwrap()
+        }),
+    ];
+    for (session, result, but) in cases {
+        let app = App::new(&board, session, "Done.");
+        app.closes(&[(input.clone(), result)]);
+        but(&app);
+        let (code, err) = left(app.ends_turn(&board, APP, None));
+        assert_eq!(code, Some(0), "{session}: {err}");
+        assert_eq!(asks(&board).len(), 0, "{session}");
+    }
+    // The tool isn't there in a session like this one, and the app makes the buttons itself.
+    let app = App::new(&board, "refused", REPORT);
+    app.closes(&[(input, "<tool_use_error>Error: No such tool available")]);
+    let child = app.ends_turn(&board, APP, None);
+    assert_eq!(ask_of(&board, &app.id(&board))["question"], ASKED);
+    app.makes(&BUTTONS);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
+    signal("-TERM", child.id());
+    left(child);
 }

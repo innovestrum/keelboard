@@ -33,6 +33,7 @@ mod app;
 mod in_text;
 mod message;
 mod pushed;
+mod talk;
 
 pub use in_text::question_in_text;
 pub use pushed::answers;

@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::app::buttons;
-use super::message::{asks, Asks};
+use super::app::{buttons, closing};
+use super::message::{asks, paragraphs, Asks};
 use super::{
     cut, ignore_refusal, is_put_off_with_a_note, left_at, line_for, short_hash, Asked, Call, Left,
     Round, State, CALL, PREFIX,
@@ -166,11 +166,15 @@ fn is_from_claude_code(prompt: &str) -> bool {
 /// The question at the end of the message as an ask, and what stands beside it. The same message gives the same
 /// one, so that two hooks mean one.
 fn asked(call: &Call) -> Result<(Asked, String), Left> {
-    let Asks {
-        question,
-        rest,
-        beside,
-    } = asks(&call.message).ok_or(Left::NoQuestion)?;
+    let found = question_of(call).ok_or(Left::NoQuestion)?;
+    let (
+        Asks {
+            question,
+            rest,
+            beside,
+        },
+        labels,
+    ) = found;
     if call.is_subagent {
         // It asks the agent that has started it.
         return Err(Left::NoQuestion);
@@ -182,12 +186,39 @@ fn asked(call: &Call) -> Result<(Asked, String), Left> {
     let id = format!("{PREFIX}{of}-1");
     // The page's list has only the title to tell two of them apart.
     let title = cut(question.clone(), TITLE);
-    let mut asked = Asked::new(id, &json!({ "question": question, "header": title }))?;
+    let options = labels.iter().map(|label| json!({ "label": label }));
+    let options: Value = options.collect();
+    let question = json!({ "question": question, "header": title, "options": options });
+    let mut asked = Asked::new(id, &question)?;
     let context = last_of(rest);
     if !context.is_empty() {
         asked.ask["context"] = json!([context]);
     }
     Ok((asked, beside))
+}
+
+/// The question that the message ends with, or the one that Claude has put into the box of the app, with its buttons.
+/// That one goes first, for the buttons answer it, and the message can end with another one.
+fn question_of(call: &Call) -> Option<(Asks, Vec<String>)> {
+    let in_message = asks(&call.message);
+    let closing = is_in_app().then(|| closing(call)).flatten();
+    let closing = closing.unwrap_or_default();
+    let Some(question) = closing.ask else {
+        return Some((in_message?, Vec::new()));
+    };
+    let asked = match in_message {
+        Some(asked) if is_same(&asked.question, &question) => Asks { question, ..asked },
+        _ => {
+            let rest = paragraphs(&call.message);
+            let beside = rest.last().cloned().unwrap_or_default();
+            Asks {
+                question,
+                rest,
+                beside,
+            }
+        }
+    };
+    Some((asked, closing.labels))
 }
 
 /// The last paragraphs, with a sign if some are left out. An ask has room for four texts, so they are one.
@@ -254,8 +285,9 @@ fn look_for(
     let mut before = None;
     for ask in in_text(&mine, call) {
         let id = ask["id"].as_str().unwrap_or_default();
-        let up = &client.read(id)?["ask"]["question"];
-        if id != asked.id && is_same(up.as_str().unwrap_or_default(), &asked.question) {
+        let up = &client.read(id)?["ask"];
+        let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
+        if id != asked.id && is_same && !has_others(up, &asked.ask) {
             return Err(Left::IsUp);
         }
         if id != asked.id && ask["state"] != "answered" && !is_put_off_with_a_note(&ask) {
@@ -263,6 +295,16 @@ fn look_for(
         }
     }
     Ok(before)
+}
+
+/// The same words with other options are another question. Those that the app makes come only later, so they don't say.
+fn has_others(up: &Value, new: &Value) -> bool {
+    let labels = |ask: &Value| -> Vec<Value> {
+        let options = ask["options"].as_array().into_iter().flatten();
+        options.map(|option| option["label"].clone()).collect()
+    };
+    let (up, new) = (labels(up), labels(new));
+    !up.is_empty() && !new.is_empty() && up != new
 }
 
 /// Word for word, or with a few more before one of them. A word more at the end asks something else: "Shall I

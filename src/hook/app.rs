@@ -1,10 +1,14 @@
-//! The buttons that Claude's desktop app puts under a question in the chat (ADR-0024). It makes them after the turn,
-//! in words of its own, and tells no hook. They stand in its file of the session, which is private to the app and in
-//! no documentation. So whatever isn't exactly as expected here means no buttons, and never a wrong or an old one.
+//! The buttons that Claude's desktop app has under a question in the chat (ADR-0024), and no hook is told of. There are
+//! two ways, and a session has one of them. In some Claude fills the app's box itself with a tool, before its last
+//! message: [`closing`]. In the others the app makes the buttons after the turn, in words of its own, and they stand
+//! in its file of the session: [`buttons`].
+//!
+//! Both are private to the app and in no documentation. So whatever isn't exactly as expected here means no buttons,
+//! and never a wrong or an old one.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -12,7 +16,9 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::talk::turn_of;
 use super::Call;
+use crate::client::text::plain;
 use crate::config::app_sessions;
 
 /// The app gives its buttons up 10 s after the turn, and writes its file up to 3 s later. Then nobody looks any more: a
@@ -23,8 +29,14 @@ const EACH: Duration = Duration::from_millis(250);
 const BEFORE: Duration = Duration::from_secs(10);
 /// Far more than a session's file has: 330 KB was the largest of 800.
 const MOST: u64 = 8 << 20;
-/// Of the conversation, which can have hundreds of megabytes. The message stands in its last few kilobytes.
-const TAIL: u64 = 1 << 20;
+/// The tool with which Claude fills the box itself.
+const WRAP_UP: &str = "mcp__ccd_turn__wrap_up";
+/// So its result begins if the app shows a box.
+const SHOWN: &str = "Shown in the next-step box";
+/// In its result if the app has something to say about the call, such as that it leaves some of the buttons out.
+const ADVICE: &str = "Do not call wrap_up again";
+/// Buttons that need no explanation beside them.
+const PLAIN: usize = 2;
 
 /// What this program reads of the app's file.
 #[derive(Deserialize)]
@@ -41,27 +53,79 @@ struct Session {
 struct Reply {
     label: String,
     /// An explanation beside it.
-    #[serde(rename = "line")]
-    _line: Option<String>,
+    line: Option<String>,
 }
 
-/// A line of the conversation.
-#[derive(Deserialize)]
-struct Line {
-    #[serde(rename = "type")]
-    kind: String,
-    uuid: String,
-    /// Of what was said to Claude, and of what its tools gave it: the same for all of a turn.
-    #[serde(default, rename = "promptId")]
-    prompt: Value,
-    /// Of a subagent.
-    #[serde(default, rename = "isSidechain")]
-    is_beside: bool,
-    message: Value,
+/// What Claude has put into the app's box, or that it wanted none.
+#[derive(Default)]
+pub(super) struct Closing {
+    /// The question in the box. The message is told not to ask it again.
+    pub ask: Option<String>,
+    pub labels: Vec<String>,
+}
+
+/// The last call in the hook's turn that the app has taken.
+pub(super) fn closing(call: &Call) -> Option<Closing> {
+    let turn = turn_of(call);
+    let mut results = HashMap::new();
+    // From the end, so the result of a call comes before it.
+    for block in turn.iter().flat_map(|line| line.blocks().iter().rev()) {
+        if block["type"] == "tool_result" {
+            results.insert(block["tool_use_id"].as_str(), block);
+        } else if block["type"] == "tool_use" && block["name"] == WRAP_UP {
+            let result = results.get(&block["id"].as_str());
+            if let Some(result) = result.filter(|result| result["is_error"] != true) {
+                return Some(Closing::of(&block["input"], &text_of(&result["content"])));
+            }
+        }
+    }
+    None
+}
+
+fn text_of(content: &Value) -> String {
+    let blocks = content.as_array().into_iter().flatten();
+    let texts = blocks.filter_map(|block| block["text"].as_str());
+    content.as_str().map_or_else(|| texts.collect(), Into::into)
+}
+
+impl Closing {
+    fn of(input: &Value, result: &str) -> Self {
+        let words = input["ask"].as_str().unwrap_or_default().split_whitespace();
+        let ask = words.collect::<Vec<_>>().join(" ");
+        if ask.is_empty() || !result.starts_with(SHOWN) {
+            return Closing::default();
+        }
+        let has_steps = input["steps"].as_array().is_some_and(|all| !all.is_empty());
+        let labels = replies(&input["actions"]).filter(|replies| {
+            let is_shown = |reply: &Reply| is_shown(&reply.label);
+            let has_line = |reply: &Reply| reply.line.is_some();
+            // Of more than two it takes the first two, unless each has its line.
+            let is_whole = replies.len() <= PLAIN
+                || (replies.iter().all(has_line) && !result.contains(ADVICE));
+            // The buttons are for the steps then.
+            is_whole && !has_steps && replies.iter().all(is_shown)
+        });
+        Closing {
+            ask: Some(ask),
+            labels: labels.and_then(labels_of).unwrap_or_default(),
+        }
+    }
+}
+
+/// The app leaves out a reply that would be a command, or that has something in it that nobody sees.
+fn is_shown(label: &str) -> bool {
+    let is_hidden = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2060}'..='\u{206f}' | '\u{fe00}'..='\u{fe0f}');
+    !label.trim().starts_with(['/', '!'])
+        && !label.contains(is_hidden)
+        && !label.contains('<')
+        && plain(label) == label
 }
 
 /// The labels of the buttons under the message that the hook was called for, once the app has made them.
 pub(super) fn buttons(call: &Call) -> Option<Vec<String>> {
+    if closing(call).is_some() {
+        return None;
+    }
     let folder = app_sessions()?;
     let until = Instant::now() + LOOKS;
     let since = SystemTime::now().checked_sub(BEFORE)?;
@@ -76,7 +140,7 @@ pub(super) fn buttons(call: &Call) -> Option<Vec<String>> {
             line.is_some() && line == line_of(call).as_deref()
         };
         if let Some(made) = made.filter(is_under) {
-            return labels(&made["actions"]);
+            return replies(&made["actions"]).and_then(labels_of);
         }
         if Instant::now() > until {
             return None;
@@ -117,51 +181,20 @@ fn read(file: &Path) -> Option<Session> {
 }
 
 /// The id of the line that has the hook's message, by which a box names it: Claude's last one in the hook's turn. Other
-/// turns can end in the same words, also the next one, which a task that ends can begin.
+/// turns can end in the same words.
 fn line_of(call: &Call) -> Option<String> {
-    let tail = tail_of(Path::new(&call.conversation))?;
-    let lines = tail.rsplit(|byte| *byte == b'\n');
-    let lines = lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok());
-    let mut last = None;
-    for line in lines.filter(|line| !line.is_beside) {
-        match &*line.kind {
-            "assistant" => last = last.or(Some(line)),
-            "user" if line.prompt == *call.prompt_id => {
-                let last = last.filter(|line| line.has_words_of(&call.message))?;
-                return Some(last.uuid);
-            }
-            "user" => last = None,
-            _ => {}
-        }
-    }
-    None
-}
-
-impl Line {
-    fn has_words_of(&self, message: &str) -> bool {
-        let blocks = self.message["content"].as_array();
-        let text = blocks.and_then(|blocks| blocks.last()?["text"].as_str());
-        let text = text.unwrap_or_default().trim();
-        !text.is_empty() && message.trim().ends_with(text)
-    }
-}
-
-fn tail_of(conversation: &Path) -> Option<Vec<u8>> {
-    let about = fs::metadata(conversation).ok()?;
-    if !about.is_file() {
-        return None;
-    }
-    let mut file = File::open(conversation).ok()?;
-    file.seek(SeekFrom::Start(about.len().saturating_sub(TAIL)))
-        .ok()?;
-    let mut tail = Vec::new();
-    file.take(TAIL).read_to_end(&mut tail).ok()?;
-    Some(tail)
+    let last = turn_of(call).into_iter().next()?;
+    let text = last.blocks().last()?["text"].as_str()?.trim();
+    let is_same = !text.is_empty() && call.message.trim().ends_with(text);
+    (last.is_claudes() && is_same).then_some(last.uuid)
 }
 
 /// All of them or none: with "Not now" alone, beside a button that commits, half of the choice would be missing.
-fn labels(actions: &Value) -> Option<Vec<String>> {
-    let replies = Vec::<Reply>::deserialize(actions).ok()?;
+fn replies(actions: &Value) -> Option<Vec<Reply>> {
+    Vec::deserialize(actions).ok()
+}
+
+fn labels_of(replies: Vec<Reply>) -> Option<Vec<String>> {
     let labels = replies
         .into_iter()
         .map(|reply| reply.label.trim().to_owned());

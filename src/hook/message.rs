@@ -64,13 +64,23 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
     };
     let asked = on_one_line(&asked[mark..]);
     block.replace_range(question, "");
-    let rest = blocks.into_iter().map(|block| block.text.trim().to_owned());
-    let rest = rest.filter(|text| text.chars().any(char::is_alphanumeric));
     Some(Asks {
         question: asked,
-        rest: rest.collect(),
+        rest: texts(blocks),
         beside,
     })
+}
+
+/// The paragraphs of a message.
+pub(super) fn paragraphs(message: &str) -> Vec<String> {
+    texts(blocks(message))
+}
+
+fn texts(blocks: Vec<Block>) -> Vec<String> {
+    let texts = blocks.into_iter().map(|block| block.text.trim().to_owned());
+    texts
+        .filter(|text| text.chars().any(char::is_alphanumeric))
+        .collect()
 }
 
 /// A paragraph, a list, or a piece of code.
