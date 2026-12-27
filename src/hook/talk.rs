@@ -23,7 +23,10 @@ pub(super) struct Line {
     /// Of a subagent.
     #[serde(default, rename = "isSidechain")]
     is_beside: bool,
+    #[serde(default)]
     message: Value,
+    #[serde(default)]
+    attachment: Value,
 }
 
 impl Line {
@@ -31,10 +34,17 @@ impl Line {
         self.kind == "assistant"
     }
 
-    /// What a tool gave, and not something that was said to Claude.
-    pub fn is_result(&self) -> bool {
-        let mut blocks = self.blocks().iter();
-        blocks.any(|block| block["type"] == "tool_result")
+    /// Something that somebody said to Claude, and not what a tool gave.
+    pub fn is_told(&self) -> bool {
+        let is_result = |block: &Value| block["type"] == "tool_result";
+        let is_result = self.blocks().iter().any(is_result);
+        self.is_sent_meanwhile() || (self.kind == "user" && !is_result)
+    }
+
+    /// During the turn. The end of a task comes in the same way, with another mode.
+    fn is_sent_meanwhile(&self) -> bool {
+        let sent = &self.attachment;
+        sent["type"] == "queued_command" && sent["commandMode"] == "prompt"
     }
 
     pub fn blocks(&self) -> &[Value] {
@@ -54,6 +64,7 @@ pub(super) fn turn_of(call: &Call) -> Vec<Line> {
     for line in lines.filter(|line| !line.is_beside) {
         match &*line.kind {
             "assistant" => unclear.push(line),
+            _ if line.is_sent_meanwhile() => unclear.push(line),
             "user" if line.prompt == *call.prompt_id => {
                 turn.append(&mut unclear);
                 turn.push(line);

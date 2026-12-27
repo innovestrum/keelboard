@@ -73,7 +73,7 @@ pub(super) fn closing(call: &Call) -> Option<Closing> {
     let mut results = HashMap::new();
     // From the end, so the result of a call comes before it.
     for line in &turn {
-        if !line.is_claudes() && !line.is_result() {
+        if line.is_told() {
             return None;
         }
         for block in line.blocks().iter().rev() {
@@ -91,6 +91,18 @@ pub(super) fn closing(call: &Call) -> Option<Closing> {
         }
     }
     None
+}
+
+/// Whether Claude has done so in the hook's turn, at its end or before. Then the app makes no other box.
+fn fills_the_box(call: &Call) -> bool {
+    let turn = turn_of(call);
+    let blocks = || turn.iter().flat_map(|line| line.blocks());
+    let is_taken = |id: &Value| {
+        let mut results = blocks().filter(|block| block["tool_use_id"] == *id);
+        results.any(|result| result["is_error"] != true)
+    };
+    let mut calls = blocks().filter(|block| block["name"] == WRAP_UP);
+    calls.any(|call| is_taken(&call["id"]))
 }
 
 fn text_of(content: &Value) -> String {
@@ -134,7 +146,7 @@ fn is_shown(label: &str) -> bool {
 
 /// The labels of the buttons under the message that the hook was called for, once the app has made them.
 pub(super) fn buttons(call: &Call) -> Option<Vec<String>> {
-    if closing(call).is_some() {
+    if fills_the_box(call) {
         return None;
     }
     let folder = app_sessions()?;
@@ -194,7 +206,7 @@ fn read(file: &Path) -> Option<Session> {
 /// The id of the line that has the hook's message, by which a box names it: Claude's last one in the hook's turn. Other
 /// turns can end in the same words.
 fn line_of(call: &Call) -> Option<String> {
-    let last = turn_of(call).into_iter().next()?;
+    let last = turn_of(call).into_iter().find(|line| !line.is_told())?;
     let text = last.blocks().last()?["text"].as_str()?.trim();
     let is_same = !text.is_empty() && call.message.trim().ends_with(text);
     (last.is_claudes() && is_same).then_some(last.uuid)

@@ -2375,10 +2375,17 @@ fn a_box_that_does_not_close_the_turn_or_does_not_fit_leaves_it_to_the_message()
     let block = json!({ "type": "tool_result", "tool_use_id": "w", "content": "x" });
     let done = json!({ "type": "user", "uuid": "w2", "promptId": "p1", "message": { "content": [block] } });
     let worked = format!("{work}\n{done}\n");
+    let sent = |mode: &str| {
+        let sent = json!({ "type": "queued_command", "commandMode": mode, "prompt": "Go on" });
+        let line = json!({ "type": "attachment", "uuid": "q1", "attachment": sent });
+        format!("{line}\n")
+    };
     for (session, ask, between) in [
         ("t0ld", "Shall I commit?", format!("{told}\n")),
         ("w0rked", "Shall I commit?", worked),
+        ("sent", "Shall I commit?", sent("prompt")),
         ("l0ng", &long, String::new()),
+        ("task", "Shall I commit?", sent("task-notification")),
     ] {
         let app = App::new(&board, session, REPORT);
         app.closes(&[(input(ask), IN_BOX)]);
@@ -2386,13 +2393,20 @@ fn a_box_that_does_not_close_the_turn_or_does_not_fit_leaves_it_to_the_message()
         let last = lines.trim_end().rfind('\n').unwrap() + 1;
         let lines = format!("{}{between}{}", &lines[..last], &lines[last..]);
         std::fs::write(&app.conversation, lines).unwrap();
+        // Should the app ever write that box there too.
+        app.keeps(session, "a1", &json!([{ "label": "Yes" }]));
         let child = app.ends_turn(&board, APP, None);
-        let asked = ask_of(&board, &app.id(&board));
-        assert_eq!(
-            (&asked["question"], &asked["options"]),
-            (&json!(ASKED), &json!([])),
-            "{session}"
-        );
+        let id = app.id(&board);
+        std::thread::sleep(Duration::from_millis(700));
+        let asked = ask_of(&board, &id);
+        // The end of a task is nobody's word, and leaves the box.
+        let (question, options) = match session {
+            "task" => (ask, 1),
+            _ => (ASKED, 0),
+        };
+        assert_eq!(asked["question"], question, "{session}");
+        let shown = asked["options"].as_array().unwrap().len();
+        assert_eq!(shown, options, "{session}");
         signal("-TERM", child.id());
         left(child);
     }
