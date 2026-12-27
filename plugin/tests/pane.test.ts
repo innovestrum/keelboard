@@ -385,6 +385,10 @@ test('a question that takes the place of another one takes the link as well', as
   world.changes(reply([asked('a:claude-2', 'And which size?', 'message', world.clock.now() + 1)] as typeof ASKS, 'v9'))
   await world.clock.advance(1_100)
   expect(await linkAt($, said('m1', text))).toEqual(['http://localhost:18235/open#a:claude-2'])
+  // Not the other way round.
+  world.changes(reply([old] as typeof ASKS, 'v10'))
+  await world.clock.advance(1_100)
+  expect(await linkAt($, said('m1', text))).toEqual(['http://localhost:18235/open#a:claude-2'])
 })
 
 test('a question that comes to the board when the next turn is over already stands at its own message', async ($, on) => {
@@ -408,24 +412,25 @@ test('a question that stands only in the box of the app is linked at the last me
   world.changes(reply([boxed('a:claude-9')] as typeof ASKS, 'v7'))
   await world.clock.advance(1_100)
   expect(await linkAt($, said('m1', ''))).toEqual(['http://localhost:18235/open#a:claude-1'])
-  // A turn can end once more with the same message, and only then with a question in the box.
+  // A turn can end once more with the same message, and with another question in the box.
   await $.turn.start({ turnId: 'm5', text: '' })
   await $.ui.render(said('m5', 'Both are ready.'))
-  await ends($, 'm5', 'Both are ready.')
-  await world.clock.advance(500)
-  await ends($, 'm5', 'Both are ready.')
-  world.changes(reply([boxed('a:claude-5')] as typeof ASKS, 'v5'))
+  for (const id of ['a:claude-5', 'a:claude-6']) {
+    await ends($, 'm5', 'Both are ready.')
+    world.changes(reply([boxed(id)] as typeof ASKS, id))
+    await world.clock.advance(1_100)
+    expect(await linkAt($, said('m5', 'Both are ready.'))).toEqual(['http://localhost:18235/open#' + id])
+  }
+  // The next turn's message has the same words as the one before, which asked nothing, and isn't drawn yet.
+  await answers($, world, 'm7', 'Ready again.', [])
+  await $.turn.start({ turnId: 'm8', text: '' })
+  await ends($, 'm8', 'Ready again.')
+  world.changes(reply([boxed('a:claude-8')] as typeof ASKS, 'v6'))
   await world.clock.advance(1_100)
-  expect(await linkAt($, said('m5', 'Both are ready.'))).toEqual(['http://localhost:18235/open#a:claude-5'])
-  // The next turn's message has the same words and isn't drawn yet.
-  await $.turn.start({ turnId: 'm6', text: '' })
-  await ends($, 'm6', 'Both are ready.')
-  world.changes(reply([boxed('a:claude-6')] as typeof ASKS, 'v6'))
-  await world.clock.advance(1_100)
-  await $.ui.render(said('m6', 'Both are ready.'))
+  await $.ui.render(said('m8', 'Ready again.'))
   await world.clock.advance(5)
-  expect(await linkAt($, said('m5', ''))).toEqual(['http://localhost:18235/open#a:claude-5'])
-  expect(await linkAt($, said('m6', 'Both are ready.'))).toEqual(['http://localhost:18235/open#a:claude-6'])
+  expect(await $.ui.render(said('m7', ''))).toMatchObject({ type: 'engine' })
+  expect(await linkAt($, said('m8', 'Ready again.'))).toEqual(['http://localhost:18235/open#a:claude-8'])
   // This one comes when the next turn has begun.
   await answers($, world, 'm2', 'Ready.', [])
   await $.turn.start({ turnId: 'm3', text: '' })

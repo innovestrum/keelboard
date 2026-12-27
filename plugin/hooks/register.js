@@ -44,7 +44,7 @@ const turns = new Set()
 let links = new Map()
 /** The main conversation's last turn, once it is over: when, and what Claude has answered. */
 const turn = { over: 0, answer: null }
-/** The messages with which the last turns ended, `{ id, text, over }`, the newest first. */
+/** The messages with which the last turns ended, `{ id, text, over, isLinked }`, the newest first. */
 let ends = []
 /** So many: the hook that puts a question up can be later than the beginning of the next turn. */
 const MOST_ENDS = 3
@@ -98,7 +98,8 @@ async function recall($) {
 /** When the turn is over and its last message is drawn, whichever comes first. */
 function noteEnd() {
   if (!last?.text || !turn.answer?.endsWith(last.text)) return
-  // One turn can end twice with the same message, and with another box of the app.
+  // It is drawn often. But one turn can also end twice with the same message, and with another box of the app.
+  if (ends[0]?.id === last.id && ends[0].over === turn.over) return
   const others = ends.filter(({ id }) => id !== last.id)
   ends = [{ ...last, over: turn.over }, ...others].slice(0, MOST_ENDS)
 }
@@ -113,7 +114,7 @@ function placeOf({ question, asked }) {
   // Its words stand only in the app's box, or with marks between them. The hook has put it up after the end of its
   // turn, so an older one is of an earlier turn.
   const [end] = ends
-  return end?.over === turn.over && asked.at >= end.over && !links.has(end.id) ? end.id : undefined
+  return end?.over === turn.over && asked.at >= end.over && !end.isLinked ? end.id : undefined
 }
 
 /** Puts the link at each question that has come to the board from this chat. */
@@ -132,7 +133,11 @@ async function link($) {
   }
   const added = [...found].filter(isNew)
   if (added.length === 0) return
-  for (const [place, { id }] of added) links.set(place, id)
+  for (const [place, { id }] of added) {
+    links.set(place, id)
+    const end = ends.find((one) => one.id === place)
+    if (end) end.isLinked = true
+  }
   $.ui.invalidate('ui.render')
   await keepLinks($)
 }
