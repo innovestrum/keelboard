@@ -42,6 +42,17 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
     return middle(page, bin(id));
   }
 
+  /** Until the frame has the focus: on a slow computer it may not hear a press that comes with its first picture. */
+  async function pressInto(page, frame) {
+    await page.until("the template runs", `[...stages].some((stage) => stage.ready)`);
+    for (let n = 0; n < 20; n++) {
+      await clickAt(page, await middle(page, frame));
+      await seconds(0.2);
+      if (await page.get(`document.activeElement === ${frame}`)) return;
+    }
+    assert.fail(`the frame never gets the focus: ${await page.get("document.activeElement.outerHTML.slice(0, 200)")}`);
+  }
+
   return {
     async "remove: a press on another ask asks about that one, and opens and changes nothing"() {
       const page = await boardOf([["one"], ["two"], ["three"]]);
@@ -137,10 +148,8 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
         },
         "another window": () => page.get(`window.dispatchEvent(new Event("blur"))`),
         "a press in the frame of a template": async () => {
-          await page.until("the template runs", "opened.stage?.ready === true");
           await bringIntoSight(page, "one");
-          await clickAt(page, await middle(page, "opened.stage.frame"));
-          await page.until("the frame has the focus", `document.activeElement.matches(".stage .frame")`);
+          await pressInto(page, `opened.root.querySelector(".stage .frame")`);
           assert.equal(await page.get(ASKS), null, "it still asks");
           // From in there the bin takes the focus back to the page, or Escape would go to the template.
           await clickAt(page, await toBin(page, "two"));
@@ -177,9 +186,7 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
       page.url += "/#archive/done";
       await page.load();
       const frame = `document.querySelector("#archive-entry .stage .frame")`;
-      await page.until("the template runs", `${frame}?.getBoundingClientRect().height > 40`);
-      await clickAt(page, await middle(page, frame));
-      await page.until("the frame has the focus", `document.activeElement === ${frame}`);
+      await pressInto(page, frame);
       await clickAt(page, await toBin(page, "two"));
       assert.deepEqual(await page.get(ASKS), ["two", BARE]);
       await page.press("Escape");
