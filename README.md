@@ -45,7 +45,7 @@ Some questions need more than words. An agent can show you:
 - **Before and after:** two pictures side by side, or one in place of the other at a click.
 - **A gallery:** several pictures, clips or sounds, and you choose one or several.
 - **A table:** the numbers behind each option.
-- **A form of your own:** if nothing else fits, ask an agent to make one, like the one with the slider.
+- **A form of your own:** if nothing else fits, an agent can make one, like the one with the slider.
   You see it on the board first, and your project uses it only after your yes. It is shut off from the
   rest of the page, and only you can send.
 
