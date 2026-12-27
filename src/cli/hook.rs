@@ -14,8 +14,8 @@ use super::agent::{note, say, Arguments};
 use super::{Command, UsageError};
 use crate::client::text::plain;
 use crate::hook::{
-    answers, ask_user_question, chat_went_on, question_in_text, say_where, start_board, tell_rule,
-    Begun, Left,
+    answers, ask_user_question, chat_went_on, pane, question_in_text, say_where, start_board,
+    tell_rule, Begun, Left,
 };
 
 pub(super) const HELP: &str = "\
@@ -26,6 +26,7 @@ usage: keelboard hook start-board
        keelboard hook chat-went-on
        keelboard hook question-in-text --wait <time>
        keelboard hook answers --wait <time>
+       keelboard hook pane
 
 For Claude Code's plugin, which starts them. Each reads the hook's JSON on standard input, and says on
 standard error what was in the way. In a project that the owner has left out they do nothing.
@@ -52,6 +53,9 @@ other case the exit code is 0.
 answers waits, in the background too, for what the owner says to the asks that this session has put on the
 board itself, and wakes Claude with it in the same way. It changes none of them. One waits for each session,
 and it ends once none of its asks is open. While the agent waits with `inbox --wait`, it leaves that to it.
+
+pane reads nothing. It prints where the board is and the words for the pane beside the chat, or nothing if there
+is to be none.
 ";
 
 const WAKES: u8 = 2;
@@ -65,6 +69,7 @@ pub enum HookCommand {
     ChatWentOn,
     QuestionInText { wait: Duration },
     Answers { wait: Duration },
+    Pane,
 }
 
 pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
@@ -83,6 +88,7 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Usa
         ("tell-rule", None) => Ok(HookCommand::TellRule),
         ("say-where", None) => Ok(HookCommand::SayWhere),
         ("chat-went-on", None) => Ok(HookCommand::ChatWentOn),
+        ("pane", None) => Ok(HookCommand::Pane),
         _ => Err(UsageError::Hook),
     }
     .map(Command::Hook)
@@ -108,6 +114,11 @@ impl HookCommand {
             }
             HookCommand::ChatWentOn => chat_went_on(input, say)?,
             HookCommand::StartBoard => start_with_the_session(input),
+            HookCommand::Pane => {
+                if let Some(about) = pane() {
+                    say(&about).map_err(Left::Input)?;
+                }
+            }
             HookCommand::TellRule => match tell_rule(input) {
                 Ok(Some(rule)) => say(&rule).map_err(Left::Input)?,
                 Ok(None) => {}

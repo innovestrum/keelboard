@@ -8,7 +8,8 @@
 //!
 //! What Claude puts on the board itself has a hook that only waits for the answer, [`answers`] in [`pushed`].
 //!
-//! One more is there for the board itself, [`start_board`] (ADR-0025).
+//! One more is there for the board itself, [`start_board`] (ADR-0025), and one for the pane beside the chat, [`pane()`]
+//! (ADR-0030).
 
 use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
@@ -32,10 +33,13 @@ use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_C
 mod app;
 mod in_text;
 mod message;
+mod pane;
 mod pushed;
 mod talk;
 
 pub use in_text::question_in_text;
+pub(crate) use pane::is_pane_on;
+pub use pane::pane;
 pub use pushed::answers;
 
 const TOOL: &str = "AskUserQuestion";

@@ -28,7 +28,7 @@ Does it say `no program`? Then [get one](#3-get-the-program) first, or a newer o
 
 Else say in a few short lines: the board's address; what this project is called there, and its folders if there are several; what they are asked about; the templates, "ways to show a question"; and who can open the board, only this computer or other devices too, with a key.
 
-Then end your message with one question: what would they like to change? Say in half a line what there is, and that nothing has to be. If they have said it already, do that and don't ask. After a change say in a line how it is now, no more.
+Then end your message with one question: what would they like to change? Say in half a line what there is, and that nothing must be. If they have said it already, do that and don't ask. After a change say in a line how it is now, no more.
 
 `keelboard` below is the program from the line `program`, with its whole path. Run it in the project's folder. If it doesn't know a command, or the state above has no line `rule` though the board answers, the program or the board is older than this plugin: offer [a newer one](#3-get-the-program).
 
@@ -42,11 +42,11 @@ Then end your message with one question: what would they like to change? Say in 
 
 **Two folders that are one project:** `keelboard join --with <the other folder>`, in the one that is to go along. Before that tell them, and wait for their yes: what this folder's project has asked stays on the board under its old name, and no agent reads new answers there. `keelboard mine` in the folder shows what is open: they had better answer that first. `keelboard join --apart` makes it a project of its own again, with all it had on this board. A board that the folder has for itself isn't used any more: say that before, too.
 
-**Leave this project out:** `keelboard disconnect`. Its questions are kept, and `keelboard join` brings it back. **A board of its own:** `keelboard connect`. Its new questions go there, and the old ones stay where they are. The rule and changed templates don't come along: offer to set them there again.
+**Leave this project out:** `keelboard disconnect`. `keelboard join` brings it back with its questions. **A board of its own:** `keelboard connect`. Its new questions go there, and the old ones stay where they are. The rule and changed templates don't come along: offer to set them there again.
 
 **The language of the page,** for all projects: `keelboard board KEELBOARD_LANGUAGE=uk`, or `ru`, `en`.
 
-**Answers that wake a closed session,** which then works and uses tokens with nobody there: `KEELBOARD_WAKE=off` behind `keelboard board` for all projects, or behind `keelboard join` for this one.
+**Answers that wake a closed session,** which then uses tokens with nobody there: `KEELBOARD_WAKE=off` behind `keelboard board` for all projects, or `keelboard join` for this one. **What shows beside the chat:** `KEELBOARD_PANE=off`, likewise.
 
 **Their phone, or another computer:**
 1. Ask how it reaches this computer. Recommend **Tailscale** or another tunnel: it is encrypted. In the same Wi-Fi it works too, but whoever listens there reads along, the key as well.
@@ -59,7 +59,7 @@ Then end your message with one question: what would they like to change? Say in 
 
 **A newer program:** the end of [3](#3-get-the-program).
 
-**A board in Docker** that is to be the one for all projects: `docker ps --filter name=keelboard`, then `keelboard board KEELBOARD_URL=http://127.0.0.1:8080`, with its port.
+**A board in Docker** as the one for all projects: `docker ps --filter name=keelboard`, then `keelboard board KEELBOARD_URL=http://127.0.0.1:8080`, with its port.
 
 Anything else: https://github.com/innovestrum/keelboard/blob/main/docs/run.md
 

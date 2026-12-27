@@ -18,6 +18,7 @@ use crate::config::{
     has_home_bind, home_folder, switch, Address, ClientConfig, ClientConfigError, Settings,
     HOME_BIND, LANGUAGE, OUTSIDE_PORT, ROLE_NAME, WAKE,
 };
+use crate::hook::is_pane_on;
 use crate::model::Role;
 use crate::project::{self, Place, Project};
 
@@ -66,6 +67,7 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
     let is_out = matches!(place, Place::LeftOut | Place::Nowhere);
     findings.extend(about_project(&place));
     let (language, wake) = (language_of(&place), wake_of(&place));
+    let pane = pane_of(&place);
     let project = match place {
         Place::Own(project) => Some(project),
         Place::Member(_) => project::the_board(),
@@ -97,6 +99,7 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
         findings.extend(set_up_so(&client));
         findings.extend(language);
         findings.extend(wake);
+        findings.push(pane);
         findings.push(door(&address, &network_addresses(), try_at));
     }
     if let Some(port) = outside_port(project.as_ref()) {
@@ -196,6 +199,15 @@ fn wake_of(place: &Place) -> Option<Finding> {
         false => "off: a closed session has the owner's answer once it is opened again",
     };
     Some(Finding::good("wake", says.into()))
+}
+
+/// It is Claude Code's, whichever board the project is on (ADR-0030).
+fn pane_of(place: &Place) -> Finding {
+    let says = match is_pane_on(place) {
+        true => "Claude Code shows beside the chat what waits, and above the message box what the session itself has asked",
+        false => "off: Claude Code shows nothing of the board beside the chat",
+    };
+    Finding::good("pane", says.into())
 }
 
 /// What the owner can change about its asks. Nothing of an older board, which doesn't know the calls.

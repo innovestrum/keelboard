@@ -6,6 +6,14 @@ use serde_json::{Map, Value};
 const ENGLISH: &str = include_str!("page/words/en.json");
 /// What our parts and templates say in the frame of a template.
 const IN_FRAME: &str = "frame.";
+/// What the plugin says beside the chat (ADR-0030), and what it says as the page does.
+const IN_PANE: &str = "pane.";
+const ALSO_IN_PANE: [&str; 4] = [
+    "board.name",
+    "list.nothingShort",
+    "list.waitingAll",
+    "project.none",
+];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Language {
@@ -47,10 +55,16 @@ impl Language {
     }
 
     pub(crate) fn words_in_frame(self) -> Map<String, Value> {
+        self.words_with(|name| name.starts_with(IN_FRAME))
+    }
+
+    pub(crate) fn words_in_pane(self) -> Map<String, Value> {
+        self.words_with(|name| name.starts_with(IN_PANE) || ALSO_IN_PANE.contains(&name))
+    }
+
+    fn words_with(self, is_wanted: impl Fn(&str) -> bool) -> Map<String, Value> {
         let words = self.words().into_iter();
-        words
-            .filter(|(name, _)| name.starts_with(IN_FRAME))
-            .collect()
+        words.filter(|(name, _)| is_wanted(name)).collect()
     }
 }
 

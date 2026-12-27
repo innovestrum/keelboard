@@ -119,7 +119,7 @@ The other commands in `--help`, such as `role-token` and `export`, are for the b
 
 ## Claude Code plugin
 
-With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md)). The first answer counts, and the question goes away in the other place. Claude does nothing for it and spends no tokens on it. The plugin brings the command `/keelboard:settings`, a hook that starts the board, hooks for Claude's questions, the [MCP server](#mcp-server) and a short skill for asking.
+With it, a question that Claude asks by itself is in the chat and on the board at the same time, without a rule in the project ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md)). The first answer counts, and the question goes away in the other place. Claude does nothing for it and spends no tokens on it. The plugin brings the command `/keelboard:settings`, a hook that starts the board, hooks for Claude's questions, [a pane beside the chat](#what-waits-beside-the-chat), the [MCP server](#mcp-server) and a short skill for asking.
 
 ```sh
 claude plugin marketplace add innovestrum/keelboard
@@ -160,6 +160,17 @@ claude plugin install keelboard@keelboard
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. It needs 2.1.335 or newer: an older one doesn't take the asks back at Esc, and may handle the hook in the background wrongly.
+
+### What waits, beside the chat
+
+In every session a pane "Board" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing, and take no tokens: Claude doesn't get to see them.
+
+- **Closed, the pane stays closed** in that conversation. `/board` opens it again, also while Claude works. If a command or a skill of yours has that name already, it is `/keelboard-board`.
+- **To turn both off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next start of Claude Code on.
+- **You can't answer there,** only on the board or in the chat.
+- **In a terminal narrower than 144 columns** the pane waits until you type `/board`, and comes up above the message box.
+- **None of it is there** with `claude -p`, in a session in the background, in a project that is left out, with a board that takes a key, and if the program or the board is older than the plugin. The line is missing where a role or a token is set: the board doesn't know then which session asks.
+- **Nothing shows, and it should?** Begin a new session after an update of the plugin or the program, and look at the line `pane` of `keelboard doctor`. `disableAllHooks` in Claude Code's settings turns it off, together with the other hooks.
 
 ### Your answer wakes a closed session
 

@@ -1,6 +1,6 @@
 //! The Claude Code plugin in `plugin/` (ADR-0018): its files name each other, its texts stay small, and the
-//! line of its hook does no harm where the program is missing or older. `claude plugin validate` isn't in CI:
-//! run it by hand.
+//! line of its hook does no harm where the program is missing or older. CI also runs
+//! `claude plugin validate`, and the module's own tests, in `plugin/tests/`.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -101,6 +101,14 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
     assert_eq!(hooks["SessionStart"][1]["matcher"], "resume");
     let all = json_in("plugin/hooks/hooks.json").to_string();
     assert_eq!(all.matches("run.sh").count(), SHORT.len() + LONG.len());
+}
+
+/// The pane (ADR-0030). What is in the module `plugin/tests/` drives, with a Claude Code that CI fetches.
+#[test]
+fn the_module_is_named_beside_the_hooks_and_is_there() {
+    let hooks = json_in("plugin/hooks/hooks.json");
+    assert_eq!(hooks["modules"], json!(["./register.js"]));
+    assert!(root("plugin/hooks/register.js").exists());
 }
 
 /// Every session pays for the description, and one that uses the skill for the rest.

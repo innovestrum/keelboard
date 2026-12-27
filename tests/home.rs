@@ -161,7 +161,12 @@ impl Served {
 
     /// All that reads or writes for the owner, the reads without a body.
     fn owners(&self) -> Vec<(String, Value)> {
-        let read = ["/api/board", "/api/board?since=0", &self.file];
+        let read = [
+            "/api/board",
+            "/api/board?since=0",
+            "/api/waiting",
+            &self.file,
+        ];
         let answer = json!({ "choice": "a", "for": T1, "askVersion": 1 });
         let write = [
             ("/api/asks/q/answer", answer.clone()),
@@ -819,6 +824,31 @@ fn home_gives_out_nothing_that_opens_the_outside_door() {
     assert_eq!(send(board.outside(), &line, &[], "").status, 404);
     let tunnelled = ["Host: board.example"];
     assert_eq!(send(board.home(), &line, &tunnelled, "").status, 421);
+}
+
+/// The desktop app draws no link to 127.0.0.1, and the page has its settings there.
+#[test]
+fn a_link_to_localhost_leads_to_this_computers_own_address_and_nowhere_else() {
+    let board = Served::new();
+    let leads = |headers: &[&str]| {
+        let reply = board.get("/open?to=https://evil.example", headers);
+        let to = reply
+            .head
+            .lines()
+            .find_map(|l| l.strip_prefix("location: "));
+        (reply.status, to.unwrap_or_default().to_owned())
+    };
+    for (host, to) in [
+        ("Host: localhost:8099", "http://127.0.0.1:8099/"),
+        ("Host: LOCALHOST", "http://127.0.0.1/"),
+        ("Host: [::1]:8099", "http://127.0.0.1:8099/"),
+        ("Host: [::1]", "http://127.0.0.1/"),
+    ] {
+        assert_eq!(leads(&[host]), (302, to.into()), "{host}");
+    }
+    assert_eq!(leads(&["Host: evil.example:8080"]).0, 421);
+    let outside = send(board.outside(), "GET /open", &[], "");
+    assert_eq!(outside.status, 404);
 }
 
 #[test]

@@ -3,5 +3,7 @@
 *.db-wal
 *.db-shm
 /.claude/worktrees/
+# Claude Code writes it where a plugin is loaded with --plugin-dir.
+/plugin/tsconfig.json
 /.claude/settings.local.json
 __pycache__/
