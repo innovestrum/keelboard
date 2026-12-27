@@ -163,13 +163,14 @@ claude plugin install keelboard@keelboard
 
 ### What waits, beside the chat
 
-In every session a pane "Board" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing, and take no tokens: Claude doesn't get to see them.
+In every session a pane "Board" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing. Below each question of the chat that is on the board stands a short link to it, "On the board ↗". It stays there, and after your answer it leads into the archive. None of it takes tokens: Claude doesn't get to see it.
 
 - **Closed, the pane stays closed** in that conversation. `/board` opens it again, also while Claude works. If a command or a skill of yours has that name already, it is `/keelboard-board`.
-- **To turn both off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next start of Claude Code on.
+- **To turn all of it off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next start of Claude Code on.
 - **You can't answer there,** only on the board or in the chat.
 - **In a terminal narrower than 144 columns** the pane waits until you type `/board`, and comes up above the message box.
-- **None of it is there** with `claude -p`, in a session in the background, in a project that is left out, with a board that takes a key, and if the program or the board is older than the plugin. The line is missing where a role or a token is set: the board doesn't know then which session asks.
+- **None of it is there** with `claude -p`, in a session in the background, in a project that is left out, with a board that takes a key, and if the program or the board is older than the plugin. The line and the links are missing where a role or a token is set: the board doesn't know then which session asks.
+- **"hooks module did not load" in the chat:** this Claude Code is too old. The rest of the plugin goes on; update it.
 - **Nothing shows, and it should?** Begin a new session after an update of the plugin or the program, and look at the line `pane` of `keelboard doctor`. `disableAllHooks` in Claude Code's settings turns it off, together with the other hooks.
 
 ### Your answer wakes a closed session

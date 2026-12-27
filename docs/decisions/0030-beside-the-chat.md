@@ -1,7 +1,7 @@
 # 0030: What waits, beside the chat
 
 - Status: Accepted (owner, 2026-12-27, [after the trial in their app](https://github.com/innovestrum/keelboard/issues/235#issuecomment-8130588351))
-- Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"
+- Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"; and on the link in the chat (2026-12-27), "We should leave a short link to the question on the board somewhere in the chat"
 - Builds on: [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0025](0025-one-board-for-all-projects.md), [0026](0026-roles-and-sessions.md)
 - Changes: 0018 has only commands of ours in the plugin, and now it has a module too. Two routes beside those of [0009](0009-default-page-and-api.md)
 
@@ -13,6 +13,7 @@ A question that waits on the board shows in its own chat, folded away in the des
 
 - **A pane, "Board",** opens by itself beside the chat, with all that waits, by project, and who asks. `/board` brings it back at no cost in tokens. In a terminal narrower than 144 columns Claude Code holds it back until `/board`.
 - **A line above the message box,** while a question of this very session waits: its text and a link to it, or how many there are and a link to the first. It is there with the pane closed too.
+- **A short link in the chat,** "On the board ↗", below each question of the chat that is on the board. It leads to the ask, and into the archive once that is answered, and it stays there with the pane closed and in the next process.
 - **It only reads.** No button answers: a program would answer for the owner ([0010](0010-tools-first.md), [0020](0020-trace-of-an-answer.md)). Claude gets nothing of it, and texts of asks are plain text without control characters or signs that turn the direction around.
 
 ### Where the board is
@@ -36,6 +37,15 @@ One request is held for both the pane and the line. With the pane closed, or in 
 
 A session that has a set role or a token (`KEELBOARD_ROLE_NAME`, `KEELBOARD_TOKEN_FILE`) isn't known to the board ([0026](0026-roles-and-sessions.md)), so it has the pane and never the line.
 
+### The link in the chat
+
+Claude Code asks a module how to draw each message, and lets it put something of its own below Claude Code's drawing. So the message keeps its look, its Markdown and what is copied of it, and Claude gets nothing of the link.
+
+- **Which question is on the board** the route says: an ask of the caller's own session that a hook has put up has `asked`, with `in`, `message` or `dialog`, and `at`, when. One that Claude has pushed has none, for Claude names it with its link itself.
+- **Which message it is** the module finds out: of those with which the last three turns ended, the one with the question's words. If they stand only in the app's box, it is the message of the turn that has just ended, if this end has given it no link yet and the ask is newer than that end. That takes the board's clock for the same as Claude Code's: with one in Docker whose clock lags, such a question has no link. For a dialog it is the call with these questions, and the link stands below its answer; of several questions the first has it. In doubt there is no link.
+- **What it has found it keeps** in its store, for each conversation the newest 100, for as long as "closed" below. The id of a message is the same in the next process.
+- **The hook's line "Also on the board: …" stays:** the hook can't know whether anything is drawn, and there is no link in an older Claude Code, with the switch off or in `claude -p`.
+
 ### `GET /open`
 
 The desktop app draws a link only to `https` and to `http://localhost`. To a browser that is another place than `127.0.0.1`: what the owner has set, and the answers that they haven't sent, would be missing there. So the links lead to `http://localhost:<port>/open#<id>`, and the board leads on to `http://127.0.0.1:<port>/`; the browser takes the part behind the `#` along. Only the home door has it, it takes nothing but the port out of `Host`, and it leads nowhere else.
@@ -43,7 +53,7 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 ### Closed, and off
 
 - **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that, and `/resume` goes by what was said of the conversation it leads to. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing.
-- **`KEELBOARD_PANE=off`** behind `keelboard board` is for all projects, behind `keelboard join` for one, and what a project says goes first. It takes the line away as well: whoever wants none of it says so once.
+- **`KEELBOARD_PANE=off`** behind `keelboard board` is for all projects, behind `keelboard join` for one, and what a project says goes first. It takes the line and the links away as well: whoever wants none of it says so once.
 
 ## Rejected
 
@@ -53,17 +63,20 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 - **Tool hooks in the module, to see when something is pushed:** they stand in the way of each call of a tool. That Claude works is enough to know.
 - **Opening `localhost` itself:** two places with settings, and the owner in the wrong one.
 - **A second command, `/keelboard:board`:** those are prompts and cost a turn. If `/board` is taken, the command is `/keelboard-board`.
+- **The link in the hook's line in place of the module's:** the desktop app folds that line away.
+- **The board keeps the message's id with the ask:** the hook that puts a question up doesn't know it, and no other client has one.
 - **Buttons that answer, and the whole page in the pane:** the first see above, and a module can't draw a web page.
 
 ## Failure and abuse cases
 
-- **A crash or kill mid-operation:** nothing is kept but "closed". A board that restarts is asked again after a second, and is off after the second failure. If the module fails, Claude Code skips it and all else goes on.
+- **A crash or kill mid-operation:** nothing is kept but "closed" and the links. A board that restarts is asked again after a second, and is off after the second failure. If the module fails, Claude Code skips it, says so in the chat, and all else goes on.
 - **A concurrent or repeated call:** the pane is opened by its name, so there is one. A reply that comes after its request was given up is dropped. Two sessions write two keys.
 - **A hostile or malformed input:** an ask's id gets into a link only if it looks like one. A website reaches neither route: `/api/waiting` is refused as `/api/board` is, and `/open` tells it nothing. A repository can bring `KEELBOARD_URL` along, and with it a board of its own choice on this computer, as for every hook.
-- **A resource exhausted:** one connection for each session that shows the pane, of the 256 of a door. Each change of the board reads its open asks once for each of them. The pane lists 50 asks and says how many more there are: past its limits Claude Code would draw nothing.
+- **A resource exhausted:** one connection for each session that shows the pane, of the 256 of a door. Each change of the board reads its open asks once for each of them. Of a conversation with 4,000 messages the prompt is there as soon as without the links, and the old messages 0.04 to 0.16 s later: they wait for the module's answer. A change of the board draws the pane and the line again, and the messages only if it brings a link. The pane lists 50 asks and says how many more there are: past its limits Claude Code would draw nothing.
+- **A Claude Code from before modules:** the plugin's other hooks go on. Some of those try modules already if Anthropic has turned that on for them, and 2.1.260 then says in the chat that the "hooks module did not load". We leave it: the plugin needs 2.1.335 in any case.
 
 ## Compliance
 
 - `tests/pane.rs`: what the route says and what not, the wait, the ways to the board, the switches, and that the words which the module asks for are there in each language. `tests/home.rs` and `tests/door.rs` send all their visitors to the route, and `tests/home.rs` has `/open`.
-- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
+- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not, and which message gets a link and which none. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
 - **By hand after a change of the module:** that the pane opens by itself and what it looks like, in a terminal and in the app. The kit doesn't show either.

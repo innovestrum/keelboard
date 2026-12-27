@@ -660,5 +660,6 @@
     "one": "{n} question of this chat waits on the board",
     "other": "{n} questions of this chat wait on the board"
   },
+  "pane.link": "On the board ↗",
   "pane.open": "Open"
 }

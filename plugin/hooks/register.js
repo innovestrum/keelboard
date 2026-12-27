@@ -1,7 +1,7 @@
 // What waits on the board, beside the chat (ADR-0030): a pane with all of it, and a line above the message box while a
 // question of this very session is there. It only reads, by one request that the board holds until there is something
 // else to show, and Claude gets nothing of it. Where anything is in the way, nothing is drawn and nothing is said.
-import { linkTo, speaker, taken } from './waiting.js'
+import { linkTo, plain, speaker, taken } from './waiting.js'
 
 const PANE = 'keelboard'
 const SOON = 1_000
@@ -14,6 +14,12 @@ const MOST = 50
 const KEPT = 30 * 24 * 60 * 60 * 1_000
 /** In the plugin's own store, with the session behind it: the owner has closed the pane there. */
 const CLOSED = 'closed:'
+
+/** In the same way: where in the chat its questions stand, `{ at, links: [[<id of a message or call>, <id of an ask>]] }`. */
+const LINKS = 'links:'
+/** So many of them for each conversation, the newest. */
+const MOST_LINKS = 100
+const DIALOG = 'AskUserQuestion'
 
 /** What the program has said: `{ board, language, words }`. */
 let about = null
@@ -34,8 +40,25 @@ let isPaneClosed = false
 let hasOwn = false
 /** The turns that run or have just ended, those of subagents too: they ask in the session's name. */
 const turns = new Set()
+/** What has a question on the board, by the id under which Claude Code draws it. It is the same in the next process. */
+let links = new Map()
+/** The main conversation's last turn, once it is over: when, and what Claude has answered. */
+const turn = { over: 0, answer: null }
+/** The messages with which the last turns ended, `{ id, text, over, isLinked }`, the newest first. */
+let ends = []
+/** So many: the hook that puts a question up can be later than the beginning of the next turn. */
+const MOST_ENDS = 3
+/** The message of this turn that was drawn last for the first time, `{ id, text }`, and the ids of all. */
+let last = null
+const drawn = new Set()
+/** The calls that ask in a dialog: the id of each, with its questions. A hook adds to them that they are on the board. */
+const dialogs = new Map()
 /** `/board`, or the longer one if another plugin or a skill of the owner's has that. */
 let command = null
+
+/** The pane and the line read it, so a change of the board draws these two again and not the whole conversation. */
+const CHANGES = { plugin: 'keelboard', key: 'changes' }
+let changes = 0
 
 const waits = () => (seen?.isUp ? seen.projects.flatMap(({ asks }) => asks) : [])
 const ownOnes = () => waits().filter(({ question }) => question)
@@ -57,7 +80,92 @@ async function begin($) {
   hasAsked = true
   session = await $.session.id()
   about = await askProgram($)
-  if (about) watch($)
+  if (!about) return
+  watch($)
+  await recall($)
+}
+
+/** The links of this conversation, from an earlier process. */
+async function recall($) {
+  const id = session
+  const kept = await $.store.get(LINKS + id)
+  // By now it can be at the next one.
+  if (session !== id) return
+  links = new Map([...(kept?.links ?? []), ...links])
+  if (links.size > 0) $.ui.invalidate('ui.render')
+}
+
+/** When the turn is over and its last message is drawn, whichever comes first. */
+function noteEnd() {
+  if (!last?.text || !turn.answer?.endsWith(last.text)) return
+  // It is drawn often. But one turn can also end twice with the same message, and with another box of the app.
+  if (ends[0]?.id === last.id && ends[0].over === turn.over) return
+  const others = ends.filter(({ id }) => id !== last.id)
+  ends = [{ ...last, over: turn.over }, ...others].slice(0, MOST_ENDS)
+}
+
+/** The id under which this question is drawn, if that is known by now. */
+function placeOf({ question, asked }) {
+  if (asked.in === 'dialog') {
+    return [...dialogs].findLast(([, texts]) => texts.some((text) => text.startsWith(question)))?.[0]
+  }
+  const said = ends.find(({ text }) => text.includes(question))
+  if (said) return said.id
+  // Its words stand only in the app's box, or with marks between them. The hook has put it up after the end of its
+  // turn, so an older one is of an earlier turn.
+  const [end] = ends
+  return end?.over === turn.over && asked.at >= end.over && !end.isLinked ? end.id : undefined
+}
+
+/** Puts the link at each question that has come to the board from this chat. */
+async function link($) {
+  const found = new Map()
+  for (const ask of ownOnes().filter(({ asked }) => asked)) {
+    const place = placeOf(ask)
+    const other = found.get(place)
+    // Of several in one dialog the first. At a message the newest: it has taken the place of the one before.
+    if (place && (!other || (ask.asked.in === 'message' && ask.asked.at > other.asked.at))) found.set(place, ask)
+  }
+  const isNew = ([place, { id, asked }]) => {
+    if (!links.has(place)) return true
+    const end = ends.find((one) => one.id === place)
+    return links.get(place) !== id && asked.in === 'message' && asked.at >= end?.over
+  }
+  const added = [...found].filter(isNew)
+  if (added.length === 0) return
+  for (const [place, { id }] of added) {
+    links.set(place, id)
+    const end = ends.find((one) => one.id === place)
+    if (end) end.isLinked = true
+  }
+  $.ui.invalidate('ui.render')
+  await keepLinks($)
+}
+
+/** Like the next one it begins with whose it is: a moment later the process can be at another conversation. */
+async function keepLinks($) {
+  const [key, mine] = [LINKS + session, links]
+  const at = await prune($)
+  await $.store.set(key, { at, links: [...mine].slice(-MOST_LINKS) })
+}
+
+/** Claude Code's own drawing with the link below, or without one as it is. */
+async function withLink($, e, next) {
+  const ask = about && links.get(e.requestId)
+  const theirs = await next(e)
+  if (!ask) return theirs
+  const { Box, Text, Link } = $.ui.resolve(e)
+  return Box({
+    flexDirection: 'column',
+    children: [
+      theirs,
+      Box({
+        // Under the words, which stand behind a bullet there.
+        paddingLeft: e.surface === 'terminal' ? 2 : 0,
+        children: [Text({ dimColor: true, children: [Link({ href: linkTo(about.board, ask), label: say('pane.link') })] })],
+      }),
+    ],
+  })
 }
 
 /** When it is known for the first time that there is a board, on or off. */
@@ -83,7 +191,8 @@ const openPane = ($) => $.ui.open({ id: PANE, title: say('board.name'), columns:
 function show($, next) {
   if (JSON.stringify(next) === JSON.stringify(seen)) return
   seen = next
-  $.ui.invalidate('ui.render')
+  changes += 1
+  $.state.set(CHANGES, changes).catch(() => {})
 }
 
 /** One question to the board. With a version it answers once there is something else to show, or after 25 s. */
@@ -138,6 +247,7 @@ async function look($, mine) {
     about.language = reply.language
     show($, { isUp: true, projects })
     hasOwn = ownOnes().length > 0
+    await link($).catch(() => {})
   } catch {
     if (watching !== mine) return
     // Without a version it answers at once when it is back.
@@ -160,7 +270,15 @@ async function look($, mine) {
 /** The process is at another conversation now. */
 async function moveTo($, { session_id: id, source }) {
   session = id
+  turn.answer = null
+  last = null
+  ends = []
+  // A fork begins with all that was said before.
+  if (source !== 'fork') links = new Map()
   if (!about) return
+  if (source === 'fork' && links.size > 0) await keepLinks($)
+  else await recall($)
+  if (session !== id) return
   watching?.abort()
   watching = null
   version = null
@@ -172,18 +290,27 @@ async function moveTo($, { session_id: id, source }) {
     if (isPaneClosed) await keepClosed($)
     return
   }
-  isPaneClosed = Boolean(await $.store.get(CLOSED + session))
+  const wasClosed = Boolean(await $.store.get(CLOSED + id))
+  if (session !== id) return
+  isPaneClosed = wasClosed
   if (!isPaneClosed) return openPane($)
   isPaneDrawn = false
   await $.ui.close({ id: PANE })
 }
 
 async function keepClosed($) {
+  const key = CLOSED + session
+  await $.store.set(key, await prune($))
+}
+
+/** Takes out of the store what is older than any conversation. Returns the time. */
+async function prune($) {
   const now = await $.clock.now()
-  await $.store.set(CLOSED + session, now)
   for (const key of await $.store.keys()) {
-    if (key.startsWith(CLOSED) && now - (await $.store.get(key)) > KEPT) await $.store.delete(key)
+    const kept = await $.store.get(key)
+    if (now - (kept?.at ?? kept) > KEPT) await $.store.delete(key)
   }
+  return now
 }
 
 export function register(on) {
@@ -206,7 +333,20 @@ export function register(on) {
   // While Claude works, something can go up at any moment. Else nothing is asked with the pane closed.
   on('turn.start', ($, e, next) => {
     turns.add(e.turnId)
+    if (!e.agentId) {
+      turn.answer = null
+      last = null
+    }
     watch($)
+    return next(e)
+  })
+
+  // Before the hook that puts the question up, which gets the same message.
+  on('classic.Stop', async ($, e, next) => {
+    turn.over = await $.clock.now()
+    turn.answer = plain(e.last_assistant_message)
+    noteEnd()
+    $.clock.after(1, () => link($).catch(() => {}))
     return next(e)
   })
 
@@ -244,7 +384,33 @@ export function register(on) {
     return closed
   })
 
+  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
+    const { requestId: id } = e
+    if (!drawn.has(id) || id === last?.id) {
+      const isNew = !drawn.has(id)
+      drawn.add(id)
+      last = { id, text: plain(e.props.text) }
+      noteEnd()
+      // The question can be on the board by now.
+      if (isNew && turn.answer) $.clock.after(1, () => link($).catch(() => {}))
+    }
+    return withLink($, e, next)
+  })
+
+  // The dialog itself says where it is, too. What stays of it in the chat is the answer.
+  on('ui.render', { component: ['ToolUse', 'ToolResult'], props: { tool: DIALOG } }, ($, e, next) => {
+    const { tool_use_id: id, input } = e.props
+    if (e.component === 'ToolResult') return withLink($, e, next)
+    if (!dialogs.has(id)) {
+      const questions = Array.isArray(input?.questions) ? input.questions : []
+      dialogs.set(id, questions.map((one) => plain(one?.question)))
+      $.clock.after(1, () => link($).catch(() => {}))
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    await $.state.get(CHANGES)
     const own = ownOnes()
     if (own.length === 0 || e.props.hasSurvey) return next(e)
     const { Box, Text, Link } = $.ui.resolve(e)
@@ -265,6 +431,7 @@ export function register(on) {
     isPaneDrawn = true
     isInTerminal = e.surface === 'terminal'
     watch($)
+    await $.state.get(CHANGES)
     const { Box, Text, Link } = $.ui.resolve(e)
     const line = (text, props = {}) => Text({ ...props, children: [text] })
 
