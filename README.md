@@ -26,8 +26,8 @@ one place. You choose an answer, and the agent goes on.
 
 This is the real page: a small garden shop and three invented neighbours, all on one board. Each
 project has a coloured mark, and each question shows which project it is from, and which of its
-agents asks if there are several. The page calls a question an **ask**, and you can answer all of them
-[without the mouse](docs/run.md#answer-with-the-keyboard).
+agents asks if there are several. “All projects” opens the list, if you want to look at one alone. The page
+calls a question an **ask**, and you can answer all of them [without the mouse](docs/run.md#answer-with-the-keyboard).
 
 <p align="center">
   <picture>

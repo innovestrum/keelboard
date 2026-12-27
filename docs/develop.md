@@ -90,7 +90,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 
 ## How light and fast it is
 
-The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 with keelboard at `bebcdda` on an Apple M2 Max, macOS 27.3, Docker 29.10 in OrbStack, while the computer was busy with other work. A row or a value with † is from 2026-12-25, at `edcb3ce`: a time isn't worth measuring while other work holds up the whole computer. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
+The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 with keelboard at `bebcdda` on an Apple M2 Max, macOS 27.3, Docker 29.10 in OrbStack, while the computer was busy with other work. A row or a value with † is from 2026-12-25, at `edcb3ce`, and wasn't measured again. Don't time anything while other work holds up the whole computer: the same program then took from 13 to 229 ms to start, in medians of ten. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
 
 | What | Value | How |
 |---|---|---|
@@ -105,7 +105,7 @@ The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 
 | The owner's answer reaches a waiting agent † | 2.9 ms, 95% within 6.2, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, median of 50 |
 | An agent puts up an ask † | 3.9 ms in Docker, 0.5 without | `POST /api/agent/push`, median of 100 |
 
-Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The board in use is the owner's own on that day, with agents asking on it; what they did wasn't recorded, so its two numbers show the size and can't be repeated exactly. The answer wasn't timed in Docker. `cargo run --release --example demo` needs no key, so it can be timed without Docker on a board that goes away; it is the way of the answer alone, from the request that Send makes, without the drawing on the page.
+Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The board in use is the owner's own on 2026-12-25, with agents asking on it; what they did wasn't recorded, so its two numbers show the size and can't be repeated exactly. The answer wasn't timed in Docker. `cargo run --release --example demo` needs no key, so it can be timed without Docker on a board that goes away; it is the way of the answer alone, from the request that Send makes, without the drawing on the page.
 
 ## The README and its pictures
 
@@ -119,7 +119,7 @@ The README is for somebody who has never heard of keelboard: common words, short
 
 `assets/*.png` are the real page at double density, light and dark. A change that can be seen in them brings new ones.
 
-- **`page`** is a board of its own, with its own `HOME` and port. Four folders are on it with `keelboard join KEELBOARD_PROJECT_NAME=…`: Café Linden first, so that two projects stand side by side on a phone, then the garden shop, a trip planner and a music school. The shop's asks are those of the demo, pushed with `--role`. An `inbox --wait` runs, so an agent is listening. The window is 1320 × 790 px: any narrower, and the line with the project, the role and the time breaks; any lower, and the list of the keys is cut.
+- **`page`** is a board of its own, with its own `HOME` and port. Four folders are on it with `keelboard join KEELBOARD_PROJECT_NAME=…`: Café Linden first, so that two projects stand side by side on a phone, then the garden shop, a trip planner with two asks and a music school. The shop has four of the demo's asks, in this order: `guest-orders` with its chart, pushed with `--role Product`, `second-provider` (Engineering), `large-plants` (Product) and `plant-page` (Design), and three more that are settled with `relay`. An `inbox --wait` with the role Product runs, so an agent is listening. The first option of `guest-orders` is chosen. The window is 1320 × 790 px: any narrower, and the line with the project, the role and the time breaks; any lower, and the list of the keys is cut.
 - **`page-phone`** is the same in 390 × 800 with touch in place of a mouse, or the options have numbers there too.
 - **The others** are the middle column of the demo in a window of 1000 × 760. `form` is [free-delivery.html](examples/free-delivery.html), saved on the demo's board and accepted there on the page.
 - **Double density** comes from Chrome's `--force-device-scale-factor=2`. Emulated, a chart or a template is drawn at half its width.
