@@ -8,13 +8,13 @@ const WORDS = {
   en: {
     'board.name': 'Board', 'list.nothingShort': 'Nothing waits', 'list.waitingAll': { one: '{n} ask waits', other: '{n} asks wait' },
     'project.none': 'Unnamed', 'pane.command': 'Show it', 'pane.looking': 'Looking…', 'pane.off': 'It is off', 'pane.all': 'Whole board',
-    'pane.more': 'and {n} more', 'pane.own': 'Waits: “{question}”', 'pane.owns': { one: '{n} question waits', other: '{n} questions wait' }, 'pane.open': 'Open',
+    'pane.more': 'and {n} more', 'pane.own': 'Waits: “{question}”', 'pane.owns': { one: '{n} question waits', other: '{n} questions wait' }, 'pane.open': 'Open', 'pane.link': 'On the board',
   },
   uk: {
     'board.name': 'Дошка', 'list.nothingShort': 'Нічого не чекає',
     'list.waitingAll': { one: '{n} питання чекає', few: '{n} питання чекають', many: '{n} питань чекають' },
     'project.none': 'Без назви', 'pane.command': 'Показати', 'pane.looking': 'Дивлюся…', 'pane.off': 'Не запущена', 'pane.all': 'Уся дошка',
-    'pane.more': 'і ще {n}', 'pane.own': 'Чекає: «{question}»', 'pane.owns': { one: '{n} чекає', few: '{n} чекають', many: '{n} чекають' }, 'pane.open': 'Відкрити',
+    'pane.more': 'і ще {n}', 'pane.own': 'Чекає: «{question}»', 'pane.owns': { one: '{n} чекає', few: '{n} чекають', many: '{n} чекають' }, 'pane.open': 'Відкрити', 'pane.link': 'На дошці',
   },
 }
 const TOLD = { board: 'http://127.0.0.1:18235', language: 'en', words: WORDS }
@@ -71,7 +71,7 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
   on('ui.panes', () => ({ value: [{ id: 'keelboard', title: '', isShown: world.isShown, isFocused: false, isPlaced: true }] }))
   on('http.fetch', async ($, e) => {
     world.asked.push({ url: (e.init?.method ?? 'GET') + ' ' + e.url, from: e.init?.headers?.['Keelboard-From'] })
-    if (e.url.includes('?since=') && world.board) await new Promise<void>((go) => held.push(go))
+    if (e.url.endsWith('?since=' + (world.board as { version?: string } | null)?.version)) await new Promise<void>((go) => held.push(go))
     if (world.board === null) return { deny: 'nobody there' }
     const status = typeof world.board === 'number' ? world.board : 200
     return { value: { status, ok: status === 200, headers: {}, text: status === 200 ? JSON.stringify(world.board) : '' } }
@@ -187,7 +187,7 @@ test('with nobody to draw for, not even the program runs, until the app is there
 })
 
 test('a pane that the owner has closed stays closed in the next process, and /board brings it back', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': 1 } })
+  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
   await started($, world)
   expect([world.opened, world.commands]).toEqual([0, ['board']])
   // With the pane closed and nothing of the session on the board, one look was all.
@@ -198,7 +198,7 @@ test('a pane that the owner has closed stays closed in the next process, and /bo
 })
 
 test('while Claude works the board is asked, and a while after that no more', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': 1 } })
+  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
   await started($, world)
   await $.turn.start({ turnId: 't', text: 'x' })
   await world.clock.advance(5)
@@ -217,7 +217,7 @@ test('while Claude works the board is asked, and a while after that no more', as
 })
 
 test('the line is back after the board was off, with the pane closed and Claude idle', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
+  const world = around(on, { store: { 'closed:s1': { at: 1 } }, board: reply([OWN]) })
   await started($, world)
   world.changes(null)
   for (let tries = 0; tries < 4; tries += 1) await world.clock.advance(5_100)
@@ -231,7 +231,7 @@ test('the line is back after the board was off, with the pane closed and Claude 
 })
 
 test('a subagent that works alone counts as well', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': 1 } })
+  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
   await started($, world)
   await $.turn.start({ turnId: 'main', text: '' })
   await $.turn.start({ turnId: 'sub', text: '', agentId: 'a1' })
@@ -261,7 +261,7 @@ test('behind the tab of another pane nothing is asked, and in front of it again'
 })
 
 test('after /resume the pane is as that conversation had it, closed or open', async ($, on) => {
-  const world = around(on, { store: { 'closed:s2': 1 } })
+  const world = around(on, { store: { 'closed:s2': { at: 1 } } })
   await started($, world)
   await $.classic.SessionStart({ source: 'resume', session_id: 's2' })
   expect([world.opened, world.closed]).toEqual([1, 1])
@@ -291,7 +291,7 @@ test('an app that comes while the start still looks for one is not missed', asyn
 })
 
 test('a conversation that begins while the board is off has no question of the one before', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
+  const world = around(on, { store: { 'closed:s1': { at: 1 } }, board: reply([OWN]) })
   await started($, world)
   world.changes(null)
   for (let tries = 0; tries < 3; tries += 1) await world.clock.advance(5_100)
@@ -300,6 +300,81 @@ test('a conversation that begins while the board is off has no question of the o
   const asked = world.asked.length
   await world.clock.advance(60_000)
   expect(world.asked.length).toBe(asked)
+})
+
+const said = (id: string, text: string) => ({ ...AT, surface: 'desktop', component: 'AssistantMessage', requestId: id, props: { text, isFirstOfReply: true } }) as const
+const dialog = (component: 'ToolUse' | 'ToolResult', id: string, question: string) =>
+  ({ ...AT, surface: 'desktop', component, requestId: id, props: { tool_use_id: id, tool: 'AskUserQuestion', input: { questions: [{ question }] }, output: {}, isRunning: false, isErrored: false, isInterrupted: false } }) as const
+const asked = (id: string, question: string, place: string, at: number) => ({ id, title: id, question, asked: { in: place, at: new Date(at).toISOString() } })
+/** One turn whose last message this is, with what is on the board after it. */
+async function answers($, world, id: string, text: string, asks: object[]) {
+  await $.turn.start({ turnId: id, text: '' })
+  await $.ui.render(said(id, text))
+  await $.turn.complete({ turnId: id, reason: 'answer', answer: text, durationMs: 0, isAborted: false })
+  world.changes(reply(asks as typeof ASKS, id))
+  await world.clock.advance(1_100)
+}
+const linkAt = async ($, what) => hrefs(JSON.stringify(await $.ui.render(what)))
+
+test('a question at the end of a message has a link there, which stays when it is answered and in the next process', async ($, on) => {
+  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
+  await started($, world)
+  const now = world.clock.now()
+  await answers($, world, 'm1', 'Hard or **soft**?', [asked('a:claude-1', 'Hard or soft?', 'message', now + 1)])
+  expect(await linkAt($, said('m1', 'Hard or **soft**?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  // Claude Code draws the message as ever, above it.
+  expect((await $.ui.render(said('m1', 'x'))).children[0]).toMatchObject({ type: 'engine' })
+  await answers($, world, 'm2', 'Good.', [])
+  expect(await linkAt($, said('m1', 'Hard or **soft**?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  expect(await $.ui.render(said('m2', 'Good.'))).toMatchObject({ type: 'engine' })
+  expect(world.store.get('links:s1').links).toEqual([['m1', 'a:claude-1']])
+})
+
+test('the links of an earlier process are there again, also with the board off, and go with /clear', async ($, on) => {
+  const world = around(on, { store: { 'links:s1': { at: 1, links: [['m1', 'a:claude-1']] } }, board: null })
+  await started($, world)
+  expect(await linkAt($, said('m1', 'Hard?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  await $.classic.SessionStart({ source: 'fork', session_id: 's2' })
+  expect(await linkAt($, said('m1', 'Hard?'))).toHaveLength(1)
+  await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
+  expect(await linkAt($, said('m1', 'Hard?'))).toEqual([])
+  await $.classic.SessionStart({ source: 'resume', session_id: 's1' })
+  expect(await linkAt($, said('m1', 'Hard?'))).toHaveLength(1)
+})
+
+test('no message gets a link that is not its own', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  const now = world.clock.now()
+  // One from before this turn, and one that Claude has pushed itself and names in its text.
+  const old = asked('a:claude-0', 'An older one?', 'message', now - 60_000)
+  await answers($, world, 'm1', 'Done.', [old, OWN])
+  expect(await $.ui.render(said('m1', 'Done.'))).toMatchObject({ type: 'engine' })
+  // Claude comes back to it.
+  await answers($, world, 'm2', 'Still open: An older one?', [old])
+  expect(await linkAt($, said('m2', ''))).toEqual(['http://localhost:18235/open#a:claude-0'])
+  // An old message that is only now scrolled into view isn't the end of this turn.
+  await $.turn.start({ turnId: 't3', text: '' })
+  await $.turn.complete({ turnId: 't3', reason: 'answer', answer: 'Which?', durationMs: 0, isAborted: false })
+  await $.ui.render(said('m0', 'Something old'))
+  world.changes(reply([asked('a:claude-3', 'Which?', 'message', now + 60_000)] as typeof ASKS, 'v3'))
+  await world.clock.advance(1_100)
+  expect(await $.ui.render(said('m0', 'Something old'))).toMatchObject({ type: 'engine' })
+  // The message is drawn after the board has answered.
+  await $.ui.render(said('m3', 'Which?'))
+  await world.clock.advance(5)
+  expect(await linkAt($, said('m3', 'Which?'))).toEqual(['http://localhost:18235/open#a:claude-3'])
+})
+
+test('a question in a dialog has its link at the answer', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  await $.turn.start({ turnId: 't1', text: '' })
+  await $.ui.render(dialog('ToolUse', 'call1', 'Which colour?\n(Also on the board: http://127.0.0.1:18235)'))
+  world.changes(reply([asked('a:claude-1', 'Which colour?', 'dialog', 0)] as typeof ASKS, 'v2'))
+  await world.clock.advance(1_100)
+  expect(await linkAt($, dialog('ToolResult', 'call1', ''))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  expect(await $.ui.render(dialog('ToolResult', 'call2', ''))).toMatchObject({ type: 'engine' })
 })
 
 test('of very many asks the pane lists the first, and says how many more there are', async ($, on) => {
@@ -314,7 +389,7 @@ test('of very many asks the pane lists the first, and says how many more there a
 
 test('after /clear the asks of the new conversation count, and a closed pane stays closed', async ($, on) => {
   const old = 40 * 24 * 60 * 60 * 1_000
-  const world = around(on, { store: { 'closed:s1': old, 'closed:gone': 1 } })
+  const world = around(on, { store: { 'closed:s1': { at: old }, 'closed:gone': { at: 1 }, 'links:gone': { at: 1, links: [] } } })
   await world.clock.set(old)
   await started($, world)
   await $.classic.SessionStart({ source: 'clear', session_id: 's2' })

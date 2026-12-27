@@ -7,14 +7,16 @@ const UNSEEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066
 
 export const plain = (text) => String(text ?? '').replace(UNSEEN, ' ').trim()
 
-/** The projects of the board's reply as they are drawn: `[{ name, asks: [{ id, title, who, question }] }]`. */
+/** The projects of the board's reply as they are drawn: `[{ name, asks: [{ id, title, who, question, asked }] }]`. */
 export function taken({ projects }) {
-  const ask = ({ id, title, who, question }) => ({
+  const ask = ({ id, title, who, question, asked }) => ({
     id: ID.test(id) ? id : '',
     title: plain(title),
     who: plain(who),
     // Only the asks of this very session have one.
     question: plain(question),
+    // And this one only if it stands in the chat: `in` a message or a dialog, since `at`.
+    asked: asked && { in: asked.in, at: Date.parse(asked.at) },
   })
   return projects.map(({ name, asks }) => ({ name: plain(name), asks: asks.map(ask) }))
 }

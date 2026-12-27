@@ -138,6 +138,43 @@ fn the_route_says_what_waits_and_nothing_more_and_a_question_only_to_its_own_ses
     assert_eq!(names["projects"][1]["name"], "Garden Shop (cafe)");
 }
 
+#[test]
+fn a_question_of_the_chat_says_where_it_stands_there_and_a_pushed_one_does_not() {
+    let home = Home::new();
+    let port = home.board();
+    let own = [DESIGN, &*from("s1")];
+    let asks = [
+        ("claude-0a-1", json!({}), json!("message")),
+        ("claude-0b-1", json!({ "call": "0c" }), json!("dialog")),
+        ("logo", json!({ "call": "0c" }), Value::Null),
+    ];
+    for (id, refs, _) in &asks {
+        let ask = json!({
+            "title": id, "question": "Which?", "refs": refs, "options": [{ "key": "a", "label": "Yes" }],
+        });
+        post(
+            port,
+            "/api/agent/push",
+            &own,
+            &json!({ "id": id, "ask": ask }),
+        );
+    }
+    let board = reply(open(at(port), "GET /api/board", &[])).2;
+    let mine = waiting(port, "", &own[1..]).2;
+    for (n, (id, _, place)) in asks.iter().enumerate() {
+        let shown = &mine["projects"][0]["asks"][n];
+        assert_eq!(
+            (&shown["title"], &shown["asked"]["in"]),
+            (&json!(id), place)
+        );
+        if !place.is_null() {
+            assert_eq!(shown["asked"]["at"], board["asks"][n]["createdAt"], "{id}");
+        }
+    }
+    let others = waiting(port, "", &[&from("s2")]).2;
+    assert!(!others.to_string().contains("asked"), "{others}");
+}
+
 fn poll(port: u16, version: &Value) -> JoinHandle<Reply> {
     let query = format!("?since={}", version.as_str().unwrap());
     spawn(move || waiting(port, &query, &[&from("s1")]))

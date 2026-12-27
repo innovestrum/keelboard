@@ -15,6 +15,7 @@ use tokio::time::Instant;
 
 use super::{json_response, origin, project, Refused, Shared};
 use crate::asker::Whose;
+use crate::hook;
 use crate::model::{project_in, Versioned};
 use crate::store::Store;
 
@@ -87,6 +88,9 @@ fn waiting(
         }
         if session.is_some() && whose.session.as_deref() == session {
             shown["question"] = ask.doc["question"].clone();
+            if let Some(place) = place_in_chat(&ask) {
+                shown["asked"] = json!({ "in": place, "at": ask.doc["createdAt"] });
+            }
         }
         asks.entry(key).or_default().push(shown);
     }
@@ -106,6 +110,17 @@ fn waiting(
         json!({ "name": name, "asks": asks })
     });
     Ok((store.page_cursor()?, projects.collect()))
+}
+
+/// Where in the chat a question stands that a hook of the plugin has put up. One that the agent has pushed stands
+/// nowhere but where the agent names it.
+fn place_in_chat(ask: &Versioned) -> Option<&'static str> {
+    let id = ask.id.rsplit(':').next()?;
+    id.starts_with(hook::PREFIX)
+        .then(|| match ask.doc["refs"]["call"].is_string() {
+            true => "dialog",
+            false => "message",
+        })
 }
 
 /// Also one that the owner has put off: it doesn't wait until they come back to it.
