@@ -808,7 +808,15 @@ fn a_draft_and_a_proposal_say_whose_they_are_too() {
 
     let rule = ["rule", "set", "Ask me about money."];
     assert_eq!(says(&one, &rule), new);
-    assert_eq!(says(&two, &rule), [no.clone(), theirs, no]);
+    let proposed = [no.clone(), theirs, no];
+    assert_eq!(says(&two, &rule), proposed);
+    let html = "<!doctype html><title>A map</title>\
+        <script type=\"application/json\" id=\"example\">{\"text\":\"x\"}</script>";
+    let map = shop.home.0.join("map.html");
+    fs::write(&map, html).unwrap();
+    let save = ["template", "save", "map", map.to_str().unwrap()];
+    assert_eq!(says(&one, &save), new);
+    assert_eq!(says(&two, &save), proposed);
 }
 
 #[test]
