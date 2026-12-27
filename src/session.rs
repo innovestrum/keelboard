@@ -6,6 +6,7 @@
 //! Beside it is one that the MCP server keeps locked for as long as Claude Code runs. However that ends, the system
 //! takes the lock away, and the session is gone: nobody has to say it, and nothing has to be sent again and again.
 
+use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -229,6 +230,10 @@ impl Claude {
         format!("{}.wait", self.0)
     }
 
+    pub fn is_open(self) -> bool {
+        folder().is_some_and(|folder| self.is_there(&folder))
+    }
+
     fn is_there(self, folder: &Path) -> bool {
         let lock = File::open(folder.join(self.lock()));
         // Shared: those who look don't get in each other's way.
@@ -236,28 +241,49 @@ impl Claude {
     }
 }
 
-/// What was written down last about the session `id`, which may be closed.
-pub(crate) fn known(id: &str) -> Option<Session> {
-    let folder = folder()?;
-    let records = all(&folder).map(|(claude, _)| claude.record());
-    let records = records.chain([past(id)]);
-    let known = records.filter_map(|record| {
-        let path = folder.join(record);
-        let session = read(&path).filter(|session| session.id == id)?;
-        Some((fs::metadata(path).ok()?.modified().ok()?, session))
-    });
-    known.max_by_key(|(at, _)| *at).map(|(_, session)| session)
+/// What was written down last about each session, also about those that are closed.
+pub(crate) fn known() -> HashMap<String, Session> {
+    let mut known: HashMap<String, (SystemTime, Session)> = HashMap::new();
+    let files = folder().and_then(|folder| fs::read_dir(folder).ok());
+    for file in files.into_iter().flatten().flatten() {
+        let path = file.path();
+        let is_record = path.extension().is_some_and(|end| end == "json");
+        let at = file.metadata().and_then(|about| about.modified());
+        let (true, Ok(at), Some(session)) = (is_record, at, read(&path)) else {
+            continue;
+        };
+        if known
+            .get(&session.id)
+            .is_none_or(|(before, _)| *before < at)
+        {
+            known.insert(session.id.clone(), (at, session));
+        }
+    }
+    known
+        .into_iter()
+        .map(|(id, (_, session))| (id, session))
+        .collect()
+}
+
+/// Another one once a session has begun, or a Claude Code has gone to another session.
+pub(crate) fn stamp() -> Option<SystemTime> {
+    fs::metadata(folder()?).ok()?.modified().ok()
 }
 
 /// The sessions that run on this computer.
 pub(crate) fn there() -> Vec<String> {
+    let there = open().into_iter().map(|(_, id)| id);
+    there.take(MAX_THERE).collect()
+}
+
+/// The same, each with its Claude Code.
+pub(crate) fn open() -> Vec<(Claude, String)> {
     let Some(folder) = folder() else {
         return Vec::new();
     };
     let there = all(&folder).filter(|(claude, _)| claude.is_there(&folder));
     there
-        .map(|(_, session)| session.id)
-        .take(MAX_THERE)
+        .map(|(claude, session)| (claude, session.id))
         .collect()
 }
 

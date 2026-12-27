@@ -25,15 +25,15 @@ Claude Code can go on with a closed session in the background: `claude --resume 
 
 ### At most once
 
-`wakes.json` in the board's data directory has the number of the last answer that was looked at, and what became of each wake. It is written, and flushed to the disk, **before** `claude` is started.
+`wakes.json` in the board's data directory has the number of the last answer that was looked at, and what became of each wake. An answer to a closed session is written down there as due, at once. Right **before** `claude` is started for a session, that is written down too, and flushed to the disk. If it can't be, nothing is started.
 
 | The board ends | |
 |---|---|
-| after the answer, before the file is written | the next board wakes the session. Nothing is lost |
-| after the file, before or while `claude` starts | the next board looks whether the session is open. If not, the page says that it didn't wake, and it isn't tried again |
+| after the answer, before the start is written down | the next board wakes the session. Nothing is lost |
+| after that, before or while `claude` starts | the next board looks whether Claude Code has the session in the background. If not, the page says that it didn't wake, and it isn't tried again |
 | after that | nothing: the session no longer needs the board |
 
-So the worst case is a session that the owner has to open, and never two that act on one answer. The answer itself is never lost: a session that is opened gets it from its hook, unless it was woken with it.
+So the worst case is a session that the owner has to open, and never two that act on one answer. The answer itself is never lost: a session that is opened gets it from its hook, unless it was woken with it. That it is open is no sign of a wake: the owner may have opened it. An answer that an agent took by itself, from its hook or with `inbox`, is written down as well, so that it isn't due again after a restart.
 
 A failed wake isn't repeated, and a changed answer is a new one. Without the file, after an upgrade or an import, the board begins with the next answer.
 
@@ -99,9 +99,9 @@ The line below an ask, which says whether an agent listens, says in place of tha
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** above, under "At most once".
-- **A concurrent or repeated call:** one task does all of it, one session after the other. One that was woken within the last minute isn't woken again: its hook has the next answer.
+- **A concurrent or repeated call:** one task starts sessions, one after the other, while another one writes down what is due. A session that was woken within the last minute isn't woken again: its hook has the next answer, and if it doesn't come up, that is still due.
 - **A hostile or malformed input:** a program that runs as the owner can write to `~/.keelboard`, name another session in a push, or answer at the home door as if it were the page (0010, 0020). With this it can have a session of the owner's go on that they had closed. It could start `claude` by itself as well, so it gains nothing. A website can't: Host and Origin are checked, and it can't push. A repository can't: it has no say in what the hooks write but its folder. Someone with the owner's key, on a stolen phone, can answer, and so start work.
-- **A resource exhausted:** a full disk: the wake can't be written down, so none is started, and the page says so. `claude` gets 150 seconds, and is ended then. The file has only asks that are open.
+- **A resource exhausted:** a full disk: the start can't be written down, so there is none, and the page says that the session didn't wake. `claude` gets 150 seconds, and is ended then. The file has only asks that are open.
 
 ## What was tried, and what wasn't
 

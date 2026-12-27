@@ -226,6 +226,7 @@ impl Board {
     }
 
     pub(crate) fn fetched(&self, by: &Asker, answers: Vec<Fetched>) {
+        self.has_taken(by, &answers);
         self.listeners(|listening| listening.fetched(by, answers));
     }
 
@@ -236,7 +237,15 @@ impl Board {
             listening.handed(by, &mut answers);
             !answers.is_empty()
         });
+        self.has_taken(by, &answers);
         answers
+    }
+
+    fn has_taken(&self, by: &Asker, answers: &[Fetched]) {
+        if let Some(waker) = self.waker() {
+            let answers = answers.iter().map(|one| (&*one.ask, one.version));
+            waker.took(by.from.session.as_ref(), answers);
+        }
     }
 
     pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {

@@ -33,12 +33,11 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
 use crate::language::Language;
-use crate::listening::Heard;
 use crate::model::{
     project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Versioned, Via,
 };
 use crate::store::{Store, MAX_DOC_BYTES};
-use crate::wake::{Given, Waker};
+use crate::wake::{Asked, Given};
 
 mod agent;
 mod answers;
@@ -341,9 +340,16 @@ async fn read_board(
     let backups = board.backups();
     let agents = board.clone();
     let (own, auto_send) = (project::own(&api), api.auto_send);
-    let mut view = board
+    let (mut view, asked) = board
         .call(move |store| view(store, &agents, &own))
         .await??;
+    if let Some(waker) = board.shared_waker().filter(|_| !asked.is_empty()) {
+        // It reads files, and the store is for the next call.
+        let look = tokio::task::spawn_blocking(move || waker.look(&asked)).await;
+        for (at, wake) in look.unwrap_or_default() {
+            view["asks"][at]["wake"] = json!(wake);
+        }
+    }
     view["signIns"] = sign_ins;
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
@@ -410,11 +416,11 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
 /// what is known of the agents they wait for, by project and role, and of each project. An ask of a session has
-/// that itself.
-fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Value> {
+/// that itself, and is returned once more if it is open, for what there is to say of that session.
+fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Value, Vec<Asked>)> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
-    let mut sessions = agents.waker().map(Waker::look);
+    let mut asked = Vec::new();
     for ask in store.list(None, None)? {
         if ask.is_draft() {
             continue;
@@ -445,19 +451,18 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         }
         let mut ask = doc;
         if ask["status"] == "open" {
-            let mut heard = agents.heard(&whose);
-            if let (Some(session), Some(sessions)) = (&whose.session, &mut sessions) {
-                let (wake, listens) = sessions.at(session, &id, given.as_ref());
-                if listens {
-                    heard = Heard::Yes;
-                }
-                if let Some(wake) = wake {
-                    ask["wake"] = json!(wake);
-                }
-            }
+            let heard = json!(agents.heard(&whose));
             match whose.session {
-                Some(_) => ask["listening"] = json!(heard),
-                None => drop(listening.insert(whose.role.key(), json!(heard))),
+                Some(session) => {
+                    ask["listening"] = heard;
+                    asked.push(Asked {
+                        at: asks.len(),
+                        id: id.clone(),
+                        session,
+                        answer: given,
+                    });
+                }
+                None => drop(listening.insert(whose.role.key(), heard)),
             }
         }
         if whose.no_role {
@@ -475,14 +480,15 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         ask["version"] = version.into();
         asks.push(ask);
     }
-    Ok(json!({
+    let view = json!({
         "projects": project::shown(store, own)?,
         "now": store.now(),
         "cursor": store.page_cursor()?,
         "asks": asks,
         "answers": answers,
         "listening": listening,
-    }))
+    });
+    Ok((view, asked))
 }
 
 /// A decision that wakes the session (ADR-0029): given on the page, and neither put off nor taken back.

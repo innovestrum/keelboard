@@ -34,7 +34,7 @@ case "$1" in
     [ ! -e "$HOME/slow" ] || sleep 2
     short=$(echo "$2" | cut -c1-8)
     if [ -e "$HOME/says" ]; then cat "$HOME/says"; [ ! -e "$HOME/fails" ]; exit; fi
-    echo "{\"sessionId\":\"$2\",\"pid\":7,\"status\":\"busy\"}" >>"$HOME/running"
+    echo "{\"sessionId\":\"$2\",\"pid\":7,\"status\":\"busy\",\"kind\":\"background\"}" >>"$HOME/running"
     echo "backgrounded · $short"
     echo "  claude agents             list sessions" ;;
 agents) cat "$HOME/agents" 2>/dev/null || echo "[$(paste -sd , "$HOME/running" 2>/dev/null)]" ;;
@@ -486,7 +486,9 @@ fn a_board_that_is_killed_in_the_middle_of_a_wake_never_tries_it_again_and_says_
         if wakes == 1 {
             computer.says(
                 "agents",
-                &format!(r#"[{{"sessionId":"{ONE}","pid":7,"status":"busy"}}]"#),
+                &format!(
+                    r#"[{{"sessionId":"{ONE}","pid":7,"kind":"background","status":"busy"}}]"#
+                ),
             );
         }
         computer.start("", &[]);
@@ -499,6 +501,103 @@ fn a_board_that_is_killed_in_the_middle_of_a_wake_never_tries_it_again_and_says_
         let heard = computer.session("Garden Shop", ONE).hears();
         assert_eq!(heard.is_some(), wakes == 0, "{step}: {heard:?}");
     }
+}
+
+/// It starts the board itself, before that has looked what the one before it left.
+#[test]
+fn a_session_that_is_opened_right_after_such_an_end_still_gets_its_answer() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    computer.kill();
+    computer.start("kill:planned", &[]);
+    computer.answer("q");
+    computer.dies();
+    let session = session.opens();
+    computer.says(
+        "agents",
+        &format!(r#"[{{"sessionId":"{ONE}","pid":7,"kind":"interactive","status":"idle"}}]"#),
+    );
+    computer.start("", &[]);
+    assert!(session.hears().unwrap().contains("(q)"));
+    computer.stays_at(0);
+    assert_eq!(computer.shown("q").0, "", "it is open, and wasn't woken");
+}
+
+#[test]
+fn a_kill_at_the_first_of_two_sessions_leaves_the_other_one_due() {
+    let computer = Computer::new();
+    computer.session("Garden Shop", ONE).push("one");
+    computer.session("Café", TWO).push("two");
+    computer.kill();
+    computer.start("kill:planned", &[]);
+    computer.answers(&["one", "two"], "a", &["Keelboard-Page: 1"]);
+    computer.dies();
+    computer.start("", &[]);
+    computer.until("the other one is awake", |c| c.wakes().len() == 1);
+    computer.stays_at(1);
+    let states = ["one", "two"].map(|id| computer.shown(id));
+    let of = |state: &str, why: &str| (state.to_owned(), why.to_owned());
+    assert!(states.contains(&of("cannot", "interrupted")), "{states:?}");
+    assert!(states.contains(&of("woken", "")), "{states:?}");
+}
+
+/// Who has got what is otherwise only in the board's memory.
+#[test]
+fn an_answer_that_an_agent_has_taken_by_itself_wakes_nobody_after_a_restart() {
+    let computer = Computer::new();
+    let mut session = computer.session("Garden Shop", ONE).opens();
+    session.push("by-hook");
+    computer.answer("by-hook");
+    assert!(session.hears().unwrap().contains("(by-hook)"));
+    session.lock = None;
+    // This one was due already.
+    computer.says("slow", "");
+    session.push("by-inbox");
+    computer.answer("by-inbox");
+    session.runs(&["inbox"]);
+    computer.kill();
+    for _ in 0..2 {
+        computer.start("", &[]);
+        computer.stays_at(0);
+        computer.kill();
+    }
+}
+
+#[test]
+fn a_wake_that_cannot_be_written_down_is_none() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    let in_the_way = computer.home.0.join("data/.wakes.json.new");
+    fs::create_dir(&in_the_way).unwrap();
+    computer.answer("q");
+    computer.is("q", "cannot", "other");
+    computer.stays_at(0);
+    assert!(
+        session.hears().unwrap().contains("(q)"),
+        "opened by hand it has it"
+    );
+    fs::remove_dir(in_the_way).unwrap();
+    session.push("next");
+    computer.answer("next");
+    computer.until("the next one works", |c| c.wakes().len() == 1);
+}
+
+#[test]
+fn an_answer_that_comes_while_a_session_comes_up_is_not_lost_if_it_never_does() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE);
+    session.push("one");
+    session.push("two");
+    computer.answer("one");
+    computer.is("one", "woken", "");
+    computer.answer("two");
+    // It has ended before it could read either.
+    fs::remove_file(computer.home.0.join("running")).unwrap();
+    computer.is("one", "cannot", "other");
+    computer.until("the second one wakes it", |c| c.wakes().len() == 2);
+    assert!(computer.wakes()[1].contains("your ask two "));
 }
 
 #[test]

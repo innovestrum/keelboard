@@ -77,6 +77,7 @@ pub(super) enum Now {
 #[serde(rename_all = "camelCase")]
 struct Listed {
     session_id: Option<String>,
+    kind: Option<String>,
     /// While it runs.
     pid: Option<u32>,
     status: Option<String>,
@@ -99,7 +100,13 @@ impl Claude<'_> {
 
     /// Takes away what [`Claude::start`] has begun by mistake.
     pub fn remove(&self, copy: &str) {
-        let _ = self.run(&["rm", copy], REPLIES_WITHIN);
+        let done = self.run(&["rm", copy], REPLIES_WITHIN);
+        if !done.is_ok_and(|(is_well, _)| is_well) {
+            eprintln!(
+                "keelboard: the session {} was open, and a copy of it goes on: `claude rm {copy}` ends that",
+                self.session
+            );
+        }
     }
 
     /// Ends the session in the background, so that it can be opened again.
@@ -109,11 +116,20 @@ impl Claude<'_> {
 
     /// None if it doesn't say.
     pub fn now(&self) -> Option<Now> {
-        let (is_well, said) = self
-            .run(&["agents", "--json", "--all"], REPLIES_WITHIN)
-            .ok()?;
-        let listed: Vec<Listed> = serde_json::from_str(said.trim()).ok().filter(|_| is_well)?;
-        Some(read_state(&listed, self.session))
+        Some(read_state(&self.listed()?, self.session))
+    }
+
+    /// Whether it runs in the background, and not where the owner has opened it.
+    pub fn is_in_background(&self) -> bool {
+        let listed = self.listed().unwrap_or_default();
+        let mut own = running(&listed, self.session);
+        own.any(|one| one.kind.as_deref() == Some("background"))
+    }
+
+    fn listed(&self) -> Option<Vec<Listed>> {
+        let args = ["agents", "--json", "--all"];
+        let (is_well, said) = self.run(&args, REPLIES_WITHIN).ok()?;
+        serde_json::from_str(said.trim()).ok().filter(|_| is_well)
     }
 
     /// Asked only for the reason: a project can bring a sign-in of its own, and this doesn't know it.
@@ -182,12 +198,13 @@ fn read_start(is_well: bool, said: &str, session: &str) -> Result<Started, Why> 
     }
 }
 
+fn running<'a>(listed: &'a [Listed], session: &'a str) -> impl Iterator<Item = &'a Listed> {
+    let is_own = move |one: &&Listed| one.session_id.as_deref() == Some(session);
+    listed.iter().filter(is_own).filter(|one| one.pid.is_some())
+}
+
 fn read_state(listed: &[Listed], session: &str) -> Now {
-    let own = listed
-        .iter()
-        .filter(|one| one.session_id.as_deref() == Some(session));
-    let mut running = own.filter(|one| one.pid.is_some());
-    match running.next() {
+    match running(listed, session).next() {
         None => Now::Closed,
         Some(one) if one.status.as_deref() == Some("waiting") => Now::WaitsForTheOwner,
         Some(one) if one.state.as_deref() == Some("blocked") => Now::Stuck,
