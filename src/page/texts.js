@@ -16,13 +16,14 @@ function showTexts({ question, refs, story, why, blocks, context, files, data, o
   for (const [node, text] of [[why, ask.why], [blocks, ask.blocks]]) {
     node.hidden = !text;
     node.classList.toggle("breaks", isLong(text ?? ""));
-    node.querySelector("bdi").textContent = text ?? "";
   }
+  drawInto(why.querySelector("bdi"), ask.why ?? "");
+  blocks.querySelector("bdi").textContent = ask.blocks ?? "";
   const said = [ask.why, ask.blocks, ...(ask.context ?? [])].filter(Boolean);
   story.toggleAttribute("data-wordy", linesIn(said) > LONG);
   // Two texts stand in two columns, and not in two of three.
   story.style.setProperty("--columns", said.length === 2 ? 2 : 3);
-  context.replaceChildren(...(ask.context ?? []).flatMap((text) => paragraphs(text, isLong(text) ? "breaks" : "")));
+  context.replaceChildren(...(ask.context ?? []).flatMap((text) => drawBlocks(text, isLong(text) ? "breaks" : "")));
   files.replaceChildren(...(ask.files ?? []).map(fileLine).filter(Boolean));
   // With a template it is for that one, which shows it or stands in its place.
   data.replaceChildren(...(isObject(ask.data) && !ask.template ? [dataView(t("ask.data"), ask.data)] : []));
@@ -39,28 +40,14 @@ function showTexts({ question, refs, story, why, blocks, context, files, data, o
   options.replaceChildren(...views);
 }
 
-/** A piece of code in a text, as agents mark it. */
-const FENCED = /^(`{3,}|~{3,})[^`\n]*\n([\s\S]*?)\n?^\1$/gm;
-
-/** A text in its paragraphs. In code each letter is as wide as the other, and each space stays. */
-function paragraphs(text, className) {
-  const views = [];
-  const plain = (words) => el("p", { textContent: words, className });
-  let end = 0;
-  for (const { 0: { length }, 2: code, index } of text.matchAll(FENCED)) {
-    if (text.slice(end, index).trim()) views.push(plain(text.slice(end, index).trim()));
-    views.push(el("pre", { textContent: code, className }));
-    end = index + length;
-  }
-  if (!end) return [plain(text)];
-  return text.slice(end).trim() ? [...views, plain(text.slice(end).trim())] : views;
-}
-
 function optionView({ key, label, detail }, recommended, name, several = false) {
   const title = el("span", { className: "label" }, quoted(label));
   if (recommended) title.append(" ", el("span", { className: "tag success", textContent: t("frame.recommended") }));
   const text = el("span", {}, title);
-  if (detail) text.append(el("span", { className: "muted", textContent: detail }));
+  if (detail) {
+    text.append(el("span", { className: "muted" }));
+    drawInto(text.lastChild, detail);
+  }
   return el("label", { className: "option" }, el("input", { type: several ? "checkbox" : "radio", name, value: key }), text);
 }
 

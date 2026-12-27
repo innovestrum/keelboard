@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { drawnChecks } from "./drawn.mjs";
 import { endedChecks } from "./ended.mjs";
 import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
@@ -407,7 +408,7 @@ async function endAnew(id) {
 
 // ---- hostile text ----
 
-const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "code", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
+const HOSTILE = ["name", "title", "question", "why", "blocks", "context", "code", "heading", "head", "cell", "item", "bold", "inline", "label", "detail", "picture", "download", "missing", "record", "reason", "note"];
 const payload = (field) => `<img src=x onerror="pwn('${field}')"><b>\u202E${field}</b>`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -425,7 +426,7 @@ async function hostileBoard() {
     question: payload("question"),
     why: payload("why"),
     blocks: `${payload("blocks")} ${wide}`,
-    context: [`${payload("context")}<img src=x onerror="${steal}">`, `${wide}\n\`\`\`\n${payload("code")}\n\`\`\``, "javascript:pwn('link')", "</p></section><script>pwn('script')</script>"],
+    context: [`${payload("context")}<img src=x onerror="${steal}">`, `${wide}\n\`\`\`\n${payload("code")}\n\`\`\``, `javascript:pwn('link') **${payload("bold")}** \`${payload("inline")}\`\n# ${payload("heading")}\n|${payload("head")}|\n|-|\n|${payload("cell")}|\n- ${payload("item")}\n- [x](javascript:pwn('link'))`, "</p></section><script>pwn('script')</script>"],
     options: [{ key: "a", label: payload("label"), detail: payload("detail") }, { key: "b", label: wide }],
     files: [
       { name: payload("picture"), url: picture },
@@ -3513,6 +3514,8 @@ Object.assign(checks, templateChecks({ board, browser, push, openTab, fresh, car
 Object.assign(checks, mediaChecks({ board, browser, push, openTab, fresh, settled, go, seconds, size }));
 
 Object.assign(checks, pictureChecks({ board, browser, push, openTab, fresh, seconds, size }));
+
+Object.assign(checks, drawnChecks({ push, openTab, fresh, settled, size, card, go }));
 
 Object.assign(checks, layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 

@@ -10,6 +10,7 @@
 - Changed by [0017](0017-templates.md) (#44), accepted (owner, 2026-12-23, [#44 decision](https://github.com/innovestrum/keelboard/issues/44#issuecomment-7993793162)): what an answer takes, the routes for problems and for a frame, `data` in what the page reads, `frame-src` in its policy
 - Changed by #66, accepted (owner, 2026-12-23, [#66 decision](https://github.com/innovestrum/keelboard/issues/66#issuecomment-8007313647)): `files` and `ours` on the route for a frame, and pictures, clips and sounds only in frames ([0017](0017-templates.md#our-own-templates))
 - Changed by #149: [boxes where several options can be chosen](#several-options-149)
+- Changed by #205: [bold, code, headings, lists and tables in a text are drawn](#the-marks-of-a-chat-205)
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
 - Changed by #68, accepted (owner, 2026-12-24, [#68 decision](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8015962378) and [which keys lead to another ask](https://github.com/innovestrum/keelboard/issues/68#issuecomment-8016060014)): [the keyboard](#the-keyboard-68)
@@ -232,6 +233,16 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 - **"Recommended" is green text without a box:** a box starts left of its letters, and the label above doesn't.
 
 **Known limits:** At 1440 px pictures still stand below a long text, because both don't fit beside each other. A very short ask leaves room below it, and in a wide window beside it. A text whose columns don't fit the window goes on below in a second row of columns only in a browser that knows `column-wrap`; in others they are as high as the text needs.
+
+### The marks of a chat (#205)
+
+The hook copies a question from the chat as it is ([0024](0024-every-question-on-the-board.md)), and the board showed its marks: `**Place**`, and a table as lines of `|`.
+
+- **Drawn in `why`, `context` and an option's `detail`,** on the card and in the archive: `**bold**`, `` `code` ``, headings with `#`, lists with `-`, `*`, `+` or numbers, also one in another, and tables. Between two lines of ` ``` ` stands code, as before.
+- **All else stays text:** `*italics*`, quotations, links, pictures, HTML, and the marks in a title, a question, `blocks` and a label. No address in a text becomes a link.
+- **In doubt it stays text too.** A list has two items or more, a table its line of `---`, and bold or code begins in no word and no path. So `*.rs`, `2 * 3 * 4`, a lone `|` and "3." at the start of a line stay as they were.
+- **Only for the eye:** what is stored, and what an agent reads, is the text as it was written. Each piece goes into its element as text, never as HTML.
+- **A list and a table aren't split over two columns.** A table that is wider than its place, or higher than the window, scrolls in itself.
 
 ### The place of the pictures (#123)
 

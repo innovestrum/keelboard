@@ -291,7 +291,7 @@ table { width: 100%; margin-top: var(--s); border: 1px solid var(--line); border
 th { padding: var(--xs) var(--m); color: var(--muted); font-size: 13px; font-weight: 400; text-align: left; }
 td { padding: var(--m); border-top: 1px solid var(--line); vertical-align: top; }
 td.pick, th.pick { width: 48px; padding: 0; }
-th:nth-child(2) { width: 26%; }
+th.pick + th { width: 26%; }
 /* The whole cell is the box's: a finger needs 44 px. */
 .pick label { display: flex; align-items: center; justify-content: center; min-height: 48px; cursor: pointer; }
 .pick input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
@@ -412,9 +412,26 @@ body:has(textarea:focus) #news-bar { display: none; }
 
 .column p, .column blockquote { margin: 0 0 var(--m); }
 .column .question { margin-bottom: var(--m); }
-.column [data-part="context"] pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.column :is(.story, .option) pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .column [data-part="context"] > :last-child { margin-bottom: 0; }
-.column [data-part="context"] p, .column bdi, blockquote { white-space: pre-line; }
+.column [data-part="context"] :is(p, li), .column bdi, blockquote { white-space: pre-line; }
+
+/* What is drawn in a text of an ask: drawn.js. */
+:is(.story, .option) {
+  code { padding: 1px var(--xs); border-radius: 4px; background: color-mix(in srgb, currentColor 9%, transparent); font-size: 0.87em; line-height: 1; }
+  strong { font-weight: 650; }
+  h4 { margin: 0 0 var(--xs); font: inherit; font-weight: 650; break-after: avoid; }
+  ul, ol { margin: 0 0 var(--m); padding-left: 22px; }
+  li :is(ul, ol) { margin: 0; }
+  li::marker { color: var(--muted); }
+  /* Wider than its place it scrolls, and not the page. */
+  .grid { width: fit-content; max-width: 100%; margin: 0 0 var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: break-word; }
+  table { margin: 0; border: 0; background: none; font-size: 14px; line-height: 20px; }
+  :is(th, td) { padding: var(--xs) var(--s); text-wrap: balance; }
+  th { vertical-align: bottom; }
+  :is(ul, ol, .grid) { break-inside: avoid; }
+}
+.option .muted > :last-child { margin-bottom: 0; }
 a { color: var(--accent); }
 .file { margin-right: var(--l); }
 .files:not(:empty) { margin: calc(-1 * var(--xs)) 0 var(--s); }
@@ -591,15 +608,19 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 
 /* A table is too wide here: each row is a block of its own. */
 @media (max-width: 640px) {
-  #archive-table, tbody, tr, td { display: block; }
-  thead tr { display: flex; }
-  thead th:not(.pick) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  th.pick { width: auto; }
-  th.pick label { gap: var(--m); padding: 0 15px; }
-  th.pick span { position: static; width: auto; height: auto; clip-path: none; }
-  tbody tr { position: relative; padding: var(--m) var(--m) var(--m) 48px; border-top: 1px solid var(--line); }
-  td { padding: 0 0 2px; border: 0; }
-  td.pick { position: absolute; top: 0; left: 0; }
+  #archive-table { display: block; }
+  /* A table in a text keeps its rows. */
+  :where(#archive-table) {
+    tbody, tr, td { display: block; }
+    thead tr { display: flex; }
+    thead th:not(.pick) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    th.pick { width: auto; }
+    th.pick label { gap: var(--m); padding: 0 15px; }
+    th.pick span { position: static; width: auto; height: auto; clip-path: none; }
+    tbody tr { position: relative; padding: var(--m) var(--m) var(--m) 48px; border-top: 1px solid var(--line); }
+    td { padding: 0 0 2px; border: 0; }
+    td.pick { position: absolute; top: 0; left: 0; }
+  }
   .phone { display: inline; }
   [data-part="noRecord"] { display: none; }
 }
@@ -768,6 +789,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
    browser can't do that yet, they are as high as the text needs. */
 @media (width >= 1600px) {
   .thing:not(:has(.stage:not([hidden]))) .story { column-height: calc(100dvh - 160px); column-wrap: wrap; row-gap: var(--xl); }
+  /* What scrolls in itself is never split, and would lie over the next row. */
+  .thing:not(:has(.stage:not([hidden]))) .story :is(.grid, pre) { max-height: calc(100dvh - 160px); }
 }
 @media (width >= 1900px) { :root { --list: 300px; --answer: 420px; } }
 
