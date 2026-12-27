@@ -28,6 +28,8 @@ For a newer one on a board in use see [upgrade](run.md#upgrade). `keelboard --ve
 
 **With the plugin an answer goes to the session of Claude Code that asked.** If that one has ended, or was cleared with `/clear`, the next one that says the same role finds the answer in its `inbox`, marked `"askedBy": "an earlier session"`; one that was asked without a role goes to the next session of the project. Several can be told of it then, and the first to `settle` wins. A subagent counts as its session, and can say a role of its own. `unclaimed` in the reply of `inbox` names roles whose answers nobody has come for: an agent may have said its role in other words before. Other clients have all answers of their role, as with a set name, below.
 
+**A new session hears by itself of what others have left:** at its start and after `/clear` one line names the asks of the project, by their ids, that a session which has ended has left with your answer, or that you have reopened. Without any there is no line. It says that the session's `inbox` has those of its own role, and it changes neither who gets an answer nor who is woken. `claude -p` gets none, nor does a session with a set role or a token. **What is with another session** that is there, `mine` names in `withAnotherSession`: the ids of open asks of the same role, not what you have said to them.
+
 **An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. An agent outside of any project says its name, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after. Through the plugin that takes a token:
 
 ```sh
@@ -63,6 +65,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
 - **`page` in the reply is the address of the ask.** The agent gives it to the owner in the chat. A draft has none.
+- **The same `push` once more changes nothing,** and says so: `"unchanged": true`. An ask that another session has put up stays with that one. Then the reply has `staysWith` and no `wakes`, also with the same template or rule once more. `"another session"` is there, and the answer goes to it. `"an earlier session"` has ended: the answer [wakes it](#your-answer-wakes-a-closed-session), and is in your own `inbox` only while that session stays closed.
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
 - **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. A project has [a set of them](#the-templates-of-a-project); three are there from the start:
   - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
@@ -74,7 +77,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 - **`inbox --wait`** is for the background: whoever runs it is told when it ends. While it runs, the owner's page says that an agent is listening. It ends at once if there is something to settle already, and it waits on while the board restarts.
 - **`--quiet 60s`** beside it, `inbox --wait 8h --quiet 60s`, lets the owner finish: the wait then ends once something is there and the owner has done nothing new for 60 s. Several answers in a row are one wake, and an answer that was changed meanwhile comes as it is at the end. `--wait` stays the limit. Until the end the page doesn't say that an agent has fetched the answers. Without `--quiet` the first answer ends the wait. It needs a board of the same version or newer.
 - **`"several": true` lets the owner choose any number of the options,** also none of them. The answer then has `choices` in place of `choice`, and `labels` beside it: `{"kind": "choices", "choices": ["a", "c"], "labels": ["Home page", "Checkout"]}`, both empty for "None of these". A table or pictures beside it only show: the options are chosen in the page's own list ([ADR-0008](decisions/0008-ask-format.md#several-options-149)).
-- **Only the owner answers, and the board writes down how each answer came:** `at`, `auth` for the door, and `via`. `{"kind": "page"}` is the board's page. With `{"kind": "direct"}` a program has answered: have the owner confirm it before you act on it. With `{"kind": "unknown"}` nobody knows: it is from before this was written down, or a browser or a program sent it that names an `Origin` but not the page. An answer that came after the upgrade and says `unknown` is worth asking about. What it can't show: [who gave an answer](run.md#who-gave-an-answer).
+- **Only the owner answers, and the board writes down how each answer came:** `at`, `auth` for the door, and `via`. `{"kind": "page"}` is the board's page. With `{"kind": "direct"}` a program has answered. With `{"kind": "unknown"}` nobody knows: it is from before this was written down, or a browser or a program sent it that names an `Origin` but not the page. As long as such an answer can be settled, `next` beside it says to ask the owner first. What it can't show: [who gave an answer](run.md#who-gave-an-answer).
 - **An answer that the owner gave elsewhere,** in the chat for example, goes on the board with `keelboard relay checkout-look --version 1 --choice a --quote "Yes, put it live" --record decisions.md`. The ask is settled then, and its archive entry says that your role relayed it. `--quote` is the owner's own words and `--link` the place where they said it: at least one has to be there. For an ask with `several` it is `--choices a,c`, and `--choices ""` for none of them. Without either the quote is the answer. `later` in the reply is what they had written on the board with "Later": read it before you act. **Only what they really said, never what you conclude.** An answer on the board wins, and once the owner has reopened the ask only they can answer it ([ADR-0021](decisions/0021-relayed-answer.md)).
 - **Each command prints one line of JSON,** a refusal too, with its `code`. Notes go to standard error. The exit code says what to do next:
 
@@ -149,7 +152,7 @@ claude plugin install keelboard@keelboard
 | A project that is left out | As without the plugin |
 | No program yet | As without the plugin, until it [is there](#the-first-start) |
 | Nobody is at the session, as with `claude -p` | A question at the end of a message stays there. A project that the board doesn't know yet stays unknown, unless the session names its board with `KEELBOARD_URL` and comes with no token |
-| Claude Code opens in a project | The board starts, if it doesn't run. If it can't, one line says why |
+| Claude Code opens in a project | The board starts, if it doesn't run. If it can't, one line says why. Claude hears [which answers others have left](#say-which-role-it-is) |
 
 - **What counts as a question** at the end of a message: that it ends with a question mark, with its options below or one short sentence after it, in any language that has such a mark. One further up, or in quotation marks, isn't found. "What can I help you with?" is.
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
@@ -228,7 +231,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 
 | Tool | Arguments |
 |---|---|
-| `push` | `id` and `ask`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up; `role` |
+| `push` | `id`, and `ask` or, for one that is in a file, `askPath`; `version` corrects one; `publish: true` with `version` puts a reviewed draft up; `role` |
 | `inbox` | none, or `waitSeconds` up to 50, and `since`; `role` |
 | `settle` | `id`, and `answerVersion` or `removed: true`; `record` |
 | `relay` | `id`, `version`, and `quote`, `link` or both; `choice` or `choices`, `record` |
@@ -237,8 +240,8 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, `ask` to show it with, and `version` for a name in use; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
 
 - **`role`** is needed in no other tool: a session remembers the first one that it has said. All of them take it.
-- **Paths are absolute:** `path` of a file in an ask or of a template, `ask` and `dir`. The server may run in another directory than the agent.
-- **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
-- **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.
+- **Paths are absolute:** `path` of a file in an ask or of a template, `ask`, `askPath` and `dir`. So are those inside the ask that `askPath` names. The file may have 4 MiB, and none of the board's keys. The server may run in another directory than the agent.
+- **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters. With `askPath` it shows you only the name of the ask's file, not which files that names, and the file can still change until it is read: look into it first.
+- **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do. With `not_running`, a board that keelboard starts itself and that is off, that is `keelboard start`. One that you started by hand, or that `KEELBOARD_URL` names, is `unreachable`: start it where it runs.
 - **To wait for hours** without the plugin, or with a role that is set, the agent runs `keelboard inbox --wait 8h` in the background. Claude Code tells it when that ends. Allow it with `Bash(keelboard inbox:*)`.
 - **Without a role or a board** the server starts all the same, and each tool says what is missing. A new token in the same file counts at once; a changed variable needs a new session.

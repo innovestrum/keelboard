@@ -544,6 +544,39 @@ fn an_answer_wakes_the_closed_session_that_asked_once_and_the_page_says_so() {
     computer.stays_at(2);
 }
 
+/// Two would act on one answer: the one that is being woken with it, and one that the owner has just opened.
+#[test]
+fn a_new_session_hears_of_an_answer_that_waits_and_not_of_one_that_is_just_waking_its_session() {
+    let computer = Computer::new();
+    let cli = [("CLAUDE_CODE_ENTRYPOINT", "cli")];
+    let editor = [("CLAUDE_CODE_ENTRYPOINT", "claude-vscode")];
+    let hears = || {
+        let said = computer.begins("Garden Shop", TWO, &cli, "startup").1;
+        let told = said["hookSpecificOutput"]["additionalContext"].as_str();
+        let ids = told?.split_once("reopened them: ")?.1;
+        Some(ids.split_once(". ")?.0.to_owned())
+    };
+    computer.session("Garden Shop", ONE).push("q");
+    assert_eq!(hears(), None, "it waits for the owner");
+    computer.says("slow", "");
+    computer.answer("q");
+    computer.keeps("q", "waking");
+    assert_eq!(hears(), None);
+    computer.is("q", "woken", "");
+    assert_eq!(hears(), None, "it is coming up");
+    // It never does, or it has ended without settling.
+    computer.end_all();
+    assert_eq!(hears().as_deref(), Some("q"));
+
+    let three = "3c8f0c1e-0000-4000-8000-000000000003";
+    let session = computer.session_with("Garden Shop", three, &editor);
+    session.push("of-the-editor");
+    drop(session);
+    computer.answer("of-the-editor");
+    computer.is("of-the-editor", "cannot", "editor");
+    assert_eq!(hears().as_deref(), Some("q, of-the-editor"));
+}
+
 #[test]
 fn two_sessions_of_two_projects_go_on_each_with_its_own_answers_after_a_restart() {
     let computer = Computer::new();

@@ -289,7 +289,7 @@ fn validator() -> &'static jsonschema::Validator {
 }
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`: the project picks ids, the board keeps them safe in a URL and a log line.
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && !id.starts_with('-') && id.bytes().all(is_name_byte)
 }
 

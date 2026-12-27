@@ -4,6 +4,7 @@
 - Issue: #183, part of #142. Decided by the owner there ([session and role](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8101381575), 2026-12-26): one project can have several coordinators and many agents, nothing is set up, and the agent that works chooses its role itself
 - Changes: in [0014](0014-agent-calls.md) and [0001](0001-rust-sqlite-event-log.md) that a role alone says whose an ask is. For a session that is known it is the session, and then the role
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): the owner's answer wakes a closed session of Claude Code, the hooks also write down what that takes, and a session's record is kept for 30 days
+- Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
 - Builds on: [0018](0018-claude-code-plugin.md), [0024](0024-every-question-on-the-board.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -38,6 +39,18 @@ So `CLAUDE_CODE_SESSION_ID` alone isn't enough: after `/clear` the MCP server an
 - **Who may `settle`, `withdraw`, `relay` and correct** is still the role, whoever of it is told. A session may do so as well with all that it has asked, under whatever role, and with asks without one. **Whoever changes an ask has it from then on,** so one that the owner reopens goes to the session that recorded the decision. What the page calls whoever asked stays.
 - **`alsoAsked`** in `mine` is about every ask that the caller isn't told of.
 - **`unclaimed`** in `inbox` names other roles that have an answer and no session that is there: theirs is gone, or was never known, as with an older program and a set role. An agent may say its role in other words than the one before it, and "engineering coordinator" isn't "engineering".
+
+- **`withAnotherSession`** in `mine` (#230) has the ids of open asks of the caller's role that another session, one that is there, still waits for. Ids only: who is told of an answer stays as above.
+
+### What a new session hears (#230)
+
+What others had left was in `inbox`, and a new session had to think of looking there. Now the hook at its start adds one line for Claude with the ids of what sessions that have ended have left, answered or reopened, and none if there is nothing.
+
+- **It claims nothing for the session.** No role has been said by then, so the board can't know what is its. The line covers the project and leads to `inbox`, with the role, which decides by the table above. Who gets an answer and who is woken doesn't change ([#229](https://github.com/innovestrum/keelboard/issues/229)).
+- **Ids only,** five at the most and the number of the rest. All else is somebody's text, a role's name too, and this goes into the context unasked. The hook lets nothing through that isn't an id, because a session can name any board.
+- **At a start and after `/clear`.** A session that is resumed or shortened has its context. Not for `claude -p`: a script would be led away from its work, with nobody there.
+- **Not what the board is just waking a session with** (0029): that session has it in a moment, and two would act on it. If it doesn't wake, or ends without settling, the next new session hears of it.
+- **Nor asks of a caller without a session:** nobody can say that it has ended.
 
 ### The role
 

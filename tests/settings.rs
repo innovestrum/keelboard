@@ -322,6 +322,7 @@ fn the_skill_gets_what_there_is_whatever_is_wrong() {
             "{about}: {said}"
         );
     }
+    assert!(said.contains("of a terminal or the desktop app"), "{said}");
     let program = home.0.join(".local/bin/keelboard");
     fs::rename(&program, home.0.join("kept")).unwrap();
     assert!(look("/usr/bin:/bin").starts_with("no program"));

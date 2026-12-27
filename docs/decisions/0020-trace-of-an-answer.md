@@ -4,6 +4,7 @@
 - Issue: #141. What the owner decided is there: a trace in place of a lock, as small as possible
 - Changed by [0021](0021-relayed-answer.md) (#145): one more `kind`, `relayed`, and one more `auth` of that name
 - Changed by [0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175) (#175, accepted, owner, 2026-12-27): an ask that changes a project's templates takes only an answer whose `via.kind` is `page`. It is still a trace and no proof: a program that sends the page's sign gets through
+- Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): the board says with such an answer [what to do about it](#what-to-do-about-it-230)
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0019](0019-two-doors.md). What it adds to them: [below](#what-this-moves)
 
 ## Context
@@ -42,6 +43,10 @@ An answer keeps three facts, and no more:
 "Later" is an answer too, and keeps the same. Reopening changes nothing in it: the old answer shows how it came until a new one replaces it.
 
 **The same answer again** changes nothing, also from another browser. The same one by another way is another answer, as it already was with another `auth`: an owner who confirms on the page what a program has sent gets their own trace, and an agent gets a new `answerVersion`.
+
+### What to do about it (#230)
+
+An agent that had only the plugin read `"via": {"kind": "direct"}` and couldn't know what that asks of it: only `docs/agents.md` said so. So an answer that can still be settled, and came as `direct` or `unknown`, brings `next`: ask the owner in the chat before you settle or act, or, for `direct`, have them confirm it on the page. It costs a session nothing until there is such an answer. For one from before this record it says the same, because the board can't tell the two apart.
 
 ### What it doesn't show
 

@@ -192,7 +192,7 @@ fn wake_of(place: &Place) -> Option<Finding> {
         return None;
     }
     let says = match of_this.or(of_all)? {
-        true => "the owner's answer wakes a closed session of Claude Code in a terminal, and it goes on in the background",
+        true => "the owner's answer wakes a closed session of Claude Code, of a terminal or the desktop app, and it goes on in the background",
         false => "off: a closed session has the owner's answer once it is opened again",
     };
     Some(Finding::good("wake", says.into()))

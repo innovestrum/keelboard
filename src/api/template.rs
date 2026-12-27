@@ -138,7 +138,7 @@ async fn save(State(shared): State<Shared>, request: Request) -> Result<Response
             uploads: &files.uploads,
         };
         let proposed = store.propose_template(&by, new, language)?;
-        proposed_reply(store, &body.name, proposed, "in use")
+        proposed_reply(store, &by, &body.name, proposed, "in use")
     };
     Ok(json_response(&shared.board.call(save).await??))
 }
@@ -157,7 +157,7 @@ async fn remove(
     let remove = move |store: &mut Store| {
         let RemoveBody { name, version } = &body;
         let proposed = store.propose_removal(&by, name, *version, api.language)?;
-        proposed_reply(store, name, proposed, "removed")
+        proposed_reply(store, &by, name, proposed, "removed")
     };
     Ok(json_response(&board.call(remove).await??))
 }
@@ -165,6 +165,7 @@ async fn remove(
 /// The ask that the owner has to answer first, as a push tells of it; or `done`, if there is nothing to ask.
 fn proposed_reply(
     store: &Store,
+    by: &Asker,
     name: &str,
     Proposed { version, ask }: Proposed,
     done: &str,
@@ -172,9 +173,15 @@ fn proposed_reply(
     let mut reply = json!({ "name": name, "version": version, "state": done });
     if let Some(ask) = ask {
         reply["state"] = "proposed".into();
-        let mut ask = pushed_reply(store, ask)?;
+        let mut ask = pushed_reply(store, by, ask, false)?;
         reply["ask"] = ask["id"].take();
-        for field in ["address", "ownSession", "dataLacks", "replaced"] {
+        for field in [
+            "address",
+            "ownSession",
+            "staysWith",
+            "dataLacks",
+            "replaced",
+        ] {
             if let Some(told) = ask.get_mut(field) {
                 reply[field] = told.take();
             }

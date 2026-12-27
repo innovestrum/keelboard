@@ -85,6 +85,28 @@ fn a_project_that_was_left_out_gets_no_board_and_sends_nothing() {
     );
 }
 
+/// "Later" alone would have it try for ever: nothing else starts the board.
+#[test]
+fn a_tool_whose_board_is_off_says_how_to_start_it() {
+    let home = Home::new();
+    let shop = home.folder("Garden Shop");
+    home.connect(&shop);
+    home.well(&shop, &["stop"]);
+    let run = format!("{PLUGIN}/run.sh");
+    let mut server = home.command(&shop, "/bin/sh", &[&run, "mcp"]);
+    server.env("CLAUDE_PROJECT_DIR", &shop);
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "mine", "arguments": {} } });
+    let output = send(server, &format!("{call}\n")).wait_with_output();
+    let said: Value = serde_json::from_slice(&output.unwrap().stdout).unwrap();
+    let told = said["result"]["content"][0]["text"].as_str().unwrap();
+    let told: Value = serde_json::from_str(told).unwrap();
+    assert_eq!(told["code"], "not_running");
+    let next = told["next"].as_str().unwrap();
+    assert!(next.contains("run `keelboard start`") && next.contains("the same call again"));
+    home.well(&shop, &["start"]);
+    assert!(home.asks(&shop).is_empty());
+}
+
 #[test]
 fn a_board_outlives_the_session_that_started_it_and_two_at_once_give_one() {
     let home = Home::new();

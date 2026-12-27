@@ -543,6 +543,63 @@ fn a_file_with_a_key_of_the_board_in_it_is_not_sent() {
     assert!(proxy.seen().is_empty(), "something was sent");
 }
 
+/// Another agent has checked it, and nobody types it again.
+#[test]
+fn an_ask_goes_up_from_its_file_as_it_would_from_the_call() {
+    let board = Served::new();
+    let token = fs::read_to_string(board.dir.join("product")).unwrap();
+    let proxy = Proxy::new(board.addr, |_, _| Act::Pass);
+    let mut client = Session::via(&board, &proxy);
+    fs::write(board.dir.join("shot.png"), "a picture").unwrap();
+    let file = board.dir.join("ask.json");
+    let push = json!({ "id": "q", "askPath": file });
+    let of = |path: &str| showing(json!([{ "name": "n", "path": path }])).to_string();
+    let with_a_key = json!({ "title": "T", "question": token.trim() }).to_string();
+    for (text, code, why) in [
+        (of("shot.png"), "usage", "/files/0/path"),
+        (with_a_key, "bad_file", "it wasn't sent"),
+        (String::new(), "bad_file", "is empty"),
+        (" ".repeat((4 << 20) + 1), "bad_file", "over 4194304 bytes"),
+        ("{".into(), "bad_ask", "ask.json"),
+        (json!([ask()]).to_string(), "bad_ask", "a JSON object"),
+    ] {
+        fs::write(&file, text).unwrap();
+        let refusal = client.refused("push", push.clone(), code, "mend");
+        let message = refusal["message"].as_str().unwrap();
+        assert!(message.contains(why), "{message}");
+    }
+    fs::write(&file, of(board.dir.join("shot.png").to_str().unwrap())).unwrap();
+    for (call, code) in [
+        (json!({ "id": "q", "askPath": "ask.json" }), "usage"),
+        (json!({ "id": "q", "askPath": file, "ask": ask() }), "usage"),
+        (
+            json!({ "id": "q", "askPath": file, "publish": true, "version": 1 }),
+            "usage",
+        ),
+        (
+            json!({ "id": "q", "askPath": board.dir.join("no.json") }),
+            "bad_file",
+        ),
+        // A pipe in its place would hold up every push after it.
+        (json!({ "id": "q", "askPath": "/dev/null" }), "bad_file"),
+    ] {
+        client.refused("push", call, code, "mend");
+    }
+    assert!(proxy.seen().is_empty(), "something was sent");
+
+    let up = client.done("push", push.clone());
+    assert_eq!((&up["version"], &up["state"]), (&json!(1), &json!("open")));
+    assert_eq!(up.get("unchanged"), None);
+    let again = client.done("push", push);
+    assert_eq!(
+        (&again["version"], &again["unchanged"]),
+        (&json!(1), &json!(true))
+    );
+    let read = client.done("mine", json!({ "id": "q" }));
+    assert_eq!(read["ask"]["question"], ask()["question"]);
+    assert_eq!(board.store(|s| s.blobs().unwrap().len()), 1);
+}
+
 // ---- refusals ----
 
 #[test]

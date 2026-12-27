@@ -54,6 +54,13 @@ you have read earlier. It is about nothing else: it neither tells you to do anyt
 const NO_RULE: &str = "keelboard: if keelboard has told you earlier in this session what the owner of this project \
 wants to be asked about, that no longer counts. What the owner has said to you themselves, or what a file of the \
 project says, still does.";
+/// Around the ids of asks.
+const LEFT: [&str; 2] = [
+    "keelboard, for your information: sessions that have ended left these asks with an answer, or the owner has reopened them: ",
+    ". `inbox`, with your `role` if you have one, has those that are yours.",
+];
+/// So many of them are named.
+const MOST_LEFT: usize = 5;
 /// For Claude, where the owner has said that they want none of several options.
 const NONE: &str = "None of these";
 /// Far more than four questions take.
@@ -137,13 +144,15 @@ pub struct Begun {
     pub made: Option<String>,
     /// For Claude, about what the owner wants to be asked in this project (ADR-0028).
     pub rule: Option<String>,
+    /// The same, about asks that wait for whoever has their role.
+    pub left: Option<String>,
     /// What the session begins with by itself, as if somebody had written it.
     pub first: Option<String>,
 }
 
 /// At the start of a session, after `/clear` and a compaction too: writes down which one it is, starts the board that
 /// its project is on, if it is one that is started from here, tells it what the project is called, and asks it for the
-/// project's rule.
+/// project's rule and for what earlier sessions have left.
 pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
     let Some((folder, goes_elsewhere)) = plugin_project() else {
         return Ok(Begun::default());
@@ -179,7 +188,31 @@ pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
         .is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
     let first = call.as_ref().and_then(pushed::first_message);
     let rule = rule(is_new).unwrap_or_default();
-    Ok(Begun { made, rule, first })
+    let left = call.as_ref().filter(|_| is_new).and_then(left_behind);
+    Ok(Begun {
+        made,
+        rule,
+        left,
+        first,
+    })
+}
+
+/// For a new session, whose role nobody knows yet: it may be the one that they wait for. Only the ids, because all else
+/// there is somebody's text. This changes neither who is told of an answer nor who is woken with it (ADR-0026).
+fn left_behind(call: &Call) -> Option<String> {
+    // A script would only be led away from what it was started for.
+    let client = call.client().ok().filter(|_| is_attended())?;
+    let ids = client
+        .is_session()
+        .then(|| client.left_behind().ok())
+        .flatten()?;
+    let named = ids[..ids.len().min(MOST_LEFT)].join(", ");
+    let more = match ids.len().saturating_sub(MOST_LEFT) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let [before, after] = LEFT;
+    (!ids.is_empty()).then(|| format!("{before}{named}{more}{after}"))
 }
 
 /// A subagent gets nothing of what its session began with.
