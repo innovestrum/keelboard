@@ -23,7 +23,7 @@ use tokio::time::sleep;
 
 use crate::config::{has_home_bind, Config};
 use crate::data_dir;
-use crate::http::Board;
+use crate::http::{Board, CallError};
 use crate::model::short_id;
 use crate::project::{self, Place as Project};
 use crate::session::{self, Again, Place, Seen, Session};
@@ -898,8 +898,12 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
                     next = waker.pace.comes_up;
                     continue;
                 }
-                // The board stops.
-                Err(_) => return,
+                Err(CallError::Closed) => return,
+                Err(e @ CallError::Task(_)) => {
+                    eprintln!("keelboard: the session {session} isn't woken yet: {e}");
+                    next = waker.pace.comes_up;
+                    continue;
+                }
             };
             waker.forget(&undone);
             on_thread(waker, move |waker| waker.wake(&session)).await;

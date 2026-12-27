@@ -587,6 +587,43 @@ fn an_answer_that_an_agent_has_taken_by_itself_wakes_nobody_after_a_restart() {
     }
 }
 
+/// Its call is still coming in when the board is told to stop, and what saves such marks has ended by then.
+#[test]
+fn an_answer_that_a_hook_takes_while_the_board_stops_wakes_nobody_either() {
+    let computer = Computer::new();
+    computer.session("Garden Shop", ONE).push("q");
+    computer.kill();
+    computer.start("hold", &[]);
+    computer.answer("q");
+    computer.keeps("q", "due");
+    let body = json!({ "asks": [{ "id": "q", "answerVersion": 1 }] }).to_string();
+    let (first, last) = body.split_at(body.len() - 1);
+    let headers = [
+        "Content-Type: application/json",
+        &format!("Content-Length: {}", body.len()),
+        "Authorization: Role garden-shop:garden-shop",
+        &format!("Keelboard-From: {}", json!({ "session": ONE })),
+    ];
+    let addr = SocketAddr::from(([127, 0, 0, 1], computer.port));
+    let mut call = open(addr, "POST /api/agent/inbox/told", &headers);
+    call.write_all(first.as_bytes()).unwrap();
+    sleep(Duration::from_millis(500));
+    let mut board = computer.board.take().unwrap();
+    let pid = board.id().to_string();
+    assert!(Command::new("kill")
+        .args(["-TERM", &pid])
+        .status()
+        .unwrap()
+        .success());
+    sleep(Duration::from_millis(500));
+    call.write_all(last.as_bytes()).unwrap();
+    assert_eq!(reply(call).2["new"], json!(["q"]));
+    assert!(board.wait().unwrap().success());
+    computer.keeps("q", "taken");
+    computer.start("", &[]);
+    computer.stays_at(0);
+}
+
 /// Until the session is started they can think again.
 #[test]
 fn an_answer_that_the_owner_takes_back_in_time_wakes_nobody() {
