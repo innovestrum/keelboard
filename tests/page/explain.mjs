@@ -75,7 +75,9 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
 
       // The card says so, and a second press sends nothing.
       const before = calls(page);
-      assert.deepEqual(await page.get(`[opened.ask.id, ${says("many")}, ${explain("many")}.ariaDisabled, document.activeElement === ${explain("many")}]`), ["many", ASKED, "true", true]);
+      await page.until("it was the last one", `opened === null && document.activeElement.id === "nothing"`);
+      await go(page, "many");
+      assert.deepEqual(await page.get(`[${says("many")}, ${explain("many")}.ariaDisabled]`), [ASKED, "true"]);
       await page.get(`${explain("many")}.click()`);
       await seconds(0.2);
       assert.equal(calls(page), before);

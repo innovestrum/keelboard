@@ -147,7 +147,7 @@ The browser pane of the Claude desktop app gives a frame with `sandbox` and no o
 
 ### Keys (#68)
 
-What each key does: [0009](0009-default-page-and-api.md#the-keyboard-68). The focus stays on the page, and it tells the frame only of the keys for our parts: ← →, Space, S and F, if the frame says that it has a use for them.
+What each key does: [0009](0009-default-page-and-api.md#the-keyboard-68). The focus stays on the page, and it tells the frame only of the keys for our parts: ← →, Space, S and F, if the frame says that it has a use for them. Once an answer is prepared and another ask waits, Space on the page is "Next ask" (#244); in a frame it stays the template's.
 
 - **With the focus in a frame** a number presses the button that shows it there, like a click; so it counts by [the rules for a press](#choosing-from-inside). The rest is passed on.
 - **A template could make such a message up, so none marks, writes or sends.** It opens another ask or the archive, or moves the focus: to "Send", "Later", "Explain better", "Take back", the note or an option. N and Backspace do that out of the full window too, which closes (#123). It counts only with the focus in that frame and a fresh press. What is pressed on the page after it waits until no key was pressed for 1 s, the browser's own keys too, so somebody who types in a template chooses and presses nothing with the rest. Space doesn't press "Send" there at all, because it belongs to a picture in the frame. Only in the note a text goes on at once: the owner sees it there, and a template could put the same into its words.

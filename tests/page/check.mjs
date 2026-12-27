@@ -24,6 +24,7 @@ import { removeChecks } from "./remove.mjs";
 import { proposalChecks } from "./proposals.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
+import { sittingChecks } from "./sitting.mjs";
 import { cardOf, part, templateChecks } from "./templates.mjs";
 import { wakeChecks } from "./wake.mjs";
 
@@ -1550,7 +1551,8 @@ const checks = {
       await sendAll(page);
       await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
       assert.equal((await answerTo("one")).choice, null);
-      await page.until("the page has it", "opened.answered");
+      await page.until("it was the last one", "opened === null");
+      await click(page, "one", "Title");
       assert.equal(await page.get(hint), "", "an answered ask still says who waits for an answer");
 
       // With options there is no such button either. "Next ask" stays while it leads somewhere.
@@ -3585,6 +3587,8 @@ Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prep
 Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAll, seconds, pointAt, tapAt, SEND, HEARD }));
 
 Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
+
+Object.assign(checks, sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, SEND }));
 
 Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 

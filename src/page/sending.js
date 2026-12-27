@@ -59,8 +59,9 @@ async function deliver(these, byItself = false) {
     showSent();
   });
   if (!signIn) return;
-  // By itself it moves nothing: the owner may be reading.
+  // By itself it leads to no other ask: the owner may be reading.
   if (!byItself) goOnFrom(all);
+  goToEnd(all.map(({ card }) => card));
   announce(outcomeWords());
   readAgain();
 }
@@ -83,12 +84,15 @@ function resultOf({ card, body }, { saved, refused }) {
   return refusal((Object.hasOwn(refused, id) && refused[id].code) || "unknown", t("answer.notSaved"));
 }
 
-/** The open ask is done with if it went, and the next one takes its place. One that the owner writes on already stays. */
+/**
+ * The open ask is done with if it went, and the next one takes its place, or what else needs the owner: one that was
+ * refused, say. One that the owner writes on already stays.
+ */
 function goOnFrom(all) {
   const from = opened;
   const isDone = all.some(({ card, saved }) => card === from && saved && !card.draft);
   // From the archive too it can be sent, and the owner stays there.
-  const next = isDone && !place().archive && nextAfter(from);
+  const next = isDone && !place().archive && (nextAfter(from) ?? leftAfter(from));
   const goes = !focusElsewhere(isDone ? [from] : []);
   if (next) showCard(next.key);
   tidy();

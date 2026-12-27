@@ -110,6 +110,24 @@ function around(from) {
 /** The next ask that nothing is prepared for, after `from` and then from the top, if there is one. */
 const nextAfter = (from) => around(from).flat().find((card) => isListed(card) && isUntouched(card));
 
+/** With none of these: what still needs the owner in another way, and what they have put off only after the rest. */
+function leftAfter(from) {
+  const left = around(from).flat().filter((card) => isListed(card) && card.needsOwner);
+  return left.find((card) => !card.postponed) ?? left[0] ?? null;
+}
+
+/**
+ * The last answer has gone, one of `these`: the place that says so takes the place of the open ask. Not over a picture
+ * in the full window, in the archive, or while the owner writes in another field.
+ */
+function goToEnd(these) {
+  if (!opened || opened.needsOwner || leftAfter(opened) || place().archive || fullStage()) return;
+  if (isText(document.activeElement) && focusElsewhere(these)) return;
+  // To come back to its project isn't to come back to it.
+  leftAt.delete(projectOf(opened.ask));
+  openNothing();
+}
+
 /** What opens in place of `from` when none waits. */
 function nearest(from) {
   const [behind, before] = around(from);
@@ -321,10 +339,13 @@ function bringBackDrafts(asks) {
   }
 }
 
-/** While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. */
+/**
+ * While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. One that has
+ * only been answered doesn't open by itself.
+ */
 function openFirst() {
   const all = ordered().filter(isListed);
-  const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => !card.done].map((is) => all.find(is)).find(Boolean);
+  const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => card.needsOwner].map((is) => all.find(is)).find(Boolean);
   openCard(first ?? null);
 }
 

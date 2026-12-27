@@ -281,6 +281,11 @@ class Card {
     return this.reopened && isRelayed(this.answer);
   }
 
+  /** There is still something for them to do in it: to answer, to send, to check, or what they have put off. */
+  get needsOwner() {
+    return !this.done && (!this.answered || this.isUnsent || this.isByProgram || this.old.length > 0);
+  }
+
   get waiting() {
     return !this.gone && !this.closed && (!this.answer || this.reopened);
   }
@@ -845,6 +850,7 @@ class Card {
     part.explain.title = t(this.isSentBack ? "explain.asked.how" : "explain.do.how");
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
+    part.next.classList.toggle("go", this.prepared);
     part.back.hidden = frozen;
     part.back.disabled = !this.canTurnBack;
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
@@ -1101,6 +1107,8 @@ class Card {
     if (went) {
       const next = nextAfter(this);
       if (next && this.expanded && !focusElsewhere([this])) goToCard(next);
+      // A question that was sent back is an answer too, and may be the last one.
+      else if (!next && choice === null && !focusElsewhere([this])) goToEnd([this]);
       tidy();
     }
     readAgain();

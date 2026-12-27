@@ -43,6 +43,8 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   const goOnTyping = (page, ...codes) => type(page, lastAt + 0.1, codes);
   /** The pause after which a key is meant for the page, without waiting for it. The check of our table does wait. */
   const pause = (page) => page.get("typedAt -= PAUSE; 0");
+  /** The open ask has been there for long enough to have been read. */
+  const isRead = (page) => page.get("openedAt = ledOnAt = -Infinity; 0");
   const choice = (id) => `${cardOf(id)}.held.choice`;
   const at = `(document.activeElement?.id || document.activeElement?.dataset?.part || document.activeElement?.className || "")`;
   const SENDING = `document.activeElement === document.getElementById("send-all")`;
@@ -131,6 +133,179 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await keys(page, "Enter");
       await seconds(0.3);
       assert.deepEqual([sent(page), await page.get(SENDING)], [1, true], "after a sending one Enter sends the next one");
+      return page;
+    },
+
+    async "keys: Space leads through a whole sitting, and after the last answer no ask is open"() {
+      const page = await boardOf([["one"], ["two"], ["three"], ["four"]]);
+      for (const id of ["one", "two", "three"]) {
+        await page.until(`${id} is open`, `opened.ask.id === "${id}"`);
+        await isRead(page);
+        await keys(page, "Digit1", "Space");
+      }
+      assert.deepEqual(await page.get(`[opened.ask.id, document.activeElement === opened.part.heading]`), ["four", true]);
+      // On the last one it leads nowhere.
+      await isRead(page);
+      await keys(page, "Digit1", "Space");
+      assert.equal(await page.get("opened.ask.id"), "four");
+      await keys(page, "Enter");
+      assert.deepEqual([await page.get(SENDING), sent(page)], [true, 0]);
+      await keys(page, "Enter");
+      await page.until("all are sent", `document.getElementById("send-all").innerText === "4 answers sent"`);
+      const place = `[opened, document.activeElement.id, document.getElementById("nothing").offsetParent !== null]`;
+      assert.deepEqual(await page.get(place), [null, "nothing", true]);
+      // Nothing answers there, and an arrow leads back to what was sent.
+      await keys(page, "Enter", "Enter", "Digit2", "Space", "KeyN", "KeyL");
+      assert.deepEqual([await page.get(place), sent(page)], [[null, "nothing", true], 1]);
+      await keys(page, NEXT);
+      assert.deepEqual(await page.get(`[opened.ask.id, opened.answered]`), ["one", true]);
+      return page;
+    },
+
+    async "keys: Space leads on only from an ask that is prepared, once for each press, and else it scrolls"() {
+      const long = { context: Array(4).fill(Array(20).fill("A sentence of an agent.").join("\n\n")) };
+      const page = await boardOf([["one", long], ["two", long], ["three", long], ["four"]]);
+      const at = () => page.get("opened.ask.id");
+      const column = `opened.root.querySelector(".thing")`;
+      const cap = `(({ opacity, width }) => [opacity, width])(getComputedStyle(opened.part.next, "::after"))`;
+      const pale = `[...document.querySelectorAll("#keys .pale")].filter((row) => row.checkVisibility()).map((row) => [row.dataset.for, row.ariaHidden]).join()`;
+      const top = async () => {
+        await seconds(0.3);
+        return page.get(`${column}.scrollTop`);
+      };
+      await pressAt(page, await page.get(`(({ x, y }) => ({ x: x + 60, y: y + 200 }))(${column}.getBoundingClientRect())`));
+      await isRead(page);
+      assert.deepEqual([await page.get(cap), await page.get(pale)], [["0.45", "18px"], "next,true"]);
+      await keys(page, "Space");
+      await page.until("without a choice it scrolls", `${column}.scrollTop > 0`);
+      assert.equal(await at(), "one");
+      await page.get(`${column}.scrollTop = 0`);
+
+      await page.get(`${cardOf("two")}.pick("a")`);
+      await keys(page, "Digit1");
+      assert.deepEqual([await page.get(cap), await page.get(pale)], [["1", "18px"], ""]);
+      for (const modifiers of [1, 2, 4, 8]) await key(page, "Space", { modifiers });
+      assert.equal(await at(), "one", "with a modifier");
+      await page.get(`${column}.scrollTop = 0`);
+      await keys(page, "Space");
+      assert.deepEqual([await at(), await top()], ["three", 0], "it does what the button does, and doesn't scroll");
+      // Held on, or pressed twice, it neither leads on nor scrolls.
+      await page.get("ledOnAt = performance.now() + 60_000; 0");
+      await key(page, "Space");
+      assert.deepEqual([await at(), await top()], ["three", 0], "a second one scrolls what has just opened");
+      // However long this computer has taken since.
+      await page.get("opened.pick('a'); ledOnAt = -Infinity; openedAt = performance.now() + 60_000; 0");
+      await key(page, "Space");
+      assert.equal(await at(), "three", "a second one passes an ask that nobody has read");
+      await isRead(page);
+      const space = { code: "Space", key: " ", windowsVirtualKeyCode: 32, text: " " };
+      await page.send("Input.dispatchKeyEvent", { type: "keyDown", ...space });
+      assert.equal(await at(), "four");
+      await page.get("goToCard([...cards.values()][0]); opened.takeBack(); 0");
+      await isRead(page);
+      for (let n = 0; n < 5; n++) await page.send("Input.dispatchKeyEvent", { type: "keyDown", autoRepeat: true, ...space });
+      assert.deepEqual([await at(), await top()], ["one", 0], "held down it scrolls where it has led");
+      await page.get("opened.pick('a')");
+      await isRead(page);
+      for (let n = 0; n < 5; n++) await page.send("Input.dispatchKeyEvent", { type: "keyDown", autoRepeat: true, ...space });
+      assert.equal(await at(), "one", "held down it leads on");
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...space, text: undefined });
+
+      // In a text it is a space, also at its end when the field has gone.
+      await keys(page, "KeyN", "KeyX", "Space", "KeyX");
+      assert.deepEqual(await page.get("[opened.ask.id, opened.held.note]"), ["one", "x x"]);
+      await page.get("opened.part.note.blur()");
+      await goOnTyping(page, "Space");
+      assert.equal(await at(), "one", "the end of a text is taken for a key");
+      await pause(page);
+      // Neither in the archive nor with the keys off.
+      await keys(page, "KeyA", "Space");
+      assert.equal(await page.get("place().archive && opened.ask.id"), "one", "in the archive");
+      await keys(page, "KeyA");
+      await page.get(`document.getElementById("keys-switch").click(); opened.part.heading.focus()`);
+      await isRead(page);
+      await keys(page, "Space");
+      assert.deepEqual([await at(), await page.get(`getComputedStyle(opened.part.next, "::after").content`)], ["one", "none"], "with the keys off");
+      assert.equal(sent(page), 0);
+      return page;
+    },
+
+    async "keys: Space is left to what it presses itself, but not to the option that is chosen already"() {
+      const page = await boardOf([["one"], ["two"], ["many", { several: true, options: [{ key: "a", label: "A" }, { key: "b", label: "B" }] }], ["last"]]);
+      const middle = (node) => page.get(`(({ x, y, height }) => ({ x: x + 60, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
+      const press = async (code) => {
+        await isRead(page);
+        await keys(page, code);
+        return page.get(`opened.ask.id`);
+      };
+      const go = (id) => page.get(`goToCard(${cardOf(id)})`);
+      await pressAt(page, await middle(`opened.root.querySelector(".option")`));
+      assert.equal(await page.get(`document.activeElement.checked && document.activeElement.type`), "radio");
+      assert.equal(await press("Space"), "two", "after a click on an option");
+
+      // The other option, reached without choosing it: a browser chooses with Space.
+      await go("one");
+      await page.get(`opened.pick("b"); opened.part.options.querySelector("input").focus()`);
+      assert.deepEqual([await press("Space"), await page.get("opened.held.choice")], ["one", "a"]);
+      await page.get(`opened.part.back.focus()`);
+      assert.deepEqual([await press("Space"), await page.get("opened.held.choice")], ["one", null], "it doesn't press the button");
+      await page.get(`opened.pick("a"); opened.part.next.focus()`);
+      assert.equal(await press("Space"), "two");
+      await page.get(`opened.pick("a"); document.getElementById("archive-link").focus()`);
+      assert.equal(await press("Space"), "two", "on a link");
+      // The first Enter leads to the button that sends, and there Space presses it, as before.
+      await go("two");
+      await keys(page, "Enter", "Space");
+      await page.until("it sends", `document.getElementById("send-all").innerText === "2 answers sent"`);
+
+      await go("many");
+      await pressAt(page, await middle(`opened.root.querySelector(".option")`));
+      assert.deepEqual([await press("Space"), await page.get("opened.held.choice")], ["many", null], "the box doesn't go off");
+      await keys(page, "Digit1", "Digit2");
+      await page.get("opened.part.heading.focus()");
+      assert.equal(await press("Space"), "last");
+      return page;
+    },
+
+    async "keys: before a choice Space flips the pictures, and after it it leads on, but not in the full window or a frame"() {
+      const page = await boardOf(async () => {
+        const [before, after] = (await twoPictures()).data.items.map(({ file }) => file);
+        return [["one", { template: "compare", data: { pairs: [{ before, after }] } }], ["two"]];
+      });
+      await page.until("the pictures are there", `${cardOf("one")}.stage?.can.includes("flip")`);
+      const frame = await browser.frameIn(page, "one");
+      const shows = (layers) => frame.until(`it shows ${layers}`, `[...document.querySelectorAll(".kb-layer")].map((layer) => layer.classList.contains("on")).join() === "${layers}"`);
+      const pale = `[...document.querySelectorAll("#keys .pale")].filter((row) => row.checkVisibility()).map((row) => row.dataset.for).join()`;
+      await isRead(page);
+      await keys(page, "Space");
+      await shows("false,true");
+      assert.equal(await page.get(pale), "next");
+      await keys(page, "Digit1");
+      assert.equal(await page.get(pale), "flip");
+      await isRead(page);
+      await keys(page, "KeyF");
+      await page.until("it is full", "Boolean(fullStage())");
+      await keys(page, "Space");
+      await shows("true,false");
+      assert.deepEqual(await page.get("[opened.ask.id, Boolean(fullStage())]"), ["one", true]);
+      await keys(page, "Escape");
+      await page.until("it is closed", "!fullStage() && !history.state?.full");
+      await inFrame(page, ".kb-stage");
+      if (await page.get("Boolean(fullStage())")) {
+        await page.press("Escape");
+        await page.until("it is closed", "!fullStage() && !history.state?.full");
+      }
+      await page.get("opened.stage.frame.focus()");
+      await isRead(page);
+      await keys(page, "Space");
+      await seconds(0.3);
+      assert.equal(await page.get("opened.ask.id"), "one", "in the frame it belongs to the picture");
+      // Out of there, and on.
+      await page.get("opened.part.heading.focus()");
+      await pause(page);
+      await isRead(page);
+      await keys(page, "Space");
+      assert.equal(await page.get("opened.ask.id"), "two");
       return page;
     },
 
@@ -846,8 +1021,11 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     async "keys: the legend names those that do something here, and a question over the page takes them all"() {
       const page = await boardOf([["one"], ["two", { template: "mine", data: {}, options: [], recommended: null }]], { templates: mine("", SPOT) });
       const rows = `[...document.querySelectorAll("#keys dl div")].filter((row) => row.checkVisibility()).map((row) => row.querySelector("dd").textContent)`;
-      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "explain", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "next ask", "note", "later", "explain", "take back", "archive"]);
       await keys(page, NEXT);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "next ask", "note", "later", "explain", "take back", "archive"]);
+      // Where the button isn't there, its key isn't either.
+      await page.get(`${cardOf("one")}.pick("a")`);
       assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "explain", "take back", "archive"]);
       await settled("three");
       await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
