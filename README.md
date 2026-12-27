@@ -107,8 +107,11 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
   agents still talk to their own AI service.
 - **Whoever uses this computer can answer for you:** another person at it, or a program. A computer that
   several people share isn't supported yet.
-- **It doesn't call you, and it can't start an agent.** There are no notifications yet. If you have closed
-  the agent that asked, your answer stays on the board: tell the next one to look there.
+- **It doesn't call you.** There are no notifications yet.
+- **Your answer can start an agent.** A Claude Code session that you had closed goes on by itself in the
+  background, and uses tokens, even with nobody at the computer. You can
+  [turn that off](docs/agents.md#your-answer-wakes-a-closed-session).
+- **If a question isn't clear,** one press sends it back, and the agent explains it better.
 - **Only Claude Code has been tried so far.** Other agents with a terminal [can use it too](docs/agents.md).
 - **It is young.** This is version 0.1, and things still change.
 
