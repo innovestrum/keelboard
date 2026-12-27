@@ -20,8 +20,13 @@ one place. You choose an answer, and the agent goes on.
    send it, or several at once.
 3. **The agent goes on.** It gets your answer, writes it down in your project and does the work.
 
+In Claude Code the question stands in the chat too, with a link to the board. [A list beside the
+chat](docs/agents.md#what-waits-beside-the-chat) shows what waits in all your projects (in a narrow
+terminal, after `/board`):
+
 <p align="center">
-  <img src="assets/round.svg" alt="1. The agent asks: “Do we keep guest orders?” 2. You see two options and choose “Keep them”, which the agent recommends. 3. The agent gets the answer, writes it down and goes on." width="800">
+  <img src="assets/terminal.svg" alt="In the terminal. 1. The agent asks in the chat: “Do we keep guest orders?” Below it is a link to the board, at the right a list of the two asks that wait, and above the message box a line that says that this one waits. 2. On the board you write “Keep them”. 3. The line is gone, one ask waits, and the agent goes on." width="400">
+  <img src="assets/desktop.svg" alt="In the desktop app: the same question, with the link, the list and the line, and the app’s buttons “Keep them” and “Remove them”. On the board you choose “Keep them”, and the agent goes on." width="400">
 </p>
 
 This is the real page: a small garden shop and three invented neighbours, all on one board. Each

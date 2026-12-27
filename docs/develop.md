@@ -124,7 +124,8 @@ The README is for somebody who has never heard of keelboard: common words, short
 
 - **Text never moves, fades or hides.** The styles without animation are the finished picture, and it stays for at least 5 seconds.
 - Amber is the owner, blue the agent, coral what goes wrong, green the work that goes on.
-- No text under 18 px at a width of 800, or a phone can't show it.
+- No text under 18 px at a width of 800, or a phone can't show it. `terminal` and `desktop` stand side by side, 400 px each, and one below the other on a phone: there it is 14 px at a width of 460.
+- **`terminal` and `desktop` show Claude Code** in keelboard's own colours, without its logo. The words of the pane, the link and the line are those of `src/page/words/en.json`, so a change of these, or of what `plugin/hooks/register.js` draws, changes both. A question at the end of a message has options on the board only if the app's box has buttons for it. In a terminal there is no box, so there the answer is written. The line "Also on the board: …" that a terminal has below the link is left out, for the room.
 
 `assets/*.png` are the real page at double density, light and dark. A change that can be seen in them brings new ones.
 
