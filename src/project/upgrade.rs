@@ -376,6 +376,7 @@ impl Project {
             return Ok(());
         }
         trial.stop_in_turn(held).map_err(io::Error::other)?;
+        at("end")?;
         fs::remove_dir_all(&trial.dir)
     }
 

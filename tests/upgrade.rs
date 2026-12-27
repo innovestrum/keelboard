@@ -294,7 +294,7 @@ fn a_newer_program_gets_the_board_with_all_that_is_on_it_and_the_old_one_can_com
 #[test]
 fn whatever_step_fails_the_old_program_runs_with_all_that_is_on_the_board() {
     let steps = [
-        "stage", "copy", "try", "tried", "stop", "licences", "keep", "swap", "start",
+        "stage", "copy", "try", "tried", "end", "stop", "licences", "keep", "swap", "start",
     ];
     beside_each_other(&steps, |step| {
         let user = User::new();
@@ -304,6 +304,8 @@ fn whatever_step_fails_the_old_program_runs_with_all_that_is_on_the_board() {
             .upgrade(&new, &format!("fail:{step}"))
             .output()
             .unwrap();
+        // Later its end could meet the copy of the next upgrade.
+        assert!(!user.place().join(".trial").exists(), "{step}");
         let said = said(&output);
         assert_eq!(output.status.code(), Some(1), "{step}: {said}");
         assert!(said.contains(&format!("a test, at {step}")), "{said}");
@@ -332,6 +334,7 @@ fn killed_at_any_step_the_next_session_has_the_board_with_all_that_is_on_it() {
         ("copy", "old"),
         ("try", "old"),
         ("tried", "old"),
+        ("end", "old"),
         ("stop", "old"),
         ("licences", "old"),
         ("keep", "old"),
