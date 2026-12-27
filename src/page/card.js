@@ -221,7 +221,9 @@ class Card {
       if (remove.tabIndex === 0) return;
       event.preventDefault();
       // From in there the page wouldn't hear of Escape.
-      if (document.activeElement.matches(".stage .frame")) opened?.part.heading.focus({ preventScroll: true });
+      if (!document.activeElement.matches(".stage .frame")) return;
+      const title = place().archive ? byId("archive-title") : opened.part.heading;
+      title.focus({ preventScroll: true });
     });
     // Held down, a key presses a button again and again.
     remove.addEventListener("keydown", (event) => {

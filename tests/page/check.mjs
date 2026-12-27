@@ -3546,7 +3546,7 @@ Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thie
 
 Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
 
-Object.assign(checks, removeChecks({ board, push, openTab, fresh, sendAnswer, size, seconds, pointAt, HEARD }));
+Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

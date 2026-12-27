@@ -13,7 +13,9 @@ const ASKS = `(asking ? [asking.ask.id, asking.part.remove.innerText] : null)`;
 const LED = `(document.activeElement === opened.part.heading)`;
 const [BARE, ANSWERED] = ["Remove without answering?", "Remove with its answer?"];
 
-export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, seconds, pointAt, HEARD }) {
+const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
+
+export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }) {
   const bin = (id) => part(id, "remove");
   const exists = (id) => `Boolean(${cardOf(id)})`;
   const middle = (page, node) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
@@ -116,8 +118,7 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
     },
 
     async "remove: a double click, a held key and whatever leads elsewhere remove nothing"() {
-      const table = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
-      const page = await boardOf([["one", table], ["two"], ["cafe:three"]], { name: "Guest shop" });
+      const page = await boardOf([["one", TABLE], ["two"], ["cafe:three"]], { name: "Guest shop" });
       const at = await toBin(page, "two");
       const ask = async (id = "two") => {
         await page.get(`asking?.arm(false)`);
@@ -165,6 +166,28 @@ export function removeChecks({ board, push, openTab, fresh, sendAnswer, size, se
       assert.deepEqual(await page.get(ASKS), ["one", BARE], "a held Enter");
       await seconds(0.3);
       assert.equal(removals(page), 0);
+      return page;
+    },
+
+    async "remove: beside the archive it works too, and Escape cancels also after a press in a frame there"() {
+      await fresh({});
+      await settled("done", TABLE);
+      for (const id of ["one", "two"]) await push(id);
+      const page = await openTab();
+      page.url += "/#archive/done";
+      await page.load();
+      const frame = `document.querySelector("#archive-entry .stage .frame")`;
+      await page.until("the template runs", `${frame}?.getBoundingClientRect().height > 40`);
+      await clickAt(page, await middle(page, frame));
+      await page.until("the frame has the focus", `document.activeElement === ${frame}`);
+      await clickAt(page, await toBin(page, "two"));
+      assert.deepEqual(await page.get(ASKS), ["two", BARE]);
+      await page.press("Escape");
+      assert.equal(await page.get(ASKS), null);
+      await clickAt(page, await toBin(page, "two"));
+      await clickAt(page, await middle(page, bin("two")));
+      await page.until("it is gone", `!${exists("two")}`);
+      assert.equal(await page.get("place().archive"), true, "it has led out of the archive");
       return page;
     },
 
