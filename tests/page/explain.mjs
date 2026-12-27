@@ -210,6 +210,17 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await page.until("it is sent back", `${says("four")} === "${ASKED}"`);
       assert.deepEqual((await inbox(page)).four, wants(SENTENCE));
       assert.deepEqual(await page.get(`[${noteOf("four")}, ${cardOf("four")}.old.join(), ${cardOf("four")}.prepared]`), ["text for four", "note", false]);
+
+      // The same with boxes, of which one is gone.
+      await push("five", { several: true });
+      await page.until("it is there", `Boolean(${cardOf("five")})`);
+      await go(page, "five");
+      await page.get(`${cardOf("five")}.pick("ab")`);
+      await push("five", { several: true, options: [{ key: "a", label: "Keep" }] });
+      await page.until("it has to be checked", `${cardOf("five")}.old.length === 1`);
+      await page.get(`${explain("five")}.click()`);
+      await page.until("it is sent back", `${says("five")} === "${ASKED}"`);
+      assert.deepEqual(await page.get(`[${held("five")}, ${cardOf("five")}.old.length, ${cardOf("five")}.draft]`), [null, 0, null]);
       page.problems = [];
       return page;
     },
@@ -269,15 +280,15 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
               return {
                 words: button.innerText, isShown: button.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
                 isCut: button.scrollWidth > button.clientWidth || words.right > innerWidth || document.documentElement.scrollWidth > innerWidth,
-                hasRoom: last.right + 9 + box.width < button.parentElement.getBoundingClientRect().right, isOption: options.contains(button), rows: Math.round((words.top - last.top) / 24), lines: Math.round(words.height / 20),
+                room: button.parentElement.getBoundingClientRect().right - last.right - box.width, isOption: options.contains(button), rows: Math.round((words.top - last.top) / 24), lines: Math.round(words.height / 20),
                 isOver: words.bottom > options.getBoundingClientRect().top || (words.top < last.bottom && words.left < last.right && words.top > last.top + 12),
               };
             })()`);
-            const { rows, hasRoom, ...rest } = seen;
+            const { rows, room, ...rest } = seen;
             assert.deepEqual(rest, { words, isShown: true, isCut: false, isOption: false, lines: 1, isOver: false }, `${language}, ${id}, ${width} px`);
-            // How wide the words are goes by the fonts of the computer.
-            assert.equal(rows, hasRoom ? 0 : 1, `${language}, ${id}, ${width} px: a line of its own only where the last one is full`);
-            if (id === "one") inLine.push(hasRoom);
+            // How wide the words are goes by the fonts of the computer, and so does the gap before them, of up to 16 px.
+            if (room < 0 || room > 16) assert.equal(rows, room > 0 ? 0 : 1, `${language}, ${id}, ${width} px: a line of its own only where the last one is full`);
+            if (id === "one") inLine.push(room > 16);
           }
         }
       }

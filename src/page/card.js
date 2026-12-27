@@ -1061,7 +1061,7 @@ class Card {
    */
   accepted(answer, { form, stays, unmarks = false }) {
     const { made } = this;
-    const held = unmarks && this.held.choice === form.choice ? { ...this.held, choice: null } : this.held;
+    const held = unmarks && stillThere(this.ask, this.held.choice) === form.choice ? { ...this.held, choice: null } : this.held;
     // The owner may have gone on typing while the answer was on its way.
     const edited = !same(this.form(), form);
     this.answer = answer;
