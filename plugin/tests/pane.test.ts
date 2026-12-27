@@ -42,6 +42,7 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
   on('session.start', () => ({ cwd: '/work' }))
   on('session.attach', ($, e) => ({ clientId: e.clientId }))
   on('classic.SessionStart', () => ({}))
+  on('classic.Stop', () => ({}))
   on('turn.start', ($, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('session.id', () => ({ value: world.id }))
@@ -306,11 +307,15 @@ const said = (id: string, text: string) => ({ ...AT, surface: 'desktop', compone
 const dialog = (component: 'ToolUse' | 'ToolResult', id: string, question: string) =>
   ({ ...AT, surface: 'desktop', component, requestId: id, props: { tool_use_id: id, tool: 'AskUserQuestion', input: { questions: [{ question }] }, output: {}, isRunning: false, isErrored: false, isInterrupted: false } }) as const
 const asked = (id: string, question: string, place: string, at: number) => ({ id, title: id, question, asked: { in: place, at: new Date(at).toISOString() } })
+async function ends($, id: string, text: string) {
+  await $.classic.Stop({ stop_hook_active: false, last_assistant_message: text })
+  await $.turn.complete({ turnId: id, reason: 'answer', answer: text, durationMs: 0, isAborted: false })
+}
 /** One turn whose last message this is, with what is on the board after it. */
 async function answers($, world, id: string, text: string, asks: object[]) {
   await $.turn.start({ turnId: id, text: '' })
   await $.ui.render(said(id, text))
-  await $.turn.complete({ turnId: id, reason: 'answer', answer: text, durationMs: 0, isAborted: false })
+  await ends($, id, text)
   world.changes(reply(asks as typeof ASKS, id))
   await world.clock.advance(1_100)
 }
@@ -357,11 +362,12 @@ test('no message gets a link that is not its own', async ($, on) => {
   expect(await linkAt($, said('m2', ''))).toEqual(['http://localhost:18235/open#a:claude-0'])
   // An old message that is only now scrolled into view isn't the end of this turn.
   await $.turn.start({ turnId: 't3', text: '' })
-  await $.turn.complete({ turnId: 't3', reason: 'answer', answer: 'Which?', durationMs: 0, isAborted: false })
+  await ends($, 't3', 'Which?')
   await $.ui.render(said('m0', 'Something old'))
   world.changes(reply([asked('a:claude-3', 'Which?', 'message', now + 60_000)] as typeof ASKS, 'v3'))
   await world.clock.advance(1_100)
   expect(await $.ui.render(said('m0', 'Something old'))).toMatchObject({ type: 'engine' })
+  expect(await linkAt($, said('m2', ''))).toEqual(['http://localhost:18235/open#a:claude-0'])
   // The message is drawn after the board has answered.
   await $.ui.render(said('m3', 'Which?'))
   await world.clock.advance(5)
@@ -389,6 +395,59 @@ test('a question that comes to the board when the next turn is over already stan
   await world.clock.advance(1_100)
   expect(await linkAt($, said('m1', 'Which size?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
   expect(await $.ui.render(said('m2', 'The task is done.'))).toMatchObject({ type: 'engine' })
+})
+
+test('a question that stands only in the box of the app is linked at the last message, and never at a later one', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  const boxed = (id: string) => asked(id, 'Shall I merge?', 'message', world.clock.now() + 1)
+  await answers($, world, 'm1', 'All is green.', [boxed('a:claude-1')])
+  expect(await linkAt($, said('m1', 'All is green.'))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  // Another one in its place, of which nobody knows that it belongs there, leaves the link as it is.
+  world.changes(reply([boxed('a:claude-9')] as typeof ASKS, 'v7'))
+  await world.clock.advance(1_100)
+  expect(await linkAt($, said('m1', ''))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  // This one comes when the next turn has begun: in doubt there is none.
+  await answers($, world, 'm2', 'Ready.', [])
+  await $.turn.start({ turnId: 'm3', text: '' })
+  world.changes(reply([boxed('a:claude-2')] as typeof ASKS, 'v8'))
+  await world.clock.advance(1_100)
+  await $.ui.render(said('m3', 'The task is done.'))
+  await ends($, 'm3', 'The task is done.')
+  await world.clock.advance(1_100)
+  for (const id of ['m2', 'm3']) expect(await $.ui.render(said(id, ''))).toMatchObject({ type: 'engine' })
+  // The board can be quicker than the drawing: it doesn't go to the message before.
+  await $.turn.start({ turnId: 'm4', text: '' })
+  await ends($, 'm4', 'Now this.')
+  world.changes(reply([boxed('a:claude-4')] as typeof ASKS, 'v9'))
+  await world.clock.advance(1_100)
+  expect(await $.ui.render(said('m3', ''))).toMatchObject({ type: 'engine' })
+  await $.ui.render(said('m4', 'Now this.'))
+  await world.clock.advance(5)
+  expect(await linkAt($, said('m4', 'Now this.'))).toEqual(['http://localhost:18235/open#a:claude-4'])
+})
+
+test('what is drawn follows the board by itself', async ($, on) => {
+  const world = around(on, { board: reply([OWN]) })
+  await started($, world)
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect([hrefs(await tree(pane)).length, hrefs(await tree(band)).length]).toEqual([2, 1])
+  world.changes(reply([], 'v2'))
+  await world.clock.advance(1_100)
+  expect([hrefs(await tree(pane)).length, hrefs(await tree(band)).length]).toEqual([1, 0])
+})
+
+test('of two conversations that begin at one moment the last one counts', async ($, on) => {
+  const world = around(on, { store: { 'links:s2': { at: 1, links: [['m1', 'a:claude-1']] }, 'closed:s2': 1 } })
+  await started($, world)
+  await Promise.all([
+    $.classic.SessionStart({ source: 'resume', session_id: 's2' }),
+    $.classic.SessionStart({ source: 'clear', session_id: 's3' }),
+  ])
+  await world.clock.advance(1_100)
+  expect(await $.ui.render(said('m1', 'Hard?'))).toMatchObject({ type: 'engine' })
+  expect([world.closed, world.store.has('closed:s3')]).toEqual([0, false])
 })
 
 test('a question in a dialog has its link at the answer', async ($, on) => {

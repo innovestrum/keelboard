@@ -46,6 +46,8 @@ let links = new Map()
 const turn = { since: Infinity, answer: null }
 /** The messages with which the last turns ended, `{ id, text, since }`, the newest first. */
 let ends = []
+/** Asks of messages that were on the board while a turn still ran. So they are of an earlier one. */
+const earlier = new Set()
 /** So many: the hook that puts a question up can be later than the beginning of the next turn. */
 const MOST_ENDS = 3
 /** The message that was drawn last for the first time, `{ id, text }`, and the ids of all. */
@@ -87,7 +89,10 @@ async function begin($) {
 
 /** The links of this conversation, from an earlier process. */
 async function recall($) {
-  const kept = await $.store.get(LINKS + session)
+  const id = session
+  const kept = await $.store.get(LINKS + id)
+  // By now it can be at the next one.
+  if (session !== id) return
   links = new Map([...(kept?.links ?? []), ...links])
   if (links.size > 0) $.ui.invalidate('ui.render')
 }
@@ -99,20 +104,23 @@ function noteEnd() {
 }
 
 /** The id under which this question is drawn, if that is known by now. */
-function placeOf({ question, asked }) {
+function placeOf({ id, question, asked }) {
   if (asked.in === 'dialog') {
     return [...dialogs].findLast(([, texts]) => texts.some((text) => text.startsWith(question)))?.[0]
   }
   const said = ends.find(({ text }) => text.includes(question))
   if (said) return said.id
-  // Its words stand only in the app's box, or with marks between them. Then the time says it.
-  return asked.at >= ends[0]?.since ? ends[0].id : undefined
+  // Its words stand only in the app's box, or with marks between them. Then it is of the turn that has just ended.
+  const [end] = ends
+  const isOfThisTurn = end?.since === turn.since && asked.at >= end.since && !earlier.has(id)
+  return isOfThisTurn && !links.has(end.id) ? end.id : undefined
 }
 
 /** Puts the link at each question that has come to the board from this chat. */
 async function link($) {
   const found = new Map()
   for (const ask of ownOnes().filter(({ asked }) => asked)) {
+    if (turn.answer === null) earlier.add(ask.id)
     const place = placeOf(ask)
     const other = found.get(place)
     // Of several in one dialog the first. At a message the newest: it has taken the place of the one before.
@@ -130,8 +138,12 @@ async function link($) {
   await keepLinks($)
 }
 
-const keepLinks = async ($) =>
-  keep($, LINKS, { at: await $.clock.now(), links: [...links].slice(-MOST_LINKS) })
+/** Like the next one it begins with whose it is: a moment later the process can be at another conversation. */
+async function keepLinks($) {
+  const [key, mine] = [LINKS + session, links]
+  const at = await prune($)
+  await $.store.set(key, { at, links: [...mine].slice(-MOST_LINKS) })
+}
 
 /** Claude Code's own drawing with the link below, or without one as it is. */
 async function withLink($, e, next) {
@@ -260,8 +272,9 @@ async function moveTo($, { session_id: id, source }) {
   // A fork begins with all that was said before.
   if (source !== 'fork') links = new Map()
   if (!about) return
-  await recall($)
   if (source === 'fork' && links.size > 0) await keepLinks($)
+  else await recall($)
+  if (session !== id) return
   watching?.abort()
   watching = null
   version = null
@@ -273,21 +286,27 @@ async function moveTo($, { session_id: id, source }) {
     if (isPaneClosed) await keepClosed($)
     return
   }
-  isPaneClosed = Boolean(await $.store.get(CLOSED + session))
+  const wasClosed = Boolean(await $.store.get(CLOSED + id))
+  if (session !== id) return
+  isPaneClosed = wasClosed
   if (!isPaneClosed) return openPane($)
   isPaneDrawn = false
   await $.ui.close({ id: PANE })
 }
 
-const keepClosed = async ($) => keep($, CLOSED, await $.clock.now())
+async function keepClosed($) {
+  const key = CLOSED + session
+  await $.store.set(key, await prune($))
+}
 
-/** For this session: the time, or something with its time as `at`. What is older than any conversation goes first. */
-async function keep($, what, value) {
-  const at = (kept) => (typeof kept === 'number' ? kept : kept?.at)
+/** Takes out of the store what is older than any conversation. Returns the time. */
+async function prune($) {
+  const now = await $.clock.now()
   for (const key of await $.store.keys()) {
-    if (at(value) - at(await $.store.get(key)) > KEPT) await $.store.delete(key)
+    const kept = await $.store.get(key)
+    if (now - (kept?.at ?? kept) > KEPT) await $.store.delete(key)
   }
-  await $.store.set(what + session, value)
+  return now
 }
 
 export function register(on) {
@@ -318,12 +337,15 @@ export function register(on) {
     return next(e)
   })
 
+  // Before the hook that puts the question up, which gets the same message.
+  on('classic.Stop', ($, e, next) => {
+    turn.answer = plain(e.last_assistant_message)
+    noteEnd()
+    $.clock.after(1, () => link($).catch(() => {}))
+    return next(e)
+  })
+
   on('turn.complete', ($, e, next) => {
-    if (!e.agentId) {
-      turn.answer = plain(e.answer)
-      noteEnd()
-      $.clock.after(1, () => link($).catch(() => {}))
-    }
     $.clock.after(AFTER_TURN, () => {
       turns.delete(e.turnId)
       rest()
