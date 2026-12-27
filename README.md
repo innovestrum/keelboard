@@ -34,7 +34,7 @@ calls a question an **ask**, and you can answer all of them [without the mouse](
     <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="assets/page-dark.png">
     <source media="(prefers-color-scheme: dark)" srcset="assets/page-phone-dark.png">
     <source media="(max-width: 600px)" srcset="assets/page-phone-light.png">
-    <img src="assets/page-light.png" alt="The board with eight asks from four projects, each with the coloured mark of its project. The open one is from the product agent of the garden shop: its reasons, a chart, two options, a field for your own answer, and a button to send." width="800">
+    <img src="assets/page-light.png" alt="The board with eight asks from four projects, each with the coloured mark of its project. The open one is from the product agent of the garden shop: a small button “Explain better”, its reasons, a chart, two options, a field for your own answer, and a button to send." width="800">
   </picture>
 </p>
 

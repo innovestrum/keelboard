@@ -1,14 +1,19 @@
 "use strict";
 
 // The page without a mouse (ADR-0009): a key for each thing the owner does in a sitting. Keys go by their place on
-// the keyboard, so they are the same in a Cyrillic layout. None does more than a press on the page would, and only
-// the button itself sends.
+// the keyboard, so they are the same in a Cyrillic layout. None does more than a press on the page would, and what is
+// prepared goes only by the button itself.
 
 /**
- * To the previous and the next ask, and to the previous and the next project: the only ones with a modifier. The
- * arrows alone scroll, and go through the options.
+ * To the previous and the next ask, and to the previous and the next project. The arrows alone scroll, and go through
+ * the options.
  */
 const ASK_KEYS = ["Alt+ArrowUp", "Alt+ArrowDown", "Shift+Alt+ArrowUp", "Shift+Alt+ArrowDown"];
+/**
+ * With Alt, for a letter alone would send a question back when the owner starts to write and isn't in the note yet.
+ * Chrome on Windows and Linux opens its menu with it, but asks the page first.
+ */
+const EXPLAIN_KEY = "Alt+KeyE";
 /** Where this browser keeps that the owner has turned them off. */
 const KEYS_OFF = "keelboard.keys-off";
 /** After such a pause in typing a key is meant for the page. */
@@ -123,6 +128,13 @@ function putOff({ timeStamp }) {
   card.postpone();
 }
 
+function sendBack({ timeStamp }) {
+  const card = askInHand();
+  if (!card || timeStamp - openedAt < UNREAD) return;
+  focusAsk(card);
+  card.sendBack();
+}
+
 /** Only as far as the button: the next Enter is a press on it. */
 function toSending() {
   const button = byId("send-all");
@@ -155,7 +167,7 @@ const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)]
 /** With one project there is nowhere to go. */
 const PROJECT_MOVES = new Map([[ASK_KEYS[2], () => stepProject(-1)], [ASK_KEYS[3], () => stepProject(1)], ["KeyP", openChooser]]);
 const IN_ARCHIVE = new Map(MOVES);
-const AT_ASKS = new Map([...MOVES, ["KeyN", toNote], ["KeyL", putOff], ["Enter", toSending], ["NumpadEnter", toSending]]);
+const AT_ASKS = new Map([...MOVES, ["KeyN", toNote], ["KeyL", putOff], [EXPLAIN_KEY, sendBack], ["Enter", toSending], ["NumpadEnter", toSending]]);
 /** What they do in a frame, by what the frame says that it can. */
 const PICTURES = new Map([["ArrowLeft", ["step"]], ["ArrowRight", ["step"]], ["Space", ["flip", "play"]], ["KeyS", ["side"]], ["KeyF", ["full"]]]);
 const IN_WINDOW = /^(Arrow(Left|Right|Up|Down)|Space|Key[SF]|Equal|Minus|Digit0|NumpadAdd|NumpadSubtract)$/;
@@ -332,6 +344,7 @@ function keyFromFrame(code) {
     card.unfold();
     card.showOption(option.key).focus({ preventScroll: true });
   } else if (code === "KeyL") card?.part.later.focus();
+  else if (code === EXPLAIN_KEY) card?.part.explain.focus();
   else if (isShared && PROJECT_MOVES.has(code)) PROJECT_MOVES.get(code)();
   else (place().archive ? IN_ARCHIVE : AT_ASKS).get(code)?.();
   ledTo = document.activeElement;
@@ -387,7 +400,9 @@ async function readLayout() {
   }
 }
 
-byId("keys-alt").textContent = /Mac|iP/.test(navigator.platform) ? "⌥" : "Alt";
+const isApple = /Mac|iP/.test(navigator.platform);
+for (const cap of legend.querySelectorAll(".alt")) cap.textContent = isApple ? "⌥" : "Alt";
+document.body.style.setProperty("--Alt", isApple ? '"⌥"' : '"Alt"');
 byId("keys-switch").addEventListener("click", () => turnKeys(!keysOn));
 withMouse.addEventListener("change", keysChanged);
 window.addEventListener("storage", ({ key }) => {

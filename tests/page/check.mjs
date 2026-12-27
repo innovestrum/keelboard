@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { drawnChecks } from "./drawn.mjs";
 import { endedChecks } from "./ended.mjs";
+import { explainChecks } from "./explain.mjs";
 import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
@@ -3537,6 +3538,8 @@ Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, ans
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
 Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
+
+Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

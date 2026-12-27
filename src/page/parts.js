@@ -628,7 +628,7 @@
 
   const TEXT = "select, textarea, [contenteditable], input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])";
   const CONTROL = "a, button, summary, input, video, audio, [tabindex]";
-  const FOR_PAGE = /^(Key[NALP]|Digit[0-9]|Enter|NumpadEnter|Backspace)$/;
+  const FOR_PAGE = /^(Key[NALP]|Alt\+KeyE|Digit[0-9]|Enter|NumpadEnter|Backspace)$/;
   /** In the full window the page has only these. */
   const FOR_PAGE_IN_WINDOW = /^(KeyN|Backspace)$/;
 

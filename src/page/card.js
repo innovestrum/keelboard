@@ -49,6 +49,12 @@ function toggled({ options }, choice, key) {
   return options.map((option) => option.key).filter(isOn).join("") || null;
 }
 
+/**
+ * An answer that says no more than that the owner doesn't understand the question, with their note behind the
+ * sentence. One from a program is shown as it came.
+ */
+const isRequest = (answer) => Boolean(answer) && !isDirect(answer) && chosenIn(answer) === null && answer.note.startsWith(t("explain.words"));
+
 /** What is left of it in the ask as it stands. */
 function stillThere({ options = [], several }, choice) {
   const left = options.filter(({ key }) => isChosen({ several }, key, choice)).map(({ key }) => key).join("");
@@ -156,7 +162,7 @@ class Card {
   }
 
   listen() {
-    const { head, options, clear, note, again, next, back, later, dismiss, remove, keep, removeAll, undo } = this.part;
+    const { head, options, clear, note, again, next, back, later, explain, dismiss, remove, keep, removeAll, undo } = this.part;
     const { extraBack, extraDrop, extraRemove, extraUndo, showAll } = this.part;
     head.addEventListener("click", () => goToCard(this));
     options.addEventListener("change", ({ target }) => {
@@ -191,6 +197,9 @@ class Card {
     // The second click of a double click meets the next ask, which the owner hasn't read.
     later.addEventListener("click", (event) => {
       if (event.detail <= 1) this.postpone();
+    });
+    explain.addEventListener("click", (event) => {
+      if (event.detail <= 1) this.sendBack();
     });
     dismiss.addEventListener("click", () => this.dismiss());
     // The second click of a double click must not confirm what the first one asked.
@@ -260,9 +269,13 @@ class Card {
     return !this.gone && !this.closed && this.answer?.choice === "later";
   }
 
-  /** What the form holds when the owner has changed nothing. */
+  /**
+   * What the form holds when the owner has changed nothing. The sentence of a question that was sent back isn't in
+   * it: with whatever the owner answers then an agent would still read that the question wasn't clear.
+   */
   get saved() {
-    const { note = "", wordsFor = null } = this.own ?? {};
+    const { note: whole = "", wordsFor = null } = this.own ?? {};
+    const note = !this.closed && isRequest(this.own) ? whole.slice(t("explain.words").length).trimStart() : whole;
     const choice = this.own?.choice === "later" ? wordsFor : chosenIn(this.own);
     return { choice, note, extra: extraOf(this.own ?? {}) };
   }
@@ -799,7 +812,11 @@ class Card {
     part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
-    part.later.hidden = frozen;
+    part.later.hidden = part.explain.hidden = frozen;
+    // Not `disabled`: that would throw the keyboard out of it.
+    part.explain.ariaDisabled = String(this.isSentBack);
+    part.explainWord.textContent = t(this.isSentBack ? "explain.asked" : "explain.do");
+    part.explain.title = t(this.isSentBack ? "explain.asked.how" : "explain.do.how");
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
@@ -940,6 +957,12 @@ class Card {
     return Boolean(this.answer) && this.answer.choice !== "later" && !this.reopened;
   }
 
+  /** The agent has it already that the question isn't clear as it stands, and the owner has added nothing since. */
+  get isSentBack() {
+    const hasMore = this.prepared || (this.held.note.trim() !== this.saved.note.trim() && !this.old.includes("note"));
+    return this.answered && !hasMore && isRequest(this.answer) && !isOlder(this.answer, this.ask);
+  }
+
   /** What counts now was given without the page, and the owner can still change it. */
   get isByProgram() {
     return isDirect(this.answer) && !this.reopened && !this.prepared && !this.closed && !this.gone;
@@ -993,8 +1016,18 @@ class Card {
     this.render();
   }
 
-  /** At once, by itself: there is nothing in it for an agent to start on. */
-  async postpone() {
+  /** There is nothing in it for an agent to start on. */
+  postpone() {
+    return this.sendAtOnce("later", "", t("answer.putOff"));
+  }
+
+  /** The owner doesn't understand the question. The answer in words that says so waits for no other. */
+  async sendBack() {
+    if (!this.isSentBack) await this.sendAtOnce(null, t("explain.words"), t("explain.asked.how"));
+  }
+
+  /** By itself, and not with what is prepared. `words` go before the note, and `said` is for a screen reader. */
+  async sendAtOnce(choice, words, said) {
     if (this.sending) return;
     this.arm(false);
     const { old } = this;
@@ -1002,14 +1035,16 @@ class Card {
     const { createdAt, version } = this.ask;
     const taken = ({ status, data }) => status === 200 && data?.for === createdAt && data;
     // What is old stays here, for when the owner comes back to it.
-    const note = old.includes("note") ? "" : form.note;
-    // Neither does what the board wouldn't take with any option of the ask.
+    const own = old.includes("note") ? "" : form.note;
+    const note = [words, own].filter(Boolean).join("\n\n");
+    // Neither does what the board wouldn't take: with "later" it takes the words for any option of the ask.
     const { extra } = form;
-    const fits = extra && !old.includes("extra") && !overIn(extra) && (this.ask.several || extra.wordsFor === null || labelOf(this.ask, extra.wordsFor) !== null);
-    const body = { choice: "later", note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
-    const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits) });
+    const hasPlace = extra && (this.ask.several || extra.wordsFor === null || (choice === "later" && labelOf(this.ask, extra.wordsFor) !== null));
+    const fits = hasPlace && !old.includes("extra") && !overIn(extra);
+    const body = { choice, note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
+    const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits), unmarks: choice === null });
     const { saved } = await this.write("answer", body, taken, t("answer.notSaved"));
-    if (saved) announce(t("answer.putOff"));
+    if (saved) announce(said);
     const went = saved && !this.accepted(saved, letter);
     this.render();
     count();
@@ -1021,9 +1056,13 @@ class Card {
     readAgain();
   }
 
-  /** The board has it. True if the owner has gone on writing meanwhile. */
-  accepted(answer, { form, stays }) {
-    const { held, made } = this;
+  /**
+   * The board has it. True if the owner has gone on writing meanwhile. `unmarks`: an option that stayed chosen
+   * would go with the next sending, in place of what has just gone.
+   */
+  accepted(answer, { form, stays, unmarks = false }) {
+    const { made } = this;
+    const held = unmarks && stillThere(this.ask, this.held.choice) === form.choice ? { ...this.held, choice: null } : this.held;
     // The owner may have gone on typing while the answer was on its way.
     const edited = !same(this.form(), form);
     this.answer = answer;
@@ -1034,7 +1073,7 @@ class Card {
     // With what was sent, the option's text of now is kept: a correction may change it.
     this.draft = null;
     this.setDraft(edited || stays ? held : null, made);
-    if (!edited) this.fill(this.held);
+    if (!edited || unmarks) this.fill(this.held);
     return edited;
   }
 
