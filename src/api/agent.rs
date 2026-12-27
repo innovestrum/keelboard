@@ -228,6 +228,10 @@ pub(super) fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Resul
         // Where the page has it, behind the `#`.
         reply["address"] = pushed.ask.id.clone().into();
     }
+    let whose = store.whose(&pushed.ask.id)?;
+    if whose.is_some_and(|whose| whose.session.is_some()) {
+        reply["ownSession"] = true.into();
+    }
     if let Some(template) = saved_in(&pushed.ask) {
         reply["template"] = template;
     }

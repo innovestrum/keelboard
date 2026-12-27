@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -241,18 +241,8 @@ impl<'a> Claude<'a> {
     }
 
     fn waiting(&self, event: &str) -> Command {
-        let hooks = fs::read_to_string(format!("{PLUGIN}/hooks/hooks.json")).unwrap();
-        let hooks: Value = serde_json::from_str(&hooks).unwrap();
-        let on = hooks["hooks"][event].as_array().unwrap().iter();
-        let mut on = on.flat_map(|on| on["hooks"].as_array().unwrap());
-        let line = on.find_map(|hook| hook["command"].as_str().filter(|c| c.contains(" answers ")));
-        let mut hook = self
-            .shop
-            .home
-            .command(&self.folder, "/bin/sh", &["-c", line.unwrap()]);
-        hook.env("CLAUDE_PROJECT_DIR", &self.folder)
-            .env("CLAUDE_PLUGIN_ROOT", PLUGIN)
-            .env("CLAUDE_PID", self.process.id().to_string());
+        let mut hook = waiting(&self.shop.home, &self.folder, event);
+        hook.env("CLAUDE_PID", self.process.id().to_string());
         hook
     }
 
@@ -1000,6 +990,19 @@ fn over(session: &str, event: &str) -> String {
 
 const PAGE: Via = Via::Page { browser: None };
 
+/// The line of the hook that waits for a session's own asks.
+fn waiting(home: &Home, folder: &Path, event: &str) -> Command {
+    let hooks = fs::read_to_string(format!("{PLUGIN}/hooks/hooks.json")).unwrap();
+    let hooks: Value = serde_json::from_str(&hooks).unwrap();
+    let on = hooks["hooks"][event].as_array().unwrap().iter();
+    let mut on = on.flat_map(|on| on["hooks"].as_array().unwrap());
+    let line = on.find_map(|hook| hook["command"].as_str().filter(|c| c.contains(" answers ")));
+    let mut hook = home.command(folder, "/bin/sh", &["-c", line.unwrap()]);
+    hook.env("CLAUDE_PROJECT_DIR", folder)
+        .env("CLAUDE_PLUGIN_ROOT", PLUGIN);
+    hook
+}
+
 /// How a hook in the background has ended: whether it wakes the session, and with what.
 fn woken(hook: Child) -> (bool, String) {
     let output = hook.wait_with_output().unwrap();
@@ -1122,10 +1125,15 @@ fn an_agent_that_waits_itself_or_has_read_the_answer_is_not_woken_for_it_again()
     claude.push("q3", None);
     claude.push("q4", None);
     claude.push("q5", None);
+    claude.push("q6", None);
     for id in ["q3", "q4", "q5"] {
         shop.says(id, "", PAGE);
     }
-    assert_eq!(claude.run(&["mine", "q3"]).1["state"], "answered");
+    shop.store(|s| drop(s.remove("garden-shop:q6", None).unwrap()));
+    // As the id stands in a link.
+    let (_, read) = claude.run(&["mine", "garden-shop:q3"]);
+    assert_eq!(read["state"], "answered");
+    assert_eq!(claude.run(&["mine", "q6"]).1["state"], "removed");
     assert_eq!(
         claude.tool("mine", &json!({ "id": "q4" }))["state"],
         "answered"
@@ -1150,10 +1158,10 @@ fn each_of_several_answers_comes_and_to_the_session_that_asked() {
     }
     two.push("b", None);
     // Another hook waits for this one.
-    one.push("claude-0123-1", None);
+    one.push("claude-0123456789abcdef-1", None);
     let mut other = two.waits("2", "Stop");
     let hook = one.waits("1", "Stop");
-    shop.says("claude-0123-1", "", PAGE);
+    shop.says("claude-0123456789abcdef-1", "", PAGE);
     shop.says("a1", "", PAGE);
     assert_eq!(woken(hook), (true, has_answer(&["a1"])));
     // During the turn that this has begun.
@@ -1221,6 +1229,47 @@ fn a_session_that_is_resumed_waits_again_and_hears_of_what_came_meanwhile() {
     assert_eq!(woken(hook), (true, has_answer(&["q2"])));
 }
 
+/// Claude Code starts both hooks at once, and one of them has to start the board first.
+#[test]
+fn a_session_that_is_resumed_waits_for_a_board_that_is_just_starting() {
+    let home = Home::new();
+    let port = home.board();
+    let folder = home.folder("Garden Shop");
+    let at = |mut command: Command| {
+        // No process of ours is a Claude Code, and this one stays there.
+        command.env("CLAUDE_PID", std::process::id().to_string());
+        command
+    };
+    let starts = begins("s", "resume", &json!({}));
+    given(at(home.hook(&folder, "SessionStart")), &starts);
+    let file = home.0.join("q.json");
+    let ask = json!({ "title": "T", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
+    fs::write(&file, ask.to_string()).unwrap();
+    let program = env!("CARGO_BIN_EXE_keelboard");
+    let push = home.command(&folder, program, &["push", "q", file.to_str().unwrap()]);
+    let (_, pushed) = read(at(push).output().unwrap());
+    assert_eq!(pushed["wakes"], true, "{pushed}");
+    home.well(&folder, &["stop"]);
+
+    let hook = send(at(waiting(&home, &folder, "SessionStart")), &starts);
+    sleep(Duration::from_millis(1500));
+    given(at(home.hook(&folder, "SessionStart")), &starts);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let (_, _, page) = reply(open(addr, "GET /api/board", &[]));
+    let asked = &page["asks"][0];
+    let answer = json!({ "choice": "a", "for": asked["createdAt"], "askVersion": 1 }).to_string();
+    let length = format!("Content-Length: {}", answer.len());
+    let headers = [
+        "Keelboard-Page: 1",
+        "Content-Type: application/json",
+        &length,
+    ];
+    let mut stream = open(addr, "POST /api/asks/garden-shop%3Aq/answer", &headers);
+    stream.write_all(answer.as_bytes()).unwrap();
+    assert_eq!(reply(stream).0, 200);
+    assert_eq!(woken(hook), (true, has_answer(&["q"])));
+}
+
 #[test]
 fn the_wait_ends_with_the_session_and_leaves_its_asks() {
     let shop = Shop::new();
@@ -1274,6 +1323,22 @@ fn an_answer_whose_handing_on_got_no_reply_still_wakes_the_session() {
         "a look, the answer, and it was told twice"
     );
 
+    // Nothing is heard of it for longer than a call is tried.
+    claude.push("claude-md", None);
+    shop.says("claude-md", "", PAGE);
+    let tries = AtomicU8::new(0);
+    let cuts = Proxy::new(shop.addr(), move |_, request| {
+        let told = request.starts_with("POST /api/agent/inbox/told ");
+        match told && tries.fetch_add(1, Ordering::Relaxed) < 5 {
+            true => Act::Cut(20),
+            false => Act::Pass,
+        }
+    });
+    assert_eq!(
+        woken(claude.through(&cuts)),
+        (true, has_answer(&["claude-md"]))
+    );
+
     // From before a board said which asks are a session's own.
     let older = Proxy::new(shop.addr(), |_, _| {
         says("200 OK", r#"{"cursor":1,"toSettle":1}"#)
@@ -1325,6 +1390,9 @@ fn nobody_is_waited_for_in_a_script_or_where_the_session_is_not_known() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
     claude.push("q", None);
+    let again = shop.home.0.join("q.json");
+    let again = ["push", "q", again.to_str().unwrap()];
+    assert_eq!(claude.run(&again).1["wakes"], true);
     for (name, value, why) in [
         (
             "CLAUDE_CODE_SESSION_ATTENDED",
@@ -1341,6 +1409,13 @@ fn nobody_is_waited_for_in_a_script_or_where_the_session_is_not_known() {
         hook.env(name, value);
         let (is_woken, said) = woken(send(hook, &over("s", "Stop")));
         assert!(!is_woken && said.contains(why), "{said}");
+        // Nor does the agent hear that it needn't wait itself.
+        let mut push = claude.command(&again);
+        let (_, pushed) = read(push.env(name, value).output().unwrap());
+        assert_eq!(
+            (&pushed["state"], &pushed["wakes"]),
+            (&json!("open"), &Value::Null)
+        );
     }
 }
 

@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 
 use crate::api::PUSH_TYPE;
 use crate::blobs::BlobId;
-use crate::config::ClientConfig;
+use crate::config::{is_attended, ClientConfig};
 use crate::model::{is_name_byte, with_project};
 use crate::session::Claude;
 
@@ -207,8 +207,13 @@ impl Client {
         // Only the board knows whether this project is its own one, whose asks go by their id alone.
         let address = reply.as_object_mut().and_then(|r| r.remove("address"));
         let address = address.as_ref().and_then(Value::as_str).unwrap_or(id);
+        let is_own = reply.as_object_mut().and_then(|r| r.remove("ownSession"));
         if reply["state"] == "open" || reply["state"] == "proposed" {
             reply["page"] = format!("{}/#{address}", self.page()).into();
+            // An older board doesn't say it, and there the plugin's hook can't wait for the answer.
+            if is_own == Some(true.into()) && self.is_session() && is_attended() {
+                reply["wakes"] = true.into();
+            }
         }
         reply
     }
@@ -505,14 +510,14 @@ impl Client {
     /// The same for the agent itself, which then has the answer.
     pub fn read_out(&self, id: &str) -> Result<Value> {
         let reply = self.read(id)?;
-        let answer_version = reply["answer"]["answerVersion"].as_i64();
-        if self.is_session() && reply["state"] == "answered" {
-            let id = id.to_owned();
+        let is_removed = reply["state"] == "removed";
+        if self.is_session() && (is_removed || reply["state"] == "answered") {
+            let answer_version = reply["answer"]["answerVersion"].as_i64();
             // Without it the hook tells the agent once more.
             let _ = self.tell(&[OwnAsk {
-                id,
+                id: self.checked(id)?.to_owned(),
                 state: String::new(),
-                answer_version,
+                answer_version: answer_version.filter(|_| !is_removed),
                 fetched: false,
             }]);
         }

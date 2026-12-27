@@ -33,10 +33,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     if !is_attended() {
         return Err(Left::Unattended);
     }
-    let client = call.client()?.within(START);
-    if !client.is_session() {
-        return Err(Left::NoSession);
-    }
+    let client = client_of(&call, started + START)?;
     if call.event == "SessionStart" {
         // The hook that starts the board does it too, but may come later.
         call.note_session();
@@ -44,6 +41,11 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     let claude = Claude::of_command();
     end_with_the_session(claude, call.session.clone());
     let _alone = alone(&call.session)?;
+    let mut waiting = Waiting {
+        client,
+        claude,
+        sent: Vec::new(),
+    };
     let mut cursor = None;
     loop {
         let asked = Instant::now();
@@ -51,7 +53,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         if left.is_zero() {
             return Err(Left::TimeOver);
         }
-        let has_moved = match look(&client, claude, cursor, left.min(POLL)) {
+        let has_moved = match waiting.look(cursor, left.min(POLL)) {
             Ok(Seen::News(told)) => return Ok(told),
             Ok(Seen::Nothing(now)) => cursor.replace(now) != Some(now),
             Err(Left::Board(e)) if e.class() == Class::Away => {
@@ -65,6 +67,20 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         // A board that is stopping ends a wait at once.
         if !has_moved && asked.elapsed() < Duration::from_millis(50) {
             thread::sleep(PAUSE.min(until.saturating_duration_since(Instant::now())));
+        }
+    }
+}
+
+/// Without a board that runs there is none.
+fn client_of(call: &Call, until: Instant) -> Result<Client, Left> {
+    loop {
+        match call.client() {
+            Ok(client) if !client.is_session() => return Err(Left::NoSession),
+            Ok(client) => return Ok(client.within(START)),
+            Err(Left::Setup(e)) if e.class() == Class::Away && Instant::now() < until => {
+                thread::sleep(PAUSE);
+            }
+            Err(e) => return Err(e),
         }
     }
 }
@@ -89,41 +105,70 @@ enum Seen {
     Nothing(i64),
 }
 
-/// At once, or once the owner has done something after `since`.
-fn look(
-    client: &Client,
+struct Waiting {
+    client: Client,
     claude: Option<Claude>,
-    since: Option<i64>,
-    limit: Duration,
-) -> Result<Seen, Left> {
-    let (cursor, own) = client.own_asks(since, limit)?;
-    let mut own = own.ok_or(Left::Older)?;
-    // Another hook waits for each of those.
-    own.retain(|ask| !ask.id.starts_with(PREFIX));
-    if own.is_empty() {
-        return Err(Left::NothingOpen);
-    }
-    own.retain(|ask| !ask.fetched && matches!(&*ask.state, "answered" | "removed"));
-    let mut news = Vec::new();
-    for ask in own {
-        if let Some(text) = news_of(client, &ask)? {
-            news.push((ask, text));
+    /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
+    sent: Vec<OwnAsk>,
+}
+
+impl Waiting {
+    /// At once, or once the owner has done something after `since`.
+    fn look(&mut self, since: Option<i64>, limit: Duration) -> Result<Seen, Left> {
+        let (cursor, own) = self.client.own_asks(since, limit)?;
+        let mut own = own.ok_or(Left::Older)?;
+        own.retain(|ask| !has_its_own_hook(&ask.id));
+        if own.is_empty() {
+            return Err(Left::NothingOpen);
         }
+        own.retain(|ask| matches!(&*ask.state, "answered" | "removed"));
+        own.retain(|ask| !ask.fetched || self.was_sent(ask));
+        let mut news = Vec::new();
+        for ask in own {
+            if let Some(text) = news_of(&self.client, &ask)? {
+                news.push((ask, text));
+            }
+        }
+        // The agent's own wait has the answers when it ends, and has told the board before it does.
+        if news.is_empty() || self.claude.is_some_and(Claude::is_waiting) {
+            return Ok(Seen::Nothing(cursor));
+        }
+        let (asks, texts): (Vec<_>, Vec<_>) = news.into_iter().unzip();
+        let sent = std::mem::replace(&mut self.sent, asks.clone());
+        let new = self.client.tell(&asks)?;
+        let is_new = |ask: &OwnAsk| new.contains(&ask.id) || sent.iter().any(|s| is_same(s, ask));
+        let texts = asks.iter().zip(texts);
+        let texts = texts.filter(|(ask, _)| is_new(ask));
+        let texts: Vec<_> = texts.map(|(_, text)| text).collect();
+        self.sent.clear();
+        if texts.is_empty() {
+            return Ok(Seen::Nothing(cursor));
+        }
+        let more = "`inbox` has it whole, and how it was given.";
+        Ok(Seen::News(format!("{} {more}", texts.join(" "))))
     }
-    // The agent's own wait has the answers when it ends, and has told the board before it does.
-    if news.is_empty() || claude.is_some_and(Claude::is_waiting) {
-        return Ok(Seen::Nothing(cursor));
+
+    fn was_sent(&self, ask: &OwnAsk) -> bool {
+        self.sent.iter().any(|sent| is_same(sent, ask))
     }
-    let (asks, texts): (Vec<_>, Vec<_>) = news.into_iter().unzip();
-    let new = client.tell(&asks)?;
-    let texts = asks.iter().zip(texts);
-    let texts = texts.filter(|(ask, _)| new.contains(&ask.id));
-    let texts: Vec<_> = texts.map(|(_, text)| text).collect();
-    if texts.is_empty() {
-        return Ok(Seen::Nothing(cursor));
-    }
-    let more = "`inbox` has it whole, and how it was given.";
-    Ok(Seen::News(format!("{} {more}", texts.join(" "))))
+}
+
+/// With the same answer, or removed.
+fn is_same(one: &OwnAsk, other: &OwnAsk) -> bool {
+    (&one.id, one.answer_version) == (&other.id, other.answer_version)
+}
+
+/// Whether the id is one that the hooks for Claude's questions in the chat give: `claude-`, 16 hex digits and a number.
+fn has_its_own_hook(id: &str) -> bool {
+    let rest = id
+        .strip_prefix(PREFIX)
+        .and_then(|rest| rest.split_once('-'));
+    rest.is_some_and(|(hash, n)| {
+        hash.len() == 16
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 /// What Claude reads about one ask. `None` if the answer isn't known to be the owner's until they confirm it on the

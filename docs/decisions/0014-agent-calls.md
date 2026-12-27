@@ -9,7 +9,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh call, `relay`, and with it the refusal `no_evidence`. "A role token can't answer" holds for answers of its own
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): the role's project stands before it in the header, and there is one more call, `project`. The reply to a push has `address`, the id with the project in front, if the ask is of another project than the board's own
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): a session of Claude Code has in `inbox`, `peek` and `mine` its own asks and those that sessions which are gone have left, not all of its role's. New in a reply of `inbox`: `askedBy` and `unclaimed`
-- Changed by [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) (proposed, #210): [`peek`](#peek-95) tells a session where its own asks stand, and there is `inbox/told`
+- Changed by [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) (proposed, #210): [`peek`](#peek-95) tells a session where its own asks stand, there is `inbox/told`, and the reply to a push, a template or a rule has `ownSession: true` if a session has asked. The command line and the MCP server make `wakes` of that, or leave it out
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
