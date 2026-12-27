@@ -423,6 +423,8 @@ body:has(textarea:focus) #news-bar { display: none; }
   h4 { margin: 0 0 var(--xs); font: inherit; font-weight: 650; break-after: avoid; }
   ul, ol { margin: 0 0 var(--m); padding-left: 22px; }
   li :is(ul, ol) { margin: 0; }
+  /* So deep an indent would leave no room for words. */
+  li li li li :is(ul, ol) { padding-left: 0; }
   li::marker { color: var(--muted); }
   /* Wider than its place it scrolls, and not the page. */
   .grid { width: fit-content; max-width: 100%; margin: 0 0 var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: break-word; }

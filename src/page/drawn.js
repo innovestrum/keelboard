@@ -5,13 +5,17 @@
 // `*.rs`, `2 * 3 * 4`, a lone `|`, "3." at the start of a line.
 
 /** A piece of code in a text, as agents mark it. */
-const FENCED = /^(`{3,}|~{3,})[^`\n]*\n([\s\S]*?)\n?^\1$/gm;
+const FENCED = /^ *(`{3,}|~{3,})[^`\n]*\n([\s\S]*?)\n?^ *\1\s*?$/gm;
+/** One that doesn't end: what is code there, and what isn't, can't be told. */
+const OPEN = /^ *(`{3}|~{3})/m;
 const HEADING = /^ {0,3}#{1,6}\s+(\S.*)$/;
-const ITEM = /^(\s*)(?:[-*+]|(\d{1,3})[.)])\s+(\S.*)$/;
+const ITEM = /^(\s*)(?:[-*]|(\d{1,3})[.)])\s+(\S.*)$/;
+/** Beside a plus a "-" is a minus: for and against, or old and new. */
+const SIGNED = /^[ \t]*\+ /m;
 /** The line below the first of a table. */
 const RULE = /^:?-+:?$/;
 /** Code, or bold with code in it. Neither begins in a word, where "`" can be an apostrophe, and bold not at a path. */
-const PIECE = /(?<![\w\p{sc=Cyrillic}`])(`+)(?!`)(.*?[^`])\1(?!`)|(?<![\w/\\*])\*\*(?![\s*/])((?:`[^`\n]+`|[^*`\n]|\*(?!\*))+)(?<![\s/])\*\*(?![\w*/])/gu;
+const PIECE = /(?<![\w\p{sc=Cyrillic}`])(`+)(?!`)(.*?[^`])\1(?!`)|(?<![\w\p{sc=Cyrillic}/\\*])\*\*(?![\s*/])((?:`[^`\n]+`|[^*`\n]|\*(?!\*))+)(?<![\s/])\*\*(?![\w*/])/gu;
 
 /** A text in its paragraphs and what stands between them. One without marks is one paragraph, as it is. */
 function drawBlocks(text, className = "") {
@@ -21,7 +25,9 @@ function drawBlocks(text, className = "") {
     views.push(...blocksOf(text.slice(end, index), className), el("pre", { textContent: code, className }));
     end = index + length;
   }
-  views.push(...blocksOf(text.slice(end), className));
+  const rest = text.slice(end);
+  if (OPEN.test(rest)) return [...views, el("p", { textContent: end ? rest.trim() : text, className })];
+  views.push(...blocksOf(rest, className));
   return views.some(({ tagName }) => tagName !== "P") ? views : [holding("p", text, className)];
 }
 
@@ -33,6 +39,7 @@ function drawInto(node, text) {
 
 function blocksOf(text, className) {
   const lines = text.split(/\r?\n/);
+  const isSigned = SIGNED.test(text);
   const views = [];
   let plain = [];
   const endPlain = () => {
@@ -41,7 +48,7 @@ function blocksOf(text, className) {
     plain = [];
   };
   for (let at = 0; at < lines.length; ) {
-    const block = headingAt(lines, at) ?? tableAt(lines, at) ?? listAt(lines, at);
+    const block = headingAt(lines, at) ?? tableAt(lines, at) ?? (isSigned ? null : listAt(lines, at));
     if (block) {
       endPlain();
       views.push(...block.views);

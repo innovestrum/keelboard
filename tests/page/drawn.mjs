@@ -39,7 +39,8 @@ const DRAWN = [
 /** None of these is a mark, so not a letter goes. */
 const PLAIN = [
   "2 * 3 * 4 and a lone * or | or # or ` or ** too", "*.rs, src/**/*.rs and tests/**/*.mjs, **/*.md", "f(*args, **kwargs), g(**kwargs), 2**3 and 4**5",
-  "snake_case, __init__, _one_ and *two*", "м`яч і п`ять", "3. December is the day.", "* without the rent", "Since\n1986. A year.\n1987. Another.",
+  "snake_case, __init__, _one_ and *two*", "м`яч і п`ять, м**ч і п**ять", "+ no new dependency\n- 40 KiB more", "- slow\n- old\n+ cheap\n+ known",
+  "```sh\n# wipes `date`\n- a\n- b", "3. December is the day.", "* without the rent", "Since\n1986. A year.\n1987. Another.",
   "| a | b |", "one | two\nthree | four", "#123 is done, C# isn't", "-v\n-q", "> quoted\n\n---", "[a link](https://example.org) ![a picture](x.png)",
   "\n  two  spaces\n\n\nand lines \n",
 ];
@@ -116,9 +117,12 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go }) {
       await fresh();
       const texts = [`|a|\n|-|\n${"|".repeat(2900)}${"\n|".repeat(1400)}`, "  - a\n- b\n".repeat(550), Array.from({ length: 74 }, (_, at) => `${"  ".repeat(at)}- a`).join("\n"), "**a** `b` ".repeat(550)];
       await push("one", { context: texts });
-      const page = await openTab();
+      const page = await openTab({ phone: true });
       await page.load();
       await page.until("the ask shows", card("one"));
+      // Folded, it would hide what is too wide.
+      await page.get(`${card("one")}.querySelector(".more").click()`);
+      assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "the page scrolls sideways");
       const drawn = await page.get(`${card("one")}.querySelector('${CONTEXT}').querySelectorAll("*").length`);
       assert(drawn > 4000 && drawn < texts.join("").length, `${drawn} elements`);
       return page;
