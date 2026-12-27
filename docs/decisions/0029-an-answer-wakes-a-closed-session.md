@@ -173,8 +173,9 @@ The two folders were one project for keelboard, as a folder that Claude Code tru
 - One that was only opened went on by itself here with what a hook brought, unlike in the owner's app. Why is not known, so the page promises what holds in both.
 
 - **After the first trial in the owner's app,** with `defaultMode` `bypassPermissions` in the settings: a session of the app in `default` stopped at the prompt before a command; the same one, in `acceptEdits` by then, ran it; one that had gone to `plan` after its question stayed in that; one from the terminal in `default` stopped too; one in `bypassPermissions` went on in it, and didn't start where that was never agreed to. After a worktree the next answer went on in the same conversation, and one after the app had gone on in its own file woke nobody.
+- **As it is now, in the owner's app** (2026-12-27, a throwaway session in `default`, a board of its own, real presses on its page): four times closed, answered and woken, each within 4 s, in `default` although the settings say `bypassPermissions`, in one conversation, with nothing in front of the owner; ended 4 to 10 s after its turn. At a command that needed a permission it stopped, and the page said that the owner is needed. Only opened in the app, it wasn't given the answer and the page said to write "go on"; after that word it had the answer.
 
-Not tried: the hooks as they are now in the owner's app, and there whether it takes the first message from a hook; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
+Not tried: whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
 
 ## Compliance
 
