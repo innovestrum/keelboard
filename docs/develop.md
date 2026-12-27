@@ -50,7 +50,7 @@ A document is `README.md`, `AGENTS.md`, a `.md` in `docs/` or `.claude/`, or a p
 
 ## The ready-made programs
 
-The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them for 14 days with a run on `main` or by hand, with the licence texts of all that is in them. Nothing is published, and there is no release yet ([ADR-0023](decisions/0023-ready-made-programs.md), with the steps of the first one).
+The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac and Linux, tries each one, and leaves them for 14 days with a run on `main` or by hand, with the licence texts of all that is in them. It publishes nothing ([ADR-0023](decisions/0023-ready-made-programs.md)).
 
 ```sh
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
@@ -68,7 +68,26 @@ rustup toolchain install "$rust" --profile minimal --component rust-src
 RUSTUP_TOOLCHAIN=$rust python3 .github/scripts/licences.py /tmp/LICENSES.txt
 ```
 
-`version` in `Cargo.toml` is the only number; `keelboard --version` says it. On `main` it ends in `-dev`.
+## Make a release
+
+[ADR-0023](decisions/0023-ready-made-programs.md#a-release) has the steps and the reasons. The owner's word to publish comes first, in chat.
+
+```sh
+# 1. The PR of the release: the number without -dev in Cargo.toml, Cargo.lock and plugin/.claude-plugin/plugin.json, and the
+#    text in .github/releases/0.1.0.md. Merged, and `ci` is green on main:
+gh workflow run release -f number=0.1.0
+gh run rerun <run> --failed              # no Mac was free, or `ci` wasn't through: as often as it takes
+gh release view v0.1.0                   # 2. the draft: text and six files. Only who may write sees it
+gh release edit v0.1.0 --draft=false     # 3. PUBLISHES it, for good. Or "Publish release" on its page
+gh run watch                             # 4. `released` gets it as a user does. Red: say so at once
+# 5. The next PR: 0.2.0-dev in the same three files, and v0.1.0 in .claude-plugin/marketplace.json. tests/plugin.rs says
+#    what has to be there.
+python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
+```
+
+There is no release yet. For the first one: from step 1 to step 5 nothing that changes `plugin/` is merged ([why](decisions/0023-ready-made-programs.md#which-plugin-a-user-gets)).
+
+`version` in `Cargo.toml` is the number, `keelboard --version` says it, and the plugin has the same. On `main` it ends in `-dev`.
 
 ## Layout
 
@@ -92,7 +111,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/wake.rs`, `src/wake/claude.rs`, `src/wake/copy.rs` | Has a closed session go on once the owner has answered: when, at most once, the calls of `claude`, and the end of one of the desktop app ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)). A debug build takes `KEELBOARD_TEST_WAKE` from `tests/wake.rs`: shorter times, and a step at which it ends |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |
-| `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs |
+| `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs, the releases and their texts |
 | `plugin/get.sh`, `plugin/first-start.sh` | Fetches the ready-made program, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |

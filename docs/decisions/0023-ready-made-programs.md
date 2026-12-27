@@ -4,6 +4,7 @@
 - Issue: #165, and #166 for the licence texts. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
 - Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): [the first start](#the-first-start) gets the program by itself. That nothing has to be set up is the owner's word ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)); how it is done here is new
 - Changed by #176, accepted (owner, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): the README's Install for after the release is the one that is there, without its paragraph on building. The set-up is `/keelboard:settings` ([0022](0022-set-up-with-the-plugin.md))
+- Changed by #248 (Proposed; the owner asked for it on 2026-12-28, [#248](https://github.com/innovestrum/keelboard/issues/248)): CI makes a release up to a draft, a person publishes it ([who does what](#a-release)); the plugin has the program's number, and users get the plugin of a release ([which plugin a user gets](#which-plugin-a-user-gets))
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
@@ -25,16 +26,16 @@ Few people have Rust. On a Mac the program is built on the user's computer: abou
 - **Linux comes out of our `Dockerfile`:** it is the program of the image, and has one build to look after. The Mac takes the Rust version from there too.
 - **Tried** means: it says its version, serves a board, takes an ask, stops, and has the ask after a new start. Then `plugin/get.sh` fetches it. CentOS 7 has glibc 2.17, from 2012. In a container the kernel is the runner's, so an old kernel isn't tried, nor is a macOS before 15: GitHub has none.
 - **When:** by hand, on `main` when the sources change, and on a PR that touches `Cargo.*`, the `Dockerfile` or the workflow's own files. A source change that breaks only one of these builds is seen after its merge.
-- **A PR doesn't wait for Apple silicon** (owner, 2026-12-26, [#181](https://github.com/innovestrum/keelboard/issues/181)). GitHub often has no such Mac free: 6 times in a day the job was ended without a start, three of them in a row on #178. So on a PR that build is left out, and with it the step that puts all four together. On `main` and by hand all four are built and tried, and the files of a release come from such a run. What breaks on Apple silicon alone is seen after the merge.
-- **GitHub's own runners and GitHub's own actions only.** They cost nothing for a public repository. 0003 pins the actions of others to tags because a moved tag can leak nothing there. Here it could change a program that users start, so there are none.
-- **The workflow can't publish.** It has `contents: read` and no secret. The files stay with a run on `main` or by hand, for 14 days, and only somebody signed in to GitHub gets them.
+- **A PR doesn't wait for Apple silicon** (owner, 2026-12-26, [#181](https://github.com/innovestrum/keelboard/issues/181)). GitHub often has no such Mac free: 6 times in a day the job was ended without a start, three of them in a row on #178. So on a PR that build is left out, and with it the step that puts all four together. On `main`, by hand and for a release all four are built and tried. What breaks on Apple silicon alone is seen after the merge.
+- **GitHub's own runners and GitHub's own actions only.** They cost nothing for a public repository. 0003 pins the actions of others to tags because a moved tag can leak nothing there. Here it could change a program that users start, so there are none, and GitHub's own are pinned to a commit.
+- **The workflow can't publish.** It has `contents: read` and no secret. The files stay with the run for 14 days, and only somebody signed in to GitHub gets them. [`release`](#a-release) calls the same workflow, so a release has no build of its own.
 
 GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/runner-images/issues/15456). After that the Intel program can be built on Apple silicon, but not tried on its own kind.
 
 ### Versions
 
-- **`version` in `Cargo.toml` is the only number.** `keelboard --version` says it, as do the first line of the board, its refusal of a call that it doesn't know, and the MCP server.
-- **On `main` it ends in `-dev`,** from now on `0.1.0-dev`. The PR of a release takes that off, and the next one puts `-dev` behind the next number. So a build of `main` doesn't pass for a release, as long as nothing else is merged between those two PRs. Two builds with `-dev` can't be told apart.
+- **`version` in `Cargo.toml` is the number.** `keelboard --version` says it, as do the first line of the board, its refusal of a call that it doesn't know, and the MCP server. The plugin's `plugin.json` has the same one, also on `main`, and `tests/plugin.rs` compares the two.
+- **On `main` it ends in `-dev`,** from now on `0.1.0-dev`. The PR of a release takes that off, and the one after it puts `-dev` behind the next number. A release is built from one commit, so `main` can go on between the two, but for [the plugin at the first release](#which-plugin-a-user-gets). Only who builds `main` themselves in that time has a program that says the number of the release and isn't it. Two builds with `-dev` can't be told apart.
 - **Before 1.0,** the middle number goes up when a board and a program of different numbers may not understand each other, the last one otherwise.
 - **The program and the board can be compared** once there are two releases: the board says its number when it refuses a call that it doesn't know, so an older one names itself already. The place for it is `keelboard doctor`, planned in [#141](https://github.com/innovestrum/keelboard/issues/141).
 
@@ -70,8 +71,8 @@ Install the plugin, open Claude Code, and the board is there. The plugin holds n
 
 `SHA256SUMS` lies beside the programs. It finds a damaged or a mixed-up file. It doesn't help against somebody who can change a release: they change both. Two things of GitHub's do, and both belong to the first release:
 
-- **[Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases):** nobody can change the files of a release afterwards, nor move its tag. One switch in the settings, and no code. **Turn it on before the first release.**
-- **[Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations):** a signed note of which workflow and commit a file comes from. Not now: each one goes into a public log that nobody can delete from, so it would publish something. The workflow would need two write permissions, and `gh attestation verify` wants a user who is signed in to GitHub. Worth it when somebody asks for it, or when more than one person can release.
+- **[Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases):** nobody can change the files of a release afterwards, nor move its tag. One switch in the settings, on since 2026-12-28. GitHub then makes a note of its own for each release, with the tag, the commit and the files, which `gh release verify` reads.
+- **[Attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations):** a signed note of which workflow and commit a file comes from. Not now: each one goes into a public log that nobody can delete from, so it would publish something. The build would need two write permissions, and `gh attestation verify` wants a user who is signed in to GitHub. Worth it when somebody asks for it, or when more than one person can release.
 
 ### The licence texts
 
@@ -103,25 +104,52 @@ Install the plugin, open Claude Code, and the board is there. The plugin holds n
 - **CI can't hold these three.** GitHub's Macs start a program without a signature, and one with the mark, too.
 - **A developer's certificate** ("Developer ID", with Apple's check of each release, "notarization") would change the download in a browser only: no refusal. For `get.sh` nothing changes. It takes the Apple Developer Program, [99 USD a year](https://developer.apple.com/support/enrollment/), a secret in this repository, and a step in the workflow. Apple's note [can't be attached to a bare program](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow), so the first start needs the internet. The owner decides.
 
-### The first release, step by step
+### A release
 
-Only what is ticked has happened. Each step is a person's, or an agent's after the owner's word in chat.
+**CI makes it, a person publishes it.** The workflow [`release`](../../.github/workflows/release.yml) starts by hand, on `main` and with the number, and ends in a draft: the tag to be, the four programs, `LICENSES.txt`, `SHA256SUMS` and the text. People with write access see a draft, nobody else does, and it makes no tag. Publishing it is one press, and [can't be taken back](#if-something-is-wrong-after-it).
 
-1. Before it, once:
-   - [x] `get.sh` brings the licence texts to the user ([#168](https://github.com/innovestrum/keelboard/issues/168))
-   - [ ] immutable releases are turned on
-2. A PR takes `-dev` off the version. The plugin gets a `version` then too (0018).
-3. `gh workflow run programs` on `main`, and the run is green.
-4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`. Look into `LICENSES.txt`: its first line has the version of the release.
-5. `gh release create v0.1.0 --draft --target <commit of the run>` with the six files: the four programs, `LICENSES.txt` and `SHA256SUMS`. Look at it. **Publishing the draft makes it public:** the tag, the six files and the text. It can be deleted, but copies stay, and with immutable releases `v0.1.0` can't be used a second time.
-6. `sh plugin/get.sh` on a Mac and on Linux, as a user does it. From then on it finds the newest release by itself.
-7. A PR puts `0.2.0-dev` on `main` and takes the paragraph under `TODO(ADR-0023)` out of the README's Install: what is left is true from then on. Between step 2 and this one nothing else is merged.
+1. **The number.** A PR takes `-dev` off in `Cargo.toml`, `Cargo.lock` and `plugin.json`, and brings the text, `.github/releases/<number>.md`. It is written by hand, for somebody who has never seen keelboard, and reviewed like all else.
+2. **The draft.** Once `ci` is green on `main`: `gh workflow run release -f number=0.1.0`. A job that ended without a start, or a `ci` that wasn't through yet: `gh run rerun <run> --failed`, as often as it takes. The programs that are there already are kept for 14 days.
+3. **A look at the draft,** and the owner's word in chat. Then a person presses "Publish release", or an agent does it after that word. This makes it public: the tag on the built commit, the six files, the text.
+4. **The trial from outside.** The workflow [`released`](../../.github/workflows/released.yml) starts by itself, gets the program with `plugin/get.sh` from the public address on all four kinds of computer, starts a board and asks. By hand: the two steps of the README on a computer, or in a home folder, without keelboard.
+5. **The next number.** A PR puts `0.2.0-dev` into the same three files and the released tag into `.claude-plugin/marketplace.json`, [below](#which-plugin-a-user-gets). `tests/plugin.rs` refuses one without the other.
+
+**No draft is made** if the run isn't on `main`, the number differs from one of the files or has `-dev`, a tag, a release or a draft of that number is there, the text is missing, a program didn't build or didn't pass its trial, `ci` has no whole green run for the commit, a file is missing or too many, or a checksum doesn't fit. After it is made, the job compares what GitHub has with what it sent. A draft that is wrong is deleted by a person, and the run can begin again.
+
+- **One job may write,** the one that makes the draft. It builds nothing, and has the files from the jobs before it. `test_release.py` holds that no other job in the repository has `contents: write`. GitHub knows no smaller right: with it the job could publish too. It is `--draft` in `release.py` that keeps it from that.
+- **By hand and not by a pushed tag:** a tag is public before anything has been built, and with immutable releases it would be the wrong thing to have to take back.
+
+#### Which plugin a user gets
+
+Claude Code brings a plugin anew only when its `version` [is another one](https://code.claude.com/docs/en/plugins/loading.md#versions-and-updates). Tried on 2026-12-28 with Claude Code 2.1.358, a home folder of its own and a copy of this repository on the same computer:
+
+| The marketplace on `main` names | Who has 0.1.0 | Who installs a day after the release |
+|---|---|---|
+| `./plugin`, and it changed under the same number | gets nothing, and isn't told | gets the changed one, which says 0.1.0 too, and keeps it: the real 0.1.0 has the same number |
+| `./plugin`, with `0.2.0-dev` | gets what `main` has today, with the program of 0.1.0. If that lacks one of its hooks, it is "too old for this plugin", and there is no newer one | the same |
+| the plugin of the tag `v0.1.0` | has the right one | gets 0.1.0, as the program |
+
+So **from the first release on the marketplace names the tag of the last one,** with `git-subdir`. What `main` has reaches nobody before its release, and then everybody who updates. `tests/plugin.rs` knows the last release by its text in `.github/releases/`, and refuses a marketplace that names another one, so step 5 can't be forgotten by half.
+
+- **Between publishing and step 5** a new user still gets the plugin of the release before, with the new program. That goes well: a program knows the hooks of older plugins, or `run.sh` passes over it.
+- **At the first release there is none before,** and `./plugin` is what users get until step 5. So from step 1 to step 5 of `0.1.0`, and only then, nothing that changes `plugin/` is merged.
+- **From now until the first release** a plugin that is there already goes to `0.1.0-dev` once, and then stays as it is until `0.1.0`.
+- **The marketplace itself is read from `main`,** its description too.
+- **Who works on the plugin** starts it from the clone, `claude --plugin-dir ./plugin`: the marketplace doesn't lead there any more.
+
+#### If something is wrong after it
+
+What is public stays so: copies stay, and a number can't be used a second time, not even after the release and its tag are deleted. The way on is the next number, `0.1.1`, made like any other. Until it is there, deleting the release makes `get.sh` fetch the one before, or say that there is none. Its tag stays, since the marketplace names it.
 
 No image goes to a registry, and nothing to crates.io.
 
 ## Rejected
 
 - **[cargo-dist](https://github.com/axodotdev/cargo-dist)** 0.34.0. It is maintained and does all of this and more. Its own generated workflow has 395 lines, starts with `contents: write` and publishes when a tag is pushed. Here that is a person's step.
+- **A branch or tag that moves with each release,** for the marketplace to name: it saves the PR after a release, and needs a second job that may write, to the repository itself. A tag that is locked needs neither.
+- **No `version` in the plugin,** as before: each commit on `main` would reach users the same day, with a program of the last release.
+- **The text out of the PR titles:** they are written for who works on keelboard, not for who uses it.
+- **The number taken from `Cargo.toml`** and not typed: typing it is the moment to look at it.
 - **[upload-rust-binary-action](https://github.com/taiki-e/upload-rust-binary-action)** and the like: they upload to a release, with the right to write.
 - **[cargo-about](https://github.com/EmbarkStudios/cargo-about)** 0.9.3 for the licence texts. For a crate without one it takes the general text, which names no author, and says so [only in its debug log](https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L157). It knows nothing of SQLite's words, the standard library or musl.
 - **[cargo-3pl](https://github.com/ankane/cargo-3pl)** 0.2.0: it can fail on a missing text, but lists the crates of all systems and of the tests too.
@@ -152,6 +180,13 @@ At the first start:
 - A hostile or malformed input: a reason is text from the system, with paths in it. It is cut to one sentence, and what could end the JSON is made harmless. A project that the user trusts can run commands of its own anyway; without that trust Claude Code starts no hooks.
 - A resource exhausted: if the plugin's own folder can't be written either, nothing is begun and nobody is told, since it couldn't be remembered.
 
+At a release:
+
+- A crash or kill mid-operation: before the last step there is nothing to see. Within it a draft may be left without all files. The next run refuses because of it, and names it.
+- A concurrent or repeated call: a second run waits for the first, and then finds its draft or its tag. Two drafts of one number would need somebody who makes one by hand in the same second.
+- A hostile or malformed input: the number has to be three numbers with dots, and gets into the shell as a variable. Whoever may start the workflow may also publish without it.
+- A resource exhausted: no free Mac ends the job, and a re-run goes on from there.
+
 ## Compliance
 
-The workflow `programs`; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. `tests/first_start.rs` holds the first start, with the plugin's own lines and a stand-in for `curl`: the session isn't held up, two fetch once, each failure is said once, an older program stays, nobody at the session means no request, and `KEELBOARD_DOWNLOAD_URL` names no other place. `test_licences.py` does the same for a crate without a licence text, and the job `licences` in `programs` holds it for the real ones. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml` without a new record.
+The workflow `programs`; `.github/scripts/test_release.py` has a test for each refusal of `release.py`, tries `released_try.sh` with a stand-in, and holds which job may write and which actions are used, and `tests/plugin.rs` the numbers and what the marketplace names; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. `tests/first_start.rs` holds the first start, with the plugin's own lines and a stand-in for `curl`: the session isn't held up, two fetch once, each failure is said once, an older program stays, nobody at the session means no request, and `KEELBOARD_DOWNLOAD_URL` names no other place. `test_licences.py` does the same for a crate without a licence text, and the job `licences` in `programs` holds it for the real ones. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml`, `release.yml` and `released.yml` without a new record.

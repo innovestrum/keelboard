@@ -124,4 +124,4 @@ if __name__ == "__main__":
     try:
         main()
     except Refused as why:
-        sys.exit(f"::error::No draft was made: {why}")
+        sys.exit(f"::error::Stopped: {why}")

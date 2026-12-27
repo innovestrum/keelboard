@@ -9,6 +9,7 @@
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): the hooks write down which session it is, and the page shows whose a question is
 - Changed by [0028](0028-the-owners-rule-for-a-project.md) (accepted, #176): the start hook hands Claude the owner's rule for the project, a hook on `SubagentStart` does so for subagents, and the second skill is `/keelboard:settings`
 - Changed by #206 (accepted, owner, 2026-12-27: [the first decision](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108883856), [no lists of cases](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108939504), [simple words](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143457), [shown the first time](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143721)): [what agents are told on showing](#what-agents-are-told-on-showing-206)
+- Changed by [0023](0023-ready-made-programs.md#which-plugin-a-user-gets) (Proposed, #248): the plugin has a `version`, and from the first release on the marketplace names the plugin of the last release
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 - Changed by [0030](0030-beside-the-chat.md): a module stands beside the hooks and shows next to the chat what waits
 
@@ -20,7 +21,7 @@ The first form of the hook held the question back from the chat until the board 
 
 ## Decision
 
-**A plugin** in `plugin/`, named by `.claude-plugin/marketplace.json` in this repository. It brings the MCP server of 0016, the hooks and one short skill. It installs no program. It has no `version`, so an update brings what is on `main`; the first release changes that.
+**A plugin** in `plugin/`, named by `.claude-plugin/marketplace.json` in this repository. It brings the MCP server of 0016, the hooks and one short skill. It installs no program. Its `version` is the program's, and from the first release on users get the plugin of a release, not the one on `main` ([0023](0023-ready-made-programs.md#which-plugin-a-user-gets)).
 
 **The hooks are commands of ours,** so they need no Python and no other program:
 
@@ -107,4 +108,4 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 ## Compliance
 
 - `tests/hook.rs` drives the commands against a real board, each way out of the lists above. `tests/plugin.rs` runs the lines of `hooks.json` without the program and with an older one, and holds their `exec`, the wait below the timeout and the size of the skill. `tests/page/check.mjs` reads the chat's answer on the page.
-- The job `plugin` runs `claude plugin validate .` and `claude plugin validate ./plugin`. The one warning about the plugin itself is the missing `version`.
+- The job `plugin` runs `claude plugin validate .` and `claude plugin validate ./plugin`.
