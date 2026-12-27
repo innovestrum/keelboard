@@ -533,6 +533,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       await untilBack(page, frame);
       await until("the keyboard is where the owner has got to", isAt("Label 25"));
       // The set is one stop for Tab.
+      await tab(page, "out of the frame", () => page.get(`document.activeElement.dataset.part === "explain"`));
       await tab(page, "to the options", () => page.get(`document.activeElement.type === "radio"`));
       return page;
     },

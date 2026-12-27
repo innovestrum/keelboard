@@ -412,6 +412,12 @@ body:has(textarea:focus) #news-bar { display: none; }
 
 .column p, .column blockquote { margin: 0 0 var(--m); }
 .column .question { margin-bottom: var(--m); }
+/* The button goes on in the last line of the question, and takes one of its own only if that is full. */
+.asked { margin-bottom: var(--m); font-size: 17px; line-height: 24px; }
+.asked .question { display: inline; margin-right: var(--s); }
+.asked button { display: inline-flex; align-items: center; gap: var(--xs); margin: -12px -1px; padding-inline: 0; color: var(--accent); font-size: 13px; line-height: 20px; text-align: left; }
+.asked button:hover { background: none; text-decoration: underline; }
+.asked button[aria-disabled="true"] { color: var(--muted); cursor: default; text-decoration: none; }
 .column :is(.story, .option) pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .column [data-part="context"] > :last-child { margin-bottom: 0; }
 .column [data-part="context"] :is(p, li), .column bdi, blockquote { white-space: pre-line; }
@@ -498,10 +504,11 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 /* ---- the keys, while they are on and there is a keyboard ---- */
 
-kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys [data-part="explain"][aria-disabled="false"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
 .keys [data-part="noteLabel"]::after { margin: 1px 0 0 var(--xs); content: var(--KeyN, "N") / ""; }
+.keys [data-part="explain"][aria-disabled="false"]::after { content: var(--KeyE, "E") / ""; }
 /* The key and the button of the mouse that close it, of one size. */
 .window-close { display: inline-flex; flex: none; align-items: center; gap: var(--s); }
 .right-click { display: none; order: 1; align-items: center; gap: var(--xs); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }

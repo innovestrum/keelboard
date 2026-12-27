@@ -846,9 +846,9 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     async "keys: the legend names those that do something here, and a question over the page takes them all"() {
       const page = await boardOf([["one"], ["two", { template: "mine", data: {}, options: [], recommended: null }]], { templates: mine("", SPOT) });
       const rows = `[...document.querySelectorAll("#keys dl div")].filter((row) => row.checkVisibility()).map((row) => row.querySelector("dd").textContent)`;
-      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "note", "later", "explain", "take back", "archive"]);
       await keys(page, NEXT);
-      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "explain", "take back", "archive"]);
       await settled("three");
       await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
       await keys(page, "KeyA", NEXT, "Enter");

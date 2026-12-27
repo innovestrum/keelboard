@@ -24,6 +24,9 @@ mod temp;
 
 const COLOUR: &str = "Which colour?";
 const PLACE: &str = "Where does it go?";
+/// What the page sends when the owner presses that they don't understand (#219), with a note of theirs.
+const SENT_BACK: &str =
+    "Explain it better, I don't understand the question.\n\nWhat is the button for?";
 
 fn question(text: &str) -> Value {
     json!({
@@ -193,6 +196,7 @@ fn an_answer_goes_back_as_the_tools_own_and_is_settled() {
         (Some("b"), "", "Blue"),
         (Some("b"), "but \"calm\"", "Blue (note: but \"calm\")"),
         (None, "What would green cost?", "What would green cost?"),
+        (None, SENT_BACK, SENT_BACK),
     ] {
         let before = asks(&board).len();
         let input = call(&[question(COLOUR)]);
@@ -232,7 +236,7 @@ fn an_answer_goes_back_as_the_tools_own_and_is_settled() {
             "{answer:?}"
         );
     }
-    assert_eq!(statuses(&board), ["settled"; 3]);
+    assert_eq!(statuses(&board), ["settled"; 4]);
 }
 
 #[test]

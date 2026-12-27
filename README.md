@@ -34,7 +34,7 @@ calls a question an **ask**, and you can answer all of them [without the mouse](
     <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="assets/page-dark.png">
     <source media="(prefers-color-scheme: dark)" srcset="assets/page-phone-dark.png">
     <source media="(max-width: 600px)" srcset="assets/page-phone-light.png">
-    <img src="assets/page-light.png" alt="The board with eight asks from four projects, each with the coloured mark of its project. The open one is from the product agent of the garden shop: its reasons, a chart, two options, a field for your own answer, and a button to send." width="800">
+    <img src="assets/page-light.png" alt="The board with eight asks from four projects, each with the coloured mark of its project. The open one is from the product agent of the garden shop: its reasons, a chart, a small button “Have the agent explain it better”, two options, a field for your own answer, and a button to send." width="800">
   </picture>
 </p>
 
@@ -57,6 +57,8 @@ the way there. Open the gate to see whether it hits you.
 
 An agent needs some minutes to make such a form, and your project uses it only after your yes. Ready
 from the start: a table, a gallery of pictures or sounds, and two pictures side by side.
+
+If a question still isn't clear, one press sends it back, and the agent explains it better.
 
 ## Light as a feather
 

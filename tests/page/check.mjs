@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
 import { drawnChecks } from "./drawn.mjs";
 import { endedChecks } from "./ended.mjs";
+import { explainChecks } from "./explain.mjs";
 import { homeChecks } from "./home.mjs";
 import { httpsInFrontOf } from "./https.mjs";
 import { languageChecks } from "./language.mjs";
@@ -1367,6 +1368,8 @@ const checks = {
     await page.tabTo("Title one");
     await page.press("Enter");
     assert.equal(await page.focused(), "Title one", "the focus stays in the list");
+    await page.press("Tab");
+    assert.equal(await page.focused(), "Have the agent explain it better", "in the order of the eye");
     await page.press("Tab", "Space", "ArrowDown");
     assert.equal(await page.get("document.activeElement.value"), "b");
     assert.equal(await page.get(`document.getElementById("announcer").textContent`), "Ready to send.");
@@ -1755,7 +1758,7 @@ const checks = {
   async "what is prepared outlives a reload, and leaving with it is asked about first"() {
     const page = await show(["one", "two"]);
     await page.tabTo("Title one");
-    await page.press("Enter", "Tab", "Space");
+    await page.press("Enter", "Tab", "Tab", "Space");
     await click(page, "one", "Next ask");
     assert.equal(await page.get(SEND), "Send 1 answer");
     await page.load();
@@ -3537,6 +3540,8 @@ Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, ans
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
 Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
+
+Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

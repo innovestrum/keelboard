@@ -83,7 +83,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     const left = (selector) => box(selector).map(({ left }) => left);
     const right = (selector) => box(selector).map(({ right }) => right);
     const [thing, heading] = [...box(card + " .thing"), ...box(card + " .heading")];
-    const inAnswer = [" .question", " .option", " textarea", " .tight", " #keys"].map((name) => card + " .answer" + name).join() + ", #send-both";
+    const inAnswer = [" .asked", " .option", " textarea", " .tight", " #keys"].map((name) => card + " .answer" + name).join() + ", #send-both";
     return {
       "the first lines": [...line("#name"), ...line(card + " [data-part=meta]"), ...line(card + " .question")],
       "the lines above the ends": [...box("#session"), ...box("#sending")].map(({ top }) => top),
