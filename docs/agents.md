@@ -167,6 +167,7 @@ Say it once for a project, in your own words: "Ask me about money, releases and 
 - **It is about what to ask, and allows nothing.** "Don't ask me about releases" doesn't let an agent release.
 - **`keelboard rule`** prints it, and `keelboard rule clear` asks you whether it may go. Taking back your yes on the board brings back the one before.
 - **With the plugin only.** Another client can read it with `keelboard rule`, and a line in its own instructions has to tell it to.
+- **[keelson](https://github.com/innovestrum/keelson) goes further:** a small set of rules that tells agents when to ask. keelboard is where they ask, and each works without the other.
 
 ### The first start
 
