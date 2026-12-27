@@ -24,6 +24,8 @@ pub const TOKEN_FILE: &str = "KEELBOARD_TOKEN_FILE";
 /// The folder of the project, from Claude Code's plugin. The role is named after it, and without a connection or
 /// another variable nothing is sent.
 pub const PROJECT_DIR: &str = "KEELBOARD_PROJECT_DIR";
+/// `1` from a plugin whose hook waits for the answers to what a session has put up itself.
+const PLUGIN_WAITS: &str = "KEELBOARD_PLUGIN_WAITS";
 
 const LEFT_OUT: &str = "keelboard isn't in this folder: the owner has left it out, or it is no project. `keelboard join` in it is theirs to call";
 const NOT_YET: &str = "this project isn't on the board yet. The next session of Claude Code puts it there, or `keelboard start` in its folder";
@@ -280,6 +282,11 @@ pub(crate) fn is_attended() -> bool {
             !std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from.starts_with("sdk"))
         }
     }
+}
+
+/// Whether the plugin that has started this hook has one that waits for the answers to a session's own asks.
+pub(crate) fn plugin_waits() -> bool {
+    std::env::var_os(PLUGIN_WAITS).is_some_and(|waits| waits == "1")
 }
 
 /// Of a board's address.

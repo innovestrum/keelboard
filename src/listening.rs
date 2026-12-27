@@ -38,10 +38,11 @@ impl Default for Patience {
     }
 }
 
-/// An answer as an inbox reply held it.
+/// An answer as an inbox reply held it, or that the owner took the ask off the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fetched {
     pub ask: String,
+    /// The answer's, or without one the ask's, which nothing but a settling can change any more.
     pub version: i64,
     pub at: String,
 }
@@ -154,6 +155,25 @@ impl Listening {
         let changed = answers != ear.fetched;
         ear.fetched = answers;
         changed
+    }
+
+    /// Takes in what a hook of the session hands on beside its inbox, and leaves in `answers` what nothing had handed
+    /// to it before: two that ask at once don't both get it.
+    pub fn handed(&mut self, by: &Asker, answers: &mut Vec<Fetched>) {
+        answers.retain(|answer| !self.has_fetched(by, &answer.ask, answer.version));
+        if !answers.is_empty() {
+            self.ear(by).fetched.extend(answers.iter().cloned());
+        }
+    }
+
+    /// Whether this very caller has it, whatever role it said. After a restart nobody has.
+    pub fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
+        let same = self
+            .ears
+            .iter()
+            .filter(|((_, session), _)| *session == by.from.session);
+        let mut fetched = same.flat_map(|(_, ear)| &ear.fetched);
+        fetched.any(|f| f.ask == ask && f.version == version)
     }
 
     pub fn told_problems(&mut self, by: &Asker, problems: Vec<ToldProblems>) {

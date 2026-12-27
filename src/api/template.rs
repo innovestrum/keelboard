@@ -174,7 +174,7 @@ fn proposed_reply(
         reply["state"] = "proposed".into();
         let mut ask = pushed_reply(store, ask)?;
         reply["ask"] = ask["id"].take();
-        for field in ["address", "dataLacks", "replaced"] {
+        for field in ["address", "ownSession", "dataLacks", "replaced"] {
             if let Some(told) = ask.get_mut(field) {
                 reply[field] = told.take();
             }

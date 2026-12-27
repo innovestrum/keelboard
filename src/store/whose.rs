@@ -2,7 +2,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
-use super::{is_decision, read_answer, read_ask, Store};
+use super::{is_decision, live_ask, read_answer, read_ask, Store};
 use crate::asker::{Asker, Whose};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
@@ -107,6 +107,24 @@ impl Store {
         Ok(out)
     }
 
+    /// What the session `by` has put up itself and the owner can still answer, or it has to settle, in the order it
+    /// arrived. None for a caller without a session.
+    pub(crate) fn asked_by(&self, by: &Asker) -> Result<Vec<Exchange>> {
+        let mut out = Vec::new();
+        for ask in known(&self.conn)? {
+            if ask.is_open() && by.has_asked(&ask.whose) && by.owns(&ask.whose) {
+                // As in [`Store::unsettled`]: with a removal no answer counts.
+                let answer = match &*ask.status {
+                    "removed" => None,
+                    _ => self.answer(&ask.id)?,
+                };
+                let ask = live_ask(&self.conn, &ask.id)?;
+                out.push(Exchange { ask, answer });
+            }
+        }
+        Ok(out)
+    }
+
     /// The other roles of the project that have an answer and nobody known who is told of it: one that says its
     /// role in other words than the last time, or for the first time, would wait in vain.
     pub fn unclaimed(&self, by: &Asker) -> Result<Vec<String>> {
@@ -186,5 +204,5 @@ pub(super) fn own_ask(conn: &Connection, by: &Asker, id: &str) -> Result<Version
             caller: by.role.to_string(),
         });
     }
-    super::live_ask(conn, &id)
+    live_ask(conn, &id)
 }

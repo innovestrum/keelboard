@@ -1,6 +1,7 @@
 //! Who a call says it is from (ADR-0026). What was set comes first: a token, or a role's name. Only where nothing is
 //! set does the agent's own word count, and the session it is at.
 
+use std::fs::File;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
@@ -119,6 +120,18 @@ impl Known {
     /// The sessions that run at this moment, if the caller is one.
     pub fn there(&self) -> Vec<String> {
         self.is_session().then(session::there).unwrap_or_default()
+    }
+
+    /// Kept while an agent at a session waits, so that the hook doesn't wake it with the same answer. Without the
+    /// lock it may.
+    pub fn waits(&self) -> Option<File> {
+        let claude = self.claude.filter(|_| self.is_session());
+        claude.and_then(|claude| claude.waits().ok())
+    }
+
+    /// Whether a hook waits for the answers to what the session asks.
+    pub fn is_waited_for(&self) -> bool {
+        self.is_open && self.session().is_some_and(|session| session.waits)
     }
 
     pub fn is_session(&self) -> bool {

@@ -270,6 +270,10 @@ fn agent_calls(board: &Served, headers: &[&str]) -> Vec<(&'static str, Reply)> {
             "/api/agent/push",
             r#"{"id":"q","version":1,"publish":true}"#,
         ),
+        (
+            "/api/agent/inbox/told",
+            r#"{"asks":[{"id":"q","answerVersion":1}]}"#,
+        ),
         ("/api/agent/settle", r#"{"id":"q","answerVersion":1}"#),
         (
             "/api/agent/relay",

@@ -212,6 +212,20 @@ impl Board {
         self.listeners(|listening| listening.fetched(by, answers));
     }
 
+    /// Notes that a hook hands these on, and returns those that its session hadn't got before.
+    pub(crate) fn handed(&self, by: &Asker, mut answers: Vec<Fetched>) -> Vec<Fetched> {
+        self.listeners(|listening| {
+            listening.handed(by, &mut answers);
+            !answers.is_empty()
+        });
+        answers
+    }
+
+    pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
+        let signals = self.signals.borrow();
+        signals.listening.has_fetched(by, ask, version)
+    }
+
     /// Notes what an inbox reply holds. No page shows it, so none is woken.
     pub(crate) fn told_problems(&self, by: &Asker, problems: Vec<ToldProblems>) {
         self.listeners(|listening| {

@@ -106,7 +106,7 @@ pub enum UsageError {
     /// Of an agent's command. The text names no argument.
     #[error("{0}")]
     Agent(String),
-    #[error("the command is: hook start-board, hook tell-rule, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
+    #[error("the command is: hook start-board, hook tell-rule, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, hook question-in-text --wait <time>, hook answers --wait <time>, or hook chat-went-on")]
     Hook,
     #[error(
         "connect, board and join take settings such as KEELBOARD_LANGUAGE=uk, each once. connect and board also take --import <file>, which fills a new board and so goes without KEELBOARD_URL"

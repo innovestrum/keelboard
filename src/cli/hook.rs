@@ -14,8 +14,8 @@ use super::agent::{note, say, Arguments};
 use super::{Command, UsageError};
 use crate::client::text::plain;
 use crate::hook::{
-    ask_user_question, chat_went_on, question_in_text, say_where, start_board, tell_rule, Begun,
-    Left,
+    answers, ask_user_question, chat_went_on, question_in_text, say_where, start_board, tell_rule,
+    Begun, Left,
 };
 
 pub(super) const HELP: &str = "\
@@ -25,6 +25,7 @@ usage: keelboard hook start-board
        keelboard hook ask-user-question --wait <time>
        keelboard hook chat-went-on
        keelboard hook question-in-text --wait <time>
+       keelboard hook answers --wait <time>
 
 For Claude Code's plugin, which starts them. Each reads the hook's JSON on standard input, and says on
 standard error what was in the way. In a project that the owner has left out they do nothing.
@@ -46,6 +47,10 @@ the session is over.
 question-in-text puts a question that ends a message of Claude's on the board and waits, in the background. If
 the owner answers there, it says so on standard error and ends with exit code 2, which wakes Claude. In any
 other case the exit code is 0.
+
+answers waits, in the background too, for what the owner says to the asks that this session has put on the
+board itself, and wakes Claude with it in the same way. It changes none of them. One waits for each session,
+and it ends once none of its asks is open. While the agent waits with `inbox --wait`, it leaves that to it.
 ";
 
 const WAKES: u8 = 2;
@@ -58,6 +63,7 @@ pub enum HookCommand {
     AskUserQuestion { wait: Duration },
     ChatWentOn,
     QuestionInText { wait: Duration },
+    Answers { wait: Duration },
 }
 
 pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, UsageError> {
@@ -71,6 +77,7 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Usa
     match (&*name, wait) {
         ("ask-user-question", Some(wait)) => Ok(HookCommand::AskUserQuestion { wait }),
         ("question-in-text", Some(wait)) => Ok(HookCommand::QuestionInText { wait }),
+        ("answers", Some(wait)) => Ok(HookCommand::Answers { wait }),
         ("start-board", None) => Ok(HookCommand::StartBoard),
         ("tell-rule", None) => Ok(HookCommand::TellRule),
         ("say-where", None) => Ok(HookCommand::SayWhere),
@@ -111,6 +118,13 @@ impl HookCommand {
                 eprintln!("{}", plain(&question_in_text(input, wait)?));
                 return Ok(ExitCode::from(WAKES));
             }
+            HookCommand::Answers { wait } => match answers(input, wait) {
+                Ok(told) => {
+                    eprintln!("{}", plain(&told));
+                    return Ok(ExitCode::from(WAKES));
+                }
+                Err(e) => note(&format!("no answer to wake the session with: {e}")),
+            },
         }
         Ok(ExitCode::SUCCESS)
     }

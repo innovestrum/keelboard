@@ -9,11 +9,12 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use crate::api::PUSH_TYPE;
 use crate::blobs::BlobId;
-use crate::config::ClientConfig;
+use crate::config::{is_attended, ClientConfig};
 use crate::model::{is_name_byte, with_project};
 use crate::session::Claude;
 
@@ -78,6 +79,19 @@ pub enum Settles {
 pub enum Waited {
     New(Value),
     TimeOver(Value),
+}
+
+/// Where an ask stands that the calling session has put up itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct OwnAsk {
+    pub id: String,
+    pub state: String,
+    /// There is an answer to settle.
+    pub answer_version: Option<i64>,
+    /// The session has got what the owner did to it.
+    #[serde(default)]
+    pub fetched: bool,
 }
 
 /// What a wait asks the board again and again, and what it knows by now.
@@ -193,8 +207,13 @@ impl Client {
         // Only the board knows whether this project is its own one, whose asks go by their id alone.
         let address = reply.as_object_mut().and_then(|r| r.remove("address"));
         let address = address.as_ref().and_then(Value::as_str).unwrap_or(id);
+        let is_own = reply.as_object_mut().and_then(|r| r.remove("ownSession"));
         if reply["state"] == "open" || reply["state"] == "proposed" {
             reply["page"] = format!("{}/#{address}", self.page()).into();
+            // An older board doesn't say it, and there the plugin's hook can't wait for the answer.
+            if is_own == Some(true.into()) && self.identity.is_waited_for() && is_attended() {
+                reply["wakes"] = true.into();
+            }
         }
         reply
     }
@@ -236,6 +255,7 @@ impl Client {
     /// `since`; without one, anything the agent can settle. The first reading has to reach the board within
     /// 10 s, so that a wrong address shows. After that a board that is away, or restarts, is waited for.
     pub fn wait(&self, since: Option<i64>, limit: Duration) -> Result<Waited> {
+        let _waits = self.identity.waits();
         let until = Instant::now() + limit;
         let mut watch = self.watch("inbox", until)?;
         if watch.has_news(since) {
@@ -270,6 +290,7 @@ impl Client {
         limit: Duration,
         quiet: Duration,
     ) -> Result<Waited> {
+        let _waits = self.identity.waits();
         let until = Instant::now() + limit;
         let mut watch = self.watch(PEEK, until)?;
         self.to_settle(&watch.seen)?;
@@ -311,10 +332,52 @@ impl Client {
     /// The same, once the owner has done something after `since`, or when the board ends the wait, after 25 s.
     /// There is no second try: a board that says nothing for `limit` is away.
     pub fn next_cursor(&self, since: i64, limit: Duration) -> Result<i64> {
-        match self.once(&get(format!("{PEEK}?since={since}")), limit) {
-            Ok(peeked) => self.cursor_of(&peeked),
+        self.cursor_of(&self.peek(Some(since), limit)?)
+    }
+
+    fn peek(&self, since: Option<i64>, limit: Duration) -> Result<Value> {
+        let since = since.map_or_else(String::new, |since| format!("?since={since}"));
+        match self.once(&get(format!("{PEEK}{since}")), limit) {
+            Ok(peeked) => Ok(peeked),
             Err(Failed::ForGood(error) | Failed::Passing { error, .. }) => Err(error),
         }
+    }
+
+    /// The asks of this very session that aren't settled, and the cursor: at once, or as with
+    /// [`Client::next_cursor`]. `None` from an older board.
+    pub(crate) fn own_asks(
+        &self,
+        since: Option<i64>,
+        limit: Duration,
+    ) -> Result<(i64, Option<Vec<OwnAsk>>)> {
+        let mut peeked = self.peek(since, limit)?;
+        let cursor = self.cursor_of(&peeked)?;
+        let own = peeked.get_mut("own").map(Value::take);
+        let own = own.map(serde_json::from_value).transpose();
+        let own =
+            own.map_err(|_| self.no_board("it doesn't say where the session's asks stand"))?;
+        Ok((cursor, own))
+    }
+
+    /// Says that the session is handed what the owner did to `asks`, and returns the ids of those that it didn't
+    /// have yet.
+    pub(crate) fn tell(&self, asks: &[OwnAsk]) -> Result<Vec<String>> {
+        let told = |ask: &OwnAsk| json!({ "id": ask.id, "answerVersion": ask.answer_version });
+        let told: Vec<_> = asks.iter().map(told).collect();
+        let body = json!({ "asks": told }).to_string();
+        let reply = self.patiently(&post("inbox/told", &body), None)?;
+        if reply.resent {
+            // The first try may be what they were told by. Better twice than never.
+            return Ok(asks.iter().map(|ask| ask.id.clone()).collect());
+        }
+        let reply = self.json_of(&reply)?;
+        let new = reply["new"].as_array().into_iter().flatten();
+        Ok(new.filter_map(|id| Some(id.as_str()?.to_owned())).collect())
+    }
+
+    /// Whether the board knows of which session these calls are.
+    pub(crate) fn is_session(&self) -> bool {
+        self.identity.is_session()
     }
 
     /// The first reading of a wait.
@@ -444,10 +507,27 @@ impl Client {
         self.call(&get(format!("mine?id={}", self.checked(id)?)))
     }
 
+    /// The same for the agent itself, which then has the answer.
+    pub fn read_out(&self, id: &str) -> Result<Value> {
+        let reply = self.read(id)?;
+        let is_removed = reply["state"] == "removed";
+        if self.is_session() && (is_removed || reply["state"] == "answered") {
+            let answer_version = reply["answer"]["answerVersion"].as_i64();
+            // Without it the hook tells the agent once more.
+            let _ = self.tell(&[OwnAsk {
+                id: self.checked(id)?.to_owned(),
+                state: String::new(),
+                answer_version: answer_version.filter(|_| !is_removed),
+                fetched: false,
+            }]);
+        }
+        Ok(reply)
+    }
+
     /// The same, and its files saved in `dir`. `saved` in the reply says which is where, and which one the
     /// board no longer has.
     pub fn read_with_files(&self, id: &str, dir: &Path) -> Result<Value> {
-        let mut reply = self.read(id)?;
+        let mut reply = self.read_out(id)?;
         let mut saved = Vec::new();
         for file in files::named_in(&reply["ask"]) {
             saved.push(match self.file(id, file)? {
@@ -556,12 +636,7 @@ impl Client {
     }
 
     fn post(&self, call: &str, body: &Value) -> Result<Value> {
-        self.call(&Request {
-            method: "POST",
-            path: format!("/api/agent/{call}"),
-            content_type: JSON,
-            body: vec![body.to_string().as_bytes()],
-        })
+        self.call(&post(call, &body.to_string()))
     }
 
     fn call(&self, request: &Request) -> Result<Value> {
@@ -698,6 +773,15 @@ impl Client {
     fn to_settle(&self, peeked: &Value) -> Result<u64> {
         let count = peeked.get("toSettle").and_then(Value::as_u64);
         count.ok_or_else(|| self.no_board("it doesn't say how much there is to settle"))
+    }
+}
+
+fn post<'a>(call: &str, body: &'a str) -> Request<'a> {
+    Request {
+        method: "POST",
+        path: format!("/api/agent/{call}"),
+        content_type: JSON,
+        body: vec![body.as_bytes()],
     }
 }
 

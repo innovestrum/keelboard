@@ -17,7 +17,7 @@ use crate::project::{self, Place, Project};
 mod client;
 mod connection;
 
-pub(crate) use client::{is_attended, plugin_project, port_of, PROJECT_DIR, URL};
+pub(crate) use client::{is_attended, plugin_project, plugin_waits, port_of, PROJECT_DIR, URL};
 pub use client::{Address, ClientConfig, ClientConfigError};
 pub(crate) use connection::{check_board, check_connection, check_member};
 pub use connection::{ConnectionError, Settings};
