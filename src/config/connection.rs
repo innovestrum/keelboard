@@ -10,14 +10,14 @@ use super::client::{ClientConfig, ClientConfigError, ROLE_NAME, TOKEN_FILE, URL}
 use super::{
     Config, ConfigError, ALLOWED_HOSTS, AUTO_SEND_SECS, BACKUP_DIR, BIND, BLOB_QUOTA_MIB,
     BODY_TIMEOUT_SECS, DRAIN_SECS, HEADER_TIMEOUT_SECS, LANGUAGE, MAX_CONNECTIONS, MAX_PUSH_MIB,
-    OUTSIDE_PORT, PORT, PROJECT_NAME, REF_LINKS, WRITE_TIMEOUT_SECS,
+    OUTSIDE_PORT, PORT, PROJECT_NAME, REF_LINKS, WAKE, WRITE_TIMEOUT_SECS,
 };
 
 pub type Settings = BTreeMap<String, String>;
 
 /// Not among them: where the data is, which is given; where the home door listens, which has no key; and a
 /// token, which belongs in a file.
-const KNOWN: [&str; 19] = [
+const KNOWN: [&str; 20] = [
     ALLOWED_HOSTS,
     AUTO_SEND_SECS,
     BACKUP_DIR,
@@ -36,11 +36,12 @@ const KNOWN: [&str; 19] = [
     ROLE_NAME,
     TOKEN_FILE,
     URL,
+    WAKE,
     WRITE_TIMEOUT_SECS,
 ];
 
 /// What a project has for itself on the board for all of them.
-const OF_A_MEMBER: [&str; 3] = [PROJECT_NAME, REF_LINKS, ROLE_NAME];
+const OF_A_MEMBER: [&str; 4] = [PROJECT_NAME, REF_LINKS, ROLE_NAME, WAKE];
 /// Who calls: no matter of a board that many call.
 const OF_A_CALLER: [&str; 2] = [ROLE_NAME, TOKEN_FILE];
 

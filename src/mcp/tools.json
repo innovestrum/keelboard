@@ -63,7 +63,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "waitSeconds": {"type": "integer", "maximum": 50, "description": "For hours: `keelboard inbox --wait 8h` in the background"},
+        "waitSeconds": {"type": "integer", "maximum": 50, "description": "No `wakes`? In the background: `keelboard inbox --wait 8h`"},
         "since": {"type": "integer", "description": "With waitSeconds: after this cursor"},
         "role": {"type": "string"}
       }

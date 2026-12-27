@@ -35,6 +35,7 @@ use crate::blobs::{self, Blob, BlobId};
 use crate::listening::{End, Fetched, Heard, Listening, Patience, ToldProblems};
 use crate::page;
 use crate::store::Store;
+use crate::wake::Waker;
 
 mod range;
 use range::Wanted;
@@ -47,6 +48,8 @@ pub struct Board {
     signals: Arc<watch::Sender<Signals>>,
     /// One for each push whose files may be in memory at once, whichever door it came in at.
     pub(crate) pushes: Arc<Semaphore>,
+    /// Only a board on the owner's own computer has one.
+    waker: Option<Arc<Waker>>,
 }
 
 /// What a waiting poll wakes on.
@@ -97,7 +100,20 @@ impl Board {
             store: Arc::new(Mutex::new(Some(store))),
             signals: Arc::new(watch::Sender::new(signals)),
             pushes: Arc::new(Semaphore::new(MAX_PUSHES)),
+            waker: None,
         }
+    }
+
+    pub(crate) fn with_waker(self, waker: Option<Arc<Waker>>) -> Self {
+        Board { waker, ..self }
+    }
+
+    pub(crate) fn shared_waker(&self) -> Option<Arc<Waker>> {
+        self.waker.clone()
+    }
+
+    pub(crate) fn waker(&self) -> Option<&Waker> {
+        self.waker.as_deref()
     }
 
     /// The same board, just started, with another patience for its listeners.
@@ -182,7 +198,8 @@ impl Board {
 
     /// Where everything beside the cursor stands.
     pub(crate) fn beside(&self) -> i64 {
-        self.listeners(|listening| listening.changed(Moment::now()));
+        let is_other = self.waker().is_some_and(Waker::sees_change);
+        self.listeners(|listening| listening.changed(Moment::now()) || is_other);
         self.signals.borrow().beside
     }
 
@@ -209,21 +226,37 @@ impl Board {
     }
 
     pub(crate) fn fetched(&self, by: &Asker, answers: Vec<Fetched>) {
+        self.has_taken(by, &answers);
         self.listeners(|listening| listening.fetched(by, answers));
     }
 
     /// Notes that a hook hands these on, and returns those that its session hadn't got before.
     pub(crate) fn handed(&self, by: &Asker, mut answers: Vec<Fetched>) -> Vec<Fetched> {
+        answers.retain(|answer| !self.was_woken_with(by, &answer.ask, answer.version));
         self.listeners(|listening| {
             listening.handed(by, &mut answers);
             !answers.is_empty()
         });
+        self.has_taken(by, &answers);
         answers
+    }
+
+    fn has_taken(&self, by: &Asker, answers: &[Fetched]) {
+        if let Some(waker) = self.waker() {
+            let answers = answers.iter().map(|one| (&*one.ask, one.version));
+            waker.took(by.from.session.as_ref(), answers);
+        }
     }
 
     pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
         let signals = self.signals.borrow();
-        signals.listening.has_fetched(by, ask, version)
+        signals.listening.has_fetched(by, ask, version) || self.was_woken_with(by, ask, version)
+    }
+
+    fn was_woken_with(&self, by: &Asker, ask: &str, version: i64) -> bool {
+        let session = by.from.session.as_ref();
+        self.waker()
+            .is_some_and(|waker| waker.has_given(session, ask, version))
     }
 
     /// Notes what an inbox reply holds. No page shows it, so none is woken.
@@ -260,7 +293,8 @@ impl Board {
         at.map(Into::into)
     }
 
-    pub(crate) fn door_changed(&self) {
+    /// The page has something new to show that moves no cursor.
+    pub(crate) fn changed_beside(&self) {
         self.signals.send_modify(|s| s.beside += 1);
     }
 

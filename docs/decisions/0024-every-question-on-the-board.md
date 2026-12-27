@@ -4,6 +4,7 @@
 - Issue: #172. The owner there and in chat (2026-12-26): keelboard should have all questions as well; the chat must not get more complicated for it; and the agent spends no tokens on doubling a simple question
 - Builds on: [0018](0018-claude-code-plugin.md), [0021](0021-relayed-answer.md), [0022](0022-set-up-with-the-plugin.md)
 - Changed by #210 (accepted, owner, 2026-12-27, [#210](https://github.com/innovestrum/keelboard/issues/210) and [#24](https://github.com/innovestrum/keelboard/issues/24#issuecomment-8111316239)): an ask that Claude puts up itself has a hook that waits too, [below](#what-claude-puts-up-itself-210)
+- Changed by [0029](0029-an-answer-wakes-a-closed-session.md): an answer to an ask of a closed session wakes it
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context

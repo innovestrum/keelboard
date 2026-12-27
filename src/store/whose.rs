@@ -1,11 +1,24 @@
 //! Whose an ask is, and who is told of it (ADR-0026). The rule itself is [`Asker::sees`].
 
+use std::collections::BTreeSet;
+
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+use serde::{Deserialize, Serialize};
 
 use super::{is_decision, live_ask, read_answer, read_ask, Store};
 use crate::asker::{Asker, Whose};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
+
+/// The owner's answer to an ask of a session, which is to hear of it (ADR-0029).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Owed {
+    pub ask: String,
+    pub version: i64,
+    pub session: String,
+}
+
+const ANSWERED: &str = "ask.answered";
 
 const COLUMNS: &str = "id, status, role, session, no_role, who";
 
@@ -123,6 +136,60 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// The `seq` of the last answer on the board, whatever has become of it.
+    pub(crate) fn last_answer(&self) -> Result<i64> {
+        let sql = "select coalesce(max(seq), 0) from events where kind = ?1";
+        Ok(self.conn.query_row(sql, [ANSWERED], |r| r.get(0))?)
+    }
+
+    /// The same for one ask.
+    pub(crate) fn answered_at(&self, id: &str) -> Result<i64> {
+        let sql = "select coalesce(max(seq), 0) from events where subject = ?1 and kind = ?2";
+        Ok(self.conn.query_row(sql, [id, ANSWERED], |r| r.get(0))?)
+    }
+
+    /// What the owner has answered after `since` to asks of sessions that are still open, on the page (ADR-0020), and
+    /// [`Store::last_answer`].
+    pub(crate) fn owed_since(&self, since: i64) -> Result<(i64, Vec<Owed>)> {
+        let sql = "select subject from events where seq > ?1 and kind = ?2 group by subject order by max(seq)";
+        let mut answered = self.conn.prepare(sql)?;
+        let answered = answered.query_map(params![since, ANSWERED], |r| r.get::<_, String>(0))?;
+        let mut owed = Vec::new();
+        for ask in answered {
+            owed.extend(self.owed(ask?)?);
+        }
+        Ok((self.last_answer()?, owed))
+    }
+
+    /// Whether the answer still stands as it was: the owner can have changed it, put the ask off or taken it back.
+    pub(crate) fn is_owed(&self, owed: &Owed) -> Result<bool> {
+        Ok(self.owed(owed.ask.clone())?.as_ref() == Some(owed))
+    }
+
+    fn owed(&self, ask: String) -> Result<Option<Owed>> {
+        let session = whose(&self.conn, &ask)?.and_then(|whose| whose.session);
+        let is_open = read_ask(&self.conn, &ask)?.is_some_and(|ask| ask.doc["status"] == "open");
+        let answer = self.answer(&ask)?.filter(is_decision);
+        let answer = answer.filter(|answer| answer.doc.get("reopened").is_none());
+        let answer = answer.filter(|answer| answer.doc["via"]["kind"] == "page");
+        let (true, Some(session), Some(answer)) = (is_open, session, answer) else {
+            return Ok(None);
+        };
+        let version = answer.version;
+        Ok(Some(Owed {
+            ask,
+            version,
+            session,
+        }))
+    }
+
+    /// The ids of the asks that the owner can answer.
+    pub(crate) fn open_asks(&self) -> Result<BTreeSet<String>> {
+        let known = known(&self.conn)?.into_iter();
+        let open = known.filter(|ask| ask.status == "open");
+        Ok(open.map(|ask| ask.id).collect())
     }
 
     /// The other roles of the project that have an answer and nobody known who is told of it: one that says its

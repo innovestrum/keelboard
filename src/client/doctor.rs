@@ -15,8 +15,8 @@ use super::http::{exchange, Broken, Dial, Request, Stream};
 use super::text::shown;
 use super::{Caller, Client, ClientError, Identity};
 use crate::config::{
-    has_home_bind, home_folder, Address, ClientConfig, ClientConfigError, HOME_BIND, LANGUAGE,
-    OUTSIDE_PORT,
+    has_home_bind, home_folder, switch, Address, ClientConfig, ClientConfigError, Settings,
+    HOME_BIND, LANGUAGE, OUTSIDE_PORT, ROLE_NAME, WAKE,
 };
 use crate::model::Role;
 use crate::project::{self, Place, Project};
@@ -65,7 +65,7 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
     let place = project::place(folder);
     let is_out = matches!(place, Place::LeftOut | Place::Nowhere);
     findings.extend(about_project(&place));
-    let language = language_of(&place);
+    let (language, wake) = (language_of(&place), wake_of(&place));
     let project = match place {
         Place::Own(project) => Some(project),
         Place::Member(_) => project::the_board(),
@@ -96,6 +96,7 @@ pub fn examine(folder: &Path) -> Vec<Finding> {
     if is_there {
         findings.extend(set_up_so(&client));
         findings.extend(language);
+        findings.extend(wake);
         findings.push(door(&address, &network_addresses(), try_at));
     }
     if let Some(port) = outside_port(project.as_ref()) {
@@ -162,17 +163,39 @@ fn about_project(place: &Place) -> Option<Finding> {
 }
 
 /// Known of a board that is started from here.
-fn language_of(place: &Place) -> Option<Finding> {
-    let settings = match place {
+fn settings_of(place: &Place) -> Option<Settings> {
+    match place {
         Place::Own(project) => project.for_the_board(),
         Place::Member(_) => project::the_board()?.for_the_board(),
         _ => None,
-    }?;
+    }
+}
+
+fn language_of(place: &Place) -> Option<Finding> {
+    let settings = settings_of(place)?;
     let language = settings.get(LANGUAGE).map_or("en", String::as_str);
     Some(Finding::good(
         "language",
         format!("the page speaks {language}"),
     ))
+}
+
+/// A session with a set role isn't known, and none is woken (ADR-0029).
+fn wake_of(place: &Place) -> Option<Finding> {
+    let of_all = switch(settings_of(place)?.get(WAKE).map_or("on", String::as_str));
+    let of_this = match place {
+        Place::Member(member) if member.for_a_caller().contains_key(ROLE_NAME) => return None,
+        Place::Member(member) => member.wakes(),
+        _ => None,
+    };
+    if env::var_os(ROLE_NAME).is_some_and(|name| !name.is_empty()) {
+        return None;
+    }
+    let says = match of_this.or(of_all)? {
+        true => "the owner's answer wakes a closed session of Claude Code in a terminal, and it goes on in the background",
+        false => "off: a closed session has the owner's answer once it is opened again",
+    };
+    Some(Finding::good("wake", says.into()))
 }
 
 /// What the owner can change about its asks. Nothing of an older board, which doesn't know the calls.

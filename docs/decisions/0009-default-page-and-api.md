@@ -112,7 +112,7 @@ The default page needs to read the board, learn about changes without a reload, 
 
 - A poll compares its cursor with the last one the board announced. It doesn't wait for the next announcement, so a change that came between two polls isn't missed. Every store call announces the page's cursor it leaves behind, so later writers (the agent tools, uploads) wake the page with no extra code.
 - A sign-in, a device code and a seen notice don't move the cursor, so they wake the page by a signal of their own. A sign-in made between two polls has no poll to wake: the next one is answered at once, because its `signIns` is behind.
-- A change of `backups` or `listening` wakes the page the same way. Whether a listener has stayed away is a matter of time alone, so a waiting poll looks once a second, in memory.
+- A change of `backups` or `listening` wakes the page the same way. Whether a listener has stayed away is a matter of time alone, so a waiting poll looks once a second, in memory, and at the locks of the sessions if asks of any are on the page ([0029](0029-an-answer-wakes-a-closed-session.md)).
 - After a failed poll the page reads the whole board, so it says at once when the connection is back.
 - The wait is fixed at 25 s, well under the 60 s after which nginx, for one, cuts a silent request.
 - A stop answers the waiting polls at once. Otherwise every stop with an open page would use up the whole drain.
@@ -373,6 +373,7 @@ In their trial the owner answered on a board that no agent listened to, and the 
 |---|---|
 | An `inbox?since=` or `inbox/peek?since=` of the ask's role waits now | "An agent is listening for your answer." |
 | None does | "No agent is listening right now. The board keeps your answer until one asks for it." Once it is sent: "Tell your agent to read the board." |
+| The session that asked is closed, on a board that can wake it | What the answer does to it, in place of the lines above ([0029](0029-an-answer-wakes-a-closed-session.md#on-the-page)) |
 | The board started less than 30 s ago and none has called | "The board has just started and doesn't know yet whether an agent is listening." |
 | A reply of `inbox` held the answer | "Sent. An agent fetched it 2 min ago and hasn't taken it on yet." |
 | `settle` | "Taken on by the agent 5 min ago", and "The board doesn't hear when the work is done." |

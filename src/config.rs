@@ -17,7 +17,9 @@ use crate::project::{self, Place, Project};
 mod client;
 mod connection;
 
-pub(crate) use client::{is_attended, plugin_project, plugin_waits, port_of, PROJECT_DIR, URL};
+pub(crate) use client::{
+    is_attended, plugin_project, plugin_waits, port_of, PROJECT_DIR, ROLE_NAME, URL,
+};
 pub use client::{Address, ClientConfig, ClientConfigError};
 pub(crate) use connection::{check_board, check_connection, check_member};
 pub use connection::{ConnectionError, Settings};
@@ -40,6 +42,7 @@ pub const BACKUP_DIR: &str = "KEELBOARD_BACKUP_DIR";
 pub const AUTO_SEND_SECS: &str = "KEELBOARD_AUTO_SEND_SECS";
 pub const REF_LINKS: &str = "KEELBOARD_REF_LINKS";
 pub const LANGUAGE: &str = "KEELBOARD_LANGUAGE";
+pub const WAKE: &str = "KEELBOARD_WAKE";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -103,6 +106,8 @@ pub struct Config {
     pub ref_links: BTreeMap<String, String>,
     /// What the owner's page speaks.
     pub language: Language,
+    /// Whether the owner's answer wakes the closed session that has asked, where its project says nothing else.
+    pub wake: bool,
 }
 
 /// One variant per variable, so the message names what to fix.
@@ -149,6 +154,8 @@ pub enum ConfigError {
     RefLinkTwice(String),
     #[error("{LANGUAGE}={0:?} is not a language of the page: {known}", known = language_codes())]
     Language(String),
+    #[error("{WAKE}={0:?} is neither on nor off")]
+    Wake(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -174,6 +181,7 @@ impl Default for Config {
             auto_send: Duration::from_secs(DEFAULT_AUTO_SEND_SECS.into()),
             ref_links: BTreeMap::new(),
             language: Language::default(),
+            wake: true,
         }
     }
 }
@@ -254,6 +262,9 @@ impl Config {
             let n = v.parse::<usize>().ok();
             let n = n.filter(|n| (1..=Semaphore::MAX_PERMITS).contains(n));
             config.max_connections = n.ok_or_else(|| ConfigError::MaxConnections(v.clone()))?;
+        }
+        if let Some(v) = vars.get(WAKE) {
+            config.wake = switch(v).ok_or_else(|| ConfigError::Wake(v.clone()))?;
         }
         config.read_page(&vars)?;
         Ok(config)
@@ -360,6 +371,14 @@ fn parse_hosts(list: &str) -> Result<Vec<String>, ConfigError> {
             }
         })
         .collect()
+}
+
+pub(crate) fn switch(v: &str) -> Option<bool> {
+    match v {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
 }
 
 fn language_codes() -> String {

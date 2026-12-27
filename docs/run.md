@@ -30,12 +30,12 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 | In a project's folder | |
 |---|---|
 | `keelboard disconnect` | leaves the project out: no board, no line in the chat. Its asks are kept |
-| `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS` and `KEELBOARD_ROLE_NAME` |
+| `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS`, `KEELBOARD_ROLE_NAME` and `KEELBOARD_WAKE` |
 | `keelboard join --with ../shop-api` | makes this folder [one project](#two-folders-as-one-project) with that one; `--apart` undoes it |
 | `keelboard rule` | what you want to be [asked about](agents.md#what-you-are-asked-about) here; `rule set "…"` and `rule clear` ask you on the board to change it |
 | `keelboard connect` | gives it [a board of its own](#more-than-one-board) |
 
-- **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called, and `_sessions/`, which says which sessions of Claude Code are open. Nothing is in a project itself, so nobody else in a team gets it with the code.
+- **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called, and `_sessions/`, which says which sessions of Claude Code are open, and what it takes to go on with one that is closed. Nothing is in a project itself, so nobody else in a team gets it with the code.
 - **A project** is the git repository that a folder is in, or else the folder. Subfolders and Claude Code's worktrees belong to it; a worktree elsewhere is a project of its own. Your home folder, `/` and temporary folders are none.
 - **If you move or rename a project's folder,** it is a new project, unless you change its path in its `project.json` first.
 - **A command finds the project by the folder** you are in. A `KEELBOARD_*` variable of your terminal goes before a setting.
@@ -185,7 +185,7 @@ Each is a variable with a value. They go behind `keelboard board`, or `keelboard
 | `KEELBOARD_OUTSIDE_PORT` | none | The [outside door's](#let-other-devices-in) port. Without it that door isn't there. |
 | `KEELBOARD_BIND` | `127.0.0.1` | IP address on which the outside door listens. In a container, `0.0.0.0`. |
 | `KEELBOARD_HOME_BIND` | `127.0.0.1` | The same for the home door. For the image only, which sets it to `0.0.0.0`: **anywhere else another address opens a door without a key.** `board` and `connect` refuse it. |
-| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/`, `access.db`, `backups/` and `board.pid`. In a container, `/data`; `board` and `connect` set it. |
+| `KEELBOARD_DATA_DIR` | `./data` | Created if missing; holds `board.db`, `blobs/`, `access.db`, `backups/`, `wakes.json` and `board.pid`. In a container, `/data`; `board` and `connect` set it. |
 | `KEELBOARD_ALLOWED_HOSTS` | none | Comma-separated host names or IPs the outside door also answers to, e.g. a Tailscale name. `localhost`, `127.0.0.1` and `::1` always work. No ports, no wildcards. Without an outside door the board doesn't start with it. |
 | `KEELBOARD_DRAIN_SECS` | `8` | How long a stop waits for in-flight requests and their store calls before cutting them. |
 | `KEELBOARD_HEADER_TIMEOUT_SECS` | `30` | How long a connection may take to send a request head, the first one or the next on keep-alive; past it the connection is closed. From 1. |
@@ -198,6 +198,7 @@ Each is a variable with a value. They go behind `keelboard board`, or `keelboard
 | `KEELBOARD_AUTO_SEND_SECS` | `180` | How long the owner has to be away before the page sends the prepared answers by itself, if they have switched that on. From 10. |
 | `KEELBOARD_PROJECT_NAME` | none | Behind `join`: what the page calls this project; without it the name of its folder. For a board: the project whose asks have nothing in front of their id, those from before there were several on a board among them. It is the project with the folder of that name. **Don't change it later:** these asks would go to the other name. A project that has asks on the board already can't become it. |
 | `KEELBOARD_LANGUAGE` | `en` | What the owner's page speaks: `en`, `uk` or `ru`. The texts of asks, and all that agents read, stay as they are. |
+| `KEELBOARD_WAKE` | `on` | Whether your answer [wakes the closed session](agents.md#your-answer-wakes-a-closed-session) that has asked. It then works, and uses tokens, with nobody at the computer. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. A board in a container wakes none. |
 | `KEELBOARD_REF_LINKS` | none | Where the `refs` of an ask lead, by their name: `issue=https://tracker.example/issues/{}` turns `"refs": {"issue": "118"}` into a link on the owner's page. `http` or `https`, with one `{}` behind the host; a space between two links. A ref that is a web address itself needs none. Behind `join` for one project; those of a board are for the project it is named after. |
 
 Every request passes a Host and Origin check first: a `Host` that the door doesn't answer to gets `421`, a browser `Origin` whose host is another one gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.

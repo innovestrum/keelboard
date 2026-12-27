@@ -63,7 +63,7 @@ pub(super) async fn sign_in(
         return Err(Refused::new(StatusCode::UNAUTHORIZED, code, message));
     };
     log(format_args!("the owner signed in{how}"));
-    shared.board.door_changed();
+    shared.board.changed_beside();
     let cookie = set_cookie(&board_id, sign_in.reveal());
     let body = json_response(&json!({ "signIn": sign_in.reveal() }));
     Ok(([(header::SET_COOKIE, cookie)], body).into_response())
@@ -121,7 +121,7 @@ pub(super) async fn device_code(
         .ask(move |access| access.new_device_code(&sign_in));
     let DeviceCode { code, expires_at } = made.await?.ok_or_else(signed_out)?;
     log(format_args!("the owner made a device code"));
-    shared.board.door_changed();
+    shared.board.changed_beside();
     let body = json!({ "code": code.reveal(), "expiresAt": expires_at });
     Ok(json_response(&body))
 }
@@ -146,6 +146,6 @@ pub(super) async fn seen(
         .ask(move |access| access.note_seen(&sign_in, made));
     noted.await?;
     // For the other tabs of that browser.
-    shared.board.door_changed();
+    shared.board.changed_beside();
     Ok(StatusCode::NO_CONTENT)
 }

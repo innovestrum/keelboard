@@ -140,7 +140,7 @@ claude plugin install keelboard@keelboard
 | Claude asks one to four questions, with one option to choose or several | They are in the chat, with the board's address below, and on the board together. Once all are answered in one of the two, Claude goes on. It gets the option or all of them, with your note if there is one, or your own words |
 | Claude's message ends with a question | It stays in the chat as it is, with the line `Also on the board: …` below. The board has it with the paragraphs before it, for up to 72 hours, and you answer there in your own words: that wakes Claude. Your next message in the chat takes it off the board, also if it is about something else |
 | Claude puts an ask on the board itself, such as one with a map, or asks whether agents can use a new template | At the end of its turn a hook waits for your answer, for up to 72 hours, and the page says that an agent is listening. Your answer wakes Claude, and so does removing the ask. "Later" doesn't |
-| You close Claude Code, or the computer restarts, while such an ask is open | It stays on the board. Open the session again with `claude --continue` or `--resume`: Claude goes on with what you have answered meanwhile, and waits for the rest |
+| You close Claude Code, or the computer restarts, while such an ask is open | It stays on the board, and [your answer wakes the session](#your-answer-wakes-a-closed-session). If you open it yourself, with `claude --continue` or `--resume`, Claude goes on with what you have answered meanwhile, and waits for the rest |
 | You answer one of Claude's dialogs in the chat | The board has the answer too, [relayed](decisions/0021-relayed-answer.md): the archive shows your choice, your words and "Claude Code's chat in …" as where you said it, and you can reopen it. If some had an answer on the board already, the chat counts, and the board says so with both answers |
 | You close the dialog, press Esc in it or end the session | The asks are taken back, at the latest at the end of Claude's turn. An answer that was there already stays in the agent's inbox, and an ask that you put off with a note stays open, for `mine` |
 | Nobody answers a dialog for 8 hours, or you remove an ask on the board | The board gives the question up, but for an ask that you put off with a note, and the chat still has it |
@@ -157,6 +157,19 @@ claude plugin install keelboard@keelboard
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
 - **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. It needs 2.1.335 or newer: an older one doesn't take the asks back at Esc, and may handle the hook in the background wrongly.
+
+### Your answer wakes a closed session
+
+You restart the computer, start the board and answer. Each session of Claude Code that has asked goes on by itself, in the background, with its own answers ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)). The page says before you answer whether that will happen, and afterwards how it went.
+
+- **So an answer can start work, and use tokens, with nobody at the computer.** To turn it off: `keelboard board KEELBOARD_WAKE=off` for all projects, `keelboard join KEELBOARD_WAKE=off` in the folder of one.
+- **To see it:** `claude agents` in a terminal lists the sessions in the background, and `claude attach <id>` opens one.
+- **It may do what it may when you open it with `claude --resume`,** and no more: the same permission mode and the same rules. Where it needs your permission it stops and waits, and the page tells you.
+- **Flags and variables of the first start,** such as `--disallowedTools` or an `ANTHROPIC_API_KEY` of your shell, don't come along. What must always hold belongs into Claude Code's settings.
+- **Files and git:** Claude Code has a session in the background move into a worktree of its own, under `.claude/worktrees/`, before it edits in a repository's main folder, and tells it to commit, push its branch and open a draft pull request without asking first ([its documentation](https://code.claude.com/docs/en/agent-view)). The board's message asks it not to do more of that than it would have done with you there. That is a request; to be certain, deny `git push` in Claude Code's settings.
+- **At most once for each answer.** If the board is ended in the middle of it, the page says that the session didn't wake. The answer waits, and the session has it as soon as you open it.
+- **Not woken:** a session of the desktop app or of an editor, which you open there; one with a set role or a token; `claude -p`; any while the board runs in a container or on another computer; one whose folder or conversation is gone. Claude Code deletes conversations after 30 days. Neither "Later" nor taking an ask off the board wakes, nor an answer that a program gave.
+- **If it doesn't wake,** the page says why and what to do. More is in the board's log, `~/.keelboard/_board/board.log`.
 
 ### What you are asked about
 

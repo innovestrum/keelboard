@@ -61,6 +61,6 @@ keelson says **when** to ask. keelboard is **where** the question is asked and a
 
 - **Not an orchestrator.** It doesn't split work or assign it to agents.
 - **Not a task tracker.** Tasks stay in GitHub or wherever the project keeps them.
-- **Not an agent runner.** Agents run elsewhere. A planned helper can wake an agent when its answer arrives ([#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24)), but the board doesn't run the agent's work.
+- **Not an agent runner.** Agents run elsewhere. The board wakes a closed session of Claude Code when its answer arrives ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)), but Claude Code runs it, not the board.
 
 Next: [Concepts](02-concepts.md).

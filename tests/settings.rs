@@ -314,6 +314,7 @@ fn the_skill_gets_what_there_is_whatever_is_wrong() {
         "rule",
         "templates",
         "language",
+        "wake",
         "door",
     ] {
         assert!(

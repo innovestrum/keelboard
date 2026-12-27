@@ -806,8 +806,9 @@ class Card {
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
     part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
-    part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || (this.heard && t(`heard.before.${this.heard}`));
-    part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : this.heard;
+    part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || "";
+    if (!part.hint.textContent && this.heard) part.hint.replaceChildren(...withCommands(this.wakeText("before") || t(`heard.before.${this.heard}`)));
+    part.hint.dataset.heard = unchecked || this.blocked || emptied ? "" : { asleep: "yes", cannot: "no" }[this.ask.wake?.state] ?? this.heard;
     part.hint.hidden = frozen || (!unchecked && !emptied && !this.blocked && (this.answered || this.postponed));
     // A screen reader reads it with the note, also while it is hidden.
     if (part.hint.hidden) part.hint.textContent = "";
@@ -824,7 +825,7 @@ class Card {
   renderAge() {
     this.renderMeta();
     const fate = this.fate();
-    this.part.fate.textContent = fate;
+    this.part.fate.replaceChildren(...withCommands(fate));
     this.part.fate.hidden = !fate;
     this.part.fate.classList.toggle("crossed", this.crossed || this.isByProgram);
   }
@@ -879,8 +880,23 @@ class Card {
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");
     const { fetchedAt } = this.answer;
+    // Another agent may have taken what its own session didn't wake for.
+    const isTaken = fetchedAt && this.ask.wake?.state === "cannot";
+    const wake = this.heard && !isTaken && this.wakeText("after");
+    if (wake) return wake;
     if (fetchedAt) return t("fate.fetched", { ago: ago(fetchedAt) });
     return this.heard ? t(`heard.after.${this.heard}`) : t("fate.sent");
+  }
+
+  /** Of the session that has asked and is closed: whether the answer wakes it, or what has come of that. */
+  wakeText(when) {
+    const { wake } = this.ask;
+    if (!wake) return "";
+    const { state, why, session } = wake;
+    if (when === "before" && !["asleep", "cannot"].includes(state)) return "";
+    // The board says that an answer will, and there is one.
+    const now = when === "after" && state === "asleep" ? "waking" : state;
+    return t(`wake.${when}.${now}`, { id: session.slice(0, 8), why: why && t(`wake.why.${why}`, { session }) });
   }
 
   /** Its colour, then what it says. */

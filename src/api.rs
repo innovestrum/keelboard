@@ -37,6 +37,7 @@ use crate::model::{
     project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Versioned, Via,
 };
 use crate::store::{Store, MAX_DOC_BYTES};
+use crate::wake::{Asked, Given};
 
 mod agent;
 mod answers;
@@ -339,9 +340,16 @@ async fn read_board(
     let backups = board.backups();
     let agents = board.clone();
     let (own, auto_send) = (project::own(&api), api.auto_send);
-    let mut view = board
+    let (mut view, asked) = board
         .call(move |store| view(store, &agents, &own))
         .await??;
+    if let Some(waker) = board.shared_waker().filter(|_| !asked.is_empty()) {
+        // It reads files, and the store is for the next call.
+        let look = tokio::task::spawn_blocking(move || waker.look(&asked)).await;
+        for (at, wake) in look.unwrap_or_default() {
+            view["asks"][at]["wake"] = json!(wake);
+        }
+    }
     view["signIns"] = sign_ins;
     view["backups"] = json!(backups);
     view["beside"] = json!(beside);
@@ -408,10 +416,11 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
 /// what is known of the agents they wait for, by project and role, and of each project. An ask of a session has
-/// that itself.
-fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Value> {
+/// that itself, and is returned once more if it is open, for what there is to say of that session.
+fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Value, Vec<Asked>)> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
+    let mut asked = Vec::new();
     for ask in store.list(None, None)? {
         if ask.is_draft() {
             continue;
@@ -422,10 +431,19 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         let Some(whose) = store.whose(&id)? else {
             continue;
         };
+        let mut given = None;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
                 let mut shown = answer.doc;
-                if let Some(at) = agents.fetched_at(&id, answer.version) {
+                let fetched_at = agents.fetched_at(&id, answer.version);
+                if is_the_owners_word(&shown) {
+                    given = Some(Given {
+                        version: answer.version,
+                        seq: store.answered_at(&id)?,
+                        is_fetched: fetched_at.is_some(),
+                    });
+                }
+                if let Some(at) = fetched_at {
                     shown["fetchedAt"] = at.into();
                 }
                 answers.insert(id.clone(), shown);
@@ -435,7 +453,15 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         if ask["status"] == "open" {
             let heard = json!(agents.heard(&whose));
             match whose.session {
-                Some(_) => ask["listening"] = heard,
+                Some(session) => {
+                    ask["listening"] = heard;
+                    asked.push(Asked {
+                        at: asks.len(),
+                        id: id.clone(),
+                        session,
+                        answer: given,
+                    });
+                }
                 None => drop(listening.insert(whose.role.key(), heard)),
             }
         }
@@ -454,14 +480,22 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         ask["version"] = version.into();
         asks.push(ask);
     }
-    Ok(json!({
+    let view = json!({
         "projects": project::shown(store, own)?,
         "now": store.now(),
         "cursor": store.page_cursor()?,
         "asks": asks,
         "answers": answers,
         "listening": listening,
-    }))
+    });
+    Ok((view, asked))
+}
+
+/// A decision that wakes the session (ADR-0029): given on the page, and neither put off nor taken back.
+fn is_the_owners_word(answer: &Value) -> bool {
+    answer["choice"] != "later"
+        && answer.get("reopened").is_none()
+        && answer["via"]["kind"] == "page"
 }
 
 fn name_file_kinds(store: &Store, ask: &mut Value) -> crate::Result<()> {

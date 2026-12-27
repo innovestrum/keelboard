@@ -275,13 +275,25 @@ pub(crate) fn plugin_project() -> Option<(PathBuf, bool)> {
 
 /// Whether somebody is at the session of Claude Code that has started this. `claude -p` would wait for a hook
 /// in the background, and nobody could answer. An older version says only how it was started.
+///
+/// One that goes on in the background counts, though Claude Code says that nobody is there: it ends its turn and stays,
+/// and the owner answers on the board (ADR-0029).
 pub(crate) fn is_attended() -> bool {
+    if is_in_background() {
+        return true;
+    }
     match std::env::var("CLAUDE_CODE_SESSION_ATTENDED") {
         Ok(attended) => attended != "0",
         Err(_) => {
             !std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from.starts_with("sdk"))
         }
     }
+}
+
+/// What such a session starts has the first of the two as well, and a `claude -p` among it says so in the second.
+fn is_in_background() -> bool {
+    let is_job = std::env::var_os("CLAUDE_JOB_DIR").is_some();
+    is_job && std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from == "cli")
 }
 
 /// Whether the plugin that has started this hook has one that waits for the answers to a session's own asks.

@@ -26,7 +26,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::Claude;
+use crate::session::{Again, Claude};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -454,6 +454,8 @@ struct Call {
     /// What has just been sent to Claude, by the owner or by Claude Code.
     prompt: String,
     prompt_id: String,
+    /// The file that Claude Code keeps it in.
+    conversation: String,
 }
 
 impl Call {
@@ -501,6 +503,7 @@ impl Call {
             message: text(take("last_assistant_message")),
             prompt: text(take("prompt")),
             prompt_id: text(take("prompt_id")),
+            conversation: text(take("transcript_path")),
         })
     }
 
@@ -513,7 +516,8 @@ impl Call {
     /// For the other processes of the session, so that they know which one it is.
     fn note_session(&self) {
         if let Some(claude) = Claude::of_command() {
-            if let Err(e) = claude.is_at(&self.session, self.session_name.as_deref()) {
+            let again = Again::of_hook(&self.conversation);
+            if let Err(e) = claude.is_at(&self.session, self.session_name.as_deref(), again) {
                 eprintln!("keelboard: the session can't be written down: {e}");
             }
         }

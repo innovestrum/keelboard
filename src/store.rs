@@ -42,6 +42,7 @@ pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
 pub use rules::MAX_RULE_CHARS;
+pub(crate) use whose::Owed;
 
 /// The blob directory, next to the database file.
 pub const BLOBS_DIR: &str = "blobs";
