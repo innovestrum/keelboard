@@ -2,7 +2,6 @@
 //! ask stays Claude's, to settle or to withdraw. A hook only waits in the background and wakes the session once the
 //! owner has done something, so that Claude doesn't have to think of waiting.
 
-use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::process::parent_id;
@@ -16,7 +15,7 @@ use super::{
 };
 use crate::client::{Class, Client, ClientError, OwnAsk};
 use crate::config::is_attended;
-use crate::session::{wait_alone, Claude};
+use crate::session::{leave, left, wait_alone, Claude};
 use crate::wake;
 
 /// The board may just be starting: after a restart of the computer the first session starts it.
@@ -57,20 +56,21 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         claude,
         is_reached: false,
         sent: Vec::new(),
-        left: HashSet::new(),
+        session: call.session.clone(),
     };
-    if call.event == "SessionStart" {
-        waiting.note_left();
-    }
     let mut cursor = None;
+    let mut is_left_noted = call.event != "SessionStart";
     loop {
         let asked = Instant::now();
         let left = until.saturating_duration_since(asked);
         if left.is_zero() {
             return Err(Left::TimeOver);
         }
+        if !is_left_noted {
+            is_left_noted = waiting.note_left().is_ok();
+        }
         // It would only lie in the queue there, and be gone with the session.
-        if waiting.is_untouched(&call.session) {
+        if waiting.is_untouched() {
             thread::sleep(PAUSE.min(left));
             continue;
         }
@@ -153,22 +153,21 @@ struct Waiting {
     is_reached: bool,
     /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
     sent: Vec<OwnAsk>,
-    /// What the hooks for the chat had put up before the session was closed, by the ids. Nobody else waits for these.
-    left: HashSet<String>,
+    session: String,
 }
 
 impl Waiting {
-    fn is_untouched(&self, session: &str) -> bool {
+    fn is_untouched(&self) -> bool {
         let now = self.claude.and_then(Claude::session);
-        now.is_some_and(|now| now.id == session && now.is_untouched)
+        now.is_some_and(|now| now.id == self.session && now.is_untouched)
     }
 
     /// To be called before the session can have put up another one.
-    fn note_left(&mut self) {
-        let own = self.client.own_asks(None, CALL);
-        let own = own.ok().and_then(|(_, own)| own).into_iter().flatten();
-        let left = own.map(|ask| ask.id).filter(|id| has_its_own_hook(id));
-        self.left = left.collect();
+    fn note_left(&self) -> Result<(), Left> {
+        let own = self.client.own_asks(None, CALL)?.1;
+        let own = own.into_iter().flatten().map(|ask| ask.id);
+        let left: Vec<_> = own.filter(|id| has_its_own_hook(id)).collect();
+        leave(&self.session, &left).map_err(Left::Unwatched)
     }
 
     /// At once, or once the owner has done something after `since`.
@@ -176,7 +175,8 @@ impl Waiting {
         let (cursor, own) = self.client.own_asks(since, limit)?;
         self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
-        own.retain(|ask| !has_its_own_hook(&ask.id) || self.left.contains(&ask.id));
+        let left = left(&self.session);
+        own.retain(|ask| !has_its_own_hook(&ask.id) || left.contains(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
         }

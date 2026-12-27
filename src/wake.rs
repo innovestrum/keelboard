@@ -783,15 +783,9 @@ impl Waker {
         let claude = again.as_ref();
         let was_copy = self.has_copy(session);
         let Some(claude) = claude.and_then(|again| self.claude(session, again)) else {
-            // An update may just be putting another program in its place. If not, nothing can be known of the copy any
-            // more, and what is due must not wait for its end.
-            let is_lost = was_copy && self.rests(session, true);
-            if is_lost {
-                self.forget_copy(session);
-                self.note();
-            }
-            return is_lost;
+            return was_copy && self.has_lost(session);
         };
+        self.has_found(session);
         let now = claude.now();
         let how = match now {
             Some(Now::Stuck) if !may_have_read && claude.is_signed_out() => {

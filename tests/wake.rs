@@ -398,17 +398,8 @@ impl Session<'_> {
 
     /// Opened by hand: what its hook in the background tells Claude, if anything within a moment.
     fn hears(&self) -> Option<String> {
-        let mut hook = send(self.started(1), &self.says("SessionStart", "resume"));
-        let until = Instant::now() + Duration::from_millis(2500);
-        while hook.try_wait().unwrap().is_none() && Instant::now() < until {
-            sleep(Duration::from_millis(20));
-        }
-        let ended = hook.try_wait().unwrap();
-        let _ = hook.kill();
-        let said = String::from_utf8(hook.wait_with_output().unwrap().stderr).unwrap();
-        ended
-            .filter(|status| status.code() == Some(2))
-            .map(|_| said)
+        let hook = send(self.started(1), &self.says("SessionStart", "resume"));
+        within(hook, Duration::from_millis(2500))
     }
 
     /// The hook for a question at the end of Claude's message, once that is on the board, and its id there.
@@ -451,6 +442,20 @@ impl Session<'_> {
         assert!(output.status.success(), "{output:?}");
         serde_json::from_slice(&output.stdout).unwrap()
     }
+}
+
+/// What a hook in the background tells Claude, if it has something by then.
+fn within(mut hook: Child, time: Duration) -> Option<String> {
+    let until = Instant::now() + time;
+    while hook.try_wait().unwrap().is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(20));
+    }
+    let ended = hook.try_wait().unwrap();
+    let _ = hook.kill();
+    let said = String::from_utf8(hook.wait_with_output().unwrap().stderr).unwrap();
+    ended
+        .filter(|status| status.code() == Some(2))
+        .map(|_| said)
 }
 
 fn prompt(asks: &str) -> String {
@@ -1329,6 +1334,34 @@ fn a_session_that_was_only_opened_in_the_app_is_woken_if_it_is_closed_without_a_
     computer.stays_at(1);
 }
 
+/// Such as one that Claude Code begins by itself, with no word that a hook hears of.
+#[test]
+fn a_session_that_was_only_opened_and_has_had_a_turn_gets_its_answer() {
+    let computer = Computer::new();
+    computer.session_with("Garden Shop", ONE, &APP).push("q");
+    let session = computer.begins("Garden Shop", ONE, &APP, "resume").0;
+    let session = session.opens();
+    computer.answer("q");
+    assert_eq!(session.hears(), None);
+    given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+    assert!(session.hears().unwrap().contains("(q)"));
+}
+
+#[test]
+fn a_copy_that_no_program_is_left_for_holds_back_no_answer() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    copy.push("next");
+    let (program, away) = (computer.home.0.join(".local/bin/claude"), "away");
+    fs::rename(&program, computer.home.0.join(away)).unwrap();
+    copy.lock = None;
+    computer.answer("next");
+    computer.keeps("next", "due");
+    computer.is("next", "cannot", "noProgramApp");
+    let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
+    assert!(!kept.contains("copies"), "{kept}");
+}
+
 /// The hook that put it up and waited for its answer has ended with the copy.
 #[test]
 fn a_question_that_a_copy_has_left_brings_its_answer_also_to_a_session_that_does_not_wake() {
@@ -1346,15 +1379,23 @@ fn a_question_that_a_copy_has_left_brings_its_answer_also_to_a_session_that_does
 
     // Opened first, and answered then.
     let session = opened().0.opens();
-    let mut waits = send(session.started(1), &session.says("SessionStart", "resume"));
+    let waits = send(session.started(1), &session.says("SessionStart", "resume"));
     sleep(QUIET);
     computer.answer(&id);
     sleep(QUIET);
     session.is_written_in("go on");
-    computer.until("the hook has it", |_| waits.try_wait().unwrap().is_some());
-    let said = waits.wait_with_output().unwrap();
-    assert_eq!(said.status.code(), Some(2));
-    assert!(String::from_utf8(said.stderr).unwrap().contains(&id));
+    assert!(within(waits, SOON).unwrap().contains(&id));
+    drop(session);
+
+    // Another answer has ended the hook of the start, and the one of the next turn waits for the question too.
+    let session = opened().0.opens();
+    session.push("p");
+    session.is_written_in("go on");
+    computer.answer("p");
+    assert!(session.hears().unwrap().contains("(p)"));
+    computer.answer(&id);
+    let next = send(session.hook("/Stop/0/hooks/3"), &session.says("Stop", ""));
+    assert!(within(next, SOON).unwrap().contains(&id));
     drop(session);
 
     // Answered first, and the wake doesn't work.

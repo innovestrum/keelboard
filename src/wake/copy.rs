@@ -23,6 +23,8 @@ pub(super) struct AppCopy {
     /// A hook has taken something for it, and Claude Code begins the next turn a moment later.
     handed: Option<Instant>,
     is_ending: bool,
+    /// Since then there is no program to look at it with.
+    lost: Option<Instant>,
 }
 
 impl Waker {
@@ -96,7 +98,7 @@ impl Waker {
     }
 
     /// Notes whether it rests, and returns whether it did before.
-    pub(super) fn rests(&self, session: &str, now: bool) -> bool {
+    fn rests(&self, session: &str, now: bool) -> bool {
         let mut woken = lock(&self.woken);
         let copy = woken.get_mut(session).and_then(|one| one.copy.as_mut());
         copy.is_some_and(|copy| mem::replace(&mut copy.rested, now))
@@ -137,6 +139,34 @@ impl Waker {
         if let Some(copy) = woken.get_mut(session).and_then(|one| one.copy.as_mut()) {
             copy.is_ending = is_ending;
         }
+    }
+
+    pub(super) fn has_found(&self, session: &str) {
+        let mut woken = lock(&self.woken);
+        if let Some(copy) = woken.get_mut(session).and_then(|one| one.copy.as_mut()) {
+            copy.lost = None;
+        }
+    }
+
+    /// Without `claude` nothing can be known of it, nor can it be ended. An update may just be putting another program
+    /// in its place, so it is given up only after a while. True then: what is due must not wait for its end for ever.
+    pub(super) fn has_lost(&self, session: &str) -> bool {
+        let since = {
+            let mut woken = lock(&self.woken);
+            let copy = woken.get_mut(session).and_then(|one| one.copy.as_mut());
+            copy.map(|copy| *copy.lost.get_or_insert_with(Instant::now))
+        };
+        if since.is_some_and(|since| since.elapsed() < self.pace.comes_up) {
+            return false;
+        }
+        eprintln!(
+            "keelboard: there is no `claude` any more to end the session {session} in the background with. If the app \
+             refuses to go on with it: `claude stop {}`",
+            &session[..8]
+        );
+        self.forget_copy(session);
+        self.note();
+        true
     }
 
     /// The app has the session again, and what is due wakes it anew.

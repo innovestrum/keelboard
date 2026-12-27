@@ -96,9 +96,9 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **An answer that comes meanwhile** stays due until a hook of the session has taken it, or the session has ended and is woken anew. While the board ends it, and for 2 s after that, its hooks get `busy` when they want to take an answer. For 10 s after one of them has taken an answer the session isn't ended, because the turn that this starts may not show yet.
 
-**The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour.
+**The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour. The same holds if there is no `claude` any more for a minute: then the board gives the session up, says so in its log, and what is due goes on without it.
 
-**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hook that waits from the start of a session brings it when the owner opens this one: the hook that had put the question up is gone.
+**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
 
 **Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that the session worked in, if all is committed. The session goes on in that worktree when the app opens it.
 
@@ -146,11 +146,11 @@ On a Mac, 2026-12-27, Claude Code 2.1.358 in a terminal, Haiku, a board of its o
 - **One that may not** stopped at the permission prompt, and the page said so with the command. Opened with that and allowed, it wrote its file and settled.
 - **Earlier, with a scripted model:** the table above, and the four permission modes.
 
-The two folders were one project for keelboard, as a folder that Claude Code trusts had to be used. Two projects are in `tests/wake.rs`, with a stand-in for `claude`.
+The two folders were one project for keelboard, as a folder that Claude Code trusts had to be used. Two projects are in `tests/wake.rs`, with a stand-in for `claude`, and in the trials of #216 below.
 
 **Of the app (#216),** on the same day. In the owner's app, with a throwaway session and a stand-in for the hook: woken in the background, one from the terminal and one that was started in the app; the refusal while it was there; the app going on after `claude stop`; and one that was only opened and waited for a word. The rest with the real program, a scripted model and a home folder of its own, where the sessions ran as the app runs them, over pipes and with its flags:
 
-- Two sessions of two projects, the board and Claude Code's service stopped, the board started again, both answered: each went on with its own answer, and was ended within 10 s of its turn.
+- Two sessions of two projects, the board and Claude Code's service stopped, the board started again, both answered: each went on with its own answer, and was ended within 10 s of its turn. The same with two from the terminal, which stay.
 - A permission prompt, a question at the end of the message, `AskUserQuestion`, a command left running, an attached terminal, and six answers one after the other, one of them while the session was being ended: each reached the session once.
 - With no `claude` but the app's own.
 - After a move into a worktree the session went on there when it was opened again, and `claude rm` deleted the worktree.

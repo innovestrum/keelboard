@@ -418,6 +418,24 @@ pub(crate) fn wait_alone(id: &str) -> io::Result<Option<File>> {
     }
 }
 
+/// Notes which questions of the chat were on the board when the session was opened again. The hooks that had put them up
+/// are gone, so all hooks from now on wait for these too.
+pub(crate) fn leave(id: &str, asks: &[String]) -> io::Result<()> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    fs::write(folder.join(left_by(id)), serde_json::to_vec(asks)?)
+}
+
+pub(crate) fn left(id: &str) -> Vec<String> {
+    let left = folder().and_then(|folder| fs::read(folder.join(left_by(id))).ok());
+    let left = left.and_then(|left| serde_json::from_slice(&left).ok());
+    left.unwrap_or_default()
+}
+
+fn left_by(id: &str) -> String {
+    format!("left-{}", plain(id))
+}
+
 fn lock_file(name: &str) -> io::Result<File> {
     let folder = folder().ok_or(io::ErrorKind::NotFound)?;
     make(&folder)?;
@@ -447,6 +465,26 @@ fn clear(folder: &Path) {
         // One that has been open for a week is still there.
         if is_old && !claude.is_some_and(|claude| Claude(claude).is_there(folder)) {
             let _ = fs::remove_file(path);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_only_runs_claude_code_is_not_taken_for_it() {
+        for (program, is_it) in [
+            ("/usr/bin/node", false),
+            ("/opt/homebrew/bin/bun", false),
+            ("/home/x/.local/share/claude/versions/2.1.358", true),
+            (
+                "/Users/x/Library/Application Support/Claude/a/claude.app/Contents/MacOS/claude",
+                true,
+            ),
+        ] {
+            assert_eq!(!is_runtime(Path::new(program)), is_it, "{program}");
         }
     }
 }
