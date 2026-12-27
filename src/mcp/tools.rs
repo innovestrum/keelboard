@@ -216,7 +216,7 @@ fn mine(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     args.no_more()?;
     match (id, dir) {
         (None, None) => Ok(client(role)?.mine()?),
-        (Some(id), None) => Ok(client(role)?.read(&id)?),
+        (Some(id), None) => Ok(client(role)?.read_out(&id)?),
         (Some(id), Some(dir)) => {
             let dir = absolute("dir", &dir)?;
             Ok(client(role)?.read_with_files(&id, &dir)?)

@@ -9,6 +9,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): a seventh call, `relay`, and with it the refusal `no_evidence`. "A role token can't answer" holds for answers of its own
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): the role's project stands before it in the header, and there is one more call, `project`. The reply to a push has `address`, the id with the project in front, if the ask is of another project than the board's own
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): a session of Claude Code has in `inbox`, `peek` and `mine` its own asks and those that sessions which are gone have left, not all of its role's. New in a reply of `inbox`: `askedBy` and `unclaimed`
+- Changed by [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) (proposed, #210): [`peek`](#peek-95) tells a session where its own asks stand, and there is `inbox/told`
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
@@ -102,6 +103,8 @@ The owner's page tells the board what went wrong in an ask's template. An entry 
 
 - **It is for a client that waits on for the end of a sitting** ([0015](0015-command-line-for-agents.md#--quiet-time-95)) and has given its agent nothing yet. Its reply counts no answer as fetched. After a reply it had to wait for, the client counts as listening for 10 s more, also when something new had come: it calls again. So one that is killed in that moment still counts for up to 10 s.
 - **It isn't a sixth call for agents:** no command and no tool has its name, and an agent never needs it.
+- **For a session it has `own` too** (#210): each ask that this very session has put up and that isn't settled, `{"id":"guest-orders","state":"answered","answerVersion":3,"fetched":false}`. `fetched` stands beside an answer and a removal, and says whether the session has got that.
+- **`POST /api/agent/inbox/told`** (#210) is for a hook that hands some of it on: `{"asks":[{"id":"guest-orders","answerVersion":3}]}`, without `answerVersion` for a removal. From then on the page calls the answer fetched. The reply, `{"new":["guest-orders"]}`, names those that the session hadn't got before, by an `inbox` or in this way. What has changed meanwhile, or isn't the session's own, is left out and no error.
 - **It has a path of its own,** not a parameter of `inbox`. So an older board says `unknown_call`, which already means that the board has to be newer. For a parameter it would say `bad_cursor`, and the agent would try to mend a command that is right.
 
 ### `mine`

@@ -531,7 +531,7 @@ impl AgentCommand {
                 reason,
             } => client.withdraw(&id, version, &reason),
             AgentCommand::Mine => client.mine(),
-            AgentCommand::Read { id, files: None } => client.read(&id),
+            AgentCommand::Read { id, files: None } => client.read_out(&id),
             AgentCommand::Read {
                 id,
                 files: Some(dir),

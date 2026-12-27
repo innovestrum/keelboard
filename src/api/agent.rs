@@ -21,7 +21,7 @@ use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::asker::Asker;
 use crate::blobs::BlobId;
 use crate::error::Error;
-use crate::http::{blob_response, Listener};
+use crate::http::{blob_response, Board, Listener};
 use crate::listening::{Fetched, ToldProblems};
 use crate::model::{is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Versioned};
 use crate::store::templates::{as_pushed, named_in};
@@ -36,6 +36,7 @@ pub(super) fn routes() -> Router<Shared> {
     Router::new()
         .route("/agent/inbox", get(inbox).fallback(unknown_call))
         .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
+        .route("/agent/inbox/told", post(told).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/relay", post(relay).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
@@ -252,8 +253,9 @@ async fn inbox(
     headers: HeaderMap,
 ) -> Result<Response, Refused> {
     let inbox = next_inbox(&shared, &by, query.as_deref(), &headers).await?;
-    let answers = inbox.asks.iter();
-    let answers = answers.filter_map(|(ask, _)| fetched(ask, &inbox.now));
+    let answers = inbox.asks.iter().map(|(ask, _)| ask);
+    let answers = answers.filter(|ask| ask.answer.is_some() || is_removed(&ask.ask));
+    let answers = answers.map(|ask| fetched(ask, &inbox.now));
     // Before the listener goes, so that no page sees the one without the other.
     shared.board.fetched(&by, answers.collect());
     if let Some(listener) = inbox.listener.filter(|_| inbox.waited_out) {
@@ -288,7 +290,8 @@ async fn inbox(
 }
 
 /// The same wait, for a client that doesn't hand anything on yet: it hears how much there is to settle and
-/// no answer, so the page doesn't call one fetched, and says that the client is still there.
+/// no answer, so the page doesn't call one fetched, and says that the client is still there. A session hears where
+/// its own asks stand too: its hook waits for them, and says with [`told`] what it hands on.
 async fn peek(
     State(shared): State<Shared>,
     Extension(by): Extension<Asker>,
@@ -314,7 +317,67 @@ async fn peek(
         reply["newLeft"] = inbox.left.iter().any(is_new).into();
         reply["left"] = inbox.left.iter().map(|id| short_id(id)).collect();
     }
+    if by.from.session.is_some() {
+        let asker = by.clone();
+        let own = shared.board.call(move |s| s.asked_by(&asker)).await??;
+        let own = own.iter().map(|ask| own_entry(&shared.board, &by, ask));
+        reply["own"] = own.collect();
+    }
     Ok(json_response(&reply))
+}
+
+/// `fetched` says that this session has got it, as an answer or a removal.
+fn own_entry(board: &Board, by: &Asker, exchange: &Exchange) -> Value {
+    let Exchange { ask, answer } = exchange;
+    let mut entry = json!({ "id": short_id(&ask.id), "state": state(ask, answer.as_ref()) });
+    if is_decided(exchange) {
+        if let Some(answer) = answer {
+            entry["answerVersion"] = answer.version.into();
+        }
+        entry["fetched"] = board.has_fetched(by, &ask.id, said_at(exchange)).into();
+    }
+    entry
+}
+
+/// Whether the owner has done something to the ask that its session has to hear of.
+fn is_decided(Exchange { ask, answer }: &Exchange) -> bool {
+    matches!(state(ask, answer.as_ref()), "answered" | "removed")
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToldBody {
+    asks: Vec<Told>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Told {
+    id: String,
+    /// Left out for a removal.
+    answer_version: Option<i64>,
+}
+
+/// A hook is about to wake its session with these. The reply names those that the session hasn't got yet, by an
+/// `inbox` or in this way, and that are still as the hook has read them: of nothing else is it to be told.
+async fn told(
+    State(Shared { board, .. }): State<Shared>,
+    Call(by, ToldBody { asks }): Call<ToldBody>,
+) -> Result<Response, Refused> {
+    let asker = by.clone();
+    let read = move |s: &mut Store| Ok::<_, Error>((s.asked_by(&asker)?, s.now()));
+    let (own, now) = board.call(read).await??;
+    let is_told = |exchange: &&Exchange| {
+        let version = exchange.answer.as_ref().map(|answer| answer.version);
+        let id = short_id(&exchange.ask.id);
+        let mut asks = asks.iter();
+        is_decided(exchange) && asks.any(|told| told.id == id && told.answer_version == version)
+    };
+    let told = own.iter().filter(is_told);
+    let told = told.map(|exchange| fetched(exchange, &now)).collect();
+    let new = board.handed(&by, told);
+    let new: Vec<_> = new.iter().map(|new| short_id(&new.ask)).collect();
+    Ok(json_response(&json!({ "new": new })))
 }
 
 fn told_problems(ask: &Versioned, problems: Option<&Problems>) -> Option<ToldProblems> {
@@ -412,14 +475,19 @@ fn is_removed(ask: &Versioned) -> bool {
     ask.doc.get("removedAt").is_some()
 }
 
-/// What the owner's page says of an answer once its role has got it. A removal has none.
-fn fetched(Exchange { ask, answer }: &Exchange, now: &str) -> Option<Fetched> {
-    let version = answer.as_ref()?.version;
-    Some(Fetched {
-        ask: ask.id.clone(),
-        version,
+/// What the owner's page says of an answer once its role has got it. It shows no removal.
+fn fetched(exchange: &Exchange, now: &str) -> Fetched {
+    Fetched {
+        ask: exchange.ask.id.clone(),
+        version: said_at(exchange),
         at: now.into(),
-    })
+    }
+}
+
+/// The version of what the owner has done last: of the answer, or of an ask that they have removed.
+fn said_at(Exchange { ask, answer }: &Exchange) -> i64 {
+    let answer = answer.as_ref().map(|answer| answer.version);
+    answer.unwrap_or(ask.version)
 }
 
 fn inbox_entry(Exchange { ask, answer }: &Exchange, problems: Option<&Problems>) -> Value {

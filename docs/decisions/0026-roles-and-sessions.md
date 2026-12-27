@@ -70,7 +70,7 @@ An older board ignores the header. There a role works, and each role has one inb
 
 - **Any session can say any role,** and name any session as gone: one level of trust, as in 0025. It is an order and not a wall.
 - **Without the plugin's hooks or its MCP server** a session isn't known, or counts as gone: then its role has all of its answers, as before.
-- **It wakes no closed session.** That is step 3c. A new one finds the answer when it reads `inbox`.
+- **It wakes no closed session.** That is step 3c. A new one finds the answer when it reads `inbox`. One that is resumed is told by a hook ([0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210)).
 - **Sessions on other computers** come with a token, and so without a session.
 
 ## Rejected

@@ -36,12 +36,15 @@ fn hook(event: &str) -> Value {
     hook_at((event, 0))
 }
 
+/// The one at the place `n` among all on `event`, whatever they match.
 fn hook_at((event, n): (&str, usize)) -> Value {
     let hooks = json_in("plugin/hooks/hooks.json");
-    hooks["hooks"][event][0]["hooks"][n].clone()
+    let on = hooks["hooks"][event].as_array().unwrap().iter();
+    let mut on = on.flat_map(|on| on["hooks"].as_array().unwrap());
+    on.nth(n).unwrap().clone()
 }
 
-/// Each hook but the two that wait, by its place.
+/// Each hook but those that wait, by its place.
 const SHORT: [((&str, usize), &str); 9] = [
     (("SessionStart", 0), "start-board"),
     (("SubagentStart", 0), "tell-rule"),
@@ -54,9 +57,11 @@ const SHORT: [((&str, usize), &str); 9] = [
     (("SessionEnd", 0), "chat-went-on"),
 ];
 /// They wait for the owner, so they have to notice the end of Claude Code.
-const LONG: [((&str, usize), &str); 2] = [
+const LONG: [((&str, usize), &str); 4] = [
     (("PermissionRequest", 0), "ask-user-question"),
     (("Stop", 2), "question-in-text"),
+    (("Stop", 3), "answers"),
+    (("SessionStart", 1), "answers"),
 ];
 
 #[test]
@@ -86,10 +91,14 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
         let line = hook_at(on)["command"].as_str().unwrap().to_owned();
         let expected = format!("exec sh \"${{CLAUDE_PLUGIN_ROOT}}/run.sh\" hook {name}");
         assert_eq!(line, expected, "{on:?}");
-        // Exit code 2 is a refusal in any other than the one that waits after a turn.
+        // Exit code 2 is a refusal in any other than those that wait in the background.
         assert_eq!(hook_at(on)["asyncRewake"], Value::Null, "{on:?}");
     }
-    assert_eq!(hook_at(LONG[1].0)["asyncRewake"], true);
+    for (on, _) in &LONG[1..] {
+        assert_eq!(hook_at(*on)["asyncRewake"], true, "{on:?}");
+    }
+    // At any other start the session has nothing of its own on the board.
+    assert_eq!(hooks["SessionStart"][1]["matcher"], "resume");
     let all = json_in("plugin/hooks/hooks.json").to_string();
     assert_eq!(all.matches("run.sh").count(), SHORT.len() + LONG.len());
 }
@@ -193,7 +202,7 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_keelboard"), &program).unwrap();
         // It knows the command, and has no hook's JSON. This one takes nothing from it.
         let said = run(on);
-        let is_start = on.0 == "SessionStart";
+        let is_start = on == ("SessionStart", 0);
         assert!(
             said.contains("isn't the JSON of a hook") != is_start,
             "{said}"

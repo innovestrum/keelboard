@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-26, [#172 decision](https://github.com/innovestrum/keelboard/issues/172#issuecomment-8093508132))
 - Issue: #172. The owner there and in chat (2026-12-26): keelboard should have all questions as well; the chat must not get more complicated for it; and the agent spends no tokens on doubling a simple question
 - Builds on: [0018](0018-claude-code-plugin.md), [0021](0021-relayed-answer.md), [0022](0022-set-up-with-the-plugin.md)
+- Changed by #210 (proposed): an ask that Claude puts up itself has a hook that waits too, [below](#what-claude-puts-up-itself-210)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -52,6 +53,24 @@ Measured on 2026-12-26 with texts that were written before this. The rule was ma
 - **A heading that asks,** "What changed?" with a list below, looks like a question with its options. There was none at the end of these turns, but there will be.
 - **A mistake costs** one line in the chat and an ask that is gone with the owner's next message.
 
+### What Claude puts up itself (#210)
+
+An ask of `push`, of a new template or of a rule had nobody who waited for its answer, unless Claude thought of `keelboard inbox --wait` in the background. Sometimes it did. In the owner's own session it ended its turn with "it is on the board", the page said "No agent is listening right now", and an answer would have stayed there.
+
+| Event | Command | |
+|---|---|---|
+| `Stop`, in the background | `hook answers --wait 72h` | waits for the answers to what this session has put up itself, and wakes it |
+| `SessionStart` with `resume`, in the background | the same | the same, for a session that is opened again |
+
+- **Which asks are its own the board knows** (0026): `inbox/peek` tells a session where each of them stands ([0014](0014-agent-calls.md#peek-95)). Those that begin with `claude-` have their own hook. With none open the hook ends at once.
+- **It changes nothing on the board.** The ask is Claude's, to settle or to withdraw. So neither the end of the session nor a signal takes it back, unlike a question from the chat, and nor does the owner's next message in the chat: if that was the answer, Claude says so with `relay`, and with that the wait ends.
+- **Claude reads** the ask's title and id, the owner's words, up to 300 characters, and that `inbox` has it whole and how it was given. A removal by the owner wakes it too, with the words that it is no answer. "Later" and a reopening don't: the owner has still to decide. An answer that a program gave (0020) waits until the owner confirms it on the page.
+- **One wait for each session,** whatever the number of turns: it holds a lock in `~/.keelboard/_sessions`, and the hook of a later turn finds it and ends. The answer comes during a turn as well, after the tool that is running.
+- **One wake for each answer.** The board keeps which answers a session has got, for its page (0009). A hook that is about to wake says so with [`inbox/told`](0014-agent-calls.md#peek-95), and the board leaves out what an `inbox`, a `mine` with the id or another hook has given the session already. The page then says that an agent has fetched the answer. An answer that the owner changes is a new one.
+- **An agent that waits itself isn't woken twice.** While its `inbox --wait` runs, that holds a lock too, and the hook leaves the answer to it. The skill says that no wait is needed.
+- **A session that was closed** when the answer came, by `/exit`, a crash or a restart of the computer, hears of it when it is opened again with `--resume`, `--continue` or `/resume`, without a word of the owner's: Claude Code lets this hook begin a turn at the start of a session too (tried with 2.1.358). It then waits for the asks that are still open. Waking one that stays closed is step 3c.
+- **No wait** where a role or a token is set: there the board doesn't know which session has asked, and the agent waits itself, as this repository's coordinator does. None in `claude -p`, as above, and none with a board from before this.
+
 ### When the board doesn't have it
 
 The line then says so, in the same place: `Not on the board: it doesn't answer, see \`keelboard doctor\``. With `AskUserQuestion` it is in the question, where the address would be. For a question in a text it comes once, also if Claude comes back to it: an empty file in the system's temporary directory remembers that, until the board has the question. It never holds a turn: half a second at most for a board that says nothing. A project that isn't connected gets no line.
@@ -76,6 +95,8 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 - **A model that judges the message** (a hook of the type `prompt`): tokens at the end of each turn.
 - **To ask Claude after each message whether that was the answer:** tokens again, for a case that is rare.
 - **To hand the owner's message to `relay`** as the answer: it may be about something else, and the archive would say what they never said.
+- **To tell Claude to start a wait itself** (#210): a rule that it forgets, a call more for each ask, and at the end of the wait it has to think of the next one.
+- **To have the hook settle the answer,** as it does with a question from the chat: Claude writes the decision down first, and then settles (0014).
 - **A sign that the agent sets,** such as an emoji before a question to the owner. It would be certain, but it is one more rule, and visible in the chat.
 - **The options read out of the text.** Nobody can be sure which list is one, and an answer in words can name them.
 
@@ -88,11 +109,16 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 - **The same words for something else,** such as a second "Shall I go on?" while the first one still waits: the board keeps the first, with what stood before that. The owner hasn't written in between.
 - **An older Claude Code:** `asyncRewake` had two faults mended up to 2.1.333. The plugin asks for 2.1.335 or newer already, for Esc.
 - **An answer from a program** (0020) isn't handed on until the owner confirms it on the page.
+- **Claude is woken and doesn't settle** (#210): it isn't told again, so nothing goes round in circles. The board keeps in memory who has got what, so after its restart Claude is told once more. If the reply to `inbox/told` is lost, the hook wakes Claude all the same: better twice than never.
+- **The hook that waits for Claude's own asks is killed:** its lock goes with it, and the end of the next turn begins a new one. A folder without locks has no such wait.
+- **A turn that is interrupted with Esc** begins no wait. One from an earlier turn goes on.
 
 ## What was tried, and what wasn't
 
-Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a script played the model. Tried: the line, the wake, an answer in the chat first, a task that ends in between, `/clear`, a board that is off, the end of the session, `claude -p`. Not tried: how a real model takes the notice; the desktop app; a wait of more than some minutes; a real preview, because the terminal of that version takes none.
+Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a script played the model. Tried: the line, the wake, an answer in the chat first, a task that ends in between, `/clear`, a board that is off, the end of the session, `claude -p`. Not tried: how a real model takes the notice of a question in a text; the desktop app; a wait of more than some minutes; a real preview, because the terminal of that version takes none.
+
+**For #210,** the same version and way: the wake after a later turn, an agent that waits itself, a kill of Claude Code with a restart of the board and an answer in between, then `--continue`. How a hook wakes during a turn was tried with a stand-in for it. With the real model, Opus 5.6 in `claude -p` with its input held open and taken for attended, two sessions: one waited itself, and was woken once. The other put up a new template and ended its turn; the yes woke it, it settled that and put up the real question; then it was killed, the board restarted and the question answered, and once resumed it went on with the answer by itself. It took the notice for what it is, read `inbox` and settled. Not tried: the desktop app, a wait of hours, a restart of the whole computer.
 
 ## Compliance
 
-`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hook in the background may wake Claude. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.
+`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.

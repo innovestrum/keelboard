@@ -11,6 +11,17 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook answers --wait 72h",
+            "timeout": 259500,
+            "asyncRewake": true
+          }
+        ]
       }
     ],
     "SubagentStart": [
@@ -94,6 +105,12 @@
           {
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook question-in-text --wait 72h",
+            "timeout": 259500,
+            "asyncRewake": true
+          },
+          {
+            "type": "command",
+            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook answers --wait 72h",
             "timeout": 259500,
             "asyncRewake": true
           }

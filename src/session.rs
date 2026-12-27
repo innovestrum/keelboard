@@ -141,11 +141,25 @@ impl Claude {
     }
 
     fn hold(self) -> io::Result<File> {
-        let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-        make(&folder)?;
-        let lock = File::create(folder.join(self.lock()))?;
+        let lock = lock_file(&self.lock())?;
         lock.lock()?;
         Ok(lock)
+    }
+
+    /// While what it returns is kept, the agent waits for the owner itself, and no hook does that for it.
+    pub fn waits(self) -> io::Result<File> {
+        let lock = lock_file(&self.wait())?;
+        lock.lock_shared()?;
+        Ok(lock)
+    }
+
+    pub fn is_waiting(self) -> bool {
+        let lock = folder().and_then(|folder| File::open(folder.join(self.wait())).ok());
+        lock.is_some_and(|lock| matches!(lock.try_lock(), Err(TryLockError::WouldBlock)))
+    }
+
+    fn wait(self) -> String {
+        format!("{}.wait", self.0)
     }
 
     fn is_there(self, folder: &Path) -> bool {
@@ -185,12 +199,36 @@ fn all(folder: &Path) -> impl Iterator<Item = (Claude, Session)> {
     })
 }
 
-/// Where a session's record is once its Claude Code is at another one. The id is another program's word, and may
-/// not lead out of the folder; nor may it look like the number of a process.
+/// Where a session's record is once its Claude Code is at another one.
 fn past(id: &str) -> String {
+    format!("past-{}.json", plain(id))
+}
+
+/// The id is another program's word, and may not lead out of the folder. What is named after it has a word in
+/// front, or it could look like the number of a process.
+fn plain(id: &str) -> String {
     let is_plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
-    let id: String = id.chars().filter(|c| is_plain(*c)).take(100).collect();
-    format!("past-{id}.json")
+    id.chars().filter(|c| is_plain(*c)).take(100).collect()
+}
+
+/// For the one hook that waits for the answers to what the session `id` has asked. `None` if another one does.
+pub(crate) fn wait_alone(id: &str) -> io::Result<Option<File>> {
+    let lock = lock_file(&format!("hook-{}.lock", plain(id)))?;
+    match lock.try_lock() {
+        Ok(()) => {
+            // Or it would be cleared away as an old one.
+            lock.set_modified(SystemTime::now())?;
+            Ok(Some(lock))
+        }
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+fn lock_file(name: &str) -> io::Result<File> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    File::create(folder.join(name))
 }
 
 /// Written beside and renamed: a reader finds the old one or the new one.

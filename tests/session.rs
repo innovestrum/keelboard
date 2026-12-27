@@ -4,69 +4,96 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
+use std::cell::RefCell;
 use std::fs::{self, File, TryLockError};
 use std::io::{BufRead, BufReader, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use keelboard::http::{router, Board, HostPolicy};
-use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Role, Store};
+use keelboard::{Access, AnswerIn, Api, Config, Door, Limits, Role, Store, Via};
 use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
 mod client;
 #[path = "common/computer.rs"]
 mod computer;
+#[path = "common/proxy.rs"]
+mod proxy;
 #[path = "common/serving.rs"]
 mod serving;
 #[path = "common/temp.rs"]
 mod temp;
 use client::{open, reply};
 use computer::{given, question, send, Home, PLUGIN};
-use serving::{start, stop, Running};
+use proxy::{says, Act, Proxy};
+use serving::{start_at, stop, Running};
 
 /// A computer with the project `Garden Shop` on its board, which waits a second at the most.
 struct Shop {
     home: Home,
     folder: PathBuf,
-    board: Board,
-    running: Option<Running>,
+    /// A restart changes both, with sessions there.
+    running: RefCell<Option<(Board, Running)>>,
 }
 
 impl Shop {
     fn new() -> Self {
         let home = Home::new();
-        let board = Board::new(Store::open_in_memory().unwrap());
-        let config = Config::default();
-        let api = Api {
-            door: Door::home(&home.0, false),
-            poll_wait: Duration::from_secs(1),
-            ..Api::from(&config)
-        };
-        let app = router(board.clone(), HostPolicy::new(&[]), api);
-        let running = start(app, board.clone(), Limits::from(&config));
-        let url = format!("KEELBOARD_URL=http://{}", running.addr);
+        let store = Store::open_in_memory().unwrap();
+        let served = serve(&home, "127.0.0.1:0".parse().unwrap(), store);
+        let url = format!("KEELBOARD_URL=http://{}", served.1.addr);
         home.well(&home.0, &["board", &url]);
         let folder = home.folder("Garden Shop");
         home.well(&folder, &["join"]);
         Shop {
             home,
             folder,
-            board,
-            running: Some(running),
+            running: RefCell::new(Some(served)),
         }
     }
 
     fn addr(&self) -> SocketAddr {
-        self.running.as_ref().unwrap().addr
+        self.running.borrow().as_ref().unwrap().1.addr
     }
 
     fn store<T: Send + 'static>(&self, f: impl FnOnce(&mut Store) -> T + Send + 'static) -> T {
         let rt = tokio::runtime::Builder::new_current_thread().build();
-        rt.unwrap().block_on(self.board.call_once(f)).unwrap()
+        let running = self.running.borrow();
+        let (board, _) = running.as_ref().unwrap();
+        rt.unwrap().block_on(board.call_once(f)).unwrap()
+    }
+
+    /// The board ends and starts again at its address, with what `f` does in between.
+    fn restart(&self, f: impl FnOnce()) {
+        let (board, running) = self.running.take().unwrap();
+        let addr = running.addr;
+        stop(running);
+        let store = board.take().unwrap();
+        f();
+        let served = serve(&self.home, addr, store);
+        self.running.replace(Some(served));
+    }
+
+    /// The same on the board's page, with a note.
+    fn says(&self, id: &str, note: &str, via: Via) {
+        let (id, note) = (format!("garden-shop:{id}"), note.to_owned());
+        self.store(move |s| {
+            let asked = s.ask(&id).unwrap().unwrap();
+            let given = AnswerIn {
+                choice: Some("a".into()),
+                note,
+                for_created_at: asked.doc["createdAt"].as_str().unwrap().into(),
+                ask_version: asked.version,
+                via: Some(via),
+                ..AnswerIn::default()
+            };
+            s.answer_ask(&id, given).unwrap();
+        });
     }
 
     /// The owner takes the first option of the ask.
@@ -95,9 +122,22 @@ impl Shop {
     }
 }
 
+fn serve(home: &Home, addr: SocketAddr, store: Store) -> (Board, Running) {
+    let board = Board::new(store);
+    let config = Config::default();
+    let api = Api {
+        door: Door::home(&home.0, false),
+        poll_wait: Duration::from_secs(1),
+        ..Api::from(&config)
+    };
+    let app = router(board.clone(), HostPolicy::new(&[]), api);
+    let running = start_at(addr, app, board.clone(), Limits::from(&config));
+    (board, running)
+}
+
 impl Drop for Shop {
     fn drop(&mut self) {
-        stop(self.running.take().unwrap());
+        stop(self.running.take().unwrap().1);
     }
 }
 
@@ -185,6 +225,34 @@ impl<'a> Claude<'a> {
     fn hook_line(&self, event: &str) -> Command {
         let mut hook = self.shop.home.hook(&self.folder, event);
         hook.env("CLAUDE_PID", self.process.id().to_string());
+        hook
+    }
+
+    /// The hook in the background that waits for the answers to its own asks, as `event` begins it.
+    fn waits(&self, session: &str, event: &str) -> Child {
+        send(self.waiting(event), &over(session, event))
+    }
+
+    /// The same at the end of a turn, with something between it and the board.
+    fn through(&self, proxy: &Proxy) -> Child {
+        let mut hook = self.waiting("Stop");
+        hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        send(hook, &over("s", "Stop"))
+    }
+
+    fn waiting(&self, event: &str) -> Command {
+        let hooks = fs::read_to_string(format!("{PLUGIN}/hooks/hooks.json")).unwrap();
+        let hooks: Value = serde_json::from_str(&hooks).unwrap();
+        let on = hooks["hooks"][event].as_array().unwrap().iter();
+        let mut on = on.flat_map(|on| on["hooks"].as_array().unwrap());
+        let line = on.find_map(|hook| hook["command"].as_str().filter(|c| c.contains(" answers ")));
+        let mut hook = self
+            .shop
+            .home
+            .command(&self.folder, "/bin/sh", &["-c", line.unwrap()]);
+        hook.env("CLAUDE_PROJECT_DIR", &self.folder)
+            .env("CLAUDE_PLUGIN_ROOT", PLUGIN)
+            .env("CLAUDE_PID", self.process.id().to_string());
         hook
     }
 
@@ -918,4 +986,367 @@ fn a_session_that_is_resumed_after_a_clear_has_its_role_again() {
     claude.hook("SessionStart", &begins("s", "resume", &json!({})));
     claude.push("q3", None);
     assert_eq!(shop.shown("garden-shop:q3")["who"], "Engineering");
+}
+
+/// What Claude Code tells a hook at `event`.
+fn over(session: &str, event: &str) -> String {
+    let told = json!({ "session_id": session, "cwd": "/work", "hook_event_name": event });
+    let mut told = told;
+    if event == "SessionStart" {
+        told["source"] = "resume".into();
+    }
+    told.to_string()
+}
+
+const PAGE: Via = Via::Page { browser: None };
+
+/// How a hook in the background has ended: whether it wakes the session, and with what.
+fn woken(hook: Child) -> (bool, String) {
+    let output = hook.wait_with_output().unwrap();
+    assert!(output.stdout.is_empty(), "{output:?}");
+    let said = String::from_utf8(output.stderr).unwrap();
+    let code = output.status.code();
+    assert!(matches!(code, Some(0 | 2)), "{code:?} {said}");
+    (code == Some(2), said.trim_end().into())
+}
+
+/// It goes on for longer than the board lets a wait last.
+fn goes_on(hook: &mut Child) {
+    sleep(Duration::from_millis(1500));
+    assert!(hook.try_wait().unwrap().is_none(), "it has ended");
+}
+
+fn has_answer(ids: &[&str]) -> String {
+    let each = ids
+        .iter()
+        .map(|id| format!(r#"Your ask "T" ({id}) has an answer on the owner's board: "A". "#));
+    format!(
+        "{}`inbox` has it whole, and how it was given.",
+        each.collect::<String>()
+    )
+}
+
+fn settle(claude: &Claude, id: &str, more: &[&str]) {
+    let (code, said) = claude.run(&[&["settle", id], more].concat());
+    assert_eq!(code, 0, "{said}");
+}
+
+#[test]
+fn an_answer_to_an_ask_that_the_session_has_put_up_wakes_it_once() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let (is_woken, said) = woken(claude.waits("s", "Stop"));
+    assert!(
+        !is_woken && said.contains("no ask of this session waits"),
+        "{said}"
+    );
+
+    claude.push("q", None);
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    assert_eq!(shop.shown("garden-shop:q")["listening"], "yes");
+    // The next turn has ended, and one waits already.
+    let (is_woken, said) = woken(claude.waits("s", "Stop"));
+    assert!(!is_woken && said.contains("another hook waits"), "{said}");
+    // Not known to be the owner's.
+    shop.says("q", "", Via::Direct);
+    goes_on(&mut hook);
+    shop.says("q", "only \"small\" ones", PAGE);
+    let expected = r#"Your ask "T" (q) has an answer on the owner's board: "A (note: only \"small\" ones)". `inbox` has it whole, and how it was given."#;
+    assert_eq!(woken(hook), (true, expected.into()));
+    // The page says so, though nobody listens for a moment.
+    let (_, _, page) = reply(open(shop.addr(), "GET /api/board", &[]));
+    let shown = &page["answers"]["garden-shop:q"];
+    assert!(shown["fetchedAt"].is_string(), "{shown}");
+
+    // The turn has ended without a settle. Only another answer is news.
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    shop.says("q", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["q"])));
+    let hook = claude.waits("s", "Stop");
+    let (_, inbox) = claude.run(&["inbox"]);
+    let version = inbox["asks"][0]["answerVersion"].to_string();
+    settle(&claude, "q", &["--answer", &version]);
+    let (is_woken, said) = woken(hook);
+    assert!(
+        !is_woken && said.contains("no ask of this session waits"),
+        "{said}"
+    );
+}
+
+#[test]
+fn an_answer_about_a_new_template_wakes_the_session_that_wants_it() {
+    let shop = Shop::new();
+    let mut claude = Claude::new(&shop, "s").seen();
+    let file = shop.home.0.join("map.html");
+    fs::write(&file, r#"<!doctype html><title>map</title><script type="application/json" id="example">{"places":[]}</script><p>A map"#).unwrap();
+    let save = json!({ "action": "save", "name": "map", "path": file });
+    let saved = claude.tool("template", &save);
+    let id = saved["ask"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{saved}"))
+        .to_owned();
+    let hook = claude.waits("s", "Stop");
+    shop.says(&id, "", PAGE);
+    let (is_woken, said) = woken(hook);
+    assert!(
+        is_woken && said.contains(&format!("({id}) has an answer")),
+        "{said}"
+    );
+}
+
+#[test]
+fn an_agent_that_waits_itself_or_has_read_the_answer_is_not_woken_for_it_again() {
+    let shop = Shop::new();
+    let mut claude = Claude::new(&shop, "s").seen();
+    for (id, args) in [
+        ("q1", &["--wait", "20s"][..]),
+        ("q2", &["--wait", "20s", "--quiet", "3s"]),
+    ] {
+        claude.push(id, None);
+        let own = claude
+            .command(&[&["inbox"], args].concat())
+            .spawn()
+            .unwrap();
+        let mut hook = claude.waits("s", "Stop");
+        goes_on(&mut hook);
+        shop.says(id, "", PAGE);
+        let (code, inbox) = read(own.wait_with_output().unwrap());
+        assert_eq!((code, ids(&inbox)), (0, vec![id.to_owned()]));
+        goes_on(&mut hook);
+        settle(&claude, id, &["--answer", "1"]);
+        assert!(!woken(hook).0, "{args:?}");
+    }
+    // Before the turn has ended, in each way to read it.
+    claude.push("q3", None);
+    claude.push("q4", None);
+    claude.push("q5", None);
+    for id in ["q3", "q4", "q5"] {
+        shop.says(id, "", PAGE);
+    }
+    assert_eq!(claude.run(&["mine", "q3"]).1["state"], "answered");
+    assert_eq!(
+        claude.tool("mine", &json!({ "id": "q4" }))["state"],
+        "answered"
+    );
+    assert_eq!(
+        woken(claude.waits("s", "Stop")),
+        (true, has_answer(&["q5"]))
+    );
+    claude.tool("inbox", &json!({}));
+    goes_on(&mut claude.waits("s", "Stop"));
+}
+
+#[test]
+fn each_of_several_answers_comes_and_to_the_session_that_asked() {
+    let shop = Shop::new();
+    let (one, two) = (
+        Claude::new(&shop, "1").seen(),
+        Claude::new(&shop, "2").seen(),
+    );
+    for id in ["a1", "a2", "a3", "a4"] {
+        one.push(id, None);
+    }
+    two.push("b", None);
+    // Another hook waits for this one.
+    one.push("claude-0123-1", None);
+    let mut other = two.waits("2", "Stop");
+    let hook = one.waits("1", "Stop");
+    shop.says("claude-0123-1", "", PAGE);
+    shop.says("a1", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["a1"])));
+    // During the turn that this has begun.
+    shop.says("a2", "", PAGE);
+    shop.says("a3", "", PAGE);
+    assert_eq!(
+        woken(one.waits("1", "Stop")),
+        (true, has_answer(&["a2", "a3"]))
+    );
+    // The owner has undone what was settled, and then has no wish to decide it.
+    shop.says("a4", "", PAGE);
+    settle(&one, "a4", &["--answer", "1"]);
+    shop.store(|s| drop(s.reopen("garden-shop:a4").unwrap()));
+    let mut hook = one.waits("1", "Stop");
+    goes_on(&mut hook);
+    shop.store(|s| drop(s.remove("garden-shop:a4", None).unwrap()));
+    let said = r#"The owner has taken your ask "T" (a4) off the board, which is no answer. `inbox` has it whole, and how it was given."#;
+    assert_eq!(woken(hook), (true, said.into()));
+    goes_on(&mut one.waits("1", "Stop"));
+    goes_on(&mut other);
+    shop.says("b", "", PAGE);
+    assert_eq!(woken(other), (true, has_answer(&["b"])));
+}
+
+#[test]
+fn a_restart_of_the_board_during_the_wait_loses_no_answer() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    shop.restart(|| goes_on(&mut hook));
+    shop.says("q", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["q"])));
+}
+
+/// The computer goes down, comes up again, and the owner opens the session again.
+#[test]
+fn a_session_that_is_resumed_waits_again_and_hears_of_what_came_meanwhile() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    for id in ["q1", "q2"] {
+        claude.push(id, None);
+    }
+    let hook = claude.waits("s", "Stop");
+    kill("-TERM", hook.id());
+    assert_eq!(hook.wait_with_output().unwrap().status.code(), None);
+    claude.killed();
+    shop.restart(|| {});
+    // The ask is as it was, unlike a question from the chat.
+    assert_eq!(shop.shown("garden-shop:q1")["listening"], "unknown");
+    shop.says("q1", "", PAGE);
+
+    let new = Claude::new(&shop, "other").seen();
+    let (is_woken, _) = woken(new.waits("other", "SessionStart"));
+    assert!(!is_woken, "it has none of its own");
+    let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
+    assert_eq!(
+        woken(claude.waits("s", "SessionStart")),
+        (true, has_answer(&["q1"]))
+    );
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    shop.says("q2", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["q2"])));
+}
+
+#[test]
+fn the_wait_ends_with_the_session_and_leaves_its_asks() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    claude.clear("t");
+    assert_eq!(woken(hook), (false, String::new()));
+    claude.hook("SessionStart", &begins("s", "resume", &json!({})));
+
+    // Killed outright, it tells nobody. The shell in between is its place here.
+    let line = "exec 3<&0; (exec 4>&-; exec sh \"$0\" hook answers --wait 30s <&3) & wait";
+    let mut shell = claude.waiting("Stop");
+    let mut inner = shop.home.command(&shop.folder, "/bin/sh", &["-c", line]);
+    inner.arg(format!("{PLUGIN}/run.sh"));
+    for (name, value) in shell.get_envs() {
+        inner.env(name, value.unwrap());
+    }
+    shell.stdin(std::process::Stdio::null());
+    let session = send(inner, &over("s", "Stop"));
+    sleep(Duration::from_millis(1500));
+    kill("-KILL", session.id());
+    // Its output ends with the last one that has it.
+    let started = Instant::now();
+    let output = session.wait_with_output().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10), "{output:?}");
+    assert_eq!(shop.shown("garden-shop:q")["id"], "garden-shop:q");
+}
+
+/// The board has it that the session was told, and nobody has said so to the hook.
+#[test]
+fn an_answer_whose_handing_on_got_no_reply_still_wakes_the_session() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    shop.says("q", "", PAGE);
+    let cut = AtomicBool::new(false);
+    let cuts = Proxy::new(shop.addr(), move |_, request| {
+        let told = request.starts_with("POST /api/agent/inbox/told ");
+        match told && !cut.swap(true, Ordering::Relaxed) {
+            true => Act::Cut(20),
+            false => Act::Pass,
+        }
+    });
+    let hook = claude.through(&cuts);
+    assert_eq!(woken(hook), (true, has_answer(&["q"])));
+    assert_eq!(
+        cuts.seen().len(),
+        4,
+        "a look, the answer, and it was told twice"
+    );
+
+    // From before a board said which asks are a session's own.
+    let older = Proxy::new(shop.addr(), |_, _| {
+        says("200 OK", r#"{"cursor":1,"toSettle":1}"#)
+    });
+    let (is_woken, said) = woken(claude.through(&older));
+    assert!(!is_woken && said.contains("the board is older"), "{said}");
+}
+
+#[test]
+fn an_answer_is_handed_to_one_of_two_that_ask_for_it_at_once() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    shop.says("q", "", PAGE);
+    let from = |session: &str| {
+        let from = json!({ "session": session, "there": ["s"] });
+        [
+            "Authorization: Role garden-shop:garden-shop".into(),
+            format!("Keelboard-From: {from}"),
+        ]
+    };
+    let tell = |from: &[String], body: &str| {
+        let mut headers: Vec<_> = from.iter().map(|header| &**header).collect();
+        headers.push("Content-Type: application/json");
+        let length = format!("Content-Length: {}", body.len());
+        headers.push(&length);
+        let mut stream = open(shop.addr(), "POST /api/agent/inbox/told", &headers);
+        stream.write_all(body.as_bytes()).unwrap();
+        reply(stream).2
+    };
+    let now = r#"{"asks":[{"id":"q","answerVersion":1}]}"#;
+    for (session, body) in [
+        ("s", r#"{"asks":[{"id":"q","answerVersion":2}]}"#),
+        ("s", r#"{"asks":[{"id":"q"}]}"#),
+        ("another", now),
+    ] {
+        assert_eq!(
+            tell(&from(session), body),
+            json!({ "new": [] }),
+            "{session} {body}"
+        );
+    }
+    assert_eq!(tell(&from("s"), now), json!({ "new": ["q"] }));
+    assert_eq!(tell(&from("s"), now), json!({ "new": [] }));
+}
+
+#[test]
+fn nobody_is_waited_for_in_a_script_or_where_the_session_is_not_known() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    for (name, value, why) in [
+        (
+            "CLAUDE_CODE_SESSION_ATTENDED",
+            "0",
+            "nobody is at this session",
+        ),
+        (
+            "KEELBOARD_ROLE_NAME",
+            "garden-shop",
+            "a role or a token is set",
+        ),
+    ] {
+        let mut hook = claude.waiting("Stop");
+        hook.env(name, value);
+        let (is_woken, said) = woken(send(hook, &over("s", "Stop")));
+        assert!(!is_woken && said.contains(why), "{said}");
+    }
+}
+
+fn kill(signal: &str, pid: u32) {
+    let sent = Command::new("kill")
+        .args([signal, &pid.to_string()])
+        .status();
+    assert!(sent.unwrap().success());
 }

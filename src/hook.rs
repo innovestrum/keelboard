@@ -6,6 +6,8 @@
 //! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
 //! [`chat_went_on`]. Whatever is in the way, the chat has the question.
 //!
+//! What Claude puts on the board itself has a hook that only waits for the answer, [`answers`] in [`pushed`].
+//!
 //! One more is there for the board itself, [`start_board`] (ADR-0025).
 
 use std::collections::{BTreeSet, HashSet};
@@ -29,8 +31,10 @@ use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_C
 
 mod in_text;
 mod message;
+mod pushed;
 
 pub use in_text::question_in_text;
+pub use pushed::answers;
 
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
@@ -95,6 +99,14 @@ pub enum Left {
     IsUp,
     #[error("nobody is at this session who could answer")]
     Unattended,
+    #[error("no ask of this session waits for the owner")]
+    NothingOpen,
+    #[error("another hook waits for this session")]
+    Waited,
+    #[error("a role or a token is set, so the board doesn't know which asks are this session's")]
+    NoSession,
+    #[error("the board is older than this program and doesn't say which asks are this session's")]
+    Older,
 }
 
 impl Left {
@@ -104,6 +116,8 @@ impl Left {
         match self {
             Left::Setup(ClientConfigError::NotConnected(_)) => None,
             Left::NoQuestion | Left::IsUp | Left::Unattended => None,
+            // Of the hook that says nothing in the chat.
+            Left::NothingOpen | Left::Waited | Left::NoSession | Left::Older => None,
             Left::Unfit(_) => Some("it can't show this one"),
             Left::Setup(e) if e.class() == Class::Away => Some(away),
             Left::Board(e) if e.class() == Class::Away => Some(away),
