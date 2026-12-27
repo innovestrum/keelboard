@@ -28,10 +28,19 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
     await go(page, asks[0][0]);
     return page;
   }
-  async function key(page, code) {
+  async function key(page, named, { letter, repeats = 0 } = {}) {
+    const isAlt = named.startsWith("Alt+");
+    const code = named.replace("Alt+", "");
     const [virtual, text] = code === "Backspace" ? [8] : [code.charCodeAt(3), code[3].toLowerCase()];
-    const event = { code, key: text ?? code, windowsVirtualKeyCode: virtual };
-    await page.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", text, ...event });
+    const event = { code, key: letter ?? text ?? code, windowsVirtualKeyCode: virtual, modifiers: isAlt ? 1 : 0 };
+    const down = isAlt || !text ? { type: "rawKeyDown", ...event } : { type: "keyDown", text: letter ?? text, ...event };
+    await page.send("Input.dispatchKeyEvent", down);
+    for (let n = 0; n < repeats; n++) {
+      // Else the time that an ask has to be open would hide it.
+      await seconds(0.3);
+      await page.get(`openedAt = -Infinity; 0`);
+      await page.send("Input.dispatchKeyEvent", { ...down, autoRepeat: true });
+    }
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     await seconds(0.05);
   }
@@ -226,21 +235,32 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       return page;
     },
 
-    async "explain: E does it, not on an ask that has just opened, and from a template it only leads there"() {
+    async "explain: Alt and E does it, once, not on an ask that has just opened, and from a template it only leads there"() {
       const page = await boardOf([["one"], ["two"], ["three", { template: "mine", data: {} }]], { templates: { mine: SPOT } });
       const legend = `[...document.querySelectorAll("#keys dl > div")].filter((n) => n.checkVisibility()).map((n) => n.innerText.replace(/\\s+/g, " ")).join()`;
-      assert.match(await page.get(legend), /(^|,)E explain(,|$)/);
+      assert.match(await page.get(legend), /(^|,)(⌥|Alt) E explain(,|$)/);
       await page.get(`${part("one", "note")}.focus()`);
+      await page.get(`addEventListener("keydown", ({ defaultPrevented }) => { window.isTaken = defaultPrevented; }); openedAt = -Infinity; 0`);
       await key(page, "KeyE");
-      assert.deepEqual([await page.get(noteOf("one")), calls(page)], ["e", 0], "typed, it is a letter");
-      await page.get(`${part("one", "heading")}.focus(); typedAt = -Infinity; openedAt = -Infinity; 0`);
-      await key(page, "KeyE");
+      await key(page, "Alt+KeyE");
+      assert.deepEqual([(await page.get(noteOf("one")))[0], calls(page), await page.get("isTaken")], ["e", 0, false], "in the note it belongs to the text");
+      await page.get(`${part("one", "note")}.value = "e"; ${part("one", "note")}.dispatchEvent(new Event("input", { bubbles: true })); 0`);
+
+      // The owner writes, and the focus is nowhere: "exit", and "усе" on a Ukrainian keyboard.
+      await page.get(`document.activeElement.blur(); typedAt = -Infinity; 0`);
+      for (const [code, letter] of [["KeyE"], ["KeyX"], ["KeyI"], ["KeyT"], ["KeyE", "у"], ["KeyC", "с"], ["KeyT", "е"]]) await key(page, code, { letter });
+      await seconds(0.2);
+      assert.deepEqual([await page.get("opened.ask.id"), calls(page), await page.get(says("one"))], ["one", 0, DO], "a word has sent the question back");
+
+      // By its place on the keyboard, and kept from the browser, which has a menu for it. Held down, it sends once.
+      await key(page, "Alt+KeyE", { letter: "у", repeats: 3 });
       await page.until("the next one is open", `opened.ask.id === "two"`);
+      assert.deepEqual([calls(page), await page.get("isTaken"), await page.get(says("two"))], [1, true, DO]);
       assert.equal((await answerTo("one")).note, `${SENTENCE}\n\ne`);
       await page.get(`openedAt = performance.now() + 60_000; 0`);
-      await key(page, "KeyE");
+      await key(page, "Alt+KeyE");
       await seconds(0.2);
-      assert.equal(calls(page), 1, "a second E meets an ask that nobody has read");
+      assert.equal(calls(page), 1, "a second one meets an ask that nobody has read");
 
       // Out of a frame it comes from the code of an agent.
       await go(page, "three");
@@ -250,6 +270,9 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await pressAt(page, await page.get(`(({ x, y }) => ({ x: x + 20, y: y + 40 }))(opened.stage.frame.getBoundingClientRect())`));
       await seconds(0.3);
       await key(page, "KeyE");
+      await seconds(0.2);
+      assert.equal(await page.get(`document.activeElement === ${explain("three")}`), false, "E alone leads out of a template");
+      await key(page, "Alt+KeyE");
       await page.until("it leads to the button", `document.activeElement === ${explain("three")}`);
       await seconds(0.2);
       assert.equal(calls(page), 1, "a template has sent the question back");
@@ -289,7 +312,8 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
         word.selectNodeContents(${part(id, "explainWord")});
         const others = [...from.getClientRects(), box(${part(id, "heading")})];
         return {
-          words: button.innerText.trim(), high: frame.bottom - frame.top, thumb: !matchMedia("(pointer: coarse)").matches || own.height >= 44,
+          words: ${part(id, "explainWord")}.innerText,
+          key: button.querySelector(".caps").checkVisibility() ? [...button.querySelectorAll("kbd")].map((cap) => getComputedStyle(cap, "::before").content.replaceAll('"', "")).join("+") : "", high: frame.bottom - frame.top, thumb: !matchMedia("(pointer: coarse)").matches || own.height >= 44,
           isOver: others.some((other) => isOver(frame, other)), isLevel: Math.abs(word.getBoundingClientRect().top - from.getClientRects()[0].top) < 1.5, isBelow: frame.top >= from.getBoundingClientRect().bottom - 1,
           isOut: own.right > box(thing).right || own.left < box(thing).left || document.documentElement.scrollWidth > innerWidth || button.scrollWidth > button.clientWidth,
           isInAnswer: ${part(id, "answer")}.contains(button), isHit: button.contains(document.elementFromPoint((frame.left + frame.right) / 2, (frame.top + frame.bottom) / 2)),
@@ -312,9 +336,10 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
               for (const id of ["one", "bare", "table", "long", ...(isShared ? ["cafe:one"] : [])]) {
                 await go(page, id);
                 await page.get(`${explain(id)}.scrollIntoView({ block: "center" })`);
-                const { isBelow, isLevel, ...rest } = await seen(id);
+                const { isBelow, isLevel, key, ...rest } = await seen(id);
                 const which = `${language}, ${width} px, ${id}, ${isShared}`;
                 assert.deepEqual(rest, { words: both[0], ...is }, which);
+                assert.match(key, !phone && width >= 1440 ? /^(⌥|Alt)\+E$/ : /^$/, `${which}: its key`);
                 assert.equal(isLevel, !isBelow, `${which}: its words aren't on the line`);
                 const without = await page.get(`(({ style }, title) => {
                   const top = () => title.getBoundingClientRect().top;
@@ -338,7 +363,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
             const place = () => page.get(`(({ left, top }) => [left, top].map(Math.round))(${explain("one")}.getBoundingClientRect())`);
             const before = [await place(), await title("one")];
             await page.get(`${cardOf("one")}.answer = { choice: null, note: t("explain.words"), at: "x", askVersion: ${cardOf("one")}.ask.version, via: { kind: "page" } }; ${cardOf("one")}.render()`);
-            const { isBelow, isLevel, ...rest } = await seen("one");
+            const { isBelow, isLevel, key, ...rest } = await seen("one");
             assert.deepEqual([rest, await place(), await title("one")], [{ words: both[1], ...is }, ...before], `${language}, ${width} px, after it`);
             await page.get(`${cardOf("one")}.answer = null; ${cardOf("one")}.render()`);
           }

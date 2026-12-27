@@ -187,12 +187,12 @@
   </div>
   <p class="keys-writing">{{keys.areText}} <kbd>Esc</kbd> {{keys.endText}}</p>
   <dl>
-    <div data-for="asks"><dt><kbd id="keys-alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{{keys.asks}}<span id="keys-project"></span></dd></div>
+    <div data-for="asks"><dt><kbd class="alt"></kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>{{keys.asks}}<span id="keys-project"></span></dd></div>
     <div data-for="options"><dt><kbd id="keys-numbers"></kbd></dt><dd>{{keys.choose}}</dd></div>
     <div data-for="answer"><dt><kbd>↵</kbd> <kbd>↵</kbd></dt><dd>{{keys.send}}</dd></div>
     <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>{{keys.note}}</dd></div>
     <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>{{keys.later}}</dd></div>
-    <div data-for="answer"><dt><kbd data-code="KeyE">E</kbd></dt><dd>{{keys.explain}}</dd></div>
+    <div data-for="answer"><dt><kbd class="alt"></kbd> <kbd data-code="KeyE">E</kbd></dt><dd>{{keys.explain}}</dd></div>
     <div data-for="answer"><dt><kbd class="erase">⌫</kbd></dt><dd>{{keys.back}}</dd></div>
     <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.archive}}</dd></div>
     <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.open}}</dd></div>
@@ -255,6 +255,7 @@
           <button type="button" data-part="explain">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-6.5L7 21.5v-4H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5z"/><path d="M9.7 8.4a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.2.8-1.2 1.5M12 14.4v.1"/></svg>
             <span data-part="explainWord"></span>
+            <span class="caps" aria-hidden="true"><kbd></kbd><kbd></kbd></span>
           </button>
         </div>
         <h2 class="heading" data-part="heading" tabindex="-1"></h2>
