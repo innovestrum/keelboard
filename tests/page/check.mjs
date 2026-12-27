@@ -475,12 +475,12 @@ const checks = {
   async "code in a text stands as it is, and stays text"() {
     base = await board("fresh");
     const drawing = `+----+\n|  x |<b onclick=pwn()>\n\n+----+${"-".repeat(300)}`;
-    await push("one", { context: [`Wide:\n\`\`\`\n${drawing}\n\`\`\`\nand more`, "~~~~js\n```\n~~~~", " ```sh\n # `a`\n ``` \nA **b**\n```\nno **end**", "```\nAdd:\n    ```\n    x\n    ```\n```\n```x``` **y**"] });
+    await push("one", { context: [`Wide:\n\`\`\`\n${drawing}\n\`\`\`\nand more`, "~~~~js\n```\n~~~~", " ```sh\n # `a`\n ``` \nA **b**\n```\nno **end**", "```\nAdd:\n    ```\n    x\n    ```\n```\n- a\n     ```\n     z\n     ```\n```x``` **y**"] });
     const page = await openTab({ phone: true });
     await page.load();
     await page.until("the ask shows", card("one"));
     const seen = await page.get(`[...${card("one")}.querySelectorAll('[data-part="context"] > *')].map((n) => [n.tagName, n.textContent])`);
-    assert.deepEqual(seen, [["P", "Wide:"], ["PRE", drawing], ["P", "and more"], ["PRE", "```"], ["PRE", " # `a`"], ["P", "A **b**\n```\nno **end**"], ["PRE", "Add:\n    ```\n    x\n    ```"], ["P", "x y"]]);
+    assert.deepEqual(seen, [["P", "Wide:"], ["PRE", drawing], ["P", "and more"], ["PRE", "```"], ["PRE", " # `a`"], ["P", "A **b**\n```\nno **end**"], ["PRE", "Add:\n    ```\n    x\n    ```"], ["P", "- a"], ["PRE", "     z"], ["P", "x y"]]);
     const { font, space } = await page.get(`(({ fontFamily, whiteSpace }) => ({ font: fontFamily, space: whiteSpace }))(getComputedStyle(${card("one")}.querySelector("pre")))`);
     assert(font.includes("monospace") && space === "pre", `${font}, ${space}`);
     assert.equal(await page.get("document.documentElement.scrollWidth <= innerWidth"), true, "the page scrolls sideways");

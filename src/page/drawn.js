@@ -5,9 +5,9 @@
 // `*.rs`, `2 * 3 * 4`, a lone `|`, "3." at the start of a line.
 
 /** A piece of code in a text, as agents mark it. */
-const FENCED = /^( *)(`{3,}|~{3,})[^`\n]*\n([\s\S]*?)\n?^(?:\1)? {0,3}\2\s*?$/gm;
+const FENCED = /^( *)(`{3,}|~{3,}(?!~))[^`\n]*\n([\s\S]*?)\n?^(?:\1)? {0,3}\2\s*?$/gm;
 /** One that doesn't end: what is code there, and what isn't, can't be told. */
-const OPEN = /^ *(`{3,}|~{3,})[^`\n]*$/m;
+const OPEN = /^ *(`{3,}|~{3,}(?!~))[^`\n]*$/m;
 const HEADING = /^ {0,3}#{1,6}\s+(\S.*)$/;
 const ITEM = /^(\s*)(?:[-*]|(\d{1,3})[.)])\s+(\S.*)$/;
 /** Beside a plus a "-" is a minus: for and against, or old and new. */
