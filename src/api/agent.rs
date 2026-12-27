@@ -21,6 +21,7 @@ use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::asker::Asker;
 use crate::blobs::BlobId;
 use crate::error::Error;
+use crate::hook::PREFIX;
 use crate::http::{blob_response, Board, Listener};
 use crate::listening::{Fetched, ToldProblems};
 use crate::model::{is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Versioned};
@@ -368,6 +369,7 @@ async fn told(
     State(Shared { board, .. }): State<Shared>,
     Call(by, ToldBody { asks }): Call<ToldBody>,
 ) -> Result<Response, Refused> {
+    not_while_it_ends(&board, &by)?;
     let asker = by.clone();
     let read = move |s: &mut Store| Ok::<_, Error>((s.asked_by(&asker)?, s.now()));
     let (own, now) = board.call(read).await??;
@@ -382,6 +384,18 @@ async fn told(
     let new = board.handed(&by, told);
     let new: Vec<_> = new.iter().map(|new| short_id(&new.ask)).collect();
     Ok(json_response(&json!({ "new": new })))
+}
+
+/// A session that the board is just ending would take the answer with it (ADR-0029).
+fn not_while_it_ends(board: &Board, by: &Asker) -> Result<(), Refused> {
+    if board.may_take(by) {
+        return Ok(());
+    }
+    Err(Refused::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "busy",
+        "the board is ending this session in the background: nothing was taken, try again",
+    ))
 }
 
 fn told_problems(ask: &Versioned, problems: Option<&Problems>) -> Option<ToldProblems> {
@@ -523,6 +537,9 @@ async fn settle(
     State(Shared { board, .. }): State<Shared>,
     Call(by, body): Call<SettleBody>,
 ) -> Result<Response, Refused> {
+    if short_id(&body.id).starts_with(PREFIX) {
+        not_while_it_ends(&board, &by)?;
+    }
     let settle = move |s: &mut Store| {
         let out = s.settle(&by, &body.id, body.answer_version, body.record.as_deref());
         or_answer(s, out.map(|locked| whole(&locked)))

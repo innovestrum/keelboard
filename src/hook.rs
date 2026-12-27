@@ -26,7 +26,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{Again, Claude};
+use crate::session::{Again, Claude, Event, Mode};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -38,7 +38,7 @@ pub use pushed::answers;
 
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
-const PREFIX: &str = "claude-";
+pub(crate) const PREFIX: &str = "claude-";
 /// The version of an ask that nobody has changed.
 const PUSHED: i64 = 1;
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
@@ -137,6 +137,8 @@ pub struct Begun {
     pub made: Option<String>,
     /// For Claude, about what the owner wants to be asked in this project (ADR-0028).
     pub rule: Option<String>,
+    /// What the session begins with by itself, as if somebody had written it.
+    pub first: Option<String>,
 }
 
 /// At the start of a session, after `/clear` and a compaction too: writes down which one it is, starts the board that
@@ -172,9 +174,12 @@ pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
         _ => {}
     }
     // The others bring along what was said in them, or a summary of it.
-    let is_new = call.is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let is_new = call
+        .as_ref()
+        .is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let first = call.as_ref().and_then(pushed::first_message);
     let rule = rule(is_new).unwrap_or_default();
-    Ok(Begun { made, rule })
+    Ok(Begun { made, rule, first })
 }
 
 /// A subagent gets nothing of what its session began with.
@@ -263,6 +268,8 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
     let client = call.client()?;
+    // The turn may be in another mode by now than when it began, and the owner may close it with this question open.
+    call.note_session();
     let cursor = client.cursor()?;
     let round = Round::new(client.within(CALL), &call, call.asks()?)?;
     Ok(call.answered(&round.wait(cursor, until)?))
@@ -278,11 +285,13 @@ pub fn chat_went_on(
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
     match &*call.event {
-        "UserPromptSubmit" => {
+        event @ ("UserPromptSubmit" | "Stop" | "Interrupt") => {
             if ClientConfig::from_env().is_ok() {
                 call.note_session();
             }
-            return in_text::owner_wrote(&call);
+            if event == "UserPromptSubmit" {
+                return in_text::owner_wrote(&call);
+            }
         }
         "SessionEnd" => in_text::session_ended(&call)?,
         _ => {}
@@ -456,6 +465,8 @@ struct Call {
     prompt_id: String,
     /// The file that Claude Code keeps it in.
     conversation: String,
+    /// The session's own, not that of a subagent.
+    mode: Option<Mode>,
 }
 
 impl Call {
@@ -483,7 +494,9 @@ impl Call {
         let title = take("session_title").as_str().map(str::to_owned);
         let agent = take("agent_type").as_str().map(str::to_owned);
         // With an id it is a subagent, and the session goes by another name.
-        let agent = agent.filter(|_| take("agent_id").is_null());
+        let is_own = take("agent_id").is_null();
+        let agent = agent.filter(|_| is_own);
+        let mode = serde_json::from_value(take("permission_mode")).ok();
         let mut input = serde_json::from_value(take("tool_input")).unwrap_or_default();
         let mut response = take("tool_response");
         let mut was_marked = unmark(&mut input);
@@ -504,6 +517,7 @@ impl Call {
             prompt: text(take("prompt")),
             prompt_id: text(take("prompt_id")),
             conversation: text(take("transcript_path")),
+            mode: mode.filter(|_| is_own),
         })
     }
 
@@ -516,8 +530,14 @@ impl Call {
     /// For the other processes of the session, so that they know which one it is.
     fn note_session(&self) {
         if let Some(claude) = Claude::of_command() {
-            let again = Again::of_hook(&self.conversation);
-            if let Err(e) = claude.is_at(&self.session, self.session_name.as_deref(), again) {
+            let event = match (&*self.event, &*self.source) {
+                ("SessionStart", "resume") => Event::Resumed,
+                ("UserPromptSubmit" | "Stop" | "Interrupt", _) => Event::Written,
+                _ => Event::Other,
+            };
+            let again = Again::of_hook(&self.conversation, self.mode, event);
+            let name = self.session_name.as_deref();
+            if let Err(e) = claude.is_at(&self.session, name, again, event) {
                 eprintln!("keelboard: the session can't be written down: {e}");
             }
         }
@@ -1082,8 +1102,14 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         end_of_session()?
     };
     let round = Arc::clone(round);
+    let session = Claude::of_command().and_then(Claude::session);
+    let stays = session.is_some_and(|session| session.is_copy);
     thread::spawn(move || {
         runtime.block_on(end);
+        if stays {
+            // The board ends it after each turn, and an answer to what it has asked wakes it again (ADR-0029).
+            std::process::exit(0);
+        }
         // Kept until the exit, so that no other ask goes up.
         let mut asks = round.lock();
         round.take_back(

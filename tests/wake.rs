@@ -27,6 +27,7 @@ use computer::{free_port, given, is_there, send, write_program, Home, PLUGIN};
 
 /// It goes by files in the home folder: those that a test has put there, and `running`, which has those it has begun.
 const CLAUDE: &str = r#"#!/bin/sh
+was=$([ -e "$HOME/.claude/jobs/$(echo "$2" | cut -c1-8)" ] && echo there)
 echo "$PWD|$*" >>"$HOME/called"
 case "$1" in
 --resume)
@@ -34,10 +35,18 @@ case "$1" in
     [ ! -e "$HOME/slow" ] || sleep 2
     short=$(echo "$2" | cut -c1-8)
     if [ -e "$HOME/says" ]; then cat "$HOME/says"; [ ! -e "$HOME/fails" ]; exit; fi
+    if [ "$4" = --permission-mode ] && [ "$was" ]; then echo "backgrounded · ffffffff"; exit; fi
     echo "{\"sessionId\":\"$2\",\"pid\":7,\"status\":\"busy\",\"kind\":\"background\"}" >>"$HOME/running"
     echo "backgrounded · $short"
     echo "  claude agents             list sessions" ;;
 agents) cat "$HOME/agents" 2>/dev/null || echo "[$(paste -sd , "$HOME/running" 2>/dev/null)]" ;;
+stop)
+    [ ! -e "$HOME/slow-stop" ] || sleep 2
+    [ ! -e "$HOME/stop-fails" ] || exit 1
+    rm -f "$HOME/agents" "$HOME/running" ;;
+rm)
+    [ ! -e "$HOME/rm-fails" ] || exit 1
+    rm -rf "$HOME/.claude/jobs/$2" ;;
 auth) [ ! -e "$HOME/signed-out" ] || echo '{
   "loggedIn": false
 }' ;;
@@ -49,6 +58,18 @@ const SOON: Duration = Duration::from_secs(20);
 /// More than the first look of a board after its start, and than the pause after an answer. In a test both are
 /// twenty times shorter.
 const QUIET: Duration = Duration::from_millis(1500);
+
+const BUSY: &str = r#""kind":"background","status":"busy","state":"working""#;
+const IDLE: &str = r#""kind":"background","status":"idle","state":"done""#;
+const WAITING: &str = r#""kind":"background","status":"waiting","state":"blocked""#;
+const UNWATCHED: &str = r#","unwatched":true"#;
+const APP: [(&str, &str); 1] = [("CLAUDE_CODE_ENTRYPOINT", "claude-desktop")];
+/// Claude Code says of one in the background that nobody is there.
+const BACKGROUND: [(&str, &str); 3] = [
+    ("CLAUDE_CODE_ENTRYPOINT", "cli"),
+    ("CLAUDE_CODE_SESSION_ATTENDED", "0"),
+    ("CLAUDE_JOB_DIR", "/jobs/1a6f0c1e"),
+];
 
 /// No process has such a number.
 static NEXT: AtomicU32 = AtomicU32::new(4_000_000);
@@ -113,13 +134,19 @@ impl Computer {
     /// The answers to these are the last that the board gets before it kills itself. Perhaps it doesn't even reply.
     fn dies_of(&self, ids: &[&str]) {
         let _unheard = self.send_answers(ids, "a", &["Keelboard-Page: 1"]);
-        let mut board = self.board.take().unwrap();
+        self.has_killed_itself();
+    }
+
+    fn has_killed_itself(&self) {
         let mut code = None;
-        self.until("the board has ended", |_| {
-            code = board.try_wait().unwrap().map(|status| status.code());
+        self.until("the board has ended", |c| {
+            let mut board = c.board.borrow_mut();
+            let ended = board.as_mut().unwrap().try_wait().unwrap();
+            code = ended.map(|status| status.code());
             code.is_some()
         });
         assert_eq!(code, Some(Some(137)));
+        self.board.take();
     }
 
     /// Of `claude`, those that begin with `with`.
@@ -234,20 +261,83 @@ impl Computer {
     }
 
     fn session_with(&self, name: &str, id: &str, env: &[(&str, &str)]) -> Session<'_> {
+        self.begins(name, id, env, "startup").0
+    }
+
+    /// The same for one that `source` says of how it begins, and what its first hook replies.
+    fn begins(
+        &self,
+        name: &str,
+        id: &str,
+        env: &[(&str, &str)],
+        source: &str,
+    ) -> (Session<'_>, Value) {
         let session = Session {
             computer: self,
             folder: self.home.folder(name),
             id: id.into(),
-            pid: NEXT.fetch_add(1, Ordering::Relaxed),
+            program: Program::with(&[]),
+            mode: "default",
             env: env
                 .iter()
                 .map(|(k, v)| ((*k).into(), (*v).into()))
                 .collect(),
             lock: None,
         };
-        fs::write(session.conversation(), "{}").unwrap();
-        given(session.started(0), &session.says("SessionStart", "startup"));
-        session
+        let conversation = session.conversation();
+        fs::create_dir_all(conversation.parent().unwrap()).unwrap();
+        fs::write(conversation, "{}").unwrap();
+        let said = given(session.started(0), &session.says("SessionStart", source)).0;
+        if source == "startup" {
+            session.is_written_in("Hello");
+        }
+        (session, said)
+    }
+
+    /// What Claude Code says of the session `ONE` in the background: in its list, and in files of its own.
+    fn goes_on(&self, listed: &str, process: &str, tasks: u8) {
+        let claude = self.home.0.join(".claude");
+        for folder in ["sessions", "jobs/1a6f0c1e"] {
+            fs::create_dir_all(claude.join(folder)).unwrap();
+        }
+        let lists = |listed: &str| {
+            let listed = format!(r#"[{{"sessionId":"{ONE}","pid":7,{listed}}}]"#);
+            // The board can be reading it.
+            self.says("agents.new", &listed);
+            fs::rename(self.home.0.join("agents.new"), self.home.0.join("agents")).unwrap();
+        };
+        // Nor may it see one half of this with the other half of what was before.
+        let looks = self.calls("agents").len();
+        lists(BUSY);
+        // Once it asks anew it is through with what it has read, if it looks at all.
+        let until = Instant::now() + Duration::from_secs(1);
+        while self.calls("agents").len() == looks && Instant::now() < until {
+            sleep(Duration::from_millis(10));
+        }
+        let process = format!(r#"{{"sessionId":"{ONE}"{process}}}"#);
+        fs::write(claude.join("sessions/7.json"), process).unwrap();
+        let job = json!({
+            "inFlight": { "tasks": tasks, "queued": 0, "kinds": [] },
+            "respawnFlags": ["--permission-mode", "default", "--model", "haiku"],
+        });
+        let job = job.to_string();
+        fs::write(claude.join("jobs/1a6f0c1e/state.json"), job).unwrap();
+        lists(listed);
+    }
+
+    /// The copy of a session of the app that an answer to `id` has woken. It has read the answer.
+    fn copy_of_app(&self, id: &str) -> Session<'_> {
+        // It was open in a terminal before that, which must not count any more.
+        drop(self.session("Garden Shop", ONE));
+        self.session_with("Garden Shop", ONE, &APP).push(id);
+        self.is(id, "asleep", "");
+        self.answer(id);
+        self.until("it is awake", |c| c.wakes().len() == 1);
+        self.goes_on(BUSY, "", 0);
+        let copy = self.session_with("Garden Shop", ONE, &BACKGROUND).opens();
+        copy.runs(&["inbox"]);
+        self.is(id, "wokenApp", "");
+        copy
     }
 }
 
@@ -260,12 +350,33 @@ impl Drop for Computer {
     }
 }
 
+/// In the place of Claude Code: a hook looks how it was started.
+struct Program(Child);
+
+impl Program {
+    fn with(flags: &[&str]) -> Self {
+        let mut program = Command::new("/bin/sh");
+        // One more command, or the shell would become it and lose the flags.
+        let program = program.args(["-c", "read line; exit", "claude"]);
+        Program(program.args(flags).stdin(Stdio::piped()).spawn().unwrap())
+    }
+}
+
+impl Drop for Program {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// One of Claude Code, of which only what the plugin does is there.
 struct Session<'a> {
     computer: &'a Computer,
     folder: PathBuf,
     id: String,
-    pid: u32,
+    program: Program,
+    /// Of its permissions, as Claude Code says it.
+    mode: &'static str,
     env: Vec<(String, String)>,
     /// Held while it is open, as its MCP server does.
     lock: Option<File>,
@@ -273,12 +384,13 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn conversation(&self) -> PathBuf {
-        self.computer.home.0.join(format!("{}.jsonl", self.id))
+        let projects = self.computer.home.0.join(".claude/projects");
+        projects.join("its").join(format!("{}.jsonl", self.id))
     }
 
     fn record(&self) -> PathBuf {
         let sessions = self.computer.home.0.join(".keelboard/_sessions");
-        sessions.join(format!("{}.json", self.pid))
+        sessions.join(format!("{}.json", self.program.0.id()))
     }
 
     fn opens(mut self) -> Self {
@@ -289,16 +401,22 @@ impl Session<'_> {
     }
 
     fn says(&self, event: &str, source: &str) -> String {
-        json!({
+        let mut call = json!({
             "session_id": self.id, "cwd": self.folder, "hook_event_name": event, "source": source,
             "transcript_path": self.conversation(),
-        })
-        .to_string()
+        });
+        // The first hook isn't told it.
+        if event != "SessionStart" {
+            call["permission_mode"] = self.mode.into();
+        }
+        call.to_string()
     }
 
     fn within(&self, mut command: Command) -> Command {
         command
-            .env("CLAUDE_PID", self.pid.to_string())
+            .env("CLAUDE_PID", self.program.0.id().to_string())
+            // Or it would be the shell.
+            .env("CLAUDE_CODE_EXECPATH", "/gone/claude")
             .env("CLAUDE_CODE_SESSION_ID", &self.id)
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         command
@@ -323,17 +441,33 @@ impl Session<'_> {
 
     /// Opened by hand: what its hook in the background tells Claude, if anything within a moment.
     fn hears(&self) -> Option<String> {
-        let mut hook = send(self.started(1), &self.says("SessionStart", "resume"));
-        let until = Instant::now() + Duration::from_millis(2500);
-        while hook.try_wait().unwrap().is_none() && Instant::now() < until {
-            sleep(Duration::from_millis(20));
-        }
-        let ended = hook.try_wait().unwrap();
-        let _ = hook.kill();
-        let said = String::from_utf8(hook.wait_with_output().unwrap().stderr).unwrap();
-        ended
-            .filter(|status| status.code() == Some(2))
-            .map(|_| said)
+        let hook = send(self.started(1), &self.says("SessionStart", "resume"));
+        within(hook, Duration::from_millis(2500))
+    }
+
+    /// The hook for a question at the end of Claude's message, once that is on the board, and its id there.
+    fn asks_at_the_end(&self, message: &str) -> (Child, String) {
+        let mut stop: Value = serde_json::from_str(&self.says("Stop", "")).unwrap();
+        stop["last_assistant_message"] = message.into();
+        let hook = send(self.hook("/Stop/0/hooks/2"), &stop.to_string());
+        let mut id = None;
+        self.computer.until("it is on the board", |c| {
+            let page = c.page();
+            let ids = page["asks"].as_array().unwrap().iter();
+            let mut ids = ids.map(|ask| ask["id"].as_str().unwrap());
+            let own =
+                ids.find_map(|id| id.split_once(':').filter(|id| id.1.starts_with("claude-")));
+            id = own.map(|(_, id)| id.to_owned());
+            id.is_some()
+        });
+        (hook, id.unwrap())
+    }
+
+    /// By the owner, or by what Claude Code takes for them.
+    fn is_written_in(&self, text: &str) {
+        let mut call: Value = serde_json::from_str(&self.says("UserPromptSubmit", "")).unwrap();
+        call["prompt"] = text.into();
+        given(self.hook("/UserPromptSubmit/0/hooks/0"), &call.to_string());
     }
 
     fn push(&self, id: &str) -> Value {
@@ -353,6 +487,20 @@ impl Session<'_> {
     }
 }
 
+/// What a hook in the background tells Claude, if it has something by then.
+fn within(mut hook: Child, time: Duration) -> Option<String> {
+    let until = Instant::now() + time;
+    while hook.try_wait().unwrap().is_none() && Instant::now() < until {
+        sleep(Duration::from_millis(20));
+    }
+    let ended = hook.try_wait().unwrap();
+    let _ = hook.kill();
+    let said = String::from_utf8(hook.wait_with_output().unwrap().stderr).unwrap();
+    ended
+        .filter(|status| status.code() == Some(2))
+        .map(|_| said)
+}
+
 fn prompt(asks: &str) -> String {
     format!("The owner answered {asks} with inbox and go on. You are in the background now, and that allows nothing new: commit, push or open a pull request only if you would have done so anyway.")
 }
@@ -369,7 +517,7 @@ fn an_answer_wakes_the_closed_session_that_asked_once_and_the_page_says_so() {
     computer.is("q", "woken", "");
     let folder = session.folder.display();
     let call = prompt("your ask q on the board. Read it");
-    let expected = format!("{folder}|--resume {ONE} --bg {call}");
+    let expected = format!("{folder}|--resume {ONE} --bg --permission-mode default {call}");
     assert_eq!(computer.wakes(), [expected]);
     // Nothing of what the board or another session has in its environment, and no flag but these.
     let env = fs::read_to_string(computer.home.0.join("env")).unwrap();
@@ -403,7 +551,11 @@ fn two_sessions_of_two_projects_go_on_each_with_its_own_answers_after_a_restart(
         ("Garden Shop", ONE, ["a1", "a2"]),
         ("Café", TWO, ["b1", "b2"]),
     ] {
-        let session = computer.session(name, id).opens();
+        let mut session = computer.session(name, id).opens();
+        if id == TWO {
+            session.mode = "plan";
+            session.is_written_in("Only plan it");
+        }
         for ask in asks {
             session.push(ask);
         }
@@ -422,11 +574,15 @@ fn two_sessions_of_two_projects_go_on_each_with_its_own_answers_after_a_restart(
     ]
     .map(prompt);
     assert!(
-        wakes.contains(&format!("Garden Shop|--resume {ONE} --bg {one}")),
+        wakes.contains(&format!(
+            "Garden Shop|--resume {ONE} --bg --permission-mode default {one}"
+        )),
         "{wakes}"
     );
     assert!(
-        wakes.contains(&format!("Café|--resume {TWO} --bg {two}")),
+        wakes.contains(&format!(
+            "Café|--resume {TWO} --bg --permission-mode plan {two}"
+        )),
         "{wakes}"
     );
     // One that is just coming up isn't woken again: its hook has the rest.
@@ -844,10 +1000,9 @@ fn a_session_that_was_woken_and_gets_nowhere_says_what_it_needs() {
 }
 
 #[test]
-fn a_session_of_the_app_or_an_editor_is_the_owners_to_open_and_a_script_is_nobodys() {
+fn a_session_of_an_editor_is_the_owners_to_open_and_a_script_is_nobodys() {
     let computer = Computer::new();
     for (n, (from, state, why)) in [
-        ("claude-desktop", "cannot", "app"),
         ("claude-vscode", "cannot", "editor"),
         ("sdk-cli", "", ""),
         ("something-new", "", ""),
@@ -981,13 +1136,8 @@ fn questions_in_the_chat_wake_after_a_crash_and_none_is_left_that_nobody_waits_f
     computer.answers(&["own", &asked[0]], "a", &["Keelboard-Page: 1"]);
     computer.until("it is awake", |c| c.wakes().len() == 1);
     let woken = computer.wakes().remove(0);
-    let prompt = woken.split_once(" --bg ").unwrap().1;
-    let mut call: Value = serde_json::from_str(&session.says("UserPromptSubmit", "")).unwrap();
-    call["prompt"] = prompt.into();
-    given(
-        session.hook("/UserPromptSubmit/0/hooks/0"),
-        &call.to_string(),
-    );
+    let prompt = woken.split_once(" default ").unwrap().1;
+    session.is_written_in(prompt);
     let page = computer.page();
     let asks = page["asks"].as_array().unwrap();
     let is = |id: &str| asks.iter().find(|ask| ask["id"] == *id).unwrap();
@@ -1001,17 +1151,12 @@ fn questions_in_the_chat_wake_after_a_crash_and_none_is_left_that_nobody_waits_f
     assert!(why.contains("another answer"), "{why}");
 }
 
-/// Claude Code says of one in the background that nobody is there, and it ends its turn as any other.
+/// It ends its turn as any other.
 #[test]
 fn a_session_in_the_background_waits_for_its_next_answer_like_any_other() {
     let computer = Computer::new();
-    let background = [
-        ("CLAUDE_CODE_ENTRYPOINT", "cli"),
-        ("CLAUDE_CODE_SESSION_ATTENDED", "0"),
-        ("CLAUDE_JOB_DIR", "/jobs/1a6f0c1e"),
-    ];
     let session = computer
-        .session_with("Garden Shop", ONE, &background)
+        .session_with("Garden Shop", ONE, &BACKGROUND)
         .opens();
     assert_eq!(session.push("q")["wakes"], true);
     computer.answer("q");
@@ -1019,9 +1164,672 @@ fn a_session_in_the_background_waits_for_its_next_answer_like_any_other() {
     // What its shell starts is a script.
     let script = [
         ("CLAUDE_CODE_ENTRYPOINT", "sdk-cli"),
-        background[1],
-        background[2],
+        BACKGROUND[1],
+        BACKGROUND[2],
     ];
     let script = computer.session_with("Garden Shop", TWO, &script).opens();
     assert_eq!(script.push("s")["wakes"], Value::Null);
+}
+
+// ---- the desktop app (#216) ----
+
+#[test]
+fn a_session_of_the_app_goes_on_in_the_background_and_its_copy_ends_once_nothing_runs_there() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let wake = &computer.wakes()[0];
+    assert!(wake.contains(&format!("--resume {ONE} --bg ")), "{wake}");
+    for (listed, process, tasks, why) in [
+        (BUSY, UNWATCHED, 0, "in the middle of its turn"),
+        (IDLE, UNWATCHED, 1, "it has planned something"),
+        (WAITING, UNWATCHED, 1, "a command runs beside the prompt"),
+        (IDLE, "", 0, "a terminal shows it"),
+        (IDLE, r#","unwatched":false"#, 0, "a terminal shows it"),
+        (
+            r#""kind":"interactive","status":"idle""#,
+            UNWATCHED,
+            0,
+            "it isn't in the background",
+        ),
+        (r#""kind":"background""#, UNWATCHED, 0, "it isn't said"),
+    ] {
+        computer.goes_on(listed, process, tasks);
+        sleep(QUIET);
+        assert_eq!(computer.calls("stop"), [""; 0], "{why}");
+    }
+    let job = computer.home.0.join(".claude/jobs/1a6f0c1e/state.json");
+    computer.goes_on(IDLE, UNWATCHED, 1);
+    fs::write(&job, r#"{"another":"shape"}"#).unwrap();
+    sleep(QUIET);
+    assert_eq!(computer.calls("stop"), [""; 0], "it can't be known");
+    assert_eq!(computer.shown("q").0, "wokenApp");
+
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is ended", |c| c.calls("stop 1a6f0c1e").len() == 1);
+    copy.lock = None;
+    computer.is("q", "ended", "");
+    computer.until("it is written down", |c| {
+        let kept = fs::read_to_string(c.home.0.join("data/wakes.json")).unwrap();
+        !kept.contains("copies")
+    });
+    assert_eq!(
+        computer.calls("rm"),
+        [""; 0],
+        "its worktree is still needed"
+    );
+    computer.stays_at(1);
+    assert_eq!(computer.calls("stop").len(), 1);
+    // The owner looks at it there, and closes it.
+    drop(
+        computer
+            .begins("Garden Shop", ONE, &APP, "resume")
+            .0
+            .opens(),
+    );
+    computer.is("q", "", "");
+}
+
+#[test]
+fn a_copy_that_waits_for_a_permission_is_ended_and_the_page_says_so_until_the_owner_was_there() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    computer.goes_on(WAITING, "", 0);
+    computer.is("q", "needsOwner", "");
+    computer.goes_on(WAITING, UNWATCHED, 0);
+    computer.until("it is ended", |c| c.calls("stop").len() == 1);
+    copy.lock = None;
+    computer.is("q", "endedForOwner", "");
+    computer.kill();
+    computer.start("", &[]);
+    computer.is("q", "endedForOwner", "");
+    let (session, said) = computer.begins("Garden Shop", ONE, &APP, "resume");
+    assert_eq!(said, Value::Null, "it has the answer");
+    let session = session.opens();
+    computer.is("q", "endedForOwner", "");
+    session.is_written_in("go on");
+    computer.is("q", "", "");
+    computer.stays_at(1);
+}
+
+/// Also if it has settled all that it was woken with, and so nothing on the page is about it any more.
+#[test]
+fn a_board_that_is_killed_before_it_has_ended_a_copy_leaves_that_to_the_next_one() {
+    for step in ["kill:ending", "kill:ended"] {
+        let computer = Computer::new();
+        let mut copy = computer.copy_of_app("q");
+        copy.push("later");
+        computer.kill();
+        computer.start(step, &[]);
+        copy.runs(&["settle", "q", "--answer", "1", "--record", "done"]);
+        computer.goes_on(IDLE, UNWATCHED, 0);
+        computer.has_killed_itself();
+        let stops = usize::from(step == "kill:ended");
+        assert_eq!(computer.calls("stop").len(), stops);
+        computer.start("", &[]);
+        computer.until("it is ended", |c| c.calls("stop").len() == 1);
+        copy.lock = None;
+        // What comes next is a wake of its own.
+        computer.answer("later");
+        computer.until("it is woken again", |c| c.wakes().len() == 2);
+        computer.stays_at(2);
+        assert!(computer.wakes()[1].contains("your ask later on the board"));
+        assert_eq!(computer.calls("stop").len(), 1, "{step}");
+    }
+}
+
+#[test]
+fn an_answer_that_comes_while_the_board_ends_a_copy_is_the_next_wake_and_no_hook_takes_it() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    copy.push("next");
+    computer.says("slow-stop", "");
+    // It was woken so long ago that nothing is kept for one that is just coming up.
+    sleep(Duration::from_millis(3200));
+    let mut hook = send(copy.started(1), &copy.says("SessionStart", "resume"));
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is being ended", |c| c.calls("stop").len() == 1);
+    computer.answer("next");
+    computer.until("it has ended", |c| !c.home.0.join("agents").exists());
+    assert_eq!(hook.try_wait().unwrap(), None, "the hook has taken it");
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.until("it is woken again", |c| c.wakes().len() == 2);
+    computer.stays_at(2);
+    assert!(computer.wakes()[1].contains("your ask next on the board"));
+    assert_eq!(computer.session("Garden Shop", ONE).hears(), None);
+}
+
+/// Claude Code begins the turn a moment after the hook has ended.
+#[test]
+fn a_copy_is_not_ended_right_after_its_hook_has_taken_an_answer() {
+    let computer = Computer::new();
+    let copy = computer.copy_of_app("q");
+    copy.push("next");
+    computer.answer("next");
+    assert!(copy.hears().unwrap().contains("(next)"));
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    sleep(2 * QUIET);
+    assert_eq!(computer.calls("stop"), [""; 0]);
+    computer.stays_at(1);
+}
+
+#[test]
+fn a_copy_that_cannot_be_ended_is_tried_again() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    computer.says("stop-fails", "");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is tried again", |c| c.calls("stop").len() > 2);
+    assert_eq!(computer.shown("q").0, "wokenApp");
+    // Meanwhile its hook has what comes.
+    copy.push("next");
+    computer.answer("next");
+    computer.until("its hook has it", |_| {
+        copy.hears().is_some_and(|heard| heard.contains("(next)"))
+    });
+    fs::remove_file(computer.home.0.join("stop-fails")).unwrap();
+    computer.until("it is ended", |c| !c.home.0.join("agents").exists());
+    copy.lock = None;
+    computer.is("q", "ended", "");
+    computer.stays_at(1);
+}
+
+/// The hook that waits for an answer to it ends with the copy.
+#[test]
+fn a_question_at_the_end_of_a_copys_turn_stays_on_the_board_and_its_answer_wakes_again() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("All is done. Shall I commit it?");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("the copy is ended", |c| c.calls("stop").len() == 1);
+    let pid = hook.id().to_string();
+    assert!(Command::new("kill").arg(&pid).status().unwrap().success());
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.is(&id, "asleep", "");
+    computer.answer(&id);
+    computer.until("it is woken again", |c| c.wakes().len() == 2);
+}
+
+/// Claude Code keeps what a hook brings to such a session until somebody writes in it.
+#[test]
+fn a_session_that_was_only_opened_in_the_app_gets_its_answer_with_the_first_word() {
+    let computer = Computer::new();
+    computer.session_with("Garden Shop", ONE, &APP).push("q");
+    let (session, said) = computer.begins("Garden Shop", ONE, &APP, "resume");
+    assert_eq!(said, Value::Null, "there is no answer yet");
+    let session = session.opens();
+    computer.is("q", "cannot", "untouched");
+    computer.answer("q");
+    assert_eq!(session.hears(), None);
+    computer.is("q", "cannot", "untouched");
+    session.is_written_in("go on");
+    computer.is("q", "", "");
+    assert!(session.hears().unwrap().contains("(q)"));
+    computer.stays_at(0);
+}
+
+#[test]
+fn a_session_that_was_only_opened_in_the_app_is_woken_if_it_is_closed_without_a_word() {
+    let computer = Computer::new();
+    computer.session_with("Garden Shop", ONE, &APP).push("q");
+    let session = computer
+        .begins("Garden Shop", ONE, &APP, "resume")
+        .0
+        .opens();
+    computer.answer("q");
+    computer.keeps("q", "due");
+    computer.stays_at(0);
+    computer.is("q", "cannot", "untouched");
+    drop(session);
+    computer.until("it is awake", |c| c.wakes().len() == 1);
+    computer.stays_at(1);
+}
+
+/// Such as one that Claude Code begins by itself, with no word that a hook hears of.
+#[test]
+fn a_session_that_was_only_opened_and_has_had_a_turn_gets_its_answer() {
+    let computer = Computer::new();
+    computer.session_with("Garden Shop", ONE, &APP).push("q");
+    let session = computer.begins("Garden Shop", ONE, &APP, "resume").0;
+    let session = session.opens();
+    computer.answer("q");
+    assert_eq!(session.hears(), None);
+    given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+    assert!(session.hears().unwrap().contains("(q)"));
+}
+
+#[test]
+fn a_copy_that_no_program_is_left_for_holds_back_no_answer() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    copy.push("next");
+    let (program, away) = (
+        computer.home.0.join(".local/bin/claude"),
+        computer.home.0.join("away"),
+    );
+    let has_copy = || {
+        let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
+        kept.contains("copies")
+    };
+    // An update puts another one in its place, and that more than once: each time counts for itself.
+    for _ in 0..3 {
+        fs::rename(&program, &away).unwrap();
+        sleep(QUIET);
+        fs::rename(&away, &program).unwrap();
+        let looks = computer.calls("agents").len();
+        computer.until("it is looked at again", |c| {
+            c.calls("agents").len() > looks + 1
+        });
+    }
+    assert!(has_copy(), "it is still to be ended");
+
+    fs::rename(&program, &away).unwrap();
+    copy.lock = None;
+    computer.answer("next");
+    computer.keeps("next", "due");
+    computer.is("next", "cannot", "noProgramApp");
+    assert!(!has_copy());
+}
+
+/// The hook that put it up and waited for its answer has ended with the copy.
+#[test]
+fn a_question_that_a_copy_has_left_brings_its_answer_also_to_a_session_that_does_not_wake() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("All is done. Shall I commit it?");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("the copy is ended", |c| c.calls("stop").len() == 1);
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    drop(copy);
+    computer.is("q", "ended", "");
+    let opened = || computer.begins("Garden Shop", ONE, &APP, "resume");
+
+    // Opened first, and answered then.
+    let session = opened().0.opens();
+    let waits = send(session.started(1), &session.says("SessionStart", "resume"));
+    sleep(QUIET);
+    computer.answer(&id);
+    sleep(QUIET);
+    session.is_written_in("go on");
+    assert!(within(waits, SOON).unwrap().contains(&id));
+    drop(session);
+
+    // Another answer has ended the hook of the start, and the one of the next turn waits for the question too.
+    let session = opened().0.opens();
+    session.push("p");
+    session.is_written_in("go on");
+    computer.answer("p");
+    assert!(session.hears().unwrap().contains("(p)"));
+    computer.answer(&id);
+    let next = send(session.hook("/Stop/0/hooks/3"), &session.says("Stop", ""));
+    assert!(within(next, SOON).unwrap().contains(&id));
+    drop(session);
+
+    // Answered first, and the wake doesn't work.
+    computer.says("fails", "");
+    computer.says("says", "Something else.");
+    computer.answer(&id);
+    computer.is(&id, "cannot", "app");
+    let (session, said) = opened();
+    let session = session.opens();
+    let first = &said["hookSpecificOutput"]["initialUserMessage"];
+    assert!(first.as_str().unwrap().contains(&id), "{said}");
+    session.is_written_in("go on");
+    assert!(session.hears().unwrap().contains(&id));
+}
+
+/// As after a restart of the computer. That it can't be written down for the next hook doesn't matter to this one.
+#[test]
+fn a_question_that_was_left_is_waited_for_also_if_the_board_comes_up_after_the_session() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("Shall I commit it?");
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.end_all();
+    computer.kill();
+    let sessions = computer.home.0.join(".keelboard/_sessions");
+    fs::create_dir(sessions.join(format!("left-{ONE}"))).unwrap();
+    let terminal = [("CLAUDE_CODE_ENTRYPOINT", "cli")];
+    for env in [&terminal, &APP] {
+        let mut session = computer.session_with("Garden Shop", ONE, env);
+        // Another process of Claude Code than the one that was noted at its start.
+        session.program = Program::with(&[]);
+        let waits = send(session.started(1), &session.says("SessionStart", "resume"));
+        let session = session.opens();
+        sleep(QUIET);
+        computer.start("", &[]);
+        sleep(2 * QUIET);
+        computer.answer(&id);
+        session.is_written_in("go on");
+        assert!(within(waits, SOON).unwrap().contains(&id), "{env:?}");
+        computer.kill();
+    }
+}
+
+/// It would settle the ask, and nobody would hear of the answer.
+#[test]
+fn the_hook_of_a_question_in_the_chat_takes_no_answer_while_its_copy_is_ended() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("Shall I commit it?");
+    computer.says("slow-stop", "");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is being ended", |c| c.calls("stop").len() == 1);
+    computer.answer(&id);
+    computer.until("it has ended", |c| !c.home.0.join("agents").exists());
+    assert_eq!(hook.try_wait().unwrap(), None, "the hook has taken it");
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.until("it is woken again", |c| c.wakes().len() == 2);
+    assert!(computer.wakes()[1].contains(&format!("your ask {id} on the board")));
+}
+
+#[test]
+fn a_session_that_is_opened_in_the_app_with_an_answer_waiting_goes_on_by_itself() {
+    let computer = Computer::new();
+    computer.kill();
+    computer.start("", &[("KEELBOARD_WAKE", "off")]);
+    let session = computer.session_with("Garden Shop", ONE, &APP);
+    session.push("q");
+    computer.is("q", "", "");
+    computer.answer("q");
+    computer.stays_at(0);
+    let first = |env: &[(&str, &str)]| {
+        let (session, said) = computer.begins("Garden Shop", ONE, env, "resume");
+        let first = said["hookSpecificOutput"]["initialUserMessage"].clone();
+        (session, first)
+    };
+    let in_terminal = first(&[("CLAUDE_CODE_ENTRYPOINT", "cli")]).1;
+    assert_eq!(in_terminal, Value::Null, "its hook does it there");
+    let (session, said) = first(&APP);
+    let message = "The owner answered your ask q on the board. Read it with inbox and go on.";
+    assert_eq!(said, message);
+    session.is_written_in(message);
+    session.runs(&["inbox"]);
+    assert_eq!(session.hears(), None, "once is enough");
+    assert_eq!(first(&APP).1, Value::Null);
+}
+
+#[test]
+fn the_page_says_of_a_session_of_the_app_what_to_do_there_when_it_does_not_wake() {
+    let computer = Computer::new();
+    let session = computer.session_with("Garden Shop", ONE, &APP);
+    session.push("q");
+    computer.says("fails", "");
+    for (says, why) in [
+        (
+            "Workspace not trusted. Run `claude` in /w once.",
+            "trustApp",
+        ),
+        (
+            "--bg with bypassPermissions requires accepting the disclaimer first.",
+            "rightsApp",
+        ),
+        (
+            "'--bg' is disabled by the 'disableAgentView' setting.",
+            "offApp",
+        ),
+        ("Something else.", "app"),
+    ] {
+        computer.says("says", says);
+        computer.answer("q");
+        computer.is("q", "cannot", why);
+    }
+    for file in ["fails", "says"] {
+        fs::remove_file(computer.home.0.join(file)).unwrap();
+    }
+    computer.says("signed-out", "");
+    computer.goes_on(
+        r#""kind":"background","status":"idle","state":"blocked""#,
+        "",
+        0,
+    );
+    let agents = computer.home.0.join("agents");
+    fs::rename(&agents, computer.home.0.join("listed")).unwrap();
+    let wakes = computer.wakes().len();
+    computer.answer("q");
+    computer.until("it begins", |c| c.wakes().len() > wakes);
+    fs::rename(computer.home.0.join("listed"), &agents).unwrap();
+    computer.is("q", "cannot", "signedOutApp");
+    assert_eq!(computer.calls("stop").len(), 1);
+
+    let program = computer.home.0.join(".local/bin/claude");
+    fs::rename(&program, computer.home.0.join("away")).unwrap();
+    session.push("q2");
+    computer.is("q2", "cannot", "noProgramApp");
+    // The app has one of its own, which a hook has written down.
+    let record: Value = serde_json::from_slice(&fs::read(session.record()).unwrap()).unwrap();
+    let mut record = record;
+    record["again"]["program"] = computer.home.0.join("away").to_str().unwrap().into();
+    fs::write(session.record(), record.to_string()).unwrap();
+    computer.is("q2", "asleep", "");
+}
+
+// ---- the rights and the conversation that it had (#216) ----
+
+impl Computer {
+    /// What Claude Code keeps of `ONE` once it was in the background.
+    fn keeps_a_job(&self, flags: &[&str], worktree: Option<&str>) {
+        let job = self.home.0.join(".claude/jobs/1a6f0c1e");
+        fs::create_dir_all(&job).unwrap();
+        let kept = json!({ "respawnFlags": flags, "worktreePath": worktree });
+        fs::write(job.join("state.json"), kept.to_string()).unwrap();
+    }
+
+    /// The mode that the last wake has said, if any.
+    fn mode_said(&self) -> Option<String> {
+        let wakes = self.wakes();
+        let (_, said) = wakes.last().unwrap().split_once("--permission-mode ")?;
+        said.split(' ').next().map(Into::into)
+    }
+}
+
+/// `claude --bg` goes by the owner's settings, which may allow anything.
+#[test]
+fn a_session_goes_on_in_the_mode_that_it_had_last() {
+    const TERMINAL: [(&str, &str); 1] = [("CLAUDE_CODE_ENTRYPOINT", "cli")];
+    for (env, mode) in [
+        (APP, "plan"),
+        (APP, "acceptEdits"),
+        (APP, "auto"),
+        (APP, "dontAsk"),
+        (APP, "bypassPermissions"),
+        (TERMINAL, "plan"),
+        (TERMINAL, "bypassPermissions"),
+    ] {
+        let computer = Computer::new();
+        let mut session = computer.session_with("Garden Shop", ONE, &env);
+        session.push("q");
+        // The owner changes it in the middle, and the end of the turn is the first to say so.
+        session.mode = mode;
+        given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+        // Opened once more, and closed without a word.
+        given(session.started(0), &session.says("SessionStart", "resume"));
+        computer.answer("q");
+        computer.until("it begins", |c| c.wakes().len() == 1);
+        assert_eq!(computer.mode_said().as_deref(), Some(mode));
+    }
+}
+
+/// The turn began in another one, and is closed before its end.
+#[test]
+fn a_mode_that_is_changed_in_the_middle_of_a_turn_counts_and_that_of_a_subagent_does_not() {
+    let computer = Computer::new();
+    let mut session = computer.session_with("Garden Shop", ONE, &APP);
+    let mode = |session: &Session| {
+        let record = fs::read(session.record()).unwrap();
+        let record: Value = serde_json::from_slice(&record).unwrap();
+        record["again"]["mode"].as_str().unwrap().to_owned()
+    };
+    session.mode = "bypassPermissions";
+    session.is_written_in("Go on");
+    assert_eq!(mode(&session), "bypassPermissions");
+    session.mode = "default";
+    let mut dialog: Value = serde_json::from_str(&session.says("PermissionRequest", "")).unwrap();
+    dialog["tool_name"] = "AskUserQuestion".into();
+    dialog["tool_input"] = json!({ "questions": [{
+        "question": "Which?", "header": "H", "multiSelect": false,
+        "options": [{ "label": "A", "description": "" }, { "label": "B", "description": "" }],
+    }] });
+    let asks = |session: &Session, dialog: &Value, n: usize| {
+        let hook = session.hook("/PermissionRequest/0/hooks/0");
+        let mut hook = send(hook, &dialog.to_string());
+        computer.until("it is on the board", |c| {
+            c.page()["asks"].as_array().unwrap().len() == n
+        });
+        hook.kill().unwrap();
+        hook.wait().unwrap();
+    };
+    asks(&session, &dialog, 1);
+    assert_eq!(mode(&session), "default");
+
+    dialog["permission_mode"] = "bypassPermissions".into();
+    dialog["agent_id"] = "a1".into();
+    dialog["tool_input"]["questions"][0]["question"] = "And which now?".into();
+    asks(&session, &dialog, 2);
+    assert_eq!(mode(&session), "default");
+
+    session.mode = "plan";
+    let end = session.says("Interrupt", "");
+    given(session.hook("/Interrupt/0/hooks/0"), &end);
+    assert_eq!(mode(&session), "plan");
+}
+
+#[test]
+fn a_session_whose_mode_nobody_can_say_does_not_wake() {
+    let computer = Computer::new();
+    let mut session = computer.session_with("Garden Shop", ONE, &APP);
+    session.push("q");
+    computer.is("q", "asleep", "");
+    // A later Claude Code may have one more, and what was known before isn't true any longer.
+    session.mode = "everything --dangerously-skip-permissions";
+    session.is_written_in("Go on");
+    computer.is("q", "cannot", "rightsApp");
+    // Written down by a program that knew nothing of it.
+    session.mode = "plan";
+    session.is_written_in("Go on");
+    computer.is("q", "asleep", "");
+    let mut record: Value = serde_json::from_slice(&fs::read(session.record()).unwrap()).unwrap();
+    assert_eq!(record["again"]["mode"], "plan");
+    record["again"].as_object_mut().unwrap().remove("mode");
+    fs::write(session.record(), record.to_string()).unwrap();
+    computer.is("q", "cannot", "rightsApp");
+    computer.answer("q");
+    computer.stays_at(0);
+    computer.is("q", "cannot", "rightsApp");
+}
+
+/// Claude Code goes on with the flags that it keeps, and begins a copy by another id if it is given any.
+#[test]
+fn a_session_that_was_in_the_background_goes_on_in_its_own_mode_and_not_in_the_one_kept_there() {
+    let computer = Computer::new();
+    let session = computer.session_with("Garden Shop", ONE, &APP);
+    let wakes = |ask: &str, removed: usize, said: Option<&str>| {
+        session.push(ask);
+        let wakes = computer.wakes().len();
+        computer.answer(ask);
+        computer.until("it begins", |c| c.wakes().len() > wakes);
+        computer.is(ask, "wokenApp", "");
+        assert_eq!(computer.calls("rm 1a6f0c1e").len(), removed, "{ask}");
+        assert_eq!(computer.mode_said().as_deref(), said, "{ask}");
+        computer.kill();
+        let kept = computer.home.0.join("data/wakes.json");
+        let mut all: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        all["copies"] = json!([]);
+        fs::write(&kept, all.to_string()).unwrap();
+        computer.end_all();
+        computer.start("", &[]);
+    };
+    computer.keeps_a_job(&["--permission-mode", "default"], Some("/w"));
+    wakes("same", 0, None);
+    computer.keeps_a_job(&["--permission-mode", "bypassPermissions"], None);
+    wakes("another", 1, Some("default"));
+    // From an older board, which gave none.
+    computer.keeps_a_job(&["--model", "haiku"], None);
+    wakes("none", 2, Some("default"));
+
+    // With the job Claude Code would delete the worktree, or lose what else was taken away from the session.
+    session.push("q");
+    computer.is("q", "asleep", "");
+    for (flags, worktree) in [
+        (&["--permission-mode", "auto"][..], Some("/w")),
+        (&["--permission-mode", "auto", "--tools", "Read"], None),
+    ] {
+        computer.keeps_a_job(flags, worktree);
+        computer.is("q", "cannot", "rightsApp");
+    }
+    // Nor is there a word of what can't be read, or can't be taken away.
+    let job = computer.home.0.join(".claude/jobs/1a6f0c1e/state.json");
+    fs::write(&job, "{").unwrap();
+    computer.is("q", "cannot", "rightsApp");
+    computer.keeps_a_job(&["--permission-mode", "auto"], None);
+    computer.says("rm-fails", "");
+    let begun = computer.wakes().len();
+    computer.answer("q");
+    computer.is("q", "cannot", "rightsApp");
+    computer.stays_at(begun);
+}
+
+/// Claude Code keeps none of these with the conversation, so in the background it could do more.
+#[test]
+fn a_session_that_was_started_with_a_flag_that_limits_it_does_not_wake() {
+    let computer = Computer::new();
+    let mut session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    let mut opens = |flags: &[&str], state: &str, why: &str| {
+        session.program = Program::with(flags);
+        given(session.started(0), &session.says("SessionStart", "resume"));
+        session.is_written_in("Hello");
+        computer.is("q", state, why);
+    };
+    opens(&["--disallowedTools", "Bash"], "cannot", "rights");
+    opens(&["--settings=/x.json"], "cannot", "rights");
+    opens(&["--model", "haiku"], "asleep", "");
+    // These ran already when the plugin came, so no hook has seen their start.
+    let mut ran = |flags: &[&str], state: &str, why: &str| {
+        let sessions = session.record().parent().unwrap().to_owned();
+        for file in fs::read_dir(sessions).unwrap() {
+            fs::remove_file(file.unwrap().path()).unwrap();
+        }
+        session.program = Program::with(flags);
+        given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+        computer.is("q", state, why);
+    };
+    ran(&["--tools", "Read"], "cannot", "rights");
+    ran(&[], "asleep", "");
+    // Nor could anybody say how it was started.
+    let mut record: Value = serde_json::from_slice(&fs::read(session.record()).unwrap()).unwrap();
+    assert_eq!(record["again"]["is_limited"].take(), false);
+    fs::write(session.record(), record.to_string()).unwrap();
+    computer.is("q", "cannot", "rights");
+    computer.answer("q");
+    computer.stays_at(0);
+}
+
+/// It went into a worktree in the background, and the app went on in the file that it had.
+#[test]
+fn a_session_with_two_conversations_does_not_wake() {
+    let computer = Computer::new();
+    let session = computer.session_with("Garden Shop", ONE, &APP);
+    session.push("q");
+    let own = session.conversation();
+    let projects = own.parent().unwrap().parent().unwrap();
+    let worktree = projects.join("its--claude-worktrees-w");
+    fs::create_dir(&worktree).unwrap();
+    let other = worktree.join(own.file_name().unwrap());
+    // It has only moved, and its hook had no time to say so.
+    fs::rename(&own, &other).unwrap();
+    computer.is("q", "asleep", "");
+    fs::copy(&other, &own).unwrap();
+    computer.is("q", "cannot", "twofoldApp");
+    computer.answer("q");
+    computer.stays_at(0);
+    computer.is("q", "cannot", "twofoldApp");
 }

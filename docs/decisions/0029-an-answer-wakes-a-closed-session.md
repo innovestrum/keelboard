@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-27, [#24 decision](https://github.com/innovestrum/keelboard/issues/24#issuecomment-8118776449))
 - Issue: #24, step 3c. The owner has said yes to waking closed sessions, and to it being on from the start ([#24](https://github.com/innovestrum/keelboard/issues/24)).
 - Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
+- Changed by #216, accepted (owner, 2026-12-27, [#216 decision](https://github.com/innovestrum/keelboard/issues/216#issuecomment-8119312079)): [a closed session of the desktop app is woken too](#sessions-of-the-desktop-app-216), and the board ends it in the background once its turn is over. Tried in the owner's app before the merge, a woken session had more rights than before, so [the board now gives it its mode](#what-a-woken-session-may-do)
 - Builds on: [0018](0018-claude-code-plugin.md), [0020](0020-trace-of-an-answer.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -13,7 +14,7 @@ Claude Code can go on with a closed session in the background: `claude --resume 
 
 | Before | What it does |
 |---|---|
-| closed, or ended in the background | the same session goes on, under the same id, with the settings it had. Exit code 0 |
+| closed, or ended in the background | the same session goes on, under the same id. Exit code 0. **In which permission mode** is [below](#what-a-woken-session-may-do): not always the one that it had |
 | open in a terminal, or idle in the background | **it starts a copy** under a new id, says so, exit code 0 |
 | the conversation is gone | exit code 0 and "backgrounded", and the session fails a moment later |
 | the folder isn't trusted, or sessions in the background are turned off | exit code 1 and the reason |
@@ -46,7 +47,7 @@ A failed wake isn't repeated, and a changed answer is a new one. One that the ow
 ### What is started, and with what
 
 - **The session's id, folder, conversation and program come only from `~/.keelboard/_sessions`,** which the plugin's hooks write. A call can name a session, and nothing more about it: an unknown one is never started. The id has to look like one of Claude Code's.
-- **Arguments go to the program directly,** without a shell. No flag but `--resume` and `--bg`.
+- **Arguments go to the program directly,** without a shell. No flag but `--resume`, `--bg` and `--permission-mode`, the last with one of the six modes that Claude Code has, never with a text from elsewhere.
 - **The prompt is one fixed English sentence** with the ask's id, or the number of asks. Nothing of a question or an answer is in it. The agent reads those with `inbox`, as data.
 - **The environment** is `HOME`, `PATH`, `TMPDIR`, `TZ` and `USER`, and `CLAUDE_CONFIG_DIR` if the session had one. Nothing else that the board was started with, so a key for Claude that is only in a shell's environment isn't there either. Without `USER` Claude Code doesn't find its sign-in on a Mac.
 - **The program** is the `claude` on the `PATH`, else in `~/.local/bin`, else the one that the session ran in. It is looked for each time, because an update moves it.
@@ -56,18 +57,31 @@ A failed wake isn't repeated, and a changed answer is a new one. One that the ow
 
 Those that the owner gives on the page, at either door. Not "later", not a removal or a reopening, and not an answer that came from a program (0020).
 
-Which sessions: those of Claude Code in a terminal or in the background, at which somebody was. Not `claude -p`, not one with a set role or a token, which the board doesn't know, and none on another computer. A board in a container starts nothing.
+Which sessions: those of Claude Code in a terminal, in the desktop app or in the background, at which somebody was. Not `claude -p`, not one with a set role or a token, which the board doesn't know, and none on another computer. A board in a container starts nothing.
 
-**A session of the desktop app or of an editor isn't woken.** In the background it would leave the window where the owner looks for it. The page says to open it there.
+**A session of an editor isn't woken.** In the background it would leave the window where the owner looks for it. The page says to open it there. For the app this was so until #216.
 
 ### What a woken session may do
 
-**No more than the same session opened by hand with `claude --resume`.** Tried in four modes, each opened by hand and woken: the mode was the same (plan, accept edits, auto, and manual for one that had been started with `--dangerously-skip-permissions`).
+**No more than it could at its last message or the end of its last turn.** `claude --bg` alone doesn't hold that. It begins like a new session, in the `defaultMode` of the settings: one that was in `default` in the app, or in a terminal, ran in `bypassPermissions`, because the owner's settings say so. So the plugin's hooks write down the `permission_mode` that Claude Code tells them, and the board gives it along.
 
+| Was it in the background before? | What the board does (2.1.358) |
+|---|---|
+| no | `--permission-mode <mode>`. The session keeps its id |
+| yes, and Claude Code keeps the same mode for it, and beside that at most a model and an effort | no flag: it goes on in that mode, whatever the settings say. With any flag, also the same one, it starts a copy under a new id |
+| yes, with another mode or none | `claude rm` first, which takes away what is kept and leaves the conversation, then as in the first row. Not if Claude Code has made a worktree for it, which `rm` would delete, nor if other flags are kept |
+
+What is kept is in `respawnFlags` of `~/.claude/jobs/<id>/state.json`, a file of Claude Code's own.
+
+**If the board can't be sure, it doesn't wake the session,** and the page says to open it: a mode that is missing (nothing was written in it since the hooks do this) or that keelboard doesn't know, and each case that the table leaves out. A wrong mode would be worse than none: Claude Code says "backgrounded", and begins nothing.
+
+- **`bypassPermissions` only if the session had it,** also one from a terminal, which `claude --resume` by hand opens in the settings' mode. If the owner has never agreed to that mode outside the app, Claude Code refuses, and the page says to open the session. If the settings or the organisation have forbidden a mode since, Claude Code takes one that allows less: `auto` for `bypassPermissions`, `default` for `auto`.
+- **A change that no hook has seen** counts from the next message, question in a dialog or end of a turn. One that the owner makes narrower after the last turn, and closes without a word, is woken as that turn was.
+- **A session of the terminal that was started with a flag that takes something away** isn't woken: `--disallowedTools`, `--tools`, `--settings`, `--setting-sources`, `--strict-mcp-config`, `--restricted` or `--safe-mode`. Claude Code keeps none of them with the conversation. The hooks read them from the command line, so a prompt with such a word in it counts too. If none could, it isn't woken either.
+- **What the app gives at each start is lost,** the mode aside. Less is allowed without its list of allowed tools and with no folder that was added, and the model is the one of the settings. **More is possible in two things:** its `--disallowedTools` and `--settings` keep a session away from files of the app and of Chrome's extensions, and from a few MCP servers by name. What the owner's settings deny still holds. All sessions of the app have these flags, so to refuse such sessions would be to wake none, and `docs/agents.md` says it.
 - **At a permission prompt it stops,** and nothing answers for the owner. The page says so, with the command that shows the prompt.
 - **It uses tokens** with nobody at the computer. That is what the owner asked for, and why it can be turned off.
 - **Claude Code tells a session in the background to work differently,** says its [documentation](https://code.claude.com/docs/en/agent-view): in a repository's main checkout it moves into a worktree under `.claude/worktrees/` before it edits, and it commits, pushes its branch and may open a draft pull request without asking. The permission mode still decides whether each command may run. So the sentence that wakes it ends with: being in the background allows nothing new, commit, push or open a pull request only if you would have done so anyway. That is a request to the model and no lock.
-- **Flags of the first start** that aren't saved, such as `--disallowedTools`, don't come along, as with `claude --resume` without them. What must hold belongs into the settings.
 
 ### After the wake
 
@@ -77,9 +91,41 @@ A session in the background counts as attended, although Claude Code says that n
 
 A question at the end of a message that a crash has left on the board goes when its session is woken with another answer: its hook has ended, and nobody would hear of an answer. An answered one stays.
 
+### Sessions of the desktop app (#216)
+
+The owner has chosen among three ways: in the background, the app coming to the front, and as it was. In the background nothing gets in their way, and all is done when they open the app.
+
+**The app doesn't go on with a session that is in the background,** and refuses a message in it. Claude Code itself ends one an hour after its last turn. So the board ends it earlier, with `claude stop`. After that the app goes on, with all that was done.
+
+**When.** The board looks every 3 s, and ends it when it is at rest for the second time in a row:
+
+| | How the board knows it |
+|---|---|
+| its turn is over, or it waits for the owner at a prompt | `status` in `claude agents --json`: `idle` or `waiting`. While a command or a subagent of it runs in the background, it is `busy` |
+| it has nothing planned, and beside a prompt nothing runs | `inFlight` in `~/.claude/jobs/<id>/state.json` |
+| no terminal is attached to it | `unwatched` in `~/.claude/sessions/<pid>.json` |
+
+The last two are files of Claude Code's own, which it can change in any version. If they don't say it, the session isn't ended: better an hour in which the app refuses than work that is lost.
+
+**An answer that comes meanwhile** stays due until a hook of the session has taken it, or the session has ended and is woken anew. While the board ends it, and for 2 s after that, its hooks get `busy` when they want to take an answer. For 10 s after one of them has taken an answer the session isn't ended, because the turn that this starts may not show yet.
+
+**The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour. The same holds if there is no `claude` any more for a minute: then the board gives the session up, says so in its log, and what is due goes on without it.
+
+**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
+
+**Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that Claude Code has made for the session, if nothing in it is left to commit or push. The app goes on in that worktree.
+
+**After a worktree there can be two conversations.** When a session goes into a worktree, Claude Code moves the file of its conversation to that folder's project. The next wake finds it there, and as long as the app isn't used in between, that is right. When the owner's app went on, there was a second file with the same id where the first had been, with all until then, and the app wrote to that one. From then on Claude Code reads the first in the background: its job says so, not the time or the folder that it is called in. The next wake knew nothing of the ask that had been put up in the app, and what it did is not in what the app shows. Neither the file's path in place of the id nor a flag changes that, each makes a copy under a new id, and `claude rm` could delete the worktree. So **a session with two files isn't woken,** and the page says to open it in the app. That is each answer after the first turn that has edited in a repository's main folder, once the owner has gone on in the app.
+
+**Which program.** Claude Code tells no hook which one it is, so the hook asks the system for the path of its process. The app has a `claude` of its own that no `PATH` finds, and with it a session is woken where there is none in the terminal.
+
+**Opened in the app, and nothing written in it since.** In the owner's app such a session kept what a hook brought in its queue until they wrote a word. If it were closed before that, the answer would be gone. So the hook takes no answer before that, and the page says to write "go on". If the answer is there before the session is opened, the hook at its start gives it as the session's first message (`initialUserMessage`), and the session goes on by itself. The same holds for an editor. An answer to a session of the app that is closed without a word stays due, and wakes it.
+
+**Editors aren't woken.** Nobody has tried whether one goes on with a session that was in the background, or how it says that it can't.
+
 ### On the page
 
-The line below an ask, which says whether an agent listens, says in place of that: before the answer that it wakes the closed session, or why it can't; after it, that the session is being woken, is awake, needs a permission or didn't wake, and what to do. Nothing else is new there.
+The line below an ask, which says whether an agent listens, says in place of that: before the answer that it wakes the closed session, or why it can't; after it, that the session is being woken, is awake, needs a permission or didn't wake, and what to do. Of one of the app it also says when its turn is over, and that it stopped where it needed the owner, until they have been there. All this is said below open asks only: once a session has settled what it was woken with, the page doesn't say that it stopped at a prompt. Nothing else is new there.
 
 ### Turned off
 
@@ -91,14 +137,18 @@ The line below an ask, which says whether an agent listens, says in place of tha
 - **To write the wake down after the start.** A crash in between would wake twice, and two sessions would act on one answer.
 - **To try again** after a failure. Whether the first try did nothing can't be known for certain.
 - **To stop an idle session and wake it anew.** Its hook does it without that.
+- **To bring the app to the front** with `claude --desktop --resume` (#216). It came over what the owner was doing, needs a terminal, and the session waited for a word all the same.
+- **To be told by a hook that the turn is over** (#216). It runs before the turn has ended, and knows nothing of the work in the background. The look costs 0.05 s of a processor.
 - **`claude -p --resume`.** Nobody sees it, no later answer reaches it, and a permission prompt ends it.
-- **A flag for the permissions,** `--permission-mode` or `--allowedTools`. It would allow more than the owner has, and with flags Claude Code starts a copy.
+- **A flag that allows something,** such as `--allowedTools`. It would be more than the owner has allowed. `--permission-mode` was turned down here too, as if a session went on in its own mode without it. It doesn't (#216).
+- **To carry over all flags of the app** (#216). They are in an environment that also has its keys, and they are the app's business.
 - **To ask the owner before each wake.** The answer is that already.
 - **The text of the answer in the prompt.** It would make a text of the board an instruction (0001).
 
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** above, under "At most once".
+- **The end of a session of the app** (#216): a crash before it, a stop that fails and an answer in the same moment are [above](#sessions-of-the-desktop-app-216).
 - **A concurrent or repeated call:** one task starts sessions, one after the other, while another one writes down what is due. A session that was woken within the last minute isn't woken again: its hook has the next answer, and if it doesn't come up, that is still due.
 - **A hostile or malformed input:** a program that runs as the owner can write to `~/.keelboard`, name another session in a push, or answer at the home door as if it were the page (0010, 0020). With this it can have a session of the owner's go on that they had closed. It could start `claude` by itself as well, so it gains nothing. A website can't: Host and Origin are checked, and it can't push. A repository can't: it has no say in what the hooks write but its folder. Someone with the owner's key, on a stolen phone, can answer, and so start work.
 - **A resource exhausted:** a full disk: the start can't be written down, so there is none, and the page says that the session didn't wake. `claude` gets 150 seconds, and is ended then. The file has only asks that are open.
@@ -110,12 +160,23 @@ On a Mac, 2026-12-27, Claude Code 2.1.358 in a terminal, Haiku, a board of its o
 - **The owner's case.** Two sessions in two folders each put up an ask and were killed. The board was stopped, no process of Claude Code's service ran. The board was started again and both asks answered. Ten seconds later both sessions went on, under their old ids, each with its own answer.
 - **One that may write** wrote its file, settled, and put up a second ask. That was answered while it was idle in the background: its hook woke it, the board started nothing, and it settled that too.
 - **One that may not** stopped at the permission prompt, and the page said so with the command. Opened with that and allowed, it wrote its file and settled.
-- **Earlier, with a scripted model:** the table above, and the four permission modes.
+- **Earlier, with a scripted model:** the table above, and four permission modes. That trial missed that the settings decide: they had no `defaultMode`.
 
-The two folders were one project for keelboard, as a folder that Claude Code trusts had to be used. Two projects are in `tests/wake.rs`, with a stand-in for `claude`.
+The two folders were one project for keelboard, as a folder that Claude Code trusts had to be used. Two projects are in `tests/wake.rs`, with a stand-in for `claude`, and in the trials of #216 below.
 
-Not tried: the desktop app and editors, whose sessions aren't woken; Linux with the real program; a restart of the whole computer; the move into a worktree and the push, which can't be shown in the place where the trials had to run and are from Claude Code's documentation.
+**Of the app (#216),** on the same day. In the owner's app, with a throwaway session and a stand-in for the hook: woken in the background, one from the terminal and one that was started in the app; the refusal while it was there; the app going on after `claude stop`; and one that was only opened and waited for a word. The rest with the real program, a scripted model and a home folder of its own, where the sessions ran as the app runs them, over pipes and with its flags:
+
+- Two sessions of two projects, the board and Claude Code's service stopped, the board started again, both answered: each went on with its own answer, and was ended within 10 s of its turn. The same with two from the terminal, which stay.
+- A permission prompt, a question at the end of the message, `AskUserQuestion`, a command left running, an attached terminal, and six answers one after the other, one of them while the session was being ended: each reached the session once.
+- With no `claude` but the app's own.
+- After a move into a worktree the session went on there when it was opened again, and `claude rm` deleted the worktree.
+- One that was only opened went on by itself here with what a hook brought, unlike in the owner's app. Why is not known, so the page promises what holds in both.
+
+- **After the first trial in the owner's app,** with `defaultMode` `bypassPermissions` in the settings: a session of the app in `default` stopped at the prompt before a command; the same one, in `acceptEdits` by then, ran it; one that had gone to `plan` after its question stayed in that; one from the terminal in `default` stopped too; one in `bypassPermissions` went on in it, and didn't start where that was never agreed to. After a worktree the next answer went on in the same conversation, and one after the app had gone on in its own file woke nobody.
+- **As it is now, in the owner's app** (2026-12-27, a throwaway session in `default`, a board of its own, real presses on its page): four times closed, answered and woken, each within 4 s, in `default` although the settings say `bypassPermissions`, in one conversation, with nothing in front of the owner; ended 4 to 10 s after its turn. At a command that needed a permission it stopped, and the page said that the owner is needed. Only opened in the app, it wasn't given the answer and the page said to write "go on"; after that word it had the answer.
+
+Not tried: whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
 
 ## Compliance
 
-`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission, a text of the board in the prompt, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.
+`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions; of the app, each reason not to end one yet, a kill before and after its end, a stop that fails, and an answer in the same moment; each mode, a missing and an unknown one, what is kept from before, a start with a limiting flag, and two conversations. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission in any other way than back to the session's own mode, a text of the board in the prompt, a stop of a session that the board hasn't started itself or that may still be at work, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.

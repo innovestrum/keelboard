@@ -155,7 +155,7 @@ The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-ye
 | 422 | `no_evidence` | says in `relay` where the owner's answer is from: a quote, a link, or both |
 | 422 | `newer_interface` | the template was written for a newer keelboard: a person has to update the board |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |
-| 503 | `busy` | sends the same again: another program holds the database, or other pushes with files are coming in |
+| 503 | `busy` | sends the same again: another program holds the database, other pushes with files are coming in, or the board is just ending this session in the background and nobody would hear of the answer ([0029](0029-an-answer-wakes-a-closed-session.md#sessions-of-the-desktop-app-216)) |
 | 507 | `quota_full` | settles or withdraws asks that show files, or sends smaller ones |
 
 Of the ask's texts a refusal repeats only the label of the option the owner chose. It names at most five mistakes, and `message` has at most 1,000 characters.

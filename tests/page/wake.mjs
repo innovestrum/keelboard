@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cardOf, part } from "./templates.mjs";
 
 const SESSION = "1a6f0c1e-0000-4000-8000-000000000001";
-const WHYS = ["app", "editor", "noProgram", "noFolder", "noConversation", "trust", "off", "signedOut", "interrupted", "other"];
+const WHYS = ["app", "editor", "untouched", "noProgram", "noFolder", "noConversation", "trust", "off", "signedOut", "rights", "twofold", "interrupted", "other", "noProgramApp", "trustApp", "offApp", "signedOutApp", "rightsApp", "twofoldApp"];
 const HINT = `${part("one", "hint")}.innerText`;
 const FATE = `${part("one", "fate")}.innerText`;
 const CODES = (name) => `[...${part("one", name)}.querySelectorAll("code")].map((n) => n.textContent)`;
@@ -51,8 +51,10 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
     async "a closed session: the owner reads that the answer wakes it, then what came of that"() {
       const { page, say, send } = await open({ state: "asleep" });
       await page.until("before the answer", `${HINT} === "The session that asked is closed. Your answer wakes it, and it goes on in the background."`);
-      say({ state: "cannot", why: "app" });
-      await page.until("one of the app", `${HINT} === "The session that asked is closed, and your answer can't wake it. It was in the Claude app: open it there and write “go on”."`);
+      say({ state: "cannot", why: "editor" });
+      await page.until("one of an editor", `${HINT} === "The session that asked won't go on by itself after your answer. It was in your editor: open it there and write “go on”."`);
+      say({ state: "cannot", why: "untouched" });
+      await page.until("one that was only opened", `${HINT} === "The session that asked won't go on by itself after your answer. It is open, but nothing has been written in it since: write “go on” there."`);
       say(null);
       await page.until("it is open again, or the board wakes none", `${HINT}.startsWith("No agent is listening right now.")`);
 
@@ -67,9 +69,26 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
       await page.until("it needs a permission", `${FATE}.includes("needs your permission or an answer there.")`);
       assert.deepEqual(await page.get(CODES("fate")), ["claude attach 1a6f0c1e"]);
       say({ state: "cannot", why: "trust" });
-      await page.until("it can't", `${FATE}.startsWith("Sent, and your answer waits here. The session that asked is closed and didn't wake.")`);
+      await page.until("it can't", `${FATE}.startsWith("Sent, and your answer waits here. The session that asked hasn't gone on by itself.")`);
       assert.deepEqual(await page.get(CODES("fate")), [`claude --resume ${SESSION}`]);
       assert.equal(await page.get(`document.body.innerText.includes("\`") || document.getElementById("announcer").textContent.includes("\`")`), false);
+      return page;
+    },
+
+    async "a session of the app: the owner reads when it is the app's again, and where it needs them"() {
+      const { page, say, send } = await open({ state: "asleep" });
+      await page.until("before the answer", `${HINT}.includes("wakes it")`);
+      await send();
+      say({ state: "wokenApp" });
+      await page.until("it goes on", `${FATE} === "Sent. The session that asked is awake and goes on in the background. Once its turn is over, you can go on with it in the Claude app."`);
+      say({ state: "ended" });
+      await page.until("its turn is over", `${FATE}.endsWith("and its turn is over. Open it in the Claude app to see what it did.")`);
+      say({ state: "endedForOwner" });
+      await page.until("it needs a permission", `${FATE}.endsWith("until it needed you, for a permission or an answer. Open it in the Claude app and write “go on”.")`);
+      assert.deepEqual(await page.get(CODES("fate")), []);
+      say({ state: "cannot", why: "signedOutApp" });
+      await page.until("it isn't signed in", `${FATE}.includes("open it in the Claude app and write “go on”")`);
+      assert.deepEqual(await page.get(CODES("fate")), ["claude auth login"]);
       return page;
     },
 
@@ -93,7 +112,7 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
           await read("hint", why);
         }
         await tab.send();
-        for (const state of ["waking", "woken", "needsOwner"]) {
+        for (const state of ["waking", "woken", "needsOwner", "wokenApp", "ended", "endedForOwner"]) {
           tab.say({ state });
           await read("fate", state);
         }

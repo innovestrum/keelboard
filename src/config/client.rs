@@ -291,7 +291,7 @@ pub(crate) fn is_attended() -> bool {
 }
 
 /// What such a session starts has the first of the two as well, and a `claude -p` among it says so in the second.
-fn is_in_background() -> bool {
+pub(crate) fn is_in_background() -> bool {
     let is_job = std::env::var_os("CLAUDE_JOB_DIR").is_some();
     is_job && std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from == "cli")
 }

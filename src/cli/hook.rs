@@ -143,9 +143,16 @@ fn start_with_the_session(input: impl io::Read) {
     if let Some(said) = said {
         output["systemMessage"] = said.into();
     }
-    if let Some(rule) = begun.ok().and_then(|begun| begun.rule) {
-        output["hookSpecificOutput"] =
-            json!({ "hookEventName": "SessionStart", "additionalContext": rule });
+    let begun = begun.unwrap_or_default();
+    let more = [
+        ("additionalContext", begun.rule),
+        ("initialUserMessage", begun.first),
+    ];
+    for (name, text) in more {
+        if let Some(text) = text {
+            output["hookSpecificOutput"]["hookEventName"] = "SessionStart".into();
+            output["hookSpecificOutput"][name] = text.into();
+        }
     }
     if output != json!({}) {
         let _ = say(&output);
