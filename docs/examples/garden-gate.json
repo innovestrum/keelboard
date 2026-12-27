@@ -1,0 +1,19 @@
+{
+  "title": "The gate of the yard",
+  "question": "How does the new gate at Mill Lane open?",
+  "why": "The builder orders the gate on Monday.",
+  "options": [
+    {"key": "a", "label": "It swings out", "detail": "€400. The yard keeps all of its room."},
+    {"key": "b", "label": "It slides", "detail": "€900. It needs a metre of free wall."}
+  ],
+  "recommended": "b",
+  "template": "garden-gate",
+  "data": {
+    "gate": 100,
+    "street": 120,
+    "yard": "the yard",
+    "outside": "Mill Lane",
+    "ways": [{"option": "a", "turn": [0, 90]}, {"option": "b", "slide": -100}],
+    "texts": {"open": "Open the gate", "you": "you", "hits": "It hits you here", "misses": "It never touches you", "drag": "Drag yourself to another place, and see."}
+  }
+}

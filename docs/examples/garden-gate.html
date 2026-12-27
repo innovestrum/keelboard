@@ -1,0 +1,128 @@
+<!doctype html>
+<title>How a gate or a door opens, seen from above: play it, stand anywhere, and see whom it hits. One option for each way</title>
+<script type="application/json" id="example">
+{"ways": [{"option": "a", "turn?": [0, 90]}, {"option": "b", "slide?": -100}], "gate": 100, "street": 120, "yard": "The yard", "outside": "The street",
+  "texts": {"open": "Open the gate", "you": "you", "hits": "It hits you", "misses": "It doesn't touch you", "drag": "Move yourself to another place."}}
+</script>
+<style>
+  .top { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .top input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
+  .top button { min-width: 48px; min-height: 40px; }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+  svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  svg text { fill: var(--muted); font-size: 13px; }
+  .yard { fill: var(--ok); fill-opacity: .16; }
+  .plant { fill: var(--ok); fill-opacity: .55; }
+  .wall { stroke: var(--muted); stroke-width: 8; }
+  .swept { fill: var(--muted); fill-opacity: .14; stroke: var(--muted); stroke-dasharray: 4 5; }
+  .hit .swept { fill: var(--danger); stroke: var(--danger); fill-opacity: .2; }
+  .leaf { stroke: var(--accent); stroke-width: 8; stroke-linecap: round; }
+  .hit .leaf { stroke: var(--danger); }
+  .hinge { fill: var(--text); }
+  .you { cursor: grab; }
+  .you ellipse { fill: var(--muted); }
+  .hit .you ellipse { fill: var(--danger); }
+  .you circle { fill: var(--card); }
+  .you text { fill: var(--text); font-weight: 700; text-anchor: middle; }
+  .says { margin: 8px 0; color: var(--ok); font-weight: 700; }
+  .says.bad { color: var(--danger); }
+  #drag { margin: 12px 0 0; color: var(--muted); }
+</style>
+<div class="top"><button type="button" id="play"></button><input type="range" id="open" min="0" max="100" value="0"></div>
+<div class="ways"></div>
+<p id="drag"></p>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const { ways, gate, street, yard, outside, texts } = ask.data;
+  // The wall is the line y = 0, the gate begins at x = 0, the yard is above, the street below. All in centimetres.
+  const LEFT = -70, TOP = -110, WIDTH = gate + 140, HALF = { x: 29, y: 18 };
+  const you = { x: gate * 0.62, y: street * 0.5 };
+  const draw = (parent, tag, attributes, text) => {
+    const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+    if (text !== undefined) made.textContent = text;
+    parent.append(made);
+    return made;
+  };
+  const add = (parent, tag, cls) => { const made = document.createElement(tag); made.className = cls; parent.append(made); return made; };
+
+  /** The two ends of the leaf when it is open by `part`, 0 to 1. */
+  function leaf(way, part) {
+    const shift = (way.slide ?? 0) * part, [from, to] = way.turn ?? [0, 0];
+    const angle = ((from + (to - from) * part) * Math.PI) / 180;
+    // It slides behind the wall.
+    const y = way.slide ? -9 : 0;
+    return [shift, y, shift + gate * Math.cos(angle), y + gate * Math.sin(angle)];
+  }
+  const hits = ([x1, y1, x2, y2]) => Array.from({ length: 41 }, (_, i) => i / 40)
+    .some((at) => ((x1 + (x2 - x1) * at - you.x) / (HALF.x + 4)) ** 2 + ((y1 + (y2 - y1) * at - you.y) / (HALF.y + 4)) ** 2 < 1);
+  const steps = Array.from({ length: 101 }, (_, i) => i / 100);
+
+  const cards = ways.map((way) => {
+    const card = add(document.querySelector(".ways"), "div", "way");
+    const svg = draw(card, "svg", { viewBox: `${LEFT} ${TOP} ${WIDTH} ${-TOP + street}` });
+    draw(svg, "rect", { class: "yard", x: LEFT, y: TOP, width: WIDTH, height: -TOP });
+    for (const [x, y, r] of [[-48, -84, 12], [-20, -90, 9], [gate + 48, -84, 13], [gate + 50, -52, 10], [gate + 22, -90, 9]]) draw(svg, "circle", { class: "plant", cx: x, cy: y, r });
+    draw(svg, "text", { x: gate / 2, y: -86, "text-anchor": "middle" }, yard);
+    draw(svg, "text", { x: LEFT + WIDTH - 10, y: street - 10, "text-anchor": "end" }, outside);
+    const ends = steps.map((step) => leaf(way, step));
+    if (way.turn) draw(svg, "path", { class: "swept", d: `M0,0 L${ends.map((end) => `${end[2]},${end[3]}`).join(" L")} Z` });
+    draw(svg, "path", { class: "wall", d: `M${LEFT},0 H-4 M${gate + 4},0 H${gate + 70}` });
+    const line = draw(svg, "line", { class: "leaf" });
+    if (way.turn) draw(svg, "circle", { class: "hinge", r: 4 });
+    const person = draw(svg, "g", { class: "you" });
+    draw(person, "ellipse", { rx: HALF.x, ry: HALF.y });
+    draw(person, "circle", { r: 15 });
+    draw(person, "text", { y: 4 }, texts.you);
+    const says = add(card, "p", "says");
+    add(card, "kb-pick", "").setAttribute("option", way.option);
+
+    const at = (event) => new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    // Or a finger scrolls the page: `touch-action` does nothing on a part of an SVG.
+    person.addEventListener("touchstart", (event) => event.preventDefault(), { passive: false });
+    person.onpointerdown = (event) => { person.setPointerCapture(event.pointerId); event.preventDefault(); };
+    person.onpointermove = (event) => {
+      if (!person.hasPointerCapture(event.pointerId)) return;
+      const { x, y } = at(event);
+      you.x = Math.min(gate + 70 - HALF.x, Math.max(LEFT + HALF.x, x));
+      you.y = Math.min(street - HALF.y, Math.max(HALF.y + 6, y));
+      show();
+    };
+    return { way, svg, person, line, says, ends };
+  });
+
+  function show() {
+    const part = byId("open").value / 100;
+    for (const { way, svg, person, line, says, ends } of cards) {
+      const [x1, y1, x2, y2] = leaf(way, part);
+      for (const [name, value] of Object.entries({ x1, y1, x2, y2 })) line.setAttribute(name, value);
+      person.setAttribute("transform", `translate(${you.x} ${you.y})`);
+      const bad = ends.some(hits);
+      svg.classList.toggle("hit", bad);
+      says.classList.toggle("bad", bad);
+      says.textContent = bad ? texts.hits : texts.misses;
+    }
+  }
+
+  let playing = false, began = 0;
+  function play(on) {
+    playing = on;
+    byId("play").textContent = on ? "❚❚" : "▶";
+    // From where it stands: the way there and back takes five seconds.
+    began = performance.now() - (Math.acos(1 - byId("open").value / 50) / Math.PI) * 2500;
+    if (on) requestAnimationFrame(tick);
+  }
+  function tick(now) {
+    if (!playing) return;
+    byId("open").value = 50 - 50 * Math.cos(((now - began) / 2500) * Math.PI);
+    show();
+    requestAnimationFrame(tick);
+  }
+  byId("play").onclick = () => play(!playing);
+  byId("open").oninput = () => { play(false); show(); };
+  for (const id of ["play", "open"]) byId(id).setAttribute("aria-label", texts.open);
+  byId("drag").textContent = texts.drag;
+  ask.covers = ways.map((way) => way.option);
+  play(!matchMedia("(prefers-reduced-motion: reduce)").matches);
+  show();
+</script>

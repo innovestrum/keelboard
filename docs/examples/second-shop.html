@@ -1,0 +1,108 @@
+<!doctype html>
+<title>Places on a map: press one to see the way to it and its numbers beside the others. One option for each place</title>
+<script type="application/json" id="example">
+{"size": [520, 290], "places": [{"option": "a", "at": [440, 170], "way": "M230,120 L425,93 L440,170", "left?": true}],
+  "home": {"name": "First shop", "at": [230, 120]}, "scale?": {"width": 100, "label": "500 m"},
+  "facts": [{"label": "Rent a month", "values": [{"option": "a", "n": 1900, "text": "€1,900"}]}],
+  "map": {"park?": ["M10,10 h60 v60 h-60 Z"], "water?": ["M0,215 L520,190"], "rail?": [], "street": ["M0,60 L520,40"], "road": ["M0,130 L520,70"]}}
+</script>
+<style>
+  #map { position: relative; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
+  svg { display: block; width: 100%; height: auto; }
+  path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .park { fill: var(--ok); fill-opacity: .2; }
+  .water { stroke: var(--accent); stroke-opacity: .28; stroke-width: 24; }
+  .rail { stroke: var(--muted); stroke-width: 2.5; stroke-dasharray: 7 4; stroke-linecap: butt; }
+  .street { stroke: var(--line); stroke-width: 3; }
+  .road { stroke: var(--line); stroke-width: 8; }
+  .way { stroke: var(--accent); stroke-width: 5; stroke-dasharray: 1 9; }
+  .home { fill: var(--text); stroke: var(--card); stroke-width: 3; }
+  .tag { position: absolute; transform: translate(-50%, 11px); padding: 0 6px; border-radius: 6px; background: var(--card); font-size: 14px; white-space: nowrap; }
+  button.place { position: absolute; transform: translate(-19px, -50%); display: flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 12px 0 5px;
+    border: 2px solid var(--accent); border-radius: 24px; background: var(--card); color: var(--text); font: inherit; font-weight: 600; line-height: 1.2; text-align: left; white-space: nowrap; cursor: pointer; }
+  button.place.left { flex-direction: row-reverse; transform: translate(calc(19px - 100%), -50%); padding: 0 5px 0 12px; }
+  button.place small { display: block; color: var(--ok); font-size: 12px; }
+  button.place i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); font-style: normal; font-size: 14px; }
+  button.place[aria-pressed=true], button.place[aria-pressed=true] :is(i, small) { background: var(--accent); color: var(--page); }
+  /* Where the page has keys, the number is one of them. */
+  button.place kb-key { width: 24px; height: 24px; margin-left: 2px; font-size: 13px; }
+  .kb-keys button.place:has(> kb-key:not([hidden])) i { display: none; }
+  #scale { position: absolute; left: 12px; bottom: 9px; border: solid var(--muted); border-width: 0 2px 2px; color: var(--muted); font-size: 12px; text-align: center; }
+  #facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px 20px; margin: 14px 0 10px; }
+  .fact span { color: var(--muted); font-size: 14px; }
+  .fact strong { display: block; margin-bottom: 4px; font-size: 24px; line-height: 1.25; }
+  .bar { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; line-height: 16px; }
+  .bar b { height: 8px; border-radius: 4px; background: var(--line); }
+  .bar.on { color: var(--text); font-weight: 700; }
+  .bar.on b { background: var(--accent); }
+  #detail { margin: 0; min-height: 1.5em; }
+  @media (max-width: 460px) { button.place { padding-right: 9px; font-size: 12px; gap: 4px; } button.place.left { padding: 0 5px 0 9px; } button.place small { font-size: 11px; } button.place i { width: 22px; height: 22px; } .tag { font-size: 12px; } }
+</style>
+<div id="map"></div>
+<div id="facts"></div>
+<p id="detail" role="status"></p>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const { size, places, home, scale, facts, map } = ask.data;
+  const add = (parent, tag, cls, text) => {
+    const made = document.createElement(tag);
+    made.className = cls;
+    if (text !== undefined) made.textContent = text;
+    parent.append(made);
+    return made;
+  };
+  const draw = (tag, attributes) => {
+    const made = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [name, value] of Object.entries(attributes)) made.setAttribute(name, value);
+    svg.append(made);
+    return made;
+  };
+  const put = (made, [x, y]) => { made.style.left = `${(x / size[0]) * 100}%`; made.style.top = `${(y / size[1]) * 100}%`; };
+  const number = (key) => ask.options.findIndex((option) => option.key === key) + 1;
+
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${size.join(" ")}`);
+  svg.setAttribute("aria-hidden", "true");
+  byId("map").append(svg);
+  for (const kind of ["park", "water", "rail", "street", "road"]) for (const d of map[kind] ?? []) draw("path", { class: kind, d });
+  const way = draw("path", { class: "way", d: "" });
+  draw("circle", { class: "home", cx: home.at[0], cy: home.at[1], r: 9 });
+  put(add(byId("map"), "div", "tag", home.name), home.at);
+  if (scale) add(byId("map"), "div", "", scale.label).id = "scale";
+  if (scale) byId("scale").style.width = `${(scale.width / size[0]) * 100}%`;
+
+  const buttons = places.map((place) => {
+    const button = add(byId("map"), "button", place.left ? "place left" : "place");
+    button.type = "button";
+    add(button, "kb-key", "").setAttribute("option", place.option);
+    add(button, "i", "", number(place.option));
+    const name = add(button, "span", "", ask.options.find((option) => option.key === place.option)?.label ?? place.option);
+    if (place.option === ask.recommended) add(name, "small", "", ask.labels?.recommended ?? "Recommended");
+    put(button, place.at);
+    button.onclick = () => { ask.answer({ choice: place.option }); show(); };
+    return button;
+  });
+
+  function show() {
+    const choice = ask.current?.choice;
+    // Before a press the map shows the place that the agent recommends, and marks nothing.
+    const seen = places.find((place) => place.option === choice) ?? places.find((place) => place.option === ask.recommended) ?? places[0];
+    places.forEach((place, i) => buttons[i].setAttribute("aria-pressed", place.option === choice));
+    way.setAttribute("d", seen.way);
+    byId("facts").replaceChildren();
+    for (const { label, values } of facts) {
+      const fact = add(byId("facts"), "div", "fact");
+      add(fact, "span", "", label);
+      add(fact, "strong", "", values.find((value) => value.option === seen.option)?.text ?? "–");
+      const most = Math.max(...values.map((value) => value.n));
+      for (const { option, n } of values) {
+        const bar = add(fact, "div", option === seen.option ? "bar on" : "bar", number(option));
+        add(bar, "b", "").style.width = `${(n / most) * 80}%`;
+      }
+    }
+    byId("detail").textContent = ask.options.find((option) => option.key === seen.option)?.detail ?? "";
+  }
+  ask.covers = places.map((place) => place.option);
+  ask.onchange = show;
+  show();
+</script>
