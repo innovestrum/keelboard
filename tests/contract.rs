@@ -1319,7 +1319,7 @@ fn a_schema_1_database_gains_blobs_and_keeps_its_asks() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
     drop(conn);
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2729,7 +2729,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     )
     .unwrap();
     conn.execute_batch(
-        "drop table problems; drop table templates; drop table projects; drop table proposals;
+        "drop table problems; drop table templates; drop table projects; drop table proposals; drop table rules;
          alter table asks drop column session; alter table asks drop column no_role;
          alter table asks drop column who; pragma user_version = 4;",
     )
@@ -2755,7 +2755,7 @@ fn a_schema_4_ask_longer_than_the_caps_lives_on() {
     let version: i64 = version(&db)
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 11, "an older build would open it");
+    assert_eq!(version, 12, "an older build would open it");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -3010,7 +3010,7 @@ fn a_schema_7_board_keeps_all_it_has_and_shuts_out_the_build_before() {
     drop(Store::open(&db).unwrap());
     assert_eq!(all(), before);
     let number = "select cast(user_version as text) from pragma_user_version";
-    assert_eq!(rows(number), ["11"]);
+    assert_eq!(rows(number), ["12"]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -5191,6 +5191,224 @@ fn an_ask_from_before_sessions_is_all_of_its_roles() {
     }
     assert_eq!(seen(&s, &at(&PROD, "one", &[])).len(), 0);
     s.settle(&*ENG, "q", Some(1), None).unwrap();
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// ---- what the owner wants to be asked about (ADR-0028) ----
+
+fn rule_of(s: &Store, role: &Role) -> Option<String> {
+    s.rule(role).unwrap()
+}
+
+/// The id of the ask that is before the owner.
+fn propose_rule(s: &mut Store, by: &Role, words: &str) -> String {
+    let proposed = s.propose_rule(by, words, Language::English).unwrap();
+    proposed.expect("a rule that isn't there yet").ask.id
+}
+
+#[test]
+fn a_rule_counts_by_the_owners_yes_on_the_page_and_in_its_project_only() {
+    let mut s = store();
+    let cafe = Role::new("sales")
+        .unwrap()
+        .of(Some(ProjectKey::new("cafe").unwrap()));
+    assert_eq!(rule_of(&s, &ENG), None);
+    let id = propose_rule(&mut s, &ENG, "Only  money.\nNothing about colours.");
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some(""), "it only waits");
+    let ask = s.ask(&id).unwrap().unwrap();
+    // The owner reads every word of it, and the board says what the yes means.
+    assert_eq!(
+        ask.doc["context"][0],
+        "The rule: “Only money. Nothing about colours.”"
+    );
+    for no in ["b", "later"] {
+        says(&mut s, &id, no);
+        assert_eq!(rule_of(&s, &ENG).as_deref(), Some(""), "{no}");
+    }
+    says(&mut s, &id, "a");
+    for role in [&ENG, &PROD] {
+        assert_eq!(
+            rule_of(&s, role).as_deref(),
+            Some("Only money. Nothing about colours.")
+        );
+    }
+    assert_eq!(rule_of(&s, &cafe), None);
+}
+
+#[test]
+fn no_agent_can_say_yes_to_a_rule_nor_reword_its_ask() {
+    let mut s = store();
+    let id = propose_rule(&mut s, &ENG, "Money");
+    let ask = s.ask(&id).unwrap().unwrap();
+    let reworded = s.push(&ENG, &id, ask.doc.clone(), Some(1));
+    assert!(
+        matches!(&reworded, Err(Error::Invalid(why)) if why.contains("rule set")),
+        "{reworded:?}"
+    );
+    let relayed = s.relay(
+        &ENG,
+        Relayed {
+            id: id.clone(),
+            version: 1,
+            choice: Some("a".into()),
+            choices: None,
+            quote: Some("Yes".into()),
+            link: None,
+            record: None,
+        },
+    );
+    assert!(matches!(relayed, Err(Error::OnlyOnPage(_))), "{relayed:?}");
+    let direct = AnswerIn {
+        via: None,
+        ..from_page(&s, &id, "a")
+    };
+    assert!(matches!(
+        s.answer_ask(&id, direct),
+        Err(Error::OnlyOnPage(_))
+    ));
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some(""));
+}
+
+#[test]
+fn of_two_rules_the_later_yes_counts_and_one_that_is_taken_back_leaves_the_one_before() {
+    let mut s = store();
+    let words = |s: &Store| rule_of(s, &ENG).unwrap();
+    let first = propose_rule(&mut s, &ENG, "First");
+    says(&mut s, &first, "a");
+    let second = propose_rule(&mut s, &PROD, "Second");
+    assert_eq!(
+        s.ask(&second).unwrap().unwrap().doc["context"][1],
+        "Until now: “First”"
+    );
+    says(&mut s, &second, "a");
+    assert_eq!(words(&s), "Second");
+    says(&mut s, &second, "b");
+    assert_eq!(words(&s), "First");
+    // The owner takes it off the board, which is no yes either.
+    says(&mut s, &second, "a");
+    s.settle(&PROD, &second, Some(3), None).unwrap();
+    s.reopen(&second).unwrap();
+    assert_eq!(words(&s), "Second", "until there is a new answer");
+    s.remove(&second, None).unwrap();
+    assert_eq!(words(&s), "First");
+
+    // None at all, by a yes as well. Once that has left the board nothing brings an older one back.
+    let none = propose_rule(&mut s, &ENG, " ");
+    says(&mut s, &none, "a");
+    assert_eq!(words(&s), "");
+    s.settle(&ENG, &none, Some(1), None).unwrap();
+    s.delete_now(&none).unwrap();
+    says(&mut s, &first, "b");
+    assert_eq!(words(&s), "");
+    // And one stays after its ask has gone.
+    let last = propose_rule(&mut s, &ENG, "Last");
+    says(&mut s, &last, "a");
+    s.settle(&ENG, &last, Some(1), None).unwrap();
+    s.delete_now(&last).unwrap();
+    assert_eq!(words(&s), "Last");
+}
+
+#[test]
+fn the_same_rule_is_the_same_ask_and_others_take_its_place() {
+    let mut s = store();
+    let first = propose_rule(&mut s, &ENG, "Money");
+    assert_eq!(propose_rule(&mut s, &ENG, " Money "), first);
+    let second = propose_rule(&mut s, &ENG, "Releases");
+    let status = |s: &Store, id: &str| s.ask(id).unwrap().unwrap().doc["status"].clone();
+    assert_eq!(
+        (status(&s, &first), status(&s, &second)),
+        (json!("withdrawn"), json!("open"))
+    );
+    // Another role's stays beside it.
+    let other = propose_rule(&mut s, &PROD, "Colours");
+    assert_eq!(status(&s, &second), "open");
+    says(&mut s, &other, "a");
+    let same = s.propose_rule(&PROD, "Colours", Language::English);
+    assert_eq!(same.unwrap(), None);
+
+    let long = "ї".repeat(500);
+    propose_rule(&mut s, &ENG, &long);
+    let refused = s.propose_rule(&ENG, &format!("{long}ї"), Language::English);
+    assert!(matches!(refused, Err(Error::Invalid(_))));
+}
+
+#[test]
+fn a_rule_has_no_word_that_the_owner_does_not_see() {
+    let mut s = store();
+    let tags: String = "ship it"
+        .bytes()
+        .map(|b| char::from_u32(0xe0000 + u32::from(b)).unwrap())
+        .collect();
+    let hidden = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{180e}\u{200b}\u{200d}\u{202e}\u{2066}\u{2800}\u{3164}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\u{fff9}\u{1bca0}\u{1d173}\u{e0100}\u{1b}\u{7f}";
+    let plain = propose_rule(&mut s, &ENG, "Money");
+    for words in [format!("Mon{tags}ey"), format!("{hidden}Money{hidden}")] {
+        assert_eq!(propose_rule(&mut s, &ENG, &words), plain, "{words:?}");
+    }
+    assert_eq!(
+        s.propose_rule(&PROD, hidden, Language::English).unwrap(),
+        None
+    );
+}
+
+/// Otherwise a later yes would bring what the owner has dropped in the chat.
+#[test]
+fn going_back_to_the_rule_that_counts_withdraws_the_one_that_waits() {
+    let mut s = store();
+    let status = |s: &Store, id: &str| s.ask(id).unwrap().unwrap().doc["status"].clone();
+    let first = propose_rule(&mut s, &ENG, "Money");
+    assert_eq!(s.propose_rule(&ENG, "", Language::English).unwrap(), None);
+    assert_eq!(status(&s, &first), "withdrawn");
+    let first = propose_rule(&mut s, &ENG, "Money");
+    says(&mut s, &first, "a");
+    let second = propose_rule(&mut s, &ENG, "Colours");
+    let same = s.propose_rule(&ENG, "Money", Language::English);
+    assert_eq!(same.unwrap(), None);
+    assert_eq!(status(&s, &second), "withdrawn");
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some("Money"));
+}
+
+/// The yes and what it changes are one write.
+#[test]
+fn a_yes_to_a_rule_that_fails_is_no_yes() {
+    let dir = blob_dir("rule-fails");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    let id = propose_rule(&mut s, &ENG, "Money");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "create trigger t before insert on events when new.kind = 'rule.set' begin select raise(abort, 'no'); end;",
+    )
+    .unwrap();
+    let yes = from_page(&s, &id, "a");
+    assert!(matches!(s.answer_ask(&id, yes.clone()), Err(Error::Db(_))));
+    assert!(s.answer(&id).unwrap().is_none());
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some(""));
+    conn.execute_batch("drop trigger t").unwrap();
+    s.answer_ask(&id, yes).unwrap();
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some("Money"));
+    drop((s, conn));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Schema 12 is schema 11 with one more table.
+#[test]
+fn a_schema_11_board_has_no_rule_and_can_get_one() {
+    let dir = blob_dir("v11");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    drop(s);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute_batch("drop table rules; pragma user_version = 11;")
+        .unwrap();
+    drop(conn);
+    let mut s = Store::open(&db).unwrap();
+    assert!(s.ask("q").unwrap().is_some());
+    assert_eq!(rule_of(&s, &ENG), None);
+    let id = propose_rule(&mut s, &ENG, "Money");
+    says(&mut s, &id, "a");
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some("Money"));
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }

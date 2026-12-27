@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-26, [#165 decision](https://github.com/innovestrum/keelboard/issues/165#issuecomment-8081062968))
 - Issue: #165, and #166 for the licence texts. The owner's words (voice calls, 2026-12-26): ready-made programs, Mac and Linux first, Windows later ([#164](https://github.com/innovestrum/keelboard/issues/164)). The first public release is a word of its own, in chat
 - Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): [the first start](#the-first-start) gets the program by itself. That nothing has to be set up is the owner's word ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)); how it is done here is new
+- Changed by #176, accepted (owner, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): the README's Install for after the release is the one that is there, without its paragraph on building. The set-up is `/keelboard:settings` ([0022](0022-set-up-with-the-plugin.md))
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
@@ -39,7 +40,7 @@ GitHub [ends its Intel Macs in the autumn of 2027](https://github.com/actions/ru
 
 ### Getting it
 
-`plugin/get.sh [<folder>]`, about 100 lines of shell that need `curl`. It is part of the plugin, so it is there where the user has the plugin, and somebody can read it first. [The first start](#the-first-start) and `/keelboard:setup` call it ([0022](0022-set-up-with-the-plugin.md)).
+`plugin/get.sh [<folder>]`, about 100 lines of shell that need `curl`. It is part of the plugin, so it is there where the user has the plugin, and somebody can read it first. [The first start](#the-first-start) and `/keelboard:settings` call it ([0022](0022-set-up-with-the-plugin.md)).
 
 - **It picks the file, compares its checksum, starts it once with `--version`,** and only then renames it to `keelboard`. A rename leaves the program that runs its own file. If anything fails, the old one stays.
 - **The licence texts come with it** (#168), as `keelboard-LICENSES.txt` in the same folder, and the script says where they are. Both files are fetched and compared before either is put in place, the texts first. So a new program is never without its texts. If the second rename fails, the old program stays with the new texts beside it, the script says so, and a second try mends it.
@@ -59,7 +60,7 @@ Install the plugin, open Claude Code, and the board is there. The plugin holds n
 - **A failure is one line too,** with the reason, and it isn't said again until the reason is another one. Otherwise everybody without a network, or everybody at all before the first release, would have it in each session. What `get.sh` and `curl` said in full is in the plugin's own folder, `~/.claude/plugins/data/keelboard-keelboard/log`.
 - **It tries at most once an hour, for the whole computer,** and only when a session opens. An hour, because a network is mostly back by then and a try without a release is one small request; and because a slow download has to be over before another session begins one: `get.sh` gives each of its three files 500 seconds, and as many again for second tries. A line below 10 KB a second is too slow for that.
 - **Two sessions at once fetch once.** Whoever makes the file `turn` in the plugin's folder looks whether the last try is old enough, and if so renames the file to `tried`, the sign of the new one. That counts for nothing after an hour, so a try that was killed is in nobody's way. The shell itself makes the file (`set -C`): the `mkdir` of Ubuntu 26.04 told two at the same moment that they had made the folder, in 108 of 400 rounds of eight (#196).
-- **A program that is there is never replaced here,** also if it comes while this one is fetched. One that is too old for the hooks, or doesn't start, on the `PATH` or in `~/.local/bin`, is named once and left: the user may have built it. `/keelboard:setup` brings a newer one with their yes.
+- **A program that is there is never replaced here,** also if it comes while this one is fetched. One that is too old for the hooks, or doesn't start, on the `PATH` or in `~/.local/bin`, is named once and left: the user may have built it. `/keelboard:settings` brings a newer one with their yes.
 - **With nobody at the session** (`claude -p`, CI, the Agent SDK) nothing is fetched, by the rule of 0024, and no line is used up. Nor in Claude Code's cloud sessions, where nobody could open the board.
 - **Installing the plugin is the user's yes, so they have to know it before.** The README says it above the command, and the plugin's description says it. The place is written down in the plugin: `KEELBOARD_DOWNLOAD_URL` doesn't count here, since a project can bring variables along for its own agents. That is order, not a wall: other variables lead `curl` or the shell elsewhere too, and a project that the user trusts can run any command anyway. What the checksum is worth is [below](#what-a-checksum-is-worth).
 - **The two hosts** stand in `plugin.json` too, under [`network`](https://code.claude.com/docs/en/plugins/manifest-reference). It only declares them, and `claude plugin validate` lists them: nothing is allowed or blocked by it.
@@ -114,36 +115,7 @@ Only what is ticked has happened. Each step is a person's, or an agent's after t
 4. `gh run download <run> -n keelboard-programs`, then `sha256sum -c SHA256SUMS`. Look into `LICENSES.txt`: its first line has the version of the release.
 5. `gh release create v0.1.0 --draft --target <commit of the run>` with the six files: the four programs, `LICENSES.txt` and `SHA256SUMS`. Look at it. **Publishing the draft makes it public:** the tag, the six files and the text. It can be deleted, but copies stay, and with immutable releases `v0.1.0` can't be used a second time.
 6. `sh plugin/get.sh` on a Mac and on Linux, as a user does it. From then on it finds the newest release by itself.
-7. A PR puts `0.2.0-dev` on `main`, and the text below in place of the README's Install. Between step 2 and this one nothing else is merged.
-
-The README's Install from then on:
-
-```markdown
-## Install
-
-keelboard is a page on your own computer where Claude Code's questions wait for you. It works on a Mac
-and on Linux.
-
-The plugin itself is a few small files. **When you open Claude Code after that, it downloads the program:**
-one file of about 5 MB, from [keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases)
-into `~/.local/bin`. Then it starts the board. [More about that](docs/agents.md#the-first-start).
-
-In a terminal, once for all your projects:
-
-~~~sh
-claude plugin marketplace add innovestrum/keelboard
-claude plugin install keelboard@keelboard
-~~~
-
-Then open Claude Code in any project. Above the reply to your first or second message it says where the
-board is. From then on the questions from every project are there, and each one says which project it is
-from. You can also look at one project alone.
-
-**You want to open the board on your phone too?** Type `/keelboard:setup` in Claude Code. Your phone needs a
-key, this computer doesn't.
-
-You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
-```
+7. A PR puts `0.2.0-dev` on `main` and takes the paragraph under `TODO(ADR-0023)` out of the README's Install: what is left is true from then on. Between step 2 and this one nothing else is merged.
 
 No image goes to a registry, and nothing to crates.io.
 

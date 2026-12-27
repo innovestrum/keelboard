@@ -1098,3 +1098,24 @@ fn a_start_that_would_migrate_the_board_backs_it_up_first_or_does_not_start() {
     import(&dir.at("to"), QUOTA, &first).unwrap();
     assert_eq!(contents(&dir.board("to")).2, contents(&dir.board("live")).2);
 }
+
+/// Agents get a rule as an instruction (ADR-0028), so an archive brings none that the board wouldn't take.
+#[test]
+fn the_rule_of_a_project_comes_along_and_one_that_hides_a_word_does_not() {
+    let dir = Dir::new();
+    let mut s = dir.board("from");
+    let asked = s.propose_rule(&ENG, "Money", keelboard::Language::English);
+    let id = asked.unwrap().unwrap().ask.id;
+    s.answer_ask(&id, template::from_page(&s, &id, "a"))
+        .unwrap();
+    drop(s);
+    export(&dir.at("from"), &dir.at("good")).unwrap();
+    import(&dir.at("to"), QUOTA, &dir.at("good")).unwrap();
+    assert_eq!(dir.board("to").rule(&ENG).unwrap().unwrap(), "Money");
+    sql(
+        &dir.at("from").join("board.db"),
+        "update rules set words = 'Money' || char(8203)",
+    );
+    export(&dir.at("from"), &dir.at("bad")).unwrap();
+    assert!(import(&dir.at("refused"), QUOTA, &dir.at("bad")).is_err());
+}

@@ -27,7 +27,7 @@ mod running;
 mod upgrade;
 
 pub(crate) use place::{enter, would_be};
-pub use place::{join, leave_out, place, Member, Place};
+pub use place::{join, join_with, leave_out, part, place, Member, Place, Was};
 pub use running::{StartError, Started, StopError, Stopped};
 pub use upgrade::{upgrade, UpgradeError, Upgraded};
 
@@ -50,6 +50,9 @@ struct Record {
     /// Left out, or disconnected from the board of its own. The asks are kept for the next time.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     off: bool,
+    /// The key of the project that this folder is a part of, by the owner's word (ADR-0025).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    part_of: Option<String>,
 }
 
 impl Record {
@@ -58,6 +61,7 @@ impl Record {
             project,
             settings: Settings::new(),
             off: false,
+            part_of: None,
         }
     }
 }
@@ -78,6 +82,14 @@ pub enum ConnectError {
     TooWide(String),
     #[error("{0} is no project: neither the home folder nor / nor a temporary folder is one")]
     NoProject(String),
+    #[error(
+        "{0} is on no board, so nothing can be one project with it: `keelboard join` there first"
+    )]
+    NoWhole(String),
+    #[error("both folders are one project already: {0}")]
+    OneProject(String),
+    #[error("{0} is a project of its own already")]
+    NoPart(String),
     #[error("{path}: {source}")]
     File { path: String, source: io::Error },
     #[error("{0} can't be read, so it isn't known whose board that is. Mend it, or move its folder away")]
@@ -180,8 +192,7 @@ pub fn connect(folder: &Path, changes: &Changes) -> Result<Project, ConnectError
             dir: place::dir_of(&root, &folder)?,
             record: Record {
                 settings: named(&folder),
-                project: folder,
-                off: false,
+                ..Record::new(folder)
             },
         },
     };
@@ -480,9 +491,8 @@ mod tests {
         Project {
             dir: "/h/.keelboard/x".into(),
             record: Record {
-                project: folder.into(),
                 settings: settings.collect(),
-                off: false,
+                ..Record::new(folder.into())
             },
         }
     }

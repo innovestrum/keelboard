@@ -355,7 +355,7 @@ fn a_failure_is_said_once_and_tried_again_after_an_hour() {
     new.open(&shop);
     let told = new.is_told(&shop);
     assert!(
-        told.contains("there is no ready-made program") && told.contains("/keelboard:setup"),
+        told.contains("there is no ready-made program") && told.contains("/keelboard:settings"),
         "{told}"
     );
     // As without the plugin.

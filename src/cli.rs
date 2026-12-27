@@ -41,6 +41,10 @@ and puts each project on it, so nobody needs these:
                                       ~/.local/bin. If it can't open the board, all stays as it was
        keelboard join                 in a project's folder: put it on the board. It takes the settings
                                       KEELBOARD_PROJECT_NAME, KEELBOARD_REF_LINKS and KEELBOARD_ROLE_NAME
+       keelboard join --with <folder>       in a project's folder: make it one project with that one.
+                                      --apart in place of it makes it one of its own again
+       keelboard rule                 in a project's folder: what the owner wants to be asked about there.
+                                      rule set <words> and rule clear ask them, on the board, to change it
        keelboard disconnect           in a project's folder: leave it alone. The asks are kept
        keelboard connect              in a project's folder: give it a board of its own, and start that. It
                                       takes settings and --import too
@@ -102,12 +106,14 @@ pub enum UsageError {
     /// Of an agent's command. The text names no argument.
     #[error("{0}")]
     Agent(String),
-    #[error("the command is: hook start-board, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
+    #[error("the command is: hook start-board, hook tell-rule, hook say-where, hook ask-user-question --wait <time>, a time such as 8h, or hook chat-went-on")]
     Hook,
     #[error(
         "connect, board and join take settings such as KEELBOARD_LANGUAGE=uk, each once. connect and board also take --import <file>, which fills a new board and so goes without KEELBOARD_URL"
     )]
     Connect,
+    #[error("join takes settings such as KEELBOARD_PROJECT_NAME=Shop, or one of these alone: --with <folder>, --apart")]
+    Join,
     #[error("{0} takes one file")]
     OneFile(&'static str),
     #[error("{0} takes one role: up to 32 lower-case letters, digits and -, starting with a letter, and not `owner`")]
@@ -193,9 +199,7 @@ impl Command {
         }
         match name.to_str() {
             Some("doctor") => no_arguments("doctor", args).map(|()| Command::Doctor),
-            Some("join") => {
-                connect::parse_join(args).map(|c| Command::Project(ProjectCommand::Join(c)))
-            }
+            Some("join") => connect::parse_join(args).map(Command::Project),
             Some("board") => {
                 connect::parse(args).map(|c| Command::Project(ProjectCommand::Board(c)))
             }

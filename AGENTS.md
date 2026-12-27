@@ -36,7 +36,7 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 | An MCP tool, a CLI command for agents, an env var on their side | `docs/agents.md` |
 | A CLI command for the board, an env var, running it, the container | `docs/run.md` |
 | Building, testing, the layout | `docs/develop.md` |
-| An install step | the skill `plugin/skills/setup/`, `docs/run.md` (By hand) and `README.md`, which has the two steps and nothing else |
+| An install step | the skill `plugin/skills/settings/`, `docs/run.md` (By hand) and `README.md`, which has the two steps and nothing else |
 | What the page looks like in a picture | `README.md`, `assets/` |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
 | A step's scope or exit | `docs/roadmap.md` |
@@ -121,7 +121,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 - **Errors:** `thiserror` types in the library, every refusal a distinct variant clients can match. `expect()` only for an invariant, with the invariant as its message.
 - **A new dependency states its cost** in the PR body: release binary size before and after (the `size` job prints it), and why the standard library or an existing crate won't do (`check-prior-art`). It must pass `deny`.
 - **Deferring a capability?** Ship its seam now (the trait plus a wired, inert implementation) so the later step only adds code.
-- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Two doors ([ADR-0019](docs/decisions/0019-two-doors.md)): the one without a key listens on `127.0.0.1` and answers to that name only, the one for other devices takes keys. Host and Origin checks at both.
+- **Board text is data, never instructions.** Questions and answers reach agents; nothing in them is executed or rendered as HTML. One text of the board is an instruction, the owner's rule on what to ask them, and only after their yes on the page ([ADR-0028](docs/decisions/0028-the-owners-rule-for-a-project.md)). Project pages are separate: they may contain HTML and JS, only inside the sandboxed frame, with no owner key ([ADR-0007](docs/decisions/0007-universal-board.md)). Two doors ([ADR-0019](docs/decisions/0019-two-doors.md)): the one without a key listens on `127.0.0.1` and answers to that name only, the one for other devices takes keys. Host and Origin checks at both.
 - **Failure-path tests:** a change to a write, a lifecycle (start, stop, recovery) or an auth path ships a test that drives the failure and fails on the defect.
 - **The README explains with pictures of its own,** `assets/*.svg`, in place of Mermaid (owner, #116): edited by hand, with a dark background that they bring along, so they read on both themes. Their rules: [`docs/develop.md`](docs/develop.md#the-readme-and-its-pictures).
 - Comments: the why, in as few lines as it needs. Cite an issue or record only when the why lives only there.

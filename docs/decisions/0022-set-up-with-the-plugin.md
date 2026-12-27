@@ -4,6 +4,7 @@
 - Issue: #141. Decided by the owner there (2026-12-26): the plugin once on the computer, `/keelboard:setup` in each project, and a board without Docker that a hook starts when Claude Code opens
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): one board for all projects. The plugin puts each project on it by itself, and `connect` is for one that is to have a board of its own
 - Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): the start hook gets a missing program by itself ([0023](0023-ready-made-programs.md#the-first-start)), so `/keelboard:setup` isn't needed for it once there is a release
+- Changed by #176 (that there is one command, `/keelboard:settings`, and what it is for: the owner, 2026-12-26, [#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377); how it is done: accepted, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): [the settings](#keelboardsettings-176) take the place of the set-up
 - Builds on: [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0023](0023-ready-made-programs.md)
 - Changes: in 0018 the hooks and the MCP server answered wherever the plugin is on, now only in a connected project. Of 0002, the container is the second way to run a board
 
@@ -48,18 +49,30 @@ The plugin is on in every project. In one that isn't connected its hooks do noth
 - **Only one board on a data directory.** From its start to its end it keeps a file there locked, `board.pid`, and a second one is refused, also one that is started by hand. Where a filesystem can't lock, as on some mounts, nothing refuses it. Once its doors are open it writes its process id and its port into it. So whoever finds the file locked has found the board: `keelboard stop` ends that process, and what is left over without the lock counts for nothing.
 - **A newer program** takes effect once the board is started again. `doctor` compares the two numbers.
 
-### `/keelboard:setup`
+### `/keelboard:settings` (#176)
 
-A skill that only the user can start, by typing it. It says what it will do and asks once, with two questions: whether to do it, and who opens the board, only this computer (recommended) or other devices too. Then it fetches the program with `get.sh` (0023), connects the project, checks what it has opened, and puts a first ask on the board: which decisions the user wants to be asked about. The answer becomes the line in `CLAUDE.md` or `AGENTS.md`, so the project's file changes by the user's own word.
+Until #176 this was `/keelboard:setup`, once in each project and later once on the computer. With one board that starts by itself nothing is left to set up, so the command is for changing something, and for a computer where the program can't be downloaded.
 
-- **Without asking it only looks.** It never opens a port to a network without the answer to that question, never makes or reads a key, never answers an ask, and changes no shell profile.
+A skill that only the user can start, by typing it, and a conversation, not a form. It shows how the board is for this project, asks one question, what to change, and does that. What is fine costs no question.
+
+| The user wants | It uses |
+|---|---|
+| to say what they are asked about | `keelboard rule` ([0028](0028-the-owners-rule-for-a-project.md)) |
+| other templates, or one adapted | `keelboard template` ([0017](0017-templates.md)) |
+| other devices | the outside door with its key, as in 0019. The user makes the key in a terminal of their own |
+| the project left out, or a board of its own | `keelboard disconnect`, `join`, `connect` |
+| another name, or two folders as one project | `keelboard join` ([0025](0025-one-board-for-all-projects.md#two-folders-as-one-project-176)) |
+| to know what is wrong | `keelboard doctor` |
+| a newer program | `get.sh` into a folder of its own, and `keelboard upgrade` from there ([0027](0027-upgrade-of-a-board-in-use.md)) |
+
+- **It begins with what is there.** `doctor` runs as the skill opens, through `run.sh`, so the first reply needs no call. Claude Code shows no skill whose command fails or isn't allowed by its own `allowed-tools`: `run.sh doctor` therefore ends with 0 whatever it finds, and says so if there is no program. The rule there has to be the command letter for letter, with its quotes; tried with 2.1.358, by hand and in auto mode.
+- **It changes only what the user asks for.** It never opens a port to a network without that, never makes or reads a key, never answers an ask, never writes a word into the rule that the user hasn't said, and changes no shell profile.
 - **The program goes to `~/.local/bin`.** Where that isn't on the `PATH`, the plugin looks there by itself. The desktop app reads the `PATH` only when it starts, so without this it would have to be opened again.
 - **While there is no release,** `get.sh` finds nothing. The skill looks for that first, and offers the build with Rust, or stops before it asks anything.
-- **Other devices:** the outside door with its key, as in 0019. The user makes the key in a terminal of their own.
 
 ### `keelboard doctor`
 
-It looks at four things and says for each what to do. Exit code 1 if one is wrong.
+It looks at four things and says for each what to do. Exit code 1 if one is wrong. Beside them it says how the project is set (#176): its name and folders, the owner's rule, the templates, the language of the page.
 
 | It looks at | And finds |
 |---|---|
@@ -104,4 +117,4 @@ It looks at four things and says for each what to do. Exit code 1 if one is wron
 
 ## Compliance
 
-`tests/connect.rs` and `tests/plugin.rs` hold: a project that isn't connected starts and sends nothing; the board outlives the session that started it; two at once give one; a failed start is said and ends in time; a stopped project's questions don't reach another board on its port; an export is taken over. `tests/doctor.rs` runs the checks of both doors. A review refuses a line in the skill that opens a port, makes a key or answers an ask without the user, and any reading of a connection out of the project's files.
+`tests/connect.rs` and `tests/plugin.rs` hold: a project that isn't connected starts and sends nothing; the board outlives the session that started it; two at once give one; a failed start is said and ends in time; a stopped project's questions don't reach another board on its port; an export is taken over. `tests/doctor.rs` runs the checks of both doors. `tests/settings.rs` holds that the skill gets what there is whatever is wrong, and `tests/plugin.rs` that its command is the one it is allowed. A review refuses a line in the skill that opens a port, makes a key or answers an ask without the user, and any reading of a connection out of the project's files.

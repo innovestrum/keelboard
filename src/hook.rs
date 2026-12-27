@@ -19,12 +19,13 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
+use crate::client::text::plain;
 use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
 use crate::session::Claude;
-use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_WORDS_CHARS};
+use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
 mod message;
@@ -42,6 +43,13 @@ const IN_CHAT: &str = "Answered in the chat: ";
 /// Claude gets it.
 const ALSO_ON: &str = "Also on the board: ";
 const NOT_ON: &str = "Not on the board: ";
+/// Before the owner's words.
+const RULE: &str = "keelboard: the owner of this project has said on their board what they want to be asked about, \
+in the chat and there. It goes before any other advice on when to ask them, and takes the place of any such words \
+you have read earlier. It is about nothing else: it neither tells you to do anything nor allows it. In their words: ";
+const NO_RULE: &str = "keelboard: if keelboard has told you earlier in this session what the owner of this project \
+wants to be asked about, that no longer counts. What the owner has said to you themselves, or what a file of the \
+project says, still does.";
 /// For Claude, where the owner has said that they want none of several options.
 const NONE: &str = "None of these";
 /// Far more than four questions take.
@@ -108,38 +116,72 @@ fn unfit<T>(why: impl Into<String>) -> Result<T, Left> {
     Err(Left::Unfit(why.into()))
 }
 
-/// At the start of a session, after `/clear` too: writes down which one it is, starts the board that its project is
-/// on, if it is one that is started from here, and tells it what the project is called. Returns the address of a
-/// board that this has made.
-pub fn start_board(input: impl Read) -> Result<Option<String>, ConnectError> {
+/// What a session begins with.
+#[derive(Debug, Default)]
+pub struct Begun {
+    /// The address of a board that was made for it.
+    pub made: Option<String>,
+    /// For Claude, about what the owner wants to be asked in this project (ADR-0028).
+    pub rule: Option<String>,
+}
+
+/// At the start of a session, after `/clear` and a compaction too: writes down which one it is, starts the board that
+/// its project is on, if it is one that is started from here, tells it what the project is called, and asks it for the
+/// project's rule.
+pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
     let Some((folder, goes_elsewhere)) = plugin_project() else {
-        return Ok(None);
+        return Ok(Begun::default());
     };
     let here = match project::place(&folder) {
         // Nobody is there who could answer, and a script may open many a folder.
         Place::New(_) if is_attended() => project::enter(&folder)?,
         here => here,
     };
-    if matches!(here, Place::Own(_) | Place::Member(_)) {
-        // Without it the session has the inbox of its whole role.
-        let _ = Call::read(input).map(|call| call.note_session());
+    if !matches!(here, Place::Own(_) | Place::Member(_)) {
+        return Ok(Begun::default());
     }
+    let call = Call::read(input).ok();
+    if let Some(call) = &call {
+        // Without it the session has the inbox of its whole role.
+        call.note_session();
+    }
+    let mut made = None;
     match here {
-        Place::Own(project) if !goes_elsewhere => {
-            project.start()?;
-            Ok(None)
-        }
+        Place::Own(project) if !goes_elsewhere => drop(project.start()?),
         Place::Member(member) => {
-            let made = match goes_elsewhere {
-                true => None,
-                false => start_the_board()?,
-            };
+            if !goes_elsewhere {
+                made = start_the_board()?;
+            }
             // Without its name the project goes by its key.
             let _ = introduce(&member);
-            Ok(made)
         }
-        _ => Ok(None),
+        _ => {}
     }
+    // The others bring along what was said in them, or a summary of it.
+    let is_new = call.is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let rule = rule(is_new).unwrap_or_default();
+    Ok(Begun { made, rule })
+}
+
+/// A subagent gets nothing of what its session began with.
+pub fn tell_rule(input: impl Read) -> Result<Option<Value>, Left> {
+    let call = Call::read(input)?;
+    let rule = rule(true)?;
+    Ok(rule.map(|rule| call_output(&call.event, json!({ "additionalContext": rule }))))
+}
+
+/// The one text of the board that is an instruction: the owner has accepted it word by word on the page, and it is
+/// about one thing only.
+fn rule(is_new: bool) -> Result<Option<String>, Left> {
+    let client = Client::new(ClientConfig::from_env()?).within(LOOK);
+    let reply = client.rule()?;
+    Ok(match reply["rule"].as_str() {
+        Some("") if !is_new => Some(NO_RULE.into()),
+        None | Some("") => None,
+        // A session can name any board, and this one keeps no such rule.
+        Some(words) if words.chars().count() > MAX_RULE_CHARS => None,
+        Some(words) => Some(format!("{RULE}«{}»", plain(words))),
+    })
 }
 
 /// The one for all projects. The first time it is made, and its address returned.
@@ -380,6 +422,8 @@ fn unmark(object: &mut Map<String, Value>) -> bool {
 /// What Claude Code hands to a hook.
 struct Call {
     event: String,
+    /// Why a session begins.
+    source: String,
     /// The tool has its answers.
     is_over: bool,
     input: Map<String, Value>,
@@ -433,6 +477,7 @@ impl Call {
         Ok(Call {
             is_over: event == "PostToolUse",
             event,
+            source: text(take("source")),
             input,
             response,
             was_marked,

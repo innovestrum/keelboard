@@ -14,11 +14,13 @@ use super::agent::{note, say, Arguments};
 use super::{Command, UsageError};
 use crate::client::text::plain;
 use crate::hook::{
-    ask_user_question, chat_went_on, question_in_text, say_where, start_board, Left,
+    ask_user_question, chat_went_on, question_in_text, say_where, start_board, tell_rule, Begun,
+    Left,
 };
 
 pub(super) const HELP: &str = "\
 usage: keelboard hook start-board
+       keelboard hook tell-rule
        keelboard hook say-where
        keelboard hook ask-user-question --wait <time>
        keelboard hook chat-went-on
@@ -28,7 +30,8 @@ For Claude Code's plugin, which starts them. Each reads the hook's JSON on stand
 standard error what was in the way. In a project that the owner has left out they do nothing.
 
 start-board starts the board, if it doesn't run, and tells it the project's name. If it can't, the owner
-sees why. It also writes down in ~/.keelboard which session this is, so that an answer finds it.
+sees why. It also writes down in ~/.keelboard which session this is, so that an answer finds it, and tells
+Claude what the owner wants to be asked about in this project. tell-rule does that for a subagent.
 
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
@@ -50,6 +53,7 @@ const WAKES: u8 = 2;
 #[derive(Debug, PartialEq, Eq)]
 pub enum HookCommand {
     StartBoard,
+    TellRule,
     SayWhere,
     AskUserQuestion { wait: Duration },
     ChatWentOn,
@@ -68,6 +72,7 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Usa
         ("ask-user-question", Some(wait)) => Ok(HookCommand::AskUserQuestion { wait }),
         ("question-in-text", Some(wait)) => Ok(HookCommand::QuestionInText { wait }),
         ("start-board", None) => Ok(HookCommand::StartBoard),
+        ("tell-rule", None) => Ok(HookCommand::TellRule),
         ("say-where", None) => Ok(HookCommand::SayWhere),
         ("chat-went-on", None) => Ok(HookCommand::ChatWentOn),
         _ => Err(UsageError::Hook),
@@ -95,6 +100,13 @@ impl HookCommand {
             }
             HookCommand::ChatWentOn => chat_went_on(input, say)?,
             HookCommand::StartBoard => start_with_the_session(input),
+            HookCommand::TellRule => match tell_rule(input) {
+                Ok(Some(rule)) => say(&rule).map_err(Left::Input)?,
+                Ok(None) => {}
+                Err(e) => note(&format!(
+                    "the subagent begins without the project's rule: {e}"
+                )),
+            },
             HookCommand::QuestionInText { wait } => {
                 eprintln!("{}", plain(&question_in_text(input, wait)?));
                 return Ok(ExitCode::from(WAKES));
@@ -104,13 +116,24 @@ impl HookCommand {
     }
 }
 
-/// Both are the owner's matter: it is said to them and not to Claude.
+/// How the board is, is said to the owner and not to Claude. The project's rule is for Claude.
 fn start_with_the_session(input: impl io::Read) {
-    let said = match start_board(input) {
-        Ok(None) => return,
+    let begun = start_board(input);
+    let said = match &begun {
+        Ok(Begun { made: None, .. }) => None,
         // Once on a computer, or nobody would know where it is before the first question.
-        Ok(Some(url)) => format!("keelboard: from now on Claude's questions from all your projects are on your board too, at {url}. To leave a project out: `keelboard disconnect` in its folder"),
-        Err(e) => format!("keelboard: the board didn't start, so questions are in the chat only. The reason: {}. /keelboard:setup looks after it", plain(&e.to_string())),
+        Ok(Begun { made: Some(url), .. }) => Some(format!("keelboard: from now on Claude's questions from all your projects are on your board too, at {url}. To leave a project out: `keelboard disconnect` in its folder")),
+        Err(e) => Some(format!("keelboard: the board didn't start, so questions are in the chat only. The reason: {}. /keelboard:settings looks after it", plain(&e.to_string()))),
     };
-    let _ = say(&json!({ "systemMessage": said }));
+    let mut output = json!({});
+    if let Some(said) = said {
+        output["systemMessage"] = said.into();
+    }
+    if let Some(rule) = begun.ok().and_then(|begun| begun.rule) {
+        output["hookSpecificOutput"] =
+            json!({ "hookEventName": "SessionStart", "additionalContext": rule });
+    }
+    if output != json!({}) {
+        let _ = say(&output);
+    }
 }

@@ -1,6 +1,6 @@
 # Run a board
 
-For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is `/keelboard:setup` in Claude Code, as the [README](../README.md#install) has it. This is the same by hand, and all that comes after it.
+For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is the plugin for Claude Code, as the [README](../README.md#install) has it; `/keelboard:settings` there does most of what is here, in a conversation. This is the same by hand, and all that comes after it.
 
 - [By hand](#by-hand), or in a [container](#container), and [from one to the other](#from-docker-to-this-computer)
 - [Who gets in](#who-gets-in), [other devices](#let-other-devices-in) and their [keys](#keys), and [the keyboard](#answer-with-the-keyboard) on the page
@@ -31,6 +31,8 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 |---|---|
 | `keelboard disconnect` | leaves the project out: no board, no line in the chat. Its asks are kept |
 | `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS` and `KEELBOARD_ROLE_NAME` |
+| `keelboard join --with ../shop-api` | makes this folder [one project](#two-folders-as-one-project) with that one; `--apart` undoes it |
+| `keelboard rule` | what you want to be [asked about](agents.md#what-you-are-asked-about) here; `rule set "…"` and `rule clear` ask you on the board to change it |
 | `keelboard connect` | gives it [a board of its own](#more-than-one-board) |
 
 - **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called, and `_sessions/`, which says which sessions of Claude Code are open. Nothing is in a project itself, so nobody else in a team gets it with the code.
@@ -38,6 +40,14 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 - **If you move or rename a project's folder,** it is a new project, unless you change its path in its `project.json` first.
 - **A command finds the project by the folder** you are in. A `KEELBOARD_*` variable of your terminal goes before a setting.
 - **Without a project,** `KEELBOARD_DATA_DIR=~/keelboard-data keelboard` serves a board in this terminal, until Ctrl-C. Without the variable its data goes to `./data`.
+
+### Two folders as one project
+
+`keelboard join --with <folder>`, in the folder that is to go along. From then on its sessions ask in the name of the other one, with its rule and its templates, and each of the two reads the answers to both. Leaving one out leaves out both.
+
+- **What the folder had asked before** stays on the board under its old name, and you still see it there. But no agent reads new answers to it: answer what is open first. `keelboard mine` in the folder lists it.
+- **`keelboard join --apart`** makes the folder a project of its own again, with all that it had. What it asked meanwhile stays with the other one.
+- **If it had [a board of its own](#more-than-one-board),** it isn't used any more: no agent reads answers there, to open questions either. One that was started from here is stopped, one in Docker goes on running. All that is on it is kept, and after `--apart` `keelboard connect` brings it back.
 
 ## Container
 
@@ -216,7 +226,7 @@ docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:
 
 ### Upgrade
 
-Type `/keelboard:setup` and ask for a newer one, or [get the program](agents.md#install-it) into a folder of its own and let it take over. In a clone of the repository:
+Type `/keelboard:settings` and ask for a newer one, or [get the program](agents.md#install-it) into a folder of its own and let it take over. In a clone of the repository:
 
 ```sh
 new=$(mktemp -d)
@@ -307,7 +317,7 @@ Exit codes of the board's own commands: 0 done, 1 refused or failed, 2 a bad com
 
 ## More than one board
 
-The one board is for all projects. To keep one apart, with its own page, keys, backups and settings, run `keelboard connect` in its folder: it gets a board on the next free port, and its asks go there from then on. Settings go behind it, as behind `keelboard board`; in that folder `start`, `stop`, `export`, `backups` and the commands for [keys](#keys) are about this board. `keelboard join` puts the project back on the one for all. What a board holds stays on it.
+The one board is for all projects. To keep one apart, with its own page, keys, backups and settings, run `keelboard connect` in its folder: it gets a board on the next free port, and its asks go there from then on. That board has no [rule](agents.md#what-you-are-asked-about) and only the three templates of the start: say again what is to count there. Settings go behind it, as behind `keelboard board`; in that folder `start`, `stop`, `export`, `backups` and the commands for [keys](#keys) are about this board. `keelboard join` puts the project back on the one for all. What a board holds stays on it.
 
 In Docker such a project gets a container with a name, a volume and a port of its own:
 
