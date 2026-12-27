@@ -64,7 +64,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 
 - **`page` in the reply is the address of the ask.** The agent gives it to the owner in the chat. A draft has none.
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
-- **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. Agents [save templates of their own](#templates-that-agents-write); three are there from the start:
+- **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. A project has [a set of them](#the-templates-of-a-project); three are there from the start:
   - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
   - **`gallery`** is for "which one?" among pictures, clips or sounds: `{"items": [{"file": {"path": "a.png"}, "caption": "With a photo", "option": "a"}]}`. `caption` and `option` can be left out. One picture is large and the others stand in a row with it, where the window has the most room; none is drawn larger than its own pixels, so send screenshots in full size.
   - **`table`** is for a decision by numbers: `{"head": ["Who pays", "Left for us"], "rows": [["The customer", "86,400"], ["The shop", "78,000"]], "options": ["a", "b"]}`, one option's key for each row; `caption` and `note` may be there too.
@@ -88,22 +88,27 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 | 5 | The role, its token, the address or the board's version is wrong, or this isn't allowed: that takes a person |
 | 6 | `--wait`: the time is over, nothing new |
 
-### Templates that agents write
+### The templates of a project
 
-When no template fits a question, the agent writes the form that the question needs, and every later session uses it by its name ([ADR-0017](decisions/0017-templates.md)):
+Each project has a set of templates, `compare`, `gallery` and `table` from the start, and its asks can name no others: `unknown_template` says which there are. An ask that none of them fits goes up without `template` and `data`. **A changed or a new one comes into the set only by the owner's yes on the board** ([ADR-0017](decisions/0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)). So an agent writes one when the owner wants it, and not by itself:
 
 ```sh
+keelboard template list                              # the set, each with what it is for and an example of its data
 keelboard template guide                             # how to write one: 5 KB of text, the only command that prints no JSON
 keelboard template try seats.html --data ask.json    # {"open":"seats.try.html"}
-keelboard template save seats seats.html             # {"name":"seats","version":1}
-keelboard template list                              # each with what it is for and an example of its data
+keelboard template save seats seats.html --data ask.json
+                                                     # {"name":"seats","version":1,"state":"proposed","ask":"template-seats-1","page":…}
+keelboard inbox --wait 8h                            # "choice": "a" is the owner's yes
 keelboard push hall-friday ask.json                  # "template": "seats", "data": {…} in the ask
 ```
 
+- **`save` puts up an ask,** in the board's own words and the language of the page. The owner sees the template in it with the ask of `--data`, or with the example in its file. If that example names files, `--data` has to be there, with real ones. What they press in the example is no answer. `remove` asks in the same way.
+- **The yes counts from the moment of the answer,** and only from the board's page: `relay` is refused (`only_on_page`). Settle the ask like any other. Until then, and after a reopening, the owner can change their mind, and the set follows.
+- **Each project has its own set,** and one project's yes changes no other's. Templates that were saved before there were sets are in the set of every project that the board knew at the upgrade.
 - **An example** is [free-delivery.html](examples/free-delivery.html), the form with the slider in the README. `keelboard template try` opens it with the data it brings.
 - **A template is one HTML file** with its own CSS and JS, up to 1 MiB. Its `<title>` says what it is for, and `<script type="application/json" id="example">` shows its `data`. It runs in a sandboxed frame and loads nothing from the internet.
 - **`guide` and `try` need no board and no token.** `try` writes one file that works in any browser. A bar in it shows what would be sent and what is refused, and plays the owner: another option, words taken away, the ask opened again or corrected. For a real correction `ask.json` is a list of two asks, before and after. It never reads a file that the template's own example names. The file runs the template's code without the board's headers, so try another agent's template only with data that may be seen.
-- **Every role may replace or remove a template,** and the event log says who did. Nothing brings the old file back once no ask or answer needs it: save it again. To replace one, `save` takes `--version` with the version that is there; without it, another file under a used name is refused. The three that are built in are version 0.
+- **Under a name of the set, `save` takes `--version`** with the version that is there; without it, another file is refused. The three that are built in are version 0. Once a yes has replaced a template and its ask has left the board, nothing brings the old file back but to save it again.
 - **An ask keeps the version it was pushed with,** also after the template is changed or removed. To show an open ask with a mended template, push it again with `--version`. `template read seats --version 1` gives an older one while an ask or a sent answer on the board has it. What the owner has marked and not sent doesn't keep it.
 - **`template read table --out mine.html`** is a way to start from one of ours. It writes over no file that has something else in it, and only one whose name ends in `.html`.
 
@@ -198,7 +203,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `relay` | `id`, `version`, and `quote`, `link` or both; `choice` or `choices`, `record` |
 | `withdraw` | `id`, `version`, `reason` |
 | `mine` | none, or `id`, and `dir` to save its files in |
-| `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, and `version` to replace; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
+| `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, `ask` to show it with, and `version` for a name in use; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
 
 - **`role`** is needed in no other tool: a session remembers the first one that it has said. All of them take it.
 - **Paths are absolute:** `path` of a file in an ask or of a template, `ask` and `dir`. The server may run in another directory than the agent.

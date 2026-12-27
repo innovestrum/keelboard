@@ -51,7 +51,7 @@ const keysForFrame = () => ({ keys: showsKeys(), askKeys: ASK_KEYS });
 
 function keysChanged() {
   renderKeys();
-  for (const stage of stages) stage.tell(keysForFrame());
+  for (const stage of stages) stage.tellKeys();
 }
 
 // ---- what each does ----

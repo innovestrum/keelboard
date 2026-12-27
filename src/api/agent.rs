@@ -16,7 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use tokio::time::Instant;
 
-use super::upload::{self, Announced, Files};
+use super::upload::{self, Announced, Brings, Files};
 use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::asker::Asker;
 use crate::blobs::BlobId;
@@ -147,22 +147,17 @@ pub(super) struct PushBody {
     publish: bool,
     /// Its files, in the order in which their bytes follow.
     #[serde(default)]
-    pub uploads: Vec<Announced>,
+    uploads: Vec<Announced>,
+}
+
+impl Brings for PushBody {
+    fn uploads(&self) -> &[Announced] {
+        &self.uploads
+    }
 }
 
 async fn push(State(shared): State<Shared>, request: Request) -> Result<Response, Refused> {
-    let (Call(by, body), files) = if upload::brings_files(request.headers()) {
-        upload::receive(request, &shared).await?
-    } else {
-        let call: Call<PushBody> = Call::from_request(request, &shared).await?;
-        if !call.1.uploads.is_empty() {
-            return Err(malformed(&format!(
-                "uploads: a push with files is Content-Type: {}, this JSON on its first line and then the bytes",
-                upload::CONTENT_TYPE
-            )));
-        }
-        (call, Files::default())
-    };
+    let (Call(by, body), files) = upload::received::<PushBody>(request, &shared, "a push").await?;
     let board = shared.board;
     let PushBody { id, version, .. } = body;
     let done = match (body.ask, body.publish, version) {
@@ -220,7 +215,7 @@ fn put_up(
     Ok(reply)
 }
 
-fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
+pub(super) fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
     let answer = store.answer(&pushed.ask.id)?;
     let mut reply = json!({
         "id": short_id(&pushed.ask.id),
@@ -235,7 +230,7 @@ fn pushed_reply(store: &Store, pushed: crate::Pushed) -> crate::Result<Value> {
     if let Some(template) = saved_in(&pushed.ask) {
         reply["template"] = template;
     }
-    let lacks = store.data_lacks(&pushed.ask.doc)?;
+    let lacks = store.data_lacks(&pushed.ask)?;
     if !lacks.is_empty() {
         reply["dataLacks"] = lacks.into();
     }

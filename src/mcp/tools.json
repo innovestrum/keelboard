@@ -131,14 +131,14 @@
   },
   {
     "name": "template",
-    "description": "Forms that draw an ask's `data`: before and after, gallery, table, saved ones. `list` has an example of each. None fits: `guide` says how to make one.",
+    "description": "Forms for an ask's `data`, as before and after, gallery, table: see `list`. None fits: ask without. The rest only if the owner wants a new form.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "action": {"enum": ["list", "guide", "try", "save", "read", "remove"]},
         "name": {"type": "string"},
         "path": {"type": "string", "description": "Absolute: the HTML file"},
-        "ask": {"type": "string", "description": "try: absolute path of an ask"},
+        "ask": {"type": "string", "description": "Absolute: an ask to show"},
         "version": {"type": "integer"}
       },
       "required": ["action"]

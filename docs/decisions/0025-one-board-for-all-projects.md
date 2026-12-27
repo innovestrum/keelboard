@@ -67,7 +67,7 @@ With asks from two projects or more; with one the page is as before, to the pixe
 - **A folder that is moved or renamed** is a new project. Its asks stay under the old one.
 - **A repository that you clone** into a folder with the name of the board's own project, before that one has been opened, gets its key, and so its asks. Open your own first.
 - **Projects aren't shut off from each other** at the home door: any program of yours can name any project (0019). It is an order, not a wall.
-- **All projects share** the one store, its quota for files, its backups, templates and keys.
+- **All projects share** the one store, its quota for files, its backups and keys. Templates were common too, until each project got [a set of its own](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175) (#175).
 - **Role by role** the page doesn't narrow while there are several projects.
 - **The letters can't be chosen,** and they stay when a project is called something else. A new name for the board's own project makes it a new one.
 

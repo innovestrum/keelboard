@@ -1,4 +1,5 @@
-//! How a write came (ADR-0020). Any caller can send what the page sends: this is a trace, and no check.
+//! How a write came (ADR-0020). Any caller can send what the page sends: this is a trace, and no
+//! proof. One thing goes by it: an answer without the page's sign changes no templates (ADR-0017).
 
 use axum::http::{header, HeaderMap};
 

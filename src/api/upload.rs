@@ -11,14 +11,15 @@
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
-use axum::extract::Request;
+use axum::extract::{FromRequest, Request};
 use axum::http::{HeaderMap, StatusCode};
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use tokio::sync::OwnedSemaphorePermit;
 use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
-use super::agent::{call_of, caller, malformed, Call, PushBody};
+use super::agent::{call_of, caller, malformed, Call};
 use super::{in_time, is_of_type, next_bytes, Api, Refused, Shared, MAX_AGENT_BYTES};
 use crate::blobs::{is_inline, stored_type, Upload};
 use crate::error::Error;
@@ -31,6 +32,15 @@ const MAX_FILES: usize = 100;
 
 pub(super) fn brings_files(headers: &HeaderMap) -> bool {
     is_of_type(headers, CONTENT_TYPE)
+}
+
+/// A call that files can come with.
+pub(super) trait Brings: DeserializeOwned {
+    /// How long its first line may be.
+    const MAX_LINE: usize = MAX_AGENT_BYTES;
+
+    /// Its files, in the order in which their bytes follow.
+    fn uploads(&self) -> &[Announced];
 }
 
 /// A file as the first line announces it.
@@ -74,11 +84,30 @@ impl Files {
     }
 }
 
-/// The call and its files, for a caller whose token was good before the first byte and is after the last.
-pub(super) async fn receive(
+/// A call that came with files or as plain JSON. `what` it is, for the refusal of one that announces files and brings
+/// none.
+pub(super) async fn received<T: Brings>(
     request: Request,
     shared: &Shared,
-) -> Result<(Call<PushBody>, Files), Refused> {
+    what: &str,
+) -> Result<(Call<T>, Files), Refused> {
+    if brings_files(request.headers()) {
+        return receive(request, shared).await;
+    }
+    let call: Call<T> = Call::from_request(request, shared).await?;
+    if !call.1.uploads().is_empty() {
+        return Err(malformed(&format!(
+            "uploads: {what} with files is Content-Type: {CONTENT_TYPE}, this JSON on its first line and then the bytes"
+        )));
+    }
+    Ok((call, Files::default()))
+}
+
+/// The call and its files, for a caller whose token was good before the first byte and is after the last.
+async fn receive<T: Brings>(
+    request: Request,
+    shared: &Shared,
+) -> Result<(Call<T>, Files), Refused> {
     let (mut parts, body) = request.into_parts();
     let mut incoming = Incoming {
         body,
@@ -104,11 +133,11 @@ pub(super) async fn receive(
     Ok((Call(by, call), files))
 }
 
-async fn read(incoming: &mut Incoming, shared: &Shared) -> Result<(PushBody, Files), Refused> {
+async fn read<T: Brings>(incoming: &mut Incoming, shared: &Shared) -> Result<(T, Files), Refused> {
     // For each step, so a client that has to wait for a place still has all of it for the bytes.
     let within = shared.api.body_timeout;
-    let call: PushBody = call_of(&in_time(within, incoming.line()).await?)?;
-    check(&call.uploads, shared.api.max_push)?;
+    let call: T = call_of(&in_time(within, incoming.line(T::MAX_LINE)).await?)?;
+    check(call.uploads(), shared.api.max_push)?;
     let place = timeout(within, Arc::clone(&shared.board.pushes).acquire_owned()).await;
     let place = place.map_err(|_| {
         Refused::new(
@@ -118,7 +147,7 @@ async fn read(incoming: &mut Incoming, shared: &Shared) -> Result<(PushBody, Fil
         )
     })?;
     let place = place.map_err(|e| Refused::internal(&e))?;
-    let uploads = in_time(within, incoming.files(&call.uploads)).await?;
+    let uploads = in_time(within, incoming.files(call.uploads())).await?;
     let files = Files {
         uploads,
         _place: Some(place),
@@ -177,15 +206,15 @@ impl Incoming {
     }
 
     /// Up to the first line break, or the end.
-    async fn line(&mut self) -> Result<Vec<u8>, Refused> {
+    async fn line(&mut self, limit: usize) -> Result<Vec<u8>, Refused> {
         let mut line = Vec::new();
         while let Some(mut data) = self.next().await? {
             let end = data.iter().position(|b| *b == b'\n');
-            if line.len() + end.unwrap_or(data.len()) > MAX_AGENT_BYTES {
+            if line.len() + end.unwrap_or(data.len()) > limit {
                 return Err(Refused::new(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "too_big",
-                    format!("the first line is over {MAX_AGENT_BYTES} bytes"),
+                    format!("the first line is over {limit} bytes"),
                 ));
             }
             let Some(end) = end else {

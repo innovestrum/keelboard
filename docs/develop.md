@@ -70,7 +70,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | Where | What |
 |---|---|
 | `schema/question.schema.json` | The ask format ([ADR-0008](decisions/0008-ask-format.md)) |
-| `src/store.rs`, `src/store/` | The event log and what follows from it: asks, answers, drafts, files, saved templates. One transaction per write, and all refusals |
+| `src/store.rs`, `src/store/` | The event log and what follows from it: asks, answers, drafts, files, each project's set of templates and what is proposed for it. One transaction per write, and all refusals |
 | `src/api.rs`, `src/api/` | What the page and the agents call; `door.rs` decides who may, `refusal.rs` has every status and code ([ADR-0009](decisions/0009-default-page-and-api.md), [ADR-0014](decisions/0014-agent-calls.md)) |
 | `src/page.rs`, `src/page/` | The owner's page: plain HTML, CSS and JavaScript with no build step, and the policy it is served with. `keys.js` is the keyboard, `words/` has a file of all its texts for each language |
 | `src/templates.rs`, `src/templates/` | The three templates that come with keelboard, and the guide for writing one ([ADR-0017](decisions/0017-templates.md)) |

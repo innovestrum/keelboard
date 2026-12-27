@@ -166,21 +166,26 @@ impl Client {
         if let Some(version) = version {
             call["version"] = version.into();
         }
-        if files.is_empty() {
-            return Ok(self.with_page(id, self.post("push", &call)?));
-        }
-        call["uploads"] = files.announced();
-        let line = call.to_string() + "\n";
-        let mut body = vec![line.as_bytes()];
-        body.extend(files.bytes.iter().map(Vec::as_slice));
-        let mut reply = self.call(&Request {
-            method: "POST",
-            path: "/api/agent/push".into(),
-            content_type: PUSH_TYPE,
-            body,
-        })?;
+        let mut reply = self.post_with("push", call, &files)?;
         files.name_downloads(&mut reply);
         Ok(self.with_page(id, reply))
+    }
+
+    /// [`Client::post`] with `files` behind it, if there are any.
+    fn post_with(&self, call: &str, mut body: Value, files: &Outgoing) -> Result<Value> {
+        if files.is_empty() {
+            return self.post(call, &body);
+        }
+        body["uploads"] = files.announced();
+        let line = body.to_string() + "\n";
+        let mut body = vec![line.as_bytes()];
+        body.extend(files.bytes.iter().map(Vec::as_slice));
+        self.call(&Request {
+            method: "POST",
+            path: format!("/api/agent/{call}"),
+            content_type: PUSH_TYPE,
+            body,
+        })
     }
 
     /// Where the owner sees the ask: whoever put it up can hand them the link.
@@ -188,7 +193,7 @@ impl Client {
         // Only the board knows whether this project is its own one, whose asks go by their id alone.
         let address = reply.as_object_mut().and_then(|r| r.remove("address"));
         let address = address.as_ref().and_then(Value::as_str).unwrap_or(id);
-        if reply["state"] == "open" {
+        if reply["state"] == "open" || reply["state"] == "proposed" {
             reply["page"] = format!("{}/#{address}", self.page()).into();
         }
         reply
@@ -448,7 +453,7 @@ impl Client {
         Ok(reply)
     }
 
-    /// The templates that an ask can name, each with what it is for and an example of its data.
+    /// The templates that an ask of this project can name, each with what it is for and an example of its data.
     pub fn templates(&self) -> Result<Value> {
         self.call(&get("template".into()))
     }
@@ -481,18 +486,37 @@ impl Client {
         Ok(reply)
     }
 
-    /// Saves the file `path` under `name`. One that is there already is replaced if it is at `version`.
-    pub fn save_template(&self, name: &str, path: &Path, version: Option<i64>) -> Result<Value> {
+    /// Asks the owner whether the file `path` may come into the project's set as `name`, or take the place of the
+    /// one that is there at `version`. They see it with the ask in the file `example`, or with its own example.
+    pub fn save_template(
+        &self,
+        name: &str,
+        path: &Path,
+        version: Option<i64>,
+        example: Option<&Path>,
+    ) -> Result<Value> {
         let mut call = json!({ "name": self.checked(name)?, "html": files::read_template(path)? });
         if let Some(version) = version {
             call["version"] = version.into();
         }
-        self.post("template", &call)
+        let mut files = Outgoing::default();
+        if let Some(example) = example {
+            let mut ask = trial::example_in(example)?;
+            files = Outgoing::take(&mut ask)?;
+            call["ask"] = ask.into();
+        }
+        Ok(self.with_its_page(self.post_with("template", call, &files)?))
     }
 
+    /// Asks the owner whether the template may go out of the project's set.
     pub fn remove_template(&self, name: &str, version: i64) -> Result<Value> {
         let call = json!({ "name": self.checked(name)?, "version": version });
-        self.post("template/remove", &call)
+        Ok(self.with_its_page(self.post("template/remove", &call)?))
+    }
+
+    fn with_its_page(&self, reply: Value) -> Value {
+        let id = reply["ask"].as_str().unwrap_or_default().to_owned();
+        self.with_page(&id, reply)
     }
 
     fn file(&self, ask: &str, file: BlobId) -> Result<Option<Reply>> {

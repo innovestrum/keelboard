@@ -204,6 +204,16 @@ class Stage {
     return this.files && this.ours;
   }
 
+  /** It shows a template that the owner is asked about, and nothing in it is an answer. */
+  get isExample() {
+    return Boolean(this.ask.proposes);
+  }
+
+  /** The numbers of the options are those of the ask beside an example. */
+  tellKeys() {
+    this.tell({ ...keysForFrame(), ...(this.isExample && { numbers: false }) });
+  }
+
   /** `turn` tells this start from one after it. */
   async start() {
     const turn = (this.turn = {});
@@ -404,12 +414,13 @@ class Stage {
     if (pong && pong === this.asked) Object.assign(this, { heard: pong, silent: 0 });
     if (begun) {
       this.begun = true;
-      this.tell(keysForFrame());
+      this.tellKeys();
       this.placement?.offer(true);
     }
     if (typeof cut === "boolean") this.hearCut(cut);
     if (Array.isArray(can) && Array.isArray(numbers)) {
-      Object.assign(this, { can, numbers });
+      // Only the page knows which numbers stand for what, and a proposed template could claim that of the owner's yes.
+      Object.assign(this, { can, numbers: this.isExample ? [] : numbers });
       renderKeys();
     }
     if (ready) {
@@ -612,7 +623,7 @@ class Stage {
   renderBar() {
     const { options, title, status } = this.ask;
     const label = this.owner.chosen();
-    const none = status === "open" && options?.length ? t("options.none") : quoted(title);
+    const none = status === "open" && options?.length && !this.isExample ? t("options.none") : quoted(title);
     const chosen = label === null ? [none] : tParts("options.chosen", { option: quoted(label) });
     const isTakenBack = this.owner.isTakenBack?.();
     // Of an answer that the agent has already, the bar goes on to say what that is.

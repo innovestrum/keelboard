@@ -21,7 +21,7 @@ use serde_json::{json, Value};
 mod common;
 #[path = "common/template.rs"]
 mod template;
-use template::{one_template, template_file};
+use template::{one_template, remove_template, save_template, template_file};
 
 static ENG: LazyLock<Role> = LazyLock::new(|| Role::new("engineering").unwrap());
 static PROD: LazyLock<Role> = LazyLock::new(|| Role::new("product").unwrap());
@@ -396,6 +396,7 @@ fn old_archive(dir: &Dir, schema: i64) -> PathBuf {
         5 => common::schema_5_board(&old),
         6 => common::schema_6_board(&old),
         7 => common::schema_7_board(&old),
+        10 => common::schema_10_board(&old),
         4 => {
             // Migration 5 changed no data: only a draft tells the two schemas apart.
             common::schema_5_board(&old);
@@ -434,6 +435,7 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
         (5, "open"),
         (6, "open"),
         (7, "open"),
+        (10, "garden-shop:q"),
     ] {
         let dir = Dir::new();
         let file = old_archive(&dir, schema);
@@ -445,6 +447,7 @@ fn an_older_board_is_exported_as_it_is_and_migrated_by_the_import() {
         match schema {
             6 => assert_eq!(ask["template"], "table"),
             7 => assert_eq!(ask["options"][1]["label"], "The shop"),
+            10 => assert_eq!(ask["templateVersion"], 1),
             4 | 5 => assert_eq!(ask["data"]["beds"], 7),
             _ => assert_eq!(ask["data"]["issue"], 7),
         }
@@ -506,8 +509,7 @@ fn an_archive_carries_the_templates_with_their_versions() {
     let dir = Dir::new();
     let seats = |title: &str| template_file(title, &json!({ "rows": [] }));
     let mut s = dir.board("from");
-    s.save_template(&ENG, "seats", &seats("First"), None)
-        .unwrap();
+    save_template(&mut s, &ENG, "seats", &seats("First"), None).unwrap();
     let mut doc = ask(&ENG, None);
     doc["template"] = json!("seats");
     s.push(&ENG, "old", doc.clone(), None).unwrap();
@@ -521,15 +523,14 @@ fn an_archive_carries_the_templates_with_their_versions() {
         ..answer("a")
     };
     s.answer_ask("old", given).unwrap();
-    s.save_template(&PROD, "seats", &seats("Second"), Some(1))
-        .unwrap();
+    save_template(&mut s, &PROD, "seats", &seats("Second"), Some(1)).unwrap();
     s.push(&ENG, "new", doc.clone(), None).unwrap();
-    s.save_template(&ENG, "gone", &seats("Gone"), None).unwrap();
-    s.remove_template(&ENG, "gone", 1).unwrap();
+    save_template(&mut s, &ENG, "gone", &seats("Gone"), None).unwrap();
+    remove_template(&mut s, &ENG, "gone", 1).unwrap();
     let state = |s: &Store| {
-        let files = [1, 2].map(|n| s.template("seats", Some(n)).unwrap());
+        let files = [1, 2].map(|n| s.template(&ENG, "seats", Some(n)).unwrap());
         let shown = ["old", "new"].map(|id| s.framed(id, T1, 1).unwrap());
-        (contents(s), s.templates().unwrap(), files, shown)
+        (contents(s), s.templates(&ENG).unwrap(), files, shown)
     };
     let before = state(&s);
     assert_eq!(before.2[0].html, before.3[0].1);
@@ -544,13 +545,11 @@ fn an_archive_carries_the_templates_with_their_versions() {
     assert_eq!(state(&to), before);
     // It goes on where the other board was.
     assert_eq!(
-        to.save_template(&ENG, "seats", &seats("Third"), Some(2))
-            .unwrap(),
+        save_template(&mut to, &ENG, "seats", &seats("Third"), Some(2)).unwrap(),
         3
     );
     assert_eq!(
-        to.save_template(&ENG, "gone", &seats("Gone"), None)
-            .unwrap(),
+        save_template(&mut to, &ENG, "gone", &seats("Gone"), None).unwrap(),
         2
     );
 
@@ -561,7 +560,7 @@ fn an_archive_carries_the_templates_with_their_versions() {
         "update templates set html = replace(html, 'content=\"1\"', 'content=\"9\"')",
     );
     import(&dir.at("newer"), QUOTA, &file).unwrap();
-    let newer = dir.board("newer").templates().unwrap();
+    let newer = dir.board("newer").templates(&ENG).unwrap();
     assert_eq!(newer.last().unwrap().interface, 9);
     for (n, broken) in [
         "update templates set html = '<title>x</title>' where version = 1",

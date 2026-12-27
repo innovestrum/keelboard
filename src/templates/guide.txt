@@ -1,4 +1,4 @@
-A template is one HTML file with its own <style> and <script>. Saved once, it is used by name; an ask brings only its data.
+A template is one HTML file with its own <style> and <script>. An ask names it and brings only its data.
 
 {{calls}}
 

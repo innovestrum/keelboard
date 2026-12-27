@@ -239,14 +239,13 @@ fn template(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     match (action, name, path, version, ask) {
         ("list", None, None, None, None) => Ok(client(role)?.templates()?),
         ("try", None, Some(path), None, ask) => {
-            // Its own files too: from where this server runs, a relative path is another file.
-            for (field, path) in ask.iter().flat_map(|ask| ask_paths(ask)) {
-                absolute(&field, &path)?;
-            }
+            absolute_in(ask.as_deref())?;
             Ok(try_template(&path, ask.as_deref(), None)?)
         }
-        ("save", Some(name), Some(path), version, None) => {
-            Ok(client(role)?.save_template(&name, &path, version)?)
+        ("save", Some(name), Some(path), version, ask) => {
+            let ask = ask.as_deref();
+            absolute_in(ask)?;
+            Ok(client(role)?.save_template(&name, &path, version, ask)?)
         }
         ("read", Some(name), path, version, None) => {
             Ok(client(role)?.read_template(&name, version, path.as_deref())?)
@@ -255,10 +254,18 @@ fn template(mut args: Arguments, role: Option<&str>) -> Result<Value> {
             Ok(client(role)?.remove_template(&name, version)?)
         }
         _ => usage(
-            "list and guide take nothing more; try takes path, and ask; save name, path, and version to replace; \
+            "list and guide take nothing more; try takes path, and ask; save name, path, ask, and version to replace; \
              read name, and path and version; remove name and version",
         ),
     }
+}
+
+/// The files that an ask in a file names: from where this server runs, a relative path is another one.
+fn absolute_in(ask: Option<&Path>) -> Result<()> {
+    for (field, path) in ask.into_iter().flat_map(ask_paths) {
+        absolute(&field, &path)?;
+    }
+    Ok(())
 }
 
 /// The server runs where its client was started. From there a relative path could name another file than

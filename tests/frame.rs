@@ -25,7 +25,7 @@ mod temp;
 use temp::temp_dir;
 #[path = "common/template.rs"]
 mod template;
-use template::{one_template, template_file};
+use template::{one_template, remove_template, save_template, template_file};
 
 const T1: &str = "2026-12-21T09:00:00Z";
 /// As a browser sees the board through a proxy, which has another port and may rewrite `Host`.
@@ -419,7 +419,7 @@ fn a_saved_template_is_shown_in_the_version_of_its_ask_and_is_never_ours() {
     board.store(move |s| {
         let save = |s: &mut Store, name: &str, title: &str, version| {
             let html = template_file(title, &json!({}));
-            s.save_template(&role(), name, &html, version).unwrap();
+            save_template(s, &role(), name, &html, version).unwrap();
         };
         let named = |name: &str| {
             let mut doc = ask(&file);
@@ -430,7 +430,7 @@ fn a_saved_template_is_shown_in_the_version_of_its_ask_and_is_never_ours() {
         save(s, "gallery", "First", Some(0));
         s.push(&role(), "saved", named("gallery"), None).unwrap();
         save(s, "gallery", "Second", Some(1));
-        s.remove_template(&role(), "gallery", 2).unwrap();
+        remove_template(s, &role(), "gallery", 2).unwrap();
     });
     let shown = |id: &str| {
         let made = board.ask_for(id, &[&origin], &seen(1)).2;
@@ -453,8 +453,14 @@ fn a_template_for_a_newer_interface_is_not_run() {
     std::fs::create_dir_all(&dir).unwrap();
     let db = dir.join("board.db");
     let mut s = Store::open(&db).unwrap();
-    s.save_template(&role(), "later", &template_file("Later", &json!({})), None)
-        .unwrap();
+    save_template(
+        &mut s,
+        &role(),
+        "later",
+        &template_file("Later", &json!({})),
+        None,
+    )
+    .unwrap();
     let mut doc = ask("none");
     doc["template"] = json!("later");
     s.push(&role(), "q", doc, None).unwrap();

@@ -31,6 +31,7 @@ mod lengths;
 mod marks;
 mod problems;
 mod projects;
+pub mod proposals;
 mod relay;
 pub(crate) mod templates;
 mod whose;
@@ -174,8 +175,41 @@ alter table asks add column no_role integer not null default 0;
 alter table asks add column who text;
 ";
 
+/// A set of templates for each project (ADR-0017), and what waits for the owner's word on it. Until now all projects
+/// had one: whatever is saved goes into the set of each, so that none loses what it could use. One that never said its
+/// name is known by what its roles have done. `''` is the board's
+/// own project.
+const MIGRATION_11: &str = "
+create table sets(
+  project text not null,
+  name text not null,
+  version integer not null,
+  is_current integer not null,
+  html text not null,
+  primary key(project, name, version)
+);
+insert into sets(project, name, version, is_current, html)
+  select of.project, name, version, is_current, html from templates, (
+    select '' as project
+    union select key from projects where name is not null
+    union select substr(actor, 1, instr(actor, ':') - 1) from events where instr(actor, ':') > 0
+  ) as of;
+drop table templates;
+alter table sets rename to templates;
+create unique index templates_current on templates(project, name) where is_current;
+create table proposals(
+  ask text primary key,
+  project text not null,
+  name text not null,
+  version integer not null,
+  taken integer,
+  instead_of integer,
+  example text
+);
+";
+
 /// Applied in order, each in its own transaction with the `user_version` it brings the database to.
-const MIGRATIONS: [&str; 10] = [
+const MIGRATIONS: [&str; 11] = [
     MIGRATION_1,
     MIGRATION_2,
     MIGRATION_3,
@@ -186,8 +220,9 @@ const MIGRATIONS: [&str; 10] = [
     MIGRATION_8,
     MIGRATION_9,
     MIGRATION_10,
+    MIGRATION_11,
 ];
-pub(crate) const SCHEMA_VERSION: i64 = 10;
+pub(crate) const SCHEMA_VERSION: i64 = 11;
 
 type Clock = Box<dyn Fn() -> String + Send>;
 
@@ -515,8 +550,9 @@ impl Store {
     /// frame. `created` and `version` name the ask the owner sees, as in an answer, so that marks made for
     /// one text never stand in another one. An ask that has ended still shows.
     pub fn framed(&self, id: &str, created: &str, version: i64) -> Result<(Value, String)> {
-        let doc = self.seen_ask(id, created, version)?;
+        let mut doc = self.seen_ask(id, created, version)?;
         let html = self.kept_template(id, &doc)?;
+        proposals::put_example(&self.conn, id, &mut doc)?;
         Ok((doc, html))
     }
 
@@ -670,6 +706,7 @@ impl Store {
         self.keep_role(&mut by, id, &mut doc)?;
         let role = &by.role;
         check_id(short_id(id))?;
+        proposals::refuse_push(&self.conn, id)?;
         let new = files::take_in(&self.conn, id, &mut doc, uploads)?;
         let json = check_pushed(role, short_id(id), &doc)?;
         let now = self.now();
@@ -703,26 +740,12 @@ impl Store {
         }
         templates::keep_current(&tx, &self.templates, id, &mut doc)?;
         problems::forget(&tx, id)?;
-        tx.execute(
-            "insert into asks(id, role, status, version, doc, session, no_role, who)
-             values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             on conflict(id) do update set version = ?4, doc = ?5, session = ?6",
-            params![
-                id,
-                role.key(),
-                if is_draft { "draft" } else { "open" },
-                version,
-                doc.to_string(),
-                by.from.session,
-                by.from.no_role,
-                by.from.name
-            ],
-        )?;
         let ask = Versioned {
             id: id.into(),
             version,
             doc,
         };
+        put_ask(&tx, &by, &ask)?;
         let kind = if is_draft {
             "draft.pushed"
         } else {
@@ -765,6 +788,7 @@ impl Store {
         let version = write_ask(&tx, id, &doc, live.version)?;
         tx.execute("delete from answers where id = ?1", [id])?;
         problems::forget(&tx, id)?;
+        proposals::decide(&tx, &now, id, false)?;
         templates::sweep(&tx)?;
         let mut payload = json!({ "version": version });
         name_auth(&mut payload, auth);
@@ -861,6 +885,7 @@ impl Store {
             self.problems(&id?)?;
         }
         self.projects()?;
+        proposals::check_kept(&self.conn)?;
         let mut cursor = i64::MIN;
         while let Some(last) = self.events_since(cursor, 500)?.last() {
             cursor = last.seq;
@@ -1075,6 +1100,26 @@ fn read_answer(conn: &Connection, id: &str) -> Result<Option<Versioned>> {
         })
     })
     .transpose()
+}
+
+/// Writes a pushed ask of `by`, a new one or a corrected one.
+fn put_ask(tx: &Transaction, by: &Asker, ask: &Versioned) -> Result<()> {
+    tx.execute(
+        "insert into asks(id, role, status, version, doc, session, no_role, who)
+         values(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         on conflict(id) do update set version = ?4, doc = ?5, session = ?6",
+        params![
+            ask.id,
+            by.role.key(),
+            if ask.is_draft() { "draft" } else { "open" },
+            ask.version,
+            ask.doc.to_string(),
+            by.from.session,
+            by.from.no_role,
+            by.from.name
+        ],
+    )?;
+    Ok(())
 }
 
 fn write_ask(tx: &Transaction, id: &str, doc: &Value, live_version: i64) -> Result<i64> {

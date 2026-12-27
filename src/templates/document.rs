@@ -21,7 +21,7 @@ const STYLE: &str = concat!(
     include_str!("../page/parts.css")
 );
 /// The fields of an ask that its template gets, beside `id`, `version` and `data`.
-const TEXTS: [&str; 5] = ["title", "question", "options", "recommended", "several"];
+pub(crate) const TEXTS: [&str; 5] = ["title", "question", "options", "recommended", "several"];
 
 /// Around what stands ready for a template: that is JSON, see [`given`] and [`embedded`].
 pub(crate) struct Document {

@@ -27,7 +27,7 @@ mod serving;
 mod temp;
 #[path = "common/template.rs"]
 mod template;
-use template::{one_template, template_file};
+use template::{from_page, one_template, template_file};
 #[path = "common/unread.rs"]
 mod unread;
 
@@ -1071,18 +1071,55 @@ fn seats(title: &str) -> String {
     template_file(title, &example)
 }
 
+/// The owner says yes on their page to what `saved` has proposed.
+fn accept(board: &Served, saved: &Done) {
+    let id = saved.out["ask"].as_str().unwrap().to_owned();
+    let yes = move |s: &mut Store| s.answer_ask(&id, from_page(s, &id, "a")).map(drop);
+    board.store(yes).unwrap();
+}
+
 #[test]
-fn a_template_goes_from_a_file_to_an_ask_and_back() {
+fn the_owner_is_shown_a_template_with_an_ask_from_a_file() {
     let board = Served::new();
     let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
     write("seats.html", &seats("Seats"));
+    // Its example names a picture, and the owner needs to see a real one.
     let save = ["template", "save", "seats", "seats.html"];
+    refused(&board.eng(&save), 2, "invalid");
+    write("plan.csv", "a,b");
+    let shown = json!([{ "title": "Friday", "question": "Which row?", "files": [{ "name": "x", "path": "none.png" }],
+        "data": { "plan": { "path": "plan.csv" }, "rows": [{}] } }, { "question": "Later?" }]);
+    board.write("shown.json", &shown);
+    let save = [&save[..], &["--data", "shown.json"]].concat();
+    let page = format!("http://{}/#template-seats-1", board.addr);
     for _ in 0..2 {
+        let saved = board.eng(&save);
         assert_eq!(
-            board.eng(&save).out,
-            json!({ "name": "seats", "version": 1 })
+            saved.out,
+            json!({ "name": "seats", "version": 1, "state": "proposed", "ask": "template-seats-1", "page": page,
+                "dataLacks": ["rows[].name"] })
         );
     }
+    accept(&board, &board.eng(&save));
+    assert_eq!(board.eng(&save).out["state"], "in use");
+}
+
+#[test]
+fn a_template_goes_from_a_file_to_an_ask_and_back() {
+    let board = Served::new();
+    let accept = |saved: &Done| accept(&board, saved);
+    let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
+    write("seats.html", &seats("Seats"));
+    board.write("rows.json", &json!({ "rows": [] }));
+    let save = [
+        "template",
+        "save",
+        "seats",
+        "seats.html",
+        "--data",
+        "rows.json",
+    ];
+    accept(&board.eng(&save));
     let list = done(
         board
             .command("product", &["template", "list"])
@@ -1113,29 +1150,47 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     // It is being changed, and another reading must not take that away.
     write("copy.html", &seats("Better"));
     refused(&board.eng(&read), 2, "bad_file");
-    let replace = ["template", "save", "seats", "copy.html", "--version", "1"];
-    let clash = board.eng(&replace[..4]);
+    let replace = [
+        "template",
+        "save",
+        "seats",
+        "copy.html",
+        "--data",
+        "rows.json",
+        "--version",
+        "1",
+    ];
+    let clash = board.eng(&replace[..6]);
     refused(&clash, 3, "version_required");
     assert_eq!(clash.out["version"], 1);
-    assert_eq!(board.eng(&replace).out["version"], 2);
-    let old = board.eng(&["template", "read", "seats", "--version", "1"]);
+    let replaced = board.eng(&replace);
+    assert_eq!(replaced.out["version"], 2);
+    accept(&replaced);
+    let read_old = ["template", "read", "seats", "--version", "1"];
+    let old = board.eng(&read_old);
     assert!(old.out["html"].as_str().unwrap().contains("<title>Seats"));
     refused(
         &board.eng(&["template", "remove", "seats", "--version", "1"]),
         3,
         "version_moved",
     );
-    for _ in 0..2 {
-        let gone = board.eng(&["template", "remove", "seats", "--version", "2"]);
-        assert_eq!(gone.out["state"], "removed");
-    }
+    let remove = ["template", "remove", "seats", "--version", "2"];
+    let gone = board.eng(&remove);
+    assert_eq!(gone.out["state"], "proposed");
+    accept(&gone);
+    assert_eq!(board.eng(&remove).out["state"], "removed");
     refused(
         &board.eng(&["push", "other", "ask.json"]),
         2,
         "unknown_template",
     );
     refused(&board.eng(&["template", "read", "seats"]), 3, "not_found");
+}
 
+#[test]
+fn a_file_with_a_key_or_without_text_is_saved_as_no_template() {
+    let board = Served::new();
+    let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
     let key = fs::read_to_string(board.dir.join("engineering")).unwrap();
     write("key.html", &(seats("Key") + key.trim()));
     let kept = board.eng(&["template", "save", "key", "key.html"]);

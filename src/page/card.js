@@ -658,7 +658,7 @@ class Card {
   foldOptions() {
     const { options, chosen, chosenTexts, showAll } = this.part;
     const all = this.ask.options ?? [];
-    const covered = Boolean(this.stage?.coversAll) && !this.closed && !this.gone;
+    const covered = Boolean(this.stage?.coversAll) && !this.ask.proposes && !this.closed && !this.gone;
     // Then the owner needs all of it. Under their hand it doesn't fold again by itself.
     if (covered && (this.old.length || this.blocked || options.contains(document.activeElement))) this.unfolded = true;
     const folds = covered && !this.unfolded;
@@ -708,8 +708,9 @@ class Card {
     }
     this.part.stage.hidden = !runs;
     if (!runs) return;
+    const shown = ask.proposes ? exampleOf(ask) : ask;
     if (!this.stage) {
-      this.stage = new Stage(this.part.stage, ask, {
+      this.stage = new Stage(this.part.stage, shown, ask.proposes ? ownerOfExample(ask) : {
         marks: () => this.marks(),
         chosen: () => this.chosenLabel(),
         take: (parts, isSure) => this.take(parts, isSure),
@@ -719,7 +720,7 @@ class Card {
       // As it was the last time, until the new one says: what stands below then moves less.
       if (this.stage.turn) Object.assign(this.stage, { height: this.before?.height, coversAll: Boolean(this.before?.coversAll) });
     }
-    this.stage.ask = ask;
+    this.stage.ask = shown;
     this.stage.sync();
   }
 

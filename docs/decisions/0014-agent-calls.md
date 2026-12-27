@@ -32,7 +32,7 @@ The store has every move an ask can make, and until now only a program that uses
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
 | `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
 | `template` | `GET /api/agent/template` | the list, or `?name=<name>` and then `&version=<n>` for a file |
-| | `POST /api/agent/template` | `{name, html}` saves one, and with `version` replaces it |
+| | `POST /api/agent/template` | `{name, html}` asks the owner whether it may come into the project's set, with `version` in the place of the one there; `ask` is the example they see |
 | | `POST /api/agent/template/remove` | `{name, version}` |
 
 A role token can't answer, reopen or delete, and the owner's sign-in can't make these calls.
@@ -112,11 +112,11 @@ Each ask with `id`, `version`, `state`, `refs` and `alsoAsked`, for as long as i
 
 ### `template` (#46)
 
-The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-lost). Guide and `try` are the client's own and make no call.
+The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175). Guide and `try` are the client's own and make no call.
 
-- **Every role reads, saves and removes all templates.** The page has no route for it.
+- **Every role reads its project's set and proposes changes to it** (#175). The reply has `state`, `proposed` with the id of the `ask`, or `in use` and `removed` if the set is like that already. The owner answers that ask, and no call of an agent does. Files that `ask` names come behind the JSON, as with a push.
 - **The list** has `name`, `version`, `about`, `example` and `interface` of each, and `ours` for keelboard's own. An `about` over 300 characters is cut with "…", and in place of an example over 2 KiB stands `exampleBytes`. A file that this version can't read says so in `about` and takes no other out of the list.
-- **Saving the same file again,** or removing the same version again, succeeds and changes nothing. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
+- **Saving the same file again,** or removing the same version again, succeeds and gives the same ask, until the owner has answered it. A `version` with a name the board doesn't have is `not_found`, so a mistyped name makes no second template.
 - **Where an ask of a saved template is named,** in `push`, `mine`, `settle` and beside an answer, stands `template: {"name", "version"}`. It isn't a field of the ask itself.
 - **A body for saving may be 4 MiB,** so that the board judges the 1 MiB of the file. The token is checked before the body is read, and once more after it.
 
@@ -133,6 +133,7 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 403 | `not_a_role` | used a key of the owner's |
 | 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
 | 403 | `needs_passkey` | can't ask this yet (#71) |
+| 403 | `only_on_page` | asks the owner to answer on the board's page: this ask changes the project's templates, and a relayed word isn't enough (#175) |
 | 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone. For a template: no such name, or that version is gone |
 | 404 | `unknown_call` | needs a newer board; `message` has this one's version |
 | 409 | `version_required`, `version_moved` | reads `mine?id=`, then names `version`. For a template: another file has that name, or the version has changed. The refusal has the current one: it looks at that first, or takes another name |
@@ -147,7 +148,7 @@ The rules are in [0017](0017-templates.md#who-may-change-a-template-and-what-is-
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file; makes a template smaller than 1 MiB |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |
-| 422 | `unknown_template` | names another one, or leaves `template` out: `message` has the ones there are |
+| 422 | `unknown_template` | names one of its project's set, which `message` has, or leaves `template` and `data` out |
 | 422 | `no_evidence` | says in `relay` where the owner's answer is from: a quote, a link, or both |
 | 422 | `newer_interface` | the template was written for a newer keelboard: a person has to update the board |
 | 422 | `invalid`, `too_long`, `unknown_file` | mends the field in `message`, `texts` or `field`. In a push that brings files, an `upload:7` that wasn't sent is an `unknown_file`, and a file that the ask names nowhere is `invalid`. In one that brings none, an `upload:0` in `files` is `invalid` |

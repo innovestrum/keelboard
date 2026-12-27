@@ -29,6 +29,12 @@ pub fn schema_7_board(dir: &Path) {
     old_board(dir, include_str!("../fixtures/schema-7.sql"));
 }
 
+/// The same with `tests/fixtures/schema-10.sql`, from before each project had its own set of templates.
+#[allow(dead_code)]
+pub fn schema_10_board(dir: &Path) {
+    old_board(dir, include_str!("../fixtures/schema-10.sql"));
+}
+
 fn old_board(dir: &Path, dump: &str) {
     fs::create_dir_all(dir.join("blobs")).unwrap();
     let conn = rusqlite::Connection::open(dir.join("board.db")).unwrap();
