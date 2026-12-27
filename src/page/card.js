@@ -49,13 +49,11 @@ function toggled({ options }, choice, key) {
   return options.map((option) => option.key).filter(isOn).join("") || null;
 }
 
-/** `note` without the sentence of a question that was sent back, which is no part of an answer. */
-function withoutRequest(note) {
-  const request = t("explain.words");
-  return note.startsWith(request) ? note.slice(request.length).trimStart() : note;
-}
-/** With an option chosen the question was understood, and an agent mustn't read that it wasn't. */
-const understood = (form) => (form.choice === null ? form : { ...form, note: withoutRequest(form.note) });
+/**
+ * An answer that says no more than that the owner doesn't understand the question, with their note behind the
+ * sentence. One from a program is shown as it came.
+ */
+const isRequest = (answer) => Boolean(answer) && !isDirect(answer) && chosenIn(answer) === null && answer.note.startsWith(t("explain.words"));
 
 /** What is left of it in the ask as it stands. */
 function stillThere({ options = [], several }, choice) {
@@ -271,9 +269,13 @@ class Card {
     return !this.gone && !this.closed && this.answer?.choice === "later";
   }
 
-  /** What the form holds when the owner has changed nothing. */
+  /**
+   * What the form holds when the owner has changed nothing. The sentence of a question that was sent back isn't in
+   * it: with whatever the owner answers then an agent would still read that the question wasn't clear.
+   */
   get saved() {
-    const { note = "", wordsFor = null } = this.own ?? {};
+    const { note: whole = "", wordsFor = null } = this.own ?? {};
+    const note = !this.closed && isRequest(this.own) ? whole.slice(t("explain.words").length).trimStart() : whole;
     const choice = this.own?.choice === "later" ? wordsFor : chosenIn(this.own);
     return { choice, note, extra: extraOf(this.own ?? {}) };
   }
@@ -376,12 +378,12 @@ class Card {
     const at = ask.several && old.includes("choice") && marked ? { ...made, marked, markedAt: ask.version } : madeNow(ask, { choice });
     // Chosen on a reopened ask it is an answer, also if it is the old one, for as long as it is chosen.
     const again = this.draft?.again === true || (this.reopened && choice !== null && "chosen");
-    this.edited(understood({ ...held, choice }), { ...at, note: made.note, extra: made.extra }, again);
+    this.edited({ ...held, choice }, { ...at, note: made.note, extra: made.extra }, again);
   }
 
   /** The same, by one of the card's own buttons. */
   pick(choice) {
-    this.fill(understood({ ...this.held, choice }));
+    this.fill({ ...this.held, choice });
     this.choose(choice);
   }
 
@@ -392,7 +394,7 @@ class Card {
   take({ choice, extra }, isSure) {
     if (this.closed || this.gone) return;
     const { held, made, ask, old } = this;
-    const next = understood({ ...held, ...(choice !== undefined && { choice }), ...(extra !== undefined && { extra }) });
+    const next = { ...held, ...(choice !== undefined && { choice }), ...(extra !== undefined && { extra }) };
     const at = {
       ...made,
       ...(choice !== undefined && { choice: ask.version, label: labelOf(ask, choice) }),
@@ -954,9 +956,9 @@ class Card {
     return Boolean(this.answer) && this.answer.choice !== "later" && !this.reopened;
   }
 
-  /** The agent has it already that the owner doesn't understand the question as it stands. */
+  /** The agent has it already that the question isn't clear as it stands, and the owner has added nothing since. */
   get isSentBack() {
-    return this.answered && !this.isByProgram && chosenIn(this.answer) === null && !isOlder(this.answer, this.ask) && withoutRequest(this.answer.note) !== this.answer.note;
+    return this.answered && !this.prepared && isRequest(this.answer) && !isOlder(this.answer, this.ask);
   }
 
   /** What counts now was given without the page, and the owner can still change it. */
@@ -1032,15 +1034,13 @@ class Card {
     const taken = ({ status, data }) => status === 200 && data?.for === createdAt && data;
     // What is old stays here, for when the owner comes back to it.
     const own = old.includes("note") ? "" : form.note;
-    const note = words ? [words, withoutRequest(own)].filter(Boolean).join("\n\n") : own;
+    const note = [words, own].filter(Boolean).join("\n\n");
     // Neither does what the board wouldn't take: with "later" it takes the words for any option of the ask.
     const { extra } = form;
     const hasPlace = extra && (this.ask.several || extra.wordsFor === null || (choice === "later" && labelOf(this.ask, extra.wordsFor) !== null));
     const fits = hasPlace && !old.includes("extra") && !overIn(extra);
     const body = { choice, note, for: createdAt, askVersion: version, ...sentAs(fits ? extra : null, this.ask) };
-    // An option that stayed marked would go with the next sending, in place of this. So it can only be put back.
-    const undo = choice === null && !isBlank(form) ? { ...form, at: this.made, by: "back" } : null;
-    const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(this.blocked && !fits), undo });
+    const letter = (this.letter = { form, body, stays: old.length > 0 || Boolean(extra && !fits), unmarks: choice === null });
     const { saved } = await this.write("answer", body, taken, t("answer.notSaved"));
     if (saved) announce(said);
     const went = saved && !this.accepted(saved, letter);
@@ -1054,20 +1054,24 @@ class Card {
     readAgain();
   }
 
-  /** The board has it. True if the owner has gone on writing meanwhile. */
-  accepted(answer, { form, stays, undo = null }) {
-    const { held, made } = this;
+  /**
+   * The board has it. True if the owner has gone on writing meanwhile. `unmarks`: an option that stayed chosen
+   * would go with the next sending, in place of what has just gone.
+   */
+  accepted(answer, { form, stays, unmarks = false }) {
+    const { made } = this;
+    const held = unmarks && this.held.choice === form.choice ? { ...this.held, choice: null } : this.held;
     // The owner may have gone on typing while the answer was on its way.
     const edited = !same(this.form(), form);
     this.answer = answer;
-    this.undo = edited || stays ? null : undo;
+    this.undo = null;
     // The board is read again now, and that says who listens.
     this.heard = "";
     this.untold = this.answered;
     // With what was sent, the option's text of now is kept: a correction may change it.
     this.draft = null;
     this.setDraft(edited || stays ? held : null, made);
-    if (!edited) this.fill(this.held);
+    if (!edited || unmarks) this.fill(this.held);
     return edited;
   }
 

@@ -299,9 +299,9 @@ The owner had typed "explain it better" by hand, and asked for a button that eve
 - **"Have the agent explain it better" always stands on an open ask,** in words and in the last line of the question. It takes a line of its own only where that one is full. It is text without a box, so nobody takes it for an option.
 - **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook an answer as from the chat (0024). There is no kind or field for it.
 - **It goes at once, without "Send":** the owner can't go on with this ask before the agent has. The next ask opens, as after "Later".
-- **What was chosen doesn't go,** or the agent would take it for the decision, and nothing of it stays prepared, or the next sending would replace the request. "Put it back" brings it back, until the page is loaded again. Words from a template go along if they belong to no option. What was made for an older text of the ask isn't sent and stays, as with "Later".
-- **Pressed by mistake** it can be changed like any answer, until the agent takes it on. With an option chosen the sentence leaves the note: an agent must not read both.
-- **After it** the button says "The agent is to explain it better" and does nothing more, until the agent has corrected the ask.
+- **What was chosen doesn't go and isn't marked any more.** The agent would take it for the decision, and the next sending would replace the request with it. Words from a template go along if they belong to no option. Else they stay, with the way back to their option. What was made for an older text of the ask isn't sent and stays too, as with "Later".
+- **Pressed by mistake** it can be changed like any answer, until the agent takes it on. The sentence isn't in the note then: with whatever the owner answers, an agent must not read that the question isn't clear.
+- **After it** the button says "The agent is to explain it better" and does nothing more, until the owner writes something or the agent corrects the ask. An ask about a template or a rule can't be corrected: there the agent settles it and proposes anew.
 - **From the frame of a template E only leads to the button.** An agent's code could make the key up.
 
 ### The keyboard (#68)

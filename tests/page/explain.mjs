@@ -69,70 +69,70 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await page.get(`${explain("many")}.click()`);
       await seconds(0.2);
       assert.equal(calls(page), before);
-      assert.equal(await page.get(noteOf("bare")), `${SENTENCE}\n\nWhat is a section?`);
+      assert.equal(await page.get(noteOf("bare")), "What is a section?");
 
       // The agent mends the question in its place: it is another one, and can go back again.
       await push("many", { several: true, question: "Which pages?" });
       await page.until("it can be pressed", `${says("many")} === "${DO}"`);
+      assert.equal(await page.get(`${cardOf("many")}.old.length`), 0, "the sentence asks for a check");
       await page.get(`${explain("many")}.click()`);
       await page.until("it has gone", `${says("many")} === "${ASKED}"`);
       assert.deepEqual([(await answerTo("many")).note, (await answerTo("many")).askVersion], [SENTENCE, 2]);
       return page;
     },
 
-    async "explain: a choice that was prepared doesn't go, by itself neither, and can be put back"() {
-      const page = await boardOf([["one"], ["two"]], { autoSend: 60 });
+    async "explain: a choice that was prepared doesn't go, by itself neither, and the owner can still answer"() {
+      const page = await boardOf([["one"], ["bare", WITHOUT], ["three", TABLE], ["four"]], { autoSend: 60 });
       await press(page, "by-itself");
       await page.get(`${cardOf("one")}.pick("b"); ${part("one", "note")}.focus()`);
       await page.type("Only the old ones?");
       await page.get(`${explain("one")}.click()`);
-      await page.until("it is sent back", `opened.ask.id === "two"`);
+      await page.until("it is sent back", `opened.ask.id === "bare"`);
       assert.deepEqual((await inbox(page)).one, wants(`${SENTENCE}\n\nOnly the old ones?`));
       await away(page, 90);
       await seconds(1.5);
-      assert.equal(await page.get(SEND), "Send");
-      assert.equal((await answerTo("one")).choice, null, "the choice went after it");
-
-      // Pressed by mistake. "Take back" then leads to what the agent has.
-      await go(page, "one");
-      assert.equal(await page.get(`${part("one", "back")}.innerText.trim()`), "Put it back");
-      await page.get(`${part("one", "back")}.click()`);
-      assert.deepEqual(await page.get(`[${held("one")}, ${noteOf("one")}, ${cardOf("one")}.crossed, ${cardOf("one")}.prepared]`), ["b", "Only the old ones?", false, true]);
-      await page.get(`${part("one", "back")}.click()`);
-      assert.deepEqual(await page.get(`[${held("one")}, ${noteOf("one")}]`), [null, `${SENTENCE}\n\nOnly the old ones?`]);
-      await page.get(`${part("one", "back")}.click()`);
-      await sendAll(page);
-      await page.until("it is sent", `${SEND} === "1 answer sent"`);
-      const { choice, note } = await answerTo("one");
-      assert.deepEqual([choice, note], ["b", "Only the old ones?"]);
-      return page;
-    },
-
-    async "explain: with an option chosen after it the agent no longer reads that the question wasn't clear"() {
-      const page = await boardOf([["one"], ["two"], ["three", TABLE]]);
-      await page.get(`${explain("one")}.click()`);
-      await page.until("it is sent back", `opened.ask.id === "two"`);
-      await page.get(`${part("two", "note")}.focus()`);
-      await page.type("Before spring.");
-      await page.get(`${explain("two")}.click()`);
+      assert.deepEqual([await page.get(SEND), (await answerTo("one")).choice], ["Send", null], "the choice went after it");
+      await page.get(`${explain("bare")}.click()`);
       await page.until("this one too", `opened.ask.id === "three"`);
       await page.get(`${explain("three")}.click()`);
-      await page.until("and the last one", `${cardOf("three")}.answered`);
-      for (const id of ["one", "two"]) {
-        await go(page, id);
-        await page.get(`${part(id, "options")}.querySelector("input").click()`);
-      }
-      await go(page, "three");
+      await page.until("and the third", `opened.ask.id === "four"`);
+
+      // Pressed by mistake, or clear meanwhile. The agent no longer reads that it isn't.
+      await go(page, "one");
+      assert.deepEqual(await page.get(`[${held("one")}, ${noteOf("one")}]`), [null, "Only the old ones?"]);
+      await page.get(`${part("one", "options")}.querySelector("input").click()`);
+      await go(page, "bare");
+      await page.get(`${part("bare", "note")}.focus()`);
+      await page.type("Call it Trees.");
       await page.get(`${cardOf("three")}.take({ choice: "a" }, true)`);
-      assert.deepEqual(await page.get(`[${noteOf("one")}, ${noteOf("two")}, ${noteOf("three")}]`), ["", "Before spring.", ""]);
       await sendAll(page);
       await page.until("they are sent", `${SEND} === "3 answers sent"`);
-      const said = await Promise.resolve(inbox(page));
-      assert.deepEqual([said.one, said.two, said.three].map(({ kind, choice, note }) => [kind, choice, note]), [["choice", "a", undefined], ["choice_with_note", "a", "Before spring."], ["choice", "a", undefined]]);
+      const said = await inbox(page);
+      assert.deepEqual(["one", "bare", "three"].map((id) => [said[id].kind, said[id].choice, said[id].note]), [["choice_with_note", "a", "Only the old ones?"], ["own_words", undefined, "Call it Trees."], ["choice", "a", undefined]]);
+
+      // A decision that was sent and that no agent has taken on can still go back, and so can more about what isn't clear.
+      await go(page, "one");
+      await page.get(`${explain("one")}.click()`);
+      await page.until("it is sent back again", `${says("one")} === "${ASKED}"`);
+      assert.deepEqual((await inbox(page)).one, wants(`${SENTENCE}\n\nOnly the old ones?`));
+      await go(page, "one");
+      await page.get(`${part("one", "note")}.focus()`);
+      await page.type(" Since when?");
+      assert.equal(await page.get(says("one")), DO);
+      await page.get(`${explain("one")}.click()`);
+      await page.until("with the rest", `${says("one")} === "${ASKED}"`);
+      const { one } = await inbox(page);
+      assert.equal(one.note.startsWith(SENTENCE) && one.note.includes("Since when?") && one.note.includes("Only the old ones?"), true, one.note);
+
+      // Once it is over, the card says all that went.
+      await go(page, "one");
+      await board("settle", { id: "one" });
+      await page.until("it has ended", `${cardOf("one")}.closed`);
+      assert.equal(await page.get(noteOf("one")), one.note);
       return page;
     },
 
-    async "explain: words from a template go along, but not those for an option"() {
+    async "explain: words from a template go along, and those for an option stay"() {
       const page = await boardOf([["free", { ...TABLE, options: undefined, recommended: undefined, data: { ...TABLE.data, options: undefined } }], ["tied", TABLE], ["rest"]]);
       const extra = (words, wordsFor) => JSON.stringify({ words, data: null, wordsFor, madeFor: 1, template: "table" });
       await page.get(`${cardOf("free")}.take({ extra: ${extra("Row two", null)} }, true)`);
@@ -143,9 +143,16 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await page.until("this one too", `opened.ask.id === "rest"`);
       const { free, tied } = await inbox(page);
       assert.deepEqual([free, tied], [wants(SENTENCE, "Row two"), wants(SENTENCE)]);
+      // They outlive a word more in the note and a reload, and nothing sends them unasked.
       await go(page, "tied");
-      await page.get(`${part("tied", "back")}.click()`);
-      assert.deepEqual(await page.get(`[${held("tied")}, ${cardOf("tied")}.held.extra.words, ${cardOf("tied")}.prepared]`), ["a", "Beds 1 and 2", true]);
+      await page.get(`${part("tied", "note")}.focus()`);
+      await page.type("Which beds?");
+      await page.reload();
+      await page.until("the ask is there", `Boolean(${cardOf("tied")}?.answer)`);
+      await go(page, "tied");
+      assert.deepEqual(await page.get(`[${held("tied")}, ${cardOf("tied")}.held.extra.words, ${noteOf("tied")}, ${cardOf("tied")}.prepared]`), [null, "Beds 1 and 2", "Which beds?", false]);
+      await page.get(`${part("tied", "extraBack")}.click()`);
+      assert.deepEqual(await page.get(`[${held("tied")}, ${cardOf("tied")}.prepared]`), ["a", true]);
       return page;
     },
 
@@ -177,9 +184,8 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       });
       await page.get(`${explain("two")}.click()`);
       await page.until("the board tells", `${says("two")} === "${ASKED}"`);
-      assert.deepEqual(await page.get(`[${noteOf("two")}, ${cardOf("two")}.prepared]`), [`${SENTENCE}\n\ntext for two`, false]);
-      await page.get(`${part("two", "back")}.click()`);
-      assert.equal(await isKept("two"), true);
+      assert.deepEqual(await page.get(`[${noteOf("two")}, ${cardOf("two")}.prepared]`), ["text for two", false]);
+      assert.equal((await answerTo("two")).note, `${SENTENCE}\n\ntext for two`);
 
       // The agent has closed it meanwhile.
       await write("three");
@@ -197,8 +203,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await page.get(`${explain("four")}.click()`);
       await page.until("it is sent back", `${says("four")} === "${ASKED}"`);
       assert.deepEqual((await inbox(page)).four, wants(SENTENCE));
-      assert.equal(await isKept("four"), true);
-      assert.deepEqual(await page.get(`[${cardOf("four")}.old.length, ${cardOf("four")}.prepared]`), [2, false]);
+      assert.deepEqual(await page.get(`[${noteOf("four")}, ${cardOf("four")}.old.join(), ${cardOf("four")}.prepared]`), ["text for four", "note", false]);
       page.problems = [];
       return page;
     },

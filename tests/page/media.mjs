@@ -736,7 +736,8 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       const says = await page.get(`${part("one", "files")}.innerText`);
       assert.match(says, /File no longer on the board: gone\.png/);
       assert.match(says, /Download: prices\.csv/);
-      await page.until("two phone screenshots leave the options near", `${part("one", "options")}.getBoundingClientRect().top - ${part("one", "gallery")}.getBoundingClientRect().top < 480`);
+      // With a line of 24 px for "Have the agent explain it better", if the font is a wide one.
+      await page.until("two phone screenshots leave the options near", `${part("one", "options")}.getBoundingClientRect().top - ${part("one", "gallery")}.getBoundingClientRect().top < 504`);
       await press(".kb-stage");
       await untilFull(page, frame);
       await frame.get(`parent.postMessage({ keelboard: 1, answer: { choice: "b", words: "forged", data: null } }, { targetOrigin: "*", includeUserActivation: true })`);
