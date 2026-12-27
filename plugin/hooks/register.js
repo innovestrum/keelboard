@@ -42,12 +42,10 @@ let hasOwn = false
 const turns = new Set()
 /** What has a question on the board, by the id under which Claude Code draws it. It is the same in the next process. */
 let links = new Map()
-/** The main conversation's last turn: when it began and, once it is over, what Claude has answered. */
-const turn = { since: Infinity, answer: null }
-/** The messages with which the last turns ended, `{ id, text, since }`, the newest first. */
+/** The main conversation's last turn, once it is over: when, and what Claude has answered. */
+const turn = { over: 0, answer: null }
+/** The messages with which the last turns ended, `{ id, text, over }`, the newest first. */
 let ends = []
-/** Asks of messages that were on the board while a turn still ran. So they are of an earlier one. */
-const earlier = new Set()
 /** So many: the hook that puts a question up can be later than the beginning of the next turn. */
 const MOST_ENDS = 3
 /** The message that was drawn last for the first time, `{ id, text }`, and the ids of all. */
@@ -100,27 +98,26 @@ async function recall($) {
 /** When the turn is over and its last message is drawn, whichever comes first. */
 function noteEnd() {
   if (!last?.text || !turn.answer?.endsWith(last.text) || ends[0]?.id === last.id) return
-  ends = [{ ...last, since: turn.since }, ...ends].slice(0, MOST_ENDS)
+  ends = [{ ...last, over: turn.over }, ...ends].slice(0, MOST_ENDS)
 }
 
 /** The id under which this question is drawn, if that is known by now. */
-function placeOf({ id, question, asked }) {
+function placeOf({ question, asked }) {
   if (asked.in === 'dialog') {
     return [...dialogs].findLast(([, texts]) => texts.some((text) => text.startsWith(question)))?.[0]
   }
   const said = ends.find(({ text }) => text.includes(question))
   if (said) return said.id
-  // Its words stand only in the app's box, or with marks between them. Then it is of the turn that has just ended.
+  // Its words stand only in the app's box, or with marks between them. The hook has put it up after the end of its
+  // turn, so an older one is of an earlier turn.
   const [end] = ends
-  const isOfThisTurn = end?.since === turn.since && asked.at >= end.since && !earlier.has(id)
-  return isOfThisTurn && !links.has(end.id) ? end.id : undefined
+  return end?.over === turn.over && asked.at >= end.over && !links.has(end.id) ? end.id : undefined
 }
 
 /** Puts the link at each question that has come to the board from this chat. */
 async function link($) {
   const found = new Map()
   for (const ask of ownOnes().filter(({ asked }) => asked)) {
-    if (turn.answer === null) earlier.add(ask.id)
     const place = placeOf(ask)
     const other = found.get(place)
     // Of several in one dialog the first. At a message the newest: it has taken the place of the one before.
@@ -129,7 +126,7 @@ async function link($) {
   const isNew = ([place, { id, asked }]) => {
     if (!links.has(place)) return true
     const end = ends.find((one) => one.id === place)
-    return links.get(place) !== id && asked.in === 'message' && asked.at >= end?.since
+    return links.get(place) !== id && asked.in === 'message' && asked.at >= end?.over
   }
   const added = [...found].filter(isNew)
   if (added.length === 0) return
@@ -329,16 +326,14 @@ export function register(on) {
   // While Claude works, something can go up at any moment. Else nothing is asked with the pane closed.
   on('turn.start', ($, e, next) => {
     turns.add(e.turnId)
-    if (!e.agentId) {
-      turn.answer = null
-      $.clock.now().then((now) => (turn.since = now), () => {})
-    }
+    if (!e.agentId) turn.answer = null
     watch($)
     return next(e)
   })
 
   // Before the hook that puts the question up, which gets the same message.
-  on('classic.Stop', ($, e, next) => {
+  on('classic.Stop', async ($, e, next) => {
+    turn.over = await $.clock.now()
     turn.answer = plain(e.last_assistant_message)
     noteEnd()
     $.clock.after(1, () => link($).catch(() => {}))

@@ -35,7 +35,7 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  * Claude Code around the plugin. `board()` is what the board says to a request: its JSON, a status, or null for one that
  * is off. One with a version is held until `board.changes()`.
  */
-function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, store = {}, taken = false } = {}) {
+function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, slowStore = 0, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
   const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, closed: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
@@ -63,8 +63,9 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
     return { value: { command: e.name } }
   })
   on('command.run', () => ({ text: 'of another' }))
-  on('store.get', ($, e) => ({ value: world.store.get(e.key) }))
-  on('store.keys', () => ({ value: [...world.store.keys()] }))
+  const late = async <T>(value: T) => { if (slowStore) await clock.sleep(slowStore); return { value } }
+  on('store.get', ($, e) => late(world.store.get(e.key)))
+  on('store.keys', () => late([...world.store.keys()]))
   on('store.set', ($, e) => { world.store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', ($, e) => { world.store.delete(e.key); return { value: undefined } })
   on('ui.open', () => { world.opened += 1; return { value: { isPlaced: true } } })
@@ -407,7 +408,7 @@ test('a question that stands only in the box of the app is linked at the last me
   world.changes(reply([boxed('a:claude-9')] as typeof ASKS, 'v7'))
   await world.clock.advance(1_100)
   expect(await linkAt($, said('m1', ''))).toEqual(['http://localhost:18235/open#a:claude-1'])
-  // This one comes when the next turn has begun: in doubt there is none.
+  // This one comes when the next turn has begun.
   await answers($, world, 'm2', 'Ready.', [])
   await $.turn.start({ turnId: 'm3', text: '' })
   world.changes(reply([boxed('a:claude-2')] as typeof ASKS, 'v8'))
@@ -415,7 +416,8 @@ test('a question that stands only in the box of the app is linked at the last me
   await $.ui.render(said('m3', 'The task is done.'))
   await ends($, 'm3', 'The task is done.')
   await world.clock.advance(1_100)
-  for (const id of ['m2', 'm3']) expect(await $.ui.render(said(id, ''))).toMatchObject({ type: 'engine' })
+  expect(await linkAt($, said('m2', ''))).toEqual(['http://localhost:18235/open#a:claude-2'])
+  expect(await $.ui.render(said('m3', ''))).toMatchObject({ type: 'engine' })
   // The board can be quicker than the drawing: it doesn't go to the message before.
   await $.turn.start({ turnId: 'm4', text: '' })
   await ends($, 'm4', 'Now this.')
@@ -449,6 +451,44 @@ test('of two conversations that begin at one moment the last one counts', async 
   expect(await $.ui.render(said('m1', 'Hard?'))).toMatchObject({ type: 'engine' })
   expect([world.closed, world.store.has('closed:s3')]).toEqual([0, false])
 })
+
+test('what is kept of a conversation is kept under its own name, however slow the store is', async ($, on) => {
+  const links = { at: 1, links: [['m1', 'a:claude-1']] }
+  const world = around(on, { store: { 'closed:s1': 1, 'links:s1': links, 'closed:s4': 1 }, slowStore: 100 })
+  await started($, world)
+  const begins = [
+    $.classic.SessionStart({ source: 'fork', session_id: 's2' }),
+    $.classic.SessionStart({ source: 'clear', session_id: 's3' }),
+  ]
+  for (let n = 0; n < 12; n += 1) await world.clock.advance(100)
+  await Promise.all(begins)
+  expect(world.store.get('links:s2')?.links).toEqual(links.links)
+  expect([world.store.has('links:s3'), world.store.has('closed:s3')]).toEqual([false, true])
+
+  // The first is closed, which says nothing of the second. Wherever the first one stands when that begins.
+  for (const later of [50, 150]) {
+    const { closed } = world
+    const first = $.classic.SessionStart({ source: 'resume', session_id: 's4' })
+    await world.clock.advance(later)
+    const second = $.classic.SessionStart({ source: 'resume', session_id: 's5' })
+    for (let n = 0; n < 12; n += 1) await world.clock.advance(100)
+    await Promise.all([first, second])
+    expect(world.closed).toBe(closed)
+  }
+})
+
+for (const later of [50, 150, 250]) {
+  test(`a closed pane is kept under the name of its conversation, if the next one begins ${later} ms later`, async ($, on) => {
+    const world = around(on, { store: { 'closed:s1': 1 }, slowStore: 100 })
+    await started($, world)
+    const first = $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+    await world.clock.advance(later)
+    const second = $.classic.SessionStart({ source: 'resume', session_id: 's3' })
+    for (let n = 0; n < 12; n += 1) await world.clock.advance(100)
+    await Promise.all([first, second])
+    expect(world.store.has('closed:s3')).toBe(false)
+  })
+}
 
 test('a question in a dialog has its link at the answer', async ($, on) => {
   const world = around(on)
