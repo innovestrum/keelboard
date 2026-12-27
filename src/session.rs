@@ -549,6 +549,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn of_a_process_that_nobody_can_look_at_it_is_not_said_that_it_has_no_limits() {
+        assert_eq!(Claude(std::process::id()).is_limited(), Some(false));
+        // No process has such a number.
+        assert_eq!(Claude(4_100_000_000).is_limited(), None);
+    }
+
+    #[test]
     fn what_only_runs_claude_code_is_not_taken_for_it() {
         for (program, is_it) in [
             ("/usr/bin/node", false),

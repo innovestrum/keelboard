@@ -1790,15 +1790,23 @@ fn a_session_that_was_started_with_a_flag_that_limits_it_does_not_wake() {
         computer.is("q", state, why);
     };
     opens(&["--disallowedTools", "Bash"], "cannot", "rights");
-    opens(&["--model", "haiku"], "asleep", "");
     opens(&["--settings=/x.json"], "cannot", "rights");
-    // It ran already when the plugin came, so no hook has seen its start.
-    session.program = Program::with(&["--tools", "Read"]);
-    given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
-    computer.is("q", "cannot", "rights");
-    // Or none could say how it was started.
+    opens(&["--model", "haiku"], "asleep", "");
+    // These ran already when the plugin came, so no hook has seen their start.
+    let mut ran = |flags: &[&str], state: &str, why: &str| {
+        let sessions = session.record().parent().unwrap().to_owned();
+        for file in fs::read_dir(sessions).unwrap() {
+            fs::remove_file(file.unwrap().path()).unwrap();
+        }
+        session.program = Program::with(flags);
+        given(session.hook("/Stop/0/hooks/0"), &session.says("Stop", ""));
+        computer.is("q", state, why);
+    };
+    ran(&["--tools", "Read"], "cannot", "rights");
+    ran(&[], "asleep", "");
+    // Nor could anybody say how it was started.
     let mut record: Value = serde_json::from_slice(&fs::read(session.record()).unwrap()).unwrap();
-    assert_eq!(record["again"]["is_limited"].take(), true);
+    assert_eq!(record["again"]["is_limited"].take(), false);
     fs::write(session.record(), record.to_string()).unwrap();
     computer.is("q", "cannot", "rights");
     computer.answer("q");
