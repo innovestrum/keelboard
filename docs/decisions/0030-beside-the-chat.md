@@ -1,6 +1,6 @@
 # 0030: What waits, beside the chat
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-27, [after the trial in their app](https://github.com/innovestrum/keelboard/issues/235#issuecomment-8130588351))
 - Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"
 - Builds on: [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0025](0025-one-board-for-all-projects.md), [0026](0026-roles-and-sessions.md)
 - Changes: 0018 has only commands of ours in the plugin, and now it has a module too. Two routes beside those of [0009](0009-default-page-and-api.md)
