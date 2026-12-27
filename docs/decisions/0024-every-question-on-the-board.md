@@ -5,6 +5,7 @@
 - Builds on: [0018](0018-claude-code-plugin.md), [0021](0021-relayed-answer.md), [0022](0022-set-up-with-the-plugin.md)
 - Changed by #210 (accepted, owner, 2026-12-27, [#210](https://github.com/innovestrum/keelboard/issues/210) and [#24](https://github.com/innovestrum/keelboard/issues/24#issuecomment-8111316239)): an ask that Claude puts up itself has a hook that waits too, [below](#what-claude-puts-up-itself-210)
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): an answer to an ask of a closed session wakes it. The questions of [a session of the desktop app that the board has woken](0029-an-answer-wakes-a-closed-session.md#sessions-of-the-desktop-app-216) stay on the board when it ends, and one that is only opened there, or in an editor, gets an answer that comes then with the first word
+- Changed by #232 (proposed; the owner, 2026-12-27, on [#232](https://github.com/innovestrum/keelboard/issues/232): the board should have the buttons too): a question gets the buttons that the desktop app puts under it, [below](#the-buttons-of-the-desktop-app-232)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -54,6 +55,27 @@ Measured on 2026-12-26 with texts that were written before this. The rule was ma
 - **A heading that asks,** "What changed?" with a list below, looks like a question with its options. There was none at the end of these turns, but there will be.
 - **A mistake costs** one line in the chat and an ask that is gone with the owner's next message.
 
+### The buttons of the desktop app (#232)
+
+After a turn that ends with a question, Claude's desktop app puts one to four buttons under it, in words of its own. Claude's message doesn't have them, and no hook is told. On the board the same question had nothing to press, and looked broken to the owner.
+
+**The app writes them into its file of the session,** `~/Library/Application Support/Claude/claude-code-sessions/<a>/<b>/local_<id>.json` on macOS, as `answerBox`. The hook of `question-in-text` reads them there and gives them to its ask as options, in the same words and order. No token is spent, the chat stays as it is, and Claude has no rule to follow.
+
+**The file is private to the app,** in no documentation, and any update may change it. So whatever isn't exactly as expected leaves the question without options, as it was before this, and says nothing in the chat. Nothing else depends on the file. What it goes by, seen in the app 20.5529.0:
+
+| | |
+|---|---|
+| `cliSessionId` | is the hook's `session_id` |
+| `answerBox.afterUuid` | is the last line that Claude or the user has in the conversation, `transcript_path`, and that line has the words of the hook's message. A box of an earlier question, also one in the same words, names another line |
+| `answerBox.actions` | each is `{"label": "…"}`, with or without `line`, an explanation. The label goes to the board, `line` doesn't |
+
+- **All of the buttons, or none.** The app has some that do something: `{"action": "commit"}`, or archive. With such a one among them, "Not now" alone would be half of a choice. None come either if there is a field that this program doesn't know, two equal labels, or more than an ask takes.
+- **The question is up at once, and gets its options as a correction.** For the buttons the app asks the model once more: it begins 0.2 s after the turn, gives up after 10 s, and writes its file 1 to 3 s after that. So they come some seconds late or, after many a turn, never. To wait for them would hold up every question for a gain that nobody sees.
+- **What the owner has begun to write in those seconds stays.** The page says that the question has changed, and asks them to press "Checked, keep it" before it goes. An answer that was on its way is refused and stays in the same manner. One that the board has already goes to Claude, with or without options.
+- **It looks for 15 s, four times a second,** only in a session of the desktop app, and never again. Until it knows the session's file it opens only those that were written since the turn. Of the conversation it reads the last MiB.
+- **An ask that got its options is at version 2** and says so in `refs.version`, which the page doesn't show. By that `chat-went-on` knows it for one of the hook's, and takes it back. At any other version another agent has corrected it, and it is theirs.
+- **Only the labels leave the file.** Nothing else of it is stored, logged or sent, also not in an error.
+
 ### What Claude puts up itself (#210)
 
 An ask of `push`, of a new template or of a rule had nobody who waited for its answer, unless Claude thought of `keelboard inbox --wait` in the background. Sometimes it did. In the owner's own session it ended its turn with "it is on the board", the page said "No agent is listening right now", and an answer would have stayed there.
@@ -100,6 +122,9 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 - **To have the hook settle the answer,** as it does with a question from the chat: Claude writes the decision down first, and then settles (0014).
 - **A sign that the agent sets,** such as an emoji before a question to the owner. It would be certain, but it is one more rule, and visible in the chat.
 - **The options read out of the text.** Nobody can be sure which list is one, and an answer in words can name them.
+- **To wait for the app's buttons before the question goes up** (#232): see above.
+- **To have Claude write the answers in brackets behind its question** (#232): one more rule, and visible in the chat.
+- **To look for the buttons as long as the question stands** (#232): the app makes them once more when it is started again within the hour. That is rare, and a look every second for 72 hours isn't free.
 
 ## Failure and abuse cases
 
@@ -110,6 +135,9 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 - **The same words for something else,** such as a second "Shall I go on?" while the first one still waits: the board keeps the first, with what stood before that. The owner hasn't written in between.
 - **An older Claude Code:** `asyncRewake` had two faults mended up to 2.1.333. The plugin asks for 2.1.335 or newer already, for Esc.
 - **An answer from a program** (0020) isn't handed on until the owner confirms it on the page.
+- **The app's file** (#232) that is missing, unreadable, over 8 MiB or no regular file brings no options. One that is half written is read again. Its labels are text on the page, and reach Claude within a JSON string.
+- **The owner writes in the chat while the options come** (#232): the hook that takes the question back finds another version, reads the ask once more and takes that back. If the options are second, the board refuses them.
+- **The reply to the correction is lost** (#232): the hook goes by the version that the ask itself says, so a press on an option is understood. If the board never got it, the question stays without options.
 - **Claude is woken and doesn't settle** (#210): it isn't told again, so nothing goes round in circles. The board keeps in memory who has got what, so after its restart Claude is told once more. If the reply to `inbox/told` is lost, the hook wakes Claude all the same, also if the board is silent for long: better twice than never.
 - **The hook that waits for Claude's own asks is killed:** its lock goes with it, and the end of the next turn begins a new one. A folder without locks has no such wait.
 - **A turn that is interrupted with Esc** begins no wait. One from an earlier turn goes on.
@@ -120,6 +148,8 @@ Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a sc
 
 **For #210,** the same version and way: the wake after a later turn, an agent that waits itself, a kill of Claude Code with a restart of the board and an answer in between, then `--continue`, also with the board still off. How a hook wakes during a turn was tried with a stand-in for it. With the real model, Opus 5.6 in `claude -p` with its input held open and taken for attended, three sessions. The first waited itself, and was woken once. The second read `wakes` in the reply to its push, started no wait and was woken once. The third put up a new template and ended its turn; the yes woke it, it settled that and put up the real question; then it was killed, the board restarted and the question answered, and once resumed it went on with the answer by itself. It took the notice for what it is, read `inbox` and settled. Not tried: the desktop app, a wait of hours, a restart of the whole computer.
 
+**For #232,** the app 20.5529.0 was only looked at, not driven: what its program does with the box, and the keys, sizes and times of the session files on one computer. **When the buttons come:** one box came while the files were watched, 3.0 s after its turn, and by the app's limits it is 0.2 to 13 s. The app's summary of a turn, which a model writes too, was there after 1.2 to 5.4 s, 11 times. The box of the turn before stays in the file until the next one ends. With Claude Code 2.1.358 and a script as the model: at the `Stop` hook the last line is in the conversation already, and has the words that the hook gets. The rest is tried with made-up files. Not tried before the owner's own trial: the way through the real app, three or four buttons, one with a `line`, an app on Linux or Windows.
+
 ## Compliance
 
-`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.
+`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume. For the app's buttons `tests/hook.rs` has a file of each kind that must bring none, and `tests/page/check.mjs` options that come while the owner writes. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.

@@ -5,17 +5,20 @@
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::path::Path;
+use std::sync::Arc;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use super::app::buttons;
 use super::message::{asks, Asks};
 use super::{
-    cut, ignore_refusal, is_put_off_with_a_note, line_for, short_hash, Asked, Call, Left, Round,
-    State, CALL, PREFIX, PUSHED,
+    cut, ignore_refusal, is_put_off_with_a_note, left_at, line_for, short_hash, Asked, Call, Left,
+    Round, State, CALL, PREFIX,
 };
-use crate::client::Client;
-use crate::config::is_attended;
+use crate::client::{Client, ClientError};
+use crate::config::{is_attended, is_in_app};
 use crate::wake;
 
 /// Of what stood before the question, in characters: five comfortable paragraphs (ADR-0008). The chat has all.
@@ -36,7 +39,16 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let client = call.client()?;
     let cursor = client.cursor()?;
     look_for(&client, &call, &asked, &beside)?;
-    let round = Round::new(client.within(CALL), &call, vec![asked])?;
+    let round = Arc::new(Round::new(client.within(CALL), &call, vec![asked])?);
+    if is_in_app() {
+        let round = Arc::clone(&round);
+        // They come some seconds after the turn, or never. The question is up meanwhile.
+        thread::spawn(move || {
+            if let Some(labels) = buttons(&call) {
+                round.give_options(&labels);
+            }
+        });
+    }
     let answered = round.wait(cursor, until)?;
     let answer = answered.iter().find_map(|ask| match &ask.state {
         State::Answered(words) => Some(for_claude(ask, words)),
@@ -120,9 +132,21 @@ fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
         }
         // An answer that is there already is on its way to Claude.
         let id = ask["id"].as_str().unwrap_or_default();
-        done = done.and(ignore_refusal(client.withdraw(id, PUSHED, reason)));
+        done = done.and(withdraw(&client, ask, id, reason));
     }
     Ok(done?)
+}
+
+fn withdraw(client: &Client, ask: &Value, id: &str, reason: &str) -> Result<(), ClientError> {
+    let done = match client.withdraw(id, left_at(ask), reason) {
+        // It has just got its options.
+        Err(e) if e.code() == "version_moved" => {
+            let now = client.read(id)?;
+            client.withdraw(id, left_at(&now["ask"]), reason)
+        }
+        done => done,
+    };
+    ignore_refusal(done)
 }
 
 /// Such as the end of a task in the background: `<task-notification>` and others of its kind.

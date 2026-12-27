@@ -4,9 +4,11 @@
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
 use std::io::Write;
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
+use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant, SystemTime};
 
 use keelboard::{AnswerIn, Role, Via};
 use serde_json::{json, Value};
@@ -1549,4 +1551,342 @@ fn previews_are_on_the_board_as_they_stand() {
     assert_eq!(shown[1], "Blue:\n````\n```\nx\n```\n````");
     says(&board, &id, Some("a"), "");
     assert_eq!(answers(&ended(child).0), &json!({ COLOUR: "Red" }));
+}
+
+/// Claude's desktop app and Claude Code at the end of a turn, each with its file. All of it is made up.
+struct App {
+    session: &'static str,
+    message: &'static str,
+    file: PathBuf,
+    conversation: PathBuf,
+}
+
+type Does<'a> = &'a dyn Fn(&App);
+
+/// Of the app's file only the labels are the board's business.
+const PRIVATE: &str = "the greenhouse is nobody's business";
+
+impl App {
+    fn new(board: &Served, session: &'static str, message: &'static str) -> Self {
+        let folder = "Library/Application Support/Claude/claude-code-sessions/0rg/acc0unt";
+        let folder = board.dir.join(folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = App {
+            session,
+            message,
+            file: folder.join(format!("local_{session}.json")),
+            conversation: board.dir.join(format!("{session}.jsonl")),
+        };
+        app.converses(&[("user", "u1", PRIVATE), ("assistant", "a1", message)]);
+        app
+    }
+
+    fn converses(&self, lines: &[(&str, &str, &str)]) {
+        let line = |(kind, uuid, text): &(&str, &str, &str)| {
+            let content = json!([{ "type": "text", "text": text }]);
+            let line = json!({ "type": kind, "uuid": uuid, "message": { "content": content } });
+            format!("{line}\n")
+        };
+        let after = "{\"type\":\"system\",\"uuid\":\"s1\"}\n";
+        let lines = lines.iter().map(line).collect::<String>();
+        std::fs::write(&self.conversation, lines + after).unwrap();
+    }
+
+    fn keeps(&self, session: &str, under: &str, actions: &Value) {
+        let made =
+            json!({ "afterUuid": under, "recap": PRIVATE, "ask": PRIVATE, "actions": actions });
+        let file = json!({ "title": PRIVATE, "cliSessionId": session, "answerBox": made });
+        std::fs::write(&self.file, file.to_string()).unwrap();
+    }
+
+    fn makes(&self, labels: &[&str]) {
+        let actions: Vec<_> = labels.iter().map(|l| json!({ "label": l })).collect();
+        self.keeps(self.session, "a1", &actions.into());
+    }
+
+    fn ends_turn(&self, board: &Served, program: &str, url: Option<SocketAddr>) -> Child {
+        let args = ["hook", "question-in-text", "--wait", "30s"];
+        let mut command = board.command("engineering", &args);
+        command
+            .env("HOME", &board.dir)
+            .env("CLAUDE_CODE_ENTRYPOINT", program);
+        if let Some(addr) = url {
+            command.env("KEELBOARD_URL", format!("http://{addr}"));
+        }
+        let mut input = said(self.message);
+        input["session_id"] = self.session.into();
+        input["transcript_path"] = self.conversation.to_str().into();
+        given(command, &input.to_string())
+    }
+
+    /// The owner does, in the chat.
+    fn writes(&self, board: &Served, url: SocketAddr) -> Child {
+        let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+        command.env("KEELBOARD_URL", format!("http://{url}"));
+        let mut input = prompt("Blue");
+        input["session_id"] = self.session.into();
+        given(command, &input.to_string())
+    }
+
+    fn id(&self, board: &Served) -> String {
+        let is_own = |(_, ask): &(String, Value)| ask["refs"]["session"] == self.session;
+        until(|| asks(board).into_iter().find(is_own)).0
+    }
+
+    /// The labels on the board, once there are some.
+    fn shown(&self, board: &Served) -> Value {
+        let id = self.id(board);
+        let options = || ask_of(board, &id)["options"].clone();
+        let options = until(|| Some(options()).filter(|all| *all != json!([])));
+        let labels = options.as_array().unwrap().iter();
+        labels.map(|option| option["label"].clone()).collect()
+    }
+}
+
+/// For what a test waits for in vain only if something is broken.
+const SOON: Duration = Duration::from_secs(20);
+const APP: &str = "claude-desktop";
+const BUTTONS: [&str; 2] = ["Yes, <b>go</b>", "Change something"];
+
+#[test]
+fn the_apps_buttons_come_to_its_question_and_a_press_wakes_claude() {
+    let board = Served::new();
+    let app = App::new(&board, "5e55", REPORT);
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    let mut asked = ask_of(&board, &id);
+    assert_eq!(asked["options"], json!([]), "up before the app has any");
+    app.makes(&BUTTONS);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
+    let ask = ask_of(&board, &id);
+    asked["options"] = ask["options"].clone();
+    asked["refs"]["version"] = "2".into();
+    assert_eq!(ask, asked, "nothing else has changed");
+    says(&board, &id, Some("b"), "The second line");
+    let (code, told) = left(child);
+    let words = r#"owner's board: "Change something (note: The second line)"."#;
+    assert!(code == Some(2) && told.contains(words), "{told}");
+    assert_eq!(statuses(&board), ["settled"]);
+    assert!(!format!("{ask}{told}").contains(PRIVATE));
+}
+
+/// What isn't there yet, isn't whole or is another one's is looked for again, until the right one comes.
+#[test]
+fn buttons_of_another_message_never_come_to_a_question() {
+    let board = Served::new();
+    let yes = json!([{ "label": "Wrong" }]);
+    let go_on = "Shall I go on?";
+    let wrong: [(&'static str, Does); 8] = [
+        ("m1ss1ng", &|_| ()),
+        ("0ther", &|app| app.keeps("an0ther", "a1", &yes)),
+        ("0lder", &|app| app.keeps(app.session, "a0", &yes)),
+        ("same", &|app| {
+            let twice = [
+                ("assistant", "a1", go_on),
+                ("user", "u2", "Yes"),
+                ("assistant", "a2", go_on),
+            ];
+            app.converses(&twice);
+            app.keeps(app.session, "a1", &yes);
+        }),
+        ("0ver", &|app| {
+            app.converses(&[("assistant", "a1", go_on), ("user", "u2", "Yes")]);
+            app.keeps(app.session, "a1", &yes);
+        }),
+        ("words", &|app| {
+            app.converses(&[("assistant", "a1", "Shall I stop?")]);
+            app.keeps(app.session, "a1", &yes);
+        }),
+        ("half", &|app| {
+            app.keeps(app.session, "a1", &yes);
+            let whole = std::fs::read(&app.file).unwrap();
+            std::fs::write(&app.file, &whole[..whole.len() - 9]).unwrap();
+        }),
+        ("shape", &|app| {
+            std::fs::write(&app.file, r#"{"cliSessionId":7,"answerBox":[]}"#).unwrap()
+        }),
+    ];
+    let open = wrong.map(|(session, before)| {
+        let app = App::new(&board, session, go_on);
+        before(&app);
+        let child = app.ends_turn(&board, APP, None);
+        app.id(&board);
+        (app, child)
+    });
+    // Several looks of each.
+    std::thread::sleep(Duration::from_millis(1500));
+    for (app, _) in &open {
+        let ask = ask_of(&board, &app.id(&board));
+        assert_eq!(ask["options"], json!([]), "{}", app.session);
+    }
+    for (app, child) in open {
+        app.converses(&[("assistant", "a1", go_on)]);
+        app.makes(&["Go on", "Stop"]);
+        assert_eq!(
+            app.shown(&board),
+            json!(["Go on", "Stop"]),
+            "{}",
+            app.session
+        );
+        says(&board, &app.id(&board), Some("a"), "");
+        assert_eq!(left(child).0, Some(2), "{}", app.session);
+    }
+}
+
+#[test]
+fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
+    let board = Served::new();
+    let long = "x".repeat(801);
+    let many = (0..10).map(|n| json!({ "label": n.to_string() }));
+    let bad: [(&'static str, Value); 10] = [
+        ("n0ne", json!([])),
+        ("null", Value::Null),
+        ("text", json!(["Yes", "No"])),
+        (
+            "act10n",
+            json!([{ "action": "commit" }, { "label": "Not now" }]),
+        ),
+        (
+            "both",
+            json!([{ "label": "Not now" }, { "action": "commit", "label": "Commit" }]),
+        ),
+        ("new", json!([{ "label": "Yes", "href": "x" }])),
+        ("empty", json!([{ "label": "Yes" }, { "label": " " }])),
+        ("tw1ce", json!([{ "label": "Yes" }, { "label": "Yes" }])),
+        ("l0ng", json!([{ "label": "Yes" }, { "label": long }])),
+        ("many", many.collect()),
+    ];
+    let mut open: Vec<_> = Vec::new();
+    for (session, actions) in bad {
+        let app = App::new(&board, session, REPORT);
+        app.keeps(session, "a1", &actions);
+        open.push((app.ends_turn(&board, APP, None), app));
+    }
+    let good = json!([{ "label": "Yes", "line": "It is ready" }, { "label": "No" }]);
+    let quiet: [(&'static str, &str, Does); 4] = [
+        ("terminal", "cli", &|_| ()),
+        // Nothing of this turn can be in it.
+        ("st1ll", APP, &|app| {
+            let file = std::fs::File::options().write(true).open(&app.file);
+            let hour = Duration::from_secs(3600);
+            file.unwrap()
+                .set_modified(SystemTime::now() - hour)
+                .unwrap();
+        }),
+        ("huge", APP, &|app| {
+            let file = std::fs::File::options().append(true).open(&app.file);
+            file.unwrap().write_all(&vec![b' '; 9 << 20]).unwrap();
+        }),
+        ("f0lder", APP, &|app| {
+            std::fs::remove_file(&app.file).unwrap();
+            std::fs::create_dir(&app.file).unwrap();
+        }),
+    ];
+    for (session, program, but) in quiet {
+        let app = App::new(&board, session, REPORT);
+        app.keeps(session, "a1", &good);
+        but(&app);
+        open.push((app.ends_turn(&board, program, None), app));
+    }
+    // It has them in the same time.
+    let app = App::new(&board, "g00d", REPORT);
+    app.keeps("g00d", "a1", &good);
+    let child = app.ends_turn(&board, APP, None);
+    assert_eq!(app.shown(&board), json!(["Yes", "No"]));
+    ended(app.writes(&board, board.addr));
+    assert_eq!(left(child).0, Some(0));
+    std::thread::sleep(Duration::from_secs(1));
+    for (child, app) in open {
+        let id = app.id(&board);
+        assert_eq!(ask_of(&board, &id)["options"], json!([]), "{}", app.session);
+        says(&board, &id, None, "In words");
+        assert_eq!(left(child).0, Some(2), "{}", app.session);
+    }
+}
+
+/// Whichever comes second, the chat's word or the options: the question goes, and an answer is handed on.
+#[test]
+fn options_that_come_at_the_same_moment_as_the_owner_lose_nothing() {
+    let board = Served::new();
+    // The owner answers in words while the options are on their way.
+    let app = App::new(&board, "5e55", REPORT);
+    let (come, sent) = channel();
+    let (done, answered) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        if request.starts_with("POST /api/agent/push") && request.contains(BUTTONS[1]) {
+            come.send(()).unwrap();
+            answered.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let child = app.ends_turn(&board, APP, Some(proxy.addr));
+    let id = app.id(&board);
+    app.makes(&BUTTONS);
+    sent.recv_timeout(SOON).unwrap();
+    says(&board, &id, None, "In words");
+    done.send(()).unwrap();
+    let (code, told) = left(child);
+    assert!(code == Some(2) && told.contains("\"In words\""), "{told}");
+
+    // They write in the chat, and the options come between its two calls.
+    let app = App::new(&board, "0ther", REPORT);
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    let (come, sent) = channel();
+    let (done, given) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        let is_first = request.contains("\"version\":1");
+        if request.starts_with("POST /api/agent/withdraw") && is_first {
+            come.send(()).unwrap();
+            given.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let written = app.writes(&board, proxy.addr);
+    sent.recv_timeout(SOON).unwrap();
+    app.makes(&BUTTONS);
+    app.shown(&board);
+    done.send(()).unwrap();
+    ended(written);
+    let ask = ask_of(&board, &id);
+    assert_eq!(ask["withdrawReason"], "You went on in the chat.");
+    assert_eq!(left(child).0, Some(0));
+}
+
+#[test]
+fn options_whose_push_got_no_reply_are_known_and_those_of_another_agent_are_not() {
+    let board = Served::new();
+    let proxy = Proxy::new(board.addr, |_, request| {
+        let is_push = request.starts_with("POST /api/agent/push");
+        match is_push && request.contains(BUTTONS[1]) {
+            true => Act::Cut(9),
+            false => Act::Pass,
+        }
+    });
+    let app = App::new(&board, "5e55", REPORT);
+    let child = app.ends_turn(&board, APP, Some(proxy.addr));
+    app.makes(&BUTTONS);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
+    says(&board, &app.id(&board), Some("a"), "");
+    let (code, told) = left(child);
+    assert!(code == Some(2) && told.contains(BUTTONS[0]), "{told}");
+
+    // It keeps all that it doesn't mean to change, so also what the hook has left there.
+    let app = App::new(&board, "0ther", REPORT);
+    let child = app.ends_turn(&board, APP, None);
+    app.makes(&BUTTONS);
+    app.shown(&board);
+    let id = app.id(&board);
+    let mut ask = ask_of(&board, &id);
+    ask["options"][0]["label"] = "Delete it".into();
+    board.write("other.json", &ask);
+    let push = ["push", &id, "other.json", "--version", "2"];
+    let pushed = board.command("engineering", &push).output().unwrap();
+    assert!(pushed.status.success(), "{pushed:?}");
+    says(&board, &id, Some("a"), "");
+    let (code, err) = left(child);
+    let is_theirs = err.contains("another agent has changed it");
+    assert!(code == Some(0) && is_theirs, "{err}");
+    ended(app.writes(&board, board.addr));
+    assert_eq!(ask_of(&board, &id)["status"], "open");
 }

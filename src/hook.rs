@@ -29,6 +29,7 @@ use crate::project::{self, Changes, ConnectError, Member, Place};
 use crate::session::{Again, Claude, Event, Mode};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
+mod app;
 mod in_text;
 mod message;
 mod pushed;
@@ -39,7 +40,7 @@ pub use pushed::answers;
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
 pub(crate) const PREFIX: &str = "claude-";
-/// The version of an ask that nobody has changed.
+/// The version of an ask that nobody has changed. One that got its options later says its own, see [`left_at`].
 const PUSHED: i64 = 1;
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
@@ -305,7 +306,7 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     call.note_session();
     let cursor = client.cursor()?;
     let round = Round::new(client.within(CALL), &call, call.asks()?)?;
-    Ok(call.answered(&round.wait(cursor, until)?))
+    Ok(call.answered(&Arc::new(round).wait(cursor, until)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
@@ -619,7 +620,7 @@ impl Call {
         let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
             && ask["refs"]["session"] == self.session;
         // At another version another agent has corrected it, and taken it over.
-        is_open && is_ours && ask["version"] == PUSHED
+        is_open && is_ours && ask["version"] == left_at(ask)
     }
 
     fn record(&self) -> String {
@@ -687,6 +688,13 @@ impl Call {
         let decision = json!({ "behavior": "allow", "updatedInput": input });
         call_output(&self.event, json!({ "decision": decision }))
     }
+}
+
+/// The version at which the hooks have left an ask. At another one another agent has corrected it.
+fn left_at(ask: &Value) -> i64 {
+    let version = ask["refs"]["version"].as_str();
+    let version = version.and_then(|version| version.parse().ok());
+    version.unwrap_or(PUSHED)
 }
 
 /// Enough of a hash to tell a few texts apart.
@@ -948,11 +956,10 @@ impl Round {
 
     /// Puts all of them up and returns them with their answers. If one gets none, or the session ends, it takes
     /// them back.
-    fn wait(self, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
-        let round = Arc::new(self);
-        end_with_the_session(&round).map_err(Left::Unwatched)?;
-        let done = round.answered(cursor, until);
-        let mut asks = round.lock();
+    fn wait(self: &Arc<Self>, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+        end_with_the_session(self).map_err(Left::Unwatched)?;
+        let done = self.answered(cursor, until);
+        let mut asks = self.lock();
         let reason = match &done {
             Ok(()) => return Ok(std::mem::take(&mut *asks)),
             // The other hook is at the rest of them.
@@ -962,8 +969,42 @@ impl Round {
                 "The question is in the chat only: not all of its asks could be answered here."
             }
         };
-        round.take_back(&mut asks, reason);
+        self.take_back(&mut asks, reason);
         done.map(|()| Vec::new())
+    }
+
+    /// Gives the one question that went up in words only the options that have come for it. What the owner has begun
+    /// to write stays on the page. An answer that is there already stays as it is, and so does "later".
+    fn give_options(&self, labels: &[String]) {
+        let mut asks = self.lock();
+        let [ask] = &mut asks[..] else {
+            return;
+        };
+        let options = ('a'..='z').zip(labels);
+        let options = options.map(|(key, label)| json!({ "key": key, "label": label }));
+        let mut new = ask.ask.clone();
+        new["options"] = options.collect();
+        if let State::Up(version) = ask.state {
+            new["refs"]["version"] = (version + 1).to_string().into();
+        }
+        let fields = new.as_object().cloned().unwrap_or_default();
+        if check_unpushed(fields.clone()).is_err() {
+            return;
+        }
+        match ask.state {
+            State::New => ask.ask = new,
+            State::Up(version) => {
+                let read = self.client.read(&ask.id);
+                let is_untouched =
+                    |read: Value| read["state"] == "open" && read["version"] == version;
+                if read.is_ok_and(is_untouched) {
+                    // Before the call: if its reply is lost, the options may be up all the same.
+                    ask.ask = new;
+                    let _ = self.client.push(&ask.id, fields, Some(version));
+                }
+            }
+            State::Answered(_) | State::Ended => {}
+        }
     }
 
     /// Puts all of them up, and returns once each has an answer that is locked.
@@ -1052,7 +1093,8 @@ impl Round {
         let State::Up(pushed) = ask.state else {
             return Ok(Now::Gone);
         };
-        if read["version"] != pushed + i64::from(is_settled) {
+        let left = left_at(&read["ask"]).max(pushed);
+        if read["version"] != left + i64::from(is_settled) {
             return Ok(Now::Gone);
         }
         let answer = &read["answer"];
@@ -1114,7 +1156,8 @@ impl Round {
         let mut ask = read["answer"].clone();
         ask["state"] = read["state"].clone();
         if !is_put_off_with_a_note(&ask) {
-            self.client.withdraw(id, version, reason)?;
+            let left = left_at(&read["ask"]).max(version);
+            self.client.withdraw(id, left, reason)?;
         }
         Ok(())
     }
