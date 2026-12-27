@@ -20,10 +20,10 @@ one place. You choose an answer, and the agent goes on.
    send it, or several at once.
 3. **The agent goes on.** It gets your answer, writes it down in your project and does the work.
 
-In Claude Code a question in the chat is on the board too. Answer where you like, and the first
-answer counts: from the board it goes to the chat, and what you write in the chat takes the question off
-the board. [A list beside the chat](docs/agents.md#what-waits-beside-the-chat) shows what waits in all your
-projects (in a narrow terminal, after `/board`):
+In Claude Code, what the agent asks in the chat is on the board too. Answer where you like, once is
+enough: from the board your answer goes to the chat, and what you write in the chat takes the question
+off the board. [A list beside the chat](docs/agents.md#what-waits-beside-the-chat) shows what waits in all
+your projects (in a narrow terminal, after `/board`):
 
 <p align="center">
   <img src="assets/terminal.svg" alt="Answer on the board, here from the terminal. 1. The agent asks in the chat: “Do we keep guest orders?” Below it is a link to the board, at the right a list of the two asks that wait, and above the message box a line that says that this one waits. 2. On the board you write “Keep them”. 3. The line is gone, one ask waits, and the agent goes on." width="400">
