@@ -44,6 +44,7 @@ pub const AUTO_SEND_SECS: &str = "KEELBOARD_AUTO_SEND_SECS";
 pub const REF_LINKS: &str = "KEELBOARD_REF_LINKS";
 pub const LANGUAGE: &str = "KEELBOARD_LANGUAGE";
 pub const WAKE: &str = "KEELBOARD_WAKE";
+pub const PANE: &str = "KEELBOARD_PANE";
 
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_PORT: u16 = 8080;
@@ -157,6 +158,8 @@ pub enum ConfigError {
     Language(String),
     #[error("{WAKE}={0:?} is neither on nor off")]
     Wake(String),
+    #[error("{PANE}={0:?} is neither on nor off")]
+    Pane(String),
     #[error("{0} is not valid UTF-8")]
     NotUnicode(String),
 }
@@ -266,6 +269,10 @@ impl Config {
         }
         if let Some(v) = vars.get(WAKE) {
             config.wake = switch(v).ok_or_else(|| ConfigError::Wake(v.clone()))?;
+        }
+        // The board has no use for it. Written down with its settings, it is for the plugin (`hook::pane`).
+        if let Some(v) = vars.get(PANE) {
+            switch(v).ok_or_else(|| ConfigError::Pane(v.clone()))?;
         }
         config.read_page(&vars)?;
         Ok(config)

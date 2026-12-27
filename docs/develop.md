@@ -31,9 +31,16 @@ The container's smoke test, which CI runs, takes an image and needs `cargo` too:
 
 Working on keelboard, human or agent: [`AGENTS.md`](../AGENTS.md) holds the rules, gates and the issue-driven loop; the [roadmap](roadmap.md) the steps. Agent sessions in Claude Code pick up the skills and roles in `.claude/`; the engineering standards are in `AGENTS.md` §7.
 
+The module of the plugin has tests of its own, for which Claude Code brings the kit. They need no sign-in. **Look at a change of it in a real session too:** the kit doesn't show whether the pane opens, or how it looks.
+
+```sh
+(cd plugin && claude plugin test) && claude plugin validate ./plugin
+claude --plugin-dir ./plugin          # with the installed keelboard plugin off, and the new program first in the PATH
+```
+
 ## What CI runs
 
-The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code starts 11 of them with `pr-check`, a push of documents alone 3; GitHub runs 20 at once for all of the organisation.
+The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code starts 12 of them with `pr-check`, a push of documents alone 3; GitHub runs 20 at once for all of the organisation.
 
 **After a push of documents alone** the heavy jobs show as skipped. The first job, `changes`, has then found a commit that differs from what would be merged now only in documents and that GitHub has a green run for, with no job skipped. That commit is one of the PR's own that holds today's tip of `main`, or that tip itself. Anything else is a whole run: code pushed before that was red or never got to its end, a rebase, a `main` that has moved, no answer from GitHub. The summary of `changes` says which it was.
 
@@ -81,6 +88,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/asker.rs`, `src/store/whose.rs`, `src/session.rs`, `src/client/identity.rs` | Whose an ask is and who is told of its answer: the rule, the board's side of it, which sessions of Claude Code there are, and what a call says of itself ([ADR-0026](decisions/0026-roles-and-sessions.md)) |
 | `src/project.rs`, `src/project/` | Which project a folder is, which board it is on, and starting and stopping that ([ADR-0025](decisions/0025-one-board-for-all-projects.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)); `upgrade.rs` gives it a newer program ([ADR-0027](decisions/0027-upgrade-of-a-board-in-use.md)) |
 | `src/hook.rs`, `src/hook/`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, with the skill `/keelboard:settings`, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0024](decisions/0024-every-question-on-the-board.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)) |
+| `plugin/hooks/register.js`, `plugin/hooks/waiting.js`, `src/hook/pane.rs`, `src/api/waiting.rs` | What waits, beside the chat: the module that Claude Code runs and what can be tested without it, where the board is, and the route ([ADR-0030](decisions/0030-beside-the-chat.md)) |
 | `src/wake.rs`, `src/wake/claude.rs`, `src/wake/copy.rs` | Has a closed session go on once the owner has answered: when, at most once, the calls of `claude`, and the end of one of the desktop app ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)). A debug build takes `KEELBOARD_TEST_WAKE` from `tests/wake.rs`: shorter times, and a step at which it ends |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page |

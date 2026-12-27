@@ -1,0 +1,69 @@
+# 0030: What waits, beside the chat
+
+- Status: Proposed
+- Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"
+- Builds on: [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0025](0025-one-board-for-all-projects.md), [0026](0026-roles-and-sessions.md)
+- Changes: 0018 has only commands of ours in the plugin, and now it has a module too. Two routes beside those of [0009](0009-default-page-and-api.md)
+
+## Context
+
+A question that waits on the board shows in its own chat, folded away in the desktop app, and in no other. Claude Code can draw what a plugin tells it to, with a [module](https://code.claude.com/docs/en/plugins/mods/overview): JavaScript that runs inside Claude Code with the rights of the user. In a terminal it takes Claude Code 2.1.287, in the app 2.1.286. The plugin needs 2.1.335 in any case.
+
+## Decision
+
+- **A pane, "Board",** opens by itself beside the chat, with all that waits, by project, and who asks. `/board` brings it back at no cost in tokens. In a terminal narrower than 144 columns Claude Code holds it back until `/board`.
+- **A line above the message box,** while a question of this very session waits: its text and a link to it, or how many there are and a link to the first. It is there with the pane closed too.
+- **It only reads.** No button answers: a program would answer for the owner ([0010](0010-tools-first.md), [0020](0020-trace-of-an-answer.md)). Claude gets nothing of it, and texts of asks are plain text without control characters or signs that turn the direction around.
+
+### Where the board is
+
+The module asks the program once for each Claude Code: `keelboard hook pane`, through `run.sh`, as all hooks do. So `KEELBOARD_URL`, a board of the project's own and the one for all are found by the one rule there is. It prints the address, the language and the words, which are the page's own files. It prints nothing for a project that is left out, for none, with the switch off, and where nobody is: `claude -p`, or a session in the background. The module runs beside the start of the session, which waits for nothing of it. Where nothing can be drawn it doesn't even start the program.
+
+- **A board that takes a key** (`KEELBOARD_URL` with the port of an outside door) refuses the first request, and one on another computer is refused by the program. Then there is no pane: the plugin has no key of the owner's, and must not have one. An older board, which has no such route, is the same.
+- **A board that is off** has a pane that says so, and that comes back by itself.
+
+### `GET /api/waiting`
+
+What the pane shows and nothing else: the board's language, and for each project with something that waits its name and its asks, each with `id`, `title` and `who`. `GET /api/board` was 258 KB on a board in use.
+
+- **One of the owner's routes, behind the same check as `/api/board`:** nothing at home, the owner's sign-in outside, never an agent. All it says is in that one too, so nobody can read more than before. A route of the agents' would have been a new way in: those see their own role's asks only.
+- **`Keelboard-From`** can name the caller's session, as in an agent's call. The asks of that one have their `question` as well, which is how the module knows them. Nothing says whose the others are.
+- **It is held until it would say something else,** up to 25 s. `version` is a hash of what is shown, and `?since=<version>` waits for another one. So nothing wakes it that doesn't show, and the board remembers nothing for it.
+
+### When it asks
+
+One request is held for both the pane and the line. With the pane closed there is one only while Claude works, for 20 s after that, because the hook that puts a question up begins when the turn is over, and as long as a question of the session waits. Otherwise nothing is asked.
+
+A session that has a set role or a token (`KEELBOARD_ROLE_NAME`, `KEELBOARD_TOKEN_FILE`) isn't known to the board ([0026](0026-roles-and-sessions.md)), so it has the pane and never the line.
+
+### `GET /open`
+
+The desktop app draws a link only to `https` and to `http://localhost`. To a browser that is another place than `127.0.0.1`: what the owner has set, and the answers that they haven't sent, would be missing there. So the links lead to `http://localhost:<port>/open#<id>`, and the board leads on to `http://127.0.0.1:<port>/`; the browser takes the part behind the `#` along. Only the home door has it, it takes nothing but the port out of `Host`, and it leads nowhere else.
+
+### Closed, and off
+
+- **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing.
+- **`KEELBOARD_PANE=off`** behind `keelboard board` is for all projects, behind `keelboard join` for one, and what a project says goes first. It takes the line away as well: whoever wants none of it says so once.
+
+## Rejected
+
+- **The module reads `~/.keelboard` itself:** a second copy of the rule which board a project is on.
+- **`GET /api/board` for the pane:** the whole board at each change, to each open session.
+- **The page's cursor in place of the hash:** every change of the board would wake every session.
+- **Tool hooks in the module, to see when something is pushed:** they stand in the way of each call of a tool. That Claude works is enough to know.
+- **Opening `localhost` itself:** two places with settings, and the owner in the wrong one.
+- **A second command, `/keelboard:board`:** those are prompts and cost a turn. If `/board` is taken, the command is `/keelboard-board`.
+- **Buttons that answer, and the whole page in the pane:** the first see above, and a module can't draw a web page.
+
+## Failure and abuse cases
+
+- **A crash or kill mid-operation:** nothing is kept but "closed". A board that restarts is asked again after a second, and is off after the second failure. If the module fails, Claude Code skips it and all else goes on.
+- **A concurrent or repeated call:** the pane is opened by its name, so there is one. A reply that comes after its request was given up is dropped. Two sessions write two keys.
+- **A hostile or malformed input:** an ask's id gets into a link only if it looks like one. A website reaches neither route: `/api/waiting` is refused as `/api/board` is, and `/open` tells it nothing. A repository can bring `KEELBOARD_URL` along, and with it a board of its own choice on this computer, as for every hook.
+- **A resource exhausted:** one connection for each session that shows the pane, of the 256 of a door. Each change of the board reads its open asks once for each of them.
+
+## Compliance
+
+- `tests/pane.rs`: what the route says and what not, the wait, the ways to the board, the switches, and that the words which the module asks for are there in each language. `tests/home.rs` and `tests/door.rs` send all their visitors to the route, and `tests/home.rs` has `/open`.
+- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
+- **By hand after a change of the module:** that the pane opens by itself and what it looks like, in a terminal and in the app. The kit doesn't show either.

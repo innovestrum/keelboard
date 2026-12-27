@@ -105,7 +105,12 @@ impl Served {
 
     /// Every route of the owner's, with `headers`.
     fn all(&self, headers: &[&str]) -> Vec<(String, Reply)> {
-        let gets = ["/api/board", "/api/board?since=0", &self.file];
+        let gets = [
+            "/api/board",
+            "/api/board?since=0",
+            "/api/waiting",
+            &self.file,
+        ];
         let posts = [
             ("/api/asks/q/answer", ANSWER),
             ("/api/asks/q/problem", PROBLEM),

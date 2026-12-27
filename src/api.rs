@@ -51,6 +51,7 @@ mod sign_in;
 mod template;
 mod upload;
 mod via;
+mod waiting;
 
 pub use door::Door;
 use door::Session;
@@ -134,6 +135,7 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
     let shared = Shared { board, api, frames };
     let owners = Router::new()
         .route("/board", get(read_board))
+        .route("/waiting", get(waiting::read))
         .route("/answers", post(answers::answer_all))
         .route("/asks/{id}/answer", post(answer))
         .route("/asks/{id}/problem", post(problem))

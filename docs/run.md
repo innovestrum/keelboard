@@ -30,7 +30,7 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 | In a project's folder | |
 |---|---|
 | `keelboard disconnect` | leaves the project out: no board, no line in the chat. Its asks are kept |
-| `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS`, `KEELBOARD_ROLE_NAME` and `KEELBOARD_WAKE` |
+| `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS`, `KEELBOARD_ROLE_NAME`, `KEELBOARD_PANE` and `KEELBOARD_WAKE` |
 | `keelboard join --with ../shop-api` | makes this folder [one project](#two-folders-as-one-project) with that one; `--apart` undoes it |
 | `keelboard rule` | what you want to be [asked about](agents.md#what-you-are-asked-about) here; `rule set "…"` and `rule clear` ask you on the board to change it |
 | `keelboard connect` | gives it [a board of its own](#more-than-one-board) |
@@ -199,6 +199,7 @@ Each is a variable with a value. They go behind `keelboard board`, or `keelboard
 | `KEELBOARD_PROJECT_NAME` | none | Behind `join`: what the page calls this project; without it the name of its folder. For a board: the project whose asks have nothing in front of their id, those from before there were several on a board among them. It is the project with the folder of that name. **Don't change it later:** these asks would go to the other name. A project that has asks on the board already can't become it. |
 | `KEELBOARD_LANGUAGE` | `en` | What the owner's page speaks: `en`, `uk` or `ru`. The texts of asks, and all that agents read, stay as they are. |
 | `KEELBOARD_WAKE` | `on` | Whether your answer [wakes the closed session](agents.md#your-answer-wakes-a-closed-session) that has asked. It then works, and uses tokens, with nobody at the computer. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. A board in a container wakes none. |
+| `KEELBOARD_PANE` | `on` | Whether Claude Code shows [beside the chat](agents.md#what-waits-beside-the-chat) what waits, and above the message box what the session itself has asked. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. It counts from the next session on. |
 | `KEELBOARD_REF_LINKS` | none | Where the `refs` of an ask lead, by their name: `issue=https://tracker.example/issues/{}` turns `"refs": {"issue": "118"}` into a link on the owner's page. `http` or `https`, with one `{}` behind the host; a space between two links. A ref that is a web address itself needs none. Behind `join` for one project; those of a board are for the project it is named after. |
 
 Every request passes a Host and Origin check first: a `Host` that the door doesn't answer to gets `421`, a browser `Origin` whose host is another one gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.

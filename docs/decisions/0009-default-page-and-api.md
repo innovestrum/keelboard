@@ -25,6 +25,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): an answer that an agent has relayed, in the archive and on an ask that ends with one
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
+- Changed by [0030](0030-beside-the-chat.md): `GET /api/waiting`, a part of the board for the plugin, and `GET /open` at home
 
 ## Context
 

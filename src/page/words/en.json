@@ -649,5 +649,15 @@
   "frame.next": "Next",
   "frame.zoom": "Zoom",
   "frame.mute": "an error, but this browser doesn't say which: open the ask in Chrome to see it",
-  "frame.tooNew": "it was written for a newer keelboard than this one (interface {n})"
+  "frame.tooNew": "it was written for a newer keelboard than this one (interface {n})",
+  "pane.command": "Show what waits for you on the board",
+  "pane.looking": "Looking at the board…",
+  "pane.off": "The board is off",
+  "pane.all": "Whole board",
+  "pane.own": "Waits on the board: “{question}”",
+  "pane.owns": {
+    "one": "{n} question of this chat waits on the board",
+    "other": "{n} questions of this chat wait on the board"
+  },
+  "pane.open": "Open"
 }

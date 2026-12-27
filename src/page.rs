@@ -6,7 +6,7 @@
 //! its own, from an address of the board (`api::frame`), where `src/page/frame.js` stands before a template.
 
 use axum::body::Bytes;
-use axum::http::header;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, MethodRouter};
 use axum::Router;
@@ -53,7 +53,11 @@ pub(crate) fn routes(language: Language, is_home: bool) -> Router {
         language.code(),
         Value::from(words)
     );
-    let page = Router::new()
+    let page = match is_home {
+        true => Router::new().route("/open", get(open)),
+        false => Router::new(),
+    };
+    let page = page
         .route("/", file("text/html", html))
         .route("/words.js", file("text/javascript", spoken))
         .route(
@@ -63,6 +67,21 @@ pub(crate) fn routes(language: Language, is_home: bool) -> Router {
     SCRIPTS.into_iter().fold(page, |page, (path, script)| {
         page.route(path, file("text/javascript", script))
     })
+}
+
+/// For a link that only `localhost` may be in, as in the desktop app (ADR-0030). To a browser that is another place
+/// than 127.0.0.1, with settings of its own, so it goes on to there. The ask behind the `#` goes along by itself.
+async fn open(headers: HeaderMap) -> impl IntoResponse {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    let port = host.and_then(|host| host.rsplit_once(':')?.1.parse::<u16>().ok());
+    let port = port.map_or_else(String::new, |port| format!(":{port}"));
+    let headers = [
+        (header::LOCATION, format!("http://127.0.0.1{port}/")),
+        (header::CACHE_CONTROL, "no-store".to_owned()),
+    ];
+    (StatusCode::FOUND, headers)
 }
 
 /// Each `{{name}}` in the page becomes its words. What stands in backticks there is a command.

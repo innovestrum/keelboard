@@ -1,5 +1,6 @@
 {
-  "description": "Starts the board of this computer, and has Claude's own questions of every project there as well as in the chat, where the first answer counts",
+  "description": "Starts the board of this computer, and has Claude's own questions of every project there as well as in the chat, where the first answer counts. The module shows beside the chat what waits on the board",
+  "modules": ["./register.js"],
   "hooks": {
     "SessionStart": [
       {

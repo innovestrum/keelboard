@@ -127,6 +127,27 @@ jobs:
             cat "$RUNNER_TEMP/try.log"
           fi
           exit "$failed"
+  # What the plugin draws beside the chat, driven by Claude Code's own test kit. Nobody signs in, and nothing is asked of a model.
+  plugin:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLAUDE_CODE: 2.1.358
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: 1
+      DISABLE_AUTOUPDATER: 1
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 .github/scripts/what_changed.py hide
+      - name: Get Claude Code
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/claude" "@anthropic-ai/claude-code-linux-x64@$CLAUDE_CODE"
+          echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
+      - run: claude plugin validate .
+      - run: claude plugin validate ./plugin
+      - run: claude plugin test
+        working-directory: plugin
   container:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
