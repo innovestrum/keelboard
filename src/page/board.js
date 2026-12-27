@@ -173,7 +173,8 @@ function count() {
   const all = [...cards.values()];
   if (!isShared) countRoles(all);
   const untouched = all.filter((card) => isListed(card) && isUntouched(card));
-  for (const card of all) card.part.next.textContent = untouched.some((other) => other !== card) ? t("answer.next") : t("answer.done");
+  // A button that led nowhere else would look like the one that sends (#195).
+  for (const card of all) card.part.next.hidden = card.closed || card.gone || !untouched.some((other) => other !== card);
   renderFilter();
   arrange();
   renderSending();

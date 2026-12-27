@@ -1468,6 +1468,57 @@ const checks = {
 
   // ---- sending all of it ----
 
+  async "an ask without options asks for words, and no button on it only looks like an answer"() {
+    const LABELS = { en: "Write your answer", uk: "Напишіть свою відповідь", ru: "Напишите свой ответ" };
+    const BUTTONS = `[...opened.root.querySelectorAll(".tight button")].filter((b) => b.checkVisibility()).map((b) => b.dataset.part)`;
+    const LABEL = `opened.part.noteLabel.innerText`;
+    const PLACES = `[opened.part.later, opened.part.remove].map((b) => b.getBoundingClientRect()).map(({ left, top }) => [left, top].map(Math.round))`;
+    let last;
+    for (const [language, label] of Object.entries(LABELS)) {
+      await last?.close();
+      await fresh({ language });
+      await push("one", { options: [], recommended: undefined });
+      const page = (last = await openTab());
+      await size(page, 1806, 1018);
+      await page.load();
+      await page.until("the ask shows", `opened?.ask.id === "one"`);
+      assert.deepEqual(await page.get(`[${LABEL}, ${BUTTONS}]`), [label, ["later", "remove"]], language);
+      const before = await page.get(PLACES);
+      await page.get("opened.part.note.focus()");
+      await page.type("I did it");
+      assert.deepEqual(await page.get(BUTTONS), ["later", "back", "remove"], language);
+      assert.deepEqual(await page.get(PLACES), before, "the buttons have moved");
+      await sendAll(page);
+      await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
+      assert.equal((await answerTo("one")).choice, null);
+
+      // With options there is no such button either. "Next ask" stays while it leads somewhere.
+      await push("two");
+      await page.until("the other one is there", `Boolean(${card("two")})`);
+      assert.deepEqual(await page.get(`[${BUTTONS}, ${PLACES}]`), [["next", "later", "remove"], before], language);
+      await page.get("opened.part.next.click()");
+      assert.deepEqual(await page.get(`[opened.ask.id, ${BUTTONS}]`), ["two", ["later", "remove"]], language);
+      assert.notEqual(await page.get(LABEL), label);
+    }
+    return last;
+  },
+
+  async "a second Enter after the last ask was checked sends nothing"() {
+    const page = await show(["one"]);
+    await prepare(page, "one", "a");
+    await push("one", { question: "Another question?" });
+    await page.until("it has to be checked", `opened.old.length > 0`);
+    await page.get("opened.part.keep.focus()");
+    await page.press("Enter");
+    assert.equal(await page.get(isReady("one")), true);
+    assert.equal(await page.focused(), "Take back", "the focus is lost");
+    await page.press("Enter");
+    await seconds(0.3);
+    assert.equal(await answerTo("one"), null);
+    assert.equal(await page.focused(), "Put it back");
+    return page;
+  },
+
   async "all that is prepared goes with one press and in one call, and what isn't can be taken back and put back"() {
     const page = await show(["one", "two", "three", "four"]);
     const agent = await agentOf("engineering");

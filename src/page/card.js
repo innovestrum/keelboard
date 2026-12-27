@@ -151,7 +151,7 @@ class Card {
     options.setAttribute("aria-labelledby", question.id);
     options.setAttribute("aria-describedby", problem.id);
     noteLabel.htmlFor = note.id;
-    note.setAttribute("aria-describedby", problem.id);
+    note.setAttribute("aria-describedby", `${problem.id} ${hint.id}`);
     next.setAttribute("aria-describedby", hint.id);
   }
 
@@ -177,13 +177,17 @@ class Card {
     });
     extraBack.addEventListener("click", () => {
       this.pick(this.held.extra.wordsFor);
-      next.focus();
+      this.focusOn();
     });
     for (const button of [extraDrop, extraRemove]) button.addEventListener("click", () => this.dropExtra());
     extraUndo.addEventListener("click", () => this.bringBack());
     again.addEventListener("click", () => this.useAgain());
     next.addEventListener("click", () => this.next());
-    back.addEventListener("click", () => this.turnBack());
+    back.addEventListener("click", () => {
+      this.turnBack();
+      // It was hidden for a moment, and that takes the focus.
+      back.focus();
+    });
     // The second click of a double click meets the next ask, which the owner hasn't read.
     later.addEventListener("click", (event) => {
       if (event.detail <= 1) this.postpone();
@@ -427,7 +431,7 @@ class Card {
     const { held, ask } = this;
     const kept = { ...held, choice: stillThere(ask, held.choice) };
     this.edited(kept, madeNow(ask, kept), true);
-    this.part.next.focus();
+    this.focusOn();
     this.tell(t("changed.kept"));
     announce(t("changed.kept"));
   }
@@ -436,7 +440,7 @@ class Card {
   useAgain() {
     const { held, ask } = this;
     this.edited(held, madeNow(ask, held), true);
-    this.part.next.focus();
+    this.focusOn();
   }
 
   removeAll() {
@@ -482,7 +486,10 @@ class Card {
     this.fill(this.held);
     this.render();
     if (by === "words") this.part.extraRemove.focus();
-    if (by === "all") (this.old.length ? this.part.removeAll : this.part.next).focus();
+    if (by === "all") {
+      if (this.old.length) this.part.removeAll.focus();
+      else this.focusOn();
+    }
   }
 
   edited(held, at, again = false) {
@@ -502,7 +509,12 @@ class Card {
   next() {
     const next = nextAfter(this);
     if (next) goToCard(next);
-    else byId("send-all").focus();
+  }
+
+  /** After a button that goes with its press. "Send" would be too far: a second Enter would send everything. */
+  focusOn() {
+    const { next, back } = this.part;
+    (next.hidden ? back : next).focus();
   }
 
   /** The board's latest word on this ask. The owner's unsent text wins over it. */
@@ -782,11 +794,12 @@ class Card {
     part.note.readOnly = frozen;
     part.note.hidden = part.noteLabel.hidden = frozen && (!this.saved.note || this.isOverruled);
     const isQuote = closed && isRelayed(this.answer);
-    part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t("answer.note");
+    const isOnlyWords = !frozen && !this.ask.options?.length && !this.held.extra;
+    part.noteLabel.firstElementChild.textContent = isQuote ? t("archive.quote", this.answer.via) : t(isOnlyWords ? "answer.write" : "answer.note");
     part.problem.hidden = frozen && !part.problem.textContent;
     part.unsent.textContent = stranded;
     part.unsent.hidden = !stranded;
-    part.next.hidden = part.later.hidden = frozen;
+    part.later.hidden = frozen;
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
     part.back.hidden = frozen || unchecked || !(draft || this.isTakenBack);
