@@ -1682,12 +1682,12 @@ fn buttons_of_another_message_never_come_to_a_question() {
         ("0lder", &|app| app.keeps(app.session, "a0", &yes)),
         ("same", &|app| {
             let twice = [
-                ("assistant", "a1", go_on),
+                ("assistant", "a0", go_on),
                 ("user", "u2", "Yes"),
-                ("assistant", "a2", go_on),
+                ("assistant", "a1", go_on),
             ];
             app.converses(&twice);
-            app.keeps(app.session, "a1", &yes);
+            app.keeps(app.session, "a0", &yes);
         }),
         ("0ver", &|app| {
             app.converses(&[("assistant", "a1", go_on), ("user", "u2", "Yes")]);
@@ -1802,6 +1802,48 @@ fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
         says(&board, &id, None, "In words");
         assert_eq!(left(child).0, Some(2), "{}", app.session);
     }
+}
+
+/// A task that ends begins a turn, and leaves the question up. That turn can end in the same words.
+#[test]
+fn buttons_of_the_next_turn_never_come_to_the_question_before_it() {
+    let board = Served::new();
+    let app = App::new(&board, "5e55", "Done. Shall I go on?");
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    let looks = Duration::from_millis(1000);
+    std::thread::sleep(looks);
+    let next = [
+        ("user", "u2", PRIVATE),
+        ("assistant", "a2", "Shall I go on?"),
+    ];
+    app.converses(&next);
+    app.keeps(app.session, "a2", &json!([{ "label": "Wrong" }]));
+    std::thread::sleep(looks);
+    assert_eq!(ask_of(&board, &id)["options"], json!([]));
+    app.makes(&BUTTONS);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
+    // However the wait ends, an ask with its options goes too.
+    signal("-TERM", child.id());
+    assert_eq!(left(child).0, Some(0));
+    let reason = "The session that asked has ended or was interrupted.";
+    assert_eq!(ask_of(&board, &id)["withdrawReason"], reason);
+}
+
+#[test]
+fn a_question_that_the_owner_has_put_off_or_answered_gets_no_options() {
+    let board = Served::new();
+    let app = App::new(&board, "5e55", REPORT);
+    let child = app.ends_turn(&board, APP, None);
+    let id = app.id(&board);
+    says(&board, &id, Some("later"), "After lunch");
+    app.makes(&BUTTONS);
+    std::thread::sleep(Duration::from_millis(1500));
+    let ask = id.clone();
+    let ask = board.store(move |s| s.ask(&ask).unwrap().unwrap());
+    assert_eq!((ask.version, &ask.doc["options"]), (1, &json!([])));
+    says(&board, &id, None, "In words");
+    assert_eq!(left(child).0, Some(2));
 }
 
 /// Whichever comes second, the chat's word or the options: the question goes, and an answer is handed on.

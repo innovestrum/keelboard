@@ -63,12 +63,19 @@ pub(super) fn buttons(call: &Call) -> Option<Vec<String>> {
     let until = Instant::now() + LOOKS;
     let since = SystemTime::now().checked_sub(BEFORE)?;
     let is_own = |file: &PathBuf| read(file).is_some_and(|it| it.cli_session_id == call.session);
-    let mut own = None;
+    let (mut own, mut under) = (None, None);
     loop {
+        // Once and for all: a later turn can end in the same words, and have a box too.
+        under = under.or_else(|| line_of(call));
         own = own.or_else(|| written_since(&folder, since).find(is_own));
         // One that is just being written is read again.
         let made = own.as_deref().and_then(read).map(|it| it.answer_box);
-        if let Some(made) = made.filter(|made| is_under_the_message(made, call)) {
+        let is_under = |made: &Value| {
+            under
+                .as_ref()
+                .is_some_and(|line| made["afterUuid"] == **line)
+        };
+        if let Some(made) = made.filter(is_under) {
             return labels(&made["actions"]);
         }
         if Instant::now() > until {
@@ -109,23 +116,19 @@ fn read(file: &Path) -> Option<Session> {
     serde_json::from_slice(&text).ok()
 }
 
-/// The box names a line of the conversation. It has to be the last one that was said there, or it is an older box,
-/// and to have the words of the hook's message.
-fn is_under_the_message(made: &Value, call: &Call) -> bool {
-    let Some(tail) = tail_of(Path::new(&call.conversation)) else {
-        return false;
-    };
+/// The id of the line that has the hook's message, by which a box names it. It is the last one that was said, or the
+/// message isn't there yet.
+fn line_of(call: &Call) -> Option<String> {
+    let tail = tail_of(Path::new(&call.conversation))?;
     let lines = tail.rsplit(|byte| *byte == b'\n');
     let mut lines = lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok());
     let is_said = |line: &Line| matches!(&*line.kind, "user" | "assistant") && !line.is_beside;
-    let Some(last) = lines.find(is_said) else {
-        return false;
-    };
+    let last = lines.find(is_said)?;
     let blocks = last.message["content"].as_array();
     let text = blocks.and_then(|blocks| blocks.last()?["text"].as_str());
     let text = text.unwrap_or_default().trim();
     let is_same = !text.is_empty() && call.message.trim().ends_with(text);
-    last.kind == "assistant" && made["afterUuid"] == *last.uuid && is_same
+    (last.kind == "assistant" && is_same).then_some(last.uuid)
 }
 
 fn tail_of(conversation: &Path) -> Option<Vec<u8>> {

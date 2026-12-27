@@ -66,7 +66,7 @@ After a turn that ends with a question, Claude's desktop app puts one to four bu
 | | |
 |---|---|
 | `cliSessionId` | is the hook's `session_id` |
-| `answerBox.afterUuid` | is the last line that Claude or the user has in the conversation, `transcript_path`, and that line has the words of the hook's message. A box of an earlier question, also one in the same words, names another line |
+| `answerBox.afterUuid` | is the line with the hook's message in the conversation, `transcript_path`: the last one that Claude or the user has there when the hook begins. A box of an earlier question or of a later one, also in the same words, names another line |
 | `answerBox.actions` | each is `{"label": "…"}`, with or without `line`, an explanation. The label goes to the board, `line` doesn't |
 
 - **All of the buttons, or none.** The app has some that do something: `{"action": "commit"}`, or archive. With such a one among them, "Not now" alone would be half of a choice. None come either if there is a field that this program doesn't know, two equal labels, or more than an ask takes.
