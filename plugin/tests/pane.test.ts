@@ -187,7 +187,7 @@ test('with nobody to draw for, not even the program runs, until the app is there
 })
 
 test('a pane that the owner has closed stays closed in the next process, and /board brings it back', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
+  const world = around(on, { store: { 'closed:s1': 1 } })
   await started($, world)
   expect([world.opened, world.commands]).toEqual([0, ['board']])
   // With the pane closed and nothing of the session on the board, one look was all.
@@ -198,7 +198,7 @@ test('a pane that the owner has closed stays closed in the next process, and /bo
 })
 
 test('while Claude works the board is asked, and a while after that no more', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
+  const world = around(on, { store: { 'closed:s1': 1 } })
   await started($, world)
   await $.turn.start({ turnId: 't', text: 'x' })
   await world.clock.advance(5)
@@ -217,7 +217,7 @@ test('while Claude works the board is asked, and a while after that no more', as
 })
 
 test('the line is back after the board was off, with the pane closed and Claude idle', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } }, board: reply([OWN]) })
+  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
   await started($, world)
   world.changes(null)
   for (let tries = 0; tries < 4; tries += 1) await world.clock.advance(5_100)
@@ -231,7 +231,7 @@ test('the line is back after the board was off, with the pane closed and Claude 
 })
 
 test('a subagent that works alone counts as well', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
+  const world = around(on, { store: { 'closed:s1': 1 } })
   await started($, world)
   await $.turn.start({ turnId: 'main', text: '' })
   await $.turn.start({ turnId: 'sub', text: '', agentId: 'a1' })
@@ -261,7 +261,7 @@ test('behind the tab of another pane nothing is asked, and in front of it again'
 })
 
 test('after /resume the pane is as that conversation had it, closed or open', async ($, on) => {
-  const world = around(on, { store: { 'closed:s2': { at: 1 } } })
+  const world = around(on, { store: { 'closed:s2': 1 } })
   await started($, world)
   await $.classic.SessionStart({ source: 'resume', session_id: 's2' })
   expect([world.opened, world.closed]).toEqual([1, 1])
@@ -291,7 +291,7 @@ test('an app that comes while the start still looks for one is not missed', asyn
 })
 
 test('a conversation that begins while the board is off has no question of the one before', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } }, board: reply([OWN]) })
+  const world = around(on, { store: { 'closed:s1': 1 }, board: reply([OWN]) })
   await started($, world)
   world.changes(null)
   for (let tries = 0; tries < 3; tries += 1) await world.clock.advance(5_100)
@@ -317,7 +317,7 @@ async function answers($, world, id: string, text: string, asks: object[]) {
 const linkAt = async ($, what) => hrefs(JSON.stringify(await $.ui.render(what)))
 
 test('a question at the end of a message has a link there, which stays when it is answered and in the next process', async ($, on) => {
-  const world = around(on, { store: { 'closed:s1': { at: 1 } } })
+  const world = around(on, { store: { 'closed:s1': 1 } })
   await started($, world)
   const now = world.clock.now()
   await answers($, world, 'm1', 'Hard or **soft**?', [asked('a:claude-1', 'Hard or soft?', 'message', now + 1)])
@@ -336,6 +336,8 @@ test('the links of an earlier process are there again, also with the board off, 
   expect(await linkAt($, said('m1', 'Hard?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
   await $.classic.SessionStart({ source: 'fork', session_id: 's2' })
   expect(await linkAt($, said('m1', 'Hard?'))).toHaveLength(1)
+  // The next process of the fork has them too.
+  expect(world.store.get('links:s2').links).toEqual([['m1', 'a:claude-1']])
   await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
   expect(await linkAt($, said('m1', 'Hard?'))).toEqual([])
   await $.classic.SessionStart({ source: 'resume', session_id: 's1' })
@@ -366,6 +368,29 @@ test('no message gets a link that is not its own', async ($, on) => {
   expect(await linkAt($, said('m3', 'Which?'))).toEqual(['http://localhost:18235/open#a:claude-3'])
 })
 
+test('a question that takes the place of another one takes the link as well', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  const text = 'Still open: Which colour? And which size?'
+  const old = asked('a:claude-1', 'Which colour?', 'message', world.clock.now() - 60_000)
+  await answers($, world, 'm1', text, [old])
+  expect(await linkAt($, said('m1', text))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  world.changes(reply([asked('a:claude-2', 'And which size?', 'message', world.clock.now() + 1)] as typeof ASKS, 'v9'))
+  await world.clock.advance(1_100)
+  expect(await linkAt($, said('m1', text))).toEqual(['http://localhost:18235/open#a:claude-2'])
+})
+
+test('a question that comes to the board when the next turn is over already stands at its own message', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  await answers($, world, 'm1', 'Which size?', [])
+  await answers($, world, 'm2', 'The task is done.', [])
+  world.changes(reply([asked('a:claude-1', 'Which size?', 'message', world.clock.now() + 1)] as typeof ASKS, 'v9'))
+  await world.clock.advance(1_100)
+  expect(await linkAt($, said('m1', 'Which size?'))).toEqual(['http://localhost:18235/open#a:claude-1'])
+  expect(await $.ui.render(said('m2', 'The task is done.'))).toMatchObject({ type: 'engine' })
+})
+
 test('a question in a dialog has its link at the answer', async ($, on) => {
   const world = around(on)
   await started($, world)
@@ -389,7 +414,7 @@ test('of very many asks the pane lists the first, and says how many more there a
 
 test('after /clear the asks of the new conversation count, and a closed pane stays closed', async ($, on) => {
   const old = 40 * 24 * 60 * 60 * 1_000
-  const world = around(on, { store: { 'closed:s1': { at: old }, 'closed:gone': { at: 1 }, 'links:gone': { at: 1, links: [] } } })
+  const world = around(on, { store: { 'closed:s1': old, 'closed:gone': 1, 'links:gone': { at: 1, links: [] } } })
   await world.clock.set(old)
   await started($, world)
   await $.classic.SessionStart({ source: 'clear', session_id: 's2' })

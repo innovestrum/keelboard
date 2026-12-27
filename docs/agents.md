@@ -170,6 +170,7 @@ In every session a pane "Board" opens by itself beside the chat: what waits for 
 - **You can't answer there,** only on the board or in the chat.
 - **In a terminal narrower than 144 columns** the pane waits until you type `/board`, and comes up above the message box.
 - **None of it is there** with `claude -p`, in a session in the background, in a project that is left out, with a board that takes a key, and if the program or the board is older than the plugin. The line and the links are missing where a role or a token is set: the board doesn't know then which session asks.
+- **"hooks module did not load" in the chat:** this Claude Code is too old. The rest of the plugin goes on; update it.
 - **Nothing shows, and it should?** Begin a new session after an update of the plugin or the program, and look at the line `pane` of `keelboard doctor`. `disableAllHooks` in Claude Code's settings turns it off, together with the other hooks.
 
 ### Your answer wakes a closed session
