@@ -561,6 +561,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 /* A row of its own, so that the others stand as they do without it. */
 .tight [data-part="again"] { flex-basis: 100%; }
 .tight [data-part="remove"] { margin-left: auto; }
+/* "Next ask" keeps its room when it goes, or a second press there would meet "Later". */
+.tight [data-part="next"][hidden]:has(+ [data-part="later"]:not([hidden])) { display: block !important; visibility: hidden; }
 /* The question before removing stands where the button was, so a second press meets it. */
 .tight .armed { flex: 1 1 0; padding-block: 0; line-height: 17px; white-space: normal; }
 .tight:has(.armed) [data-part="back"] { display: none; }

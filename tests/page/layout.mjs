@@ -308,7 +308,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
 
     async "the longest word of each language has room in its button"() {
       let last;
-      const WORDS = { next: ["next", "done"], later: ["later"], back: ["back", "putBack"], remove: ["remove"], dismiss: ["dismiss"], again: ["again", "mine"], armed: ["removeAnswered", "removeUnanswered"] };
+      const WORDS = { next: ["next"], later: ["later"], back: ["back", "putBack"], remove: ["remove"], dismiss: ["dismiss"], again: ["again", "mine"], armed: ["removeAnswered", "removeUnanswered"] };
       for (const language of ["en", "uk", "ru"]) {
         await fresh({ language });
         await push("one");

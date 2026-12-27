@@ -114,15 +114,13 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await page.until("the board was read", `${cardOf("p1")}.ask.version === 2`);
       assert.equal(await page.get(`${part("d1", "next")}.innerText`), "Next ask");
       await go(page, "d1");
-      assert.equal(await page.get(`${part("d1", "next")}.innerText`), "Done", "the ask that it counts has left the list");
+      assert.equal(await page.get(`${part("d1", "next")}.hidden`), true, "the ask that it counts has left the list");
       await press(page, "d2", "back");
       await prepare(page, "d1", "a");
       await press(page, "d1", "next");
       assert.equal(await page.get(OPENED), "d2");
       // Three wait from other roles, and it doesn't lead there.
-      assert.equal(await page.get(`${part("d2", "next")}.innerText`), "Done");
-      await press(page, "d2", "next");
-      assert.deepEqual(await page.get(`[${OPENED}, document.activeElement.id]`), ["d2", "send-all"]);
+      assert.equal(await page.get(`${part("d2", "next")}.hidden`), true);
       await press(page, "d2", "later");
       await page.until("it is put off", `${cardOf("d2")}.postponed`);
       await sendAll(page);
