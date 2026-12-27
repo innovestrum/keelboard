@@ -132,8 +132,11 @@ fn only_a_session_that_may_have_read_a_rule_hears_that_it_is_out() {
     json_of(&home, &shop, &["rule", "clear"]);
     answer(port, "shop:rule-2", "a");
     assert_eq!(told(&home, &shop, "SessionStart", "startup"), Value::Null);
-    let said = told(&home, &shop, "SessionStart", "resume");
-    assert!(said.as_str().unwrap().contains("no longer count"), "{said}");
+    assert_eq!(told(&home, &shop, "SessionStart", "clear"), Value::Null);
+    for source in ["resume", "fork", "compact"] {
+        let said = told(&home, &shop, "SessionStart", source);
+        assert!(said.to_string().contains("no longer count"), "{source}");
+    }
     // Without a board a session begins as always.
     home.well(&shop, &["stop"]);
     assert_eq!(told(&home, &shop, "SubagentStart", ""), Value::Null);
@@ -216,6 +219,33 @@ fn one_project_in_two_folders_is_left_out_and_comes_back_as_one() {
     let moved = home.folder("").join("moved");
     fs::rename(&shop, &moved).unwrap();
     assert_eq!(ids(&home, &api).len(), 2);
+}
+
+#[test]
+fn a_board_that_the_folder_had_for_itself_is_said_to_be_stopped_and_comes_back() {
+    let home = Home::new();
+    home.board();
+    let api = home.folder("shop-api");
+    home.connect(&api);
+    push(&home, &api, "open");
+    home.start(&home.folder("shop"));
+    let said = home.well(&api, &["join", "--with", "../shop"]);
+    assert!(said.contains("had for itself is stopped"), "{said}");
+    assert!(ids(&home, &api).is_empty());
+    home.well(&api, &["join", "--apart"]);
+    home.well(&api, &["connect"]);
+    assert_eq!(ids(&home, &api), ["open"]);
+}
+
+/// Neither was ever opened, and nothing has a key yet.
+#[test]
+fn two_new_folders_of_one_name_can_be_one_project() {
+    let home = Home::new();
+    home.board();
+    let (one, two) = (home.folder("a/shop"), home.folder("b/shop"));
+    home.well(&two, &["join", "--with", one.to_str().unwrap()]);
+    push(&home, &two, "q");
+    assert_eq!(ids(&home, &one), ["q"]);
 }
 
 #[test]

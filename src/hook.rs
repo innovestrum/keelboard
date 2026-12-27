@@ -157,26 +157,26 @@ pub fn start_board(input: impl Read) -> Result<Begun, ConnectError> {
         }
         _ => {}
     }
-    let is_resumed = call.is_some_and(|call| call.source == "resume");
-    let rule = rule(is_resumed).unwrap_or_default();
+    // The others bring along what was said in them, or a summary of it.
+    let is_new = call.is_none_or(|call| matches!(&*call.source, "startup" | "clear"));
+    let rule = rule(is_new).unwrap_or_default();
     Ok(Begun { made, rule })
 }
 
 /// A subagent gets nothing of what its session began with.
 pub fn tell_rule(input: impl Read) -> Result<Option<Value>, Left> {
     let call = Call::read(input)?;
-    let rule = rule(false)?;
+    let rule = rule(true)?;
     Ok(rule.map(|rule| call_output(&call.event, json!({ "additionalContext": rule }))))
 }
 
 /// The one text of the board that is an instruction: the owner has accepted it word by word on the page, and it is
 /// about one thing only.
-fn rule(is_resumed: bool) -> Result<Option<String>, Left> {
+fn rule(is_new: bool) -> Result<Option<String>, Left> {
     let client = Client::new(ClientConfig::from_env()?).within(LOOK);
     let reply = client.rule()?;
     Ok(match reply["rule"].as_str() {
-        // What was said in it before is still there.
-        Some("") if is_resumed => Some(NO_RULE.into()),
+        Some("") if !is_new => Some(NO_RULE.into()),
         None | Some("") => None,
         // A session can name any board, and this one keeps no such rule.
         Some(words) if words.chars().count() > MAX_RULE_CHARS => None,

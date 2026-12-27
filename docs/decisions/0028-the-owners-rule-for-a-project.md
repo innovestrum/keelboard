@@ -14,14 +14,14 @@ Which decisions an owner wants to be asked about differs from project to project
 ### The rule
 
 - **Up to 500 characters in the owner's own words,** in one line: "Ask me about money, releases and what customers see. Not about names, colours or tests." 500, because each session pays for them; two sentences take about 150.
-- **On the board, by project** (migration 12, table `rules`). It goes along with an export and a backup. The two folders of [one project](0025-one-board-for-all-projects.md#two-folders-as-one-project-176) have one.
+- **On the board, by project** (migration 12, table `rules`). A board that a project gets for itself begins without one. It goes along with an export and a backup. The two folders of [one project](0025-one-board-for-all-projects.md#two-folders-as-one-project-176) have one.
 - **Nothing in the texts of the MCP server or the skill `ask` changes for it.** A project without a rule pays nothing.
 
 ### Who may write it
 
 - **An agent proposes, the owner says yes on the page.** `keelboard rule set "…"` puts up an ask with all of the new words and those that count until now. The texts of the ask are the board's own, in the language of the page. It is an ordinary ask: the page has no view for it.
 - **The machinery is that of a template** (0017): only an answer from the board's page counts, `relay` and an answer without the page's sign are `only_on_page`, no push corrects the ask, the yes works at once, and one that is taken back brings back the rule before it.
-- **What the owner sees is what agents get.** A character without a width, or one that turns the line around, is refused, so no word can hide.
+- **What the owner sees is what agents get.** What a page doesn't show is dropped before the ask goes up: characters without a width, variations of a sign, tags, turns of the line. So no word can hide.
 - **The trust is that of any answer, and no more.** A program under the owner's user can send what the page sends (0010, 0019), or change the board's file. The yes stops an agent that means well, or that a text has talked into it, and leaves a trace: the ask is in the archive with the words, the time and the way. It is no wall against a program that wants to deceive.
 
 ### Why an instruction is all right here, and only here
@@ -43,7 +43,7 @@ By the plugin's hooks, as `additionalContext`. Tried with Claude Code 2.1.358 an
 
 - **`hook start-board`** asks the board for the rule after it has told it the project's name, also after a compaction. **`hook tell-rule`** does it for a subagent: subagents can `push` too.
 - **An open session goes on with what it had.** The one in which the rule was changed knows it from the conversation.
-- **After a rule has been taken back** a resumed session is told that the earlier words no longer count. New ones are told nothing.
+- **After a rule has been taken back** a session that goes on from an earlier one, resumed, forked or shortened, is told that the earlier words no longer count. New ones are told nothing.
 - **No board, an older one, or no reply in half a second:** the session begins without a rule. It then asks as it always did.
 
 ## What the owner decides
@@ -64,7 +64,7 @@ By the plugin's hooks, as `additionalContext`. Tried with Claude Code 2.1.358 an
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** the yes and what it changes are one write.
-- **A concurrent or repeated call:** the same words again are the same ask, and other words of the same agent take its place. Two agents' proposals stand beside each other, and the later yes counts.
+- **A concurrent or repeated call:** the same words again are the same ask, and other words of the same agent take its place. If they are the words that count already, the open ask is withdrawn. Two agents' proposals stand beside each other, and the later yes counts.
 - **A hostile or malformed input:** a text that talks an agent into proposing a rule ends before the owner, with all its words. An archive with a rule that the board wouldn't take is refused. Nothing in a project's files names a rule.
 - **A resource exhausted:** 500 characters and about 400 of ours for each session and subagent of that project.
 

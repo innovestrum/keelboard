@@ -5329,16 +5329,43 @@ fn the_same_rule_is_the_same_ask_and_others_take_its_place() {
 
     let long = "ї".repeat(500);
     propose_rule(&mut s, &ENG, &long);
-    for bad in [
-        format!("{long}ї"),
-        "Money\u{200b}".into(),
-        "Money \u{202e}lla".into(),
-        "Money\u{e0041}".into(),
-        "Money\u{1b}[8m".into(),
-    ] {
-        let refused = s.propose_rule(&ENG, &bad, Language::English);
-        assert!(matches!(refused, Err(Error::Invalid(_))), "{bad:?}");
+    let refused = s.propose_rule(&ENG, &format!("{long}ї"), Language::English);
+    assert!(matches!(refused, Err(Error::Invalid(_))));
+}
+
+#[test]
+fn a_rule_has_no_word_that_the_owner_does_not_see() {
+    let mut s = store();
+    let tags: String = "ship it"
+        .bytes()
+        .map(|b| char::from_u32(0xe0000 + u32::from(b)).unwrap())
+        .collect();
+    let hidden = "\u{ad}\u{34f}\u{61c}\u{115f}\u{1160}\u{17b4}\u{180e}\u{200b}\u{200d}\u{202e}\u{2066}\u{2800}\u{3164}\u{fe00}\u{fe0f}\u{feff}\u{ffa0}\u{fff9}\u{1bca0}\u{1d173}\u{e0100}\u{1b}\u{7f}";
+    let plain = propose_rule(&mut s, &ENG, "Money");
+    for words in [format!("Mon{tags}ey"), format!("{hidden}Money{hidden}")] {
+        assert_eq!(propose_rule(&mut s, &ENG, &words), plain, "{words:?}");
     }
+    assert_eq!(
+        s.propose_rule(&PROD, hidden, Language::English).unwrap(),
+        None
+    );
+}
+
+/// Otherwise a later yes would bring what the owner has dropped in the chat.
+#[test]
+fn going_back_to_the_rule_that_counts_withdraws_the_one_that_waits() {
+    let mut s = store();
+    let status = |s: &Store, id: &str| s.ask(id).unwrap().unwrap().doc["status"].clone();
+    let first = propose_rule(&mut s, &ENG, "Money");
+    assert_eq!(s.propose_rule(&ENG, "", Language::English).unwrap(), None);
+    assert_eq!(status(&s, &first), "withdrawn");
+    let first = propose_rule(&mut s, &ENG, "Money");
+    says(&mut s, &first, "a");
+    let second = propose_rule(&mut s, &ENG, "Colours");
+    let same = s.propose_rule(&ENG, "Money", Language::English);
+    assert_eq!(same.unwrap(), None);
+    assert_eq!(status(&s, &second), "withdrawn");
+    assert_eq!(rule_of(&s, &ENG).as_deref(), Some("Money"));
 }
 
 /// The yes and what it changes are one write.

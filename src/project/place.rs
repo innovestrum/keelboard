@@ -161,9 +161,19 @@ pub fn join(
     Ok(new)
 }
 
+/// What a folder was before it became a part of another project, if anything was known of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Was {
+    New,
+    /// On the one board. What it has asked stays there under its name.
+    Member,
+    /// With a board of its own, which is stopped now and keeps what is on it.
+    Own,
+}
+
 /// Makes `folder` one project with the one in `other`: its sessions ask under that project's name and rule. Returns
-/// that one, and the project that `folder` was until now, if it was known: what that has asked stays under its name.
-pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Option<Member>), ConnectError> {
+/// that one, and the part with what it was until now.
+pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Member, Was), ConnectError> {
     let root = make_root()?;
     let _turn = turn(&root)?;
     let whole = match place(other) {
@@ -173,20 +183,29 @@ pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Option<Member>)
         Place::LeftOut | Place::Nowhere => return Err(ConnectError::NoWhole(shown(other))),
     };
     let here = alone(folder)?;
-    let mut part = match &here {
-        Place::Member(member) => member.clone(),
-        Place::New(folder) => member_at(&root, folder.clone())?,
-        Place::Own(project) => member_at(&root, project.folder().to_owned())?,
-        Place::LeftOut | Place::Nowhere => member_at(&root, known_above(&root, folder)?.project)?,
+    let folder = match &here {
+        Place::Member(member) => member.folder().to_owned(),
+        Place::New(folder) => folder.clone(),
+        Place::Own(project) => project.folder().to_owned(),
+        Place::LeftOut | Place::Nowhere => known_above(&root, folder)?.project,
     };
-    if part.key == whole.key || part.record.part_of.as_deref() == Some(whole.key.as_str()) {
+    if folder == whole.folder() {
         return Err(ConnectError::OneProject(whole.name()));
     }
-    let was = (part.is_written() && part.record.part_of.is_none()).then(|| part.clone());
-    if let Place::Own(project) = here {
-        project.disconnect()?;
-    }
+    // First, or two new folders of one name would get one key.
     whole.write()?;
+    let mut part = member_at(&root, folder)?;
+    if part.record.part_of.as_deref() == Some(whole.key.as_str()) {
+        return Err(ConnectError::OneProject(whole.name()));
+    }
+    let was = match here {
+        Place::Own(project) => {
+            project.disconnect()?;
+            Was::Own
+        }
+        _ if part.is_written() => Was::Member,
+        _ => Was::New,
+    };
     // Whatever was a part of this one goes along, so that no part has parts.
     for mut follower in members(&root).0 {
         if follower.record.part_of.as_deref() == Some(part.key.as_str()) {
@@ -197,7 +216,7 @@ pub fn join_with(folder: &Path, other: &Path) -> Result<(Member, Option<Member>)
     part.record.part_of = Some(whole.key.to_string());
     part.record.off = false;
     part.write()?;
-    Ok((whole, was))
+    Ok((whole, part, was))
 }
 
 /// Makes `folder` a project of its own again, with all that it has asked before.

@@ -26,9 +26,9 @@ How it is now:
 
 Does it say `no program`? Then [get one](#3-get-the-program) first, or a newer one if it names an older. If something is to mend, begin with that: say what it is, and mend it as the line says, with their yes.
 
-Else say in a few short lines: the board's address; what this project is called there, and its folders if there are several; what they are asked about; the templates, "ways to show a question"; and who can open the board, only this computer or other devices too, with a key. Leave out what is only for you, such as the program's path.
+Else say in a few short lines: the board's address; what this project is called there, and its folders if there are several; what they are asked about; the templates, "ways to show a question"; and who can open the board, only this computer or other devices too, with a key. Leave out the program's path and the like.
 
-Then ask one question, as the end of your message: what would they like to change? Say in the same breath what there is, in half a line, and that nothing has to be. If they have said it already, do that and don't ask. After a change say in one line how it is now, and leave it at that.
+Then ask one question, as the end of your message: what would they like to change? Say in the same breath what there is, in half a line, and that nothing has to be. If they have said it already, do that and don't ask. After a change say in a line how it is now, no more.
 
 `keelboard` below is the program from the line `program`, with its whole path. Run it in the project's folder. If it doesn't know a command, or the state above has no line `rule` though the board answers, the program or the board is older than this plugin: offer [a newer one](#3-get-the-program).
 
@@ -40,14 +40,14 @@ Then ask one question, as the end of your message: what would they like to chang
 
 **Another name for the project:** `keelboard join KEELBOARD_PROJECT_NAME="Garden shop"`.
 
-**Two folders that are one project:** `keelboard join --with <the other folder>`, in the one that is to go along. Before that tell them, and wait for their yes: what this folder's project has asked stays on the board under its old name, and no agent reads new answers there. `keelboard mine` in the folder shows what is open: they had better answer that first. `keelboard join --apart` makes it a project of its own again, with all it had.
+**Two folders that are one project:** `keelboard join --with <the other folder>`, in the one that is to go along. Before that tell them, and wait for their yes: what this folder's project has asked stays on the board under its old name, and no agent reads new answers there. `keelboard mine` in the folder shows what is open: they had better answer that first. `keelboard join --apart` makes it a project of its own again, with all it had on this board. A board that the folder has for itself is stopped, open questions and all: say that before, too.
 
-**Leave this project out:** `keelboard disconnect`. Its questions are kept, and `keelboard join` brings it back. **A board of its own:** `keelboard connect`. Its new questions go there, and the old ones stay where they are.
+**Leave this project out:** `keelboard disconnect`. Its questions are kept, and `keelboard join` brings it back. **A board of its own:** `keelboard connect`. Its new questions go there, and the old ones stay where they are. The rule and changed templates don't come along: offer to set them there again.
 
 **The language of the page,** for all projects: `keelboard board KEELBOARD_LANGUAGE=uk`, or `ru`, `en`.
 
 **Their phone, or another computer:**
-1. Ask how it reaches this computer. Recommend **Tailscale** or another tunnel: it is encrypted. The same Wi-Fi works too, but whoever listens there can read along, the key as well.
+1. Ask how it reaches this computer. Recommend **Tailscale** or another tunnel: it is encrypted. In the same Wi-Fi it works too, but whoever listens there can read along, the key as well.
 2. A second door, which always asks for a key. Its port is the one of the board's address plus one, and the name is the one under which the other device will open it: `keelboard board KEELBOARD_OUTSIDE_PORT=8081 KEELBOARD_ALLOWED_HOSTS=mac.tailnet.ts.net`. For the Wi-Fi the name is this computer's address there, and `KEELBOARD_BIND=0.0.0.0` goes with it.
 3. `keelboard doctor`: `outside door` has to say "asks for a key". Otherwise take the door away, `keelboard board KEELBOARD_OUTSIDE_PORT= KEELBOARD_ALLOWED_HOSTS= KEELBOARD_BIND=`, and tell them.
 4. Only now the tunnel, with their yes: `tailscale serve --bg 8081`, this door's port and never the other one.

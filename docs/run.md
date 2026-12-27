@@ -47,7 +47,7 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 
 - **What the folder had asked before** stays on the board under its old name, and you still see it there. But no agent reads new answers to it: answer what is open first. `keelboard mine` in the folder lists it.
 - **`keelboard join --apart`** makes the folder a project of its own again, with all that it had. What it asked meanwhile stays with the other one.
-- If it had a board of its own, that one is stopped, and keeps what is on it.
+- **If it had [a board of its own](#more-than-one-board),** that one is stopped, with all that is on it, and you don't see its questions any more. After `--apart`, `keelboard connect` brings it back.
 
 ## Container
 
@@ -317,7 +317,7 @@ Exit codes of the board's own commands: 0 done, 1 refused or failed, 2 a bad com
 
 ## More than one board
 
-The one board is for all projects. To keep one apart, with its own page, keys, backups and settings, run `keelboard connect` in its folder: it gets a board on the next free port, and its asks go there from then on. Settings go behind it, as behind `keelboard board`; in that folder `start`, `stop`, `export`, `backups` and the commands for [keys](#keys) are about this board. `keelboard join` puts the project back on the one for all. What a board holds stays on it.
+The one board is for all projects. To keep one apart, with its own page, keys, backups and settings, run `keelboard connect` in its folder: it gets a board on the next free port, and its asks go there from then on. That board has no [rule](agents.md#what-you-are-asked-about) and only the three templates of the start: say again what is to count there. Settings go behind it, as behind `keelboard board`; in that folder `start`, `stop`, `export`, `backups` and the commands for [keys](#keys) are about this board. `keelboard join` puts the project back on the one for all. What a board holds stays on it.
 
 In Docker such a project gets a container with a name, a volume and a port of its own:
 

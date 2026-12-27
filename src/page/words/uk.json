@@ -602,6 +602,7 @@
   "proposal.example.question": "Тут буде питання агента",
   "proposal.example.first": "Перший варіант",
   "proposal.example.second": "Другий варіант",
+  "rule.asItIs": "Правило залишається, як є.",
   "rule.title": "Про що агенти питають вас у цьому проєкті",
   "rule.new.question": "Чи діятиме це правило відтепер?",
   "rule.out.question": "Чи прибрати правило цього проєкту?",

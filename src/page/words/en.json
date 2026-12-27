@@ -574,6 +574,7 @@
   "proposal.example.question": "Here is the agent's question",
   "proposal.example.first": "The first option",
   "proposal.example.second": "The second option",
+  "rule.asItIs": "The rule stays as it is.",
   "rule.title": "What agents ask you about in this project",
   "rule.new.question": "Shall this rule count from now on?",
   "rule.out.question": "Shall this project have no rule any more?",

@@ -11,7 +11,7 @@ use super::{append, drafts, is_used, Store};
 use crate::asker::Asker;
 use crate::error::{Error, Result};
 use crate::language::Language;
-use crate::model::{Actor, Pushed, Role};
+use crate::model::{short_id, Actor, Pushed, Role};
 
 /// Every session of the project pays for it.
 pub const MAX_RULE_CHARS: usize = 500;
@@ -47,6 +47,14 @@ impl Store {
         }
         let before = current(&tx, project)?.unwrap_or_default();
         if before == words {
+            drop(tx);
+            // Or a yes to it would still bring what nobody wants any more.
+            if let Some(older) = older {
+                let all = language.words();
+                let why = all.get("rule.asItIs").and_then(Value::as_str);
+                let why = why.unwrap_or_default();
+                self.withdraw(by, short_id(&older.id), older.version, why)?;
+            }
             return Ok(None);
         }
         let wanted = Wanted {
@@ -66,14 +74,15 @@ impl Store {
     }
 }
 
-/// In one line, without what a page wouldn't show the owner before their yes.
+/// In one line, and only what the owner sees on the page: whatever else an agent has put in is dropped, before their
+/// yes. What that has to catch is a text that a model reads and a person doesn't. Signs that show as something, if
+/// only as a box, are the owner's to notice.
 fn checked(words: &str) -> Result<String> {
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-    if words.chars().any(is_unseen) {
-        return Err(Error::Invalid(
-            "the rule has a character in it that nobody sees".into(),
-        ));
-    }
+    let seen: String = words
+        .chars()
+        .filter(|c| c.is_whitespace() || !is_unseen(*c))
+        .collect();
+    let words = seen.split_whitespace().collect::<Vec<_>>().join(" ");
     if words.chars().count() > MAX_RULE_CHARS {
         return Err(Error::Invalid(format!(
             "the rule of a project is up to {MAX_RULE_CHARS} characters: every session reads it"
@@ -82,11 +91,14 @@ fn checked(words: &str) -> Result<String> {
     Ok(words)
 }
 
-/// Controls, what has no width, what turns the line around, and the letters of Unicode's tags.
+/// Controls, and what Unicode calls "default ignorable": no width, a turn of the line, a variation of the sign before,
+/// a filler, a tag. And the braille sign without a dot.
 fn is_unseen(c: char) -> bool {
     c.is_control()
-        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-            | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}')
+        || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}'
+            | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+            | '\u{2800}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 fn current(conn: &Connection, project: &str) -> Result<Option<String>> {

@@ -48,6 +48,7 @@ A shop and its API in two repositories are one project to their owner. `keelboar
 - **The folder's own record gets a line,** `part_of`, with the other one's key. Its key stays reserved, so `--apart` brings back the project with all its asks.
 - **The sessions in it are the other project's in everything:** role, asks, rule, templates, name, a board of its own, and being left out.
 - **Nothing moves.** What the folder has asked before keeps its id and stays on the page under the old name. No agent reads new answers there, and the command says so. To move asks would change ids that stand in chats, links and records.
+- **A board that the folder had for itself** is stopped and keeps all, as with `join`. The command says so, and how it comes back.
 - **No part has parts:** whatever was a part of the folder goes along to the new one, and a folder can't become a part of its own part. So there is no ring, and one step finds the project.
 - **If the other folder is gone,** the project goes on without it. If its record is, the folder is a project of its own again.
 - **An older program doesn't know the line** and takes the folder for a project of its own.

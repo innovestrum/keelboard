@@ -16,6 +16,7 @@ use crate::config::{ClientConfig, PROJECT_NAME};
 use crate::hook::{introduce, start_the_board};
 use crate::project::{
     self, Changes, ConnectError, Member, Place, Project, Started, StopError, Stopped, UpgradeError,
+    Was,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -124,13 +125,15 @@ fn join(folder: &Path, changes: &Changes) -> Result<String, ProjectError> {
 }
 
 fn join_with(folder: &Path, other: &Path) -> Result<String, ProjectError> {
-    let (whole, left) = project::join_with(folder, other)?;
+    let (whole, part, was) = project::join_with(folder, other)?;
     on_the_board(&whole)?;
-    let left = left.map(|left| {
-        let (name, folder) = (left.name(), shown(left.folder()));
-        format!("\nWhat {name} has asked until now stays on the board under that name, and its agents no longer read the answers there. `keelboard join --apart` in {folder} brings all of it back")
-    });
-    Ok(joined(&whole) + &left.unwrap_or_default())
+    let (name, folder) = (part.name(), shown(part.folder()));
+    let left = match was {
+        Was::New => String::new(),
+        Was::Member => format!("\nWhat {name} has asked until now stays on the board under that name, and its agents no longer read the answers there. `keelboard join --apart` in {folder} brings all of it back"),
+        Was::Own => format!("\nThe board that {name} had for itself is stopped, with all that is on it, open questions too. To have it back: `keelboard join --apart` in {folder}, and then `keelboard connect`"),
+    };
+    Ok(joined(&whole) + &left)
 }
 
 fn on_the_board(member: &Member) -> Result<(), ProjectError> {
