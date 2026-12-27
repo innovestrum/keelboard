@@ -5,7 +5,7 @@ disable-model-invocation: true
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/run.sh" doctor) Bash(docker ps *) Bash(command -v cargo) Bash(curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS)
 ---
 
-keelboard is a page on the user's own computer, the board, where Claude's questions from all their projects wait for them. It works without this command: they have typed it to see how it is set for this project, or to change something. Have a conversation, not a form. Speak their language, or that of the page if they have written nothing yet, in plain words, and spare them the commands.
+keelboard is a page on the user's own computer, the board, where Claude's questions from all their projects wait for them. They have typed this command to see how it is set for this project, or to change something. Have a conversation, not a form. Speak their language, or that of the page if they have written nothing yet, in plain words, and spare them the commands.
 
 What they typed after the command: "$ARGUMENTS"
 
@@ -26,17 +26,17 @@ How it is now:
 
 Does it say `no program`? Then [get one](#3-get-the-program) first, or a newer one if it names an older. If something is to mend, begin with that: say what it is, and mend it as the line says, with their yes.
 
-Else say in a few short lines: the board's address; what this project is called there, and its folders if there are several; what they are asked about; the templates, "ways to show a question"; and who can open the board, only this computer or other devices too, with a key. Leave out the program's path and the like.
+Else say in a few short lines: the board's address; what this project is called there, and its folders if there are several; what they are asked about; the templates, "ways to show a question"; and who can open the board, only this computer or other devices too, with a key.
 
-Then ask one question, as the end of your message: what would they like to change? Say in the same breath what there is, in half a line, and that nothing has to be. If they have said it already, do that and don't ask. After a change say in a line how it is now, no more.
+Then end your message with one question: what would they like to change? Say in half a line what there is, and that nothing has to be. If they have said it already, do that and don't ask. After a change say in a line how it is now, no more.
 
 `keelboard` below is the program from the line `program`, with its whole path. Run it in the project's folder. If it doesn't know a command, or the state above has no line `rule` though the board answers, the program or the board is older than this plugin: offer [a newer one](#3-get-the-program).
 
 ## 2. What they may want
 
-**What they are asked about.** A sentence or two in their own words, up to 500 characters: what is theirs to decide, and what they don't want to hear of. Take what they say as it is, and help only if they ask. Then `keelboard rule set "<their words>"`. From then on each new session of this project gets these words, so they count only once the owner has said yes on the board: give them the address from `page` on a line of its own, wait with `keelboard inbox --wait 10m` in the background, then `keelboard settle <the ask> --answer <its answerVersion>`, and after a yes go by it in this session too. `keelboard rule clear` takes the rule away, in the same way. If the project's `CLAUDE.md` has a line on this from an earlier set-up, offer to take that out.
+**What they are asked about.** A sentence or two in their own words, up to 500 characters: what is theirs to decide, and what they don't want to hear of. Take it as they say it. Then `keelboard rule set "<their words>"`. From then on each new session of this project gets these words, so they count only once the owner has said yes on the board: give them the address from `page` on a line of its own and end your turn. The answer wakes you; if the reply has no `wakes`, they tell you. Then `keelboard settle <the ask> --answer <its answerVersion>`, and after a yes go by it in this session too. `keelboard rule clear` takes the rule away, in the same way. If the project's `CLAUDE.md` has a line on this from an earlier set-up, offer to take that out.
 
-**The templates.** `keelboard template list` has what each is for. To adapt one: `keelboard template guide`, then `template read <name> --out <file>`, change it, and show them the file that `template try` writes. `template save` asks them on the board, with an example, and `template remove` does too. Wait as above.
+**The templates.** `keelboard template list` has what each is for. To adapt one: `keelboard template guide`, then `template read <name> --out <file>`, change it, and show them the file that `template try` writes. `template save` asks them on the board, with an example, and `template remove` does too. Go on as above.
 
 **Another name for the project:** `keelboard join KEELBOARD_PROJECT_NAME="Garden shop"`.
 
@@ -45,6 +45,8 @@ Then ask one question, as the end of your message: what would they like to chang
 **Leave this project out:** `keelboard disconnect`. Its questions are kept, and `keelboard join` brings it back. **A board of its own:** `keelboard connect`. Its new questions go there, and the old ones stay where they are. The rule and changed templates don't come along: offer to set them there again.
 
 **The language of the page,** for all projects: `keelboard board KEELBOARD_LANGUAGE=uk`, or `ru`, `en`.
+
+**Answers that wake a closed session,** which then works and uses tokens with nobody there: `KEELBOARD_WAKE=off` behind `keelboard board` for all projects, or behind `keelboard join` for this one.
 
 **Their phone, or another computer:**
 1. Ask how it reaches this computer. Recommend **Tailscale** or another tunnel: it is encrypted. In the same Wi-Fi it works too, but whoever listens there reads along, the key as well.
@@ -72,7 +74,7 @@ sh "${CLAUDE_PLUGIN_ROOT}/get.sh"
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
 ```
 
-Tell them where the program and the licence texts are. What `get.sh` says about the `PATH` is only for somebody who wants to type `keelboard` in a terminal, and a shell profile is never yours to change unasked. Then `~/.local/bin/keelboard start`, and `~/.local/bin/keelboard doctor`. Give them the board's address on a line of its own, and say in a line or two that from now on each question is in the chat and on the board, in every project, and that the first answer counts. Then go on with 1.
+Tell them where the program and the licence texts are. Whatever `get.sh` says about the `PATH`, change no shell profile unasked. Then `~/.local/bin/keelboard start`, and `~/.local/bin/keelboard doctor`. Give them the board's address on a line of its own, and say that from now on each question is in the chat and on the board, in every project, and the first answer counts. Then go on with 1.
 
 **An older one is there,** or they want a newer one: never put it in the old one's place yourself. The new one goes into a folder of its own and takes over from there, with their yes. If it can't open the board, the old one runs on:
 

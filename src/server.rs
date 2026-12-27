@@ -21,6 +21,7 @@ use crate::data_dir::{self, BoardLock, DirLock, BOARD_FILE};
 use crate::http::{self, Board, HostPolicy};
 use crate::model::ProjectKey;
 use crate::store::Store;
+use crate::wake::{self, Waker};
 
 // TODO(#35): axum 0.9 released → back to `axum::serve`; see the module.
 mod accept;
@@ -188,7 +189,12 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
         store.meet_own(name).map_err(failed)?;
     }
     let store = store.with_blob_quota(config.blob_quota);
-    let board = Board::new(store);
+    let waker = store.last_answer().map(|last| Waker::new(config, last));
+    let waker = waker.map_err(|source| ServerError::Store {
+        path: path.clone(),
+        source,
+    })?;
+    let board = Board::new(store).with_waker(waker.map(Arc::new));
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -273,12 +279,16 @@ async fn listen(
     let drain = config.drain;
     let backups = Arc::new(Mutex::new(backups));
     let rounds = tokio::spawn(rounds(board.clone(), Arc::clone(&backups), PACE));
+    let wakes = board.shared_waker();
+    let wakes = wakes.map(|waker| tokio::spawn(wake::run(board.clone(), waker)));
     let stopping = Arc::new(OnceLock::new());
     let stopped_at = Arc::clone(&stopping);
     let stop = async move {
         stop.await;
         // What it has started still finishes: the drain waits for the store, and then for a backup.
         rounds.abort();
+        // One that is being started is written down, and the next board looks what has become of it.
+        wakes.inspect(tokio::task::JoinHandle::abort);
         let _ = stopped_at.set(Instant::now());
         println!("keelboard stopping: draining requests for up to {drain:?}");
     };

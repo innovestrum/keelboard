@@ -40,7 +40,8 @@ and puts each project on it, so nobody needs these:
        keelboard upgrade [<program>]  start the board with a newer program, this one or that file, and put it into
                                       ~/.local/bin. If it can't open the board, all stays as it was
        keelboard join                 in a project's folder: put it on the board. It takes the settings
-                                      KEELBOARD_PROJECT_NAME, KEELBOARD_REF_LINKS and KEELBOARD_ROLE_NAME
+                                      KEELBOARD_PROJECT_NAME, KEELBOARD_REF_LINKS, KEELBOARD_ROLE_NAME and
+                                      KEELBOARD_WAKE=off, after which no answer wakes a closed session of it
        keelboard join --with <folder>       in a project's folder: make it one project with that one.
                                       --apart in place of it makes it one of its own again
        keelboard rule                 in a project's folder: what the owner wants to be asked about there.

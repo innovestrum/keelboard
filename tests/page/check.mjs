@@ -23,6 +23,7 @@ import { proposalChecks } from "./proposals.mjs";
 import { roleChecks } from "./roles.mjs";
 import { severalChecks } from "./several.mjs";
 import { cardOf, templateChecks } from "./templates.mjs";
+import { wakeChecks } from "./wake.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 /** The check that runs now, and since when. Whatever ends this too early, a crash included, both are told. */
@@ -3536,6 +3537,8 @@ Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, ans
 Object.assign(checks, loadingChecks({ board, openTab, fresh, seconds }));
 
 Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thief, answerTo, seconds, press, sendAll }));
+
+Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 
 const files = readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".mjs"));
 const sources = files.map((name) => readFileSync(new URL(name, import.meta.url), "utf8")).join("");

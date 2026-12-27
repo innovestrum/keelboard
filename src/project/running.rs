@@ -26,8 +26,9 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// Beside what the board gives its last requests.
 const DOWN_WITHIN: Duration = Duration::from_secs(5);
 const LONGEST_DRAIN: Duration = Duration::from_secs(60 * 60);
-/// All that a board has from the session that starts it. The rest can hold keys to other services.
-const PASSED_ON: [&str; 4] = ["HOME", "PATH", "TMPDIR", "TZ"];
+/// All that a board has from the session that starts it, and a session that the board wakes from the board. The rest can
+/// hold keys to other services. Without the user's name Claude Code doesn't find its sign-in on a Mac.
+pub(crate) const PASSED_ON: [&str; 5] = ["HOME", "PATH", "TMPDIR", "TZ", "USER"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Started {

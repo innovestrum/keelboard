@@ -1,0 +1,264 @@
+//! Claude Code as a program of this computer: where it is, whether it has a session open, and how one goes on in the
+//! background (ADR-0029). All that differs between systems stands here and in [`crate::session`], for Windows (#164).
+//! Every call is a program with its arguments, never a line for a shell, and with none that loosens a permission.
+
+use std::env::{self, split_paths};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+use super::Why;
+use crate::client::text::plain;
+use crate::config::home_folder;
+use crate::project::PASSED_ON;
+use crate::session::Again;
+
+const PROGRAM: &str = "claude";
+/// Its own service may take two minutes to start, say its docs.
+const STARTS_WITHIN: Duration = Duration::from_secs(150);
+/// Each takes a tenth of a second.
+const REPLIES_WITHIN: Duration = Duration::from_secs(20);
+const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// Of the id of a session in the background, which is how its own id begins.
+const SHORT: usize = 8;
+
+/// The program for a session, as one would find it who types `claude` today. The one that it ran in comes last: an
+/// update leaves it behind, or takes it away.
+pub(super) fn program(again: &Again) -> Option<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let own = home_folder().map(|home| home.join(".local/bin"));
+    let folders = split_paths(&path).chain(own);
+    let known = folders.map(|folder| folder.join(PROGRAM));
+    let mut known = known.chain(again.program.clone());
+    known.find(|program| program.is_absolute() && is_program(program))
+}
+
+fn is_program(path: &Path) -> bool {
+    let is_fit = |about: fs::Metadata| about.is_file() && about.permissions().mode() & 0o111 != 0;
+    fs::metadata(path).is_ok_and(is_fit)
+}
+
+/// The Claude Code of one session.
+pub(super) struct Claude<'a> {
+    pub program: PathBuf,
+    pub again: &'a Again,
+    pub session: &'a str,
+    /// What it says goes there, and not to a pipe: a board that ends in the middle must not end it too.
+    pub output: PathBuf,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Started {
+    /// The session goes on.
+    Itself,
+    /// It was open, and a copy of it has begun, by this id.
+    Copy(String),
+}
+
+/// How a session is that Claude Code knows of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Now {
+    Closed,
+    Runs,
+    /// For a permission, or for an answer in its own window.
+    WaitsForTheOwner,
+    /// It has stopped and says no more than that it can't go on by itself.
+    Stuck,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listed {
+    session_id: Option<String>,
+    /// While it runs.
+    pid: Option<u32>,
+    status: Option<String>,
+    state: Option<String>,
+}
+
+impl Claude<'_> {
+    /// Has the session go on in the background with `prompt`. Claude Code gives it to a service of its own and ends.
+    pub fn start(&self, prompt: &str) -> Result<Started, Why> {
+        let args = ["--resume", self.session, "--bg", prompt];
+        let (is_well, said) = self.run(&args, STARTS_WITHIN).map_err(|e| {
+            eprintln!("keelboard: {} didn't start: {e}", self.program.display());
+            Why::Other
+        })?;
+        read_start(is_well, &said, self.session).inspect_err(|_| {
+            let said: String = said.chars().take(500).collect();
+            eprintln!("keelboard: `claude --bg` said: {}", plain(said.trim()));
+        })
+    }
+
+    /// Takes away what [`Claude::start`] has begun by mistake.
+    pub fn remove(&self, copy: &str) {
+        let _ = self.run(&["rm", copy], REPLIES_WITHIN);
+    }
+
+    /// Ends the session in the background, so that it can be opened again.
+    pub fn stop(&self) {
+        let _ = self.run(&["stop", &self.session[..SHORT]], REPLIES_WITHIN);
+    }
+
+    /// None if it doesn't say.
+    pub fn now(&self) -> Option<Now> {
+        let (is_well, said) = self
+            .run(&["agents", "--json", "--all"], REPLIES_WITHIN)
+            .ok()?;
+        let listed: Vec<Listed> = serde_json::from_str(said.trim()).ok().filter(|_| is_well)?;
+        Some(read_state(&listed, self.session))
+    }
+
+    /// Asked only for the reason: a project can bring a sign-in of its own, and this doesn't know it.
+    pub fn is_signed_out(&self) -> bool {
+        let said = self.run(&["auth", "status"], REPLIES_WITHIN);
+        said.is_ok_and(|(_, said)| said.contains(r#""loggedIn": false"#))
+    }
+
+    fn run(&self, args: &[&str], within: Duration) -> io::Result<(bool, String)> {
+        let output = File::create(&self.output)?;
+        let passed_on = PASSED_ON.into_iter();
+        let passed_on = passed_on.filter_map(|name| Some((name, env::var_os(name)?)));
+        let config = self.again.config.iter();
+        let mut program = Command::new(&self.program);
+        program
+            .args(args)
+            // The board can have been started by another session, with keys of that one.
+            .env_clear()
+            .envs(passed_on)
+            .envs(config.map(|config| ("CLAUDE_CONFIG_DIR", config)))
+            .current_dir(&self.again.folder)
+            .stdin(Stdio::null())
+            .stdout(output.try_clone()?)
+            .stderr(output)
+            // Whatever ends the board doesn't reach it.
+            .process_group(0);
+        let mut child = program.spawn()?;
+        let until = Instant::now() + within;
+        let status = loop {
+            if let Some(status) = child.try_wait()? {
+                break status;
+            }
+            if Instant::now() > until {
+                child.kill()?;
+                child.wait()?;
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            thread::sleep(LOOK_EVERY);
+        };
+        let mut said = Vec::new();
+        File::open(&self.output)?.read_to_end(&mut said)?;
+        Ok((
+            status.success(),
+            String::from_utf8_lossy(&said).into_owned(),
+        ))
+    }
+}
+
+/// `backgrounded · 7c5dcf5d`, or why not, in the words of Claude Code 2.1.358.
+fn read_start(is_well: bool, said: &str, session: &str) -> Result<Started, Why> {
+    if !is_well {
+        return Err(match said {
+            said if said.contains("not trusted") => Why::Trust,
+            said if said.contains("disabled by") => Why::Off,
+            _ => Why::Other,
+        });
+    }
+    let id = said.split("backgrounded · ").nth(1);
+    let id = id.and_then(|rest| rest.split_whitespace().next());
+    match id {
+        Some(id) if session.starts_with(id) => Ok(Started::Itself),
+        Some(id) if id.len() == SHORT && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            Ok(Started::Copy(id.into()))
+        }
+        _ => Err(Why::Other),
+    }
+}
+
+fn read_state(listed: &[Listed], session: &str) -> Now {
+    let own = listed
+        .iter()
+        .filter(|one| one.session_id.as_deref() == Some(session));
+    let mut running = own.filter(|one| one.pid.is_some());
+    match running.next() {
+        None => Now::Closed,
+        Some(one) if one.status.as_deref() == Some("waiting") => Now::WaitsForTheOwner,
+        Some(one) if one.state.as_deref() == Some("blocked") => Now::Stuck,
+        Some(_) => Now::Runs,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "7c5dcf5d-1111-4222-8333-444455556666";
+
+    #[test]
+    fn what_claude_code_says_of_a_start_is_read_as_it_says_it() {
+        let rest = "\n  claude agents             list sessions\n";
+        for (is_well, said, read) in [
+            (
+                true,
+                format!("backgrounded · 7c5dcf5d{rest}"),
+                Ok(Started::Itself),
+            ),
+            (
+                true,
+                format!("Starting background service…\nnote: woke session 7c5dcf5d with its saved options (--model).\nbackgrounded · 7c5dcf5d · a name{rest}"),
+                Ok(Started::Itself),
+            ),
+            (
+                true,
+                format!("note: session 7c5dcf5d is open in another Claude Code process, so this started a copy as a5005550.\nbackgrounded · a5005550{rest}"),
+                Ok(Started::Copy("a5005550".into())),
+            ),
+            (true, "backgrounded · --help".into(), Err(Why::Other)),
+            (true, "backgrounded · ".into(), Err(Why::Other)),
+            (true, String::new(), Err(Why::Other)),
+            (
+                false,
+                "Workspace not trusted. Run `claude` in /w once and accept the trust prompt, then retry.".into(),
+                Err(Why::Trust),
+            ),
+            (
+                false,
+                "'--bg' is disabled by the 'disableAgentView' setting.".into(),
+                Err(Why::Off),
+            ),
+            (false, "backgrounded · 7c5dcf5d".into(), Err(Why::Other)),
+        ] {
+            assert_eq!(read_start(is_well, &said, ID), read, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_session_is_open_only_while_it_has_a_process() {
+        let state = |more: &str| {
+            let one =
+                format!(r#"[{{"kind":"interactive"}},{{"sessionId":"{ID}","cwd":"/w"{more}}}]"#);
+            read_state(&serde_json::from_str::<Vec<Listed>>(&one).unwrap(), ID)
+        };
+        for (more, now) in [
+            (r#","state":"stopped""#, Now::Closed),
+            (r#","state":"working""#, Now::Closed),
+            (r#","pid":7,"status":"busy""#, Now::Runs),
+            (r#","pid":7,"status":"idle","state":"done""#, Now::Runs),
+            (
+                r#","pid":7,"status":"waiting","state":"blocked""#,
+                Now::WaitsForTheOwner,
+            ),
+            (r#","pid":7,"status":"idle","state":"blocked""#, Now::Stuck),
+        ] {
+            assert_eq!(state(more), now, "{more}");
+        }
+        assert_eq!(read_state(&[], ID), Now::Closed);
+    }
+}

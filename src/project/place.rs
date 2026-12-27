@@ -11,7 +11,9 @@ use super::{
     at, make, nearest, project_folder, read_all, root, turn, write, ConnectError, Project, Record,
 };
 use crate::client::text::shown;
-use crate::config::{check_member, home_folder, Settings, PROJECT_DIR, PROJECT_NAME, REF_LINKS};
+use crate::config::{
+    check_member, home_folder, switch, Settings, PROJECT_DIR, PROJECT_NAME, REF_LINKS, WAKE,
+};
 use crate::model::ProjectKey;
 
 /// Beside `board.json`, which is about a board of the project's own.
@@ -417,6 +419,11 @@ impl Member {
     pub fn ref_links(&self) -> &str {
         let links = self.record.settings.get(REF_LINKS);
         links.map_or("", String::as_str)
+    }
+
+    /// Whether an answer wakes its closed sessions, if anybody has said so for it alone.
+    pub(crate) fn wakes(&self) -> Option<bool> {
+        switch(self.record.settings.get(WAKE)?)
     }
 
     /// What a caller goes by who is in this project.

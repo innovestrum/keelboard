@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::asker::{name, Said, MAX_THERE};
-use crate::config::{home_folder, plugin_waits};
+use crate::config::{home_folder, is_attended, plugin_project, plugin_waits};
 use crate::project;
 
 /// No key of a project has a `_`.
@@ -27,8 +27,13 @@ const FOLDER: &str = "_sessions";
 const CLAUDE: &str = "CLAUDE_PID";
 /// In all that it starts.
 const SESSION_ID: &str = "CLAUDE_CODE_SESSION_ID";
-/// As long as the board remembers an ask that has ended. A session that is resumed until then still has its role.
-const KEPT: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// In what Claude Code starts: how it was started itself, and with which program.
+const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
+const EXECPATH: &str = "CLAUDE_CODE_EXECPATH";
+const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
+/// As long as Claude Code keeps a conversation, if nobody has set another time. Until then a session that is resumed
+/// has its role, and an answer can wake it.
+const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// What is known of the session that a Claude Code is at.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,6 +48,60 @@ pub(crate) struct Session {
     /// Its plugin has the hook that waits for the answers to its own asks. One from before doesn't say so.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub waits: bool,
+    /// Missing of a session at which nobody was, such as `claude -p`, and from an older plugin or program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub again: Option<Again>,
+}
+
+/// What it takes to go on with a session once it is closed (ADR-0029). The board starts a program by it, so nothing
+/// but the plugin's hooks may write it: no route and no ask.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Again {
+    /// The one that Claude Code was opened in.
+    pub folder: PathBuf,
+    pub conversation: PathBuf,
+    pub place: Place,
+    /// It ran in this one. An update may have taken it away since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<PathBuf>,
+    /// Where its Claude Code keeps everything, if not in `~/.claude`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<PathBuf>,
+}
+
+/// Where the owner had a session open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Place {
+    /// In the background too.
+    Terminal,
+    App,
+    Editor,
+}
+
+impl Again {
+    /// For the hook of a session whose conversation is in that file.
+    pub fn of_hook(conversation: &str) -> Option<Self> {
+        if !is_attended() {
+            return None;
+        }
+        let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
+        let place = match std::env::var(ENTRYPOINT).as_deref() {
+            Ok("cli") | Err(_) => Place::Terminal,
+            Ok("claude-desktop") => Place::App,
+            Ok("claude-vscode") => Place::Editor,
+            Ok(_) => return None,
+        };
+        let again = Again {
+            folder: plugin_project()?.0,
+            conversation: conversation.into(),
+            place,
+            program: path(EXECPATH).filter(|path| path.is_absolute()),
+            config: path(CONFIG_DIR).filter(|path| path.is_absolute()),
+        };
+        let is_whole = again.folder.is_absolute() && again.conversation.is_absolute();
+        is_whole.then_some(again)
+    }
 }
 
 impl Session {
@@ -53,6 +112,7 @@ impl Session {
             name: None,
             role: None,
             waits: false,
+            again: None,
         }
     }
 }
@@ -79,7 +139,7 @@ impl Claude {
 
     /// Notes at which session this one is now. A title may have been given since, and one that is resumed goes on
     /// with its role.
-    pub fn is_at(self, id: &str, given: Option<&str>) -> io::Result<()> {
+    pub fn is_at(self, id: &str, given: Option<&str>, again: Option<Again>) -> io::Result<()> {
         let folder = folder().ok_or(io::ErrorKind::NotFound)?;
         make(&folder)?;
         let found = self.session();
@@ -102,6 +162,8 @@ impl Claude {
             name: given
                 .and_then(name)
                 .or_else(|| before.as_ref()?.name.clone()),
+            // A script may go on with a session of the owner's for a moment.
+            again: again.or_else(|| before.as_ref()?.again.clone()),
             role: before.and_then(|before| before.role),
             waits: plugin_waits(),
         };
@@ -172,6 +234,19 @@ impl Claude {
         // Shared: those who look don't get in each other's way.
         lock.is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
     }
+}
+
+/// What was written down last about the session `id`, which may be closed.
+pub(crate) fn known(id: &str) -> Option<Session> {
+    let folder = folder()?;
+    let records = all(&folder).map(|(claude, _)| claude.record());
+    let records = records.chain([past(id)]);
+    let known = records.filter_map(|record| {
+        let path = folder.join(record);
+        let session = read(&path).filter(|session| session.id == id)?;
+        Some((fs::metadata(path).ok()?.modified().ok()?, session))
+    });
+    known.max_by_key(|(at, _)| *at).map(|(_, session)| session)
 }
 
 /// The sessions that run on this computer.

@@ -33,10 +33,12 @@ use crate::config::Config;
 use crate::error::Error;
 use crate::http::Board;
 use crate::language::Language;
+use crate::listening::Heard;
 use crate::model::{
     project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Versioned, Via,
 };
 use crate::store::{Store, MAX_DOC_BYTES};
+use crate::wake::{Given, Waker};
 
 mod agent;
 mod answers;
@@ -412,6 +414,7 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
 fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Value> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
+    let mut sessions = agents.waker().map(Waker::look);
     for ask in store.list(None, None)? {
         if ask.is_draft() {
             continue;
@@ -422,10 +425,19 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         let Some(whose) = store.whose(&id)? else {
             continue;
         };
+        let mut given = None;
         if let Some(answer) = store.answer(&id)? {
             if answer.doc.get("for") == doc.get("createdAt") {
                 let mut shown = answer.doc;
-                if let Some(at) = agents.fetched_at(&id, answer.version) {
+                let fetched_at = agents.fetched_at(&id, answer.version);
+                if is_the_owners_word(&shown) {
+                    given = Some(Given {
+                        version: answer.version,
+                        seq: store.answered_at(&id)?,
+                        is_fetched: fetched_at.is_some(),
+                    });
+                }
+                if let Some(at) = fetched_at {
                     shown["fetchedAt"] = at.into();
                 }
                 answers.insert(id.clone(), shown);
@@ -433,10 +445,19 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         }
         let mut ask = doc;
         if ask["status"] == "open" {
-            let heard = json!(agents.heard(&whose));
+            let mut heard = agents.heard(&whose);
+            if let (Some(session), Some(sessions)) = (&whose.session, &mut sessions) {
+                let (wake, listens) = sessions.at(session, &id, given.as_ref());
+                if listens {
+                    heard = Heard::Yes;
+                }
+                if let Some(wake) = wake {
+                    ask["wake"] = json!(wake);
+                }
+            }
             match whose.session {
-                Some(_) => ask["listening"] = heard,
-                None => drop(listening.insert(whose.role.key(), heard)),
+                Some(_) => ask["listening"] = json!(heard),
+                None => drop(listening.insert(whose.role.key(), json!(heard))),
             }
         }
         if whose.no_role {
@@ -462,6 +483,13 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<Valu
         "answers": answers,
         "listening": listening,
     }))
+}
+
+/// A decision that wakes the session (ADR-0029): given on the page, and neither put off nor taken back.
+fn is_the_owners_word(answer: &Value) -> bool {
+    answer["choice"] != "later"
+        && answer.get("reopened").is_none()
+        && answer["via"]["kind"] == "page"
 }
 
 fn name_file_kinds(store: &Store, ask: &mut Value) -> crate::Result<()> {

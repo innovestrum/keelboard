@@ -16,6 +16,7 @@ use super::{
 };
 use crate::client::Client;
 use crate::config::is_attended;
+use crate::wake;
 
 /// Of what stood before the question, in characters: five comfortable paragraphs (ADR-0008). The chat has all.
 const MOST_BEFORE: usize = 3000;
@@ -91,9 +92,14 @@ fn is_first(sign: &Path) -> bool {
 /// The owner has written in the chat, so they have seen the question there. Whether that is the answer only
 /// Claude knows, and asking it would cost a call.
 pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
-    match is_from_claude_code(&call.prompt) {
-        true => Ok(()),
-        false => take_back(call, "You went on in the chat."),
+    match &call.prompt {
+        prompt if is_from_claude_code(prompt) => Ok(()),
+        // Nobody waits for the others any more: the hooks that did ended with the session.
+        prompt if wake::is_prompt(prompt) => take_back(
+            call,
+            "The session that asked went on with another answer of yours.",
+        ),
+        _ => take_back(call, "You went on in the chat."),
     }
 }
 
