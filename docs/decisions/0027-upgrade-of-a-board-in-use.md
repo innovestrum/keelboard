@@ -1,6 +1,6 @@
 # 0027: A newer program for a board in use
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-27, [#190 decision](https://github.com/innovestrum/keelboard/issues/190#issuecomment-8107476365))
 - Issue: #190, part of #142
 - Builds on: [0013](0013-backups.md) (the backup before a migration), [0022](0022-set-up-with-the-plugin.md) (who may start and stop a board), [0023](0023-ready-made-programs.md) (where the program is), [0025](0025-one-board-for-all-projects.md)
 
