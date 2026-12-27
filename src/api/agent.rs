@@ -247,21 +247,16 @@ pub(super) fn pushed_reply(
         // Where the page has it, behind the `#`.
         reply["address"] = pushed.ask.id.clone().into();
     }
-    let whose = store.whose(&pushed.ask.id)?;
-    if whose.as_ref().is_some_and(|whose| by.has_asked(whose)) {
-        reply["ownSession"] = true.into();
-    }
     if is_same {
         reply["unchanged"] = true.into();
-        let theirs = whose.and_then(|whose| whose.session);
-        let theirs = theirs.filter(|_| by.from.session.is_some());
-        if let Some(theirs) = theirs.filter(|id| Some(id) != by.from.session.as_ref()) {
-            // The answer goes there, and not to whoever has pushed the same again.
-            reply["staysWith"] = match by.from.there.contains(&theirs) {
-                true => "another session",
-                false => AN_EARLIER_SESSION,
-            }
-            .into();
+    }
+    let session = store.whose(&pushed.ask.id)?.and_then(|whose| whose.session);
+    if let (Some(session), Some(own)) = (session, &by.from.session) {
+        // One that had it before keeps it, and only that one is woken with the answer.
+        match (session == *own, by.from.there.contains(&session)) {
+            (true, _) => reply["ownSession"] = true.into(),
+            (false, true) => reply["staysWith"] = "another session".into(),
+            (false, false) => reply["staysWith"] = AN_EARLIER_SESSION.into(),
         }
     }
     if let Some(template) = saved_in(&pushed.ask) {

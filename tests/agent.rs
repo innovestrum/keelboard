@@ -1231,6 +1231,7 @@ fn a_draft_is_reviewed_by_another_role_and_goes_up_as_it_was_read() {
     assert_eq!(moved.2["version"], 2);
     for again in [false, true] {
         let up = board.eng.does("push", publish(2));
+        assert_eq!(up["unchanged"] == true, again, "{up}");
         assert_eq!(
             (&up["state"], &up["version"]),
             (&json!("open"), &json!(2)),

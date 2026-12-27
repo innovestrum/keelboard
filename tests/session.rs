@@ -730,6 +730,9 @@ fn a_list_of_ones_own_asks_names_those_of_the_role_that_another_session_waits_fo
     assert_eq!(others(&two, "engineering"), json!(["q1"]));
     assert_eq!(others(&two, "design"), Value::Null);
     assert_eq!(others(&one, "engineering"), Value::Null, "its own");
+    one.push("gone", Some("engineering"));
+    shop.store(|s| s.remove("garden-shop:gone", None).unwrap());
+    assert_eq!(others(&two, "engineering"), json!(["q1"]), "not open");
     shop.says("q1", "Only small ones.", PAGE);
     let seen = mine(&two, "engineering");
     assert_eq!(
@@ -740,7 +743,7 @@ fn a_list_of_ones_own_asks_names_those_of_the_role_that_another_session_waits_fo
     drop(one);
     let seen = mine(&two, "engineering");
     assert_eq!(seen["withAnotherSession"], Value::Null, "nobody waits");
-    assert_eq!(ids(&seen), ["q1", "done"]);
+    assert_eq!(ids(&seen), ["q1", "done", "gone"]);
 }
 
 #[test]
@@ -779,6 +782,33 @@ fn the_same_push_from_another_session_says_that_nothing_changed_and_whose_the_as
         [no.clone(), no.clone(), no]
     );
     assert_eq!(shop.shown("garden-shop:q")["title"], "T2");
+}
+
+#[test]
+fn a_draft_and_a_proposal_say_whose_they_are_too() {
+    let shop = Shop::new();
+    let one = Claude::new(&shop, "one").seen();
+    let two = Claude::new(&shop, "two").seen();
+    let says = |claude: &Claude, args: &[&str]| {
+        let (code, said) = claude.run(args);
+        assert_eq!(code, 0, "{said}");
+        ["unchanged", "staysWith", "wakes"].map(|field| said[field].clone())
+    };
+    let (yes, no, theirs) = (json!(true), Value::Null, json!("another session"));
+    let file = shop.home.0.join("d.json");
+    fs::write(&file, r#"{"title":"T","question":"Q?"}"#).unwrap();
+    let draft = ["push", "d", file.to_str().unwrap(), "--draft"];
+    assert_eq!(says(&one, &draft), [no.clone(), no.clone(), no.clone()]);
+    // Whoever puts it up has it from then on, and the same call again changes nothing.
+    let publish = ["push", "d", "--publish", "--version", "1"];
+    let new = [no.clone(), no.clone(), yes.clone()];
+    assert_eq!(says(&two, &publish), new);
+    assert_eq!(says(&two, &publish), [yes.clone(), no.clone(), yes.clone()]);
+    assert_eq!(says(&one, &publish), [yes, theirs.clone(), no.clone()]);
+
+    let rule = ["rule", "set", "Ask me about money."];
+    assert_eq!(says(&one, &rule), new);
+    assert_eq!(says(&two, &rule), [no.clone(), theirs, no]);
 }
 
 #[test]

@@ -9,7 +9,7 @@
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): `role` in `push` and `inbox`, and one sentence on it in the instructions. Other texts are shorter for it. The server keeps a file locked while it runs, and for a client other than Claude Code it remembers the role
 - Changed by #175: `template` is for the project's own set, `save` takes `ask`, and no text offers to make a template. The texts are 10 characters shorter
 - Changed by #206 (accepted, owner, 2026-12-27): the instructions and the tools say [when to show something](0018-claude-code-plugin.md#what-agents-are-told-on-showing-206). Other texts are shorter for it
-- Changed by #230 (proposed): `push` takes the ask from a file too, `askPath`, by the rules of `template`: an absolute path, and no key of the board's in the file. `context` says how many paragraphs it takes. Other texts are shorter for it, and the limit stays
+- Changed by #230 (proposed): `push` takes the ask from a file too, `askPath`, by the rules of `template`: an absolute path, and no key of the board's in the file. A board that is off has a `next` of its own, `keelboard start`: the same call again would change nothing. `context` says how many paragraphs it takes. Other texts are shorter for it, and the limit stays
 - Changed by #170 and softened by #172 (owner, chat, 2026-12-26): one more rule in the instructions
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -68,6 +68,7 @@ Measured in the release profile on macOS arm64:
 | `read code, and answer if it is there` | 3 |
 | `the same call again, later` | 4 |
 | `a person has to mend this: tell the owner` | 5 |
+| ``run `keelboard start`, …, then the same call again`` | 4, only for `not_running` (#230) |
 
 Two codes are the server's own: `usage` for arguments that are no call, and `busy` for a 17th call at once.
 

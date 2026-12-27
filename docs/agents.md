@@ -65,7 +65,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 ```
 
 - **`page` in the reply is the address of the ask.** The agent gives it to the owner in the chat. A draft has none.
-- **The same `push` once more changes nothing,** and says so: `"unchanged": true`. If another session has put the ask up, it stays with that one and its answer goes there. Then the reply has `"staysWith": "another session"`, or `"an earlier session"` for one that has ended, and no `wakes`.
+- **The same `push` once more changes nothing,** and says so: `"unchanged": true`. An ask that another session has put up stays with that one. Then the reply has `staysWith` and no `wakes`, also with the same template or rule once more. `"another session"` is there, and the answer goes to it. `"an earlier session"` has ended: the answer [wakes it](#your-answer-wakes-a-closed-session), and until it is settled it is in your own `inbox` too.
 - **`path` is a file on this computer.** Its type comes from its name; `"type": "audio/webm"` beside `path` says otherwise. In the ask's `data`, `{"path": "rows.json"}` sends a file too and becomes its address. The ask and its files go up together or not at all.
 - **`template`** in the ask says how its `data` is drawn, and the owner can choose in it. `dataLacks` in the reply names what is missing. A project has [a set of them](#the-templates-of-a-project); three are there from the start:
   - **`compare`** is for "does the change go live?", as above. The two pictures change places on the same spot at a click or a key. They also stand side by side, and open in the full window. `options` puts a button for each option below them. There can be several pairs, each with a `caption`. Without `before` it shows the one picture as new.
@@ -241,7 +241,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 
 - **`role`** is needed in no other tool: a session remembers the first one that it has said. All of them take it.
 - **Paths are absolute:** `path` of a file in an ask or of a template, `ask`, `askPath` and `dir`. So are those inside the ask that `askPath` names. The file may have 4 MiB, and none of the board's keys. The server may run in another directory than the agent.
-- **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters.
-- **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do.
+- **`push` can send any file that you can read** to the board, except one with a whole key of the board's in plain text. One that was packed or split first goes through. Rules in the client that keep an agent from reading a file don't apply to it. Let the client ask you before a `push` if that matters. With `askPath` it shows you only the name of the ask's file, not which files that names, and the file can still change until it is read: look into it first.
+- **A refusal is an error with JSON:** `code`, `message`, what it brings, such as the new `answer`, and in `next` what to do. If the board is off, that is `keelboard start`.
 - **To wait for hours** without the plugin, or with a role that is set, the agent runs `keelboard inbox --wait 8h` in the background. Claude Code tells it when that ends. Allow it with `Bash(keelboard inbox:*)`.
 - **Without a role or a board** the server starts all the same, and each tool says what is missing. A new token in the same file counts at once; a changed variable needs a new session.

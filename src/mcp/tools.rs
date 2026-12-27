@@ -18,6 +18,8 @@ use crate::templates::guide;
 
 pub const PUSH: &str = "push";
 const TEMPLATE: &str = "template";
+const START: &str =
+    "run `keelboard start`, or `~/.local/bin/keelboard start`, then the same call again";
 /// Some clients end a call after 60 s.
 const LONGEST_WAIT: i64 = 50;
 
@@ -60,6 +62,10 @@ pub fn call(tool: &str, arguments: Map<String, Value>) -> (String, bool) {
             let message = format!("{tool}: {message}");
             refusal(json!({ "code": "usage", "message": message }), Class::Mend)
         }
+        // Tried again it would be the same: here nothing starts the board but this or a new session.
+        Err(Failed::Setup(error @ ClientConfigError::NotRunning(_))) => {
+            refused(error.to_json(), START)
+        }
         Err(Failed::Setup(error)) => refusal(error.to_json(), error.class()),
         Err(Failed::Call(error)) => refusal(error.to_json(), error.class()),
     }
@@ -71,15 +77,19 @@ pub fn too_many_calls(limit: usize) -> (String, bool) {
 }
 
 /// What the exit code says on the command line (ADR-0015), in words.
-fn refusal(mut json: Value, class: Class) -> (String, bool) {
-    json["next"] = match class {
+fn refusal(json: Value, class: Class) -> (String, bool) {
+    let next = match class {
         Class::Failed => "tell the owner",
         Class::Mend => "mend the call",
         Class::Refused => "read code, and answer if it is there",
         Class::Away => "the same call again, later",
         Class::Setup => "a person has to mend this: tell the owner",
-    }
-    .into();
+    };
+    refused(json, next)
+}
+
+fn refused(mut json: Value, next: &str) -> (String, bool) {
+    json["next"] = next.into();
     (json_line(&json), true)
 }
 

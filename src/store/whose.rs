@@ -187,11 +187,12 @@ impl Store {
         })
     }
 
-    /// The asks of the role of `by` that it isn't told of, because another session that is there waits for them.
+    /// The open asks of the role of `by` that it isn't told of, because another session that is there waits for them.
     pub(crate) fn with_another(&self, by: &Asker) -> Result<Vec<String>> {
         let known = known(&self.conn)?.into_iter();
-        let others =
-            known.filter(|ask| ask.is_open() && ask.whose.role == by.role && !by.sees(&ask.whose));
+        let others = known.filter(|ask| {
+            ask.status == "open" && ask.whose.role == by.role && !by.sees(&ask.whose)
+        });
         Ok(others.map(|ask| ask.id).collect())
     }
 
