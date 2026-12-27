@@ -958,7 +958,8 @@ class Card {
 
   /** The agent has it already that the question isn't clear as it stands, and the owner has added nothing since. */
   get isSentBack() {
-    return this.answered && !this.prepared && isRequest(this.answer) && !isOlder(this.answer, this.ask);
+    const hasMore = this.prepared || (this.held.note.trim() !== this.saved.note.trim() && !this.old.includes("note"));
+    return this.answered && !hasMore && isRequest(this.answer) && !isOlder(this.answer, this.ask);
   }
 
   /** What counts now was given without the page, and the owner can still change it. */

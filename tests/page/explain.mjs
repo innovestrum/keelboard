@@ -145,8 +145,14 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       assert.deepEqual([free, tied], [wants(SENTENCE, "Row two"), wants(SENTENCE)]);
       // They outlive a word more in the note and a reload, and nothing sends them unasked.
       await go(page, "tied");
+      assert.equal(await page.get(says("tied")), ASKED);
       await page.get(`${part("tied", "note")}.focus()`);
       await page.type("Which beds?");
+      assert.equal(await page.get(says("tied")), DO, "what isn't clear can't be sent");
+      await page.get(`${explain("tied")}.click()`);
+      await page.until("it has gone", `${says("tied")} === "${ASKED}"`);
+      assert.deepEqual((await inbox(page)).tied, wants(`${SENTENCE}\n\nWhich beds?`));
+      await go(page, "tied");
       await page.reload();
       await page.until("the ask is there", `Boolean(${cardOf("tied")}?.answer)`);
       await go(page, "tied");
@@ -245,6 +251,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
 
     async "explain: its words show at every width and in each language, beside the question and in no option"() {
       let page;
+      const inLine = [];
       for (const [language, words] of [["en", DO], ["uk", "Хай агент пояснить краще"], ["ru", "Пусть агент объяснит лучше"]]) {
         await page?.close();
         page = await boardOf([["one", { question: "Now?" }], ["long", { question: "Which of these pages do we show to a guest who has no account at the shop?" }]], { language });
@@ -262,18 +269,19 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
               return {
                 words: button.innerText, isShown: button.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
                 isCut: button.scrollWidth > button.clientWidth || words.right > innerWidth || document.documentElement.scrollWidth > innerWidth,
-                isOption: options.contains(button), rows: Math.round((words.top - last.top) / 24), lines: Math.round(words.height / 20),
+                hasRoom: last.right + 9 + box.width < button.parentElement.getBoundingClientRect().right, isOption: options.contains(button), rows: Math.round((words.top - last.top) / 24), lines: Math.round(words.height / 20),
                 isOver: words.bottom > options.getBoundingClientRect().top || (words.top < last.bottom && words.left < last.right && words.top > last.top + 12),
               };
             })()`);
-            const { rows, ...rest } = seen;
+            const { rows, hasRoom, ...rest } = seen;
             assert.deepEqual(rest, { words, isShown: true, isCut: false, isOption: false, lines: 1, isOver: false }, `${language}, ${id}, ${width} px`);
-            assert(rows <= 1);
-            // The narrowest column has 246 px.
-            if (id === "one" && width !== 760) assert.equal(rows, 0, `${language}, ${width} px: a short question has room for it in its line`);
+            // How wide the words are goes by the fonts of the computer.
+            assert.equal(rows, hasRoom ? 0 : 1, `${language}, ${id}, ${width} px: a line of its own only where the last one is full`);
+            if (id === "one") inLine.push(hasRoom);
           }
         }
       }
+      assert(inLine.includes(true), "no question was short enough to see it");
       return page;
     },
   };
