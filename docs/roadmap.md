@@ -10,7 +10,7 @@ The steps started from the concept doc's plan. Each is a GitHub milestone, worke
 | 3b | Richer default page | On the default page the owner flips a before and after picture, goes through a set of 25, plays a sound and answers, by keyboard on a wide screen and by touch on a phone | |
 | 3d | Set-up and plugin | On a computer without keelboard, two steps, to install the plugin and to open Claude Code, end with a first ask answered on the board, with no key typed; in a second project the next question is on the same board with nothing done; a question that Claude asks by itself is in the chat and on the board, and an answer in one of the two ends it in the other, in the terminal and in the desktop app | |
 | 3c | Wake | Several answers and one "Done" wake the role's session once, and it settles them all; shown for a session that is busy, idle and closed | |
-| 4 | Parallel week | cruiso moves one role first, and each ask is on one board only; for a week, every ask of the moved roles is answered and settled on keelboard | |
+| 4 | Parallel week | cruiso moves all its roles at once, and each ask is on one board only; for a week, every ask of theirs is answered and settled on keelboard | |
 | 5 | Pictures with marks and project pages | The owner answers two marks on one zoomable picture separately; a project's own page, built from the same parts, shows a real ask, and the answer goes through keelboard's confirm step | |
 | 6 | Integration agent | `tune-the-harness` and `adopt-keelson` generalised in keelson; cruiso adopts it, then one other repo | |
 
@@ -23,6 +23,8 @@ The passkey for `sensitive` asks is no longer part of step 3b's exit: it comes w
 Step 3d comes before 3c: the owner wants it worked on now (voice call, 2026-12-25, #141). First one project (#141, #145, #146, #147). Several on one board (#142) came after it: with the plugin on, a question in any project is on the one board ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377), [ADR-0025](decisions/0025-one-board-for-all-projects.md)). In each project an agent says its role itself, and an answer goes to the session that asked (#183, [ADR-0026](decisions/0026-roles-and-sessions.md)). Each project has a closed set of templates (#175, [ADR-0017](decisions/0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)). The owner accepted its place and exit with the plugin ([#146](https://github.com/innovestrum/keelboard/issues/146#issuecomment-8071228917)), and later the two steps in place of one sentence ([#141](https://github.com/innovestrum/keelboard/issues/141#issuecomment-8080231211)).
 
 Step 3 adds the owner's call that keelboard becomes its own first client before cruiso moves (2026-12-08).
+
+Step 4 starts beside what is left of 3b, 3c and 3d, and with all of cruiso's roles at once in place of one first (owner, voice call, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122736155)).
 
 Step 3c starts with a throwaway test against a live session that is busy, idle and closed. Nothing is built on waking before its result is on the issue; if one of the three can't be woken, this step's exit changes first.
 
