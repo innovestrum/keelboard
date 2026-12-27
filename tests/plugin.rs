@@ -67,10 +67,7 @@ const LONG: [((&str, usize), &str); 4] = [
 #[test]
 fn the_marketplace_leads_to_the_plugin_and_its_parts() {
     let entry = json_in(".claude-plugin/marketplace.json")["plugins"][0].clone();
-    assert_eq!(
-        (&entry["name"], &entry["source"]),
-        (&json!("keelboard"), &json!("./plugin"))
-    );
+    assert_eq!(entry["name"], "keelboard");
     assert_eq!(
         json_in("plugin/.claude-plugin/plugin.json")["name"],
         "keelboard"
@@ -101,6 +98,42 @@ fn the_marketplace_leads_to_the_plugin_and_its_parts() {
     assert_eq!(hooks["SessionStart"][1]["matcher"], "resume");
     let all = json_in("plugin/hooks/hooks.json").to_string();
     assert_eq!(all.matches("run.sh").count(), SHORT.len() + LONG.len());
+}
+
+/// The three numbers in `0.1.0` or `0.1.0-dev`.
+fn numbers(version: &str) -> [u64; 3] {
+    let release = version.strip_suffix("-dev").unwrap_or(version);
+    let parts: Vec<u64> = release.split('.').map(|n| n.parse().unwrap()).collect();
+    parts.try_into().unwrap()
+}
+
+/// `Cargo.toml` has the number. Users get the plugin of the last release, never the one that `main` has today
+/// (ADR-0023): the program beside it is of a release too.
+#[test]
+fn the_plugin_has_the_number_of_the_program_and_users_get_the_released_one() {
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(
+        json_in("plugin/.claude-plugin/plugin.json")["version"],
+        version
+    );
+    // Each release has its text here, so the last one is the newest below the number of now.
+    let last = fs::read_dir(root(".github/releases"))
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .map(|file| file.file_stem().unwrap().to_str().unwrap().to_owned())
+        .filter(|release| numbers(release) < numbers(version))
+        .max_by_key(|release| numbers(release));
+    let expected = match last {
+        Some(last) => json!({
+            "source": "git-subdir",
+            "url": "https://github.com/innovestrum/keelboard.git",
+            "path": "plugin",
+            "ref": format!("v{last}"),
+        }),
+        None => json!("./plugin"),
+    };
+    let marketplace = json_in(".claude-plugin/marketplace.json");
+    assert_eq!(marketplace["plugins"][0]["source"], expected);
 }
 
 /// The pane (ADR-0030). What is in the module `plugin/tests/` drives, with a Claude Code that CI fetches.

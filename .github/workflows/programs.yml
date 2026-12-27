@@ -1,8 +1,9 @@
 name: programs
 # Builds the ready-made programs, tries each on its own kind of computer, and leaves them with the run
-# (ADR-0023). It has no right to publish: a release is a step of a person.
+# (ADR-0023). It has no right to publish. The workflow `release` calls it, and makes a draft out of its files.
 on:
   workflow_dispatch:
+  workflow_call:
   push:
     branches: [main]
     paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
@@ -12,9 +13,11 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: programs-${{ github.ref }}
+  # The workflow is `release` when that calls: a push to `main` meanwhile must not take its place in the queue.
+  group: programs-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-# GitHub-hosted runners only (AGENTS.md §5), and only actions of GitHub's own: what is built here goes to users.
+# GitHub-hosted runners only (AGENTS.md §5), and only actions of GitHub's own, pinned to a commit: what is
+# built here goes to users.
 jobs:
   build:
     strategy:
@@ -26,7 +29,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Names
         run: |
           {
@@ -66,18 +69,19 @@ jobs:
         run: python3 -m unittest discover -v -s .github/scripts -p test_get.py
       - name: Size
         run: echo "$(basename "$PROGRAM") $VERSION - $(($(wc -c < "$PROGRAM"))) bytes" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.runner }}
           path: keelboard-*-*
           if-no-files-found: error
-          retention-days: 1
+          # As long as what is put together below: a Mac may come days later.
+          retention-days: 14
   # Red if a crate has no licence text. A new crate changes Cargo.lock, so its PR runs this.
   licences:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: The Rust of the programs, with the source of its standard library
         run: |
           rust=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' Dockerfile)
@@ -87,12 +91,12 @@ jobs:
       - name: LICENSES.txt
         shell: bash
         run: python3 .github/scripts/licences.py LICENSES.txt | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: licences
           path: LICENSES.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 14
   together:
     # A PR has only three of the four.
     if: github.event_name != 'pull_request'
@@ -100,7 +104,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: programs
           merge-multiple: true
@@ -109,7 +113,7 @@ jobs:
         run: |
           sha256sum keelboard-Darwin-arm64 keelboard-Darwin-x86_64 keelboard-Linux-aarch64 keelboard-Linux-x86_64 LICENSES.txt > SHA256SUMS
           { echo '```'; cat SHA256SUMS; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: keelboard-programs
           path: programs

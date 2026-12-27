@@ -1,0 +1,21 @@
+name: released
+# A release is public now: is what users get all right? Red here undoes nothing (ADR-0023, "If something is wrong after it").
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  get:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      # The released commit, so its plugin/get.sh too.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: .github/scripts/released_try.sh "${TAG#v}"
