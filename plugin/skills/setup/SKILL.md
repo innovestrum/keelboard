@@ -18,7 +18,7 @@ The user wants keelboard: a page on their own computer where the questions of Cl
 
 In the project's folder run `keelboard doctor`, and if there is no such command, `~/.local/bin/keelboard doctor`. The one that runs is the program: write it so wherever `keelboard` stands below. If neither does, there is none yet, and after step 3 it is `~/.local/bin/keelboard`. Then `docker ps --filter name=keelboard`; without Docker there is nothing to see there.
 
-- **All is `ok`:** say so, with the board's address. Offer what fits: the language of the page (step 4), other devices (step 5), a newer program (step 3, then `keelboard stop` and `keelboard start`), or to leave this project out, `keelboard disconnect`. Do only what they choose.
+- **All is `ok`:** say so, with the board's address. Offer what fits: the language of the page (step 4), other devices (step 5), a newer program (the end of step 3), or to leave this project out, `keelboard disconnect`. Do only what they choose.
 - **It names something to mend:** say what, and mend it as it says, with their yes.
 - **`doctor` is an unknown command,** or `keelboard --help` has no `keelboard join`: the program is an old one. Step 3 brings a new one; say so in step 2. If the old one stays first on the `PATH`, such as in `~/.cargo/bin`, use `~/.local/bin/keelboard` below, as the plugin does, and offer to remove the old one: `cargo uninstall keelboard`.
 - **No program yet:** the plugin tries to get it by itself when Claude Code opens, once an hour at most. `${CLAUDE_PLUGIN_DATA}/log` says why it isn't there, or, as its only line, that it is being fetched and since when: then wait, and look again. After an hour that try is dead: go on here. See whether there is one to download, `curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS`. If not, no ready-made one is published. It can be built here with Rust and a C compiler, if `command -v cargo` finds one: then step 2 says so, a minute or two, in place of the download. Without Rust tell the user now, name https://rustup.rs, and stop: they can type `/keelboard:setup` again later.
@@ -52,6 +52,16 @@ It prints where the program is, and where the licence texts are: tell the user b
 ```sh
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
 ```
+
+**A newer one for a board that is there** goes into a folder of its own first, and takes over from there. If it can't open the board, the old one runs on:
+
+```sh
+new=$(mktemp -d)
+sh "${CLAUDE_PLUGIN_ROOT}/get.sh" "$new"
+"$new/keelboard" upgrade && rm -r "$new"
+```
+
+Built here it is `cargo install … --root "$new"` and `"$new/bin/keelboard" upgrade`. What get.sh says about the `PATH` doesn't count then. Tell the user what `upgrade` printed, and leave `keelboard.before` where it is: it is the way back. If it doesn't know `upgrade`, or the board is in Docker, stop: https://github.com/innovestrum/keelboard/blob/main/docs/run.md#upgrade
 
 ## 4. Start the board, and check it
 

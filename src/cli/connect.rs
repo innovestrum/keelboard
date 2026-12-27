@@ -15,7 +15,7 @@ use crate::client::Caller;
 use crate::config::{ClientConfig, PROJECT_NAME};
 use crate::hook::{introduce, start_the_board};
 use crate::project::{
-    self, Changes, ConnectError, Member, Place, Project, Started, StopError, Stopped,
+    self, Changes, ConnectError, Member, Place, Project, Started, StopError, Stopped, UpgradeError,
 };
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum ProjectCommand {
     Disconnect,
     Start,
     Stop,
+    /// To this program, or to another one.
+    Upgrade(Option<PathBuf>),
 }
 
 #[derive(Debug, Error)]
@@ -39,6 +41,10 @@ pub enum ProjectError {
     LeftOut(String),
     #[error(transparent)]
     Stop(#[from] StopError),
+    #[error(transparent)]
+    Upgrade(#[from] UpgradeError),
+    #[error("this program can't tell where it is: {0}")]
+    Lost(io::Error),
 }
 
 /// `KEELBOARD_LANGUAGE=uk`, without the value to take it out, and `--import <file>`.
@@ -86,6 +92,7 @@ impl ProjectCommand {
             }
             ProjectCommand::Start => start(&here)?,
             ProjectCommand::Stop => stop(&here)?,
+            ProjectCommand::Upgrade(new) => upgrade(new)?,
         };
         say(&said);
         Ok(())
@@ -150,6 +157,36 @@ fn stop(here: &Path) -> Result<String, ProjectError> {
         Stopped::Now => format!("{whose} is stopped. It starts again with the next session of Claude Code, or with `keelboard start`"),
         Stopped::Before => format!("{whose} wasn't running"),
     })
+}
+
+fn upgrade(new: Option<PathBuf>) -> Result<String, ProjectError> {
+    let new = new.map_or_else(env::current_exe, Ok);
+    let done = project::upgrade(&new.map_err(ProjectError::Lost)?, say)?;
+    let program = shown(&done.program);
+    let mut lines = vec![match done.before {
+        None => format!(
+            "The board for all projects was started again with {program}, which was there already."
+        ),
+        Some(before) => {
+            let before = shown(&before);
+            let back = match done.has_migrated {
+                true => {
+                    let backup = match done.has_backup {
+                        true => ". The backup that was made just before is in `keelboard backups`",
+                        false => "",
+                    };
+                    format!("It can't open the board any more, because the new one has changed its data{backup}")
+                }
+                false => format!("`keelboard upgrade {before}` goes back to it and keeps every answer, as long as no newer program has changed the database"),
+            };
+            format!("The board for all projects runs with the new program now, {program}.\nThe one before is {before} until the next upgrade. {back}.")
+        }
+    }];
+    lines.extend(done.others.iter().map(|folder| {
+        let folder = shown(folder);
+        format!("{folder} has a board of its own, still with the old one: `keelboard stop`, then `keelboard start` in that folder.")
+    }));
+    Ok(lines.join("\n"))
 }
 
 /// What somebody has to know about a board, one thing on a line.

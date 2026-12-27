@@ -16,7 +16,7 @@ It fetches the ready-made program for a Mac or Linux, compares its checksum and 
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
 ```
 
-The same again brings a newer one. `keelboard --version` says which you have; two that end in `-dev` can't be told apart. On Linux you can also copy it out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
+For a newer one on a board in use see [upgrade](run.md#upgrade). `keelboard --version` says which you have; two that end in `-dev` can't be told apart. On Linux you can also copy it out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
 
 **In a project nothing has to be set up** with the [plugin](#claude-code-plugin). For another client run `keelboard join` once in the project's folder: it starts the board and puts the project on it ([more](run.md#by-hand)).
 

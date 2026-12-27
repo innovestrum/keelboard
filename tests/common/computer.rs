@@ -34,6 +34,12 @@ impl Home {
     }
 
     pub fn command(&self, folder: &Path, program: &str, args: &[&str]) -> Command {
+        // What runs here replaces programs, moves data and starts boards: never in the home of whoever runs the tests.
+        let theirs = std::env::var_os("HOME").map(fs::canonicalize);
+        let ours = fs::canonicalize(&self.0).unwrap();
+        let temporary = fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert!(ours.starts_with(temporary), "{ours:?}");
+        assert!(!theirs.is_some_and(|home| home.is_ok_and(|home| home.starts_with(&ours))));
         let mut command = Command::new(program);
         command
             .args(args)

@@ -50,6 +50,13 @@ impl DirLock {
         Self::take(dir, fs::File::try_lock)
     }
 
+    /// For a process that is to hold it too, as one of its outputs. If this one is killed, the lock lasts until
+    /// that one has ended; dropping it here frees it at once.
+    #[cfg(unix)]
+    pub(crate) fn also_for(&self) -> io::Result<process::Stdio> {
+        self.dir.try_clone().map(process::Stdio::from)
+    }
+
     #[cfg(unix)]
     fn open(dir: &Path) -> io::Result<Self> {
         let dir = fs::File::open(dir)?;

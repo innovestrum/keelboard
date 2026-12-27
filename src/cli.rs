@@ -37,6 +37,8 @@ and puts each project on it, so nobody needs these:
                                       KEELBOARD_LANGUAGE=, it takes one out. KEELBOARD_URL names one that
                                       runs already, such as in Docker
        keelboard board --import <file>       a new one, with what an export holds
+       keelboard upgrade [<program>]  start the board with a newer program, this one or that file, and put it into
+                                      ~/.local/bin. If it can't open the board, all stays as it was
        keelboard join                 in a project's folder: put it on the board. It takes the settings
                                       KEELBOARD_PROJECT_NAME, KEELBOARD_REF_LINKS and KEELBOARD_ROLE_NAME
        keelboard disconnect           in a project's folder: leave it alone. The asks are kept
@@ -203,6 +205,12 @@ impl Command {
             Some("disconnect") => project("disconnect", ProjectCommand::Disconnect, args),
             Some("start") => project("start", ProjectCommand::Start, args),
             Some("stop") => project("stop", ProjectCommand::Stop, args),
+            Some("upgrade") => {
+                let mut args = args.peekable();
+                let new = args.peek().is_some().then(|| one_file("upgrade", args));
+                let new = new.transpose()?;
+                Ok(Command::Project(ProjectCommand::Upgrade(new)))
+            }
             Some("mcp") => no_arguments("mcp", args).map(|()| Command::Mcp),
             Some("hook") => hook::parse(args),
             Some("export") => one_file("export", args).map(Command::Export),
@@ -407,6 +415,12 @@ mod tests {
             assert_eq!(parse(args), Err(UsageError::OneFile("export")), "{args:?}");
         }
         assert_eq!(parse(&["import"]), Err(UsageError::OneFile("import")));
+        let upgrade = |new| Ok(Command::Project(ProjectCommand::Upgrade(new)));
+        assert_eq!(parse(&["upgrade"]), upgrade(None));
+        assert_eq!(parse(&["upgrade", "b"]), upgrade(Some("b".into())));
+        for args in [&["upgrade", "--help"][..], &["upgrade", "a", "b"]] {
+            assert_eq!(parse(args), Err(UsageError::OneFile("upgrade")), "{args:?}");
+        }
     }
 
     #[test]
