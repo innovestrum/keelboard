@@ -118,6 +118,7 @@ Install the plugin, open Claude Code, and the board is there. The plugin holds n
 
 - **One job may write,** the one that makes the draft. It builds nothing, and has the files from the jobs before it. `test_release.py` holds that no other job in the repository has `contents: write`. GitHub knows no smaller right: with it the job could publish too. It is `--draft` in `release.py` that keeps it from that.
 - **By hand and not by a pushed tag:** a tag is public before anything has been built, and with immutable releases it would be the wrong thing to have to take back.
+- **Tried on 2026-12-28** up to the draft, with the number `0.0.0-trial` on a branch of its own ([run](https://github.com/innovestrum/keelboard/actions/runs/52189930013)): all four programs, the six files and the text as sent, seen by nobody without a sign-in, and no tag. The branch had gone on by then. The same job once more refused a second draft. The draft is deleted. Not tried, since each would publish: the last press, and `released` against a real release.
 
 #### Which plugin a user gets
 
