@@ -10,11 +10,9 @@ use std::process::{Command, Stdio};
 
 use serde_json::{json, Value};
 
-#[path = "common/agents.rs"]
-mod agents;
-use agents::mode;
-#[path = "common/serving.rs"]
-mod serving;
+#[path = "common/computer.rs"]
+mod computer;
+use computer::write_program;
 #[path = "common/temp.rs"]
 mod temp;
 use temp::temp_dir;
@@ -173,26 +171,23 @@ fn without_the_program_or_with_an_older_one_only_the_chat_has_the_question_and_n
     let this = "#!/bin/sh\n[ $2 = --help ] && echo hook start-board hook say-where hook ask-user-question hook chat-went-on && exit\necho \"$KEELBOARD_PROJECT_DIR\" >&2\n";
     for (on, _) in LONG.into_iter().chain(SHORT) {
         assert!(run(on).contains("no program here"), "none at all");
-        fs::write(&program, older).unwrap();
-        mode(&program, 0o755);
+        write_program(&program, older);
         assert!(run(on).contains("no program here"), "an older one");
         // From before there were connections: it would ask on whatever board has port 8080.
-        fs::write(
+        write_program(
             &program,
             "#!/bin/sh\necho 'hook say-where hook ask-user-question hook chat-went-on'\n",
-        )
-        .unwrap();
+        );
         assert!(
             run(on).contains("no program here"),
             "an older one with hooks"
         );
         let ours = dir.join(".local/bin/keelboard");
         fs::create_dir_all(ours.parent().unwrap()).unwrap();
-        fs::write(&ours, this).unwrap();
-        mode(&ours, 0o755);
+        write_program(&ours, this);
         assert_eq!(run(on), format!("{PROJECT}\n"), "the new one behind it");
         fs::remove_file(ours).unwrap();
-        fs::write(&program, this).unwrap();
+        write_program(&program, this);
         assert_eq!(run(on), format!("{PROJECT}\n"));
         fs::remove_file(&program).unwrap();
         std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_keelboard"), &program).unwrap();

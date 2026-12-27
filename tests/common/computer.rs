@@ -155,6 +155,21 @@ impl Drop for Home {
     }
 }
 
+/// Writes a program that a test starts. Another process does it: were the file open for writing in this one, a
+/// process that another thread is just starting would hold it too, and Linux runs no program that is being written.
+pub fn write_program(path: &Path, text: &str) {
+    let mut shell = Command::new("/bin/sh")
+        .args(["-c", r#"cat >"$1" && chmod 755 "$1""#, "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = shell.stdin.take().unwrap();
+    input.write_all(text.as_bytes()).unwrap();
+    drop(input);
+    assert!(shell.wait().unwrap().success(), "{path:?}");
+}
+
 /// Below those that the system gives out by itself, and each one only once: the tests run beside each other.
 /// It isn't bound to try it: a program that another test starts just then would hold a copy for a moment.
 pub fn free_port() -> u16 {
