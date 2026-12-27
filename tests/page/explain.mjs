@@ -254,6 +254,19 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await seconds(0.2);
       assert.equal(calls(page), 1, "a template has sent the question back");
 
+      // Among the actions Tab goes as they stand, also where "Take back" is below it.
+      for (const [width, order] of [[1440, "note,later,back,explain,remove"], [900, "note,later,explain,back,remove"]]) {
+        await size(page, width, 850);
+        await go(page, "three");
+        await page.get(`${cardOf("three")}.pick("a"); ${part("three", "note")}.focus()`);
+        const went = ["note"];
+        for (let n = 0; n < 5; n++) {
+          await page.press("Tab");
+          went.push(await page.get(`document.activeElement.dataset.part`));
+        }
+        assert.equal(went.filter((name) => name !== "clear" && name !== "next").slice(0, 5).join(), order, `${width} px`);
+      }
+
       const spoken = await page.spoken();
       const named = spoken.filter(({ name }) => name === DO).map(({ role }) => role).filter((role) => !role.includes("Text"));
       assert.deepEqual(named, ["button"], "its name is its words, without the key");

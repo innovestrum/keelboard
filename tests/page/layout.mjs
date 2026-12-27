@@ -315,7 +315,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
         const page = await openTab();
         await page.load();
         await page.until("the ask shows", `document.querySelectorAll(".card").length === 1`);
-        for (const width of [2000, 1440, 900]) {
+        for (const width of [2000, 1440, 900, 390, 320]) {
           await size(page, width, 995);
           const found = await page.get(`(() => {
             const buttons = Object.fromEntries([...document.querySelectorAll("${OPEN} .tight button")].map((b) => [b.dataset.part, b]));

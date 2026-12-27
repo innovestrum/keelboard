@@ -591,8 +591,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .tight .armed { grid-column: -3 / -1; padding-block: 0; line-height: 17px; white-space: normal; }
 .tight:has(.armed) [data-part="explain"] { display: none; }
 @media (760px <= width < 1280px) {
-  /* The column is too narrow for three. */
-  .tight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The column is too narrow for three. Tab goes in the order of the eye where the browser can do that. */
+  .tight { grid-template-columns: repeat(2, minmax(0, 1fr)); reading-flow: grid-order; }
   .tight :is([data-part="back"], [data-part="remove"]) { order: 1; }
   .tight:has(.armed) [data-part="explain"] { display: flex; }
   .tight:has(.armed) [data-part="back"] { display: none; }
