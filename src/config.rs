@@ -18,8 +18,8 @@ mod client;
 mod connection;
 
 pub(crate) use client::{
-    is_attended, is_in_background, plugin_project, plugin_waits, port_of, PROJECT_DIR, ROLE_NAME,
-    URL,
+    is_attended, is_in_app, is_in_background, plugin_project, plugin_waits, port_of, PROJECT_DIR,
+    ROLE_NAME, URL,
 };
 pub use client::{Address, ClientConfig, ClientConfigError};
 pub(crate) use connection::{check_board, check_connection, check_member};
@@ -334,6 +334,13 @@ pub(crate) fn has_home_bind() -> bool {
 pub(crate) fn home_folder() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     home.filter(|home| home.is_absolute())
+}
+
+/// Where Claude's desktop app keeps a file for each of its sessions, on macOS. Nobody has looked yet where that is on
+/// Linux and Windows, and without such a folder there is nothing to read.
+pub(crate) fn app_sessions() -> Option<PathBuf> {
+    let folder = "Library/Application Support/Claude/claude-code-sessions";
+    Some(home_folder()?.join(folder))
 }
 
 /// The `KEELBOARD_*` variables of this process.

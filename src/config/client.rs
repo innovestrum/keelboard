@@ -290,6 +290,11 @@ pub(crate) fn is_attended() -> bool {
     }
 }
 
+/// Whether this was started by a session in a window of Claude's desktop app.
+pub(crate) fn is_in_app() -> bool {
+    std::env::var("CLAUDE_CODE_ENTRYPOINT").is_ok_and(|from| from == "claude-desktop")
+}
+
 /// What such a session starts has the first of the two as well, and a `claude -p` among it says so in the second.
 pub(crate) fn is_in_background() -> bool {
     let is_job = std::env::var_os("CLAUDE_JOB_DIR").is_some();

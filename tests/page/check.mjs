@@ -1474,6 +1474,54 @@ const checks = {
     return page;
   },
 
+  async "options that come to a question later keep what the owner has begun there, and what is just being sent"() {
+    const BARE = { options: [], recommended: undefined };
+    const LATER = { options: [{ key: "a", label: "Yes" }, { key: "b", label: "Change something" }], recommended: undefined };
+    const shown = (id) => `${card(id)}.querySelectorAll(".option").length === 2`;
+    base = await board("fresh");
+    const ids = ["words", "press", "sent"];
+    for (const id of ids) await push(id, BARE);
+    const page = await openTab();
+    let release;
+    const held = new Promise((done) => (release = done));
+    let polls = 0;
+    await page.intercept(`${base}/api/board*`, () => (polls++ ? held : null));
+    await page.load();
+    await page.until("the asks show", card("sent"));
+    for (const id of ids) await push(id, LATER);
+
+    // The page doesn't know of them yet.
+    await open(page, "sent");
+    await page.get(`${card("sent")}.querySelector("textarea").focus()`);
+    await page.type("all of it");
+    await sendAll(page);
+    const why = "The question has changed since you opened it. Your answer was not saved. Read it again.";
+    await page.until("the board has refused it", says("sent", why));
+    await open(page, "words");
+    await page.get(`${card("words")}.querySelector("textarea").focus()`);
+    await page.type("half a sent");
+    release(null);
+    for (const id of ids) await page.until(`${id} has its options`, shown(id));
+    assert.deepEqual(await page.get(`["sent", "words"].map((id) => [...cards.values()].find((c) => c.ask.id === id).held.note)`), ["all of it", "half a sent"]);
+
+    assert.equal(await page.get(`document.activeElement === ${card("words")}.querySelector("textarea")`), true);
+    await page.type("ence");
+    assert.equal(await page.get(note("words")), "half a sentence");
+    for (const id of ["words", "sent"]) {
+      await open(page, id);
+      assert.deepEqual(await page.get(oldParts(id)), ["your note"], id);
+      await click(page, id, "Checked, keep it");
+    }
+    await open(page, "press");
+    assert.deepEqual(await page.get(oldParts("press")), []);
+    await page.get(`${card("press")}.querySelectorAll("input")[1].click()`);
+    await sendAll(page);
+    const given = async () => (await Promise.all(ids.map(answerTo))).map((it) => it && [it.choice, it.note]);
+    await until("all three are there", async () => (await given()).every(Boolean));
+    assert.deepEqual(await given(), [[null, "half a sentence"], ["b", ""], [null, "all of it"]]);
+    return page;
+  },
+
   // ---- sending all of it ----
 
   async "an ask without options asks for words, and no button on it only looks like an answer"() {

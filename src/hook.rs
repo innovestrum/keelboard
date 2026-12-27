@@ -29,9 +29,11 @@ use crate::project::{self, Changes, ConnectError, Member, Place};
 use crate::session::{Again, Claude, Event, Mode};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
+mod app;
 mod in_text;
 mod message;
 mod pushed;
+mod talk;
 
 pub use in_text::question_in_text;
 pub use pushed::answers;
@@ -39,8 +41,10 @@ pub use pushed::answers;
 const TOOL: &str = "AskUserQuestion";
 /// Every ask of a hook has an id that begins with it.
 pub(crate) const PREFIX: &str = "claude-";
-/// The version of an ask that nobody has changed.
+/// The version of an ask that nobody has changed. One that got its options later says its own, see [`left_at`].
 const PUSHED: i64 = 1;
+/// Its name in the ask's `refs`. The page would show it if a project had a link for refs of this name.
+const LEFT_AT: &str = "hookVersion";
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
 /// Either ends the text of a question in the chat, in brackets, and goes no further: neither the board nor
@@ -305,7 +309,7 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     call.note_session();
     let cursor = client.cursor()?;
     let round = Round::new(client.within(CALL), &call, call.asks()?)?;
-    Ok(call.answered(&round.wait(cursor, until)?))
+    Ok(call.answered(&Arc::new(round).wait(cursor, until)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
@@ -487,6 +491,8 @@ struct Call {
     /// The questions had the board's address in them.
     was_marked: bool,
     session: String,
+    /// It comes from an agent that the session has started.
+    is_subagent: bool,
     /// The title that somebody has given the session, or the name of the agent that it runs as.
     session_name: Option<String>,
     /// The name of the directory Claude works in: the owner may have several sessions.
@@ -544,6 +550,7 @@ impl Call {
             response,
             was_marked,
             session,
+            is_subagent: !is_own,
             session_name: title.or(agent),
             place,
             message: text(take("last_assistant_message")),
@@ -619,7 +626,7 @@ impl Call {
         let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
             && ask["refs"]["session"] == self.session;
         // At another version another agent has corrected it, and taken it over.
-        is_open && is_ours && ask["version"] == PUSHED
+        is_open && is_ours && ask["version"] == left_at(ask)
     }
 
     fn record(&self) -> String {
@@ -687,6 +694,13 @@ impl Call {
         let decision = json!({ "behavior": "allow", "updatedInput": input });
         call_output(&self.event, json!({ "decision": decision }))
     }
+}
+
+/// The version at which the hooks have left an ask. At another one another agent has corrected it.
+fn left_at(ask: &Value) -> i64 {
+    let version = ask["refs"][LEFT_AT].as_str();
+    let version = version.and_then(|version| version.parse().ok());
+    version.unwrap_or(PUSHED)
 }
 
 /// Enough of a hash to tell a few texts apart.
@@ -803,6 +817,8 @@ struct Asked {
     question: String,
     ask: Value,
     state: State,
+    /// What the owner has written on the one whose place it took.
+    noted_before: Option<Value>,
 }
 
 enum State {
@@ -887,11 +903,18 @@ impl Asked {
             ask,
             question: text,
             state: State::New,
+            noted_before: None,
         })
     }
 
-    /// The answer in the words that Claude gets.
-    fn words_of(&self, answer: &Value) -> Option<String> {
+    /// It no longer takes the place of another ask. Says whether it was to.
+    fn leaves_the_older(&mut self) -> bool {
+        let fields = self.ask.as_object_mut();
+        fields.is_some_and(|fields| fields.remove("replaces").is_some())
+    }
+
+    /// The answer to an ask of the board in the words that Claude gets.
+    fn words_of(ask: &Value, answer: &Value) -> Option<String> {
         let note = answer["note"].as_str();
         if let Some(labels) = answer["labels"].as_array() {
             return Some(with_note(
@@ -902,7 +925,7 @@ impl Asked {
         let Some(choice) = answer["choice"].as_str() else {
             return note.map(Into::into);
         };
-        let mut options = self.ask["options"].as_array()?.iter();
+        let mut options = ask["options"].as_array()?.iter();
         let option = options.find(|option| option["key"] == choice)?;
         Some(with_note(option["label"].as_str()?, note))
     }
@@ -948,11 +971,10 @@ impl Round {
 
     /// Puts all of them up and returns them with their answers. If one gets none, or the session ends, it takes
     /// them back.
-    fn wait(self, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
-        let round = Arc::new(self);
-        end_with_the_session(&round).map_err(Left::Unwatched)?;
-        let done = round.answered(cursor, until);
-        let mut asks = round.lock();
+    fn wait(self: &Arc<Self>, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+        end_with_the_session(self).map_err(Left::Unwatched)?;
+        let done = self.answered(cursor, until);
+        let mut asks = self.lock();
         let reason = match &done {
             Ok(()) => return Ok(std::mem::take(&mut *asks)),
             // The other hook is at the rest of them.
@@ -962,8 +984,40 @@ impl Round {
                 "The question is in the chat only: not all of its asks could be answered here."
             }
         };
-        round.take_back(&mut asks, reason);
+        self.take_back(&mut asks, reason);
         done.map(|()| Vec::new())
+    }
+
+    /// Gives the one question that went up in words only the options that have come for it. What the owner has begun
+    /// to write stays on the page. An answer that is there already stays as it is, and so does "later".
+    fn give_options(&self, labels: &[String]) {
+        let mut asks = self.lock();
+        let [ask] = &mut asks[..] else {
+            return;
+        };
+        let options = ('a'..='z').zip(labels);
+        let options = options.map(|(key, label)| json!({ "key": key, "label": label }));
+        let mut new = ask.ask.clone();
+        new["options"] = options.collect();
+        if let State::Up(version) = ask.state {
+            new["refs"][LEFT_AT] = (version + 1).to_string().into();
+        }
+        let fields = new.as_object().cloned().unwrap_or_default();
+        if check_unpushed(fields.clone()).is_err() {
+            return;
+        }
+        match ask.state {
+            State::New => ask.ask = new,
+            State::Up(version) => {
+                let read = self.client.read(&ask.id);
+                let is_untouched =
+                    |read: Value| read["state"] == "open" && read["version"] == version;
+                if read.is_ok_and(is_untouched) {
+                    let _ = self.client.push(&ask.id, fields, Some(version));
+                }
+            }
+            State::Answered(_) | State::Ended => {}
+        }
     }
 
     /// Puts all of them up, and returns once each has an answer that is locked.
@@ -974,8 +1028,24 @@ impl Round {
             let fields = ask.ask.as_object().cloned().unwrap_or_default();
             // Before the call: if its reply is lost, the ask may be up all the same.
             ask.state = State::Up(PUSHED);
-            let reply = self.client.push(&ask.id, fields, None)?;
+            let mut reply = self.client.push(&ask.id, fields, None);
+            if matches!(&reply, Err(ClientError::Refused(_))) && ask.leaves_the_older() {
+                // The owner has just answered that one, say. Then its own hook has the answer for Claude.
+                let fields = ask.ask.as_object().cloned().unwrap_or_default();
+                reply = self.client.push(&ask.id, fields, None);
+            }
+            if reply
+                .as_ref()
+                .is_err_and(|e| e.code() == "version_required")
+            {
+                // Another hook was called for the same message, and its ask has changed since.
+                ask.state = State::Ended;
+                return Err(Left::IsUp);
+            }
+            let reply = reply?;
             ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
+            // Put off just now, so the ask has gone all the same.
+            ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         }
         loop {
             let asked = Instant::now();
@@ -1052,7 +1122,8 @@ impl Round {
         let State::Up(pushed) = ask.state else {
             return Ok(Now::Gone);
         };
-        if read["version"] != pushed + i64::from(is_settled) {
+        let left = left_at(&read["ask"]).max(pushed);
+        if read["version"] != left + i64::from(is_settled) {
             return Ok(Now::Gone);
         }
         let answer = &read["answer"];
@@ -1065,10 +1136,13 @@ impl Round {
             }
             // Another agent has taken it on.
             "settled" if !is_from_the_page(answer) => Now::Gone,
-            "answered" | "settled" => ask.words_of(answer).map_or(Now::Gone, |text| Now::Said {
-                version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
-                text,
-            }),
+            // The options as the owner saw them: they can have come later.
+            "answered" | "settled" => {
+                Asked::words_of(&read["ask"], answer).map_or(Now::Gone, |text| Now::Said {
+                    version: answer["answerVersion"].as_i64().filter(|_| !is_settled),
+                    text,
+                })
+            }
             _ => Now::Gone,
         })
     }
@@ -1114,7 +1188,8 @@ impl Round {
         let mut ask = read["answer"].clone();
         ask["state"] = read["state"].clone();
         if !is_put_off_with_a_note(&ask) {
-            self.client.withdraw(id, version, reason)?;
+            let left = left_at(&read["ask"]).max(version);
+            self.client.withdraw(id, left, reason)?;
         }
         Ok(())
     }
