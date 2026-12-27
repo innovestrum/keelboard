@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::fs::{self, File};
 use std::io::Write;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -92,7 +92,7 @@ impl Computer {
         self.until("the board is up", |c| is_there(c.port));
     }
 
-    fn until(&self, what: &str, is_so: impl Fn(&Self) -> bool) {
+    fn until(&self, what: &str, mut is_so: impl FnMut(&Self) -> bool) {
         let until = Instant::now() + SOON;
         while !is_so(self) {
             assert!(
@@ -110,10 +110,16 @@ impl Computer {
         board.wait().unwrap();
     }
 
-    /// Until it has killed itself.
-    fn dies(&self) {
-        let code = self.board.take().unwrap().wait().unwrap().code();
-        assert_eq!(code, Some(137));
+    /// The answers to these are the last that the board gets before it kills itself. Perhaps it doesn't even reply.
+    fn dies_of(&self, ids: &[&str]) {
+        let _unheard = self.send_answers(ids, "a", &["Keelboard-Page: 1"]);
+        let mut board = self.board.take().unwrap();
+        let mut code = None;
+        self.until("the board has ended", |_| {
+            code = board.try_wait().unwrap().map(|status| status.code());
+            code.is_some()
+        });
+        assert_eq!(code, Some(Some(137)));
     }
 
     /// Of `claude`, those that begin with `with`.
@@ -179,6 +185,11 @@ impl Computer {
 
     /// The owner sends all of these at once, on the page or, without its sign, as a program does.
     fn answers(&self, ids: &[&str], choice: &str, sign: &[&str]) {
+        let said = reply(self.send_answers(ids, choice, sign)).2;
+        assert_eq!(said["refused"], json!({}), "{said}");
+    }
+
+    fn send_answers(&self, ids: &[&str], choice: &str, sign: &[&str]) -> TcpStream {
         let page = self.page();
         let asks = page["asks"].as_array().unwrap().iter();
         let asks = asks.filter(|ask| {
@@ -196,8 +207,7 @@ impl Computer {
         });
         let answers: serde_json::Map<_, _> = answers.collect();
         assert_eq!(answers.len(), ids.len());
-        let said = self.post("/api/answers", &json!({ "answers": answers }), sign);
-        assert_eq!(said["refused"], json!({}), "{said}");
+        self.send("/api/answers", &json!({ "answers": answers }), sign)
     }
 
     fn answer(&self, id: &str) {
@@ -205,13 +215,17 @@ impl Computer {
     }
 
     fn post(&self, path: &str, body: &Value, more: &[&str]) -> Value {
+        reply(self.send(path, body, more)).2
+    }
+
+    fn send(&self, path: &str, body: &Value, more: &[&str]) -> TcpStream {
         let addr = SocketAddr::from(([127, 0, 0, 1], self.port));
         let body = body.to_string();
         let length = format!("Content-Length: {}", body.len());
         let headers = [&["Content-Type: application/json", &length], more].concat();
         let mut stream = open(addr, &format!("POST {path}"), &headers);
         stream.write_all(body.as_bytes()).unwrap();
-        reply(stream).2
+        stream
     }
 
     /// A session that opens in the project `name`, and is closed once this is dropped.
@@ -470,8 +484,7 @@ fn a_board_that_is_killed_before_it_has_written_a_wake_down_makes_up_for_it_once
     computer.session("Garden Shop", ONE).push("q");
     computer.kill();
     computer.start("kill:answered", &[]);
-    computer.answer("q");
-    computer.dies();
+    computer.dies_of(&["q"]);
     assert_eq!(computer.wakes().len(), 0);
     for _ in 0..2 {
         computer.start("", &[]);
@@ -488,8 +501,7 @@ fn a_board_that_is_killed_in_the_middle_of_a_wake_never_tries_it_again_and_says_
         computer.session("Garden Shop", ONE).push("q");
         computer.kill();
         computer.start(step, &[]);
-        computer.answer("q");
-        computer.dies();
+        computer.dies_of(&["q"]);
         let wakes = computer.wakes().len();
         assert_eq!(wakes, usize::from(step == "kill:started"));
         // `claude` had done its part, or not.
@@ -521,8 +533,7 @@ fn a_session_that_is_opened_right_after_such_an_end_still_gets_its_answer() {
     session.push("q");
     computer.kill();
     computer.start("kill:planned", &[]);
-    computer.answer("q");
-    computer.dies();
+    computer.dies_of(&["q"]);
     let session = session.opens();
     computer.says(
         "agents",
@@ -541,8 +552,7 @@ fn a_kill_at_the_first_of_two_sessions_leaves_the_other_one_due() {
     computer.session("Café", TWO).push("two");
     computer.kill();
     computer.start("kill:planned", &[]);
-    computer.answers(&["one", "two"], "a", &["Keelboard-Page: 1"]);
-    computer.dies();
+    computer.dies_of(&["one", "two"]);
     computer.start("", &[]);
     computer.until("the other one is awake", |c| c.wakes().len() == 1);
     computer.stays_at(1);
@@ -673,6 +683,21 @@ fn an_answer_that_comes_while_a_session_comes_up_is_not_lost_if_it_never_does() 
     computer.is("one", "cannot", "other");
     computer.until("the second one wakes it", |c| c.wakes().len() == 2);
     assert!(computer.wakes()[1].contains("your ask two "));
+}
+
+/// The session was just being started with the first one.
+#[test]
+fn an_answer_that_is_changed_during_a_wake_is_not_lost_if_the_session_never_comes_up() {
+    let computer = Computer::new();
+    computer.session("Garden Shop", ONE).push("q");
+    computer.says("slow", "");
+    computer.answer("q");
+    computer.until("it begins", |c| c.wakes().len() == 1);
+    computer.answer("q");
+    let running = computer.home.0.join("running");
+    computer.until("it has begun", |_| running.exists());
+    fs::remove_file(running).unwrap();
+    computer.until("the changed one wakes it", |c| c.wakes().len() == 2);
 }
 
 #[test]

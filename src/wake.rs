@@ -586,8 +586,8 @@ impl Waker {
         is_new
     }
 
-    /// The next answer writes it again. Until then a restart takes this for a wake that was interrupted.
-    fn note(&self) {
+    /// The next change writes it again. Until then a restart takes this for a wake that was interrupted.
+    pub fn note(&self) {
         if let Err(e) = self.save() {
             eprintln!("keelboard: {FILE}: {e}");
         }
@@ -878,6 +878,7 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
                 board.changed_beside();
             }
         }
+        let mut next = LONG;
         // One that hasn't come up is closed again by now.
         for (session, due) in waker.sleepers() {
             let read = move |s: &mut Store| {
@@ -890,8 +891,15 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
                 Ok(undone)
             };
             // Without the board's word nothing is started.
-            let Ok(Ok(undone)) = board.call(read).await else {
-                continue;
+            let undone = match board.call(read).await {
+                Ok(Ok(undone)) => undone,
+                Ok(Err(e)) => {
+                    eprintln!("keelboard: the session {session} isn't woken yet: {e}");
+                    next = waker.pace.comes_up;
+                    continue;
+                }
+                // The board stops.
+                Err(_) => return,
             };
             waker.forget(&undone);
             on_thread(waker, move |waker| waker.wake(&session)).await;
@@ -899,7 +907,7 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
         }
         tokio::select! {
             () = waker.news.notified() => sleep(waker.pace.gather).await,
-            () = sleep(waker.next_look()) => {}
+            () = sleep(next.min(waker.next_look())) => {}
         }
     }
 }

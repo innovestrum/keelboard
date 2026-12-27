@@ -202,6 +202,10 @@ pub fn run(config: &Config) -> Result<Stopped, ServerError> {
     // Drop the tasks a timed-out drain left behind; don't wait on a store call still running.
     runtime.shutdown_background();
     let stopped = stopped?;
+    if let Some(waker) = board.waker() {
+        // What an agent took during the drain.
+        waker.note();
+    }
     close(&board, &path)?;
     Ok(stopped)
 }
