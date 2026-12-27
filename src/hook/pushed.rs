@@ -2,6 +2,7 @@
 //! ask stays Claude's, to settle or to withdraw. A hook only waits in the background and wakes the session once the
 //! owner has done something, so that Claude doesn't have to think of waiting.
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::Read;
 use std::os::unix::process::parent_id;
@@ -56,7 +57,11 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         claude,
         is_reached: false,
         sent: Vec::new(),
+        left: HashSet::new(),
     };
+    if call.event == "SessionStart" {
+        waiting.note_left();
+    }
     let mut cursor = None;
     loop {
         let asked = Instant::now();
@@ -99,7 +104,7 @@ pub(super) fn first_message(call: &Call) -> Option<String> {
     let client = call.client().ok().filter(Client::is_session)?;
     let (_, own) = client.own_asks(None, CALL).ok()?;
     let is_waiting = |ask: &OwnAsk| {
-        let is_new = ask.state == "answered" && !ask.fetched && !has_its_own_hook(&ask.id);
+        let is_new = ask.state == "answered" && !ask.fetched;
         is_new && news_of(&client, ask).is_ok_and(|news| news.is_some())
     };
     let own = own?.into_iter().filter(is_waiting);
@@ -148,6 +153,8 @@ struct Waiting {
     is_reached: bool,
     /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
     sent: Vec<OwnAsk>,
+    /// What the hooks for the chat had put up before the session was closed, by the ids. Nobody else waits for these.
+    left: HashSet<String>,
 }
 
 impl Waiting {
@@ -156,12 +163,20 @@ impl Waiting {
         now.is_some_and(|now| now.id == session && now.is_untouched)
     }
 
+    /// To be called before the session can have put up another one.
+    fn note_left(&mut self) {
+        let own = self.client.own_asks(None, CALL);
+        let own = own.ok().and_then(|(_, own)| own).into_iter().flatten();
+        let left = own.map(|ask| ask.id).filter(|id| has_its_own_hook(id));
+        self.left = left.collect();
+    }
+
     /// At once, or once the owner has done something after `since`.
     fn look(&mut self, since: Option<i64>, limit: Duration) -> Result<Seen, Left> {
         let (cursor, own) = self.client.own_asks(since, limit)?;
         self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
-        own.retain(|ask| !has_its_own_hook(&ask.id));
+        own.retain(|ask| !has_its_own_hook(&ask.id) || self.left.contains(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
         }

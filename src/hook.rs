@@ -283,11 +283,13 @@ pub fn chat_went_on(
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
     match &*call.event {
-        "UserPromptSubmit" => {
+        event @ ("UserPromptSubmit" | "Stop") => {
             if ClientConfig::from_env().is_ok() {
                 call.note_session();
             }
-            return in_text::owner_wrote(&call);
+            if event == "UserPromptSubmit" {
+                return in_text::owner_wrote(&call);
+            }
         }
         "SessionEnd" => in_text::session_ended(&call)?,
         _ => {}
@@ -523,7 +525,7 @@ impl Call {
         if let Some(claude) = Claude::of_command() {
             let event = match (&*self.event, &*self.source) {
                 ("SessionStart", "resume") => Event::Resumed,
-                ("UserPromptSubmit", _) => Event::Written,
+                ("UserPromptSubmit" | "Stop", _) => Event::Written,
                 _ => Event::Other,
             };
             let again = Again::of_hook(&self.conversation, event);

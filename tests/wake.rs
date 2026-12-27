@@ -296,8 +296,13 @@ impl Computer {
             fs::rename(self.home.0.join("agents.new"), self.home.0.join("agents")).unwrap();
         };
         // Nor may it see one half of this with the other half of what was before.
+        let looks = self.calls("agents").len();
         lists(BUSY);
-        sleep(Duration::from_millis(200));
+        // Once it asks anew it is through with what it has read, if it looks at all.
+        let until = Instant::now() + Duration::from_secs(1);
+        while self.calls("agents").len() == looks && Instant::now() < until {
+            sleep(Duration::from_millis(10));
+        }
         let process = format!(r#"{{"sessionId":"{ONE}"{process}}}"#);
         fs::write(claude.join("sessions/7.json"), process).unwrap();
         let job = format!(r#"{{"inFlight":{{"tasks":{tasks},"queued":0,"kinds":[]}}}}"#);
@@ -404,6 +409,24 @@ impl Session<'_> {
         ended
             .filter(|status| status.code() == Some(2))
             .map(|_| said)
+    }
+
+    /// The hook for a question at the end of Claude's message, once that is on the board, and its id there.
+    fn asks_at_the_end(&self, message: &str) -> (Child, String) {
+        let mut stop: Value = serde_json::from_str(&self.says("Stop", "")).unwrap();
+        stop["last_assistant_message"] = message.into();
+        let hook = send(self.hook("/Stop/0/hooks/2"), &stop.to_string());
+        let mut id = None;
+        self.computer.until("it is on the board", |c| {
+            let page = c.page();
+            let ids = page["asks"].as_array().unwrap().iter();
+            let mut ids = ids.map(|ask| ask["id"].as_str().unwrap());
+            let own =
+                ids.find_map(|id| id.split_once(':').filter(|id| id.1.starts_with("claude-")));
+            id = own.map(|(_, id)| id.to_owned());
+            id.is_some()
+        });
+        (hook, id.unwrap())
     }
 
     /// By the owner, or by what Claude Code takes for them.
@@ -1129,6 +1152,8 @@ fn a_session_of_the_app_goes_on_in_the_background_and_its_copy_ends_once_nothing
     computer.until("it is ended", |c| c.calls("stop 1a6f0c1e").len() == 1);
     copy.lock = None;
     computer.is("q", "ended", "");
+    let kept = fs::read_to_string(computer.home.0.join("data/wakes.json")).unwrap();
+    assert!(!kept.contains("copies"), "{kept}");
     assert_eq!(
         computer.calls("rm"),
         [""; 0],
@@ -1257,29 +1282,13 @@ fn a_copy_that_cannot_be_ended_is_tried_again() {
 fn a_question_at_the_end_of_a_copys_turn_stays_on_the_board_and_its_answer_wakes_again() {
     let computer = Computer::new();
     let mut copy = computer.copy_of_app("q");
-    let mut stop: Value = serde_json::from_str(&copy.says("Stop", "")).unwrap();
-    stop["last_assistant_message"] = "All is done. Shall I commit it?".into();
-    let mut hook = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
-    let asked = |c: &Computer| {
-        let page = c.page();
-        let mut asks = page["asks"].as_array().unwrap().iter();
-        let ask = asks.find(|ask| ask["question"] == "Shall I commit it?");
-        ask.map(|ask| {
-            (
-                ask["id"].as_str().unwrap().to_owned(),
-                ask["status"].clone(),
-            )
-        })
-    };
-    computer.until("it is on the board", |c| asked(c).is_some());
+    let (mut hook, id) = copy.asks_at_the_end("All is done. Shall I commit it?");
     computer.goes_on(IDLE, UNWATCHED, 0);
     computer.until("the copy is ended", |c| c.calls("stop").len() == 1);
     let pid = hook.id().to_string();
     assert!(Command::new("kill").arg(&pid).status().unwrap().success());
     hook.wait().unwrap();
     copy.lock = None;
-    let (id, status) = asked(&computer).unwrap();
-    assert_eq!(status, "open");
     computer.is(&id, "asleep", "");
     computer.answer(&id);
     computer.until("it is woken again", |c| c.wakes().len() == 2);
@@ -1301,6 +1310,83 @@ fn a_session_that_was_only_opened_in_the_app_gets_its_answer_with_the_first_word
     computer.is("q", "", "");
     assert!(session.hears().unwrap().contains("(q)"));
     computer.stays_at(0);
+}
+
+#[test]
+fn a_session_that_was_only_opened_in_the_app_is_woken_if_it_is_closed_without_a_word() {
+    let computer = Computer::new();
+    computer.session_with("Garden Shop", ONE, &APP).push("q");
+    let session = computer
+        .begins("Garden Shop", ONE, &APP, "resume")
+        .0
+        .opens();
+    computer.answer("q");
+    computer.keeps("q", "due");
+    computer.stays_at(0);
+    computer.is("q", "cannot", "untouched");
+    drop(session);
+    computer.until("it is awake", |c| c.wakes().len() == 1);
+    computer.stays_at(1);
+}
+
+/// The hook that put it up and waited for its answer has ended with the copy.
+#[test]
+fn a_question_that_a_copy_has_left_brings_its_answer_also_to_a_session_that_does_not_wake() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("All is done. Shall I commit it?");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("the copy is ended", |c| c.calls("stop").len() == 1);
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    drop(copy);
+    computer.is("q", "ended", "");
+    let opened = || computer.begins("Garden Shop", ONE, &APP, "resume");
+
+    // Opened first, and answered then.
+    let session = opened().0.opens();
+    let mut waits = send(session.started(1), &session.says("SessionStart", "resume"));
+    sleep(QUIET);
+    computer.answer(&id);
+    sleep(QUIET);
+    session.is_written_in("go on");
+    computer.until("the hook has it", |_| waits.try_wait().unwrap().is_some());
+    let said = waits.wait_with_output().unwrap();
+    assert_eq!(said.status.code(), Some(2));
+    assert!(String::from_utf8(said.stderr).unwrap().contains(&id));
+    drop(session);
+
+    // Answered first, and the wake doesn't work.
+    computer.says("fails", "");
+    computer.says("says", "Something else.");
+    computer.answer(&id);
+    computer.is(&id, "cannot", "app");
+    let (session, said) = opened();
+    let session = session.opens();
+    let first = &said["hookSpecificOutput"]["initialUserMessage"];
+    assert!(first.as_str().unwrap().contains(&id), "{said}");
+    session.is_written_in("go on");
+    assert!(session.hears().unwrap().contains(&id));
+}
+
+/// It would settle the ask, and nobody would hear of the answer.
+#[test]
+fn the_hook_of_a_question_in_the_chat_takes_no_answer_while_its_copy_is_ended() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("Shall I commit it?");
+    computer.says("slow-stop", "");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is being ended", |c| c.calls("stop").len() == 1);
+    computer.answer(&id);
+    computer.until("it has ended", |c| !c.home.0.join("agents").exists());
+    assert_eq!(hook.try_wait().unwrap(), None, "the hook has taken it");
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    computer.until("it is woken again", |c| c.wakes().len() == 2);
+    assert!(computer.wakes()[1].contains(&format!("your ask {id} on the board")));
 }
 
 #[test]

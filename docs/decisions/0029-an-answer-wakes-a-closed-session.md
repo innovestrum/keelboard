@@ -98,13 +98,13 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour.
 
-**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more.
+**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hook that waits from the start of a session brings it when the owner opens this one: the hook that had put the question up is gone.
 
 **Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that the session worked in, if all is committed. The session goes on in that worktree when the app opens it.
 
 **Which program.** Claude Code tells no hook which one it is, so the hook asks the system for the path of its process. The app has a `claude` of its own that no `PATH` finds, and with it a session is woken where there is none in the terminal.
 
-**Opened in the app, and nothing written in it since.** In the owner's app such a session kept what a hook brought in its queue until they wrote a word, and lost it with its end. So the hook takes no answer before that, and the page says to write "go on". If the answer is there before the session is opened, the hook at its start gives it as the session's first message (`initialUserMessage`), and the session goes on by itself. The same holds for an editor.
+**Opened in the app, and nothing written in it since.** In the owner's app such a session kept what a hook brought in its queue until they wrote a word, and lost it with its end. So the hook takes no answer before that, and the page says to write "go on". If the answer is there before the session is opened, the hook at its start gives it as the session's first message (`initialUserMessage`), and the session goes on by itself. The same holds for an editor. An answer to a session of the app that is closed without a word stays due, and wakes it.
 
 **Editors aren't woken.** Nobody has tried whether one goes on with a session that was in the background, or how it says that it can't.
 

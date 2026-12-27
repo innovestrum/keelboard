@@ -109,7 +109,7 @@ impl Again {
             folder: plugin_project()?.0,
             conversation: conversation.into(),
             place,
-            program: program.filter(|path| path.is_absolute()),
+            program: program.filter(|path| path.is_absolute() && !is_runtime(path)),
             config: path(CONFIG_DIR).filter(|path| path.is_absolute()),
         };
         let is_whole = again.folder.is_absolute() && again.conversation.is_absolute();
@@ -127,12 +127,18 @@ impl Again {
     }
 }
 
+/// Claude Code can also be a script that one of these runs, and is found by its own name then.
+fn is_runtime(program: &Path) -> bool {
+    let name = program.file_name().and_then(|name| name.to_str());
+    matches!(name, Some("node" | "bun" | "deno"))
+}
+
 /// What a hook knows of the session beside which one it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Event {
     /// It was opened again.
     Resumed,
-    /// Somebody has written in it.
+    /// Somebody has written in it, or it has had a turn all the same.
     Written,
     Other,
 }

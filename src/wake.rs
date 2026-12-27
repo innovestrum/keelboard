@@ -478,11 +478,11 @@ impl Waker {
         let is_fetched = ask.answer.as_ref().is_some_and(|answer| answer.is_fetched);
         match (said, standing) {
             (Some(How::Taken), _) => None,
-            (Some(How::Due), Standing::Closed(_)) => Some(How::Waking),
-            (Some(How::Due), _) => None,
-            (None | Some(How::Cannot(_)), Standing::Untouched) if !is_fetched => {
+            (None | Some(How::Cannot(_) | How::Due), Standing::Untouched) if !is_fetched => {
                 Some(How::Cannot(Why::Untouched))
             }
+            (Some(How::Due), Standing::Closed(_)) => Some(How::Waking),
+            (Some(How::Due), _) => None,
             // The owner has opened it themselves.
             (Some(How::Cannot(_)), Standing::Open | Standing::Untouched) => None,
             (Some(How::Ended | How::EndedForOwner), Standing::Open) => None,
@@ -554,8 +554,10 @@ impl Waker {
                 _ if self.has_copy(&owed.session) => How::Due,
                 Standing::Closed(Ok(_)) => How::Due,
                 Standing::Closed(Err(why)) => How::Cannot(why),
+                // Its hook takes it once somebody writes there. If it is closed before that, it is woken.
+                Standing::Untouched => How::Due,
                 // The hook of an open one has the answer.
-                Standing::Open | Standing::Untouched | Standing::Unknown => continue,
+                Standing::Open | Standing::Unknown => continue,
             };
             new.push(Wake { owed, how });
         }
@@ -608,26 +610,29 @@ impl Waker {
         due
     }
 
-    /// Has the session go on, if it is still closed.
-    fn wake(&self, session: &str) {
+    /// Has the session go on, if it is still closed. False if it is to be asked again later.
+    fn wake(&self, session: &str) -> bool {
         if self.is_coming_up(session) || self.has_copy(session) {
             // Its hook takes it, or else it is woken after that.
-            return;
+            return false;
         }
         let again = match self.standing(session, &session::claudes(), &session::known()) {
             Standing::Closed(Ok(again)) if !self.is_listed(session, &again) => again,
             Standing::Closed(Err(why)) => {
                 self.turn_due(session, Some(How::Cannot(why)));
-                return self.note();
+                self.note();
+                return true;
             }
+            Standing::Untouched => return false,
             _ => {
                 self.turn_due(session, None);
-                return self.note();
+                self.note();
+                return true;
             }
         };
         let asks = self.turn_due(session, Some(How::Waking));
         if asks.is_empty() {
-            return;
+            return true;
         }
         if again.place == Place::App {
             // Before it is there: a board that ends in between must not forget to end it.
@@ -637,12 +642,13 @@ impl Waker {
             lock(&self.kept).copies.remove(session);
             eprintln!("keelboard: the session {session} isn't woken: {FILE}: {e}");
             self.say(&asks, How::Cannot(Why::Other));
-            return;
+            return true;
         }
         if !self.start(session, &again, asks) {
             lock(&self.kept).copies.remove(session);
         }
         self.note();
+        true
     }
 
     /// Claude Code itself may know better than the lock: a session without our plugin's server has none.
@@ -775,8 +781,16 @@ impl Waker {
             .remove(session)
             .and_then(|known| known.again);
         let claude = again.as_ref();
+        let was_copy = self.has_copy(session);
         let Some(claude) = claude.and_then(|again| self.claude(session, again)) else {
-            return false;
+            // An update may just be putting another program in its place. If not, nothing can be known of the copy any
+            // more, and what is due must not wait for its end.
+            let is_lost = was_copy && self.rests(session, true);
+            if is_lost {
+                self.forget_copy(session);
+                self.note();
+            }
+            return is_lost;
         };
         let now = claude.now();
         let how = match now {
@@ -785,7 +799,7 @@ impl Waker {
                 claude.stop();
                 How::Cannot(Why::SignedOut)
             }
-            _ if self.has_copy(session) => self.look_at_copy(session, &claude, now, may_have_read),
+            _ if was_copy => self.look_at_copy(session, &claude, now, may_have_read),
             Some(Now::WaitsForTheOwner) => How::NeedsOwner,
             Some(Now::Closed) if !may_have_read => {
                 eprintln!("keelboard: the session {session} has ended without reading the answer: `claude logs {}` may say why", &session[..8]);
@@ -798,7 +812,8 @@ impl Waker {
             // The next answer is another try.
             self.forget_copy(session);
         }
-        let is_new = self.say(asks, how);
+        let has_ended = was_copy && !self.has_copy(session);
+        let is_new = self.say(asks, how) || has_ended;
         if is_new {
             self.note();
         }
@@ -991,18 +1006,22 @@ async fn record(board: &Board, waker: &Arc<Waker>) -> Option<i64> {
     Some(cursor)
 }
 
+async fn look_after_all(board: &Board, waker: &Arc<Waker>) {
+    for (session, woken) in waker.due() {
+        let has_read = |owed: &Owed| board.fetched_at(&owed.ask, owed.version).is_some();
+        let may_have_read = !woken.by_us || woken.asks.iter().any(has_read);
+        let look = move |waker: &Waker| waker.look_after(&session, &woken.asks, may_have_read);
+        if on_thread(waker, look).await == Some(true) {
+            board.changed_beside();
+        }
+    }
+}
+
 async fn wake_all(board: &Board, waker: &Arc<Waker>) {
     sleep(waker.pace.start).await;
     on_thread(waker, Waker::pick_up).await;
     loop {
-        for (session, woken) in waker.due() {
-            let has_read = |owed: &Owed| board.fetched_at(&owed.ask, owed.version).is_some();
-            let may_have_read = !woken.by_us || woken.asks.iter().any(has_read);
-            let look = move |waker: &Waker| waker.look_after(&session, &woken.asks, may_have_read);
-            if on_thread(waker, look).await == Some(true) {
-                board.changed_beside();
-            }
-        }
+        look_after_all(board, waker).await;
         let mut next = LONG;
         // One that hasn't come up is closed again by now.
         for (session, due) in waker.sleepers() {
@@ -1031,8 +1050,10 @@ async fn wake_all(board: &Board, waker: &Arc<Waker>) {
                 }
             };
             waker.forget(&undone);
-            on_thread(waker, move |waker| waker.wake(&session)).await;
-            board.changed_beside();
+            match on_thread(waker, move |waker| waker.wake(&session)).await {
+                Some(false) => next = next.min(waker.pace.copy),
+                _ => board.changed_beside(),
+            }
         }
         tokio::select! {
             () = waker.news.notified() => sleep(waker.pace.gather).await,

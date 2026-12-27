@@ -96,7 +96,7 @@ impl Waker {
     }
 
     /// Notes whether it rests, and returns whether it did before.
-    fn rests(&self, session: &str, now: bool) -> bool {
+    pub(super) fn rests(&self, session: &str, now: bool) -> bool {
         let mut woken = lock(&self.woken);
         let copy = woken.get_mut(session).and_then(|one| one.copy.as_mut());
         copy.is_some_and(|copy| mem::replace(&mut copy.rested, now))
