@@ -90,7 +90,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 
 ## How light and fast it is
 
-The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 with keelboard at `bebcdda` on an Apple M2 Max, macOS 27.3, Docker 29.10 in OrbStack, while the computer was busy with other work. A row or a value with † is from 2026-12-25, at `edcb3ce`, and wasn't measured again. Don't time anything while other work holds up the whole computer: the same program then took from 13 to 229 ms to start, in medians of ten. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
+The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 with keelboard at `bebcdda` on an Apple M2 Max, macOS 27.3, Docker 29.10 in OrbStack, while the computer was busy with other work. The times are from the same day at `41e3491`, on the same computer with nothing else to do (load below 3 of 12 cores). A row or a value with † is from 2026-12-25, at `edcb3ce`, and wasn't measured again. Time things only when nothing else runs, and with the pauses that a person makes: on a busy computer a start took from 13 to 229 ms, in medians of ten, and an answer right after another request is quicker than one after a pause, most likely because the processor is still awake. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
 
 | What | Value | How |
 |---|---|---|
@@ -100,10 +100,10 @@ The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 
 | Program on a Mac | 5.0 MB; Claude Code 340 MB | `ls -lL` on both files, `cargo build --release --locked` |
 | Image | 7.4 MB packed, 16.3 MB of files, 10.3 of them Alpine | `docker save keelboard \| gzip -c \| wc -c`; the files from `docker history` |
 | CPU in Docker † | 0.08% of one core with 100 asks and nobody there, over 9 minutes; 0.13% on the board in use, over 43. The board alone 0.01% and 0.05%, the rest mostly Docker's health check | `docker exec keelboard head -1 /sys/fs/cgroup/cpu.stat`; the board alone: fields 14 and 15 of `/proc/1/stat`, in 1/100 s. Read them twice and divide by the time between |
-| Start in Docker † | 119 ms | from `docker start` until `/healthz` is 200, median of 10 |
-| Start without Docker † | 10 ms | the same from the start of the program, on an empty board |
-| The owner's answer reaches a waiting agent † | 2.9 ms, 95% within 6.2, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, median of 50 |
-| An agent puts up an ask † | 3.9 ms in Docker, 0.5 without | `POST /api/agent/push`, median of 100 |
+| Start in Docker | 58 ms | from `docker start` until `/healthz` is 200, median of 30 |
+| Start without Docker | 11 ms | the same from the start of the program, on an empty board, median of 40 |
+| The owner's answer reaches a waiting agent | 9.3 ms, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, on a board with 100 asks, 3 s after the last request, median of 24. After 50 ms it is 7.3, after 5 ms 3.2 |
+| An agent puts up an ask | 1.9 ms in Docker, 0.4 without | `POST /api/agent/push`, one right after the other, median of 100 |
 
 Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The board in use is the owner's own on 2026-12-25, with agents asking on it; what they did wasn't recorded, so its two numbers show the size and can't be repeated exactly. The answer wasn't timed in Docker. `cargo run --release --example demo` needs no key, so it can be timed without Docker on a board that goes away; it is the way of the answer alone, from the request that Send makes, without the drawing on the page.
 

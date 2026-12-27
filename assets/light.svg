@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 472" width="800" height="472" role="img" aria-labelledby="t d">
   <title id="t">How light and fast keelboard is</title>
-  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. A board in use, in Docker, takes less than 0.2% of one processor core. The whole container is 7 MB, packed.</desc>
+  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 5 MB. The board starts in 60 ms, in Docker. Your answer, once you send it, gets to the agent in 9 ms, without Docker. A board in use, in Docker, takes less than 0.2% of one processor core. The whole container is 7 MB, packed.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
       <stop offset="0" stop-color="#1d2e51"/>
@@ -88,10 +88,10 @@
     <rect class="c3" x="36" y="370" width="358" height="72" rx="14" fill="#f3f7fc" stroke="#f3f7fc"/>
     <rect class="c4" x="406" y="370" width="358" height="72" rx="14" fill="#f3f7fc" stroke="#f3f7fc"/>
   </g>
-  <text x="116" y="335" font-size="36" text-anchor="middle" class="b ok">120 ms</text>
+  <text x="116" y="335" font-size="36" text-anchor="middle" class="b ok">60 ms</text>
   <text x="194" y="318" font-size="20">the board starts</text>
   <text x="194" y="343" font-size="18" class="soft">in Docker</text>
-  <text x="486" y="335" font-size="36" text-anchor="middle" class="b owner">3 ms</text>
+  <text x="486" y="335" font-size="36" text-anchor="middle" class="b owner">9 ms</text>
   <text x="564" y="318" font-size="20">to send your answer</text>
   <text x="564" y="343" font-size="18" class="soft">without Docker</text>
   <text x="116" y="419" font-size="36" text-anchor="middle" class="b">&lt;0.2%</text>
