@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 472" width="800" height="472" role="img" aria-labelledby="t d">
   <title id="t">How light and fast keelboard is</title>
-  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 4.5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. A board in use, in Docker, takes less than 0.2% of one processor core. The whole container is 7 MB, packed.</desc>
+  <desc id="d">Memory while it runs: Claude Code 67 to 172 MB, keelboard 5 MB, without Docker, with 100 asks. Size of the program: Claude Code 340 MB, keelboard 5 MB. The board starts in 120 ms, in Docker. Your answer, once you send it, gets to the agent in 3 ms, without Docker. A board in use, in Docker, takes less than 0.2% of one processor core. The whole container is 7 MB, packed.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
       <stop offset="0" stop-color="#1d2e51"/>
@@ -56,7 +56,7 @@
   <!-- where the bars will be, so that the numbers don't stand alone while they grow -->
   <g fill="#16243f" stroke="#4d6592" stroke-width="1">
     <rect x="176" y="70" width="224" height="24"/><rect x="176" y="106" width="6.5" height="24"/>
-    <rect x="176" y="200" width="442" height="24"/><rect x="176" y="236" width="5.9" height="24"/>
+    <rect x="176" y="200" width="442" height="24"/><rect x="176" y="236" width="6.5" height="24"/>
   </g>
   <text x="36" y="50" font-size="24" class="b">Memory while it runs</text>
   <text x="294" y="50" font-size="18" class="soft">without Docker, with 100 asks</text>
@@ -72,8 +72,8 @@
   <g class="bar"><rect x="176" y="200" width="442" height="24" fill="#a9c4f5"/></g>
   <text x="630" y="219" font-size="20" class="b agent">340 MB</text>
   <text x="36" y="254" font-size="20" class="b">keelboard</text>
-  <g class="bar"><rect x="176" y="236" width="5.9" height="24" fill="#f3f7fc"/></g>
-  <text x="194" y="255" font-size="20" class="b">4.5 MB</text>
+  <g class="bar"><rect x="176" y="236" width="6.5" height="24" fill="#f3f7fc"/></g>
+  <text x="194" y="255" font-size="20" class="b">5 MB</text>
 
   <!-- ===== fast and small ===== -->
   <g fill="#16243f" stroke="#4d6592" stroke-width="2">

@@ -90,22 +90,22 @@ Nearly every source and test file says in its first lines what it is for, and ma
 
 ## How light and fast it is
 
-The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-25 with keelboard at `edcb3ce` on an Apple M2 Max, macOS 27.2, Docker 29.8 in OrbStack, while the computer was busy with other work. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
+The numbers in `assets/light.svg`, the README's picture, measured on 2026-12-27 with keelboard at `bebcdda` on an Apple M2 Max, macOS 27.3, Docker 29.10 in OrbStack, while the computer was busy with other work. A row or a value with † is from 2026-12-25, at `edcb3ce`: a time isn't worth measuring while other work holds up the whole computer. The comparison is no race: Claude Code does the work, keelboard only holds the questions. The README has no small print of its own, only the link to here; the picture keeps a short label on a number where it needs one (with or without Docker, how many asks, packed). New ones go into this table, the picture (its bars and its `desc` too) and its `alt` in the README in one change.
 
 | What | Value | How |
 |---|---|---|
-| Memory, keelboard | 3.8 to 3.9 MB just started, 4.7 to 4.9 with 100 asks without files | `footprint <pid>` on macOS, without Docker, 3 runs |
-| Memory, Claude Code 2.1.358 | 67 to 172 MB, 8 sessions, median 90 | `footprint <pid>`, the `claude` process alone, without what it starts |
-| Memory in the container | 5.2 MB with 100 asks without files; at most 6.5 with 100 pictures and 20 agents waiting; at most 7.6 on the board in use. The board's process alone: what Docker itself needs isn't counted | `docker exec keelboard grep -E 'VmRSS\|VmHWM' /proc/1/status`. Another meter than `footprint`: never in one row with it |
-| Program on a Mac | 4.5 MB; Claude Code 340 MB | `ls -lL` on both files, `cargo build --release --locked` |
-| Image | 7.0 MB packed, 15.7 MB of files, 10.3 of them Alpine | `docker save keelboard \| gzip -c \| wc -c`; the files from `docker history` |
-| CPU in Docker | 0.08% of one core with 100 asks and nobody there, over 9 minutes; 0.13% on the board in use, over 43. The board alone 0.01% and 0.05%, the rest mostly Docker's health check | `docker exec keelboard head -1 /sys/fs/cgroup/cpu.stat`; the board alone: fields 14 and 15 of `/proc/1/stat`, in 1/100 s. Read them twice and divide by the time between |
-| Start in Docker | 119 ms | from `docker start` until `/healthz` is 200, median of 10 |
-| Start without Docker | 10 ms | the same from the start of the program, on an empty board |
-| The owner's answer reaches a waiting agent | 2.9 ms, 95% within 6.2, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, median of 50 |
-| An agent puts up an ask | 3.9 ms in Docker, 0.5 without | `POST /api/agent/push`, median of 100 |
+| Memory, keelboard | 3.8 to 4.6 MB just started, 4.7 to 5.2 with 100 asks without files | `footprint <pid>` on macOS, without Docker, 6 runs |
+| Memory, Claude Code 2.1.358 † | 67 to 172 MB, 8 sessions, median 90 | `footprint <pid>`, the `claude` process alone, without what it starts |
+| Memory in the container | 5.6 MB with 100 asks without files; † at most 6.5 with 100 pictures and 20 agents waiting, and at most 7.6 on the board in use. The board's process alone: what Docker itself needs isn't counted | `docker exec keelboard grep -E 'VmRSS\|VmHWM' /proc/1/status`. Another meter than `footprint`: never in one row with it |
+| Program on a Mac | 5.0 MB; Claude Code 340 MB | `ls -lL` on both files, `cargo build --release --locked` |
+| Image | 7.4 MB packed, 16.3 MB of files, 10.3 of them Alpine | `docker save keelboard \| gzip -c \| wc -c`; the files from `docker history` |
+| CPU in Docker † | 0.08% of one core with 100 asks and nobody there, over 9 minutes; 0.13% on the board in use, over 43. The board alone 0.01% and 0.05%, the rest mostly Docker's health check | `docker exec keelboard head -1 /sys/fs/cgroup/cpu.stat`; the board alone: fields 14 and 15 of `/proc/1/stat`, in 1/100 s. Read them twice and divide by the time between |
+| Start in Docker † | 119 ms | from `docker start` until `/healthz` is 200, median of 10 |
+| Start without Docker † | 10 ms | the same from the start of the program, on an empty board |
+| The owner's answer reaches a waiting agent † | 2.9 ms, 95% within 6.2, without Docker | on one computer, from `POST /api/asks/{id}/answer` until `GET /api/agent/inbox?since=` returns, median of 50 |
+| An agent puts up an ask † | 3.9 ms in Docker, 0.5 without | `POST /api/agent/push`, median of 100 |
 
-Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The board in use is the owner's own on that day, with agents asking on it; what they did wasn't recorded, so its two numbers show the size and can't be repeated exactly. The answer wasn't timed in Docker. `cargo run --release --example demo` prints a key, so it can be timed without Docker on a board that goes away; it is the way of the answer alone, from the request that Send makes, without the drawing on the page.
+Memory is in units of 1024 × 1024 bytes, as `footprint` prints it; sizes of files and of the image are in millions of bytes. The board in use is the owner's own on that day, with agents asking on it; what they did wasn't recorded, so its two numbers show the size and can't be repeated exactly. The answer wasn't timed in Docker. `cargo run --release --example demo` needs no key, so it can be timed without Docker on a board that goes away; it is the way of the answer alone, from the request that Send makes, without the drawing on the page.
 
 ## The README and its pictures
 
@@ -117,7 +117,12 @@ The README is for somebody who has never heard of keelboard: common words, short
 - Amber is the owner, blue the agent, coral what goes wrong, green the work that goes on.
 - No text under 18 px at a width of 800, or a phone can't show it.
 
-`assets/*.png` are the page of the demo at double density, light and dark: `page` in a window of 1200 × 860 px, high enough for the list of the keys, and, as `page-phone`, of 390 × 800 with touch in place of a mouse, or the options have numbers there too; the others are the middle column in a window of 1000 × 760. `form` is [free-delivery.html](examples/free-delivery.html), saved on the demo's board by an agent. A change that can be seen in them brings new ones.
+`assets/*.png` are the real page at double density, light and dark. A change that can be seen in them brings new ones.
+
+- **`page`** is a board of its own, with its own `HOME` and port. Four folders are on it with `keelboard join KEELBOARD_PROJECT_NAME=…`: Café Linden first, so that two projects stand side by side on a phone, then the garden shop, a trip planner and a music school. The shop's asks are those of the demo, pushed with `--role`. An `inbox --wait` runs, so an agent is listening. The window is 1320 × 790 px: any narrower, and the line with the project, the role and the time breaks; any lower, and the list of the keys is cut.
+- **`page-phone`** is the same in 390 × 800 with touch in place of a mouse, or the options have numbers there too.
+- **The others** are the middle column of the demo in a window of 1000 × 760. `form` is [free-delivery.html](examples/free-delivery.html), saved on the demo's board and accepted there on the page.
+- **Double density** comes from Chrome's `--force-device-scale-factor=2`. Emulated, a chart or a template is drawn at half its width.
 
 In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says.
 
