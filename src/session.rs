@@ -76,7 +76,56 @@ pub(crate) struct Again {
     /// Where its Claude Code keeps everything, if not in `~/.claude`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<PathBuf>,
+    /// As its last message or turn had it. Missing until there was one, and from an older plugin or program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<Mode>,
+    /// It was started with a flag that takes something away from it, and that would be gone in the background.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_limited: Option<bool>,
 }
+
+/// What Claude Code lets a session do without asking.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Mode {
+    #[serde(alias = "manual")]
+    Default,
+    AcceptEdits,
+    Plan,
+    Auto,
+    DontAsk,
+    BypassPermissions,
+    /// One that this program doesn't know. Claude Code says of a wrong one that all is well, and begins nothing.
+    #[serde(other)]
+    Unknown,
+}
+
+impl Mode {
+    /// As `--permission-mode` takes it.
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            Mode::Default => Some("default"),
+            Mode::AcceptEdits => Some("acceptEdits"),
+            Mode::Plan => Some("plan"),
+            Mode::Auto => Some("auto"),
+            Mode::DontAsk => Some("dontAsk"),
+            Mode::BypassPermissions => Some("bypassPermissions"),
+            Mode::Unknown => None,
+        }
+    }
+}
+
+/// Those with which a session may do less than without. Claude Code doesn't keep them with the conversation.
+const LIMITS: [&str; 8] = [
+    "--disallowedTools",
+    "--disallowed-tools",
+    "--tools",
+    "--settings",
+    "--setting-sources",
+    "--strict-mcp-config",
+    "--restricted",
+    "--safe-mode",
+];
 
 /// Where the owner had a session open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +139,7 @@ pub(crate) enum Place {
 
 impl Again {
     /// For the hook of a session whose conversation is in that file.
-    pub fn of_hook(conversation: &str, event: Event) -> Option<Self> {
+    pub fn of_hook(conversation: &str, mode: Option<Mode>, event: Event) -> Option<Self> {
         if !is_attended() {
             return None;
         }
@@ -101,16 +150,21 @@ impl Again {
             Ok("claude-vscode") => Place::Editor,
             Ok(_) => return None,
         };
-        let program = path(EXECPATH).or_else(|| match event {
-            Event::Written => None,
-            _ => Claude::of_command()?.program(),
-        });
+        // Neither changes while it runs.
+        let claude = Claude::of_command().filter(|_| event != Event::Written);
+        let program = path(EXECPATH).or_else(|| claude?.program());
+        // The app gives such flags to all of its sessions, for its own files, and in the background Claude Code keeps
+        // those that it was given.
+        let is_seen = place == Place::Terminal && !is_in_background();
+        let is_limited = claude.filter(|_| is_seen).map(Claude::is_limited);
         let again = Again {
             folder: plugin_project()?.0,
             conversation: conversation.into(),
             place,
             program: program.filter(|path| path.is_absolute() && !is_runtime(path)),
             config: path(CONFIG_DIR).filter(|path| path.is_absolute()),
+            mode,
+            is_limited,
         };
         let is_whole = again.folder.is_absolute() && again.conversation.is_absolute();
         is_whole.then_some(again)
@@ -122,6 +176,9 @@ impl Again {
         Again {
             place: if is_copy { before.place } else { self.place },
             program: self.program.or_else(|| before.program.clone()),
+            // Not every hook is told it.
+            mode: self.mode.or(before.mode),
+            is_limited: self.is_limited.or(before.is_limited),
             ..self
         }
     }
@@ -257,11 +314,23 @@ impl Claude {
         if let Ok(program) = fs::read_link(format!("/proc/{}/exe", self.0)) {
             return Some(program);
         }
-        let mut ps = Command::new("/bin/ps");
-        let said = ps.args(["-o", "comm=", "-p", &self.0.to_string()]).output();
-        let said = String::from_utf8(said.ok()?.stdout).ok()?;
         // Elsewhere it is a name without its folder, which nobody takes for a program.
-        Some(said.trim().into())
+        Some(self.ps("comm=")?.trim().into())
+    }
+
+    fn ps(self, what: &str) -> Option<String> {
+        let mut ps = Command::new("/bin/ps");
+        let said = ps.args(["-ww", "-o", what, "-p", &self.0.to_string()]);
+        Some(String::from_utf8_lossy(&said.output().ok()?.stdout).into_owned())
+    }
+
+    /// Also if only its prompt has such a word in it: then it is one session more that the owner opens by hand.
+    fn is_limited(self) -> bool {
+        let args = fs::read(format!("/proc/{}/cmdline", self.0)).ok();
+        let args = args.map(|args| String::from_utf8_lossy(&args).into_owned());
+        let args = args.or_else(|| self.ps("args=")).unwrap_or_default();
+        let mut words = args.split(|c: char| c == '\0' || c.is_whitespace());
+        words.any(|word| LIMITS.contains(&word.split('=').next().unwrap_or(word)))
     }
 
     fn record(self) -> String {

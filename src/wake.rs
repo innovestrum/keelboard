@@ -128,6 +128,10 @@ pub(crate) enum Why {
     /// Sessions in the background are turned off.
     Off,
     SignedOut,
+    /// In the background it could do more than before, or that can't be ruled out.
+    Rights,
+    /// There are two of its conversation, and Claude Code would perhaps go on with the wrong one.
+    Twofold,
     /// The board ended while it was at it.
     Interrupted,
     Other,
@@ -136,6 +140,8 @@ pub(crate) enum Why {
     TrustApp,
     OffApp,
     SignedOutApp,
+    RightsApp,
+    TwofoldApp,
 }
 
 impl Why {
@@ -145,6 +151,8 @@ impl Why {
             Why::Trust => Why::TrustApp,
             Why::Off => Why::OffApp,
             Why::SignedOut => Why::SignedOutApp,
+            Why::Rights => Why::RightsApp,
+            Why::Twofold => Why::TwofoldApp,
             Why::Interrupted | Why::Other => Why::App,
             why => why,
         }
@@ -519,7 +527,7 @@ impl Waker {
         }
         match &known.again {
             Some(again) if self.is_on_in(&again.folder) => {
-                Standing::Closed(can_go_on(again).map(|()| again.clone()))
+                Standing::Closed(can_go_on(again, session).map(|()| again.clone()))
             }
             _ => Standing::Unknown,
         }
@@ -910,15 +918,39 @@ fn is_session_id(id: &str) -> bool {
         })
 }
 
-fn can_go_on(again: &Again) -> Result<(), Why> {
-    match again.place {
+fn can_go_on(again: &Again, session: &str) -> Result<(), Why> {
+    if again.place == Place::Editor {
         // Nobody has tried whether an editor goes on with one that was in the background, nor how it says so.
-        Place::Editor => Err(Why::Editor),
-        _ if !again.folder.is_dir() => Err(Why::NoFolder),
-        _ if !again.conversation.is_file() => Err(Why::NoConversation),
-        _ if claude::program(again).is_none() => Err(Why::NoProgram),
-        Place::Terminal | Place::App => Ok(()),
+        return Err(Why::Editor);
     }
+    if !again.folder.is_dir() {
+        return Err(Why::NoFolder);
+    }
+    match conversations(&again.conversation) {
+        0 => return Err(Why::NoConversation),
+        1 => {}
+        _ => return Err(Why::Twofold),
+    }
+    if claude::program(again).is_none() {
+        return Err(Why::NoProgram);
+    }
+    if !claude::keeps_its_rights(again, session) {
+        return Err(Why::Rights);
+    }
+    Ok(())
+}
+
+/// How many files there are of this one, in the folders that Claude Code has for each project. One that goes into a
+/// worktree takes the file along to another folder, and the app has it put back where it was: then the app goes on in
+/// the one, and what the session was in the background goes on in the other.
+fn conversations(file: &Path) -> usize {
+    let folder = file.parent().and_then(Path::parent);
+    let projects = folder.and_then(|folder| fs::read_dir(folder).ok());
+    let projects = projects.into_iter().flatten().flatten();
+    let own = file.file_name().unwrap_or_default();
+    projects
+        .filter(|project| project.path().join(own).is_file())
+        .count()
 }
 
 const PROMPT: &str = "The owner answered ";

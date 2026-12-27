@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { cardOf, part } from "./templates.mjs";
 
 const SESSION = "1a6f0c1e-0000-4000-8000-000000000001";
-const WHYS = ["app", "editor", "untouched", "noProgram", "noFolder", "noConversation", "trust", "off", "signedOut", "interrupted", "other", "noProgramApp", "trustApp", "offApp", "signedOutApp"];
+const WHYS = ["app", "editor", "untouched", "noProgram", "noFolder", "noConversation", "trust", "off", "signedOut", "rights", "twofold", "interrupted", "other", "noProgramApp", "trustApp", "offApp", "signedOutApp", "rightsApp", "twofoldApp"];
 const HINT = `${part("one", "hint")}.innerText`;
 const FATE = `${part("one", "fate")}.innerText`;
 const CODES = (name) => `[...${part("one", name)}.querySelectorAll("code")].map((n) => n.textContent)`;

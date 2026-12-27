@@ -1,6 +1,7 @@
 //! Claude Code as a program of this computer: where it is, whether it has a session open, and how one goes on in the
 //! background (ADR-0029). All that differs between systems stands here and in [`crate::session`], for Windows (#164).
-//! Every call is a program with its arguments, never a line for a shell, and with none that loosens a permission.
+//! Every call is a program with its arguments, never a line for a shell. The one that says what a session may do gives
+//! it the mode that it had.
 
 use std::env::{self, split_paths};
 use std::fs::{self, File};
@@ -19,7 +20,7 @@ use super::Why;
 use crate::client::text::plain;
 use crate::config::home_folder;
 use crate::project::PASSED_ON;
-use crate::session::Again;
+use crate::session::{Again, Mode};
 
 const PROGRAM: &str = "claude";
 /// Its own service may take two minutes to start, say its docs.
@@ -99,11 +100,78 @@ struct Process {
     unwatched: bool,
 }
 
-/// Of the file that it keeps for each session in the background.
+/// Of the file that it keeps for each session that was in the background, until `claude rm`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Job {
-    in_flight: InFlight,
+    #[serde(default)]
+    in_flight: Option<InFlight>,
+    /// Those that it goes on with. With others Claude Code begins a copy by another id in its place.
+    #[serde(default)]
+    respawn_flags: Vec<String>,
+    /// One that it has made for this session, and deletes with the job.
+    #[serde(default)]
+    worktree_path: Option<PathBuf>,
+}
+
+/// How a session gets to go on in the mode that it had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// It has never been in the background.
+    Told(&'static str),
+    /// It was, in the same mode, and Claude Code goes on in that by itself.
+    Kept,
+    /// It was, in another one. What Claude Code keeps of that has to go first.
+    Afresh(&'static str),
+}
+
+impl Job {
+    /// `None` if it can't be said.
+    fn way(&self, mode: &'static str) -> Option<Way> {
+        let mut kept = None;
+        let mut flags = self.respawn_flags.iter();
+        let mut is_known = true;
+        while let Some(flag) = flags.next() {
+            match (&**flag, flags.next()) {
+                ("--permission-mode", Some(value)) => kept = Some(value),
+                ("--model" | "--effort", Some(_)) => {}
+                // It may be one that takes something away from it, or gives it more.
+                _ => is_known = false,
+            }
+        }
+        match kept {
+            Some(kept) if kept == mode && is_known => Some(Way::Kept),
+            _ if is_known && self.worktree_path.is_none() => Some(Way::Afresh(mode)),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the session can go on with no more rights than it had, as far as that can be known before.
+pub(super) fn keeps_its_rights(again: &Again, session: &str) -> bool {
+    way(again, session).is_some()
+}
+
+fn way(again: &Again, session: &str) -> Option<Way> {
+    if again.is_limited == Some(true) {
+        return None;
+    }
+    let mode = again.mode.and_then(Mode::name)?;
+    let path = job(again, session)?;
+    if matches!(path.try_exists(), Ok(false)) {
+        return Some(Way::Told(mode));
+    }
+    read::<Job>(&path)?.way(mode)
+}
+
+fn job(again: &Again, session: &str) -> Option<PathBuf> {
+    Some(kept_in(again)?.join(format!("jobs/{}/state.json", &session[..SHORT])))
+}
+
+/// Where its Claude Code keeps everything.
+fn kept_in(again: &Again) -> Option<PathBuf> {
+    let own = || home_folder().map(|home| home.join(".claude"));
+    again.config.clone().or_else(own)
 }
 
 /// Commands and subagents that still run, and what it has planned for later.
@@ -116,7 +184,21 @@ struct InFlight {
 impl Claude<'_> {
     /// Has the session go on in the background with `prompt`. Claude Code gives it to a service of its own and ends.
     pub fn start(&self, prompt: &str) -> Result<Started, Why> {
-        let args = ["--resume", self.session, "--bg", prompt];
+        let mode = match way(self.again, self.session).ok_or(Why::Rights)? {
+            Way::Told(mode) => Some(mode),
+            Way::Kept => None,
+            Way::Afresh(mode) => {
+                // The conversation stays.
+                if !self.does(&["rm", &self.session[..SHORT]]) {
+                    return Err(Why::Rights);
+                }
+                Some(mode)
+            }
+        };
+        let mode = mode.map(|mode| ["--permission-mode", mode]);
+        let mut args = vec!["--resume", self.session, "--bg"];
+        args.extend(mode.iter().flatten());
+        args.push(prompt);
         let (is_well, said) = self.run(&args, STARTS_WITHIN).map_err(|e| {
             eprintln!("keelboard: {} didn't start: {e}", self.program.display());
             Why::Other
@@ -129,8 +211,7 @@ impl Claude<'_> {
 
     /// Takes away what [`Claude::start`] has begun by mistake.
     pub fn remove(&self, copy: &str) {
-        let done = self.run(&["rm", copy], REPLIES_WITHIN);
-        if !done.is_ok_and(|(is_well, _)| is_well) {
+        if !self.does(&["rm", copy]) {
             eprintln!(
                 "keelboard: the session {} was open, and a copy of it goes on: `claude rm {copy}` ends that",
                 self.session
@@ -141,7 +222,11 @@ impl Claude<'_> {
     /// Ends the session in the background, so that it can be opened again. Its place in `claude agents` stays:
     /// `claude rm` would delete the worktree that it worked in, where the session goes on once it is opened.
     pub fn stop(&self) -> bool {
-        let done = self.run(&["stop", &self.session[..SHORT]], REPLIES_WITHIN);
+        self.does(&["stop", &self.session[..SHORT]])
+    }
+
+    fn does(&self, args: &[&str]) -> bool {
+        let done = self.run(args, REPLIES_WITHIN);
         done.is_ok_and(|(is_well, _)| is_well)
     }
 
@@ -154,15 +239,13 @@ impl Claude<'_> {
         let Some(pid) = own.filter(is_at_rest).and_then(|one| one.pid) else {
             return false;
         };
-        let own = home_folder().map(|home| home.join(".claude"));
-        let Some(folder) = self.again.config.clone().or(own) else {
-            return false;
-        };
-        let job = format!("jobs/{}/state.json", &self.session[..SHORT]);
-        let process: Option<Process> = read(&folder.join(format!("sessions/{pid}.json")));
-        let job: Option<Job> = read(&folder.join(job));
+        let process = kept_in(self.again).map(|kept| kept.join(format!("sessions/{pid}.json")));
+        let process = process.and_then(|path| read::<Process>(&path));
+        let job = job(self.again, self.session).and_then(|path| read::<Job>(&path));
         process.is_some_and(|process| process.unwatched && process.session_id == self.session)
-            && job.is_some_and(|job| job.in_flight.tasks == 0 && job.in_flight.queued == 0)
+            && job
+                .and_then(|job| job.in_flight)
+                .is_some_and(|left| left.tasks == 0 && left.queued == 0)
     }
 
     /// None if it doesn't say.
@@ -239,6 +322,8 @@ fn read_start(is_well: bool, said: &str, session: &str) -> Result<Started, Why> 
         return Err(match said {
             said if said.contains("not trusted") => Why::Trust,
             said if said.contains("disabled by") => Why::Off,
+            // To `bypassPermissions`, which the app lets one have without that.
+            said if said.contains("accepting the disclaimer") => Why::Rights,
             _ => Why::Other,
         });
     }
@@ -307,9 +392,42 @@ mod tests {
                 "'--bg' is disabled by the 'disableAgentView' setting.".into(),
                 Err(Why::Off),
             ),
+            (
+                false,
+                "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.".into(),
+                Err(Why::Rights),
+            ),
             (false, "backgrounded · 7c5dcf5d".into(), Err(Why::Other)),
         ] {
             assert_eq!(read_start(is_well, &said, ID), read, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_session_goes_on_in_its_own_mode_or_not_at_all() {
+        let way = |job: &str| serde_json::from_str::<Job>(job).unwrap().way("plan");
+        for (flags, more, wanted) in [
+            (r#""--permission-mode","plan""#, "", Some(Way::Kept)),
+            (
+                r#""--model","haiku","--permission-mode","plan""#,
+                r#","worktreePath":"/w""#,
+                Some(Way::Kept),
+            ),
+            (
+                r#""--permission-mode","auto""#,
+                "",
+                Some(Way::Afresh("plan")),
+            ),
+            // It has gone by the settings, which can say anything by now.
+            (r#""--model","haiku""#, "", Some(Way::Afresh("plan"))),
+            // It would go with what is kept.
+            (r#""--model","haiku""#, r#","worktreePath":"/w""#, None),
+            (r#""--tools","Read""#, "", None),
+            (r#""--permission-mode","plan","--tools","Read""#, "", None),
+            (r#""--dangerously-skip-permissions""#, "", None),
+        ] {
+            let job = format!(r#"{{"respawnFlags":[{flags}]{more}}}"#);
+            assert_eq!(way(&job), wanted, "{job}");
         }
     }
 

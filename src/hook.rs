@@ -26,7 +26,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{Again, Claude, Event};
+use crate::session::{Again, Claude, Event, Mode};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod in_text;
@@ -268,6 +268,8 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
     let client = call.client()?;
+    // The turn may be in another mode by now than when it began, and the owner may close it with this question open.
+    call.note_session();
     let cursor = client.cursor()?;
     let round = Round::new(client.within(CALL), &call, call.asks()?)?;
     Ok(call.answered(&round.wait(cursor, until)?))
@@ -283,7 +285,7 @@ pub fn chat_went_on(
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
     match &*call.event {
-        event @ ("UserPromptSubmit" | "Stop") => {
+        event @ ("UserPromptSubmit" | "Stop" | "Interrupt") => {
             if ClientConfig::from_env().is_ok() {
                 call.note_session();
             }
@@ -463,6 +465,8 @@ struct Call {
     prompt_id: String,
     /// The file that Claude Code keeps it in.
     conversation: String,
+    /// The session's own, not that of a subagent.
+    mode: Option<Mode>,
 }
 
 impl Call {
@@ -490,7 +494,9 @@ impl Call {
         let title = take("session_title").as_str().map(str::to_owned);
         let agent = take("agent_type").as_str().map(str::to_owned);
         // With an id it is a subagent, and the session goes by another name.
-        let agent = agent.filter(|_| take("agent_id").is_null());
+        let is_own = take("agent_id").is_null();
+        let agent = agent.filter(|_| is_own);
+        let mode = serde_json::from_value(take("permission_mode")).ok();
         let mut input = serde_json::from_value(take("tool_input")).unwrap_or_default();
         let mut response = take("tool_response");
         let mut was_marked = unmark(&mut input);
@@ -511,6 +517,7 @@ impl Call {
             prompt: text(take("prompt")),
             prompt_id: text(take("prompt_id")),
             conversation: text(take("transcript_path")),
+            mode: mode.filter(|_| is_own),
         })
     }
 
@@ -525,10 +532,10 @@ impl Call {
         if let Some(claude) = Claude::of_command() {
             let event = match (&*self.event, &*self.source) {
                 ("SessionStart", "resume") => Event::Resumed,
-                ("UserPromptSubmit" | "Stop", _) => Event::Written,
+                ("UserPromptSubmit" | "Stop" | "Interrupt", _) => Event::Written,
                 _ => Event::Other,
             };
-            let again = Again::of_hook(&self.conversation, event);
+            let again = Again::of_hook(&self.conversation, self.mode, event);
             let name = self.session_name.as_deref();
             if let Err(e) = claude.is_at(&self.session, name, again, event) {
                 eprintln!("keelboard: the session can't be written down: {e}");
