@@ -290,15 +290,11 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       assert.deepEqual(await page.get("[opened.ask.id, Boolean(fullStage())]"), ["one", true]);
       await keys(page, "Escape");
       await page.until("it is closed", "!fullStage() && !history.state?.full");
-      await inFrame(page, ".kb-stage");
-      if (await page.get("Boolean(fullStage())")) {
-        await page.press("Escape");
-        await page.until("it is closed", "!fullStage() && !history.state?.full");
-      }
       await page.get("opened.stage.frame.focus()");
+      await frame.until("the focus is in it", "document.hasFocus()");
       await isRead(page);
       await keys(page, "Space");
-      await seconds(0.3);
+      await shows("false,true");
       assert.equal(await page.get("opened.ask.id"), "one", "in the frame it belongs to the picture");
       // Out of there, and on.
       await page.get("opened.part.heading.focus()");

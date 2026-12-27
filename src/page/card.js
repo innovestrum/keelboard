@@ -281,9 +281,9 @@ class Card {
     return this.reopened && isRelayed(this.answer);
   }
 
-  /** There is still something for them to do in it: to answer, to send, to check, or what they have put off. */
+  /** There is still something for them to do in it: to answer, to send, to check, what they have put off, or what didn't go. */
   get needsOwner() {
-    return !this.done && (!this.answered || this.isUnsent || this.isByProgram || this.old.length > 0);
+    return !this.done && (!this.answered || this.isUnsent || this.told !== "" || this.isByProgram || this.old.length > 0);
   }
 
   get waiting() {

@@ -581,6 +581,8 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
   .keys .asker button[aria-disabled="false"] .caps { display: flex; }
   /* Without room beside the words it wraps out of sight. */
   .keys :is([data-part="next"], [data-part="back"]) { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; justify-content: center; gap: var(--s) var(--xs); height: 0; overflow: hidden; line-height: 34px; }
+  /* "Следующий" in heavier letters of a wide font takes all of it. */
+  .tight [data-part="next"] { padding-inline: 1px; }
   /* The sign of Space, drawn: not every font has it. Pale until the key does something. */
   .keys [data-part="next"]::after { width: 18px; min-width: 18px; padding: 0; background: linear-gradient(currentColor, currentColor) 50% 11px / 10px 1.5px, linear-gradient(currentColor, currentColor) 3px 8px / 1.5px 4px, linear-gradient(currentColor, currentColor) 11.5px 8px / 1.5px 4px; background-repeat: no-repeat; content: "" / ""; opacity: 0.45; }
   .keys [data-part="next"].go::after { opacity: 1; }
@@ -651,9 +653,9 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 .tight .go { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .tight .go:hover { background: color-mix(in srgb, var(--accent) 12%, var(--accent-soft)); }
 .keys .tight .go::after { border-color: currentColor; color: inherit; }
-/* As wide as its words are when they are heavier, so that nothing beside them moves. */
+/* As wide as its words are when they are heavier, so that nothing beside them moves. With `hidden` it would shrink below that. */
 .steady { display: inline-grid; justify-items: center; }
-.steady::after { height: 0; overflow: hidden; visibility: hidden; font-weight: 600; content: attr(data-words) / ""; }
+.steady::after { height: 0; overflow: clip; visibility: hidden; font-weight: 600; content: attr(data-words) / ""; }
 /* A row of its own, so that the others stand as they do without it. */
 .tight [data-part="again"] { flex-basis: 100%; }
 /* "Next ask" keeps its room when it goes, or a second press there would meet "Later". */

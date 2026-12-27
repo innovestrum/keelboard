@@ -128,10 +128,10 @@ function goToEnd(these) {
   openNothing();
 }
 
-/** What opens in place of `from` when none waits. */
+/** What opens in place of `from` when none waits: the next that needs the owner in another way. */
 function nearest(from) {
   const [behind, before] = around(from);
-  return [...behind, ...before.reverse()].find((card) => isListed(card) && !card.done) ?? null;
+  return [...behind, ...before.reverse()].find((card) => isListed(card) && card.needsOwner) ?? null;
 }
 
 /** Whether the owner is at something else than these cards: then the focus stays there. */

@@ -368,8 +368,8 @@ After a choice nothing showed the way on, and after the last answer the page sta
 - **After the last answer "There is no open ask" opens,** with the focus on it, whether it went by "Send", by itself or as "Explain better". What was sent stays in the list, opens from there and can be changed. In one project the place leads on to the next one where something waits, as before (0025).
 - **The last answer has gone when nothing in the list needs the owner:** no ask waits, is put off or is prepared, none was refused or got no reply, and none has to be checked after a correction or an answer of a program.
 - **If something is left, "Send" leads to it:** to the next ask with nothing prepared, then to what was refused or has to be checked, and to what was put off only after that. The owner said "later" to that one, and now it is later. After "Later" itself the page stays, for it would lead in a circle.
-- **By itself it leads only to that place,** and to no other ask. It leads nowhere in the archive, over a picture in the full window, and while the caret is in the note of an ask that didn't go.
-- **An ask that was only answered doesn't open by itself,** not when the board is read again, on a new load, or on the way back from the archive. Else the place would be gone with the next update. One that the owner has opened stays open over a reload.
+- **By itself it leads only to that place,** and to no other ask. It leads nowhere in the archive, over a picture in the full window, and while the caret is in the note of an ask that didn't go. Who has gone to another ask while the answer was on its way stays there, too.
+- **An ask that was only answered doesn't open by itself,** not when the board is read again, on a new load, on the way back from the archive, or when the ask before it is removed or dismissed. Else the place would be gone with the next update. One that the owner has opened stays open over a reload.
 
 **Known limit:** If the reply was lost and the board says a moment later that the answer had arrived, the page stays on that ask.
 

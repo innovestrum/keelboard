@@ -45,8 +45,10 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
         const page = (last = await boardOf([["one"], ["two"]], { language, tab: { phone } }));
         const accent = await colour(page, "--accent");
         const outstanding = [accent, await colour(page, "--accent-soft"), accent, "600"];
-        for (const width of phone ? [390, 320] : [1806, 1440, 1000, 760]) {
-          await size(page, width, 1018);
+        for (const width of phone ? [390, 320] : [1806, 1440, 1000, 760, "1440 in a wide font"]) {
+          await size(page, parseInt(width), 1018);
+          // The letters of Linux: the longest word is then as wide as it gets.
+          if (typeof width === "string") await page.get(`((word) => { const { width } = word.getBoundingClientRect(); word.style.letterSpacing = Math.max(0, 99.2 - width) / word.textContent.length + "px"; })(opened.part.next.firstElementChild)`);
           const which = `${language}, ${width} px`;
           const [plain, places] = [await page.get(LOOK), await page.get(PLACES)];
           assert.notDeepEqual(plain, outstanding, `without a choice, ${which}`);
@@ -56,11 +58,12 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
             await page.get(`opened.edited(${JSON.stringify(held)}, madeNow(opened.ask, ${JSON.stringify(held)})); opened.fill(opened.held)`);
             assert.deepEqual(await page.get(LOOK), outstanding, `${what}, ${which}`);
             assert.deepEqual(await page.get(PLACES), places, `the row has moved, ${what}, ${which}`);
-            assert.equal(await page.get(`((next) => next.firstElementChild.offsetWidth <= next.clientWidth - 8 && next.scrollWidth <= next.clientWidth)(opened.part.next)`), true, `the heavier words have no room, ${which}`);
+            assert.equal(await page.get(`((next) => next.firstElementChild.offsetWidth <= next.clientWidth && next.scrollWidth <= next.clientWidth)(opened.part.next)`), true, `the heavier words have no room, ${which}`);
             await page.get("opened.takeBack(); opened.undo = null; opened.render()");
             assert.deepEqual(await page.get(LOOK), plain, `${what} is taken back, ${which}`);
           }
         }
+        await page.get(`opened.part.next.firstElementChild.style.letterSpacing = ""`);
         // It isn't filled, as "Send" is, and what can't go as it is doesn't lead on.
         await size(page, phone ? 390 : 1440, 900);
         await page.get(`opened.pick("a")`);
@@ -72,6 +75,10 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
         await go(page, "two");
         await page.get(`${cardOf("one")}.keep(); opened.pick("a")`);
         assert.equal(await page.get("opened.part.next.checkVisibility({ visibilityProperty: true })"), false);
+        if (language !== "en") continue;
+        // The key stands behind the words, which it would leave without a trace: 18 px, and 4 px before it.
+        await go(page, "one");
+        assert.equal(await page.get(`((next) => next.firstElementChild.offsetWidth + 22 <= next.clientWidth - 2)(opened.part.next)`), true, "the key has no room");
       }
       return last;
     },
@@ -239,6 +246,44 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       await page.until("it is sent back", `${cardOf("one")}.isSentBack`);
       await atEnd(page);
       assert.deepEqual(await page.get(ATTENDED), isEnd);
+      return page;
+    },
+
+    async "what the owner does while an answer is on its way, and a request that failed on an answered ask, end no sitting"() {
+      const page = await boardOf([["one"], ["two"]]);
+      await page.get(`${cardOf("two")}.pick("a")`);
+      await go(page, "two");
+      await sendAll(page);
+      await page.until("the other one is open", `${OPENED} === "one"`);
+      let release;
+      const held = new Promise((done) => (release = done));
+      await page.intercept("*/api/answers", () => held.then(() => null));
+      await page.get(`opened.pick("a")`);
+      await sendAll(page);
+      await page.until("it is on its way", `busy === "sending"`);
+      await go(page, "two");
+      release();
+      await page.until("it is sent", `${SEND} === "1 answer sent"`);
+      await seconds(0.2);
+      assert.deepEqual(await page.get(`[${OPENED}, document.activeElement === ${part("two", "heading")}]`), ["two", true], "the ask closes under the owner's hands");
+
+      // Nothing is prepared in it, and still the question didn't go back.
+      await page.intercept("*/answer", () => BUSY);
+      await page.get(`${part("two", "explain")}.click()`);
+      await page.until("it is refused", `${cardOf("two")}.told === "answer"`);
+      await page.get(`${cardOf("one")}.pick("b")`);
+      await sendAll(page);
+      await page.until("the other one went", `${cardOf("one")}.answer.choice === "b"`);
+      await seconds(0.2);
+      assert.deepEqual(await page.get(`[${OPENED}, ${NOTHING}, opened.part.problem.textContent !== ""]`), ["two", "", true]);
+
+      // Once the last that waits is removed, no answered one takes its place.
+      await push("three");
+      await page.until("it is there", `Boolean(${cardOf("three")})`);
+      await page.get(`${cardOf("two")}.tell("")`);
+      await go(page, "three");
+      for (let n = 0; n < 2; n++) await page.get(`${part("three", "remove")}.click()`);
+      await atEnd(page);
       return page;
     },
 

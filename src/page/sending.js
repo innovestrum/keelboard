@@ -44,6 +44,7 @@ const uncheckedCards = () => [...cards.values()].filter((card) => card.draft && 
 /** Sends what is prepared on these cards. Each one gets its own word from the board. */
 async function deliver(these, byItself = false) {
   const letters = these.map((card) => card.leaveWith());
+  const from = opened;
   busy = "sending";
   outcome = null;
   renderSending();
@@ -59,9 +60,11 @@ async function deliver(these, byItself = false) {
     showSent();
   });
   if (!signIn) return;
-  // By itself it leads to no other ask: the owner may be reading.
+  // To another ask the owner has gone meanwhile, and by themselves.
+  const hasStayed = opened === from;
+  // By itself it leads to no other ask: they may be reading.
   if (!byItself) goOnFrom(all);
-  goToEnd(all.map(({ card }) => card));
+  if (hasStayed) goToEnd(all.map(({ card }) => card));
   announce(outcomeWords());
   readAgain();
 }
