@@ -229,6 +229,19 @@ fn modern(version: &str) -> Value {
     })
 }
 
+/// Whether the server brings its sign: a picture in the reply itself, so that no client fetches one.
+fn has_sign(server: &Value) -> bool {
+    let Some(icons) = server.get("icons") else {
+        return false;
+    };
+    assert_eq!(icons.as_array().unwrap().len(), 1);
+    assert_eq!(icons[0]["mimeType"], "image/png");
+    let src = icons[0]["src"].as_str().unwrap();
+    // The first bytes of every PNG.
+    assert!(src.starts_with("data:image/png;base64,iVBORw0KGgo"));
+    true
+}
+
 // ---- the protocol ----
 
 #[test]
@@ -252,6 +265,12 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         let about = &hello["result"];
         assert_eq!(about["protocolVersion"], agreed, "{asked}");
         assert_eq!(about["serverInfo"]["name"], "keelboard");
+        // The older versions don't know it.
+        assert_eq!(
+            has_sign(&about["serverInfo"]),
+            agreed == "2025-11-25",
+            "{asked}"
+        );
         let instructions = about["instructions"].as_str().unwrap();
         assert!(instructions.contains("then act"));
         assert!(instructions.contains("an ask in a line with its link"));
@@ -288,6 +307,8 @@ fn a_request_that_says_its_version_needs_no_handshake() {
         assert_eq!(result["resultType"], "complete", "{reply}");
         let server = &result["_meta"]["io.modelcontextprotocol/serverInfo"];
         assert_eq!(server["name"], "keelboard", "{reply}");
+        // Once, and not again with each call.
+        assert_eq!(has_sign(server), method == "server/discover", "{method}");
         // What may be kept says for how long.
         let kept = (result["ttlMs"].is_u64(), result["cacheScope"] == "public");
         assert_eq!(kept, (method != "tools/call", method != "tools/call"));

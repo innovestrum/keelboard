@@ -35,8 +35,8 @@ pub(crate) use files::{ask_of, paths_in, read_ask};
 use http::{exchange, Broken, Dial, Loopback, Reply, Request};
 use identity::Identity;
 pub use token::{Caller, Token, TokenError};
-pub(crate) use trial::ask_paths;
 pub use trial::try_template;
+pub(crate) use trial::{ask_paths, base64};
 
 /// A wait that takes no answers.
 const PEEK: &str = "inbox/peek";

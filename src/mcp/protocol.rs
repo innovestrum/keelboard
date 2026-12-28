@@ -6,12 +6,18 @@ use serde_json::{json, Map, Value};
 
 /// Every request names it, and there is no handshake.
 const STATELESS: &str = "2026-07-28";
+/// The first one in which a server may bring its sign. Versions are dates, so they compare as text.
+const WITH_ICONS: &str = "2025-11-25";
 /// With a handshake, the newest first. 2025-03-26 is missing: only there a server has to take batches.
 const HANDSHAKE: [&str; 3] = ["2025-11-25", "2025-06-18", "2024-11-05"];
 
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const SERVER_KEY: &str = "io.modelcontextprotocol/serverInfo";
+
+/// Made from `assets/icon.svg` (docs/develop.md). A client that shows signs has to know PNG, not SVG.
+const ICON: &[u8] = include_bytes!("icon.png");
+const ICON_SIZE: &str = "64x64";
 
 /// The tools change only with the program.
 const FRESH_FOR_MS: u32 = 60 * 60 * 1000;
@@ -61,7 +67,10 @@ impl Request {
     fn result(&self, mut result: Value) -> Value {
         if self.stateless {
             result["resultType"] = "complete".into();
-            result["_meta"] = json!({ SERVER_KEY: server_info() });
+            // Already there in the reply that introduces the server.
+            if result.get("_meta").is_none() {
+                result["_meta"] = json!({ SERVER_KEY: server_info() });
+            }
         }
         json!({ "jsonrpc": "2.0", "id": self.id.0, "result": result })
     }
@@ -199,9 +208,10 @@ impl About<'_> {
             }
             "tools/list" if self.tools.is_null() => json!({ "tools": [] }),
             "tools/list" => json!({ "tools": self.tools }),
-            "server/discover" if request.stateless => {
-                self.describe(json!({ "supportedVersions": supported() }))
-            }
+            "server/discover" if request.stateless => self.describe(json!({
+                "supportedVersions": supported(),
+                "_meta": { SERVER_KEY: with_icon(server_info()) },
+            })),
             "ping" if !request.stateless => return Incoming::Answer(request.result(json!({}))),
             _ => return refused(NO_SUCH_METHOD, "this server has only tools"),
         };
@@ -223,13 +233,18 @@ impl About<'_> {
     fn handshake(&self, id: Id, params: &Map<String, Value>) -> Value {
         let asked = params.get("protocolVersion").and_then(Value::as_str);
         let agreed = HANDSHAKE.iter().find(|v| asked >= Some(**v));
+        let agreed = *agreed.unwrap_or(&HANDSHAKE[0]);
+        let server = match agreed >= WITH_ICONS {
+            true => with_icon(server_info()),
+            false => server_info(),
+        };
         let request = Request {
             id,
             stateless: false,
         };
         request.result(self.describe(json!({
-            "protocolVersion": agreed.unwrap_or(&HANDSHAKE[0]),
-            "serverInfo": server_info(),
+            "protocolVersion": agreed,
+            "serverInfo": server,
         })))
     }
 }
@@ -264,4 +279,27 @@ fn supported() -> Vec<&'static str> {
 
 fn server_info() -> Value {
     json!({ "name": "keelboard", "version": env!("CARGO_PKG_VERSION") })
+}
+
+/// Only where the server introduces itself: in `2026-07-28` every reply names it, and 2.8 KB more in each
+/// call of a tool would show nobody anything new.
+fn with_icon(mut server: Value) -> Value {
+    let src = format!("data:image/png;base64,{}", crate::client::base64(ICON));
+    server["icons"] = json!([{ "src": src, "mimeType": "image/png", "sizes": [ICON_SIZE] }]);
+    server
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sign_has_the_size_it_names_and_is_small() {
+        // Width and height stand at a fixed place in a PNG.
+        let side = |at: usize| u32::from_be_bytes(ICON[at..at + 4].try_into().unwrap());
+        assert_eq!(format!("{}x{}", side(16), side(20)), ICON_SIZE);
+        // Every session of every project gets it.
+        let grown = with_icon(server_info()).to_string().len() - server_info().to_string().len();
+        assert!(grown < 3000, "{grown} bytes");
+    }
 }
