@@ -67,7 +67,7 @@ The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac
 ```sh
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
 gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
-.github/scripts/program_try.sh target/release/keelboard 0.1.0-dev      # what each of them goes through
+.github/scripts/program_try.sh target/release/keelboard "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"      # what each of them goes through
 python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
 cargo test --test first_start                     # what the plugin does with it where there is no program
 ```
