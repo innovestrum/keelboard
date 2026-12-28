@@ -2742,6 +2742,13 @@ fn a_session_that_says_another_role_than_the_old_one_hears_what_there_is() {
     let hint = "take with that role, or by the id if there is none";
     let empty = json!({ "yours": [], "others": others, "if these are the ones": hint });
     assert_eq!(take("engineering"), empty);
+    // Nor does one of its own make up for them.
+    new.push("own", Some("engineering"));
+    let beside = take("engineering");
+    assert_eq!(
+        (yours(&beside), &beside["others"]),
+        (vec!["own".into()], &others)
+    );
     assert_eq!(yours(&take("Engineering coordinator")), ["q"]);
     assert_eq!(yours(&new.run(&["take", "plain"]).1), ["plain"]);
 }
@@ -2799,6 +2806,27 @@ fn a_wait_that_began_before_the_new_session_came_does_not_end_with_its_answer() 
     assert_eq!(inbox, json!({ "cursor": 0, "asks": [] }));
 }
 
+/// Of one that is put off the old session's own hook would have locked the answer, for that has nothing to settle.
+#[test]
+fn a_question_of_the_chat_that_was_put_off_and_taken_is_the_new_sessions_to_settle() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "s").seen();
+    let hook = old.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    woken(hook);
+    let new = Claude::new(&shop, "new").seen();
+    let (_, took) = new.run(&["take"]);
+    assert_eq!(took["yours"][0]["state"], "later", "{took}");
+    let mut waits = new.waits("new", "Stop");
+    goes_on(&mut waits);
+    shop.takes(None, &id, "Blue", PAGE);
+    let (is_woken, said) = woken(waits);
+    assert!(is_woken && said.contains("`inbox` has it"), "{said}");
+    assert_eq!(new.inbox(&[]), [&*id]);
+    settle(&new, &id, &["--answer", "2"]);
+}
+
 /// Its hook knows it by its id, and is still there. So is the one that ends what the chat has left.
 #[test]
 fn a_question_of_the_chat_that_another_session_has_taken_is_no_longer_the_chats() {
@@ -2842,9 +2870,10 @@ fn a_question_of_the_chat_that_another_session_has_taken_is_no_longer_the_chats(
     );
     settle(&new, &colour, &["--answer", "1"]);
 
-    // The same for a dialog, which is answered in the old chat now.
+    // The same for a dialog, which is answered in the old chat now. One of its questions brings the other along.
     let (hook, ids) = old.asks(&["Which font?", "Which size?"]);
-    taken(&ids[0]);
+    let (_, took) = new.run(&["take", &ids[1]]);
+    assert_eq!(yours(&took), ids);
     let output = hook.wait_with_output().unwrap();
     assert!(
         output.status.success() && output.stdout.is_empty(),

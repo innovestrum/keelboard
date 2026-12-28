@@ -259,11 +259,12 @@ impl Waiting {
         Ok(texts)
     }
 
-    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it.
+    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it. Nor
+    /// what it has taken from another chat, which it settles itself.
     fn is_to_lock(&self, ask: &OwnAsk) -> bool {
         let is_left = || Stays::of(&self.session, &ask.id).is_some();
         let was_there = self.found.iter().any(|found| is_same(found, ask));
-        !was_there && has_its_own_hook(&ask.id) && is_left()
+        !was_there && !ask.taken && has_its_own_hook(&ask.id) && is_left()
     }
 
     /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude

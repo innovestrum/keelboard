@@ -736,9 +736,16 @@ async fn take(
 ) -> Result<Response, Refused> {
     let take = move |s: &mut Store| {
         let taken = s.take(&by, id.as_deref())?;
-        // Nothing may only mean that the other session has said its role in other words, or none.
-        let others = taken.is_empty().then(|| s.of_others(&by)).transpose()?;
-        Ok((taken, others.unwrap_or_default()))
+        let mut is_any = id.is_some();
+        for Exchange { ask, .. } in &taken {
+            is_any |= s.was_taken(&ask.id)?;
+        }
+        // None may only mean that the other session has said its role in other words, or not at all.
+        let others = match is_any {
+            true => Vec::new(),
+            false => s.of_others(&by)?,
+        };
+        Ok((taken, others))
     };
     let (taken, others) = board.call(take).await??;
     let yours = taken.iter().map(|Exchange { ask, answer }| {

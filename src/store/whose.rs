@@ -76,6 +76,26 @@ pub(super) fn whose(conn: &Connection, id: &str) -> Result<Option<Whose>> {
     row.map(|row| Ok(Known::read(row)?.whose)).transpose()
 }
 
+/// The questions of one dialog of a chat go together: its hook hands over all of their answers or none, and would take
+/// the others back.
+fn with_its_dialog(conn: &Connection, by: &Asker, ask: Known) -> Result<Vec<Known>> {
+    let dialog = |ask: &Known| {
+        let refs = live_ask(conn, &ask.id)?.doc["refs"].take();
+        let of = |name| str_field(&refs, name).map(str::to_owned);
+        Ok::<_, Error>(of("call").zip(of("session")))
+    };
+    let Some(own) = dialog(&ask)? else {
+        return Ok(vec![ask]);
+    };
+    let mut all = Vec::new();
+    for ask in known(conn)? {
+        if ask.is_open() && by.owns(&ask.whose) && dialog(&ask)?.as_ref() == Some(&own) {
+            all.push(ask);
+        }
+    }
+    Ok(all)
+}
+
 /// [`own_ask`], for whoever changes it: that one has it from then on, also if the owner reopens it.
 pub(super) fn take_on(tx: &Transaction, by: &Asker, id: &str) -> Result<Versioned> {
     let ask = own_ask(tx, by, id)?;
@@ -124,7 +144,7 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let wanted = match id {
-            Some(id) => vec![unsettled_ask(&tx, &by, id)?],
+            Some(id) => with_its_dialog(&tx, &by, unsettled_ask(&tx, &by, id)?)?,
             None => {
                 let of_role = |ask: &Known| ask.is_open() && ask.whose.role == by.role;
                 known(&tx)?.into_iter().filter(of_role).collect()
@@ -150,7 +170,8 @@ impl Store {
     pub(crate) fn of_others(&self, by: &Asker) -> Result<Vec<(String, Option<String>)>> {
         let is_beside = |ask: &Known| {
             let Whose { role, .. } = &ask.whose;
-            ask.is_open() && role.project() == by.role.project() && *role != by.role
+            let is_of_project = role.project() == by.role.project();
+            ask.is_open() && is_of_project && *role != by.role && !by.has_asked(&ask.whose)
         };
         let others = known(&self.conn)?.into_iter().filter(is_beside);
         let others = others.map(|Known { id, whose, .. }| {
