@@ -1,38 +1,43 @@
 <!doctype html>
-<title>A price limit to set with a slider, with what each value brings. Needs no options</title>
+<title>An amount to choose on a chart that shows what each one brings: press a bar. For up to eight steps, with the best one between too little and too much. Needs no options</title>
 <script type="application/json" id="example">
-{"label": "Free delivery from", "suggested": 50, "steps": [
-  {"value": 20, "orders": 88, "cost": 9200}, {"value": 30, "orders": 71, "cost": 6800},
-  {"value": 40, "orders": 55, "cost": 4700}, {"value": 50, "orders": 41, "cost": 3100},
-  {"value": 60, "orders": 27, "cost": 1900}, {"value": 70, "orders": 16, "cost": 1100}]}
+{"label": "Free delivery from", "suggested": 50, "chart": "What we earn in a month", "low": "Parcels cost us too much", "high": "People order less", "steps": [
+  {"value": 20, "earned": 600}, {"value": 30, "earned": 1500}, {"value": 40, "earned": 2500},
+  {"value": 50, "earned": 3200}, {"value": 60, "earned": 2100}, {"value": 70, "earned": 900}]}
 </script>
 <style>
-  output { display: block; font-size: 1.5rem; font-weight: 700; }
-  input { width: 100%; margin: .75rem 0 .25rem; accent-color: var(--accent); }
-  .ends { display: flex; justify-content: space-between; margin-bottom: 1rem; color: var(--muted); }
-  #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; align-items: end; margin-top: 1.25rem; }
-  .row span { display: block; color: var(--muted); }
-  .row strong { font-size: 1.5rem; }
-  .bars { display: flex; gap: 5px; height: 150px; margin-top: .25rem; }
-  .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: end; color: var(--muted); font-size: 12px; text-align: center; }
-  .bar i { margin-bottom: 2px; border-radius: 5px 5px 0 0; background: var(--line); }
-  /* One line in any font: a second one would lift its bar. */
-  .bar span { align-self: center; white-space: nowrap; }
-  .many { gap: 1px; }
-  .bar.on { color: var(--text); font-weight: 700; }
-  .bar.on i { background: var(--accent); }
+  h2 { margin: 0 0 8px; font-size: 1.25rem; }
+  #chart { position: relative; height: 290px; border-radius: 8px; }
+  #bars { display: flex; height: 100%; }
+  .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: stretch; justify-content: end; margin: 0; padding: 0 4px; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; font-weight: 700; line-height: 1.3; text-align: center; cursor: pointer; }
+  .bar i { flex: none; margin-top: 14px; border-radius: 6px 6px 0 0; background: var(--line); }
+  .bar.best { color: var(--ok); font-size: 18px; }
+  .bar small { align-self: center; font-size: 13px; white-space: nowrap; }
+  .bar.best i { background: var(--ok); }
+  .why { position: absolute; top: 0; width: 32%; margin: 0; color: var(--danger); font-size: 16px; font-weight: 700; line-height: 1.25; text-wrap: balance; pointer-events: none; }
+  #high { right: 0; text-align: right; }
+  #marker { position: absolute; left: 0; width: 20px; height: 20px; margin: -10px; box-sizing: border-box; border: 3px solid var(--card); border-radius: 50%; background: var(--accent); pointer-events: none; }
+  #values { display: flex; margin: 0; padding-top: 6px; border-top: 2px solid var(--muted); font-size: 16px; text-align: center; }
+  #values span { flex: 1; min-width: 0; }
+  #values .on { font-weight: 700; }
+  #label { margin: 2px 0 0; color: var(--muted); text-align: center; }
+  @media (max-width: 460px) { #chart { height: 240px; } .bar { padding: 0 2px; font-size: 13px; } .bar.best { font-size: 15px; } .why { font-size: 14px; } }
 </style>
-<output id="value" for="slider"></output>
 <div id="gone" role="status"></div>
-<input id="slider" type="range" min="0" step="1">
-<div class="ends"><span id="least"></span><span id="most"></span></div>
-<button type="button" id="take"></button>
-<div id="charts"></div>
+<h2 id="name"></h2>
+<div id="chart">
+  <div id="bars"></div>
+  <p class="why" id="low"></p><p class="why" id="high"></p>
+  <div id="marker"></div>
+</div>
+<div id="values" aria-hidden="true"></div>
+<p id="label"></p>
 <script>
   const byId = (id) => document.getElementById(id);
-  const { label, suggested, steps } = ask.data;
-  const slider = byId("slider");
+  const { label, suggested, chart, low, high, steps } = ask.data;
+  const marker = byId("marker");
   const euro = (n) => `€${n.toLocaleString("en")}`;
+  const placeOf = (value) => steps.findIndex((step) => step.value === value);
   const add = (parent, tag, cls, text = "") => {
     const made = document.createElement(tag);
     made.className = cls;
@@ -41,69 +46,52 @@
     return made;
   };
 
-  /** On a phone a chart has room for about 24 letters below its bars. Without them, the number above still says which one it is. */
-  const isLabelled = steps.length * Math.max(...steps.map((step) => euro(step.value).length)) <= 24;
+  /** How high a bar stands, in percent. Above the tallest one is room for its two lines. */
+  const most = Math.max(1, ...steps.map((step) => step.earned)), heightOf = (step) => Math.max(0, step.earned / most) * 76;
+  const middleOf = (at) => (at + 0.5) / steps.length * 100;
 
-  /** A bar for each step, so that the owner sees what the next one would change. */
-  function chart(name, of, say) {
-    const box = add(byId("charts"), "div", ""), row = add(box, "div", "row");
-    add(row, "span", "", name);
-    const now = add(row, "strong", ""), bars = add(box, "div", isLabelled ? "bars" : "bars many");
-    bars.setAttribute("aria-hidden", "true");
-    const most = Math.max(...steps.map(of));
-    const each = steps.map((step) => {
-      const bar = add(bars, "div", "bar");
-      add(bar, "i", "").style.height = `${(of(step) / most) * 80}%`;
-      if (isLabelled) add(bar, "span", "", euro(step.value));
-      return bar;
-    });
-    return () => {
-      now.textContent = say(of(steps[slider.value]));
-      each.forEach((bar, at) => bar.classList.toggle("on", at === Number(slider.value)));
+  const bars = steps.map((step) => {
+    const isBest = step.value === suggested, bar = add(byId("bars"), "button", isBest ? "bar best" : "bar");
+    bar.type = "button";
+    bar.setAttribute("aria-label", [`${label} ${euro(step.value)}`, `${chart}: ${euro(step.earned)}`, isBest && ask.labels.recommended].filter(Boolean).join(". "));
+    if (isBest) add(bar, "small", "", ask.labels.recommended);
+    add(bar, "span", "", euro(step.earned));
+    add(bar, "i", "").style.height = `${heightOf(step)}%`;
+    bar.onclick = () => {
+      byId("gone").textContent = "";
+      show(step.value, true);
+      ask.answer({ words: `${label} ${euro(step.value)}`, data: { value: step.value } });
     };
-  }
-  const charts = [
-    chart("Orders with free delivery", (step) => step.orders, (n) => `${n} of 100`),
-    chart("Cost in a year", (step) => step.cost, euro),
-  ];
+    return { bar, amount: add(byId("values"), "span", "", euro(step.value)) };
+  });
 
-  function show() {
-    const { value } = steps[slider.value];
-    byId("value").textContent = `${label} ${euro(value)}`;
-    slider.setAttribute("aria-valuetext", euro(value));
-    for (const draw of charts) draw();
+  let playing;
+  function show(value, isMarked) {
+    playing?.cancel();
+    const at = Math.max(0, placeOf(value));
+    marker.style.left = `${middleOf(at)}%`;
+    marker.style.top = `${100 - heightOf(steps[at])}%`;
+    bars.forEach(({ bar, amount }, i) => {
+      amount.classList.toggle("on", i === at);
+      bar.setAttribute("aria-pressed", isMarked && i === at);
+    });
   }
-
-  function answer() {
-    byId("gone").textContent = "";
-    show();
-    const { value } = steps[slider.value];
-    ask.answer({ words: `${label} ${euro(value)}`, data: { value } });
-  }
-
-  const placeOf = (value) => steps.findIndex((step) => step.value === value);
 
   /** What is marked, or the agent's suggestion while nothing is. A correction can take either out of the steps. */
   function draw() {
     const marked = ask.current.data?.value;
     const isGone = marked !== undefined && placeOf(marked) < 0;
     byId("gone").textContent = isGone ? `${euro(marked)}, which you had marked, is no longer offered. Choose again.` : "";
-    slider.value = Math.max(0, placeOf(isGone ? suggested : (marked ?? suggested)));
-    show();
+    if (isGone || marked === undefined) show(suggested, false);
+    else show(marked, true);
   }
 
-  slider.max = steps.length - 1;
-  byId("least").textContent = euro(steps[0].value);
-  byId("most").textContent = euro(steps.at(-1).value);
-  slider.setAttribute("aria-label", label);
-  slider.oninput = answer;
-  // Without it, an owner who agrees would have to move the slider away and back.
-  byId("take").textContent = `Take the agent's ${euro(suggested)}`;
-  byId("take").hidden = placeOf(suggested) < 0;
-  byId("take").onclick = () => {
-    slider.value = placeOf(suggested);
-    answer();
-  };
+  for (const [id, text] of Object.entries({ name: chart, low, high, label })) byId(id).textContent = text;
   ask.onchange = draw;
   draw();
+  // Once along the tops, and back to the best one.
+  if (ask.current.data?.value === undefined && placeOf(suggested) >= 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const stops = [...steps.keys(), placeOf(suggested)].map((at) => ({ left: `${middleOf(at)}%`, top: `${100 - heightOf(steps[at])}%` }));
+    playing = marker.animate(stops, { delay: 600, duration: 400 * stops.length, fill: "backwards" });
+  }
 </script>

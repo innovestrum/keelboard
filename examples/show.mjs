@@ -27,7 +27,7 @@ function convert(input, program, ...args) {
   return execFileSync(program, args.map((arg) => (arg === "INPUT" ? file : arg)), { stdio: ["ignore", "pipe", "inherit"], maxBuffer: 2 ** 28 });
 }
 
-/** The screenshots by name, and where the parts of the gate are that move. */
+/** The screenshots by name, and where the parts are that move. */
 async function shoot({ theme, width, height, scale }) {
   // By this flag, and not emulated: or a template is drawn at half its width.
   const browser = await Browser.start([`--force-device-scale-factor=${scale}`, "--force-prefers-reduced-motion", "--hide-scrollbars"]);
@@ -38,7 +38,7 @@ async function shoot({ theme, width, height, scale }) {
   // However long it takes: each picture says the same, and none "3 min ago".
   await page.before(`document.addEventListener("DOMContentLoaded", () => { ago = () => t("time.now"); })`);
   const shots = {};
-  let frame, at, gate;
+  let frame, at, gate, week, amount;
   const settled = () => new Promise((done) => setTimeout(done, 700));
   async function open(id) {
     await page.leave();
@@ -91,26 +91,42 @@ async function shoot({ theme, width, height, scale }) {
   await takeBack();
 
   await open("cafe:floor");
-  await press(".plan:nth-child(2)");
+  await press("button.week[aria-label*=Recommended]");
+  // Drawn by `show` below, as the marker of the amounts is.
+  week = await frame.get(`(() => {
+    const block = document.getElementById("block"), { x, y, width, height } = block.getBoundingClientRect(), { borderTopWidth, borderTopColor, borderTopLeftRadius } = getComputedStyle(block);
+    block.style.visibility = "hidden";
+    return { x, y, width, height, border: parseFloat(borderTopWidth), radius: parseFloat(borderTopLeftRadius), colour: borderTopColor, stops: [...document.querySelectorAll("button.week")].map((row) => Math.round(row.getBoundingClientRect().y - y)) };
+  })()`);
+  week.x += at.x;
+  week.y += at.y;
   await shot("days");
   await takeBack();
 
   await open("music:front");
-  await press(".picks > :nth-child(2) kb-pick");
-  await shot("colour");
-  await slide("slider", 100);
+  await press(".front:nth-child(2)");
   await shot("colour-evening");
+  await slide("slider", 0);
+  await shot("colour");
   await takeBack();
 
   await open("shop:free-delivery");
-  await press("#take");
+  amount = await frame.get(`(() => {
+    const marker = document.getElementById("marker"), { borderTopWidth, borderTopColor, backgroundColor } = getComputedStyle(marker);
+    const middle = (node) => { const { x, y, width, height } = node.getBoundingClientRect(); return [x + width / 2, y + height / 2]; };
+    const own = middle(marker);
+    marker.style.visibility = "hidden";
+    return { own, size: marker.offsetWidth, border: parseFloat(borderTopWidth), edge: borderTopColor, colour: backgroundColor, stops: [...document.querySelectorAll(".bar i")].map((bar) => { const { x, y, width } = bar.getBoundingClientRect(); return [x + width / 2 - own[0], y - own[1]]; }) };
+  })()`);
+  amount.own = [amount.own[0] + at.x, amount.own[1] + at.y];
+  await press(".bar.best i");
   await shot("price");
   await takeBack();
   await browser.stop();
-  return { shots, gate };
+  return { shots, gate, week, amount };
 }
 
-function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, unit, hinge, panels } }) {
+function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, unit, hinge, panels }, week, amount }) {
   const look = LOOKS[theme], isPhone = width < 500, strip = isPhone ? 40 : 52, letters = isPhone ? 14 : 23;
   const columns = width * scale, rows = height * scale;
   const pixels = (name) => { const raw = convert(shots[name], "ffmpeg", "-loglevel", "error", "-i", "INPUT", "-f", "rawvideo", "-pix_fmt", "rgba", "-"); return new Uint32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)); };
@@ -146,7 +162,8 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
     const moved = at === 2 ? inside([slider, ...panels]) : () => false;
     const drawn = at ? difference(own, (place) => moved(place) || under.some((one) => one[place] !== own[place])) : image(own);
     before = name === "colour" ? [first, own, evening] : [first, own];
-    return name === "gate" ? `<g id="gate">${drawn}</g>${gate()}` : name === "colour" ? `${drawn}<g class="evening">${difference(evening, (place) => evening[place] !== own[place])}</g>` : drawn;
+    const evenings = () => `<g class="evening">${difference(evening, (place) => evening[place] !== own[place])}</g>`;
+    return { gate: () => `<g id="gate">${drawn}</g>${gate()}`, days: () => drawn + block(), colour: () => drawn + evenings(), price: () => drawn + marker() }[name]?.() ?? drawn;
   });
 
   /** The leaves are drawn, and the slider is the picture of the full one, pushed along under a window as wide as its track. */
@@ -158,6 +175,14 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
     const you = `<g clip-path="url(#you)"><use href="#gate"/></g>`;
     return `<g clip-path="url(#track)"><g class="slid">${image(pixels("gate-open"), full)}</g></g>`
       + at(leaves[0], `${swings}<circle r="4" fill="${hinge}"/>`) + you + `<g clip-path="url(#wall)">${at(leaves[1], slides, -9)}</g>`;
+  }
+  function block() {
+    const { x, y, width, height, border, radius, colour } = week;
+    return `<rect class="week" x="${x + border / 2}" y="${y + border / 2}" width="${width - border}" height="${height - border}" rx="${radius - border / 2}" fill="none" stroke="${colour}" stroke-width="${border}"/>`;
+  }
+  function marker() {
+    const { own: [x, y], size, border, edge, colour } = amount;
+    return `<circle class="amount" cx="${x}" cy="${y}" r="${(size - border) / 2}" fill="${colour}" stroke="${edge}" stroke-width="${border}"/>`;
   }
   const box = ([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`;
   const you = `<ellipse cx="${leaves[0].x + 62 * unit}" cy="${leaves[0].y + 60 * unit}" rx="${29 * unit}" ry="${18 * unit}"/>`;
@@ -173,6 +198,14 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
   }).join("\n");
   const [starts, opened, shuts] = [SHARE + 2.5, SHARE + 11, 2 * SHARE];
   const swing = (name, start, end) => `@keyframes ${name} { 0%, ${starts}% { transform: ${start}; animation-timing-function: ease-in-out; } ${opened}% { transform: ${end}; animation-timing-function: ease-in-out; } ${shuts}%, 100% { transform: ${start}; } }`;
+  /** From stop to stop while its scene is seen, and to rest where it belongs. */
+  function visits(name, scene, stops, first, step, stay) {
+    const moves = [...stops, [0, 0]].map(([x, y], at) => {
+      const from = scene * SHARE + (at ? first + at * step : 0);
+      return `${from}%, ${scene * SHARE + first + at * step + stay}% { transform: translate(${x}px, ${y}px); animation-timing-function: ease-in-out; }`;
+    });
+    return `@keyframes ${name} { 0% { transform: translate(${stops[0].join("px, ")}px); } ${moves.join(" ")} 100% { transform: none; } }`;
+  }
   const thumb = 16;
   // Round at its left end, as the real one.
   const track = `<circle cx="${slider[0] + thumb / 2}" cy="${slider[1] + slider[3] / 2}" r="${thumb / 2}"/>${box([slider[0] + thumb / 2, slider[1], slider[2] - thumb / 2, slider[3]])}`;
@@ -187,23 +220,25 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height + strip}" width="${width}" height="${height + strip}" role="img" aria-labelledby="t d">
 <title id="t">Five questions on the board, each shown in its own way</title>
-<desc id="d">Screenshots of the real page, one after the other: places on a map, a gate that opens, days in a calendar, the colour of a house by day and in the evening, and a price with its charts.</desc>
+<desc id="d">Screenshots of the real page, one after the other: places on a map, a gate that opens, the weeks of a calendar, the front of a house in three colours as it gets dark, and a chart of what each price brings.</desc>
 <!-- Made by examples/show.mjs. Without motion the first picture stands still, and the words never move. -->
 <style>
 text { font: ${letters}px 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: ${look.text}; }
 .scene, .evening, .mark { opacity: 0; } .s0, .m0 { opacity: 1; }
 .slid { transform: translateX(${thumb - slider[2]}px); }
 @media (prefers-reduced-motion: no-preference) {
-.scene, .evening, .mark, .slid, .out, .along { animation: ${SECONDS}s linear infinite; }
+.scene, .evening, .mark, .slid, .out, .along, .week, .amount { animation: ${SECONDS}s linear infinite; }
 ${SCENES.map((_, at) => `${at ? `.s${at} { animation-name: scene${at}; } ` : ""}.m${at} { animation-name: mark${at}; }`).join("\n")}
 .s0 { animation: none; }
-.evening { animation-name: evening; } .slid { animation-name: slid; } .out { animation-name: out; } .along { animation-name: along; }
+.evening { animation-name: evening; } .slid { animation-name: slid; } .out { animation-name: out; } .along { animation-name: along; } .week { animation-name: week; } .amount { animation-name: amount; }
 }
 ${frames}
-${on("evening", 3 * SHARE + 8.5, 4 * SHARE + FADE, 3.5)}
+${on("evening", 3 * SHARE + 5, 4 * SHARE + FADE, 4)}
 ${swing("slid", `translateX(${thumb - slider[2]}px)`, "translateX(0)")}
 ${swing("out", "rotate(0deg)", "rotate(90deg)")}
 ${swing("along", "translateX(0)", "translateX(-100px)")}
+${visits("week", 2, week.stops.filter((stop) => stop).map((stop) => [0, stop]), 0, 5, 3)}
+${visits("amount", 4, amount.stops, 1, 1.5, 0.4)}
 </style>
 <defs><clipPath id="card"><rect width="${width}" height="${height + strip}" rx="14"/></clipPath><clipPath id="track">${track}</clipPath><clipPath id="wall">${box(panels[1])}</clipPath><clipPath id="you">${you}</clipPath></defs>
 <g clip-path="url(#card)">

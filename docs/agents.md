@@ -124,11 +124,11 @@ keelboard template try docs/examples/garden-gate.html --data docs/examples/garde
 
 | Example | What it shows |
 |---|---|
-| [`second-shop`](examples/second-shop.html) | Places on a map, the way to each, and its numbers beside the others |
+| [`second-shop`](examples/second-shop.html) | Places on a map, each with a circle that grows with the number that decides, such as how many people pass |
 | [`garden-gate`](examples/garden-gate.html) | How a gate opens, and whom it hits: play it, and stand elsewhere |
-| [`new-floor`](examples/new-floor.html) | Work that takes days: move its beginning, and see what is closed on the days that matter. It sends the first day along |
-| [`school-front`](examples/school-front.html) | A house in several colours, between its neighbours, by day and in the evening |
-| [`free-delivery`](examples/free-delivery.html) | A price to set with a slider, with a chart of what each value brings. It sends the value, and needs no options |
+| [`new-floor`](examples/new-floor.html) | A month in a calendar with the weeks to choose from: red where a special day falls in one, green where none does |
+| [`school-front`](examples/school-front.html) | A house in several colours side by side, and all of them get dark together |
+| [`free-delivery`](examples/free-delivery.html) | An amount to choose on a chart of what each one brings: press a bar. It sends the amount, and needs no options |
 
 A project of yours can start from one of them: change it, and `save` it there.
 

@@ -1,17 +1,17 @@
 {
   "title": "The school's front",
-  "question": "In which colour do we paint the front?",
-  "why": "The painter buys the paint this week.",
+  "question": "Which paint do people still see in the evening?",
+  "why": "The painter buys the paint this week, and most lessons are in the evening.",
   "options": [
-    {"key": "a", "label": "Dark green", "detail": "Quiet by day, and nearly black in the evening."},
-    {"key": "b", "label": "Yellow", "detail": "Bright by day, and still warm in the evening."},
-    {"key": "c", "label": "Light blue", "detail": "Friendly by day, and grey in the evening."}
+    {"key": "a", "label": "Dark green", "detail": "Turns nearly black"},
+    {"key": "b", "label": "Yellow", "detail": "Stays yellow"},
+    {"key": "c", "label": "Light blue", "detail": "Turns grey"}
   ],
   "recommended": "b",
   "template": "school-front",
   "data": {
     "sign": "Music school",
-    "colours": [{"option": "a", "wall": "#2f5f53", "trim": "#f2e8d3"}, {"option": "b", "wall": "#e3ab3f", "trim": "#4a2f1b"}, {"option": "c", "wall": "#a9c9de", "trim": "#2c3f57"}],
+    "colours": [{"option": "a", "day": "#2f6b57", "evening": "#141c2c"}, {"option": "b", "day": "#e9b13f", "evening": "#d0962c"}, {"option": "c", "day": "#a3cbe6", "evening": "#4b515d"}],
     "texts": {"day": "By day", "evening": "In the evening"}
   }
 }

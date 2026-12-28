@@ -61,7 +61,7 @@ export const GALLERY = readFileSync(new URL("../../src/templates/gallery.html", 
 const CLIP = readFileSync(new URL("clip.mp4", import.meta.url));
 /** The examples that docs/agents.md leads to. */
 const EXAMPLES = new URL("../../docs/examples/", import.meta.url);
-const SLIDER = readFileSync(new URL("free-delivery.html", EXAMPLES), "utf8");
+const CHART = readFileSync(new URL("free-delivery.html", EXAMPLES), "utf8");
 
 /**
  * A template of an agent that wants the window all the time, and says how often it has asked. It wants the focus only
@@ -1322,28 +1322,32 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return page;
     },
 
-    async "the example with the slider works by mouse, keyboard and finger, and after a correction"() {
+    async "the example with the chart works by mouse, keyboard and finger, and after a correction"() {
       let last;
-      const data = JSON.parse(/id="example">([^]*?)<\/script>/.exec(SLIDER)[1]);
+      const data = JSON.parse(/id="example">([^]*?)<\/script>/.exec(CHART)[1]);
       for (const phone of [false, true]) {
-        await fresh({ templates: { mine: SLIDER } });
+        await fresh({ templates: { mine: CHART } });
         const ask = { template: "mine", data, options: [], recommended: undefined };
         const { page, frame, press } = await shown(ask, { phone });
-        const says = (text) => frame.until(`it says ${text}`, `document.getElementById("value").textContent === "${text}"`);
         const goes = (value) => page.until(`${value} is prepared`, `((extra) => extra?.words === "Free delivery from €${value}" && extra.data.value === ${value})(${cardOf("one")}.held.extra)`);
-        await says("Free delivery from €50");
-        assert.deepEqual(await frame.get(tooWide("input, .row, .bars, button")), [], `phone: ${phone}`);
-        // A quarter of the way along six steps is the second.
-        const { x, y } = await spotOf(page, frame, "#slider");
-        await (phone ? tapAt : pressAt)(page, { x: x - (await frame.get(`document.getElementById("slider").offsetWidth`)) / 4, y });
+        const standsOn = (nth) => frame.until(`the marker stands on bar ${nth}`, `(() => {
+          const [marker, bar] = ["#marker", ".bar:nth-child(${nth}) i"].map((one) => document.querySelector(one).getBoundingClientRect());
+          return Math.abs(marker.x + marker.width / 2 - bar.x - bar.width / 2) < 1 && Math.abs(marker.y + marker.height / 2 - bar.y) < 1;
+        })()`);
+        assert.deepEqual(await frame.get(tooWide(".why, #bars, #values span")), [], `phone: ${phone}`);
+        assert.equal(await frame.get(`document.querySelectorAll("[aria-pressed=true]").length`), 0, "the agent's amount looks chosen");
+        // Where the marker is already.
+        await press(".bar.best i");
+        await goes(50);
+        await standsOn(4);
+        await press(".bar:nth-child(2) i");
         await goes(30);
-        if (phone) {
-          await press("#take");
-          await goes(50);
-        } else {
-          await key(page, "ArrowRight");
+        await standsOn(2);
+        if (!phone) {
+          await page.press("Tab", "Enter");
           await goes(40);
-          for (let n = 0; n < 6; n++) await key(page, "ArrowRight");
+          for (let n = 0; n < 3; n++) await page.press("Tab");
+          await page.press("Space");
           await goes(70);
           await push("one", { ...ask, data: { ...data, steps: data.steps.slice(0, -1) } });
           await page.until("the template runs again", `${cardOf("one")}.ask.version === 2 && ${cardOf("one")}.stage?.ready === true`);
@@ -1368,7 +1372,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
             await press(`:is(kb-pick, button):has(kb-key[option="${ask.options[at].key}"]), kb-pick[option="${ask.options[at].key}"]`);
             await page.until(`${name}: ${ask.options[at].label} is chosen`, `${held("one")} === "${ask.options[at].key}"`);
           }
-          if (name === "new-floor") await beginsLater(page, press, ask);
+          if (name === "new-floor") await frame.until("the block is on the week that is chosen", `document.getElementById("block").getBoundingClientRect().y === document.querySelector("[aria-pressed=true]").getBoundingClientRect().y`);
           await last?.close();
           last = page;
         }
@@ -1376,17 +1380,4 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       return last;
     },
   };
-
-  /** In the middle of the slider, of 0 to 14 days, and the option stays. Then a correction leaves no room for that day. */
-  async function beginsLater(page, press, ask) {
-    await press("#slider");
-    await page.until("the first day is prepared", `((extra) => extra?.words === "Begin on Monday 15 March" && extra.data.begin === "2027-03-15")(${cardOf("one")}.held.extra)`);
-    assert.equal(await page.get(held("one")), "c");
-    const plans = ask.data.plans.map((plan) => (plan.option === "c" ? { ...plan, days: 22 } : plan));
-    await push("one", { ...ask, data: { ...ask.data, plans } });
-    await page.until("the template runs again", `${cardOf("one")}.ask.version === 2 && ${cardOf("one")}.stage?.ready === true`);
-    const again = await browser.frameIn(page, "one");
-    await again.until("it says that the day is gone", `document.getElementById("gone").textContent === "Monday 15 March is no longer possible. Choose again."`);
-    await again.until("the agent's day is there", `document.getElementById("begin").textContent === "Begin on Monday 8 March"`);
-  }
 }

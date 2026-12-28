@@ -7,9 +7,12 @@
   "data": {
     "label": "Free delivery from",
     "suggested": 50,
+    "chart": "What we earn in a month",
+    "low": "Parcels cost us too much",
+    "high": "People order less",
     "steps": [
-      {"value": 20, "orders": 88, "cost": 9200}, {"value": 30, "orders": 71, "cost": 6800}, {"value": 40, "orders": 55, "cost": 4700},
-      {"value": 50, "orders": 41, "cost": 3100}, {"value": 60, "orders": 27, "cost": 1900}, {"value": 70, "orders": 16, "cost": 1100}
+      {"value": 20, "earned": 600}, {"value": 30, "earned": 1500}, {"value": 40, "earned": 2500},
+      {"value": 50, "earned": 3200}, {"value": 60, "earned": 2100}, {"value": 70, "earned": 900}
     ]
   }
 }
