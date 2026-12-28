@@ -96,6 +96,12 @@ leaving the project out.
 
 You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 
+## MCP server
+
+keelboard is also an [MCP](https://modelcontextprotocol.io) server, `keelboard mcp`. It runs on your
+computer and gives an agent the tools to put a question on the board and to read your answer. In Claude
+Code the plugin sets it up for you. [All the tools, and how to connect another client](docs/agents.md#mcp-server).
+
 ## Good to know
 
 - **It stays on your computer.** keelboard sends nothing to the internet, and only this computer can
