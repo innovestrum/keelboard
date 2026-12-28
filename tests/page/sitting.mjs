@@ -366,6 +366,17 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await pressAt(page, await middleOf(page, `opened.root.querySelector(".option")`));
       assert.equal(await page.get("opened.held.choice"), null, "it marks an ask that nobody has read");
       await page.get("ledAt = -Infinity; 0");
+      // With the keyboard on its row the list keeps it, and the row stays under it.
+      const rows = `[...document.querySelectorAll("#list .item")].map((row) => row.getBoundingClientRect().top)`;
+      await push("row");
+      await page.until("it is there", `Boolean(${cardOf("row")})`);
+      await go(page, "row");
+      await page.get(`${part("row", "head")}.focus()`);
+      const before = await page.get(rows);
+      await board("withdraw", { id: "row" });
+      await page.until("the next one is open", `${OPENED} === "two"`);
+      assert.deepEqual(await page.get(`[document.activeElement === ${part("row", "head")}, ${rows}.length]`), [true, before.length], "the list loses the keyboard");
+      await page.get("opened.part.heading.focus()");
       // The newer one, and not the next in the list.
       await push("newer", { replaces: "two" });
       await page.until("the newer one is open", `${OPENED} === "newer"`);

@@ -382,6 +382,7 @@ An ask that was withdrawn, because the owner had gone on in the chat say, stayed
 - **An ask stays open** if something in it wasn't sent, or, as long as it can still be answered, was taken back and can be put back. So does one that a program has answered. One that was put off on another device gives way.
 - **One that was over when the owner came to it stays too,** opened from the list, by a link or in the archive. A link in the chat to an ask that has ended still leads to that ask.
 - **It waits while the owner is in the note, in the frame of a template or in the full window,** in the archive, or asked whether to remove an ask, and goes on with a reading of the board after that, 25 s later at most. A page that isn't in front doesn't wait for a caret that was left there, nor does one that the owner comes back to. Who writes or sends something in the ask meanwhile stays there.
+- **The focus goes along only from the ask itself.** From its row it doesn't: the list keeps the keyboard, and nothing moves under it (#153).
 - **For half a second no key and no press counts in the ask that has come,** in its template neither, except the way to another ask: it was meant for the one before.
 - **If the reply to an answer was lost** and the board then says that it had arrived, the page goes on too, and without the line.
 

@@ -150,7 +150,8 @@ function leadOn({ wasLost }, focused) {
   const from = opened;
   const newer = [...cards.values()].find((card) => card.ask.id === from.ask.replacedBy && isListed(card) && card.needsOwner);
   const next = newer ?? nextAfter(from) ?? leftAfter(from);
-  const isAtIt = focused === document.body || from.holds(focused);
+  // Not at its row: there the list keeps the keyboard, and what ended stays under it.
+  const isAtIt = focused === document.body || from.root.contains(focused);
   ledFrom = wasLost ? null : from;
   ledAt = performance.now();
   if (!next) openNothing(isAtIt, true);
