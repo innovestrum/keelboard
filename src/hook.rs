@@ -29,7 +29,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::{short_id, Relayed, Versioned};
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{Again, Claude, Event, Mode, Stays};
+use crate::session::{self, Again, Claude, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod app;
@@ -1374,7 +1374,12 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         }
         // Kept until the exit, so that no other ask goes up.
         let mut asks = round.lock();
-        if !round.outlives_its_session() {
+        if round.outlives_its_session() {
+            for ask in asks.iter() {
+                // Only for a session that goes on after a signal.
+                let _ = session::leave_too(&round.session, &ask.id);
+            }
+        } else {
             round.take_back(
                 &mut asks,
                 "The session that asked has ended or was interrupted.",

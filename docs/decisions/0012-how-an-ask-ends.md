@@ -103,7 +103,7 @@ The review itself isn't recorded: the board can't know whether an agent has read
 
 - **The time is fixed,** not a setting. It counts from `settledAt` or `withdrawnAt`, and a reopened ask starts again at its next `settle`.
 - **The server clears overdue asks and files when it starts and then every hour.** So one can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
-- **Besides these and drafts, no ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
+- **Besides these and drafts, only a question of a chat ever expires:** the board takes it back after three days ([0024](0024-every-question-on-the-board.md#the-session-is-closed-217)). No other open one does, no answer waiting to be settled, no removal its role hasn't seen.
 - **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early, and drafts too, and takes back questions of chats, which the chat still has. One that was set back keeps them longer.
 - **Files go with the last ask on the board that names them.** A file no ask names goes 7 days after its upload: a correction took it out, a repeated push uploaded it twice, or its push never came. A push deletes no file, because the next one may name it.
 

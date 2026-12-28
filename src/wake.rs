@@ -386,6 +386,9 @@ impl Waker {
     /// Leaves those of sessions that are closed and that no answer wakes. One that isn't known here can be open on
     /// another computer.
     fn unheard(&self, mut asks: Vec<Passing>) -> Vec<Passing> {
+        if asks.is_empty() {
+            return asks;
+        }
         let (claudes, known) = (session::claudes(), session::known());
         asks.retain(|ask| {
             let Some(known) = ask.session.as_ref().and_then(|id| known.get(id)) else {
@@ -1034,20 +1037,29 @@ pub(crate) async fn run(board: Board, waker: Arc<Waker>) {
 /// Takes back the questions of chats whose hook has ended without being able to: it was killed, or the board was off.
 /// Those of a session that has changed since too, such as one whose conversation was deleted.
 async fn give_up_all(board: &Board, waker: &Arc<Waker>) {
+    let mut before = Vec::new();
     loop {
         // So long a hook has to come back to a board that was away.
         sleep(waker.pace.comes_up).await;
         let asks = match board.call(|s| s.passing(is_in_message)).await {
-            Ok(Ok(asks)) if asks.is_empty() => continue,
             Ok(Ok(asks)) => asks,
             Ok(Err(e)) => {
                 eprintln!("keelboard: looking for questions of closed sessions: {e}");
                 continue;
             }
-            Err(_) => return,
+            Err(CallError::Closed) => return,
+            Err(e @ CallError::Task(_)) => {
+                eprintln!("keelboard: looking for questions of closed sessions: {e}");
+                continue;
+            }
         };
         let look = move |waker: &Waker| waker.unheard(asks);
-        for ask in on_thread(waker, look).await.unwrap_or_default() {
+        let unheard = on_thread(waker, look).await.unwrap_or_default();
+        // Once may be a moment's matter, such as a program that is just being replaced.
+        let again = unheard.iter().filter(|ask| before.contains(*ask));
+        let again: Vec<_> = again.cloned().collect();
+        before = unheard;
+        for ask in again {
             // Its hook waits also where nothing else says that the session is open.
             let session = ask.session.as_ref();
             if session.is_some_and(|id| board.is_listening(id)) {
@@ -1056,7 +1068,10 @@ async fn give_up_all(board: &Board, waker: &Arc<Waker>) {
             let why = "The session that asked has ended, and an answer can't wake it.";
             let id = ask.id.clone();
             // Refused if the owner has answered it in this moment.
-            if let Ok(Err(e)) = board.call(move |s| s.give_up(&ask, why)).await {
+            if let Ok(Err(e)) = board
+                .call(move |s| s.give_up(&ask.id, ask.version, why))
+                .await
+            {
                 eprintln!("keelboard: {id} stays on the board: {e}");
             }
         }

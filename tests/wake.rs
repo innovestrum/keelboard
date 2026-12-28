@@ -1251,9 +1251,9 @@ impl Computer {
         assert!(said.contains(why), "{said}");
     }
 
-    /// Longer than the board needs for its look at the questions of closed sessions.
+    /// Longer than the board needs for two looks at the questions of closed sessions.
     fn keeps_open(&self, id: &str) {
-        sleep(Duration::from_secs(4));
+        sleep(Duration::from_secs(8));
         assert_eq!(self.status(id).0, "open");
     }
 }
@@ -1344,6 +1344,12 @@ fn a_question_that_its_hook_could_not_take_back_goes_once_no_answer_would_wake()
     ends(hook);
     session.lock = None;
     computer.start("", &[]);
+    // For a moment, as while Claude Code is updated: just at the first look, which comes after 3 s.
+    sleep(Duration::from_secs(2));
+    let program = computer.home.0.join(".local/bin/claude");
+    fs::rename(&program, computer.home.0.join("away")).unwrap();
+    sleep(Duration::from_secs(2));
+    fs::rename(computer.home.0.join("away"), &program).unwrap();
     computer.keeps_open(&id);
     fs::remove_file(session.conversation()).unwrap();
     computer.takes_back(&id, "can't wake it");
@@ -1380,6 +1386,18 @@ fn a_question_that_is_answered_or_put_off_or_waited_for_is_not_taken_back() {
     assert_eq!(hook.try_wait().unwrap(), None);
     ends(hook);
     computer.takes_back(&id, "has ended");
+}
+
+/// Nothing is known to do that, and an answer would reach nobody.
+#[test]
+fn a_question_whose_hook_alone_was_ended_is_waited_for_from_the_next_turn_on() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE).opens();
+    let (hook, id) = session.asks_at_the_end("Shall I use blue?");
+    ends(hook);
+    let next = send(session.hook("/Stop/0/hooks/3"), &session.says("Stop", ""));
+    computer.answer(&id);
+    assert!(within(next, SOON).unwrap().contains(&id));
 }
 
 /// The hook that waits goes on in the same Claude Code, where another session knows nothing of the question.

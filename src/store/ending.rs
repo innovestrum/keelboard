@@ -123,18 +123,24 @@ impl Store {
     }
 
     /// The board takes back a question of a chat, because an answer to it would reach nobody. Refused like
-    /// [`Store::withdraw`]: the owner may have answered it a moment ago.
-    pub(crate) fn give_up(&mut self, ask: &Passing, reason: &str) -> Result<()> {
+    /// [`Store::withdraw`], and also if the owner has put it off: they may have done either a moment ago.
+    pub fn give_up(&mut self, id: &str, version: i64, reason: &str) -> Result<()> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = live_ask(&tx, &ask.id)?;
-        take_back(&tx, &now, Actor::Board, live, ask.version, reason)?;
+        let live = live_ask(&tx, id)?;
+        if let Some(answer) = read_answer(&tx, id)? {
+            return Err(Error::Answered {
+                id: live.id,
+                answer: Box::new(answer),
+            });
+        }
+        take_back(&tx, &now, Actor::Board, live, version, reason)?;
         tx.commit()?;
         Ok(())
     }
 
     /// The same for those that have stood untouched for [`PASSING_DAYS`].
-    pub(crate) fn give_up_old(&mut self, is_one: fn(&Versioned) -> bool) -> Result<()> {
+    pub fn give_up_old(&mut self, is_one: fn(&Versioned) -> bool) -> Result<()> {
         let now = self.now();
         let sql = format!(
             "select max(at) <= {} from events where subject = ?2",
@@ -146,7 +152,7 @@ impl Store {
                 .query_row(&sql, [&now, &ask.id], |r| r.get::<_, Option<bool>>(0))?;
             if is_old == Some(true) {
                 let why = format!("Nobody answered it for {PASSING_DAYS} days.");
-                self.give_up(&ask, &why)?;
+                self.give_up(&ask.id, ask.version, &why)?;
             }
         }
         Ok(())
