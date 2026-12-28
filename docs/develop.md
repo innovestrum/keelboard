@@ -86,13 +86,13 @@ RUSTUP_TOOLCHAIN=$rust python3 .github/scripts/licences.py /tmp/LICENSES.txt
 
 ```sh
 # 1. The PR of the release: the number without -dev in Cargo.toml, Cargo.lock and plugin/.claude-plugin/plugin.json, and the
-#    text in .github/releases/0.1.0.md. Merged, and `ci` is green on main:
-gh workflow run release -f number=0.1.0
+#    text in .github/releases/<number>.md. Merged, and `ci` is green on main:
+gh workflow run release -f number=<number>
 gh run rerun <run> --failed              # no Mac was free, or `ci` wasn't through: as often as it takes
-gh release view v0.1.0                   # 2. the draft: text and six files. Only who may write sees it
+gh release view v<number>                # 2. the draft: text and six files. Only who may write sees it
                                          # 3. the owner presses "Publish release" on its page. It is for good
 gh run watch                             # 4. `released` gets it as a user does. Red: say so at once
-# 5. The next PR: 0.2.0-dev in the same three files, and v0.1.0 in .claude-plugin/marketplace.json. tests/plugin.rs says
+# 5. The next PR: the next number with -dev in the same three files, and v<number> in .claude-plugin/marketplace.json. tests/plugin.rs says
 #    what has to be there.
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
