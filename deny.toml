@@ -9,7 +9,7 @@ yanked = "deny"
 ignore = []
 
 [licenses]
-# Compatible with shipping keelboard as MIT OR Apache-2.0.
+# Compatible with shipping keelboard as MIT.
 allow = [
     "MIT",
     "MIT-0",

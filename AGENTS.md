@@ -52,7 +52,7 @@ Non-trivial decisions (a new dependency or service, a storage or protocol change
 - **Every PR references an issue in its body** (`Closes #N` or `Refs #N`); `pr-check` fails without one.
 - **PR title and every commit:** `<type>(<scope>): <summary>`, summary starting with a lowercase word. Types: `feat fix perf refactor test docs ci chore build revert`. Scopes: `store schema http page mcp cli blobs wake container ci harness docs deps`; a scope is optional. `pr-check` gates each commit, so amend and force-push your feature branch to fix one. GitHub's default `Revert "…"` title fails it: retitle as `revert(<scope>): <what>`.
 - **Squash-merge only.** Merge commits and rebase merges are off in the repo settings.
-- **Size:** 600 added lines is a split-or-justify trigger, not a target. `Cargo.lock`, `LICENSE-*` and `docs/**` don't count. A cohesive change goes over with the `large-change` label and a reason in the body.
+- **Size:** 600 added lines is a split-or-justify trigger, not a target. `Cargo.lock`, `LICENSE` and `docs/**` don't count. A cohesive change goes over with the `large-change` label and a reason in the body.
 - **No binaries over 512 KiB in git.** History keeps every blob; fixtures that big are generated in the test.
 - **CI runs on GitHub-hosted runners only:** `ubuntu-latest`, and for the ready-made programs also `ubuntu-24.04-arm`, `macos-15` and `macos-15-intel` ([ADR-0023](docs/decisions/0023-ready-made-programs.md)). Never `self-hosted`: those are the owner's cruiso machines, and a public repo must never let a fork's PR reach one.
 - **Post-push gate:** `code-reviewer` beside the first CI watch after every push that changes code (`open-a-pr`); main merges only on a verdict at the PR head.
@@ -68,7 +68,7 @@ A red job blocks the merge; there is no branch protection, so review holds it. D
 | `changes` | whether anything but documents has changed since a whole green run; in doubt everything runs | `.github/scripts/what_changed.py` |
 | `rust` ○ | `cargo fmt --check`, `cargo clippy --all-targets --locked -- -D warnings`, and what `cargo test --locked` does, in two halves by the names of the files in `tests/` | `[lints]` in `Cargo.toml`, `clippy.toml` |
 | `msrv` ○ | `cargo check` on `rust-version` from `Cargo.toml` | `Cargo.toml` |
-| `deny` | licences compatible with MIT OR Apache-2.0, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
+| `deny` | licences compatible with MIT, RustSec advisories, banned and duplicate crates, sources | `deny.toml` |
 | `page` ○ | in three parts, each with every third check: the default page in the runner's own Chrome: hostile ask text, live updates, answering by keyboard, every refusal, a restart, phone width; and beside it the file that `template try` writes; a missing Chrome or Node fails it, and so does a file in `tests/page/` that nothing loads | `tests/page.rs`, `tests/page/`, `tests/try.rs`, `tests/try/` |
 | `plugin` ○ | the plugin's module with Claude Code's own test kit, in a pinned Claude Code from npm that nobody signs in to, and `claude plugin validate` | `plugin/tests/`, `.github/workflows/ci.yml` |
 | `size` ○ | release binary size, posted to the job summary | the new-dependency rule (§7) |

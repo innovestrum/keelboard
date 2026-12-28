@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.89"
 description = "Self-contained escalation board for AI agents: one container, MCP, event log"
 publish = false
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/innovestrum/keelboard"
 
 [dependencies]

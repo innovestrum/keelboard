@@ -172,4 +172,4 @@ In the README a `<source>` for the dark wide picture comes before the one for a 
 
 ## Licence
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in keelboard by you, as defined in the Apache-2.0 license, shall be dual licensed under [Apache-2.0](../LICENSE-APACHE) and [MIT](../LICENSE-MIT), without any additional terms or conditions.
+keelboard is under [MIT](../LICENSE), and so is what you contribute, unless you say otherwise. Up to 28 December 2026 this repository offered Apache-2.0 as a choice too: what was in it by then can still be used under either.

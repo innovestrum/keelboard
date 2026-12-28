@@ -190,7 +190,7 @@ def main(target):
     packages = crates(ROOT)
     own = next(p for p in packages if p["source"] is None)
     packages.remove(own)
-    itself = [(ROOT / name).read_text(encoding="utf-8") for name in ("LICENSE-MIT", "LICENSE-APACHE")]
+    itself = [(ROOT / "LICENSE").read_text(encoding="utf-8")]
     inside = of_crates(packages)
     library, its_crates, unwind = rust(Path(rustc("--print", "sysroot").strip()), rustc("--version").split()[1])
     musl = ("musl", "MIT, and others", [(STORED / "musl.txt").read_text(encoding="utf-8")])

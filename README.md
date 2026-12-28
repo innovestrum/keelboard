@@ -114,5 +114,4 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 Once you use it: [start and stop](docs/run.md#by-hand) · [what your agents ask you](docs/agents.md#what-you-are-asked-about) ·
 [backups](docs/run.md#back-up-and-restore) · [upgrade](docs/run.md#upgrade) · [remove](docs/run.md#remove)
 
-[Documents](docs/README.md) · [How to work on keelboard](docs/develop.md) · [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE) © InnoVestrum
+[Documents](docs/README.md) · [How to work on keelboard](docs/develop.md) · [MIT](LICENSE) © InnoVestrum

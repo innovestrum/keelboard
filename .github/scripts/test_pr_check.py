@@ -23,7 +23,7 @@ class Links(unittest.TestCase):
 
 
 class Size(unittest.TestCase):
-    NUMSTAT = "500\t0\tsrc/a.rs\n200\t3\tCargo.lock\n90\t0\tdocs/roadmap.md\n-\t-\tlogo.png\n120\t0\tLICENSE-MIT\n"
+    NUMSTAT = "500\t0\tsrc/a.rs\n200\t3\tCargo.lock\n90\t0\tdocs/roadmap.md\n-\t-\tlogo.png\n120\t0\tLICENSE\n"
 
     def test_counts_only_hand_written(self):
         self.assertEqual(c.counted_additions(self.NUMSTAT), 500)
