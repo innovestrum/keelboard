@@ -67,7 +67,7 @@ Anything else: https://github.com/innovestrum/keelboard/blob/main/docs/run.md
 
 Look whether there is one to download: `curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS`. If not, it can be built here with Rust and a C compiler, in a minute or two, if `command -v cargo` finds one. Without Rust name https://rustup.rs, and stop: they can type this command again later.
 
-**There is none yet.** The plugin gets it by itself when Claude Code opens, once an hour at most. `${CLAUDE_PLUGIN_DATA}/log` says why it isn't there, or, as its only line, that it is being fetched and since when: then wait, for up to an hour, and look again. Else say what will happen, and ask once whether you shall: one file of about 5 MB goes into `~/.local/bin`, a downloaded one with the licence texts beside it; the board's data are in `~/.keelboard`, nothing goes to the internet, and nothing is written into a project. After a yes, the first of these, or to build it the second:
+**There is none yet.** The plugin gets it by itself when Claude Code opens, once an hour at most. `${CLAUDE_PLUGIN_DATA}/log` says why it isn't there, or, as its only line, that it is being fetched and since when: then wait, for up to an hour, and look again. Else say what will happen, and ask once whether you shall: one file of 5 to 8 MB goes into `~/.local/bin`, a downloaded one with the licence texts beside it; the board's data are in `~/.keelboard`, nothing goes to the internet, and nothing is written into a project. After a yes, the first of these, or to build it the second:
 
 ```sh
 sh "${CLAUDE_PLUGIN_ROOT}/get.sh"

@@ -75,7 +75,7 @@ keelboard is a page on your own computer where Claude Code's questions wait for 
 and on Linux.
 
 The plugin itself is a few small files. **When you open Claude Code after that, it downloads the program:**
-one file of about 5 MB, from [keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases)
+one file of 5 to 8 MB, from [keelboard's page on GitHub](https://github.com/innovestrum/keelboard/releases)
 into `~/.local/bin`. Then it starts the board. [More about that](docs/agents.md#the-first-start).
 
 **1. Install the plugin,** in a terminal, once for all your projects:
