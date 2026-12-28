@@ -37,6 +37,7 @@ function openCard(card, byItself = false) {
     return;
   }
   opened = card;
+  over = null;
   if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
   showLed();
   before?.toggle(false);
@@ -67,7 +68,9 @@ function noteOpened(card, before) {
   return isAnother;
 }
 
-/** Without an open ask its place says so, and leads on to a project where something waits. */
+const laterOnes = () => ordered().filter((card) => isListed(card) && card.postponed);
+
+/** Without an open ask its place says so, leads on to a project where something waits, and names what was put off. */
 function showNothing() {
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
   if (byId("nothing").hidden) return;
@@ -75,6 +78,9 @@ function showNothing() {
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
   byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty");
+  const later = laterOnes().length;
+  byId("nothing-later").hidden = !later;
+  byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";
   const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
   byId("nothing-next").hidden = next === undefined;
   if (next === undefined) return;
@@ -112,11 +118,8 @@ function around(from) {
 /** The next ask that nothing is prepared for, after `from` and then from the top, if there is one. */
 const nextAfter = (from) => around(from).flat().find((card) => isListed(card) && isUntouched(card));
 
-/** With none of these: what still needs the owner in another way, and what they have put off only after the rest. */
-function leftAfter(from) {
-  const left = around(from).flat().filter((card) => isListed(card) && card.needsOwner);
-  return left.find((card) => !card.postponed) ?? left[0] ?? null;
-}
+/** With none of these: what still needs the owner in another way. Not what is on its way. */
+const leftAfter = (from) => around(from).flat().find((card) => isListed(card) && card.needsOwner && !card.sending) ?? null;
 
 /**
  * The last answer has gone, one of `these`: the place that says so takes the place of the open ask. Not over a picture
@@ -143,7 +146,7 @@ let ledAt = -Infinity;
  */
 function leadOn({ wasLost }, focused) {
   if (place().archive) return false;
-  if (fullStage() || (isInFront() && (asking || isText(focused) || focused.matches(".stage .frame")))) return false;
+  if (fullStage() || (isInFront() && !arrived && (asking || isText(focused) || focused.matches(".stage .frame")))) return false;
   const from = opened;
   const newer = [...cards.values()].find((card) => card.ask.id === from.ask.replacedBy && isListed(card) && card.needsOwner);
   const next = newer ?? nextAfter(from) ?? leftAfter(from);
@@ -166,7 +169,7 @@ let over = null;
 /** The open ask as it stands before the board is read. */
 const openedNow = () => opened && { card: opened, needsOwner: opened.needsOwner, done: opened.done, wasLost: opened.told === "lost" };
 /** It is over since, and the owner hasn't come to it when it was. What they have taken back they can still put back there. */
-const isOver = ({ card, needsOwner, done }) => card === opened && !card.needsOwner && !card.undo && (card === over || needsOwner || (!done && card.done));
+const isOver = ({ card, needsOwner, done }) => card === opened && !card.needsOwner && !(card.undo && !card.closed && !card.gone) && (card === over || needsOwner || (!done && card.done));
 
 /** What opens in place of `from` when none waits: the next that needs the owner in another way. */
 function nearest(from) {
@@ -333,7 +336,8 @@ function tellWhoListens() {
 
 /** The owner goes on: what has ended leaves, the open one too. */
 function tidy() {
-  for (const card of [...cards.values()]) if (card.done) card.discard();
+  if (over && over === opened) leadOn({}, document.activeElement);
+  for (const card of [...cards.values()]) if (card.done && card !== over) card.discard();
   dropLeftSources();
 }
 
@@ -388,11 +392,11 @@ function bringBackDrafts(asks) {
 }
 
 /**
- * While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. One that has
- * only been answered doesn't open by itself.
+ * While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. One that was
+ * answered or put off doesn't open by itself.
  */
 function openFirst() {
-  const all = ordered().filter(isListed);
+  const all = ordered().filter((card) => isListed(card) && !card.sending);
   const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => card.needsOwner].map((is) => all.find(is)).find(Boolean);
   openCard(first ?? null, true);
 }
@@ -487,6 +491,10 @@ for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
   }, { passive: true });
 }
 list.addEventListener("scroll", restList, { passive: true });
+byId("nothing-later").addEventListener("click", () => {
+  const [card] = laterOnes();
+  if (card) goToCard(card);
+});
 byId("nothing-next").addEventListener("click", ({ currentTarget }) => goProject(currentTarget.dataset.key));
 wide.addEventListener("change", () => {
   renderHead();

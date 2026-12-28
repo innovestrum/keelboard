@@ -259,6 +259,8 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 #archive-title .chip { width: 32px; height: 22px; border-radius: 5px; font-size: 14px; }
 .shared #nothing > :not(.first) { color: var(--text); font-size: 15px; line-height: 24px; }
 #nothing-next { margin-top: var(--m); }
+#nothing-later { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
+#nothing-later:hover { text-decoration: underline; }
 #nothing:focus { outline: none; }
 #archive-words { display: flex; align-items: baseline; gap: var(--s); min-width: 0; }
 #archive-word { flex: none; }

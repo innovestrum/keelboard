@@ -366,10 +366,11 @@ After a choice nothing showed the way on, and after the last answer the page sta
 
 - **"Next ask" stands out once the open ask is prepared** and another one waits: frame, tint and words in the colour of the accent, and its key too. It isn't filled, or it would pass for "Send". Its words always have the room of the heavier letters, so nothing in the row moves.
 - **After the last answer "There is no open ask" opens,** with the focus on it, whether it went by "Send", by itself or as "Explain better". What was sent stays in the list, opens from there and can be changed. In one project the place leads on to the next one where something waits, as before (0025).
-- **The last answer has gone when nothing in the list needs the owner:** no ask waits, is put off or is prepared, none was refused or got no reply, and none has to be checked after a correction or an answer of a program.
-- **If something is left, "Send" leads to it:** to the next ask with nothing prepared, then to what was refused or has to be checked, and to what was put off only after that. The owner said "later" to that one, and now it is later. After "Later" itself the page stays, for it would lead in a circle.
+- **The last answer has gone when nothing in the list needs the owner:** no ask waits or is prepared, none was refused or got no reply, and none has to be checked after a correction or an answer of a program.
+- **If something is left, "Send" leads to it:** to the next ask with nothing prepared, then to what was refused or has to be checked.
+- **What the owner has put off holds nothing up** (owner, [#244](https://github.com/innovestrum/keelboard/issues/244)): "Later" on the last ask that waits leads to the place too. A line there, "1 for later", is the way to it, and it stays in the list. It needs the owner again only once they have begun something in it.
 - **By itself it leads only to that place,** and to no other ask. It leads nowhere in the archive, over a picture in the full window, and while the caret is in the note of an ask that didn't go. Who has gone to another ask while the answer was on its way stays there, too.
-- **An ask that was only answered doesn't open by itself,** not when the board is read again, on a new load, on the way back from the archive, or when the ask before it is removed or dismissed. Else the place would be gone with the next update. One that the owner has opened stays open over a reload.
+- **An ask that was only answered or put off doesn't open by itself,** not when the board is read again, on a new load, on the way back from the archive, or when the ask before it is removed or dismissed. Else the place would be gone with the next update. One that the owner has opened stays open over a reload.
 - **A new ask opens by itself in that place,** however the owner got there, also after a stay in the background: of several the first in the list. With one project or role in view, one of another doesn't pull them there. The archive stays open.
 
 ### An open ask that ends by itself (#244)
@@ -378,10 +379,10 @@ An ask that was withdrawn, because the owner had gone on in the chat say, stayed
 
 - **It goes on at once,** to the ask that replaces it, or else as after sending. That holds for every end: withdrawn, replaced, taken on, answered in the chat or on another device, relayed, removed in another browser, gone from the board.
 - **One line above the ask says what happened,** also in the empty place: "Guest orders: Withdrawn by the agent just now", in the words that the card has for it, and a screen reader hears it. The title is the way back: to the archive, or to the ask if it is only answered. The line stays until the owner goes to another ask.
-- **An ask stays open** if something in it wasn't sent, or was taken back and can still be put back. So does one that needs the owner in another way: put off, or answered by a program.
+- **An ask stays open** if something in it wasn't sent, or, as long as it can still be answered, was taken back and can be put back. So does one that a program has answered. One that was put off on another device gives way.
 - **So does one that was over when the owner came to it,** from the list, by a link or in the archive. A link in the chat to an ask that has ended still leads to that ask.
-- **It waits while the owner is in the note, in the frame of a template or in the full window,** in the archive, or asked whether to remove an ask, and goes on with a reading of the board after that, 25 s later at most. A page that isn't in front doesn't wait for a caret that was left there.
-- **For half a second no key and no press counts in the ask that has come,** except the way to another ask: it was meant for the one before.
+- **It waits while the owner is in the note, in the frame of a template or in the full window,** in the archive, or asked whether to remove an ask, and goes on with a reading of the board after that, 25 s later at most. A page that isn't in front doesn't wait for a caret that was left there, nor does one that the owner comes back to.
+- **For half a second no key and no press counts in the ask that has come,** in its template neither, except the way to another ask: it was meant for the one before.
 - **If the reply to an answer was lost** and the board then says that it had arrived, the page goes on too, and without the line.
 
 ### Several options (#149)

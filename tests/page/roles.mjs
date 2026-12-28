@@ -126,7 +126,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await sendAll(page);
       await page.until("the other one has gone", `${SEND} === "1 answer sent"`);
       assert.deepEqual(await page.get(LIST), { later: "d2", sent: "d1" });
-      assert.equal(await page.get(`${cardOf(await page.get(OPENED))}.ask.role`), "design");
+      assert.deepEqual(await page.get(`[${OPENED}, byId("nothing-later").innerText]`), [null, "1 for later"], "it leads to another role");
       return page;
     },
 

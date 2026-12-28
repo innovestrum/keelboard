@@ -281,9 +281,14 @@ class Card {
     return this.reopened && isRelayed(this.answer);
   }
 
-  /** There is still something for them to do in it: to answer, to send, to check, what they have put off, or what didn't go. */
+  /**
+   * There is still something for them to do in it: to answer, to send, to check, or what didn't go. What they have put
+   * off can wait, also when its text changes meanwhile.
+   */
   get needsOwner() {
-    return !this.done && (!this.answered || this.isUnsent || this.told !== "" || this.isByProgram || this.old.length > 0);
+    if (this.done) return false;
+    const isOpen = !this.postponed && (!this.answered || this.old.length > 0);
+    return isOpen || this.isUnsent || this.told !== "" || this.isByProgram;
   }
 
   get waiting() {
@@ -1107,8 +1112,8 @@ class Card {
     if (went) {
       const next = nextAfter(this);
       if (next && this.expanded && !focusElsewhere([this])) goToCard(next);
-      // A question that was sent back is an answer too, and may be the last one.
-      else if (!next && choice === null && this.expanded && !focusElsewhere([this])) goToEnd([this]);
+      // It may have been the last one.
+      else if (!next && this.expanded && !focusElsewhere([this])) goToEnd([this]);
       tidy();
     }
     readAgain();
@@ -1191,6 +1196,7 @@ class Card {
     this.tell("");
     this.render();
     this.part.heading.focus();
+    if (over === this) over = null;
     tidy();
   }
 
@@ -1209,6 +1215,6 @@ class Card {
     // An ask that has just come gets its row with this.
     count();
     const isShown = near === opened && !place().archive;
-    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
+    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId(byId("nothing").hidden ? "name" : "nothing")).focus();
   }
 }

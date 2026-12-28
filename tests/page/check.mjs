@@ -1425,7 +1425,7 @@ const checks = {
     assert.equal(await page.get(REMOVE), "Remove ask Title three");
     await page.press("Enter", "Enter");
     await page.until("it is gone", `!${card("three")}`);
-    assert.match(await page.focused(), /^Title two/, "the focus is lost");
+    assert.match(await page.focused(), /^There is no open ask[^]*1 for later$/, "the focus is lost");
     return page;
   },
 
@@ -3593,7 +3593,7 @@ Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAl
 
 Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
 
-Object.assign(checks, sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }));
+Object.assign(checks, sittingChecks({ board, browser, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }));
 
 Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 

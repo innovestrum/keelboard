@@ -11,7 +11,7 @@ const NOTHING = `(byId("nothing").offsetParent ? byId("nothing").innerText.repla
 const EMPTY = "There is no open ask. A new one comes in here by itself.";
 const BUSY = { status: 503, body: `{"code":"busy"}` };
 
-export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }) {
+export function sittingChecks({ board, browser, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }) {
   const go = (page, id) => page.get(`goToCard(${cardOf(id)})`);
   const ATTENDED = `[${NOTHING}, ${OPENED}, document.activeElement.id, location.hash]`;
   const isEnd = [EMPTY, null, "nothing", ""];
@@ -178,9 +178,9 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       await page.press("Escape");
       await page.until("it is closed", "!fullStage() && !history.state?.full");
 
-      // One that was put off still needs the owner, and by itself the page doesn't go there.
-      await sendAnswer("two", { choice: "later" });
-      await page.until("the page knows it", `${cardOf("two")}.postponed`);
+      // One that still needs the owner keeps the page there, and by itself it doesn't go to it.
+      await sendAnswer("two", { choice: "later" }, { byProgram: true });
+      await page.until("the page knows it", `${cardOf("two")}.isByProgram`);
       await page.get(`opened.pick("b")`);
       await leave();
       await sent("files", "b");
@@ -188,7 +188,7 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       return page;
     },
 
-    async "a refused or lost answer and an ask that was put off keep the owner at what still needs them"() {
+    async "a refused or lost answer keeps the owner at what still needs them, and what they have put off doesn't"() {
       const page = await boardOf([["one"], ["two"], ["three"]]);
       const all = ["one", "two", "three"];
       for (const id of all) await page.get(`${cardOf(id)}.pick("a")`);
@@ -215,20 +215,48 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       assert.match(await page.get("opened.part.unsent.textContent"), /Keep/);
       assert.equal((await answerTo("three")).choice, "a");
 
-      // What was put off comes after that.
+      // What was put off waits for the owner, who finds the way to it.
       await page.get("opened.dismiss()");
+      const LATER = `(byId("nothing-later").offsetParent ? byId("nothing-later").innerText : "")`;
       await go(page, "three");
       await page.get(`opened.pick("b")`);
       await sendAll(page);
-      await page.until("the one that was put off is open", `${OPENED} === "two"`);
-      assert.equal(await page.get(NOTHING), "");
-      // Put off once more it stays: nothing else is left.
-      await page.get(`${part("two", "later")}.click()`);
-      await seconds(0.4);
-      assert.equal(await page.get(OPENED), "two");
-      await page.get(`opened.pick("a")`);
+      await atEnd(page);
+      assert.deepEqual(await page.get(`[${LATER}, document.activeElement.id, byId("nothing-text").innerText]`), ["1 for later", "nothing", EMPTY]);
+      await page.load();
+      await atEnd(page);
+      assert.equal(await page.get(LATER), "1 for later");
+      await page.get(`byId("nothing-later").focus(); byId("nothing-later").click()`);
+      assert.deepEqual(await page.get(`[${OPENED}, document.activeElement === opened.part.heading]`), ["two", true]);
+      // Loaded again there it stays, and put off once more it lets go, also once its text has changed.
+      await page.reload();
+      await page.until("its address names it", `${OPENED} === "two"`);
+      await page.get(`${part("two", "note")}.focus()`);
+      await page.type("In spring");
+      await page.get(`${part("two", "later")}.focus(); ${part("two", "later")}.click()`);
+      await atEnd(page);
+      await push("two", { question: "Another question?" });
+      await page.until("it has changed", `${cardOf("two")}.ask.question === "Another question?"`);
+      assert.deepEqual(await page.get(`[${OPENED}, ${LATER}]`), [null, "1 for later"]);
+      // On another device: with a line, as for an answer from there.
+      await push("four");
+      await page.until("it is open", `${OPENED} === "four"`);
+      await sendAnswer("four", { choice: "later" });
+      await atEnd(page);
+      assert.deepEqual(await page.get(`[${LATER}, byId("led").innerText]`), ["2 for later", "Title four: Put off until later."]);
+      // Something begun in one of them still needs the owner.
+      await push("five");
+      await page.until("it is open", `${OPENED} === "five"`);
+      await page.get(`${cardOf("four")}.pick("a")`);
+      await page.get(`${part("five", "later")}.focus(); ${part("five", "later")}.click()`);
+      await page.until("it is put off", `${cardOf("five")}.postponed`);
+      await seconds(0.2);
+      assert.equal(await page.get(OPENED), "five", "it leaves what is prepared");
+      for (const id of ["two", "five"]) await page.get(`${cardOf(id)}.pick("a")`);
+      await page.get(`${cardOf("two")}.keep()`);
       await sendAll(page);
       await atEnd(page);
+      assert.equal(await page.get(LATER), "");
       return page;
     },
 
@@ -440,6 +468,81 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       return page;
     },
 
+    async "an ask that has ended: what the owner does at that moment counts for no other, and nothing of it stays behind"() {
+      const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } };
+      const page = await boardOf([["one"], ["table", TABLE], ["three"], ["four", TABLE], ["five"]]);
+      const ended = (id) => page.until("it has ended", `${cardOf(id)}?.closed`);
+      const key = async (code, number) => {
+        for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, code, key: code, windowsVirtualKeyCode: number });
+        await seconds(0.1);
+      };
+      // What was only taken back holds no ask that is closed: it can't be put back there.
+      await page.get(`opened.pick("a"); opened.takeBack()`);
+      await board("withdraw", { id: "one" });
+      await page.until("the next one is open", `${OPENED} === "table" && opened.stage?.ready === true`);
+      const held = `${cardOf("table")}.held.choice`;
+      const soon = () => page.get("ledAt = performance.now() + 60_000; 0");
+      const press = async () => {
+        const [frame, spot] = [await page.get(`(({ x, y }) => ({ x, y }))(opened.stage.frame.getBoundingClientRect())`), await (await browser.frameIn(page, "table")).get(`(({ x, y }) => ({ x: x + 9, y: y + 9 }))(document.querySelector("table button").getBoundingClientRect())`)];
+        await pressAt(page, { x: frame.x + spot.x, y: frame.y + spot.y });
+        await seconds(0.3);
+      };
+      await soon();
+      await key("Digit2", 50);
+      await press();
+      assert.equal(await page.get(held), null, "a key or a press in the template marks an ask that nobody has read");
+      await page.get("ledAt = -Infinity; 0");
+      await press();
+      assert.equal(await page.get(held), "a");
+      await soon();
+      await page.get("opened.part.heading.focus()");
+      await key("Backspace", 8);
+      assert.equal(await page.get(held), "a", "a Backspace takes back what was marked there");
+
+      // The time in the line goes on, and the keyboard stays at its link.
+      await page.get(`document.querySelector("#led a").focus(); ledFrom.ask.withdrawnAt = new Date(Date.now() + clockAhead - 180_000).toISOString(); showLed()`);
+      assert.deepEqual(await page.get(`[byId("led").innerText, document.activeElement.parentElement.id]`), ["Title one: Withdrawn by the agent 3 min ago", "led"]);
+
+      // Of two looks between two readings the second is the owner's own.
+      await go(page, "three");
+      await page.get("opened.part.note.focus()");
+      await board("withdraw", { id: "three" });
+      await ended("three");
+      await go(page, "four");
+      await go(page, "three");
+      await readAnew(page);
+      assert.equal(await page.get(OPENED), "three", "it leads away from an ended ask that the owner has opened");
+
+      // Back from another tab, with the focus where it was, in the template.
+      await go(page, "four");
+      await page.until("the template runs", "opened.stage?.ready === true");
+      await page.get("opened.stage.frame.focus()");
+      await visit(page, true);
+      await board("withdraw", { id: "four" });
+      await visit(page, false);
+      await page.until("the next one is open", `${OPENED} === "five"`);
+      assert.match(await page.get(`byId("led").innerText`), /^Title four: Withdrawn/);
+
+      // The other one is on its way: the page doesn't go there.
+      let release;
+      const reply = new Promise((done) => (release = done));
+      await page.intercept("*/api/answers", () => reply.then(() => null));
+      await page.get("document.activeElement.blur()");
+      await sendAll(page);
+      await page.until("it is on its way", `busy === "sending"`);
+      await board("withdraw", { id: "five" });
+      await atEnd(page);
+      release();
+      await page.until("it is sent", `${cardOf("table")}.answered`);
+      await seconds(0.2);
+      assert.equal(await page.get(OPENED), null);
+
+      await page.get(`byId("sign-out").click()`);
+      await page.until("the form shows", `byId("door").offsetParent !== null`);
+      assert.deepEqual(await page.get(`[byId("led").textContent, ledFrom]`), ["", null], "the title stays on the page after the sign-out");
+      return page;
+    },
+
     async "a new ask opens by itself where none was, however the owner got there, and only within the filter"() {
       const page = await boardOf([["one"]]);
       await page.get(`opened.pick("a")`);
@@ -459,10 +562,12 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       await page.get(`opened.pick("a")`);
       await sendAll(page);
       await atEnd(page);
-      // One that was put off elsewhere, and one that was taken out of the archive.
-      await sendAnswer("one", { choice: "later" });
-      await page.until("it is open", `${OPENED} === "one"`);
-      await page.get(`opened.pick("a")`);
+      // Also one that comes back out of the archive.
+      await board("settle", { id: "one" });
+      await page.until("it has ended", `!${cardOf("one")} || ${cardOf("one")}.closed`);
+      await page.get(`goTo(archiveAddress("one")); document.getElementById("archive-reopen").click(); document.getElementById("question-yes").click()`);
+      await page.until("it is open", `${OPENED} === "one" && !place().archive`);
+      await page.get(`${part("one", "again")}.click()`);
       await sendAll(page);
       await atEnd(page);
 
