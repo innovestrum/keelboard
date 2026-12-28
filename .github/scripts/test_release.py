@@ -203,13 +203,13 @@ class Workflows(unittest.TestCase):
     doesn't stop somebody who hides one. Review holds that, and the change to this file: a job that needs another right
     is named here, with why it has it."""
 
-    def texts(self, *names):
-        return {path.name: path.read_text(encoding="utf-8") for path in WORKFLOWS.iterdir() if not names or path.name in names}
+    def texts(self):
+        return {path.name: path.read_text(encoding="utf-8") for path in WORKFLOWS.iterdir()}
 
-    def test_one_job_may_write_and_it_is_the_one_of_the_draft(self):
+    def test_only_the_draft_may_write_contents_and_codeql_its_findings(self):
         may = re.compile(r"""[\w-]+['"]?\s*:\s*['"]?write(?:-all)?\b""")
         found = {name: may.findall(text) for name, text in self.texts().items() if may.search(text)}
-        self.assertEqual(found, {"release.yml": ["contents: write"]})
+        self.assertEqual(found, {"release.yml": ["contents: write"], "codeql.yml": ["security-events: write"]})
         before, _, job = self.texts()["release.yml"].partition("\n  draft:\n")
         self.assertFalse(may.search(before))
         self.assertIn("persist-credentials: false", job)
@@ -222,13 +222,15 @@ class Workflows(unittest.TestCase):
             tags = subprocess.run(["git", "tag"], cwd=SCRIPTS, capture_output=True, text=True, check=True).stdout.split()
             self.assertIn(source["ref"], tags, "not published, or `git fetch --tags` is missing here")
 
-    def test_only_actions_of_github_pinned_to_a_commit(self):
-        ours = r"\./\.github/workflows/programs\.yml|actions/[a-z-]+@[0-9a-f]{40} # v[0-9.]+"
-        for name, text in self.texts("programs.yml", "release.yml", "released.yml").items():
+    def test_every_action_is_pinned_to_a_commit_and_what_users_get_needs_only_those_of_github(self):
+        pinned = r"@[0-9a-f]{40} # v[0-9.]+"
+        ours = rf"\./\.github/workflows/programs\.yml|actions/[a-z-]+{pinned}"
+        for name, text in self.texts().items():
             used = re.findall(r"uses['\"]?\s*:\s*(.*)", text)
-            self.assertTrue(used)
+            self.assertTrue(used, name)
             for one in used:
-                self.assertRegex(one, rf"^({ours})$", name)
+                allowed = ours if name in ("programs.yml", "release.yml", "released.yml") else rf"[\w./-]+{pinned}"
+                self.assertRegex(one, rf"^({allowed})$", name)
 
 
 if __name__ == "__main__":
