@@ -20,10 +20,10 @@ const [PREVIOUS, NEXT] = [["ArrowUp", 38], ["ArrowDown", 40]];
 const design = { role: "design" };
 const product = { role: "product" };
 
-export function roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }) {
+export function roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, pointAt, SEND }) {
   /** The tab of an owner on a board with these asks: `[id, more]` each. */
-  async function boardOf(asks, { refLinks, ...options } = {}) {
-    const base = await fresh({ refLinks });
+  async function boardOf(asks, { refLinks, language, name, ...options } = {}) {
+    const base = await fresh({ refLinks, language, name });
     for (const [id, more] of asks) await push(id, more);
     const page = await openTab(options);
     await page.load();
@@ -217,6 +217,70 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await add(page, "d1", design);
       assert.deepEqual(await page.get(`[${FILTER}, ${role("e1")}, ${role("e2")}, ${role("d1")}]`), ["[All 3] design 1 engineering 2", true, true, true]);
       return page;
+    },
+
+    async "roles: in a narrow list the role gives way to what became of the ask, and nothing moves"() {
+      /** The second line of a row: where it stands, and what of it can be read. */
+      const line = (id) => `(({ item, part: { from, tag } }) => {
+        const box = (node) => node.getBoundingClientRect();
+        const at = (node) => { const { x, y, width } = box(node); return [x, y, width].map(Math.round).join(); };
+        const style = getComputedStyle(tag);
+        const pen = document.createElement("canvas").getContext("2d");
+        pen.font = style.font;
+        const word = document.createRange();
+        const words = document.createTreeWalker(tag, NodeFilter.SHOW_TEXT).nextNode();
+        word.setStart(words, 0);
+        word.setEnd(words, /^[^:]+/.exec(words.data)[0].length);
+        const dots = tag.scrollWidth > tag.clientWidth ? pen.measureText("…").width : 0;
+        const bin = item.querySelector(".bin");
+        const isIn = box(from).top < box(tag).bottom - 2;
+        return {
+          says: tag.textContent,
+          whole: box(word).width > 0 && box(word).right + dots <= box(tag).right - parseFloat(style.paddingRight) + 0.5,
+          clear: !bin.checkVisibility() || box(tag).right <= box(bin).left,
+          // All of three letters of the role at least, or nothing.
+          role: isIn ? box(from).width >= Math.min(from.scrollWidth, 38) && box(from).right < box(tag).left : box(from).top >= box(from.parentNode).bottom,
+          at: [item, item.querySelector(".title"), tag, from].map(at).join(" "),
+        };
+      })(${cardOf(id)})`;
+      const rows = `JSON.stringify([...document.querySelectorAll("#list li, #list .title")].map((n) => { const { x, y, width, height } = n.getBoundingClientRect(); return [x, y, width, height].map(Math.round); }))`;
+      const fine = { whole: true, clear: true, role: true };
+      let last;
+      for (const [language, ready] of [["en", "Ready"], ["uk", "Готово"], ["ru", "Готово"]]) {
+        const page = await boardOf([["one", product], ["two", design], ["three", {}], ["cafe:one", {}]], { language, name: "Guest shop" });
+        await prepare(page, "two", "a");
+        await go(page, "one");
+        for (const width of [1440, 1199, 1100, 1000, 900, 760]) {
+          await size(page, width);
+          await pointAt(page, { x: width - 5, y: 690 });
+          const what = `${language}, ${width} px`;
+          const before = await page.get(rows);
+          await page.get(`opened.pick("a")`);
+          const { says, at, ...open } = await page.get(line("one"));
+          assert.deepEqual([says, open], [ready, fine], `${what}: ${at}`);
+          assert.equal(await page.get(rows), before, `${what}: "${ready}" has moved the rows`);
+
+          const { says: closedSays, at: rest, ...closed } = await page.get(line("two"));
+          assert.deepEqual([closedSays.startsWith(`${ready}: `), closed], [true, fine], `${what}, not open: ${rest}`);
+          await pointAt(page, await page.get(`(({ x, y }) => ({ x: x + 60, y: y + 12 }))(${part("two", "head")}.getBoundingClientRect())`));
+          await page.until("its bin shows", `${part("two", "remove")}.checkVisibility()`);
+          const { says: _, at: under, ...pointed } = await page.get(line("two"));
+          assert.deepEqual(pointed, fine, `${what}, under the pointer: ${under}`);
+          if (width < 1200) assert.equal(under, rest, `${what}: it moves under the pointer`);
+
+          await press(page, "one", "back");
+          assert.equal(await page.get(rows), before, `${what}: "Take back" has moved the rows`);
+        }
+        // At 760 px, where the list has no room for it.
+        await page.get(`opened.pick("a")`);
+        assert.equal(await page.get(`((from) => from.getBoundingClientRect().top >= from.parentNode.getBoundingClientRect().bottom)(${part("one", "from")})`), true, "the role is in the line");
+        const names = (await page.spoken()).filter(({ role }) => role === "button").map(({ name }) => name);
+        assert(names.some((name) => /Title one.*product.*(Ready|Готово)/.test(name)), `a screen reader has lost the role: ${names}`);
+        assert.match(await page.get(`${part("one", "meta")}.innerText`), /product/, "the ask itself doesn't say the role");
+        await last?.close();
+        last = page;
+      }
+      return last;
     },
 
     async "roles: many of them and long names leave room for the asks, and a thumb can press each"() {

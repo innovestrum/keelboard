@@ -114,6 +114,18 @@ button.armed { color: var(--danger); }
 .sub > .waiting, body:not(.roles) .sub > .muted:has(+ .tag:not(.waiting)) { display: none; }
 /* What has become of the ask is worth more room than whose it is. */
 .sub > .muted:has(+ .tag:not(.waiting)) { flex: 0 1000 auto; min-width: 3.2em; }
+/* Beside the question the list can be narrow. A role that hasn't even that room leaves the line whole: it wraps into the
+   next one, which is clipped, so a screen reader keeps it. What wraps is what comes last, so the line runs backwards. */
+@media (width >= 760px) {
+  .sub { flex-flow: row-reverse wrap; place-content: flex-start flex-end; row-gap: var(--xs); padding-top: 1px; overflow: clip; }
+  .all .sub { padding-left: 28px; }
+  .all .sub > .hold { position: absolute; }
+  .sub > .muted { order: 1; }
+  .sub > .muted:empty { display: none; }
+  .sub > .muted:has(+ .tag:not(.waiting)) { flex: 1 1 3.2em; min-width: 0; max-width: max-content; }
+  /* Room for "Ready" and its like in each language. It takes what more there is before the role does. */
+  .sub > .tag { flex: 1000 1 6em; max-width: max-content; }
+}
 
 /* What removes an ask, at the end of the second line of its row: on the open one, and with a mouse on the one that it
    points at. What is seen is drawn behind the words. `--rim`: the room around it that a finger gets as well. */
@@ -131,6 +143,10 @@ button.armed { color: var(--danger); }
   li:hover > .item:has(~ .bin:not([hidden])) .sub { padding-right: 32px; }
   .bin:not(.armed):hover { color: var(--text); }
   .bin:not(.armed):hover::before { border-color: var(--field); background: color-mix(in srgb, var(--text) 15%, var(--page)); }
+}
+/* Or the role would come and go under the pointer. */
+@media (760px <= width < 1200px) and (hover: hover) and (pointer: fine) {
+  .roles .item:has(~ .bin:not([hidden])) .sub:has(> .muted:not(:empty) + .tag:not(.waiting)) { padding-right: 32px; }
 }
 /* It asks once more. Where the words don't fit in one line they take two, in the height of the second line. */
 .bin.armed { max-width: calc(100% - 14px); color: var(--danger); text-align: center; text-wrap: balance; }
