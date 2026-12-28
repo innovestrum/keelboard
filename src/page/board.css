@@ -126,6 +126,8 @@ button.armed { color: var(--danger); }
   /* Room for "Ready" and its like in each language. It takes what more there is before the role does. */
   .sub > .tag { flex: 1000 1 6em; max-width: max-content; }
 }
+/* The letters of Linux are the widest: "Готово…" has no room there with the usual rim. */
+@media (760px <= width < 1000px) { .sub > .tag { padding-inline: 6px; } }
 
 /* What removes an ask, at the end of the second line of its row: on the open one, and with a mouse on the one that it
    points at. What is seen is drawn behind the words. `--rim`: the room around it that a finger gets as well. */
