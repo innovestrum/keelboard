@@ -172,4 +172,4 @@ In the README a `<source>` for the dark wide picture comes before the one for a 
 
 ## Licence
 
-keelboard is under [MIT](../LICENSE), and so is what you contribute, unless you say otherwise. Up to 28 December 2026 this repository offered Apache-2.0 as a choice too: what was in it by then can still be used under either.
+keelboard is under [MIT](../LICENSE), and so is what you contribute, unless you say otherwise. Before 0.1.0 this repository offered Apache-2.0 as a choice too: what was in it then can still be used under either.
