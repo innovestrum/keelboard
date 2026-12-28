@@ -1627,10 +1627,12 @@ fn a_question_in_a_text_waits_for_a_board_that_is_slow_or_starts_again() {
             false => Act::Pass,
         }
     });
-    let mut command = board.command("engineering", &args);
-    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
-    let slow = given(command, &said("Which size?").to_string());
+    let app = App::new(&board, "5e55", "Which size?");
+    // They are for a question that is up, so they wait for the push.
+    app.makes(&BUTTONS);
+    let slow = app.ends_turn(&board, APP, Some(proxy.addr));
     let size = new_one(&board, &[id.clone(), next.clone()]);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(ask_of(&board, &size)["status"], "open");
     says(&board, &size, None, "The large one");

@@ -1183,10 +1183,16 @@ impl Round {
         let count = self.lock().len();
         let until = Instant::now() + self.patience();
         for n in 0..count {
+            // Kept over all tries, so that the options come to a question that is up.
+            let ask = &mut self.lock()[n];
             loop {
-                match self.put_one_up(n) {
+                match self.put_one_up(ask) {
                     // The same push again changes nothing.
-                    Err(Left::Board(e)) if e.class() == Class::Away && Instant::now() < until => {
+                    Err(Left::Board(e))
+                        if e.class() == Class::Away
+                            && Instant::now() < until
+                            && !self.is_closed() =>
+                    {
                         thread::sleep(PAUSE);
                     }
                     done => break done?,
@@ -1204,8 +1210,7 @@ impl Round {
         }
     }
 
-    fn put_one_up(&self, n: usize) -> Result<(), Left> {
-        let ask = &mut self.lock()[n];
+    fn put_one_up(&self, ask: &mut Asked) -> Result<(), Left> {
         let fields = ask.ask.as_object().cloned().unwrap_or_default();
         // Before the call: if its reply is lost, the ask may be up all the same.
         ask.state = State::Up(PUSHED);
