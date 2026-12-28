@@ -57,7 +57,7 @@ What others had left was in `inbox`, and a new session had to think of looking t
 
 The owner replaces a long session by a fresh one. What the old one had asked stayed with it: while it was open the new one saw ids only, and once it was closed the owner's answer woke the old one. The only way was to put each question up again.
 
-**The new session calls `take`,** and has all asks of its role that nobody has settled: open, put off, answered, reopened, or removed by the owner. With an id it has that one. Whoever is to have an ask takes it: there is no call that gives one away, and no id of a session to find.
+**The new session calls `take`,** and has all asks of its role that nobody has settled: open, put off, answered, reopened, or removed by the owner. With an id it has that one, and what was asked in the same dialog. Whoever is to have an ask takes it: there is no call that gives one away, and no id of a session to find.
 
 - **Only whose it is changes.** The text, the version, the answer and what the page calls whoever asked stay. All that goes by the ask's session follows by itself: `inbox`, `mine`, the waits, the wake (0029) and what stands beside the chat (0030).
 - **The role, word for word.** What nobody has said a role for goes by its id only, to a session that has one: it may be anybody's. Another role's is refused, as ever. If nothing of another session is there under the role, the reply names the rest of the project by id and role. In a trial both agents called their role "engineering" where the old session had said "engineering coordinator", got an empty list, and would have told the owner that nothing is open. A draft is whoever's that publishes it.
