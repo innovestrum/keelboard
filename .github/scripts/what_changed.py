@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 
-DOCUMENT = re.compile(r"(README|AGENTS)\.md|(docs|\.claude)/(.*/)?[^/]+\.md|assets/.+")
+DOCUMENT = re.compile(r"(README|AGENTS|SECURITY)\.md|(docs|\.claude)/(.*/)?[^/]+\.md|assets/.+")
 # The step in ci.yml that runs this. It is skipped where the base isn't `main`, and such a run proves nothing here.
 STEP = "Look for a whole green run"
 

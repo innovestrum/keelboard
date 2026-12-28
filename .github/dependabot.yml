@@ -1,0 +1,16 @@
+# The actions are pinned to commits, so somebody has to say when there is a newer one: once a month, all in one PR.
+# `pr-check` is red until a person has read it and put `Refs #249` into its text. Crates: advisories.yml.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    # A bad one is mostly noticed in the first days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

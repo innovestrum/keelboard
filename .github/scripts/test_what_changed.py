@@ -9,8 +9,8 @@ import what_changed as w
 
 class Documents(unittest.TestCase):
     def test_documents(self):
-        for path in ["README.md", "AGENTS.md", "docs/run.md", "docs/decisions/0001-a.md", ".claude/skills/a/SKILL.md",
-                     "assets/page.png"]:
+        for path in ["README.md", "AGENTS.md", "SECURITY.md", "docs/run.md", "docs/decisions/0001-a.md",
+                     ".claude/skills/a/SKILL.md", "assets/page.png"]:
             self.assertTrue(w.is_document(path), path)
 
     def test_what_a_test_or_a_user_gets_is_code(self):
