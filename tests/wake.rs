@@ -1985,6 +1985,25 @@ impl Computer {
         fs::write(job.join("state.json"), kept.to_string()).unwrap();
     }
 
+    /// The session in the background has ended, and no board has it down as one to end.
+    fn closes_the_copy(&self) {
+        self.kill();
+        let kept = self.home.0.join("data/wakes.json");
+        let mut all: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
+        all["copies"] = json!([]);
+        fs::write(&kept, all.to_string()).unwrap();
+        fs::remove_file(self.home.0.join("running")).unwrap();
+        // This one doesn't think either that it is just coming up.
+        self.start("", &[]);
+    }
+
+    /// The flags that the last wake has said beside those of each wake.
+    fn flags_said(&self) -> String {
+        let wakes = self.wakes();
+        let (_, said) = wakes.last().unwrap().split_once(" --bg ").unwrap();
+        said.split_once("The owner answered").unwrap().0.into()
+    }
+
     /// The mode that the last wake has said, if any.
     fn mode_said(&self) -> Option<String> {
         let wakes = self.wakes();
@@ -2101,13 +2120,7 @@ fn a_session_that_was_in_the_background_goes_on_in_its_own_mode_and_not_in_the_o
         computer.is(ask, "wokenApp", "");
         assert_eq!(computer.calls("rm 1a6f0c1e").len(), removed, "{ask}");
         assert_eq!(computer.mode_said().as_deref(), said, "{ask}");
-        computer.kill();
-        let kept = computer.home.0.join("data/wakes.json");
-        let mut all: Value = serde_json::from_slice(&fs::read(&kept).unwrap()).unwrap();
-        all["copies"] = json!([]);
-        fs::write(&kept, all.to_string()).unwrap();
-        computer.end_all();
-        computer.start("", &[]);
+        computer.closes_the_copy();
     };
     computer.keeps_a_job(&["--permission-mode", "default"], Some("/w"));
     wakes("same", 0, None);
@@ -2137,6 +2150,46 @@ fn a_session_that_was_in_the_background_goes_on_in_its_own_mode_and_not_in_the_o
     computer.answer("q");
     computer.is("q", "cannot", "rightsApp");
     computer.stays_at(begun);
+}
+
+/// Else Claude Code has it move into a worktree before it edits, and the app goes on in another file (#226). Claude
+/// Code keeps the flags with the session, and begins a copy if it is given any again.
+#[test]
+fn a_session_of_the_app_edits_in_its_own_folder_at_each_answer_and_one_of_the_terminal_does_not() {
+    const IN_PLACE: &str =
+        r#"--permission-mode default --settings {"worktree":{"bgIsolation":"none"}} "#;
+    let computer = Computer::new();
+    let wakes = |session: &Session, ask: &str, removed: usize| {
+        session.push(ask);
+        computer.is(ask, "asleep", "");
+        let wakes = computer.wakes().len();
+        computer.answer(ask);
+        computer.until("it begins", |c| c.wakes().len() > wakes);
+        computer.keeps(ask, "woken");
+        assert_eq!(computer.calls("rm 1a6f0c1e").len(), removed, "{ask}");
+        let said = computer.flags_said();
+        if !said.is_empty() {
+            let kept: Vec<_> = said.split_whitespace().collect();
+            computer.keeps_a_job(&[&kept[..], &["--model", "haiku"]].concat(), None);
+        }
+        computer.closes_the_copy();
+        said
+    };
+    let app = computer.session_with("Garden Shop", ONE, &APP);
+    assert_eq!(wakes(&app, "first", 0), IN_PLACE);
+    assert_eq!(wakes(&app, "second", 0), "");
+    assert_eq!(wakes(&app, "third", 0), "");
+    // What an older board has left with the session.
+    computer.keeps_a_job(&["--permission-mode", "default"], None);
+    assert_eq!(wakes(&app, "after-an-update", 1), IN_PLACE);
+    assert_eq!(wakes(&app, "and-then", 1), "");
+    drop(app);
+
+    // The owner goes on with the same one in a terminal.
+    let terminal = computer.session("Garden Shop", ONE);
+    let own = "--permission-mode default ";
+    assert_eq!(wakes(&terminal, "in-a-terminal", 2), own);
+    assert_eq!(wakes(&terminal, "and-again", 2), "");
 }
 
 /// Claude Code keeps none of these with the conversation, so in the background it could do more.
