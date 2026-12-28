@@ -48,6 +48,8 @@ A document is `README.md`, `AGENTS.md`, `SECURITY.md`, a `.md` in `docs/` or `.c
 
 **A new file in `tests/`** gets into one half of `rust` by its first letter, and a new check of the page into one of the three parts by its number. One part by hand: `PAGE_PART=2/3 cargo test --test page -- --ignored`.
 
+**A test that needs a port again,** or before the board has it, takes `free_port` (`tests/common/port.rs`), never one that the system picks: that one goes to somebody else while the board is down. `start_at` does so by itself.
+
 ## Holes
 
 How somebody reports one: [`SECURITY.md`](../SECURITY.md). **One that can be used never gets into an issue, a PR or a commit before it is mended.** What an attacker would try, and which test holds against it, is the list at the top of [`tests/attacks.rs`](../tests/attacks.rs).

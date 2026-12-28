@@ -7,11 +7,14 @@ use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
 
 use serde_json::{json, Value};
 
 use super::temp::temp_dir;
+
+#[path = "port.rs"]
+mod port;
+pub use port::free_port;
 
 pub const PLUGIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/plugin");
 
@@ -58,14 +61,14 @@ impl Home {
         self.command(folder, program, args).output().unwrap()
     }
 
-    /// The one board, at a port that was free a moment ago. By itself it would take one that another test may want.
+    /// The one board, at a port of this test's own. By itself it would take one that another test may want.
     pub fn board(&self) -> u16 {
         let port = free_port();
         self.well(&self.0, &["board", &format!("KEELBOARD_PORT={port}")]);
         port
     }
 
-    /// Connects `folder` with a board on a port that was free a moment ago.
+    /// Connects `folder` with a board on a port of this test's own.
     pub fn connect(&self, folder: &Path) -> u16 {
         let port = free_port();
         self.well(folder, &["connect", &format!("KEELBOARD_PORT={port}")]);
@@ -168,16 +171,6 @@ pub fn write_program(path: &Path, text: &str) {
     input.write_all(text.as_bytes()).unwrap();
     drop(input);
     assert!(shell.wait().unwrap().success(), "{path:?}");
-}
-
-/// Below those that the system gives out by itself, and each one only once: the tests run beside each other.
-/// It isn't bound to try it: a program that another test starts just then would hold a copy for a moment.
-pub fn free_port() -> u16 {
-    static NEXT: AtomicU16 = AtomicU16::new(0);
-    let first = 20_000 + u16::try_from(std::process::id() % 8_000).unwrap();
-    let mut ports = std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::SeqCst));
-    let free = ports.find(|port| !is_there(*port));
-    free.unwrap()
 }
 
 pub fn send(mut command: Command, input: &str) -> Child {

@@ -12,6 +12,12 @@ use keelboard::server::serve;
 use keelboard::{Limits, Stopped};
 use tokio::sync::oneshot;
 
+// `computer.rs` has it too, and a test file can have both: then each copy takes a block of ports of its own.
+#[allow(clippy::duplicate_mod)]
+#[path = "port.rs"]
+mod port;
+use port::free_port;
+
 pub const WAIT: Duration = Duration::from_secs(10);
 
 pub struct Running {
@@ -27,7 +33,11 @@ pub fn start(app: Router, board: Board, limits: Limits) -> Running {
     start_at("127.0.0.1:0".parse().unwrap(), app, board, limits)
 }
 
-pub fn start_at(addr: SocketAddr, app: Router, board: Board, limits: Limits) -> Running {
+/// At port 0 it takes one that stays its own while it is stopped. The system would give its own to somebody else.
+pub fn start_at(mut addr: SocketAddr, app: Router, board: Board, limits: Limits) -> Running {
+    if addr.port() == 0 {
+        addr.set_port(free_port());
+    }
     let listener = std::net::TcpListener::bind(addr).unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
