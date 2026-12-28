@@ -21,6 +21,8 @@
   --warning: #744a00;
   --warning-soft: #fbedcb;
   --danger: #b0231b;
+  /* What the owner has said, in a picture: the amber of assets/logo.svg. Too pale for words. */
+  --owner: #d8943a;
   /* The button that fills: its words have 4.5 : 1 on both. */
   --track: #3f6fca;
   --fill: #1c4590;
@@ -52,6 +54,7 @@
     --warning: #f0cc80;
     --warning-soft: #3b2e11;
     --danger: #ff9d93;
+    --owner: #e7b15a;
     --track: #7da7f2;
     --fill: #bcd4ff;
   }
@@ -257,11 +260,6 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 #archive-title.whose { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s); }
 #archive-title.whose .icon { width: 22px; height: 22px; color: var(--muted); }
 #archive-title .chip { width: 32px; height: 22px; border-radius: 5px; font-size: 14px; }
-.shared #nothing > :not(.first) { color: var(--text); font-size: 15px; line-height: 24px; }
-#nothing-next { margin-top: var(--m); }
-#nothing-later { display: block; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; }
-#nothing-later:hover { text-decoration: underline; }
-#nothing:focus { outline: none; }
 #archive-words { display: flex; align-items: baseline; gap: var(--s); min-width: 0; }
 #archive-word { flex: none; }
 #archive-count { flex: none; }
@@ -314,7 +312,24 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .refs .muted span { flex: 0 10000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more { min-height: 0; margin: calc(-1 * var(--l)) 0 var(--m); padding: var(--xs) 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .more:hover { background: none; }
-#nothing { padding: var(--m) var(--side); }
+
+/* ---- where no ask is open: a picture (calm.js), and two lines below it ---- */
+
+#nothing { display: grid; grid-template-rows: auto auto; justify-items: center; padding: var(--m) var(--side); text-align: center; }
+#nothing:focus { outline: none; }
+#nothing-whose { justify-self: start; text-align: start; }
+#nothing-picture { width: min(280px, 72vw); margin: 60px 0 20px; }
+#nothing-text { color: var(--text); font-size: 20px; font-weight: 600; line-height: 28px; text-wrap: balance; }
+#nothing-more { margin-top: var(--xs); line-height: 22px; }
+#nothing-next { margin-top: var(--xl); color: var(--text); }
+#nothing-later { display: block; min-height: 44px; margin-top: var(--m); padding: 0 var(--m); border: 0; background: none; color: var(--accent); font-size: 13px; }
+#nothing-later:hover { text-decoration: underline; }
+#nothing-picture path { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+#nothing-picture .soft { fill: var(--accent-soft); }
+#nothing-picture .owner { fill: var(--owner); stroke: none; }
+#nothing-picture .glint { stroke: var(--owner); }
+/* Words on what is the owner's. */
+#nothing-picture .cut { stroke: var(--page); }
 
 .outcome { margin-bottom: var(--m); padding: var(--m); border-radius: 8px; background: var(--page); }
 .outcome p:last-child { margin-bottom: 0; }
@@ -863,7 +878,10 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .answer { grid-area: 1 / 2 / 2 / 3; padding-inline: var(--inner) var(--end); border-left: 1px solid var(--line); background: var(--card); }
   .heading, #archive-title { font-size: 25px; }
   .more { display: none; }
-  #nothing { grid-area: 2 / 1; padding: var(--l) var(--edge); }
+  /* In the middle of all the room beside the list, a little above its centre, and clear of the button at the end. */
+  #nothing { position: relative; grid-area: 2 / 1 / 4 / 3; grid-template-rows: auto; align-content: safe center; min-height: 0; padding: var(--l) var(--edge) max(12vh, 80px); overflow: hidden auto; }
+  #nothing-whose { position: absolute; top: var(--l); left: var(--edge); }
+  #nothing-picture { margin-top: 0; }
 
   #archive-view { grid-area: 2 / 1 / 4 / 3; min-height: 0; padding: var(--l) var(--rim) var(--l) var(--edge); overflow: hidden auto; }
   .back { height: 44px; margin-top: calc((1lh - 44px) / 2); }

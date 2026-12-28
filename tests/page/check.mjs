@@ -8,6 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createInterface } from "node:readline";
 import { Browser, until } from "./browser.mjs";
+import { calmChecks } from "./calm.mjs";
 import { drawnChecks } from "./drawn.mjs";
 import { endedChecks } from "./ended.mjs";
 import { explainChecks } from "./explain.mjs";
@@ -3595,6 +3596,8 @@ Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAl
 Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
 
 Object.assign(checks, sittingChecks({ board, browser, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }));
+
+Object.assign(checks, calmChecks({ board, push, openTab, fresh, settled, sendAll, sendAnswer, seconds, size, comeBack }));
 
 Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 

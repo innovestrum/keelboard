@@ -13,7 +13,7 @@ const OPENED = `(typeof opened === "undefined" ? null : (opened?.ask.id ?? null)
 const HASH = "location.hash";
 const ARCHIVED = `(document.getElementById("archive-view").offsetParent ? document.getElementById("archive-title").innerText : null)`;
 const HEARD = `document.getElementById("announcer").textContent`;
-const NOTHING = `(document.getElementById("nothing").offsetParent ? document.getElementById("nothing").innerText : "")`;
+const NOTHING = `(document.getElementById("nothing").offsetParent ? document.getElementById("nothing").innerText.replace(/\\s+/g, " ") : "")`;
 /** To the next and the previous ask, by the only keys that lead there. */
 const [PREVIOUS, NEXT] = [["ArrowUp", 38], ["ArrowDown", 40]];
 
@@ -151,7 +151,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
         await press(page, id, "remove");
         await page.until(`${id} is removed`, `!${cardOf(id)}`);
       }
-      assert.equal(await page.get(NOTHING), "There is no open ask from design.");
+      assert.equal(await page.get(NOTHING), "There is no open ask from design A new one comes in here by itself");
       await add(page, "p1", product);
       assert.deepEqual(await page.get(`[${OPENED}, ${LIST}, ${FILTER}]`), [null, {}, "All 4 art 1 [design] engineering 2 product 1"]);
       await choose(page, "All");

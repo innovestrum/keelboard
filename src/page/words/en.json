@@ -81,8 +81,11 @@
   "list.new": "New ask: {titles}",
   "list.notShown": "{title} (from {role}, not in the list now)",
   "list.notShownProject": "{title} (project {role}, not in the list now)",
-  "list.empty": "There is no open ask. A new one comes in here by itself.",
-  "list.emptyRole": "There is no open ask from {role}.",
+  "list.answered": "You have answered everything",
+  "list.empty": "There is no open ask",
+  "list.emptyRole": "There is no open ask from {role}",
+  "list.newOne": "A new one comes in here by itself",
+  "list.newAsk": "A new ask comes in here by itself",
   "list.waitingAll": {
     "one": "{n} ask waits",
     "other": "{n} asks wait"
@@ -98,7 +101,7 @@
     "one": "Still open: {n} ask",
     "other": "Still open: {n} asks"
   },
-  "list.emptyProject": "Nothing waits for you in this project right now. A new ask comes in here by itself.",
+  "list.emptyProject": "Nothing waits for you in this project right now",
   "roles.name": "Whose asks",
   "roles.all": "All",
   "project.none": "Unnamed project",

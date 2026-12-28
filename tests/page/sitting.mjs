@@ -8,13 +8,14 @@ import { cardOf, part, pressAt, tapAt } from "./templates.mjs";
 const OPENED = "(opened?.ask.id ?? null)";
 /** What the place without an open ask says, or nothing while it doesn't show. */
 const NOTHING = `(byId("nothing").offsetParent ? byId("nothing").innerText.replace(/\\s+/g, " ") : "")`;
-const EMPTY = "There is no open ask. A new one comes in here by itself.";
+const EMPTY = "There is no open ask A new one comes in here by itself";
+const ANSWERED = "You have answered everything A new ask comes in here by itself";
 const BUSY = { status: 503, body: `{"code":"busy"}` };
 
 export function sittingChecks({ board, browser, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }) {
   const go = (page, id) => page.get(`goToCard(${cardOf(id)})`);
   const ATTENDED = `[${NOTHING}, ${OPENED}, document.activeElement.id, location.hash]`;
-  const isEnd = [EMPTY, null, "nothing", ""];
+  const isEnd = [ANSWERED, null, "nothing", ""];
   const atEnd = (page) => page.until("the place says that no ask is open", `${NOTHING} !== ""`);
 
   async function boardOf(asks, { tab, ...fields } = {}) {
@@ -222,7 +223,7 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await page.get(`opened.pick("b")`);
       await sendAll(page);
       await atEnd(page);
-      assert.deepEqual(await page.get(`[${LATER}, document.activeElement.id, byId("nothing-text").innerText]`), ["1 for later", "nothing", EMPTY]);
+      assert.deepEqual(await page.get(`[${LATER}, document.activeElement.id, byId("nothing-text").innerText]`), ["1 for later", "nothing", "There is no open ask"]);
       await page.load();
       await atEnd(page);
       assert.equal(await page.get(LATER), "1 for later");
@@ -280,7 +281,7 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await page.get(`${part("one", "explain")}.click()`);
       await page.until("it is sent back", `${cardOf("one")}.isSentBack`);
       await atEnd(page);
-      assert.deepEqual(await page.get(ATTENDED), isEnd);
+      assert.deepEqual(await page.get(ATTENDED), [EMPTY, null, "nothing", ""]);
       return page;
     },
 
@@ -686,13 +687,13 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await page.get(`goTo(archiveHome()); goTo("")`);
       assert.equal(await page.get(OPENED), null);
       await page.get("goProject(null)");
-      assert.equal(await page.get(NOTHING), EMPTY);
+      assert.equal(await page.get(NOTHING), ANSWERED);
 
       const roles = await boardOf([["one"], ["two", { role: "design" }]]);
       await roles.get(`showOnly("design"); opened.pick("a")`);
       await sendAll(roles);
       await atEnd(roles);
-      assert.equal(await roles.get(NOTHING), "There is no open ask from design.");
+      assert.equal(await roles.get(NOTHING), "There is no open ask from design A new one comes in here by itself");
       await roles.get(`showOnly("")`);
       assert.equal(await roles.get(OPENED), "one");
       await page.close();

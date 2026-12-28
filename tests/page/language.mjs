@@ -30,11 +30,11 @@ const OWN = {
 const SPOKEN = {
   uk: {
     door: "Вхід", counts: { 1: "1 питання чекає на вас", 2: "2 питання чекають на вас", 5: "5 питань чекають на вас", 11: "11 питань чекають на вас", 21: "21 питання чекає на вас" },
-    all: "Усі", empty: "Відкритих питань немає. Нове з'явиться тут саме.", frame: ["Рекомендовано", "Було", "Стало"],
+    all: "Усі", empty: "Відкритих питань немає Нове з'явиться тут саме", frame: ["Рекомендовано", "Було", "Стало"],
   },
   ru: {
     door: "Вход", counts: { 1: "1 вопрос ждёт вас", 2: "2 вопроса ждут вас", 5: "5 вопросов ждут вас", 11: "11 вопросов ждут вас", 21: "21 вопрос ждёт вас" },
-    all: "Все", empty: "Открытых вопросов нет. Новый появится здесь сам.", frame: ["Рекомендуется", "Было", "Стало"],
+    all: "Все", empty: "Открытых вопросов нет Новый появится здесь сам", frame: ["Рекомендуется", "Было", "Стало"],
   },
 };
 
@@ -60,7 +60,7 @@ export function languageChecks({ browser, board, push, openTab, fresh, settled, 
     await nothingEnglish(door, "a wrong key");
     await signIn(door, await board("key"));
     await door.until("nothing waits", `document.getElementById("nothing").offsetParent !== null`);
-    assert.equal(await door.get(`document.getElementById("nothing").innerText`), says.empty);
+    assert.equal(await door.get(`document.getElementById("nothing").innerText.replace(/\\s+/g, " ")`), says.empty);
     await nothingEnglish(door, "an empty board");
     await door.close();
 

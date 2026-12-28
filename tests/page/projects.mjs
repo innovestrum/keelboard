@@ -207,7 +207,7 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       assert.match(await page.get(NOTHING), /Project mug /);
       await key(page, "KeyP");
       await page.get(`[...document.querySelectorAll("#chooser .go")].at(-2).click()`);
-      assert.deepEqual(await page.get(`[${NAME}, ${COUNT}, ${NOTHING}]`), ["bar", "Nothing waits", "BAProject bar Nothing waits for you in this project right now. A new ask comes in here by itself. Next: Guest shop, 1 ask"]);
+      assert.deepEqual(await page.get(`[${NAME}, ${COUNT}, ${NOTHING}]`), ["bar", "Nothing waits", "BAProject bar Nothing waits for you in this project right now A new ask comes in here by itself Next: Guest shop, 1 ask"]);
       assert.equal(await page.get(MARKS), "All GS CL [BA] +1");
       await click(page, "#nothing-next");
       assert.deepEqual(await page.get(`[${NAME}, ${OPENED}]`), ["Guest shop", "q1"]);
