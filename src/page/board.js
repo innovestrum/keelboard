@@ -168,6 +168,7 @@ let ledAt = -Infinity;
  * archive, or is about to remove an ask. `focused` had the focus before the board was read. `wasLost`: the answer from here has arrived after all.
  */
 function leadOn({ wasLost }, focused) {
+  if (wasLost) hasAnswered = opened.answered && !opened.isSentBack && !isAnyLeft();
   if (place().archive) return false;
   if (fullStage() || (isInFront() && !arrived && (asking || isText(focused) || focused.matches(".stage .frame")))) return false;
   const from = opened;
@@ -179,7 +180,6 @@ function leadOn({ wasLost }, focused) {
   ledAt = performance.now();
   if (!next) {
     playsNext = true;
-    if (wasLost) hasAnswered = from.answered && !from.isSentBack;
     openNothing(isAtIt, true);
   } else if (isAtIt) goToCard(next, true);
   else {

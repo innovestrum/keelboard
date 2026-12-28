@@ -139,6 +139,19 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
           await settledThere(id);
           await page.get(`goTo(""); readAgain()`);
         }],
+        "an answer from the archive whose reply was lost": [ANSWERED, async (id) => {
+          await page.get("goTo(archiveHome())");
+          await page.until("the archive shows", "place().archive");
+          await pick();
+          await page.intercept("*/api/answers", async () => {
+            await sendAnswer(id, { choice: "a" });
+            return "lost";
+          });
+          await sendAll(page);
+          await page.until("the page knows that it has arrived", `!busy && ${cardOf(id)}.answered`);
+          await page.intercept("*/api/answers", () => null);
+          await page.get(`goTo(""); readAgain()`);
+        }],
         "an answer that was looked at again": [ANSWERED, async (id) => {
           await answer(page);
           plays++;
@@ -232,6 +245,13 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       assert.equal(await page.get("opened?.ask.id"), "one");
       await comeBack(page);
       await isQuiet("an ended ask has left", 2);
+      // A page that is loaded in the archive.
+      await page.get("goTo(archiveHome())");
+      await page.reload();
+      await page.until("the board is there", "started && place().archive");
+      await page.get(`goTo("")`);
+      await page.until("the place shows", `!byId("nothing").hidden`);
+      await isQuiet("the owner comes from the archive that they have loaded", 0);
       return page;
     },
 
