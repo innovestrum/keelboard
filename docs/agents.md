@@ -155,6 +155,7 @@ claude plugin install keelboard@keelboard
 | Claude Code opens in a project | The board starts, if it doesn't run. If it can't, one line says why. Claude hears [which answers others have left](#say-which-role-it-is) |
 
 - **What counts as a question** at the end of a message: that it ends with a question mark, with its options below or one short sentence after it, in any language that has such a mark. One further up, or in quotation marks, isn't found. "What can I help you with?" is.
+- **If Claude has put up several asks itself,** it names each in the chat with its link and is told not to close with a question about them. If it does so all the same, the board has one more: remove that one.
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
 - **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that neither the `keelboard` on the `PATH` nor the one in `~/.local/bin` is new enough, or that there is none.
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).

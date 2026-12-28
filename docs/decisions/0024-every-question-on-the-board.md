@@ -7,6 +7,7 @@
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): an answer to an ask of a closed session wakes it. The questions of [a session of the desktop app that the board has woken](0029-an-answer-wakes-a-closed-session.md#sessions-of-the-desktop-app-216) stay on the board when it ends, and one that is only opened there, or in an editor, gets an answer that comes then with the first word
 - Changed by #232, accepted (owner, 2026-12-27, [#232 decision](https://github.com/innovestrum/keelboard/issues/232#issuecomment-8123820124): the board should have the buttons too): a question gets the buttons that the desktop app puts under it, [below](#the-buttons-of-the-desktop-app-232)
 - Changed by #232 too (accepted, owner, 2026-12-27, [#232](https://github.com/innovestrum/keelboard/issues/232#issuecomment-8124402272)): of the questions at the end of a message, the board has only the last one of each session. Before, one that nobody had answered stayed until the owner wrote in the chat
+- Changed by #245 (the owner's idea, 2026-12-27, and chosen by the trial that they asked for, [#245](https://github.com/innovestrum/keelboard/issues/245)): Claude is told not to close with a question about asks that are up, [below](#several-asks-in-one-message-245)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -111,6 +112,25 @@ An ask of `push`, of a new template or of a rule had nobody who waited for its a
 - **A session that was closed** when the answer came, by `/exit`, a crash or a restart of the computer, hears of it when it is opened again with `--resume`, `--continue` or `/resume`, without a word of the owner's: Claude Code lets this hook begin a turn at the start of a session too (tried with 2.1.358). It waits up to 20 s for the board, which the hook beside it is just starting, and then for the asks that are still open. Waking one that stays closed is step 3c.
 - **No wait** where a role or a token is set: there the board doesn't know which session has asked, and the agent waits itself, as this repository's coordinator does. None in `claude -p`, as above, and none with a board from before this.
 
+### Several asks in one message (#245)
+
+Claude put three asks up, named each in the chat with its link, and closed with "Which option do you take in each?". The hook took that for one more question. The owner answered the three, and the fourth stayed.
+
+**The MCP server's instructions and the skill say it to Claude:** a line for each ask with its link, then that they wait, and no "Which do you choose?". The hook's check stays as it is and looks for a link right beside the question only.
+
+Tried on 2026-12-28 with blank agents, `claude -p` with Opus and Sonnet and an owner's rule to end with a ❓ question; each last message then went through the real hook. The wider check wasn't built, but worked out from the messages of the first column:
+
+| | As it was | A wider check: any link to an ask of this turn | The final words |
+|---|---|---|---|
+| Sums up its asks: one more on the board | 3 of 8 | 0 of 8 | 0 of 8 |
+| Sums up two, and asks something else: that is missing on the board | 2 of 3 | 3 of 3 | 0 of 6 |
+
+- **Why the check isn't wider:** it can't tell a question about the asks from another one in the same message, and drops both. A question that is missing is worse than one too many.
+- **The words matter.** With six other wordings, such as "never close with a question about them", 9 of 24 summaries still closed with one, and 8 of those got onto the board. The sentence of the first trial had none of 7, but a near copy of it 1 of 4. With the example of the question that isn't to be asked it was none of 14. "Even if a rule wants a question" did as well, none of 6, but the owner's own rules aren't ours to overrule.
+- **The sentence between the list and the end has a use too.** Where the last link stood right above another question, today's check dropped that question.
+- **It is a rule, and Claude can miss it.** Then the board has one ask too many, as before.
+- Not tried: the desktop app, whose box can add a question of its own; a client without the skill; an ask that Claude comes back to in a later turn.
+
 ### When the board doesn't have it
 
 The line then says so, in the same place: `Not on the board: it doesn't answer, see \`keelboard doctor\``. With `AskUserQuestion` it is in the question, where the address would be. For a question in a text it comes once, also if Claude comes back to it: an empty file in the system's temporary directory remembers that, until the board has the question. It never holds a turn: half a second at most for a board that says nothing. A project that isn't connected gets no line.
@@ -130,7 +150,7 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 ## Rejected
 
 - **To send Claude back** (`decision: "block"`), so that it asks with the tool or `push`. It would be a better ask, with options. But it costs a turn, and the chat has the question twice.
-- **A rule only.** It was there, see above.
+- **A rule only.** It was there, see above. For [asks that are up](#several-asks-in-one-message-245) there is one: a miss costs one ask too many there, and no question.
 - **To hold the turn open until the board answers.** The owner could write nothing in the chat meanwhile.
 - **A model that judges the message** (a hook of the type `prompt`): tokens at the end of each turn.
 - **To ask Claude after each message whether that was the answer:** tokens again, for a case that is rare.
