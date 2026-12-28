@@ -1,0 +1,15 @@
+{
+  "title": "Free delivery",
+  "question": "From which amount do we deliver for free?",
+  "why": "A parcel costs more from January.",
+  "options": [],
+  "template": "free-delivery",
+  "data": {
+    "label": "Free delivery from",
+    "suggested": 50,
+    "steps": [
+      {"value": 20, "orders": 88, "cost": 9200}, {"value": 30, "orders": 71, "cost": 6800}, {"value": 40, "orders": 55, "cost": 4700},
+      {"value": 50, "orders": 41, "cost": 3100}, {"value": 60, "orders": 27, "cost": 1900}, {"value": 70, "orders": 16, "cost": 1100}
+    ]
+  }
+}

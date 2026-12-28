@@ -27,6 +27,8 @@
   .says { margin: 8px 0; color: var(--ok); font-weight: 700; }
   .says.bad { color: var(--danger); }
   #drag { margin: 12px 0 0; color: var(--muted); }
+  /* Side by side on a phone too: one below the other, nobody sees both open. */
+  @media (max-width: 460px) { .ways { grid-template-columns: repeat(2, 1fr); gap: 10px; } svg text { font-size: 18px; } .you text { font-size: 15px; } }
 </style>
 <div class="top"><button type="button" id="play"></button><input type="range" id="open" min="0" max="100" value="0"></div>
 <div class="ways"></div>

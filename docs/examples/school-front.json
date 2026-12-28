@@ -1,0 +1,17 @@
+{
+  "title": "The school's front",
+  "question": "In which colour do we paint the front?",
+  "why": "The painter buys the paint this week.",
+  "options": [
+    {"key": "a", "label": "Dark green", "detail": "Quiet by day, and nearly black in the evening."},
+    {"key": "b", "label": "Yellow", "detail": "Bright by day, and still warm in the evening."},
+    {"key": "c", "label": "Light blue", "detail": "Friendly by day, and grey in the evening."}
+  ],
+  "recommended": "b",
+  "template": "school-front",
+  "data": {
+    "sign": "Music school",
+    "colours": [{"option": "a", "wall": "#2f5f53", "trim": "#f2e8d3"}, {"option": "b", "wall": "#e3ab3f", "trim": "#4a2f1b"}, {"option": "c", "wall": "#a9c9de", "trim": "#2c3f57"}],
+    "texts": {"day": "By day", "evening": "In the evening"}
+  }
+}

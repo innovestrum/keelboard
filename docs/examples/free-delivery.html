@@ -10,34 +10,68 @@
   output { display: block; font-size: 1.5rem; font-weight: 700; }
   input { width: 100%; margin: .75rem 0 .25rem; accent-color: var(--accent); }
   .ends { display: flex; justify-content: space-between; margin-bottom: 1rem; color: var(--muted); }
-  .row { display: flex; justify-content: space-between; margin: 1.25rem 0 .4rem; }
-  .bar { height: .75rem; border-radius: .4rem; background: var(--soft); }
-  .bar i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+  #charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; align-items: end; margin-top: 1.25rem; }
+  .row span { display: block; color: var(--muted); }
+  .row strong { font-size: 1.5rem; }
+  .bars { display: flex; gap: 5px; height: 150px; margin-top: .25rem; }
+  .bar { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: end; color: var(--muted); font-size: 12px; text-align: center; }
+  .bar i { margin-bottom: 2px; border-radius: 5px 5px 0 0; background: var(--line); }
+  /* One line in any font: a second one would lift its bar. */
+  .bar span { align-self: center; white-space: nowrap; }
+  .many { gap: 1px; }
+  .bar.on { color: var(--text); font-weight: 700; }
+  .bar.on i { background: var(--accent); }
 </style>
 <output id="value" for="slider"></output>
 <div id="gone" role="status"></div>
 <input id="slider" type="range" min="0" step="1">
 <div class="ends"><span id="least"></span><span id="most"></span></div>
 <button type="button" id="take"></button>
-<div class="row"><span>Orders with free delivery</span><strong id="orders"></strong></div>
-<div class="bar"><i id="orders-bar"></i></div>
-<div class="row"><span>Cost for the shop in a year</span><strong id="cost"></strong></div>
-<div class="bar"><i id="cost-bar"></i></div>
+<div id="charts"></div>
 <script>
   const byId = (id) => document.getElementById(id);
   const { label, suggested, steps } = ask.data;
   const slider = byId("slider");
   const euro = (n) => `€${n.toLocaleString("en")}`;
-  const highest = Math.max(...steps.map((step) => step.cost));
+  const add = (parent, tag, cls, text = "") => {
+    const made = document.createElement(tag);
+    made.className = cls;
+    made.textContent = text;
+    parent.append(made);
+    return made;
+  };
+
+  /** On a phone a chart has room for about 24 letters below its bars. Without them, the number above still says which one it is. */
+  const isLabelled = steps.length * Math.max(...steps.map((step) => euro(step.value).length)) <= 24;
+
+  /** A bar for each step, so that the owner sees what the next one would change. */
+  function chart(name, of, say) {
+    const box = add(byId("charts"), "div", ""), row = add(box, "div", "row");
+    add(row, "span", "", name);
+    const now = add(row, "strong", ""), bars = add(box, "div", isLabelled ? "bars" : "bars many");
+    bars.setAttribute("aria-hidden", "true");
+    const most = Math.max(...steps.map(of));
+    const each = steps.map((step) => {
+      const bar = add(bars, "div", "bar");
+      add(bar, "i", "").style.height = `${(of(step) / most) * 80}%`;
+      if (isLabelled) add(bar, "span", "", euro(step.value));
+      return bar;
+    });
+    return () => {
+      now.textContent = say(of(steps[slider.value]));
+      each.forEach((bar, at) => bar.classList.toggle("on", at === Number(slider.value)));
+    };
+  }
+  const charts = [
+    chart("Orders with free delivery", (step) => step.orders, (n) => `${n} of 100`),
+    chart("Cost in a year", (step) => step.cost, euro),
+  ];
 
   function show() {
-    const { value, orders, cost } = steps[slider.value];
+    const { value } = steps[slider.value];
     byId("value").textContent = `${label} ${euro(value)}`;
     slider.setAttribute("aria-valuetext", euro(value));
-    byId("orders").textContent = `${orders} of 100`;
-    byId("orders-bar").style.width = `${orders}%`;
-    byId("cost").textContent = euro(cost);
-    byId("cost-bar").style.width = `${(cost / highest) * 100}%`;
+    for (const draw of charts) draw();
   }
 
   function answer() {

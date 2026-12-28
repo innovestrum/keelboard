@@ -1,0 +1,122 @@
+<!doctype html>
+<title>Work that takes days: move its beginning, and see what is closed when, and on which days it matters. One option for each way to do it</title>
+<script type="application/json" id="example">
+{"from": "2027-03-08", "days": 28, "begin": "2027-03-08", "fixed": [{"name": "Spring fair", "from": "2027-03-13", "days": 2}],
+  "plans": [{"option": "a", "days": 6, "state": "closed"}, {"option": "b", "days": 10, "state": "half"}],
+  "texts": {"begin": "Begin on", "closed": "closed", "half": "half open", "open": "open", "clear": "Nothing falls on a special day", "gone": "is no longer possible. Choose again.", "language?": "en"}}
+</script>
+<style>
+  output { display: block; font-size: 1.25rem; font-weight: 700; }
+  input { display: block; width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
+  .axis { position: relative; height: 44px; margin: 4px 13px 0; color: var(--muted); font-size: 13px; }
+  .axis span { position: absolute; white-space: nowrap; }
+  .axis .week { bottom: 2px; }
+  .axis .name { top: 0; transform: translateX(-50%); color: var(--text); font-weight: 700; }
+  button.plan { display: block; width: 100%; margin: 0 0 10px; padding: 9px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  button.plan[aria-pressed=true] { border-color: var(--accent); background: var(--soft); }
+  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; }
+  .head b { font-weight: 600; }
+  .head small { color: var(--ok); font-size: 14px; }
+  .head span { color: var(--muted); font-size: 14px; }
+  .says { margin: 0; color: var(--ok); font-size: 14px; font-weight: 700; }
+  .says.half { color: var(--warn); background: none; }
+  .says.closed { color: var(--danger); background: none; }
+  .track { position: relative; height: 28px; margin: 6px 0; border-radius: 6px; background: color-mix(in srgb, var(--ok) 22%, var(--card)); overflow: hidden; }
+  .track > * { position: absolute; top: 0; bottom: 0; }
+  .work { box-sizing: border-box; }
+  .name-of { left: 0; z-index: 1; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .name-of span { margin-left: 5px; padding: 0 5px; border-radius: 4px; }
+  .name-of.closed, .name-of.half { background: none; }
+  .name-of.half span { background: var(--card); }
+  .closed { background: var(--muted); color: var(--card); }
+  .half { background: repeating-linear-gradient(-45deg, var(--line) 0 6px, var(--card) 6px 12px); }
+  /* Open by day, with work at night. */
+  .work.open { border-bottom: 5px solid var(--muted); }
+  .day { border: 2px solid var(--ok); border-radius: 4px; }
+  .day.half { border-color: var(--warn); background: none; }
+  .day.closed { border-color: var(--danger); background: var(--danger); }
+  @media (max-width: 460px) { .name-of { font-size: 12px; } .name-of span { margin-left: 2px; padding: 0 3px; } }
+</style>
+<output id="begin" for="slider"></output>
+<div id="gone" role="status"></div>
+<input id="slider" type="range" min="0" step="1">
+<div class="axis"></div>
+<div id="plans"></div>
+<script>
+  const DAY = 86400000;
+  const { from, days, begin, fixed, plans, texts } = ask.data;
+  const slider = document.getElementById("slider"), axis = document.querySelector(".axis");
+  const add = (parent, tag, cls, text) => {
+    const made = document.createElement(tag);
+    made.className = cls;
+    if (text !== undefined) made.textContent = text;
+    parent.append(made);
+    return made;
+  };
+  // Days are counted from the first one of the calendar, in UTC: no clock change can shift them.
+  const dayOf = (date) => Math.round((Date.parse(date) - Date.parse(from)) / DAY);
+  const dateOf = (day) => new Date(Date.parse(from) + day * DAY);
+  const say = (day, form) => dateOf(day).toLocaleDateString(texts.language ?? "en-GB", { timeZone: "UTC", ...form });
+  const place = (node, day, length) => { node.style.left = `${(day / days) * 100}%`; if (length) node.style.width = `${(length / days) * 100}%`; };
+
+  for (let day = 0; day < days; day += 7) place(add(axis, "span", "week", say(day, { day: "numeric", month: "short" })), day);
+  for (const { name, from, days } of fixed) place(add(axis, "span", "name", name), dayOf(from) + days / 2);
+
+  const cards = plans.map((plan) => {
+    const button = add(document.getElementById("plans"), "button", "plan");
+    button.type = "button";
+    const option = ask.options.find(({ key }) => key === plan.option);
+    const head = add(button, "div", "head");
+    add(head, "kb-key", "").setAttribute("option", plan.option);
+    add(head, "b", "", option?.label ?? plan.option);
+    if (plan.option === ask.recommended) add(head, "small", "", ask.labels.recommended);
+    add(head, "span", "", option?.detail ?? "");
+    const track = add(button, "div", "track"), says = add(button, "p", "says");
+    button.onclick = () => { ask.answer({ choice: plan.option }); show(); };
+    return { plan, button, track, says };
+  });
+
+  function show() {
+    const first = Number(slider.value), told = say(first, { weekday: "long", day: "numeric", month: "long" });
+    document.getElementById("begin").textContent = `${texts.begin} ${told}`;
+    slider.setAttribute("aria-valuetext", told);
+    for (const { plan, button, track, says } of cards) {
+      button.setAttribute("aria-pressed", plan.option === ask.current.choice);
+      track.replaceChildren();
+      place(add(track, "div", `work ${plan.state}`), first, plan.days);
+      const name = add(track, "div", `name-of ${plan.state}`);
+      add(name, "span", "", texts[plan.state]);
+      place(name, first);
+      const met = [];
+      for (const one of fixed) {
+        // Only the days on which both are.
+        const start = Math.max(first, dayOf(one.from)), end = Math.min(first + plan.days, dayOf(one.from) + one.days);
+        place(add(track, "div", "day"), dayOf(one.from), one.days);
+        if (end <= start) continue;
+        place(add(track, "div", `day ${plan.state}`), start, end - start);
+        met.push(`${one.name}: ${texts[plan.state]}${end - start < one.days ? ` (${end - start}/${one.days})` : ""}`);
+      }
+      says.className = met.length ? `says ${plan.state}` : "says";
+      says.textContent = met.length ? met.join(", ") : texts.clear;
+    }
+  }
+
+  /** The day that is marked, or the agent's while none is. A correction can leave it outside the calendar. */
+  function draw() {
+    const marked = ask.current.data?.begin && dayOf(ask.current.data.begin);
+    const isGone = marked !== undefined && (marked < 0 || marked > slider.max);
+    document.getElementById("gone").textContent = isGone ? `${say(marked, { weekday: "long", day: "numeric", month: "long" })} ${texts.gone}` : "";
+    slider.value = isGone ? dayOf(begin) : (marked ?? dayOf(begin));
+    show();
+  }
+  slider.max = days - Math.max(...plans.map((plan) => plan.days));
+  slider.setAttribute("aria-label", texts.begin);
+  slider.oninput = () => {
+    document.getElementById("gone").textContent = "";
+    show();
+    ask.answer({ words: document.getElementById("begin").textContent, data: { begin: dateOf(Number(slider.value)).toISOString().slice(0, 10) } });
+  };
+  ask.covers = plans.map((plan) => plan.option);
+  ask.onchange = draw;
+  draw();
+</script>

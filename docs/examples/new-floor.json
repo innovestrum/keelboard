@@ -1,0 +1,20 @@
+{
+  "title": "The new floor",
+  "question": "How do we lay the new floor?",
+  "why": "The floor layer has time from 8 March.",
+  "options": [
+    {"key": "a", "label": "All at once", "detail": "€3,000. One week, and nobody can come in."},
+    {"key": "b", "label": "In two halves", "detail": "€3,600. Ten days, with half of the tables."},
+    {"key": "c", "label": "At night", "detail": "€5,200. Two weeks, and open every day."}
+  ],
+  "recommended": "b",
+  "template": "new-floor",
+  "data": {
+    "from": "2027-03-08",
+    "days": 28,
+    "begin": "2027-03-08",
+    "fixed": [{"name": "Spring fair", "from": "2027-03-13", "days": 2}, {"name": "Easter", "from": "2027-03-27", "days": 3}],
+    "plans": [{"option": "a", "days": 7, "state": "closed"}, {"option": "b", "days": 10, "state": "half"}, {"option": "c", "days": 14, "state": "open"}],
+    "texts": {"begin": "Begin on", "closed": "closed", "half": "half open", "open": "open", "clear": "No special day is lost", "gone": "is no longer possible. Choose again."}
+  }
+}

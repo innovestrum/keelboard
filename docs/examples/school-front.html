@@ -1,0 +1,75 @@
+<!doctype html>
+<title>The front of a house in several colours, between its neighbours, by day and in the evening. One option for each colour</title>
+<script type="application/json" id="example">
+{"sign": "Music school", "colours": [{"option": "a", "wall": "#2f5f53", "trim": "#f2e8d3"}, {"option": "b", "wall": "#e0a83c", "trim": "#4a2f1b"}],
+  "neighbours?": ["#a8654c", "#b9bcc0"], "texts": {"day": "By day", "evening": "In the evening"}}
+</script>
+<style>
+  :root { --night: 0; }
+  svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .wall { fill: var(--wall); }
+  .trim { fill: var(--trim); }
+  .dusk { fill: #101a3c; opacity: calc(var(--night) * .64); mix-blend-mode: multiply; }
+  .light { opacity: var(--night); }
+  .sign { font-size: 21px; font-weight: 700; text-anchor: middle; fill: var(--wall); }
+  .when { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; }
+  .when input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
+  .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .picks i { display: block; height: 20px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; }
+  @media (max-width: 460px) { .picks { grid-template-columns: 1fr; } .picks > div { display: grid; grid-template-columns: 28px 1fr; gap: 8px; } .picks i { height: auto; margin: 0; } }
+</style>
+<svg viewBox="0 0 520 250" role="img">
+  <defs><radialGradient id="glow"><stop offset="0" stop-color="#ffd98a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient></defs>
+  <path fill="#bfdcee" d="M0 0h520v250H0z"/>
+  <path id="left" d="M0 62h128v158H0z"/><path id="right" d="M392 40h128v180H392z"/>
+  <path fill="#5b4a44" d="M0 62 L20 38 H128 V62z"/><path fill="#6a6f76" d="M392 40h128v-10H392z"/>
+  <g fill="#dfe8ec" stroke="#fff" stroke-width="4"><path d="M22 86h32v42H22zM76 86h32v42H76zM22 154h32v42H22zM76 154h32v66H76z"/><path d="M412 64h32v42h-32zM468 64h32v42h-32zM412 138h32v42h-32zM468 138h32v82h-32z"/></g>
+  <path class="wall" d="M128 34h264v186H128z"/>
+  <path class="trim" d="M122 26h276v12H122zM122 112h276v6H122zM128 212h264v8H128z"/>
+  <path class="trim" d="M158 50h44v52h-44zM238 50h44v52h-44zM318 50h44v52h-44zM142 126h86v76h-86zM292 126h86v76h-86zM240 126h40v94h-40z"/>
+  <path fill="#cfe0e6" d="M163 55h34v42h-34zM243 55h34v42h-34zM323 55h34v42h-34zM147 151h76v46h-76zM297 151h76v46h-76z"/>
+  <path class="wall" d="M245 131h30v89h-30z"/><path fill="#cfe0e6" d="M250 154h20v26h-20z"/>
+  <path fill="#6d7278" d="M0 220h520v30H0z"/><path fill="#a9adb2" d="M0 220h520v7H0z"/>
+  <path fill="#34383d" d="M429 122h4v100h-4zM422 108h18v16h-18z"/>
+  <path class="dusk" d="M0 0h520v250H0z"/>
+  <g class="light">
+    <path fill="#ffd98a" d="M163 55h34v42h-34zM243 55h34v42h-34zM147 151h76v46h-76zM297 151h76v46h-76zM24 88h28v38H24zM470 66h28v38h-28zM424 110h14v12h-14zM250 154h20v26h-20z"/>
+    <circle cx="431" cy="116" r="62" fill="url(#glow)"/><ellipse cx="185" cy="206" rx="70" ry="30" fill="url(#glow)"/><ellipse cx="335" cy="206" rx="70" ry="30" fill="url(#glow)"/>
+  </g>
+  <g fill="#23262b"><path d="M156 197v-33h12v15h10v5h-3v13zM184 197v-9h15v9h-3v-5h-9v5z"/><circle cx="194" cy="165" r="5"/><path d="M178 178l12-6q9-2 9 6v11h-11v-9l-9 2z"/><circle cx="318" cy="163" r="5"/><path d="M311 197v-19q0-8 7-8t7 8v19zM324 174l14-5 1 3-14 6zM349 197v-20l-9-12 3-2 9 12v22z"/></g>
+  <path class="trim" d="M142 122h236v27H142z"/><text class="sign" x="260" y="143"></text>
+</svg>
+<div class="when"><span id="day"></span><input id="slider" type="range" min="0" max="100" value="0"><span id="evening"></span></div>
+<div class="picks"></div>
+<script>
+  const byId = (id) => document.getElementById(id);
+  const { sign, colours, neighbours = ["#a8654c", "#b9bcc0"], texts } = ask.data;
+  const slider = byId("slider"), house = document.querySelector("svg");
+
+  function show() {
+    // Before a press the house has the colour that the agent recommends.
+    const seen = [ask.current.choice, ask.recommended].map((key) => colours.find((one) => one.option === key)).find(Boolean) ?? colours[0];
+    house.style.setProperty("--wall", seen.wall);
+    house.style.setProperty("--trim", seen.trim);
+    house.style.setProperty("--night", slider.value / 100);
+    house.setAttribute("aria-label", `${sign}: ${ask.options.find((option) => option.key === seen.option)?.label ?? seen.option}`);
+  }
+
+  for (const { option, wall } of colours) {
+    const pick = document.createElement("div"), colour = document.createElement("i"), button = document.createElement("kb-pick");
+    colour.style.background = wall;
+    button.setAttribute("option", option);
+    button.addEventListener("click", show);
+    pick.append(colour, button);
+    document.querySelector(".picks").append(pick);
+  }
+  byId("left").style.fill = neighbours[0];
+  byId("right").style.fill = neighbours[1];
+  document.querySelector(".sign").textContent = sign;
+  for (const id of ["day", "evening"]) byId(id).textContent = texts[id];
+  slider.setAttribute("aria-label", `${texts.day} – ${texts.evening}`);
+  slider.oninput = show;
+  ask.covers = colours.map((one) => one.option);
+  ask.onchange = show;
+  show();
+</script>
