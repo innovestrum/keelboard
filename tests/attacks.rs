@@ -53,6 +53,9 @@ const WRITES: [&str; 8] = [
     "/api/sign-out",
 ];
 
+/// The same at the outside door only.
+const SIGN_IN: [&str; 3] = ["/api/sign-in", "/api/device-code", "/api/sign-ins/seen"];
+
 /// The program with one ask, `q`, one file, a signed-in owner and a role with a token.
 struct Attacked {
     server: Option<Process>,
@@ -92,13 +95,14 @@ impl Attacked {
         self.server.as_ref().unwrap().outside
     }
 
-    /// The whole board as the owner sees it, without the time.
+    /// What an attacker could change. The backups and the time move by themselves.
     fn state(&self) -> Value {
         let reply = send(self.home(), "GET /api/board", &["Host: localhost"]);
         let (_, body) = reply.split_once("\r\n\r\n").unwrap();
-        let mut board: Value = serde_json::from_str(body).unwrap();
-        assert!(board.as_object_mut().unwrap().remove("now").is_some());
-        board
+        let board: Value = serde_json::from_str(body).unwrap();
+        let parts = ["cursor", "asks", "answers", "signIns"].map(|part| board[part].clone());
+        assert!(!parts.contains(&Value::Null), "{board}");
+        json!(parts)
     }
 }
 
@@ -140,9 +144,10 @@ fn under_another_name_or_from_another_site_not_even_the_owners_sign_in_opens_any
     let key = board.owner.header();
     let lines = READS.into_iter().chain([&*board.file]);
     let lines = lines.map(|path| format!("GET {path}"));
-    let lines: Vec<_> = lines
-        .chain(WRITES.map(|path| format!("POST {path}")))
-        .collect();
+    let both = lines.chain(WRITES.map(|path| format!("POST {path}")));
+    let both: Vec<_> = both.map(|line| (line, true)).collect();
+    let outside = SIGN_IN.map(|path| (format!("POST {path}"), false));
+    let lines = [&both[..], &outside].concat();
     for (headers, refused) in [
         (vec!["Host: evil.example:8080"], "421"),
         (vec!["Host: localhost.evil.example"], "421"),
@@ -156,8 +161,9 @@ fn under_another_name_or_from_another_site_not_even_the_owners_sign_in_opens_any
             "403",
         ),
     ] {
-        for line in &lines {
-            for (door, key) in [(board.home(), None), (board.outside(), Some(&*key))] {
+        for (line, is_at_home) in &lines {
+            let home = is_at_home.then_some((board.home(), None));
+            for (door, key) in [(board.outside(), Some(&*key))].into_iter().chain(home) {
                 let headers: Vec<_> = headers.iter().copied().chain(key).collect();
                 let reply = send(door, line, &headers);
                 assert_eq!(status(&reply), refused, "{line}, {headers:?}: {reply}");

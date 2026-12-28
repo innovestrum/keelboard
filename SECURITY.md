@@ -22,6 +22,7 @@ A way past one of these is a hole. Please report it.
 
 - **Whoever uses your computer can answer for you:** a person at it, another account on it, or a program, your agents included. An agent is told not to, but nothing stops one that wants to. The board writes down how each answer came, which shows a slip and not somebody who hides.
 - **Your board and its backups aren't encrypted.** Who can read your files can read them.
-- **Opened to your network without `https`,** the board can be overheard there, the key included.
+- **The port for your own computer, opened by mistake:** published to the network from Docker, or with a tunnel pointed at it. It asks for no key, and doesn't notice every such mistake. [Which port is for what](docs/run.md#who-gets-in).
+- **The other port, opened to your network without `https`:** whoever listens there can read along, the key included.
 
 [Who can reach what](docs/04-architecture.md#who-can-reach-what) has all of it, with the limits of older browsers.

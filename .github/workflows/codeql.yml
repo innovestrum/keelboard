@@ -1,6 +1,6 @@
 name: codeql
-# GitHub's CodeQL reads the code for known mistakes. What it finds on `main` is under Security, for those who may write
-# here; what a PR adds is said in the PR, and a serious one makes its check red.
+# GitHub's CodeQL reads the code for known mistakes. What a PR adds is said in the PR, and a serious one makes its check
+# red. What is on `main` is under Security, for those who may write here, and the job is red until it is dealt with.
 on:
   pull_request:
     branches: [main]
@@ -21,7 +21,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, javascript-typescript, rust]
+        # Rust takes three minutes, so no PR waits for it.
+        language: ${{ fromJSON(github.event_name == 'pull_request' && '["actions", "javascript-typescript"]' || '["actions", "javascript-typescript", "rust"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -42,3 +43,13 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
+      # Or nobody hears of it. Only the number of the findings: the log is public.
+      - name: Nothing is open on main
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: /language:${{ matrix.language }}
+        run: |
+          open=$(gh api --method GET "repos/$GITHUB_REPOSITORY/code-scanning/alerts" -f state=open -f tool_name=CodeQL \
+            -f ref=refs/heads/main -f per_page=100 --jq "[.[] | select(.most_recent_instance.category == env.CATEGORY)] | length")
+          [ "$open" = 0 ] || { echo "::error::$open to look at, under Security, Code scanning"; exit 1; }

@@ -40,7 +40,7 @@ claude --plugin-dir ./plugin          # with the installed keelboard plugin off,
 
 ## What CI runs
 
-The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code starts 15 of them with `pr-check` and the three of `codeql`, a push of documents alone 3; GitHub runs 20 at once for all of the organisation.
+The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code starts 14 of them with `pr-check` and the two of `codeql`, a push of documents alone 3, or 5 if the PR has code too; GitHub runs 20 at once for all of the organisation.
 
 **After a push of documents alone** the heavy jobs show as skipped. The first job, `changes`, has then found a commit that differs from what would be merged now only in documents and that GitHub has a green run for, with no job skipped. That commit is one of the PR's own that holds today's tip of `main`, or that tip itself. Anything else is a whole run: code pushed before that was red or never got to its end, a rebase, a `main` that has moved, no answer from GitHub. The summary of `changes` says which it was.
 
@@ -52,8 +52,9 @@ A document is `README.md`, `AGENTS.md`, `SECURITY.md`, a `.md` in `docs/` or `.c
 
 How somebody reports one: [`SECURITY.md`](../SECURITY.md). **One that can be used never gets into an issue, a PR or a commit before it is mended.** What an attacker would try, and which test holds against it, is the list at the top of [`tests/attacks.rs`](../tests/attacks.rs).
 
-- **`advisories` is red:** one of our crates has a known hole, nobody looks after it any more, or that version was withdrawn. The log names it and the version that is mended. GitHub mails that to the person who last changed the `cron` line. When nothing has happened in the repository for 60 days, it turns the workflow off, and somebody has to turn it on again. GitHub's own alerts are on too, but they name fewer of them, and none that nobody looks after.
-- **`codeql` says something in a PR:** real, and it is mended there. Not real, and it is dismissed under Security with the reason, so that it doesn't come again.
+- **`advisories` is red:** one of our crates has a known hole, nobody looks after it any more, or that version was withdrawn. The log names it and the version that is mended. GitHub mails that to the person who last changed the `cron` line. GitHub's own alerts are on too, but they name fewer of them, and none that nobody looks after.
+- **`codeql` found something:** real, and it is mended. Not real, and it is dismissed under Security with the reason, so that it doesn't come again. On a PR it doesn't read the Rust: a push of documents alone would wait three minutes for that in place of half a one.
+- **After 60 days without anything new in the repository** GitHub turns off both workflows, because they have a schedule. Somebody has to turn them on again.
 - **The actions of others stand in the workflows by their commit,** the version behind it, because a tag can be moved. Dependabot has the newer ones in one PR a month. A person reads what changed and puts `Refs #249` into its text; until then `pr-check` is red.
 - **The workflows for the usual mistakes,** by hand after a larger change: `uvx zizmor .`
 
