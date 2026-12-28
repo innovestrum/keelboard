@@ -14,9 +14,9 @@ const stopKey = ({ session, since }) => `${session} ${since}`;
 function takeStops({ asks, stopped = [] }) {
   const known = new Set(stops.map(stopKey));
   stops = stopped.map((one) => {
-    const [, project = ""] = /^([^:]*):/.exec(one.ask) ?? [];
+    const [, project = "", id = one.ask] = /^([^:]*):(.*)/.exec(one.ask) ?? [];
     // The owner may have deleted it from the archive.
-    return { ...one, of: asks.find(({ id }) => id === one.ask) ?? { id: one.ask, project, title: one.name ?? "", noRole: true } };
+    return { ...one, of: asks.find(({ id }) => id === one.ask) ?? { id: one.ask, project, title: one.name ?? id, noRole: true } };
   });
   if (!stops.length) isAtStops = false;
   const fresh = stops.filter((one) => !known.has(stopKey(one)));

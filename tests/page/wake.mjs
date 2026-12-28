@@ -47,7 +47,101 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
     return { page, say, send };
   }
 
+  /**
+   * The page with these asks, of which "one" is settled, and `stop`, which has the board say that its session stands
+   * still. `sent` has what the page tells the board of it.
+   */
+  async function openStopped(others, language) {
+    const base = await fresh({ home: "alone", language });
+    for (const id of ["one", ...others]) await push(id);
+    const page = await browser.open(base);
+    const sent = [];
+    let now = [];
+    await page.intercept(`${base}/api/*`, async ({ url, postData }) => {
+      if (url.endsWith("/stopped/seen")) {
+        sent.push(JSON.parse(postData));
+        now = [];
+        return { status: 204 };
+      }
+      if (!url.includes("/api/board")) return null;
+      const board = await (await fetch(`${base}/api/board`)).json();
+      Object.assign(board.asks.find(({ id }) => id === "one"), { status: "settled", settledAt: board.now });
+      return { body: JSON.stringify({ ...board, stopped: now }) };
+    });
+    await page.load();
+    await page.until("the board is there", "started");
+    const stop = async (stopped) => {
+      now = stopped;
+      await page.get("readAgain()");
+      await page.until("the page has it", `JSON.stringify(stops.map(({ since }) => since)) === ${JSON.stringify(JSON.stringify(stopped.map(({ since }) => since)))}`);
+    };
+    return { page, stop, sent };
+  }
+  const STOP = { session: SESSION, ask: "one", app: false, since: 1_798_000_000_000 };
+  const shows = (id) => `Boolean(byId("${id}").checkVisibility())`;
+  const TODO = `byId("stands").querySelector(".todo").innerText`;
+
   return {
+    async "a session that stands still has a row above the asks, moves none of them, and its press says what to do"() {
+      const { page, stop, sent } = await openStopped(["two", "three"]);
+      const at = () => page.get(`[opened.ask.id, opened.part.heading.getBoundingClientRect().top]`);
+      const before = await at();
+      assert.equal(await page.get(shows("stopped")), false, "nothing stands still");
+      await stop([STOP]);
+      assert.deepEqual(await at(), before);
+      assert.match(await page.get(`byId("stopped").innerText`), /Title one\s+Agent waits/);
+      assert.match(await page.get("document.title"), /^Agent needs you · /);
+      assert.match(await page.get(`byId("stopped-spoken").textContent`), /needs you: .*Title one/);
+
+      await page.get(`byId("stopped").querySelector("button").click()`);
+      await page.until("its place shows", shows("stands"));
+      assert.match(await page.get(TODO), /In a terminal: claude attach 1a6f0c1e$/);
+      assert.equal(await page.get(shows("nothing-picture")), false, "all is done, says the picture");
+      await stop([STOP]);
+      assert.equal(await page.get("opened"), null, "an update leads away from it");
+      // The next one that stops, and the first goes on.
+      await stop([{ ...STOP, app: true, since: STOP.since + 1 }]);
+      assert.match(await page.get(TODO), /Open the session in the Claude app and write “go on”\.$/);
+
+      await page.get(`byId("stands").querySelector("button").click()`);
+      await page.until("the next ask opens", `opened?.ask.id === "two"`);
+      assert.deepEqual(sent, [{ session: SESSION, since: STOP.since + 1 }]);
+      assert.equal(await page.get(shows("stopped")), false);
+      return page;
+    },
+
+    async "with no ask open the page says that a session stands still, and not that all is done"() {
+      const { page, stop } = await openStopped([]);
+      await page.until("all is done", shows("nothing-picture"));
+      await stop([STOP, { ...STOP, session: SESSION.replace("1a", "2b"), ask: "gone", name: "Prices", since: STOP.since + 1 }]);
+      assert.deepEqual(await page.get(`["stands", "nothing-picture", "nothing-text"].map((id) => byId(id).checkVisibility())`), [true, false, false]);
+      assert.equal(await page.get(`byId("count").innerText`), "No ask waits");
+      assert.match(await page.get(`byId("stands").innerText`), /Title one[^]*Prices[^]*claude attach 2b6f0c1e/);
+      await stop([]);
+      assert.deepEqual(await page.get(`["stands", "nothing-picture", "nothing-text"].map((id) => byId(id).checkVisibility())`), [false, true, true]);
+      return page;
+    },
+
+    async "that a session stands still is said in Ukrainian and Russian too, and fits a phone"() {
+      let page;
+      for (const language of ["uk", "ru"]) {
+        await page?.close();
+        const tab = await openStopped(["two"], language);
+        page = tab.page;
+        await size(page, 320);
+        for (const app of [false, true]) {
+          await tab.stop([{ ...STOP, app, since: STOP.since + Number(app) }]);
+          await page.get(`openCard([...cards.values()].find(({ ask }) => ask.id === "two"))`);
+          assert.equal(await page.get(shows("stopped")), true, "beside an ask");
+          await page.get("goToStops()");
+          const words = await page.get(`(() => { const n = byId("stands").cloneNode(true); n.querySelectorAll("code, bdi").forEach((c) => c.remove()); return n.textContent + byId("stopped").querySelector(".sub").textContent; })()`);
+          assert.doesNotMatch(words.replace(/Claude/g, ""), /[A-Za-z{}]/, language);
+          assert.equal(await page.get(`document.documentElement.scrollWidth > innerWidth`), false, language);
+        }
+      }
+      return page;
+    },
+
     async "a closed session: the owner reads that the answer wakes it, then what came of that"() {
       const { page, say, send } = await open({ state: "asleep" });
       await page.until("before the answer", `${HINT} === "The session that asked is closed. Your answer wakes it, and it goes on in the background."`);

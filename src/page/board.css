@@ -330,6 +330,7 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .stand .chip { margin-right: 6px; vertical-align: 1px; }
 .stand .after { line-height: 22px; text-wrap: balance; }
 .stand .todo { margin: var(--l) 0 var(--s); padding: var(--m) var(--l); border-radius: 8px; background: var(--warning-soft); color: var(--text); font-size: 15px; line-height: 24px; text-wrap: balance; }
+.stand code { white-space: nowrap; }
 .stand .problem:empty { display: none; }
 
 /* ---- where no ask is open: a picture (calm.js), and two lines below it ---- */

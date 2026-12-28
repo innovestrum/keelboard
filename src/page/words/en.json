@@ -191,6 +191,7 @@
   "heard.after.unknown": "Sent. The board has just started and doesn't know yet whether an agent is listening.",
   "stopped.names": "Agents that need you",
   "stopped.noAsk": "No ask waits",
+  "stopped.row": "Agent waits",
   "stopped.short": "Agent needs you",
   "stopped.spoken": "The agent has stopped and needs you: {title}.",
   "stopped.title": "The agent has stopped and needs you",
