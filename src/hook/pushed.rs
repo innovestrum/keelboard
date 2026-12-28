@@ -59,7 +59,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         sent: Vec::new(),
         unnoted: Vec::new(),
         is_opened: call.event == "SessionStart",
-        was_opened: call.event == "SessionStart",
+        found: Vec::new(),
         left: (call.event != "SessionStart").then(|| left(&call.session)),
         session: call.session.clone(),
     };
@@ -164,8 +164,8 @@ struct Waiting {
     unnoted: Vec<String>,
     /// The session has just been opened again, and the board not yet asked.
     is_opened: bool,
-    /// The hook began with that.
-    was_opened: bool,
+    /// What the owner had answered by then.
+    found: Vec<OwnAsk>,
 }
 
 impl Waiting {
@@ -198,6 +198,7 @@ impl Waiting {
             // While it was closed: no reason for a turn.
             self.note(&mut later);
             later.clear();
+            self.found.clone_from(&own);
         }
         if self.is_untouched() {
             return Ok(Seen::Nothing(cursor));
@@ -265,10 +266,11 @@ impl Waiting {
         Ok(texts)
     }
 
-    /// Not in a session that was just opened again: it can have begun with the words that `inbox` has the answer.
+    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it.
     fn is_to_lock(&self, ask: &OwnAsk) -> bool {
         let is_left = || Stays::of(&self.session, &ask.id).is_some();
-        !self.was_opened && has_its_own_hook(&ask.id) && is_left()
+        let was_there = self.found.iter().any(|found| is_same(found, ask));
+        !was_there && has_its_own_hook(&ask.id) && is_left()
     }
 
     /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude
@@ -280,8 +282,12 @@ impl Waiting {
             None => (Settles::Removal, None),
         };
         let done = self.client.settle(&ask.id, what, record);
-        // In any other case, such as a lost reply, better told than not.
-        !done.is_err_and(|e| matches!(e.code(), "answer_moved" | "not_answered"))
+        match done {
+            // By this hook, and the reply was lost, or by an agent that has the answer from there.
+            Err(e) if e.class() == Class::Refused => e.code() == "already_settled",
+            // Without the board it stays in the inbox, and better told than not.
+            _ => true,
+        }
     }
 
     /// Those that the owner has put off and the session hasn't heard of.

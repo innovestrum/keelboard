@@ -2021,6 +2021,26 @@ fn later_and_an_answer_a_moment_apart_are_told_as_what_counts_in_the_end() {
     assert_eq!(woken(hook), (true, put_off("this", "it", r#""T" (r)"#)));
 }
 
+/// The hook at the end of a turn, and what the owner does right before it locks the answer that it has read.
+fn locks(claude: &Claude, owner: impl FnOnce()) -> (Proxy, Child) {
+    let (come, sent) = std::sync::mpsc::channel();
+    let (done, thought) = std::sync::mpsc::channel::<()>();
+    let once = AtomicBool::new(false);
+    let proxy = Proxy::new(claude.shop.addr(), move |_, request| {
+        let is_lock = request.starts_with("POST /api/agent/settle ");
+        if is_lock && !once.swap(true, Ordering::Relaxed) {
+            come.send(()).unwrap();
+            thought.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        Act::Pass
+    });
+    let hook = claude.through(&proxy);
+    sent.recv_timeout(Duration::from_secs(10)).unwrap();
+    owner();
+    done.send(()).unwrap();
+    (proxy, hook)
+}
+
 /// The hook has read an answer to a question of the chat, and the owner does something else before it is locked.
 #[test]
 fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was() {
@@ -2030,38 +2050,35 @@ fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was
     let id = shop.up(COLOUR);
     shop.puts_off(&id, "");
     assert!(woken(hook).0);
-    let through = |then: &'static str| {
-        let (come, sent) = std::sync::mpsc::channel();
-        let (done, thought) = std::sync::mpsc::channel::<()>();
-        let once = AtomicBool::new(false);
-        let proxy = Proxy::new(shop.addr(), move |_, request| {
-            let is_lock = request.starts_with("POST /api/agent/settle ");
-            if is_lock && !once.swap(true, Ordering::Relaxed) {
-                come.send(()).unwrap();
-                thought.recv_timeout(Duration::from_secs(10)).unwrap();
-            }
-            Act::Pass
-        });
-        let hook = claude.through(&proxy);
-        sent.recv_timeout(Duration::from_secs(10)).unwrap();
-        match then {
-            "later" => shop.puts_off(&id, ""),
-            words => shop.takes(None, &id, words, PAGE),
-        }
-        done.send(()).unwrap();
-        (proxy, hook)
-    };
     shop.takes(None, &id, "Blue", PAGE);
-    let (_proxy, mut hook) = through("later");
+    let (_proxy, mut hook) = locks(&claude, || shop.puts_off(&id, ""));
     goes_on(&mut hook);
     assert_eq!(shop.status(&id), "open");
     kill("-TERM", hook.id());
     hook.wait().unwrap();
 
     shop.takes(None, &id, "Green", PAGE);
-    let (_proxy, hook) = through("Red");
+    let (_proxy, hook) = locks(&claude, || shop.takes(None, &id, "Red", PAGE));
     assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
     assert_eq!(shop.status(&id), "settled");
+}
+
+#[test]
+fn a_late_answer_whose_ask_the_owner_removes_is_none() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    assert!(woken(hook).0);
+    shop.takes(None, &id, "Blue", PAGE);
+    let (_proxy, hook) = locks(&claude, || {
+        let id = format!("garden-shop:{id}");
+        shop.store(move |s| drop(s.remove(&id, None).unwrap()));
+    });
+    let (is_woken, said) = woken(hook);
+    assert!(is_woken && said.contains("which is no answer"), "{said}");
+    assert!(!said.contains("Blue"), "{said}");
 }
 
 #[test]
@@ -2094,7 +2111,13 @@ fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
     let (is_woken, said) = woken(claude.waits("s", "SessionStart"));
     assert!(is_woken && said.contains("`inbox` has it whole"), "{said}");
-    assert_eq!(claude.inbox(&[]), [id]);
+    assert_eq!(claude.inbox(&[]), [&*id]);
+
+    // Changed after that, it is as in any other session, for this hook too.
+    let mut hook = claude.waits("s", "SessionStart");
+    goes_on(&mut hook);
+    shop.takes(None, &id, "Red", PAGE);
+    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
 }
 
 /// Or each end of a turn would begin the next one.
