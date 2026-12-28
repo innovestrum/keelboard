@@ -63,12 +63,12 @@ A skill that only the user can start, by typing it, and a conversation, not a fo
 | the project left out, or a board of its own | `keelboard disconnect`, `join`, `connect` |
 | another name, or two folders as one project | `keelboard join` ([0025](0025-one-board-for-all-projects.md#two-folders-as-one-project-176)) |
 | to know what is wrong | `keelboard doctor` |
-| a newer program | `get.sh` into a folder of its own, and `keelboard upgrade` from there ([0027](0027-upgrade-of-a-board-in-use.md)) |
+| a newer program | the plugin of the newer version ([0023](0023-ready-made-programs.md#getting-it)), then its `get.sh` into a folder of its own, and `keelboard upgrade` from there ([0027](0027-upgrade-of-a-board-in-use.md)) |
 
 - **It begins with what is there.** `doctor` runs as the skill opens, through `run.sh`, so the first reply needs no call. Claude Code shows no skill whose command fails or isn't allowed by its own `allowed-tools`: `run.sh doctor` therefore ends with 0 whatever it finds, and says so if there is no program. The rule there has to be the command letter for letter, with its quotes; tried with 2.1.358, by hand and in auto mode.
 - **It changes only what the user asks for.** It never opens a port to a network without that, never makes or reads a key, never answers an ask, never writes a word into the rule that the user hasn't said, and changes no shell profile.
 - **The program goes to `~/.local/bin`.** Where that isn't on the `PATH`, the plugin looks there by itself. The desktop app reads the `PATH` only when it starts, so without this it would have to be opened again.
-- **While there is no release,** `get.sh` finds nothing. The skill looks for that first, and offers the build with Rust, or stops before it asks anything.
+- **Where there is no ready-made program,** `get.sh` says so and names the line that builds it. The skill offers that, or stops if there is no Rust.
 
 ### `keelboard doctor`
 

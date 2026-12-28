@@ -2,15 +2,21 @@
 
     release.py check <number>             before anything is built: is this a release that can be made?
     release.py draft <number> <folder>    leaves the six files of the folder and the text as a draft
+    release.py fits                       on each PR: does the plugin name the files of the release that users get?
 
 A draft is seen by people with write access only, and makes no tag. Publishing it is a person's step.
 
+The plugin of a release names the SHA-256 of its programs, which are only known once they are built. So `draft` puts a
+commit on top of the built one, with nothing but plugin/program.txt, on the branch release/<number>. That gets the tag.
+
 Threat model. Must catch: what somebody forgets or mixes up. A number that isn't everywhere, or was used before, a commit
-that isn't tested, a file that is missing, damaged or of another number, a second draft beside the first. It doesn't stop
-somebody with write access to the repository: they can make a release without it.
+that isn't tested, a file that is missing, damaged or of another number, a second draft beside the first, a plugin that
+names another program than the one beside it. It doesn't stop somebody with write access to the repository: they can make
+a release without it.
 Stdlib and gh only, as they are on GitHub's runners.
 """
 
+import base64
 import hashlib
 import json
 import os
@@ -26,6 +32,12 @@ NUMBER = re.compile(r"(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}")
 SUMS = "SHA256SUMS"
 TEXTS = "LICENSES.txt"
 FILES = {"keelboard-Darwin-arm64", "keelboard-Darwin-x86_64", "keelboard-Linux-aarch64", "keelboard-Linux-x86_64", TEXTS, SUMS}
+# What plugin/get.sh fetches.
+NAMED = "plugin/program.txt"
+HEAD = """\
+# The one release that get.sh takes the program from, and the SHA-256 of its files (ADR-0023). Never by hand:
+# release.py writes it into each release, and `git checkout v<number> -- plugin/program.txt` brings it to main.
+"""
 
 
 class Refused(Exception):
@@ -39,8 +51,9 @@ def gh(*args):
     return done.stdout
 
 
-def api(path):
-    return json.loads(gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"))
+def api(path, *fields):
+    """With fields it is a POST, but for a method that they name."""
+    return json.loads(gh("api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}", *fields))
 
 
 def pages(path):
@@ -86,15 +99,48 @@ def digests(folder):
     return found
 
 
+def named(number, digests):
+    """The text of plugin/program.txt."""
+    return HEAD + f"{number}  version\n" + "".join(f"{digests[name]}  {name}\n" for name in sorted(FILES - {SUMS}))
+
+
+def without_comments(text):
+    return [line for line in text.splitlines() if not line.startswith("#")]
+
+
+def with_sums(built, number, digests):
+    """A commit on top of the built one that only has the plugin name these files, on its own branch."""
+    text = named(number, digests)
+    entry = {"path": NAMED, "mode": "100644", "type": "blob", "content": text}
+    fields = [part for key, value in entry.items() for part in ("-f", f"tree[][{key}]={value}")]
+    tree = api("git/trees", "-f", f"base_tree={api(f'git/commits/{built}')['tree']['sha']}", *fields)["sha"]
+    message = f"chore: name the programs of {number}, built from {built[:7]}"
+    commit = api("git/commits", "-f", f"message={message}", "-f", f"tree={tree}", "-f", f"parents[]={built}")["sha"]
+    branch = f"heads/release/{number}"
+    # There is neither a tag nor a draft of this number, so one that is there is left from a run that didn't get to its end.
+    if any(there["ref"] == f"refs/{branch}" for there in api(f"git/matching-refs/{branch}")):
+        api(f"git/refs/{branch}", "-X", "PATCH", "-f", f"sha={commit}", "-F", "force=true")
+    else:
+        api("git/refs", "-f", f"ref=refs/{branch}", "-f", f"sha={commit}")
+    found = api(f"compare/{built}...{commit}")
+    # As git names a file with this text.
+    blob = hashlib.sha1(b"blob %d\0" % len(text.encode()) + text.encode()).hexdigest()
+    changed = [(file["filename"], file["sha"]) for file in found["files"]]
+    if (found["ahead_by"], found["behind_by"], changed) != (1, 0, [(NAMED, blob)]):
+        raise Refused(f"{commit} differs from {built} in something else than {NAMED}")
+    return commit
+
+
 def draft(number, folder):
     check(number)
-    commit = os.environ["GITHUB_SHA"]
-    if not what_changed.whole_green_run(commit, "push", api):
-        raise Refused(f"`ci` has no whole green run on main for {commit}. Once it has one, re-run this job")
+    built = os.environ["GITHUB_SHA"]
+    if not what_changed.whole_green_run(built, "push", api):
+        raise Refused(f"`ci` has no whole green run on main for {built}. Once it has one, re-run this job")
     found = digests(folder)
     first = (folder / TEXTS).read_text(encoding="utf-8").partition("\n")[0]
     if f"keelboard {number}," not in first:
         raise Refused(f"{TEXTS} is of another number: {first}")
+    commit = with_sums(built, number, found)
     tag = f"v{number}"
     gh("release", "create", tag, *(str(folder / name) for name in sorted(FILES)), "--draft", "--target", commit,
        "--title", f"keelboard {number}", "--notes-file", str(text_of(number)))
@@ -105,8 +151,27 @@ def draft(number, folder):
     return made["url"]
 
 
+def fits():
+    """The plugin names the programs of the release that the marketplace hands out: on main, and in its tag, which users get."""
+    marketplace = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+    tag = marketplace["plugins"][0]["source"]["ref"]
+    assets = api(f"releases/tags/{tag}")["assets"]
+    expected = named(tag.removeprefix("v"), {asset["name"]: asset["digest"].removeprefix("sha256:") for asset in assets})
+    texts = {"here": (ROOT / NAMED).read_text(encoding="utf-8")}
+    # TODO(#287): the condition goes with the second release after 0.1.0, whose plugin has no such file: until then the
+    # marketplace may have to go back to it.
+    if tag != "v0.1.0":
+        texts[f"in the tag {tag}"] = base64.b64decode(api(f"contents/{NAMED}?ref={tag}")["content"]).decode()
+    for where, text in texts.items():
+        if without_comments(text) != without_comments(expected):
+            raise Refused(f"{NAMED} {where} isn't right for {tag}, which the marketplace hands out. It would be:\n{expected}")
+    return f"{NAMED} names the programs of {tag}, as GitHub has them."
+
+
 def main():
     match sys.argv[1:]:
+        case ["fits"]:
+            return print(fits())
         case ["check", number]:
             check(number)
             said = f"{number} can be made out of {os.environ['GITHUB_SHA']}."

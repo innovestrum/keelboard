@@ -1,5 +1,5 @@
-//! The first start on a computer without the program (ADR-0023): the plugin's own lines, its `get.sh`, and a
-//! stand-in for `curl` that has the release in a folder. `get.sh` with the real curl: `.github/scripts/test_get.py`.
+//! The first start on a computer without the program (ADR-0023): the plugin's own lines, its `get.sh` with the
+//! checksums of this test, and a stand-in for `curl` that has the release in a folder. `get.sh` with the real curl: `.github/scripts/test_get.py`.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -18,7 +18,11 @@ mod temp;
 use computer::{given, is_there, question, send, write_program, Home, PLUGIN};
 use temp::temp_dir;
 
-const PLACE: &str = "https://github.com/innovestrum/keelboard/releases/latest/download";
+/// The release that the plugin names, never the newest.
+const PLACE: &str = concat!(
+    "https://github.com/innovestrum/keelboard/releases/download/v",
+    env!("CARGO_PKG_VERSION")
+);
 
 /// Notes each address, waits while `hold` is there, 10 s at most, and has what is in `release`. A hook that waited
 /// for it would find the program there, and the test fails.
@@ -52,6 +56,7 @@ impl Fresh {
         fs::create_dir_all(folder.join("bin")).unwrap();
         let new = Fresh(Home(folder));
         new.write("bin/curl", CURL);
+        new.plugin();
         new
     }
 
@@ -65,8 +70,8 @@ impl Fresh {
         write_program(&file, text);
     }
 
-    /// A release for each kind of computer. Its program starts the one that is tested.
-    fn release(&self) {
+    /// The plugin, naming a program for each kind of computer that starts the one that is tested.
+    fn plugin(&self) {
         let program = format!(
             "#!/bin/sh\nexec '{}' \"$@\"\n",
             env!("CARGO_BIN_EXE_keelboard")
@@ -77,19 +82,31 @@ impl Fresh {
             "Linux-x86_64",
             "Linux-aarch64",
         ] {
-            self.write(&format!("release/keelboard-{kind}"), &program);
+            self.write(&format!("made/keelboard-{kind}"), &program);
         }
-        self.write("release/LICENSES.txt", "licences");
-        let sums =
-            "cd release && { sha256sum * || shasum -a 256 *; } >../sums && mv ../sums SHA256SUMS";
-        let mut sums = self.0.command(&self.0 .0, "/bin/sh", &["-c", sums]);
-        assert!(sums.status().unwrap().success());
+        self.write("made/LICENSES.txt", "licences");
+        self.run(&format!("cp -R '{PLUGIN}' plugin"));
+        let version = env!("CARGO_PKG_VERSION");
+        self.run(&format!(
+            "cd made && {{ echo '{version}  version'; sha256sum * || shasum -a 256 *; }} >../plugin/program.txt"
+        ));
+    }
+
+    /// Makes that release public.
+    fn release(&self) {
+        self.run("rm -rf release && cp -R made release");
+    }
+
+    fn run(&self, line: &str) {
+        let mut shell = self.0.command(&self.0 .0, "/bin/sh", &["-c", line]);
+        assert!(shell.status().unwrap().success(), "{line}");
     }
 
     fn with_plugin(&self, mut command: Command) -> Command {
         let path = format!("{}:/usr/bin:/bin", self.at("bin").display());
         command
             .env("PATH", path)
+            .env("CLAUDE_PLUGIN_ROOT", self.at("plugin"))
             .env("CLAUDE_PLUGIN_DATA", self.at("plugin data"));
         command
     }
@@ -108,9 +125,7 @@ impl Fresh {
         let hooks: Value = serde_json::from_str(&hooks).unwrap();
         let line = &hooks["hooks"]["UserPromptSubmit"][0]["hooks"][1]["command"];
         let shell = ["-c", line.as_str().unwrap()];
-        let mut shell = self.with_plugin(self.0.command(folder, "/bin/sh", &shell));
-        shell.env("CLAUDE_PLUGIN_ROOT", PLUGIN);
-        shell
+        self.with_plugin(self.0.command(folder, "/bin/sh", &shell))
     }
 
     /// What the user sees above their message.
@@ -184,7 +199,7 @@ fn the_first_session_gets_the_program_behind_its_back_and_has_the_board() {
     let texts = new.at(".local/bin/keelboard-LICENSES.txt");
     assert_eq!(fs::read_to_string(texts).unwrap(), "licences");
     let asked = new.asked();
-    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert_eq!(asked.len(), 2, "{asked:?}");
     assert!(asked.iter().all(|url| url.starts_with(PLACE)), "{asked:?}");
     assert_eq!(new.sees(&shop), None, "a second time");
 
@@ -216,7 +231,7 @@ fn two_sessions_at_once_get_it_once_and_one_of_them_says_so() {
     );
     assert!(told.ends_with(&ends) && is_there(port), "{told}");
     assert_eq!(new.sees(&cafe), None);
-    assert_eq!(new.asked().len(), 3, "{:?}", new.asked());
+    assert_eq!(new.asked().len(), 2, "{:?}", new.asked());
 }
 
 #[test]
@@ -373,20 +388,26 @@ fn a_failure_is_said_once_and_tried_again_after_an_hour() {
     new.write("offline", "");
     again(3);
     let told = new.is_told(&shop);
-    let reason = format!("The reason: {PLACE} could not be reached. It tries again");
-    assert!(told.contains(&reason), "{told}");
+    let reason = format!("The reason: {PLACE}/keelboard-");
+    assert!(
+        told.contains(&reason) && told.contains(" did not download. It tries again"),
+        "{told}"
+    );
 
     fs::remove_file(new.at("offline")).unwrap();
     new.release();
     new.write("release/LICENSES.txt", "others");
-    again(6);
+    again(5);
     let told = new.is_told(&shop);
-    let reason = "The reason: LICENSES.txt is not the file its checksum was made for. It tries";
-    assert!(told.contains(reason), "{told}");
+    let version = env!("CARGO_PKG_VERSION");
+    let reason = format!(
+        "The reason: LICENSES.txt from {PLACE} is not the one of keelboard {version}. It tries"
+    );
+    assert!(told.contains(&reason), "{told}");
     assert!(!new.program().exists());
 
     new.release();
-    again(9);
+    again(7);
     assert!(new.is_told(&shop).contains("fetched its program"));
     assert!(new.program().exists());
 }
@@ -432,11 +453,13 @@ fn a_folder_that_cannot_be_written_is_the_reason() {
     );
     assert!(told.contains(&reason), "{told}");
     // Not even the plugin's own folder: nothing can be kept, so nothing is begun.
+    fs::remove_file(new.at(".local")).unwrap();
     new.write("plain", "");
     let mut opened = new.opened(&shop);
     opened.env("CLAUDE_PLUGIN_DATA", new.at("plain/data"));
     assert_eq!(given(opened, "{}").0, Value::Null);
-    assert_eq!(new.asked().len(), 1);
+    sleep(Duration::from_millis(500));
+    assert_eq!(new.asked(), [""; 0]);
 }
 
 #[test]

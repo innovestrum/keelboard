@@ -228,7 +228,7 @@ docker run -d --name keelboard --read-only -v keelboard-data:/data -p 127.0.0.1:
 
 ### Upgrade
 
-Type `/keelboard:settings` and ask for a newer one, or [get the program](agents.md#install-it) into a folder of its own and let it take over. In a clone of the repository:
+[Update the plugin](agents.md#claude-code-plugin) first: each one brings the program of its own version and no other. Then, in a new session, type `/keelboard:settings` and ask for a newer one, or [get the program](agents.md#install-it) into a folder of its own and let it take over. In a clone of the repository, after `git pull`:
 
 ```sh
 new=$(mktemp -d)
