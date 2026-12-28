@@ -244,6 +244,13 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await sendAnswer("four", { choice: "later" });
       await atEnd(page);
       assert.deepEqual(await page.get(`[${LATER}, byId("led").innerText]`), ["2 for later", "Title four: Put off until later."]);
+      // One that the owner has opened again, and answers elsewhere.
+      await go(page, "four");
+      await sendAnswer("four", { choice: "b" });
+      await atEnd(page);
+      assert.equal(await page.get(`byId("led").innerText`), "Title four: Answered elsewhere");
+      await sendAnswer("four", { choice: "later" });
+      await page.until("it is put off again", `${cardOf("four")}.postponed`);
       // Something begun in one of them still needs the owner.
       await push("five");
       await page.until("it is open", `${OPENED} === "five"`);
@@ -512,6 +519,21 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       await go(page, "three");
       await readAnew(page);
       assert.equal(await page.get(OPENED), "three", "it leads away from an ended ask that the owner has opened");
+
+      // Answered elsewhere while the caret is in its note, and then from here, before the board is read again.
+      await push("six");
+      await page.until("it is there", `Boolean(${cardOf("six")})`);
+      await go(page, "six");
+      await page.get("opened.part.note.focus()");
+      await sendAnswer("six", { choice: "b" });
+      await page.until("the page waits", "over === opened");
+      await page.type("From here");
+      await page.intercept("*/api/answers", () => BUSY);
+      await sendAll(page);
+      await page.until("it is refused", `!busy && ${cardOf("six")}.told === "answer"`);
+      assert.deepEqual(await page.get(`[${OPENED}, byId("led").hidden]`), ["six", true], "it leads away from an answer that didn't go");
+      await page.intercept("*/api/answers", () => null);
+      await page.get("opened.takeBack(); opened.tell('')");
 
       // Back from another tab, with the focus where it was, in the template.
       await go(page, "four");

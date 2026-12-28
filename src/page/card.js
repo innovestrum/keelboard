@@ -540,6 +540,7 @@ class Card {
   }
 
   edited(held, at, again = false) {
+    this.goOnHere();
     const was = this.prepared;
     this.setDraft(held, at, again);
     this.undo = null;
@@ -1171,7 +1172,13 @@ class Card {
     return result;
   }
 
+  /** The owner does something in it: the page no longer waits to lead away from here. */
+  goOnHere() {
+    if (over === this) over = null;
+  }
+
   begin(action) {
+    this.goOnHere();
     this.sending = action;
     this.holdBack();
     this.tell("");
@@ -1196,7 +1203,7 @@ class Card {
     this.tell("");
     this.render();
     this.part.heading.focus();
-    if (over === this) over = null;
+    this.goOnHere();
     tidy();
   }
 

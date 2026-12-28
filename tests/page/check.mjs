@@ -2866,7 +2866,8 @@ const checks = {
     }
     await press(page, "archive-reopen");
     await yes(page);
-    await page.until("it waits for the owner", `${card("one")} && ${tagged("one", "Reopened")}`);
+    // Another reading can bring the tag before the reply that leads out of the archive.
+    await page.until("it waits for the owner", `${card("one")} && ${tagged("one", "Reopened")} && ${expanded("one")}`);
     // What the agent wrote is there to be read, and never goes out as the owner's.
     assert(await page.get(says("one", `What the agent engineering had put here no longer counts: Keep, “${hostile}”`)));
     assert.deepEqual(await page.get(`(({ note, options, again }) => [note.value, options.querySelectorAll(":checked").length, again.hidden])(opened.part)`), ["", 0, true]);

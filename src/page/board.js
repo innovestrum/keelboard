@@ -167,9 +167,9 @@ function leadOn({ wasLost }, focused) {
 /** The open ask that is over, while the page can't lead on from it yet. */
 let over = null;
 /** The open ask as it stands before the board is read. */
-const openedNow = () => opened && { card: opened, needsOwner: opened.needsOwner, done: opened.done, wasLost: opened.told === "lost" };
+const openedNow = () => opened && { card: opened, needsOwner: opened.needsOwner, postponed: opened.postponed, done: opened.done, wasLost: opened.told === "lost" };
 /** It is over since, and the owner hasn't come to it when it was. What they have taken back they can still put back there. */
-const isOver = ({ card, needsOwner, done }) => card === opened && !card.needsOwner && !(card.undo && !card.closed && !card.gone) && (card === over || needsOwner || (!done && card.done));
+const isOver = ({ card, needsOwner, postponed, done }) => card === opened && !card.needsOwner && !(card.undo && !card.closed && !card.gone) && (card === over || needsOwner || (postponed && !card.postponed) || (!done && card.done));
 
 /** What opens in place of `from` when none waits: the next that needs the owner in another way. */
 function nearest(from) {
