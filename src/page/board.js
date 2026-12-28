@@ -27,8 +27,8 @@ function add(ask) {
   return card;
 }
 
-/** Shows this ask in place of the one before, which keeps all that was marked. */
-function openCard(card) {
+/** Shows this ask in place of the one before, which keeps all that was marked. `byItself`: the owner had no hand in it. */
+function openCard(card, byItself = false) {
   const before = opened;
   asking?.arm(false);
   if (before === card) {
@@ -37,6 +37,9 @@ function openCard(card) {
     return;
   }
   opened = card;
+  over = null;
+  if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
+  showLed();
   before?.toggle(false);
   card?.toggle(true);
   if (card) noteOpened(card, before);
@@ -46,7 +49,7 @@ function openCard(card) {
   if (onlyRole || isShared) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
-  showRow();
+  if (!byItself || !isAtList()) showRow();
   renderWay();
   renderKeys();
 }
@@ -65,7 +68,9 @@ function noteOpened(card, before) {
   return isAnother;
 }
 
-/** Without an open ask its place says so, and leads on to a project where something waits. */
+const laterOnes = () => ordered().filter((card) => isListed(card) && card.postponed);
+
+/** Without an open ask its place says so, leads on to a project where something waits, and names what was put off. */
 function showNothing() {
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
   if (byId("nothing").hidden) return;
@@ -73,6 +78,9 @@ function showNothing() {
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
   byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty");
+  const later = laterOnes().length;
+  byId("nothing-later").hidden = !later;
+  byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";
   const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
   byId("nothing-next").hidden = next === undefined;
   if (next === undefined) return;
@@ -81,7 +89,7 @@ function showNothing() {
 }
 
 /** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
-function goToCard(card) {
+function goToCard(card, byItself) {
   if (place().archive) {
     // It has ended since the owner went there, and with this it goes from the open ones.
     if (card.done) {
@@ -90,7 +98,7 @@ function goToCard(card) {
     }
     goTo("", true);
   }
-  openCard(card);
+  openCard(card, byItself);
   nameAsk(card);
   // In one column the page may stand anywhere.
   const { top } = card.root.getBoundingClientRect();
@@ -110,10 +118,64 @@ function around(from) {
 /** The next ask that nothing is prepared for, after `from` and then from the top, if there is one. */
 const nextAfter = (from) => around(from).flat().find((card) => isListed(card) && isUntouched(card));
 
-/** What opens in place of `from` when none waits. */
+/** With none of these: what still needs the owner in another way. Not what is on its way. */
+const leftAfter = (from) => around(from).flat().find((card) => isListed(card) && card.needsOwner && !card.sending) ?? null;
+
+/**
+ * The last answer has gone, one of `these`: the place that says so takes the place of the open ask. Not over a picture
+ * in the full window, in the archive, or while the owner writes in another field.
+ */
+function goToEnd(these) {
+  if (!opened || opened.needsOwner || leftAfter(opened) || place().archive || fullStage()) return;
+  if (isText(document.activeElement) && focusElsewhere(these)) return;
+  // To come back to its project isn't to come back to it.
+  leftAt.delete(projectOf(opened.ask));
+  openNothing();
+}
+
+/** Whether the owner is at the page, or may be in the chat or at another tab. */
+const isInFront = () => !document.hidden && document.hasFocus();
+
+/** When the page has led on by itself last: a press on its way was meant for the ask before. */
+let ledAt = -Infinity;
+
+/**
+ * The open ask was there to be answered and isn't any more, though nobody has answered it here: to the one that
+ * replaces it, or else as after sending. It waits while the owner is in a text, a template, the full window or the
+ * archive, or is about to remove an ask. `focused` had the focus before the board was read. `wasLost`: the answer from here has arrived after all.
+ */
+function leadOn({ wasLost }, focused) {
+  if (place().archive) return false;
+  if (fullStage() || (isInFront() && !arrived && (asking || isText(focused) || focused.matches(".stage .frame")))) return false;
+  const from = opened;
+  const newer = [...cards.values()].find((card) => card.ask.id === from.ask.replacedBy && isListed(card) && card.needsOwner);
+  const next = newer ?? nextAfter(from) ?? leftAfter(from);
+  // Not at its row: there the list keeps the keyboard, and what ended stays under it.
+  const isAtIt = focused === document.body || from.root.contains(focused);
+  ledFrom = wasLost ? null : from;
+  ledAt = performance.now();
+  if (!next) openNothing(isAtIt, true);
+  else if (isAtIt) goToCard(next, true);
+  else {
+    openCard(next, true);
+    nameAsk(next);
+  }
+  // In one column it stands above the ask.
+  if (isAtIt) byId("led").scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+/** The open ask that is over, while the page can't lead on from it yet. */
+let over = null;
+/** The open ask as it stands before the board is read. */
+const openedNow = () => opened && { card: opened, needsOwner: opened.needsOwner, postponed: opened.postponed, done: opened.done, wasLost: opened.told === "lost" };
+/** It is over since, and the owner hasn't come to it when it was. What they have taken back they can still put back there. */
+const isOver = ({ card, needsOwner, postponed, done }) => card === opened && !card.needsOwner && !(card.undo && !card.closed && !card.gone) && (card === over || needsOwner || (postponed && !card.postponed) || (!done && card.done));
+
+/** What opens in place of `from` when none waits: the next that needs the owner in another way. */
 function nearest(from) {
   const [behind, before] = around(from);
-  return [...behind, ...before.reverse()].find((card) => isListed(card) && !card.done) ?? null;
+  return [...behind, ...before.reverse()].find((card) => isListed(card) && card.needsOwner) ?? null;
 }
 
 /** Whether the owner is at something else than these cards: then the focus stays there. */
@@ -152,7 +214,8 @@ function arrange() {
   if (!moved) return;
   if (focused !== document.activeElement) focused.focus({ preventScroll: true });
   if (!at?.width) {
-    showRow();
+    // Not under the pointer or the keyboard.
+    if (!isAtList()) showRow();
     return;
   }
   const now = opened.item.getBoundingClientRect();
@@ -212,6 +275,7 @@ function showBoard(board) {
   showArchive(board);
   arrived = false;
   showNothing();
+  showLed();
   count();
   if (board.signIns) {
     showSignIns(board.signIns);
@@ -225,6 +289,8 @@ function showBoard(board) {
 
 function showAsks({ asks, answers, listening = {} }) {
   const fresh = [];
+  const before = openedNow();
+  const focused = document.activeElement;
   for (const ask of asks) {
     const known = cards.get(keyOf(ask));
     // Its own reply says more than this board, which may be older than the answer.
@@ -245,7 +311,12 @@ function showAsks({ asks, answers, listening = {} }) {
   dropGone(asks);
   tellWhoListens();
   if (!started) bringBackDrafts(asks);
-  else if (fresh.length) announce(t("list.new", { titles: fresh.join(", ") }));
+  else {
+    over = before && isOver(before) && !leadOn(before, focused) ? opened : null;
+    const led = ledFrom && ledFrom === before?.card ? `${ledFrom.ask.title}: ${ledWords(ledFrom)}` : "";
+    const news = [led, fresh.length && t("list.new", { titles: fresh.join(", ") })].filter(Boolean);
+    if (news.length) announce(news.join(" "));
+  }
   if (arrived) {
     tidy();
     leaveEmptyRole();
@@ -267,7 +338,8 @@ function tellWhoListens() {
 
 /** The owner goes on: what has ended leaves, the open one too. */
 function tidy() {
-  for (const card of [...cards.values()]) if (card.done) card.discard();
+  if (over && over === opened) leadOn({}, document.activeElement);
+  for (const card of [...cards.values()]) if (card.done && card !== over) card.discard();
   dropLeftSources();
 }
 
@@ -321,11 +393,14 @@ function bringBackDrafts(asks) {
   }
 }
 
-/** While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. */
+/**
+ * While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. One that was
+ * answered or put off doesn't open by itself, nor does one of another role than the chosen one.
+ */
 function openFirst() {
-  const all = ordered().filter(isListed);
-  const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => !card.done].map((is) => all.find(is)).find(Boolean);
-  openCard(first ?? null);
+  const all = ordered().filter((card) => isInView(card) && !card.sending);
+  const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => card.needsOwner].map((is) => all.find(is)).find(Boolean);
+  openCard(first ?? null, true);
 }
 
 /** An update must not throw the keyboard back to the top of the page. */
@@ -418,6 +493,10 @@ for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
   }, { passive: true });
 }
 list.addEventListener("scroll", restList, { passive: true });
+byId("nothing-later").addEventListener("click", () => {
+  const [card] = laterOnes();
+  if (card) goToCard(card);
+});
 byId("nothing-next").addEventListener("click", ({ currentTarget }) => goProject(currentTarget.dataset.key));
 wide.addEventListener("change", () => {
   renderHead();

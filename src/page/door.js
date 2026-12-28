@@ -66,6 +66,7 @@ function clearBoard() {
   for (const stage of [...stages]) stage.stop();
   cards.clear();
   opened = null;
+  forgetLed();
   byId("open").replaceChildren();
   clearArchive();
   leftAt.clear();

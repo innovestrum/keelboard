@@ -292,11 +292,11 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
             for (const [name, words] of Object.entries(${JSON.stringify(WORDS)})) for (const word of words) {
               const button = buttons[name];
               only("next", "later", name);
-              button.textContent = t("answer." + word);
+              (button.firstElementChild ?? button).textContent = t("answer." + word);
               const letters = document.createRange();
               letters.selectNodeContents(button);
-              // The width of the button is a whole number here. The letter of its key stands behind the word, and that of "Take back" only where it has room.
-              const key = name === "back" ? 0 : parseFloat(getComputedStyle(button, "::after").width) || 0;
+              // The width of the button is a whole number here. The letter of its key stands behind the word, and those of "Next ask" and "Take back" only where they have room.
+              const key = ["next", "back"].includes(name) ? 0 : parseFloat(getComputedStyle(button, "::after").width) || 0;
               const room = button.clientWidth - letters.getBoundingClientRect().width - (key && key + 4);
               if (room + 0.5 < 2 * parseFloat(getComputedStyle(button).paddingLeft) || button.offsetHeight !== buttons.next.offsetHeight) tight.push([button.textContent, Math.round(room), button.offsetHeight]);
             }
@@ -525,10 +525,11 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       return page;
     },
 
-    async "an ask that leaves the board while it is open stays until the owner goes on, and no other takes its place"() {
+    async "an ended ask that the owner has opened stays also when it leaves the board, until they go on"() {
       const page = await show(["one", "two", "three"]);
       await board("withdraw", { id: "one" });
-      await page.until("it has ended", `${cardOf("one")}.closed`);
+      await page.until("it has ended", `${cardOf("one")}.closed && ${opened} === "two"`);
+      await go(page, "one");
       await board("delete", { id: "one" });
       await page.until("it says so", `document.querySelector("${OPEN}").innerText.includes("This ask is no longer on the board.")`);
       assert.equal(await page.get(opened), "one");
@@ -537,13 +538,13 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
       await page.until("then it leaves", `!${cardOf("one")}`);
 
       await board("withdraw", { id: "two" });
+      await page.until("it has ended", `${cardOf("two")}.closed && ${opened} === "three"`);
+      await go(page, "two");
       await board("delete", { id: "two" });
       await page.until("it says so", `document.querySelector("${OPEN}").innerText.includes("no longer on the board")`);
       await comeBack(page);
       await page.until("the owner who comes back finds the next one", `${opened} === "three" && cards.size === 1`);
       await board("withdraw", { id: "three" });
-      await page.until("it has ended", `${cardOf("three")}.closed`);
-      await comeBack(page);
       await page.until("then the place says that there is none", `document.getElementById("nothing").offsetParent !== null && ${opened} === null`);
       // The next one opens by itself: there is nothing that it could push away.
       await push("four");

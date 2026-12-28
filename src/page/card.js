@@ -281,6 +281,16 @@ class Card {
     return this.reopened && isRelayed(this.answer);
   }
 
+  /**
+   * There is still something for them to do in it: to answer, to send, to check, or what didn't go. What they have put
+   * off can wait, also when its text changes meanwhile.
+   */
+  get needsOwner() {
+    if (this.done) return false;
+    const isOpen = !this.postponed && (!this.answered || this.old.length > 0);
+    return isOpen || this.isUnsent || this.told !== "" || this.isByProgram;
+  }
+
   get waiting() {
     return !this.gone && !this.closed && (!this.answer || this.reopened);
   }
@@ -530,6 +540,7 @@ class Card {
   }
 
   edited(held, at, again = false) {
+    this.goOnHere();
     const was = this.prepared;
     this.setDraft(held, at, again);
     this.undo = null;
@@ -845,6 +856,7 @@ class Card {
     part.explain.title = t(this.isSentBack ? "explain.asked.how" : "explain.do.how");
     part.again.hidden = frozen || Boolean(draft) || unchecked || isBlank(this.saved) || !(this.reopened || this.postponed || this.isByProgram);
     part.again.textContent = t(this.reopened && !this.takenBackRelay ? "answer.again" : "answer.mine");
+    part.next.classList.toggle("go", this.prepared);
     part.back.hidden = frozen;
     part.back.disabled = !this.canTurnBack;
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
@@ -1101,6 +1113,8 @@ class Card {
     if (went) {
       const next = nextAfter(this);
       if (next && this.expanded && !focusElsewhere([this])) goToCard(next);
+      // It may have been the last one.
+      else if (!next && this.expanded && !focusElsewhere([this])) goToEnd([this]);
       tidy();
     }
     readAgain();
@@ -1158,7 +1172,13 @@ class Card {
     return result;
   }
 
+  /** The owner does something in it: the page no longer waits to lead away from here. */
+  goOnHere() {
+    if (over === this) over = null;
+  }
+
   begin(action) {
+    this.goOnHere();
     this.sending = action;
     this.holdBack();
     this.tell("");
@@ -1183,6 +1203,7 @@ class Card {
     this.tell("");
     this.render();
     this.part.heading.focus();
+    this.goOnHere();
     tidy();
   }
 
@@ -1201,6 +1222,6 @@ class Card {
     // An ask that has just come gets its row with this.
     count();
     const isShown = near === opened && !place().archive;
-    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId("name")).focus();
+    if (held) (near?.part[isShown ? "heading" : "head"] ?? byId(byId("nothing").hidden ? "name" : "nothing")).focus();
   }
 }

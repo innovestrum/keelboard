@@ -70,7 +70,8 @@ const along = (all, from, by) => all.at(from < 0 && by < 0 ? -1 : (from + by) % 
 /** In the order of the list, or of the archive. */
 function goAlong(by) {
   if (!place().archive) {
-    const inList = GROUPS.flatMap(cardsIn);
+    // What was put off is a list of its own, and the way in is its row.
+    const inList = GROUPS.flatMap(cardsIn).filter((card) => card.postponed === Boolean(opened?.postponed));
     if (inList.length) goToCard(along(inList, inList.indexOf(opened), by));
     return;
   }
@@ -128,6 +129,21 @@ function putOff({ timeStamp }) {
   card.postpone();
 }
 
+/** The ask in hand, if "Next ask" stands out on it: it is prepared, and another one waits. */
+function withNextOut() {
+  const card = askInHand();
+  return card?.prepared && nextAfter(card) ? card : null;
+}
+
+/** When Space has led on last. Pressed twice, it must not scroll or flip what has just opened. */
+let ledOnAt = -Infinity;
+
+function goOn({ timeStamp }) {
+  if (timeStamp - openedAt < UNREAD) return;
+  ledOnAt = timeStamp;
+  withNextOut().next();
+}
+
 function sendBack({ timeStamp }) {
   const card = askInHand();
   if (!card || timeStamp - openedAt < UNREAD) return;
@@ -180,8 +196,8 @@ const stagesShown = () => [...stages].filter(({ root }) => root.offsetParent).so
 /** Held down, these go on. */
 const GOES_ON = /^(Arrow|Equal|Minus|Numpad)/;
 
-/** `code` with "Alt+" before it, if that was held. */
-function actionOf(code) {
+/** `code` with "Alt+" before it, if that was held. `control` has the focus. */
+function actionOf(code, control) {
   const full = fullStage();
   const option = optionAt(askInHand(), code);
   if (full) {
@@ -192,6 +208,8 @@ function actionOf(code) {
   }
   if (option) return () => chooseNumber(option);
   if (code === "Backspace") return withBack() ? turnBack : null;
+  // On the button that sends Space stays with the pictures.
+  if (code === "Space" && control !== byId("send-all") && withNextOut()) return goOn;
   const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
   if (shown) return () => shown.press(code);
   if (isShared && PROJECT_MOVES.has(code)) return PROJECT_MOVES.get(code);
@@ -272,9 +290,10 @@ const isEnter = (code) => code === "Enter" || code === "NumpadEnter";
 /** The control with the focus uses this key itself. */
 function isOfControl(control, code) {
   // Where there are pictures, left and right are theirs, and choose no other option.
-  if (control?.matches(".option input")) return code === "Space";
+  // The option that is chosen has nothing more to say to Space, which then leads on.
+  if (control?.matches(".option input")) return code === "Space" && !(control.type === "radio" && control.checked && withNextOut());
   // A key has led to the button that sends, and Space still means the picture. Only Enter sends from there.
-  if (control === byId("send-all") && code === "Space" && !isTabbed && actionOf(code)) return false;
+  if (control === byId("send-all") && code === "Space" && !isTabbed && actionOf(code, control)) return false;
   return Boolean(control) && (code === "Space" || isEnter(code));
 }
 
@@ -289,9 +308,18 @@ function pressed(event) {
     opened.part.heading.focus({ preventScroll: true });
     return;
   }
+  if (event.timeStamp - ledAt < UNREAD && !ASK_KEYS.includes(name)) {
+    event.preventDefault();
+    return;
+  }
+  // Held down, or pressed twice, it doesn't go on where it has led.
+  if (code === "Space" && (event.repeat ? isSpaceHeldBack : event.timeStamp - ledOnAt < UNREAD)) {
+    event.preventDefault();
+    return;
+  }
   const control = target.closest?.("a, button, summary, input");
   if (isOfControl(control, code)) return;
-  const act = actionOf(name);
+  const act = actionOf(name, control);
   if (!act) return;
   event.preventDefault();
   if (!keySeen) {
@@ -306,6 +334,13 @@ function pressed(event) {
   act(event);
 }
 window.addEventListener("keydown", pressed);
+
+// The same with a mouse or a finger: what lay under it has given way to another ask.
+window.addEventListener("click", (event) => {
+  if (!event.isTrusted || event.timeStamp - ledAt >= UNREAD || !opened?.root.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 /**
  * A browser may press a button only when Space comes up again. So that does nothing if it was held back on its way
@@ -379,8 +414,15 @@ function renderKeys() {
   byId("keys-project").replaceChildren(...(isShared ? ["; ", ...tParts(place().archive ? "keys.otherArchive" : "keys.otherProject", { shift })] : []));
   const numbers = askInHand()?.ask.options?.length ?? 0;
   byId("keys-numbers").textContent = (numbers > 1 ? `1–${numbers}` : "1") + (askInHand()?.ask.several ? ", 0" : "");
-  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...stagesShown().flatMap(({ can }) => can)]);
-  for (const row of legend.querySelectorAll("[data-for]")) row.hidden = !here.has(row.dataset.for);
+  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...(askInHand() && nextAfter(askInHand()) ? ["next"] : []), ...stagesShown().flatMap(({ can }) => can)]);
+  // Of two uses of Space the one that it has now. The other stays in its place, pale, or each choice would move the rest.
+  const leads = Boolean(withNextOut());
+  const isPale = { next: !leads, flip: leads, play: leads };
+  for (const row of legend.querySelectorAll("[data-for]")) {
+    row.hidden = !here.has(row.dataset.for);
+    row.classList.toggle("pale", Boolean(isPale[row.dataset.for]));
+    row.ariaHidden = isPale[row.dataset.for] ? "true" : null;
+  }
 }
 
 /** What the keys do in the full window of this frame, for the page's bar above it. */

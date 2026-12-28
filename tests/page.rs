@@ -350,7 +350,8 @@ impl Bench {
                 let reason = step["reason"].as_str().unwrap_or("moot").to_owned();
                 self.store(move |s| {
                     let version = s.ask(&id).unwrap().unwrap().version;
-                    s.withdraw(&role(), &id, version, &reason).unwrap();
+                    let role = role_in(&id, &s.ask(&id).unwrap().unwrap().doc);
+                    s.withdraw(&role, &id, version, &reason).unwrap();
                 });
                 Value::Null
             }

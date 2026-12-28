@@ -141,12 +141,12 @@ const readyIn = (key) => cardsOf(key).filter((card) => card.prepared).length;
 const hasNews = (key) => cardsOf(key).some((card) => card.isNew);
 const endedIn = (key) => [...(latest?.values() ?? [])].filter(({ ask }) => projectOf(ask) === key).length;
 
-/** The ask that opens with a project: where the owner has left it, or else the next one to answer. */
+/** The ask that opens with a project: where the owner has left it, or else the next one that needs them. None that was put off. */
 function firstOf(key) {
   const those = ordered().filter((card) => (key === null || projectOf(card.ask) === key) && !card.done);
   const left = those.find((card) => card.key === leftAt.get(key));
   if (left && (left.waiting || left.isUnsent)) return left;
-  return those.find(isUntouched) ?? left ?? those[0] ?? null;
+  return those.find(isUntouched) ?? (left?.postponed ? null : left) ?? those.find((card) => card.needsOwner) ?? null;
 }
 
 // ---- its mark ----

@@ -126,7 +126,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await sendAll(page);
       await page.until("the other one has gone", `${SEND} === "1 answer sent"`);
       assert.deepEqual(await page.get(LIST), { later: "d2", sent: "d1" });
-      assert.equal(await page.get(`${cardOf(await page.get(OPENED))}.ask.role`), "design");
+      assert.deepEqual(await page.get(`[${OPENED}, byId("nothing-later").innerText]`), [null, "1 for later"], "it leads to another role");
       return page;
     },
 
@@ -201,7 +201,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await sendAnswer("d1", { choice: "a" });
       await board("settle", { id: "d1" });
       await page.until("it has ended", `${cardOf("d1")}.closed`);
-      assert.deepEqual(await page.get(`[${FILTER}, ${OPENED}]`), ["All 1 [design] engineering 1", "d1"], "it goes under the owner's eyes");
+      assert.deepEqual(await page.get(`[${FILTER}, ${OPENED}]`), ["All 1 [design] engineering 1", null], "it goes under the owner's eyes");
       await comeBack(page);
       await page.until("all show", `${OPENED} === "e1"`);
       // One role is left, so there is nothing to choose.
@@ -382,7 +382,9 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       await go(page, "e2");
       await sendAnswer("e2", { choice: "a" });
       await board("settle", { id: "e2" });
-      await page.until("it has ended", `${cardOf("e2")}.closed`);
+      await page.until("it has ended", `${cardOf("e2")}.closed && ${OPENED} === "e1"`);
+      await go(page, "e2");
+      assert.equal(await page.get(HASH), "#e2");
       await page.reload();
       await page.until("the one that waits is open", `${OPENED} === "e1"`);
       assert.deepEqual(await page.get(`[${ARCHIVED}, ${HASH}]`), [null, ""]);

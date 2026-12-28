@@ -57,6 +57,9 @@ export function endedChecks({ board, push, openTab, fresh, prepare, sendAll, sec
       await board("delete", { id: "off" });
       for (const page of all) await page.until("its row says that it is off the board", `${part("off", "tag")}.textContent === "Off the board"`);
       for (const page of all) assert.equal(await page.get(`${part("plain", "tag")}.textContent`), "Withdrawn");
+      // The page has led on from the open one. The owner goes back to it, or it is opened where the keyboard is in the list.
+      for (const page of [away, phone]) await page.get(`${part("open", "head")}.click()`);
+      await typing.get(`openCard(${cardOf("open")})`);
       const [heard, top] = [await phone.get(HEARD), await phone.get(`opened.root.getBoundingClientRect().top`)];
 
       // The open one says how it ended, and the note isn't lost.

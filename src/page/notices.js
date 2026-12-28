@@ -7,6 +7,34 @@ const TRIED_AGAIN = new Set(["notWritable", "full", "failed"]);
 /** How many sign-ins the board had when this page last read it. */
 let signInsMade = null;
 
+// ---- an ask that has ended while it was open ----
+
+/** The one from which the page has led on by itself, until the owner goes on. */
+let ledFrom = null;
+
+/** What has become of it, in the words of its card, with the way to it. */
+const ledWords = (card) => (card.gone ? refused("not_found")[0] : card.closed ? card.fate() : t(card.postponed ? "answer.putOff" : "tag.crossed"));
+
+function showLed() {
+  const line = byId("led");
+  line.hidden = !ledFrom || !signIn || place().archive;
+  if (line.hidden) return;
+  const { ask, closed, gone } = ledFrom;
+  const href = gone ? "" : closed ? archiveAddress(ask.id) : `#${ask.id}`;
+  const about = JSON.stringify([ask.title, href]);
+  // The time goes on, and the link must keep the focus.
+  if (line.dataset.about !== about) line.replaceChildren(href ? el("a", { href }, quoted(ask.title)) : quoted(ask.title), "");
+  line.dataset.about = about;
+  line.lastChild.data = `: ${ledWords(ledFrom)}`;
+}
+
+function forgetLed() {
+  [ledFrom, ledAt, over] = [null, -Infinity, null];
+  byId("led").hidden = true;
+  byId("led").replaceChildren();
+  delete byId("led").dataset.about;
+}
+
 // ---- a sign-in the owner hasn't seen ----
 
 /** How many sign-ins outside this browser has told of at home. For the others the board knows it. */

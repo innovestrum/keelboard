@@ -534,6 +534,11 @@ class Stage {
    * take the focus by itself, so with no press in it at all nothing counts.
    */
   answer(sent, isPressed) {
+    // The page has only just led here by itself: the press was meant for the ask before.
+    if (performance.now() - ledAt < UNREAD) {
+      this.tell({ current: this.owner.marks() });
+      return;
+    }
     const parts = this.owner.take && this.isInside() ? this.partsIn([...(this.waiting?.answers ?? []), ...sent]) : null;
     const chooses = parts?.choice !== undefined && parts.choice !== this.owner.marks().choice;
     const since = performance.now() - this.pressedAt;

@@ -81,6 +81,7 @@ function showPlace() {
   byId("list").hidden = byId("archive-link").hidden = !signIn;
   byId("open").hidden = !signIn || archive;
   showNothing();
+  showLed();
   byId("archive-view").hidden = !signIn || !archive;
   byId("archive-view").classList.toggle("one", id !== null);
   byId("archive-link").ariaCurrent = archive && !isShared ? "page" : null;
