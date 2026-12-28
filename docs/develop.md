@@ -167,6 +167,14 @@ The README is for somebody who has never heard of keelboard: common words, short
 
 In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says.
 
+**`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in:
+
+```sh
+rsvg-convert -w 64 assets/icon.svg -o src/mcp/icon.png                      # to MCP clients (ADR-0016)
+rsvg-convert -w 512 assets/icon.svg -o plugin/.claude-plugin/icon.png       # to Anthropic's directory (ADR-0018)
+claude plugin validate plugin --profile directory --strict                  # says what the directory wants of it
+```
+
 ## Licence
 
 keelboard is under [MIT](../LICENSE), and so is what you contribute, unless you say otherwise. Before 0.1.0 this repository offered Apache-2.0 as a choice too: what was in it then can still be used under either.

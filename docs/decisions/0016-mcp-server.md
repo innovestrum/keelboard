@@ -14,6 +14,7 @@
 - Changed by #245: the instructions say how asks that are up stand in the chat, and [that no question about them closes the message](0024-every-question-on-the-board.md#several-asks-in-one-message-245). Two other sentences are shorter for it
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): `push` says [what a picture is for](0018-claude-code-plugin.md#what-a-picture-is-for-266), and the limit of the tools' texts goes from 5,600 to 5,900 bytes for it
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
+- Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
 ## Context
@@ -50,6 +51,17 @@ Measured in the release profile on macOS arm64:
 
 - **An unknown version** gets the newest one before it in a handshake, and otherwise `-32022` with the list, as the protocol says.
 - **The server remembers nothing between two messages** but the calls that are running, and the role that its agent has said (0026). So it also serves a client that skips the handshake or mixes both ways.
+
+### The server's sign (#246)
+
+`serverInfo.icons` has our mark, one PNG of 64 px as a `data:` address, so nobody fetches anything. It has a dark ground and a light border of its own and reads on both themes. PNG, because the protocol says that a client which shows icons must know it, and SVG only should.
+
+- **Who gets it:** a client that agrees on `2025-11-25`, the first version with that field, in the reply to `initialize`; one of `2026-07-28` in the reply to `server/discover`. The older versions get nothing.
+- **In `2026-07-28` every reply names the server.** There the sign stays out of all others, or each call of a tool would bring it again.
+- **It costs 2,884 bytes,** once at each connection.
+- **The model doesn't see it.** The same short session, with a call of `mine`, had the same number of tokens in each of its three requests with the sign as without: 20,197, 20,412 and 20,459. All that came before the last few was read from the cache that the session without it had written, so the text was the same (Claude Code 2.1.358, 2026-12-28).
+- **No client stumbled:** Claude Code, the TypeScript SDK 1.10, 1.20, 1.24, 1.32 and 2.6, the Python SDK 2.4.
+- **Claude Code and its app don't show it yet** ([95558](https://github.com/anthropics/claude-code/issues/95558), still open). #246 waits for that.
 
 ### The tools
 
