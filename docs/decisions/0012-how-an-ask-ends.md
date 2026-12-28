@@ -5,6 +5,7 @@
 - Extended by #62 (accepted by the owner, 2026-12-22, [#62 decision](https://github.com/innovestrum/keelboard/issues/62#issuecomment-7931941755)): [replacing](#replacing) and [drafts](#drafts)
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): [what the owner names](#what-the-owner-names-70) to reopen or delete, and what a deletion tells an agent
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): [what an answer is to](#what-an-answer-is-to-96)
+- Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): a role may put an ask off for the owner, also one that it has withdrawn ([0021](0021-relayed-answer.md#put-off-elsewhere-256))
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -30,6 +31,8 @@ Until now an agent closed an ask, wrote the decision down and dropped the ask. I
 | open | answer, "later" included | owner | open |
 | open, answered | settle, naming the answer | role | settled |
 | open, no answer or "later" | relay the owner's answer from elsewhere, naming the version ([0021](0021-relayed-answer.md)) | role | settled |
+| open, no answer or "later" | relay that the owner has put it off elsewhere, naming the version ([0021](0021-relayed-answer.md#put-off-elsewhere-256)) | role | open, "later" |
+| withdrawn, not replaced | the same | role | open, "later" |
 | open, no answer or "later" | withdraw, with a reason | role | withdrawn |
 | open, no answer or "later" | a new ask that `replaces` it goes up | role | withdrawn |
 | open | remove; the answer goes | owner | removed |
@@ -46,7 +49,7 @@ Every other move is refused, and a refused move changes nothing. A second remova
 - **An answered ask can't be withdrawn** (`Answered`), and neither can a reopened one before its new answer: the owner has just asked for it back.
 - **"Later" is no decision.** It can't be settled, and the ask can still be withdrawn. `withdraw` returns the note the owner wrote with it.
 - **A reopened ask waits for a new answer.** The old one stays visible, marked `reopened`, and can't be settled again (`NotAnswered`). Otherwise an agent that polls could lock the ask before the owner has changed anything. Sending the same choice again counts as a new answer. Reopening doesn't undo what the agent has already done.
-- **Only a settled answer can be reopened.** The agent no longer needs a withdrawn ask, and a removal was the owner's own decision.
+- **Only a settled answer can be reopened.** The agent no longer needs a withdrawn ask, unless the owner has [put it off elsewhere](0021-relayed-answer.md#put-off-elsewhere-256), and a removal was the owner's own decision.
 - **"Delete now" is refused for an open or freshly removed ask** (`NotEnded`): its role would never learn how it ended.
 
 **The text `settle` returns** is the ask as it stands when it is locked, and it can't change after that. If the role corrected the ask after the answer, that is the corrected text. The answer's `askVersion` says which version was live when the answer arrived.

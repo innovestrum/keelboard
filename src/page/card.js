@@ -269,12 +269,18 @@ class Card {
 
   /**
    * The answer as far as the owner has given it here. After a reopening nothing marks what an agent relayed, or a
-   * "later" of a program, so neither may stand there as their own words.
+   * "later" of a program, so neither may stand there as their own words. Nor may what an agent quotes with a "later".
    */
   get own() {
+    if (this.isPutOffForThem) return null;
     if (!this.takenBackRelay) return this.answer;
     const { later = null } = this.answer;
     return isDirect(later) ? null : later;
+  }
+
+  /** They have put it off elsewhere, says an agent. */
+  get isPutOffForThem() {
+    return this.postponed && isRelayed(this.answer);
   }
 
   get takenBackRelay() {
@@ -946,6 +952,7 @@ class Card {
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
     if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
+    if (this.isPutOffForThem) return [t("fate.relayed", { ...this.answer.via, ago: ago(this.answer.at) }), this.answer.note && t("archive.quoted", this.answer)].filter(Boolean).join(": ");
     if (this.isByProgram) return t(this.postponed ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");

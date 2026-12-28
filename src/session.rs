@@ -516,7 +516,7 @@ fn left_by(id: &str) -> String {
 /// Why an ask of a hook stays on the board without that hook. Those that wait from then on wait for it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stays {
-    /// The owner has put it off, and the session needn't hear that again.
+    /// The owner has put it off, and the session needn't hear that again: a hook has told it, or it has said so itself.
     PutOff,
     /// Nobody had touched it when its dialog ended.
     Untouched,

@@ -9,6 +9,7 @@
 - Changed by #232 too (accepted, owner, 2026-12-27, [#232](https://github.com/innovestrum/keelboard/issues/232#issuecomment-8124402272)): of the questions at the end of a message, the board has only the last one of each session. Before, one that nobody had answered stayed until the owner wrote in the chat
 - Changed by #245 (the owner's idea, 2026-12-27, and chosen by the trial that they asked for, [#245](https://github.com/innovestrum/keelboard/issues/245)): Claude is told not to close with a question about asks that are up, [below](#several-asks-in-one-message-245)
 - Changed by #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)): Claude hears once that an ask is put off, and what is put off stays on the board, [below](#put-off-until-later-259)
+- Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): Claude hears that its question is off the board, and can put it off, [below](#put-off-in-the-chat-256)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -32,7 +33,7 @@ At the end of a turn Claude Code gives a `Stop` hook the last message. If it end
 
 - **The answer wakes the session.** The hook runs with [`asyncRewake`](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background): Claude Code doesn't wait for it, no token is spent meanwhile, and its exit code 2 starts a new turn with the answer. It is locked on the board first, as in 0018.
 - **What Claude reads then** is the answer, and that `mine` shows how it was given. Claude Code wraps it in a notice of its own: this is no message from the user, and must not be taken for their approval. That is a guard, and the hook doesn't argue with it. Claude can look at the board, where `auth` and `via` say who has answered. So a colour will hardly be a question again, but Claude may ask once more in the chat, above all before something that can't be undone. How often, only use will show.
-- **The owner's next message in the chat takes the question down,** whatever it says. They have just had the question before their eyes, and only Claude could tell whether this was the answer. If it wasn't, the question is in the chat alone, until Claude asks it again. A message that Claude Code writes itself, such as the end of a task in the background, leaves it up: so a report below the question no longer hides it. What the owner has put off stays too (#259).
+- **The owner's next message in the chat takes the question down,** whatever it says. They have just had the question before their eyes, and only Claude could tell whether this was the answer. If it wasn't, the question is in the chat alone, until Claude asks it again or [puts it off](#put-off-in-the-chat-256). A message that Claude Code writes itself, such as the end of a task in the background, leaves it up: so a report below the question no longer hides it. What the owner has put off stays too (#259).
 - **It waits 72 hours** and not 8, since nobody is held up and a question often stands overnight.
 - **Up only once.** A question that Claude comes back to while it waits stays the same ask, also with a few words before it. With other buttons in the box that Claude has filled it is another question. A question with the link of an open ask beside it, `…:8080/#guest-orders`, means that one. The id comes from the session, the prompt, the message, and the question with the buttons that Claude has given it.
 - **Only the last one of each session** (#232). A new question [replaces](0008-ask-format.md) the one before it, also if that was about something else and nobody has answered it. It is one write: the older one goes when the new one is up, and stays if that fails. The page says that the agent has replaced it with a newer one, and keeps what the owner had begun to write. The hook that waited for it ends and wakes nobody. An ask of `push`, a dialog, another session's question and a message without one change nothing. Nor does a subagent's message: it asks the agent that has started it.
@@ -123,9 +124,24 @@ Claude reads, of a question of the chat and of an ask of its own alike:
 
 - **Once for each ask.** That goes for one too that nobody had touched when its dialog ended, and that is put off after that. A second "Later", also with another note, says nothing: `mine` has it. That it was told is an empty file for each ask in `~/.keelboard/_sessions`, so a restart of the board or the computer tells nothing twice.
 - **Then the hook `answers` waits for the real answer,** from the end of the turn that this began, also for a question of the chat: its own hook has ended by waking Claude. It locks that answer before it hands it on, as the other would have, so Claude has nothing to settle. Not so what is answered already when a session is opened again: that may begin with the words that `inbox` has the answer, and there it has to be. A turn that is interrupted with Esc begins no wait, the next one does.
-- **No hook takes off the board what the owner has put off,** also without a note: not at the session's next question, nor at the owner's next message in the chat or at `/clear`. If they answer it in the chat, Claude puts that there with `relay`.
+- **No hook takes off the board what the owner has put off,** also without a note: not at the session's next question, nor at the owner's next message in the chat or at `/clear`. If they answer it in the chat, Claude puts that there with `relay`. The other order, first the chat, is [the next section](#put-off-in-the-chat-256).
 - **Not told:** what a program put off (0020). In a session that is opened again, what was put off while it was closed: opening it would begin a turn for nothing. A question at the end of a message where a role or a token is set: no other hook would wait for the answer there, so its own goes on, and the question stays put off.
 - **An agent that waits with `inbox --wait`** has its wait ended by "Later" as before, with an inbox that says nothing of it ([0015](0015-command-line-for-agents.md)). So here the hook speaks too.
+
+### Put off in the chat (#256)
+
+"I'll tell you tomorrow, let it lie on the board", the owner wrote, and the hook took the question off, as with any message. Claude put it up again, open, and it went on standing among what waits. Now it says so with [`relay` and `later`](0021-relayed-answer.md#put-off-elsewhere-256), and the ask comes back put off, the same one, with its options.
+
+**For that Claude has to know the id,** and until now it didn't know that the board had the question at all. So the hook that takes one off tells it, with the owner's message:
+
+> Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it with `later` and a `quote`: id claude-1f0c…-1, version 2.
+
+- **It costs 190 bytes,** once for each question that is answered or passed over in the chat, and nothing in other turns. It is the one thing that Claude hears of these questions. A rule in the tools' text would cost every session, and wouldn't have the id.
+- **Claude decides by the owner's words,** never by itself. A change of subject puts nothing off.
+- **Not told** at `/clear`, nor when the board has woken the session with another answer: there the owner has written nothing. Of a dialog that was closed with Esc neither: its asks are in `mine`, and can be put off as well. What the owner types into a dialog is its answer, also "tomorrow".
+- **The session isn't woken by it,** since it has said so itself: the program notes that as in [the section above](#put-off-until-later-259), and a "Later" on the page after that isn't told either. If it can't be noted, `wakes` is missing in the reply, and the answer waits in `inbox`.
+- **Then the hook `answers` waits,** and the ask stays, as with every one that is put off. The same question at the end of another message doesn't go up beside it.
+- **An ask that Claude has pushed** stays up when the owner writes in the chat, so there is no such line. The MCP server's instructions say to `relay` a "later" too.
 
 ### Several asks in one message (#245)
 
@@ -206,6 +222,20 @@ Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a sc
 
 **For #259,** 2026-12-28, Claude Code 2.1.358 with the plugin and a board of its own. In a terminal with a scripted model: a dialog with one answer and one "Later", the line in the chat, and the wake by the real answer. With real agents, `claude -p` with its input held open and taken for attended, 15 runs with Opus and 14 with Sonnet, none told that this may happen: a dialog with one question or two or with another one after it, a question in the chat, and an ask on the board, about half of them with a note. In all 29 the work that didn't depend on it was done, nothing was done that did, and the answer woke the session, which then finished. In the last 8 the hook locked the answer already. None asked the same again. One, told "I want to see both on my phone first", made a picture for that and asked whether it may show it. Not tried: the desktop app, and what its own dialog shows then.
 
+**For #256,** 2026-12-28, `claude -p` 2.1.358 in the same way, blank agents, half Opus and half Sonnet. One question, at the end of a message or with `push`, and an owner who writes one of these in the chat:
+
+| With the final words | Runs | Put off | |
+|---|---|---|---|
+| "I'll tell you tomorrow, it's late today." | 4 | 4 | with their words, in one call |
+| "Not now, let it lie on the board." | 4 | 4 | the same |
+| "Blue, please." | 2 | 0 | the work was done. The pushed ask got the answer by `relay` |
+| "Do task 2 as well, the opening hours." | 4 | 0 | task 2 was done. The question of the chat came again at the end of that turn, as a new one |
+
+- **None of the 4 questions of the chat stood open in between,** looked at up to 20 times a second. None of the 8 woke its session, and the answer on the page did, each time.
+- **The words were changed twice** after 16 runs before these. Without "a `quote`" in the hook's line both agents with Sonnet left it out at first, and called again. Without "also a "later"" in the instructions none of 4 put off an ask that they had pushed: they wrote that it stays on the board, which it did, open.
+- One run more isn't counted: two sentences came after its question, so the board didn't have it.
+- Not tried: the desktop app, and a message that is both a "later" and something else.
+
 ## Compliance
 
-`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume, and what is put off (#259). For the app's buttons `tests/hook.rs` has a file of each kind that must bring none, and `tests/page/check.mjs` options that come while the owner writes. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.
+`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume, and what is put off, on the page (#259) and in the chat (#256). For the app's buttons `tests/hook.rs` has a file of each kind that must bring none, and `tests/page/check.mjs` options that come while the owner writes. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.

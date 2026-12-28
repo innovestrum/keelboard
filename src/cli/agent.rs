@@ -42,6 +42,8 @@ page of your own. Say the rest simply, and show it if they didn't understand.
                              in the reply is what they had written here before: read it first
        --choice <key>        the option they took; left out, the quote is the answer
        --choices <a,c>       the same for an ask with "several"; "" is none of them
+       --later               in place of an answer: they have put it off, and answer on the board when they
+                             like. It may be an ask that you, or a hook, have taken back
        --quote <text>        their own words
        --link <text>         where they said it. A quote, a link or both have to be there
        --record <text>       where the decision is written down. If a reply is lost, it tells your own
@@ -194,7 +196,7 @@ pub(super) struct Arguments {
 }
 
 /// Every option, and whether a value comes after it.
-const OPTIONS: [(&str, bool); 19] = [
+const OPTIONS: [(&str, bool); 20] = [
     ("--version", true),
     ("--draft", false),
     ("--publish", false),
@@ -203,6 +205,7 @@ const OPTIONS: [(&str, bool); 19] = [
     ("--since", true),
     ("--answer", true),
     ("--removed", false),
+    ("--later", false),
     ("--record", true),
     ("--choice", true),
     ("--choices", true),
@@ -378,7 +381,7 @@ fn settle(mut args: Arguments) -> Parsed {
 
 /// What has to be there beside the version, the board says.
 fn relay(mut args: Arguments) -> Parsed {
-    let form = "relay <id> --version <n> [--choice <key> | --choices <keys>] [--quote <text>] [--link <text>] [--record <text>]";
+    let form = "relay <id> --version <n> [--choice <key> | --choices <keys> | --later] [--quote <text>] [--link <text>] [--record <text>]";
     let Some(version) = args.number("--version")? else {
         return wrong(format!("the command is: {form}"));
     };
@@ -390,6 +393,7 @@ fn relay(mut args: Arguments) -> Parsed {
         keys.filter(|key| !key.is_empty()).map(Into::into).collect()
     });
     let (link, record) = (args.take("--link"), args.take("--record"));
+    let later = args.take("--later").is_some();
     let [id] = args.words(form)?;
     Ok(AgentCommand::Relay(Relayed {
         id,
@@ -399,6 +403,7 @@ fn relay(mut args: Arguments) -> Parsed {
         quote,
         link,
         record,
+        later,
     }))
 }
 
@@ -681,6 +686,17 @@ mod tests {
         assert_eq!(
             agent("relay q --quote yes --version 2 --choice a"),
             AgentCommand::Relay(relayed)
+        );
+        let later = Relayed {
+            id: "q".into(),
+            version: 2,
+            link: Some("chat".into()),
+            later: true,
+            ..Relayed::default()
+        };
+        assert_eq!(
+            agent("relay q --later --version 2 --link chat"),
+            AgentCommand::Relay(later)
         );
         assert_eq!(agent("mine"), AgentCommand::Mine);
         let read = AgentCommand::Read {

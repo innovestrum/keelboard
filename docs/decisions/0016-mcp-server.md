@@ -12,6 +12,7 @@
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): `push` takes the ask from a file too, `askPath`, by the rules of `template`: an absolute path, and no key of the board's in the file. A board that is off has a `next` of its own, `keelboard start`: the same call again would change nothing. `context` says how many paragraphs it takes. Other texts are shorter for it, and the limit stays
 - Changed by #170 and softened by #172 (owner, chat, 2026-12-26): one more rule in the instructions
 - Changed by #245: the instructions say how asks that are up stand in the chat, and [that no question about them closes the message](0024-every-question-on-the-board.md#several-asks-in-one-message-245). Two other sentences are shorter for it
+- Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
 ## Context

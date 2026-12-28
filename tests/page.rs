@@ -330,6 +330,7 @@ impl Bench {
                 let text = |name: &str| given[name].as_str().map(str::to_owned);
                 let [choice, quote, link, record] = ["choice", "quote", "link", "record"].map(text);
                 let choices = serde_json::from_value(given["choices"].clone()).unwrap();
+                let later = given["later"] == true;
                 self.store(move |s| {
                     let ask = s.ask(&id).unwrap().unwrap();
                     let role = role_in(&id, &ask.doc);
@@ -341,6 +342,7 @@ impl Bench {
                         quote,
                         link,
                         record,
+                        later,
                     };
                     s.relay(&role, relayed).unwrap();
                 });

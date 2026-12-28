@@ -2895,6 +2895,18 @@ const checks = {
     await page.until("the other one is back", `${card("four")} && ${tagged("four", "Reopened")}`);
     await open(page, "four");
     assert.deepEqual(await page.get(`[opened.ask.id, opened.answer.later.note, opened.part.note.value, opened.part.again.hidden]`), ["four", "a program's", "", true]);
+
+    // Put off elsewhere it is for later, and the agent's words don't stand in the form.
+    await push("five");
+    await relay("five", { later: true, quote: hostile });
+    await page.until("it is put off", `${card("five")} && ${tagged("five", "Later")}`);
+    await open(page, "five");
+    await page.until("it says by whom", says("five", `Relayed by the agent engineering just now: “${hostile}”`));
+    assert.deepEqual(await page.get(`[opened.group, opened.needsOwner, opened.part.note.value, opened.part.again.hidden, opened.prepared]`), ["later", false, "", true, false]);
+    await page.get(`${card("five")}.querySelector("input[value=a]").click()`);
+    await sendAll(page);
+    await until("the owner's own answer is there", async () => (await answerTo("five")).choice === "a");
+    assert.deepEqual([(await answerTo("five")).note, (await answerTo("five")).via.kind], ["", "page"]);
     return page;
   },
 

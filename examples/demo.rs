@@ -464,6 +464,7 @@ fn seed_archive(store: &mut Store) -> Outcome<()> {
         quote: Some("Paper, but only until the frost comes.".into()),
         link: Some("https://chat.example.org/garden-shop/917".into()),
         record: Some("docs/decisions/14-wrapping.md".into()),
+        later: false,
     };
     store.relay(&role, relayed)?;
     Ok(())

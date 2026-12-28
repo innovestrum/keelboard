@@ -2,6 +2,7 @@
 //! set does the agent's own word count, and the session it is at.
 
 use std::fs::File;
+use std::io;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value};
@@ -10,7 +11,7 @@ use super::token::Caller;
 use super::{ClientError, Result};
 use crate::asker::{Origin, Said};
 use crate::model::ProjectKey;
-use crate::session::{self, Claude, Session};
+use crate::session::{self, Claude, Session, Stays};
 
 /// What is known of the caller before a call.
 pub(super) struct Known {
@@ -127,6 +128,14 @@ impl Known {
     pub fn waits(&self) -> Option<File> {
         let claude = self.claude.filter(|_| self.is_session());
         claude.and_then(|claude| claude.waits().ok())
+    }
+
+    /// The agent has put the ask off for the owner. Without a session there is nobody to be woken.
+    pub fn notes_put_off(&self, ask: &str) -> io::Result<()> {
+        match self.session().filter(|_| self.is_open) {
+            Some(session) => Stays::PutOff.note(&session.id, ask),
+            None => Ok(()),
+        }
     }
 
     /// Whether a hook waits for the answers to what the session asks.

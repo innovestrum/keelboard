@@ -203,6 +203,7 @@ fn relay(mut args: Arguments, role: Option<&str>) -> Result<Value> {
         serde_json::from_value(keys).ok()
     })?;
     let (link, record) = (args.text("link")?, args.text("record")?);
+    let later = args.flag("later")?;
     args.no_more()?;
     let (Some(id), Some(version)) = (id, version) else {
         return usage("it takes id, version, and a quote or a link");
@@ -215,6 +216,7 @@ fn relay(mut args: Arguments, role: Option<&str>) -> Result<Value> {
         quote,
         link,
         record,
+        later,
     };
     Ok(without_ask(client(role)?.relay(&relayed)?))
 }
