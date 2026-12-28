@@ -27,7 +27,7 @@ use crate::hook::is_in_message;
 use crate::http::{Board, CallError};
 use crate::model::short_id;
 use crate::project::{self, Place as Project};
-use crate::session::{self, Again, LeftBy, Place, Seen, Session, Stays};
+use crate::session::{self, is_uuid, Again, LeftBy, Place, Seen, Session, Stays};
 use crate::store::{Owed, Passing, Store};
 
 mod claude;
@@ -379,7 +379,8 @@ impl Waker {
         let can_go_on =
             |again: &Again| self.is_on_in(&again.folder) && can_go_on(again, &session.id).is_ok();
         session.left_by != Some(LeftBy::Clear)
-            && is_session_id(&session.id)
+            // It goes to a program as an argument, so it may look like nothing else.
+            && is_uuid(&session.id)
             && session.again.as_ref().is_some_and(can_go_on)
     }
 
@@ -568,7 +569,7 @@ impl Waker {
         claudes: &[Seen],
         known: &HashMap<String, Session>,
     ) -> Standing {
-        let Some(known) = known.get(session).filter(|_| is_session_id(session)) else {
+        let Some(known) = known.get(session).filter(|_| is_uuid(session)) else {
             return Standing::Unknown;
         };
         match door(claudes.iter().filter(|seen| seen.session == session)) {
@@ -958,15 +959,6 @@ fn by_session(owed: impl Iterator<Item = Owed>) -> Vec<(String, Vec<Owed>)> {
         }
     }
     sessions
-}
-
-/// As Claude Code gives them. It goes to a program as an argument, so it may look like nothing else.
-fn is_session_id(id: &str) -> bool {
-    id.len() == 36
-        && id.bytes().enumerate().all(|(at, b)| match at {
-            8 | 13 | 18 | 23 => b == b'-',
-            _ => b.is_ascii_hexdigit(),
-        })
 }
 
 fn can_go_on(again: &Again, session: &str) -> Result<(), Why> {

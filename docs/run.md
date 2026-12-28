@@ -3,7 +3,7 @@
 For whoever runs keelboard on their computer: start it, let other devices in, set it up, back it up, upgrade it. The shortest way to a first question is the plugin for Claude Code, as the [README](../README.md#install) has it; `/keelboard:settings` there does most of what is here, in a conversation. This is the same by hand, and all that comes after it.
 
 - [By hand](#by-hand), or in a [container](#container), and [from one to the other](#from-docker-to-this-computer)
-- [Who gets in](#who-gets-in), [other devices](#let-other-devices-in) and their [keys](#keys), and [the keyboard](#answer-with-the-keyboard) on the page
+- [Who gets in](#who-gets-in), [other devices](#let-other-devices-in) and their [keys](#keys), and on the page [the keyboard](#answer-with-the-keyboard) and [the way to a session](#open-the-session-that-asks)
 - [Configure](#configure)
 - [Back up and restore](#back-up-and-restore), [upgrade](#upgrade), [remove](#remove)
 - [A board for one project alone](#more-than-one-board), [sample asks](#a-board-with-sample-asks)
@@ -174,6 +174,14 @@ Every option shows its number, and `1`–`9` chooses it. Then Space goes to the 
 - A phone shows no numbers and no list, until a key is pressed there.
 
 What each key does, also in the archive and in the full window: [ADR-0009](decisions/0009-default-page-and-api.md#the-keyboard-68).
+
+## Open the session that asks
+
+On the computer of the board an ask of a session in the Claude desktop app has a button, "Open the session", or Alt (⌥) with `O`: the app comes to the front with that session. An ask in the archive has it too. Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
+
+- **There is none** for a session in a terminal or an editor, for one on another computer, and on a board in Docker.
+- **A session that was open before you upgraded** gets it with your next message there, or once its turn ends.
+- The link goes by an id that is private to the app. If an update of the app changes that, the button is gone or leads nowhere, and all else goes on ([ADR-0031](decisions/0031-the-way-to-the-session.md)).
 
 ## Configure
 

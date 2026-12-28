@@ -322,6 +322,7 @@ function marksIn({ ask, answer }) {
 function entryOf(row) {
   const { ask, answer } = row;
   const { root, part } = copyOf("entry");
+  showSession(part.session, ask);
   part.ending.textContent = endingOf(ask, answer);
   part.reason.hidden = !ask.withdrawReason || Boolean(saidInChat(ask));
   part.reasonText.textContent = ask.withdrawReason ?? "";

@@ -35,6 +35,8 @@ const SESSION_ID: &str = "CLAUDE_CODE_SESSION_ID";
 const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
 const EXECPATH: &str = "CLAUDE_CODE_EXECPATH";
 const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
+/// In all that the desktop app starts: its own id for the session. What such a session starts has it as well.
+const APP_SESSION: &str = "CLAUDE_CODE_HOST_SESSION_ID";
 /// As long as Claude Code keeps a conversation, if nobody has set another time. Until then a session that is resumed
 /// has its role, and an answer can wake it.
 const KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -98,6 +100,9 @@ pub(crate) struct Again {
     /// where nobody can say so.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_limited: Option<bool>,
+    /// The app's own id for it, by which a link opens it there (ADR-0031). As it was said: see [`Session::in_app`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_session: Option<String>,
 }
 
 /// What Claude Code lets a session do without asking.
@@ -183,6 +188,9 @@ impl Again {
             config: path(CONFIG_DIR).filter(|path| path.is_absolute()),
             mode,
             is_limited,
+            app_session: std::env::var(APP_SESSION)
+                .ok()
+                .filter(|_| place == Place::App),
         };
         let is_whole = again.folder.is_absolute() && again.conversation.is_absolute();
         is_whole.then_some(again)
@@ -197,6 +205,10 @@ impl Again {
             // Not every hook is told it.
             mode: self.mode.or(before.mode),
             is_limited: self.is_limited.or(before.is_limited),
+            app_session: match is_copy {
+                true => before.app_session.clone(),
+                false => self.app_session,
+            },
             ..self
         }
     }
@@ -244,6 +256,22 @@ impl Session {
             left_by: None,
         }
     }
+
+    /// The desktop app's own id for it, `local_` and a UUID, if it is one of the app's. The page makes a link of it, so
+    /// anything else that stands there is none.
+    pub fn in_app(&self) -> Option<&str> {
+        let id = self.again.as_ref()?.app_session.as_deref()?;
+        id.strip_prefix("local_").filter(|id| is_uuid(id))?;
+        Some(id)
+    }
+}
+
+pub(crate) fn is_uuid(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(at, b)| match at {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
 /// The Claude Code that has started this process, by its number.

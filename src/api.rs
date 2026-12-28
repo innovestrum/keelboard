@@ -36,6 +36,7 @@ use crate::language::Language;
 use crate::model::{
     project_in, AnswerIn, OwnerAuth, Prepared, Problem, ProjectKey, Versioned, Via,
 };
+use crate::session;
 use crate::store::{Store, MAX_DOC_BYTES};
 use crate::wake::{Asked, Given};
 
@@ -342,9 +343,15 @@ async fn read_board(
     let backups = board.backups();
     let agents = board.clone();
     let (own, auto_send) = (project::own(&api), api.auto_send);
-    let (mut view, asked) = board
-        .call(move |store| view(store, &agents, &own))
-        .await??;
+    let read = board.call(move |store| view(store, &agents, &own));
+    let View {
+        shown: mut view,
+        asked,
+        sessions,
+    } = read.await??;
+    if api.door.is_home() && !sessions.is_empty() {
+        name_in_app(&mut view, sessions).await;
+    }
     if let Some(waker) = board.shared_waker().filter(|_| !asked.is_empty()) {
         // It reads files, and the store is for the next call.
         let look = tokio::task::spawn_blocking(move || waker.look(&asked)).await;
@@ -361,6 +368,18 @@ async fn read_board(
         response.headers_mut().insert(header::SET_COOKIE, cookie);
     }
     Ok(response)
+}
+
+/// Says of each ask by which id the desktop app opens its session (ADR-0031), if it is one of the app's: for the page
+/// on this computer, where the app is.
+async fn name_in_app(view: &mut Value, sessions: Vec<(usize, String)>) {
+    let known = tokio::task::spawn_blocking(session::known).await;
+    let known = known.unwrap_or_default();
+    for (at, session) in sessions {
+        if let Some(id) = known.get(&session).and_then(|known| known.in_app()) {
+            view["asks"][at]["appSession"] = id.into();
+        }
+    }
 }
 
 /// Strict, because a misspelt `since` would answer at once and turn a poll into a busy loop.
@@ -415,14 +434,22 @@ fn page_since(query: Option<&str>) -> Result<Option<Known>, Refused> {
     }
 }
 
+struct View {
+    shown: Value,
+    /// The open asks of sessions, for what there is to say of those.
+    asked: Vec<Asked>,
+    /// Of each ask that has one, by its place.
+    sessions: Vec<(usize, String)>,
+}
+
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
 /// what is known of the agents they wait for, by project and role, and of each project. An ask of a session has
-/// that itself, and is returned once more if it is open, for what there is to say of that session.
-fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Value, Vec<Asked>)> {
+/// that itself.
+fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
-    let mut asked = Vec::new();
+    let (mut asked, mut sessions) = (Vec::new(), Vec::new());
     for ask in store.list(None, None)? {
         if ask.is_draft() {
             continue;
@@ -450,6 +477,9 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Val
                 }
                 answers.insert(id.clone(), shown);
             }
+        }
+        if let Some(session) = &whose.session {
+            sessions.push((asks.len(), session.clone()));
         }
         let mut ask = doc;
         if ask["status"] == "open" {
@@ -482,7 +512,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Val
         ask["version"] = version.into();
         asks.push(ask);
     }
-    let view = json!({
+    let shown = json!({
         "projects": project::shown(store, own)?,
         "now": store.now(),
         "cursor": store.page_cursor()?,
@@ -490,7 +520,11 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Val
         "answers": answers,
         "listening": listening,
     });
-    Ok((view, asked))
+    Ok(View {
+        shown,
+        asked,
+        sessions,
+    })
 }
 
 /// A decision that wakes the session (ADR-0029): given on the page, and neither put off nor taken back.

@@ -24,6 +24,7 @@ import { projectChecks } from "./projects.mjs";
 import { removeChecks } from "./remove.mjs";
 import { proposalChecks } from "./proposals.mjs";
 import { roleChecks } from "./roles.mjs";
+import { sessionChecks } from "./session.mjs";
 import { severalChecks } from "./several.mjs";
 import { sittingChecks } from "./sitting.mjs";
 import { cardOf, part, templateChecks } from "./templates.mjs";
@@ -1036,7 +1037,7 @@ const checks = {
     await page.until("the ask shows", `document.querySelector(".card")`);
     await new Promise((done) => setTimeout(done, 500));
     assert.equal((await signInsOf(base)).code, null, "an ask made a code");
-    assert.equal(await page.get(`document.querySelectorAll("#open a:not([data-part=toArchive]), #open img, #open path[d^=M0], :is(#list, #open) b").length`), 0);
+    assert.equal(await page.get(`document.querySelectorAll("#open a[href]:not([data-part=toArchive]), #open img, #open path[d^=M0], :is(#list, #open) b").length`), 0);
     await press(page, "add-device");
     const link = await linkOn(page);
     await new Promise((done) => setTimeout(done, 200));
@@ -2740,7 +2741,7 @@ const checks = {
     for (const words of ["The board doesn't hear when the work is done.", "Where the agent wrote it down: https://example.org/issues/7#note-2"]) {
       assert(await page.get(says("one", words)), words);
     }
-    const link = await page.get(`(({ href, target, rel, textContent }) => ({ href, target, rel, textContent }))(${card("one")}.querySelector("a"))`);
+    const link = await page.get(`(({ href, target, rel, textContent }) => ({ href, target, rel, textContent }))(${card("one")}.querySelector("a[href]"))`);
     const address = "https://example.org/issues/7#note-2";
     assert.deepEqual(link, { href: address, target: "_blank", rel: "noopener noreferrer", textContent: address });
     assert.equal(await page.get(COUNT), "Archive 1");
@@ -3630,6 +3631,8 @@ Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thie
 Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
 
 Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
+
+Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

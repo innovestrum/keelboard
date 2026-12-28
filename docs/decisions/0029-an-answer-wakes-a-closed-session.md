@@ -152,6 +152,8 @@ The setting goes before the one of the project and of the owner, so `"worktree"`
 
 The line below an ask, which says whether an agent listens, says in place of that: before the answer that it wakes the closed session, or why it can't; after it, that the session is being woken, is awake, needs a permission or didn't wake, and what to do. Of one of the app it also says when its turn is over, and that it stopped where it needed the owner, until they have been there. All this is said below open asks only: once a session has settled what it was woken with, the page doesn't say that it stopped at a prompt. Nothing else is new there.
 
+The way to a session of the app, which is there also while that is open: [0031](0031-the-way-to-the-session.md).
+
 ### Turned off
 
 `KEELBOARD_WAKE=off` behind `keelboard board` for all projects, or behind `keelboard join` for one. What a project says goes first.
