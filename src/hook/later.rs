@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::pushed::words_of;
 use super::{is_from_the_page, Call};
 use crate::client::Client;
-use crate::session;
+use crate::session::{self, Stays};
 
 /// In front of the questions that a dialog has left on the board, in the chat.
 const STILL_ON: &str = "Still on the board";
@@ -95,14 +95,14 @@ pub(super) fn handed_on(call: &Call) -> Option<(String, String)> {
 /// there. What a program has put off stays with a note only, which no agent would read any more.
 pub(super) fn stays(session: &str, id: &str, ask: &Value) -> bool {
     let is_kept = is_from_the_page(ask) || ask["note"].is_string();
-    (ask["state"] == "later" && is_kept) || session::is_put_off(session, id)
+    (ask["state"] == "later" && is_kept) || Stays::of(session, id).is_some()
 }
 
 /// The same for a hook that would take it off now. Nobody may be waiting for it any more, so the next hook is to.
 pub(super) fn is_left(session: &str, id: &str, ask: &Value) -> bool {
     if ask["state"] == "later" && is_from_the_page(ask) {
         // Without it the answer is in the inbox all the same.
-        let _ = session::put_off(session, id);
+        let _ = Stays::PutOff.note(session, id);
     }
     stays(session, id, ask)
 }

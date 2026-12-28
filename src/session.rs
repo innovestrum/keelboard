@@ -513,29 +513,46 @@ fn left_by(id: &str) -> String {
     format!("left-{}", plain(id))
 }
 
-/// Notes that the session has heard that the owner answers this ask later. The hook that had put it up is gone, and those
-/// that wait from now on wait for this one too. The file has nothing in it, and it outlives the board and the session.
-pub(crate) fn put_off(id: &str, ask: &str) -> io::Result<()> {
-    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-    let file = put_off_by(id, ask).ok_or(io::ErrorKind::InvalidInput)?;
-    make(&folder)?;
-    File::create(folder.join(file)).map(drop)
+/// Why an ask of a hook stays on the board without that hook. Those that wait from then on wait for it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stays {
+    /// The owner has put it off, and the session needn't hear that again.
+    PutOff,
+    /// Nobody had touched it when its dialog ended.
+    Untouched,
 }
 
-/// Each hook at the end of a turn asks this, so what still counts isn't cleared away as old.
-pub(crate) fn is_put_off(id: &str, ask: &str) -> bool {
-    let file = folder().zip(put_off_by(id, ask));
-    let file = file.map(|(folder, file)| File::options().write(true).open(folder.join(file)));
-    let Some(Ok(file)) = file else {
-        return false;
-    };
-    let _ = file.set_modified(SystemTime::now());
-    true
-}
+impl Stays {
+    /// The ask's id is the board's word. The file has nothing in it, and it outlives the board and the session.
+    fn file(self, id: &str, ask: &str) -> Option<PathBuf> {
+        let end = match self {
+            Stays::PutOff => "off",
+            Stays::Untouched => "open",
+        };
+        let name = is_id(ask).then(|| format!("{}.{ask}.{end}", plain(id)))?;
+        Some(folder()?.join(name))
+    }
 
-/// The ask's id is the board's word.
-fn put_off_by(id: &str, ask: &str) -> Option<String> {
-    is_id(ask).then(|| format!("{}.{ask}.off", plain(id)))
+    pub fn note(self, id: &str, ask: &str) -> io::Result<()> {
+        let file = self.file(id, ask).ok_or(io::ErrorKind::NotFound)?;
+        file.parent().map_or(Ok(()), make)?;
+        File::create(file).map(drop)
+    }
+
+    /// Each hook at the end of a turn asks this, so what still counts isn't cleared away as old.
+    fn is_noted(self, id: &str, ask: &str) -> bool {
+        let file = self.file(id, ask);
+        let file = file.and_then(|file| File::options().write(true).open(file).ok());
+        file.is_some_and(|file| {
+            let _ = file.set_modified(SystemTime::now());
+            true
+        })
+    }
+
+    pub fn of(id: &str, ask: &str) -> Option<Self> {
+        let mut both = [Stays::PutOff, Stays::Untouched].into_iter();
+        both.find(|stays| stays.is_noted(id, ask))
+    }
 }
 
 /// Leaves something for the next hook on the same call of a tool, where the board may be away.

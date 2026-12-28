@@ -1822,6 +1822,11 @@ fn a_dialog_waits_a_moment_for_the_questions_beside_one_that_is_put_off() {
     );
     assert_eq!(told, put_off("this", "them", &asks));
     claude.hook("Stop", &over("s", "Stop"));
+    // Claude hasn't heard that this one is put off too.
+    let hook = claude.waits("s", "Stop");
+    shop.puts_off(&ids[1], "Ask Bob first.");
+    let ask = format!(r#""T" ({}), and they wrote: "Ask Bob first.""#, ids[1]);
+    assert_eq!(woken(hook), (true, put_off("this", "it", &ask)));
     let hook = claude.waits("s", "Stop");
     shop.says(&ids[1], "", PAGE);
     assert_eq!(woken(hook), (true, answered_later("T", &ids[1], "A")));
@@ -2014,6 +2019,82 @@ fn later_and_an_answer_a_moment_apart_are_told_as_what_counts_in_the_end() {
     shop.puts_off("r", "");
     done.send(()).unwrap();
     assert_eq!(woken(hook), (true, put_off("this", "it", r#""T" (r)"#)));
+}
+
+/// The hook has read an answer to a question of the chat, and the owner does something else before it is locked.
+#[test]
+fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    assert!(woken(hook).0);
+    let through = |then: &'static str| {
+        let (come, sent) = std::sync::mpsc::channel();
+        let (done, thought) = std::sync::mpsc::channel::<()>();
+        let once = AtomicBool::new(false);
+        let proxy = Proxy::new(shop.addr(), move |_, request| {
+            let is_lock = request.starts_with("POST /api/agent/settle ");
+            if is_lock && !once.swap(true, Ordering::Relaxed) {
+                come.send(()).unwrap();
+                thought.recv_timeout(Duration::from_secs(10)).unwrap();
+            }
+            Act::Pass
+        });
+        let hook = claude.through(&proxy);
+        sent.recv_timeout(Duration::from_secs(10)).unwrap();
+        match then {
+            "later" => shop.puts_off(&id, ""),
+            words => shop.takes(None, &id, words, PAGE),
+        }
+        done.send(()).unwrap();
+        (proxy, hook)
+    };
+    shop.takes(None, &id, "Blue", PAGE);
+    let (_proxy, mut hook) = through("later");
+    goes_on(&mut hook);
+    assert_eq!(shop.status(&id), "open");
+    kill("-TERM", hook.id());
+    hook.wait().unwrap();
+
+    shop.takes(None, &id, "Green", PAGE);
+    let (_proxy, hook) = through("Red");
+    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
+    assert_eq!(shop.status(&id), "settled");
+}
+
+#[test]
+fn a_question_that_was_put_off_and_is_removed_leaves_nothing_to_settle() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    assert!(woken(hook).0);
+    let hook = claude.waits("s", "Stop");
+    let full = format!("garden-shop:{id}");
+    shop.store(move |s| drop(s.remove(&full, None).unwrap()));
+    let (is_woken, said) = woken(hook);
+    assert!(is_woken && said.contains("which is no answer"), "{said}");
+    assert_eq!(shop.status(&id), "settled");
+}
+
+/// The board wakes it with the words that `inbox` has the answer.
+#[test]
+fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    assert!(woken(hook).0);
+    claude.killed();
+    shop.takes(None, &id, "Blue", PAGE);
+    let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
+    let (is_woken, said) = woken(claude.waits("s", "SessionStart"));
+    assert!(is_woken && said.contains("`inbox` has it whole"), "{said}");
+    assert_eq!(claude.inbox(&[]), [id]);
 }
 
 /// Or each end of a turn would begin the next one.
