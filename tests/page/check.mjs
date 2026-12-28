@@ -3587,7 +3587,7 @@ Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled,
 
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
-Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, SEND }));
+Object.assign(checks, roleChecks({ board, browser, push, openTab, fresh, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, signIn, size, seconds, pointAt, SEND }));
 
 Object.assign(checks, projectChecks({ board, push, openTab, fresh, settled, prepare, sendAll, answerTo, seconds, pointAt, tapAt, comeBack, size, SEND, NOTE, away }));
 
