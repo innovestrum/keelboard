@@ -138,7 +138,8 @@ Some buttons do something in the app: `{"action": "archive"}`, `commit`, `create
 - **The words are the name of the action,** with spaces for underscores and a capital: "Archive", "Create pr". Without an action they are the `label`. The action goes first, because the app ignores a label beside it, and that label could say something else than the button does.
 - **An action alone gets "Not now" beside it.** The box in the chat can be left as it is, an ask with one option looks like no choice. A plain label alone stays alone.
 - **No list of the actions, and no translation:** one that the app adds later works too. The price is that the words are English in every chat, and not always those of the app.
-- **A press is the owner's answer in those words,** as with every option. Claude does it with its own tools; the board does nothing in the app.
+- **A press on the board is the owner's answer in those words,** as with every option. Claude does it as far as its own tools can; the board does nothing in the app.
+- **A press in the chat is the app's.** It does the thing itself, and Claude may get no message of it. Then no `chat-went-on` runs, and the question stays on the board until something else ends it. Not tried for each action.
 - **Why the old rule went.** Until #304 one such button left the question without any options, because "Not now" alone would have been half of a choice. With the action's words beside it, it is the whole one. And it was the closing question of a session, "Archive this session?", that had nothing to press.
 
 ### What Claude puts up itself (#210)
