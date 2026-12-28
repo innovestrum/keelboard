@@ -47,7 +47,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     }
     // From here on it may wait for the board, and a later turn can end with a question meanwhile. If this can't be
     // noted, the question goes up all the same, and nothing is said: Claude would read it with the answer.
-    let _ = session::asks(&call.session, &question.asked.id);
+    let turn = session::asks(&call.session, &question.asked.id).ok();
     let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let cursor = client.cursor()?;
     let older = look_for(&client, &call, &question, START)?;
@@ -74,7 +74,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
             }
         });
     }
-    let answered = round.wait(cursor, until)?;
+    let answered = round.wait(cursor, until, turn)?;
     let answer = answered.iter().find_map(|ask| match &ask.state {
         State::Answered(words) => Some(for_claude(ask, words)),
         State::PutOff(note) => Some(later::told(&[ask.left_open(note)], &[], is_waited_for)),

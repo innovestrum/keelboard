@@ -1615,11 +1615,32 @@ fn a_question_in_a_text_waits_for_a_board_that_is_slow_or_starts_again() {
     says(&board, &next, None, "At the top");
     assert_eq!(left(slow).0, Some(2));
 
+    // Longer than one call may take. The board has done it then, and the hook hears nothing.
+    let once = std::sync::atomic::AtomicBool::new(false);
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        let is_push = request.starts_with("POST /api/agent/push");
+        match is_push && !once.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            true => {
+                std::thread::sleep(Duration::from_millis(5500));
+                Act::Cut(9)
+            }
+            false => Act::Pass,
+        }
+    });
+    let mut command = board.command("engineering", &args);
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let slow = given(command, &said("Which size?").to_string());
+    let size = new_one(&board, &[id.clone(), next.clone()]);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(ask_of(&board, &size)["status"], "open");
+    says(&board, &size, None, "The large one");
+    assert_eq!(left(slow).0, Some(2));
+
     board.stop();
     let restarted = in_text(&board, "Which font?");
     std::thread::sleep(Duration::from_secs(1));
     board.start();
-    let font = new_one(&board, &[id, next]);
+    let font = new_one(&board, &[id, next, size]);
     says(&board, &font, None, "A plain one");
     assert_eq!(left(restarted).0, Some(2));
 }

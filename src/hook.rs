@@ -13,6 +13,7 @@
 //! (ADR-0030).
 
 use std::collections::{BTreeSet, HashSet};
+use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::process::parent_id;
 use std::path::Path;
@@ -326,7 +327,7 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let cursor = client.cursor()?;
     let mut round = Round::new(client.within(CALL), &call, call.asks()?)?;
     round.later = OnLater::EndsCall(call.key());
-    Ok(call.answered(&Arc::new(round).wait(cursor, until)?))
+    Ok(call.answered(&Arc::new(round).wait(cursor, until, None)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
@@ -1075,10 +1076,17 @@ impl Round {
     }
 
     /// Puts all of them up and returns them with their answers, or put off. If neither comes, or the session ends, it
-    /// takes them back.
-    fn wait(self: &Arc<Self>, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+    /// takes them back. Once they are up, the next hook has its `turn`.
+    fn wait(
+        self: &Arc<Self>,
+        cursor: i64,
+        until: Instant,
+        turn: Option<File>,
+    ) -> Result<Vec<Asked>, Left> {
         end_with_the_session(self).map_err(Left::Unwatched)?;
-        let done = self.answered(cursor, until);
+        let up = self.put_up();
+        drop(turn);
+        let done = up.and_then(|()| self.answered(cursor, until));
         let mut asks = self.lock();
         let reason = match &done {
             Ok(()) => return Ok(std::mem::take(&mut *asks)),
@@ -1125,9 +1133,8 @@ impl Round {
         }
     }
 
-    /// Puts all of them up, and returns once each has an answer that is locked, or Claude goes on without it.
+    /// Returns once each has an answer that is locked, or Claude goes on without it.
     fn answered(&self, mut cursor: i64, until: Instant) -> Result<(), Left> {
-        self.put_up()?;
         // For those that nobody has touched, beside one that is put off.
         let mut goes_on: Option<Instant> = None;
         loop {
@@ -1174,30 +1181,54 @@ impl Round {
 
     fn put_up(&self) -> Result<(), Left> {
         let count = self.lock().len();
+        let until = Instant::now() + self.patience();
         for n in 0..count {
-            let ask = &mut self.lock()[n];
-            let fields = ask.ask.as_object().cloned().unwrap_or_default();
-            // Before the call: if its reply is lost, the ask may be up all the same.
-            ask.state = State::Up(PUSHED);
-            let mut reply = self.client.push(&ask.id, fields, None);
-            if matches!(&reply, Err(ClientError::Refused(_))) && ask.leaves_the_older() {
-                // The owner has just answered that one, say. Then its own hook has the answer for Claude.
-                let fields = ask.ask.as_object().cloned().unwrap_or_default();
-                reply = self.client.push(&ask.id, fields, None);
+            loop {
+                match self.put_one_up(n) {
+                    // The same push again changes nothing.
+                    Err(Left::Board(e)) if e.class() == Class::Away && Instant::now() < until => {
+                        thread::sleep(PAUSE);
+                    }
+                    done => break done?,
+                }
             }
-            if reply
-                .as_ref()
-                .is_err_and(|e| e.code() == "version_required")
-            {
-                // Another hook was called for the same message, and its ask has changed since.
-                ask.state = State::Ended;
-                return Err(Left::IsUp);
-            }
-            let reply = reply?;
-            ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
-            // Put off just now, so the ask has gone all the same.
-            ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         }
+        Ok(())
+    }
+
+    /// How long a board that is away is asked again to take them. In a dialog the chat may have its answer by then.
+    fn patience(&self) -> Duration {
+        match self.later {
+            OnLater::EndsCall(_) => Duration::ZERO,
+            OnLater::GoesOn | OnLater::Wakes => START,
+        }
+    }
+
+    fn put_one_up(&self, n: usize) -> Result<(), Left> {
+        let ask = &mut self.lock()[n];
+        let fields = ask.ask.as_object().cloned().unwrap_or_default();
+        // Before the call: if its reply is lost, the ask may be up all the same.
+        ask.state = State::Up(PUSHED);
+        let mut reply = self.client.push(&ask.id, fields, None);
+        let is_refused =
+            |e: &ClientError| matches!(e, ClientError::Refused(_)) && e.class() != Class::Away;
+        if reply.as_ref().is_err_and(is_refused) && ask.leaves_the_older() {
+            // The owner has just answered that one, say. Then its own hook has the answer for Claude.
+            let fields = ask.ask.as_object().cloned().unwrap_or_default();
+            reply = self.client.push(&ask.id, fields, None);
+        }
+        if reply
+            .as_ref()
+            .is_err_and(|e| e.code() == "version_required")
+        {
+            // Another hook was called for the same message, and its ask has changed since.
+            ask.state = State::Ended;
+            return Err(Left::IsUp);
+        }
+        let reply = reply?;
+        ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
+        // Put off just now, so the ask has gone all the same.
+        ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         Ok(())
     }
 

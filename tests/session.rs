@@ -2376,28 +2376,36 @@ fn a_question_that_had_to_wait_for_the_board_comes_neither_after_a_later_one_nor
     let mut later = None;
     let (_proxy, hook) = holds(&claude, looks, begins, || {
         later = Some(claude.ends_with(PLACE));
-        shop.up(PLACE);
+        sleep(Duration::from_secs(1));
     });
     late(hook);
-    let place = shop.up(PLACE);
-    shop.takes(None, &place, "At the top", PAGE);
+    shop.takes(None, &shop.up(PLACE), "At the top", PAGE);
     assert!(woken(later.unwrap()).0);
-
-    // Whichever of the two gets to the board first.
-    let mut both = None;
-    shop.restart(|| {
-        let first = claude.ends_with(COLOUR);
-        sleep(Duration::from_millis(300));
-        both = Some((first, claude.ends_with("Which font?")));
-        sleep(Duration::from_millis(300));
-    });
-    let (first, second) = both.unwrap();
-    late(first);
-    shop.takes(None, &shop.up("Which font?"), "A plain one", PAGE);
-    assert!(woken(second).0);
 
     let (_proxy, hook) = holds(&claude, looks, begins, || claude.clear("t"));
     late(hook);
+}
+
+/// The first one has looked at the board, and hasn't put its question up yet.
+#[test]
+fn of_two_questions_that_go_up_at_once_the_later_one_stays() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let begins = |proxy: &Proxy| claude.ends_through(proxy, COLOUR);
+    let mut later = None;
+    let (_proxy, first) = holds(&claude, "POST /api/agent/push", begins, || {
+        later = Some(claude.ends_with(PLACE));
+        sleep(Duration::from_secs(1));
+    });
+    gives_up(first);
+    let place = shop.up(PLACE);
+    let colour = shop.store(|s| {
+        let mut asks = s.list(None, None).unwrap().into_iter();
+        asks.find(|ask| ask.doc["question"] == COLOUR).unwrap().doc
+    });
+    assert_eq!(colour["status"], "withdrawn");
+    shop.takes(None, &place, "At the top", PAGE);
+    assert!(woken(later.unwrap()).0);
 }
 
 #[test]

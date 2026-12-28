@@ -612,11 +612,16 @@ pub(crate) fn handed_on(id: &str, call: &str) -> Option<Value> {
     serde_json::from_slice(&said).ok()
 }
 
-/// Notes the question at the end of the session's last message, by the id of its ask.
-pub(crate) fn asks(id: &str, ask: &str) -> io::Result<()> {
+/// Notes the question at the end of the session's last message, by the id of its ask, and waits until no other hook of
+/// the session is putting one up. The next one has its turn once the file is dropped.
+pub(crate) fn asks(id: &str, ask: &str) -> io::Result<File> {
     let folder = folder().ok_or(io::ErrorKind::NotFound)?;
     make(&folder)?;
-    fs::write(folder.join(asked_by(id)), ask)
+    let file = folder.join(asked_by(id));
+    fs::write(&file, ask)?;
+    let turn = File::open(file)?;
+    turn.lock()?;
+    Ok(turn)
 }
 
 /// Whether it is another one by now. Where nothing could be noted, that isn't known.

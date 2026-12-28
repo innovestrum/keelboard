@@ -202,9 +202,9 @@ The line then says so, in the same place: `Not on the board: it doesn't answer, 
 
 The hook that puts the question up gave the board half a second for each look, like the hooks that a turn waits for. A board that was busy for a moment, or was being started again, lost the question for good: nothing tries again after the hook. It came out in the search for the cause of a red run in CI, which is likely the same and not proven.
 
-- **It gives each look 20 seconds now,** as the hook that waits for Claude's own asks does. No turn waits for it. At an address where nothing listens it gives up after about 8.
+- **It gives each look 20 seconds now, and the push too,** as the hook that waits for Claude's own asks does. No turn waits for it. At an address where nothing listens it gives up after about 8.
 - **The line under the message still gives up after half a second,** so it can say `Not on the board` of a question that gets there some seconds later.
-- **Only the session's last question goes up,** whichever hook gets to the board first. Each notes its question in `~/.keelboard/_sessions` before it waits, and looks there before it puts it up. If the note can't be written, the board can have an older question in the place of the last one, or both.
+- **Only the session's last question goes up,** whichever hook gets to the board first. Each notes its question in `~/.keelboard/_sessions` before it waits, and looks there before it puts it up. One hook of a session at a time looks and puts up, so the next one finds what the one before has done. If the note can't be written, the board can have an older question in the place of the last one, or both.
 - **A session that has ended meanwhile** gets no question on the board any more, also where one that was up already [would stay](#the-session-is-closed-217).
 - **An answer in the chat in those seconds** doesn't stop the question. It goes up and stays until the owner's next message, as with a board that is off.
 - **The dialog of `AskUserQuestion` keeps its half second** until [#295](https://github.com/innovestrum/keelboard/issues/295) decides. Up later, it could ask on the board what the chat has just answered, and until the end of the turn an answer there would reach nobody.
