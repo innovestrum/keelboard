@@ -97,9 +97,6 @@ gh run watch                             # 4. `released` gets it as a user does.
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
 
-<!-- TODO(ADR-0023): the PR of 0.1.0 → this sentence goes, and what has the same mark in README.md and docs/agents.md. -->
-There is no release yet.
-
 <!-- TODO(ADR-0023): the PR of 0.2.0-dev, step 5 → this one goes. -->
 At the first release, from step 1 to step 5, nothing that changes `plugin/` is merged ([why](decisions/0023-ready-made-programs.md#which-plugin-a-user-gets)).
 
