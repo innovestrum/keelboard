@@ -12,6 +12,7 @@
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): Claude hears that its question is off the board, and can put it off, [below](#put-off-in-the-chat-256)
 - Changed by #217, accepted (owner, 2026-12-28, [#217 decision](https://github.com/innovestrum/keelboard/issues/217#issuecomment-8148030880)): a question at the end of a message stays when its session is closed, [below](#the-session-is-closed-217)
 - Changed by #292 (a defect, 2026-12-28, [#292](https://github.com/innovestrum/keelboard/issues/292)): a question that Claude asks again, because the answer wasn't enough, goes up again, [below](#the-answer-wasnt-enough-292)
+- Changed by #282 (a defect, 2026-12-28, [#282](https://github.com/innovestrum/keelboard/issues/282)): a question waits for a board that is slow or starts again, [below](#the-board-is-slow-or-starts-again-282)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -196,6 +197,17 @@ Tried on 2026-12-28 with blank agents, `claude -p` with Opus and Sonnet and an o
 ### When the board doesn't have it
 
 The line then says so, in the same place: `Not on the board: it doesn't answer, see \`keelboard doctor\``. With `AskUserQuestion` it is in the question, where the address would be. For a question in a text it comes once, also if Claude comes back to it: an empty file in the system's temporary directory remembers that, until the board has the question. It never holds a turn: half a second at most for a board that says nothing. A project that isn't connected gets no line.
+
+### The board is slow or starts again (#282)
+
+The hook that puts the question up gave the board half a second for each look, like the hooks that a turn waits for. A board that was busy for a moment, or was being started again, lost the question for good: nothing tries again after the hook. It came out in the search for the cause of a red run in CI, which is likely the same and not proven.
+
+- **It gives each look 20 seconds now,** as the hook that waits for Claude's own asks does. No turn waits for it. At an address where nothing listens it gives up after about 8.
+- **The line under the message still gives up after half a second,** so it can say `Not on the board` of a question that gets there some seconds later.
+- **Only the session's last question goes up,** whichever hook gets to the board first. Each notes its question in `~/.keelboard/_sessions` before it waits, and looks there before it puts it up. If the note can't be written, the board can have an older question in the place of the last one, or both.
+- **A session that has ended meanwhile** gets no question on the board any more, also where one that was up already [would stay](#the-session-is-closed-217).
+- **An answer in the chat in those seconds** doesn't stop the question. It goes up and stays until the owner's next message, as with a board that is off.
+- **The dialog of `AskUserQuestion` keeps its half second** until [#295](https://github.com/innovestrum/keelboard/issues/295) decides. Up later, it could ask on the board what the chat has just answered, and until the end of the turn an answer there would reach nobody.
 
 ### Previews
 

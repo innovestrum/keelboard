@@ -77,9 +77,12 @@ const MOST_LEFT: usize = 5;
 const NONE: &str = "None of these";
 /// Far more than four questions take.
 const MAX_INPUT: u64 = 4 << 20;
-/// For the first look at the board. Shorter than the pause before a second try: at the end of each turn a
-/// board that is off costs nothing.
+/// For the first look at the board of a hook that a turn waits for. Shorter than the pause before a second try: at the
+/// end of each turn a board that is off costs nothing.
 const LOOK: Duration = Duration::from_millis(500);
+/// The same in the background, where nobody waits. The board may be busy or start again, or just be starting: after a
+/// restart of the computer the first session starts it.
+const START: Duration = Duration::from_secs(20);
 /// For each later call, second tries included.
 const CALL: Duration = Duration::from_secs(5);
 /// Once so much time is gone, no other ask is begun, which takes up to three calls. The hook's `timeout` is
@@ -119,6 +122,8 @@ pub enum Left {
     NoQuestion,
     #[error("the question is on the board already")]
     IsUp,
+    #[error("the session has asked another question since, or has ended")]
+    WentOn,
     #[error("nobody is at this session who could answer")]
     Unattended,
     #[error("no ask of this session waits for the owner")]
@@ -137,7 +142,7 @@ impl Left {
         let away = "it doesn't answer, see `keelboard doctor`";
         match self {
             Left::Setup(ClientConfigError::NotConnected(_)) => None,
-            Left::NoQuestion | Left::IsUp | Left::Unattended => None,
+            Left::NoQuestion | Left::IsUp | Left::WentOn | Left::Unattended => None,
             // Of the hook that says nothing in the chat.
             Left::NothingOpen | Left::Waited | Left::NoSession | Left::Older => None,
             Left::Unfit(_) => Some("it can't show this one"),
@@ -503,8 +508,25 @@ pub(crate) fn is_in_message(ask: &Versioned) -> bool {
         && ask.version == left_at(&ask.doc)
 }
 
+/// Without a board that runs there is no client yet.
+fn is_starting(left: &Left) -> bool {
+    matches!(left, Left::Setup(e) if e.class() == Class::Away)
+}
+
+/// Waits until then for a board that is just starting.
+fn once_it_runs(until: Instant, client: impl Fn() -> Result<Client, Left>) -> Result<Client, Left> {
+    loop {
+        match client() {
+            Err(e) if is_starting(&e) && Instant::now() < until => thread::sleep(PAUSE),
+            client => return client,
+        }
+    }
+}
+
 /// What Claude Code hands to a hook.
 struct Call {
+    /// Claude Code, as it was when it started this.
+    parent: u32,
     event: String,
     /// Why a session begins.
     source: String,
@@ -536,6 +558,7 @@ struct Call {
 
 impl Call {
     fn read(input: impl Read) -> Result<Self, Left> {
+        let parent = parent_id();
         let mut text = Vec::new();
         let read = input.take(MAX_INPUT).read_to_end(&mut text);
         read.map_err(Left::Input)?;
@@ -569,6 +592,7 @@ impl Call {
             was_marked |= unmark(response);
         }
         Ok(Call {
+            parent,
             is_over: event == "PostToolUse",
             event,
             source: text(take("source")),
@@ -1030,7 +1054,7 @@ impl Round {
             record: call.record(),
             session: call.session.clone(),
             later: OnLater::GoesOn,
-            parent: parent_id(),
+            parent: call.parent,
             claude: Claude::of_command(),
         })
     }

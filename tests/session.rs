@@ -2324,6 +2324,82 @@ fn an_answer_that_changes_before_the_question_comes_again_still_reaches_the_sess
     assert_eq!(shop.status(&id), "open");
 }
 
+// ---- a board that keeps the question waiting (#282) ----
+
+/// The plugin's own board has no address before it runs.
+#[test]
+fn a_question_waits_for_a_board_that_is_just_starting() {
+    let home = Home::new();
+    let port = home.board();
+    let folder = home.folder("Garden Shop");
+    let at = |mut command: Command| {
+        command.env("CLAUDE_PID", std::process::id().to_string());
+        command
+    };
+    let starts = begins("s", "startup", &json!({}));
+    given(at(home.hook(&folder, "SessionStart")), &starts);
+    home.well(&folder, &["stop"]);
+    let hook = line_with(" question-in-text ", &home, &folder, "Stop");
+    let hook = send(at(hook), &turn_with(COLOUR));
+    sleep(Duration::from_millis(1500));
+    given(at(home.hook(&folder, "SessionStart")), &starts);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, _, page) = reply(open(addr, "GET /api/board", &[]));
+        if page["asks"][0]["question"] == COLOUR {
+            break;
+        }
+        assert!(Instant::now() < until, "it isn't there: {page}");
+        sleep(Duration::from_millis(50));
+    }
+    kill("-TERM", hook.id());
+    assert!(!woken(hook).0);
+}
+
+#[test]
+fn a_question_that_had_to_wait_for_the_board_comes_neither_after_a_later_one_nor_after_the_session()
+{
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let begins = |proxy: &Proxy| claude.ends_through(proxy, COLOUR);
+    let late = |hook: Child| {
+        let said = gives_up(hook);
+        assert!(said.contains("another question since"), "{said}");
+        let is_there = |s: &mut Store| {
+            let asks = s.list(None, None).unwrap();
+            asks.iter().any(|ask| ask.doc["question"] == COLOUR)
+        };
+        assert!(!shop.store(is_there));
+    };
+    let looks = "GET /api/agent/inbox/peek";
+    let mut later = None;
+    let (_proxy, hook) = holds(&claude, looks, begins, || {
+        later = Some(claude.ends_with(PLACE));
+        shop.up(PLACE);
+    });
+    late(hook);
+    let place = shop.up(PLACE);
+    shop.takes(None, &place, "At the top", PAGE);
+    assert!(woken(later.unwrap()).0);
+
+    // Whichever of the two gets to the board first.
+    let mut both = None;
+    shop.restart(|| {
+        let first = claude.ends_with(COLOUR);
+        sleep(Duration::from_millis(300));
+        both = Some((first, claude.ends_with("Which font?")));
+        sleep(Duration::from_millis(300));
+    });
+    let (first, second) = both.unwrap();
+    late(first);
+    shop.takes(None, &shop.up("Which font?"), "A plain one", PAGE);
+    assert!(woken(second).0);
+
+    let (_proxy, hook) = holds(&claude, looks, begins, || claude.clear("t"));
+    late(hook);
+}
+
 #[test]
 fn a_question_comes_again_while_the_board_is_away_and_no_answer_is_lost() {
     let shop = Shop::new();
@@ -2367,8 +2443,8 @@ impl Claude<'_> {
     }
 }
 
-/// Another hook has it from now on, so this one ends and wakes nobody.
-fn gives_up(mut hook: Child) {
+/// Another hook has it from now on, so this one ends and wakes nobody. Returns what it says.
+fn gives_up(mut hook: Child) -> String {
     let until = Instant::now() + Duration::from_secs(20);
     while hook.try_wait().unwrap().is_none() {
         if Instant::now() > until {
@@ -2377,7 +2453,9 @@ fn gives_up(mut hook: Child) {
         }
         sleep(Duration::from_millis(20));
     }
-    assert!(!woken(hook).0, "it is told what it has said itself");
+    let (is_woken, said) = woken(hook);
+    assert!(!is_woken, "it is told what it has said itself");
+    said
 }
 
 const TOMORROW: [&str; 2] = ["--quote", "Tomorrow"];
