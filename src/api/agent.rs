@@ -358,7 +358,7 @@ async fn peek(
     Ok(json_response(&reply))
 }
 
-/// `fetched` says that this session has got it, as an answer or a removal.
+/// `fetched` says that this session has got it, as an answer or a removal, and `read` that this was more than a wake.
 fn own_entry(board: &Board, by: &Asker, exchange: &Exchange) -> Value {
     let Exchange { ask, answer } = exchange;
     let mut entry = json!({ "id": short_id(&ask.id), "state": state(ask, answer.as_ref()) });
@@ -366,7 +366,9 @@ fn own_entry(board: &Board, by: &Asker, exchange: &Exchange) -> Value {
         if let Some(answer) = answer {
             entry["answerVersion"] = answer.version.into();
         }
-        entry["fetched"] = board.has_fetched(by, &ask.id, said_at(exchange)).into();
+        let version = said_at(exchange);
+        entry["fetched"] = board.has_fetched(by, &ask.id, version).into();
+        entry["read"] = board.has_read(by, &ask.id, version).into();
     }
     entry
 }

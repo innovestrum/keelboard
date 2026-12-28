@@ -1662,6 +1662,58 @@ fn a_question_at_the_end_of_a_copys_turn_stays_on_the_board_and_its_answer_wakes
     computer.until("it is woken again", |c| c.wakes().len() == 2);
 }
 
+/// As in the trial of #226: the owner's words named no colour.
+#[test]
+fn a_copy_that_asks_again_after_an_answer_that_was_not_enough_has_the_question_on_the_board() {
+    asks_again_after(|_| vec!["inbox"]);
+    asks_again_after(|id| vec!["mine", id]);
+}
+
+/// `reads` is how the copy gets the answer.
+fn asks_again_after(reads: impl Fn(&str) -> Vec<&str>) {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    let (mut hook, id) = copy.asks_at_the_end("The sign is next. Green or blue?");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("the copy is ended", |c| c.calls("stop").len() == 1);
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    copy.lock = None;
+    drop(copy);
+    computer.is(&id, "asleep", "");
+    computer.answer(&id);
+    computer.until("it is woken again", |c| c.wakes().len() == 2);
+    computer.goes_on(BUSY, "", 0);
+    let copy = computer
+        .session_with("Garden Shop", ONE, &BACKGROUND)
+        .opens();
+    let mut stop: Value = serde_json::from_str(&copy.says("Stop", "")).unwrap();
+    stop["last_assistant_message"] = "Which colour for the sign: green or blue?".into();
+    // It has been told that there is an answer, and hasn't read it.
+    let unread = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
+    let unread = unread.wait_with_output().unwrap();
+    let said = String::from_utf8(unread.stderr).unwrap();
+    assert!(said.contains("on the board already"), "{said}");
+    let answer = copy.runs(&reads(&id));
+    assert!(answer.to_string().contains(&id), "{answer}");
+
+    let mut hook = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
+    let mut new = None;
+    computer.until("the question is on the board again", |c| {
+        let page = c.page();
+        let mut asks = page["asks"].as_array().unwrap().iter();
+        let ask = asks.find(|ask| ask["question"] == stop["last_assistant_message"]);
+        new = ask.map(|ask| ask["id"].as_str().unwrap().to_owned());
+        new.is_some()
+    });
+    assert_eq!(computer.status(&id).0, "settled");
+    computer.answer(new.as_ref().unwrap());
+    computer.until("its answer is taken", |_| {
+        hook.try_wait().unwrap().is_some()
+    });
+    assert_eq!(hook.wait().unwrap().code(), Some(2));
+}
+
 /// Claude Code keeps what a hook brings to such a session until somebody writes in it.
 #[test]
 fn a_session_that_was_only_opened_in_the_app_gets_its_answer_with_the_first_word() {

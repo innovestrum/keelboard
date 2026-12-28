@@ -1691,6 +1691,13 @@ fn dialog(questions: &[&str], answers: Option<&Value>) -> String {
     call.to_string()
 }
 
+/// What Claude Code tells a hook at the end of a turn with this message.
+fn turn_with(message: &str) -> String {
+    let mut over: Value = serde_json::from_str(&over("s", "Stop")).unwrap();
+    over["last_assistant_message"] = message.into();
+    over.to_string()
+}
+
 impl Claude<'_> {
     /// Opens a dialog and returns its hook, with the ids of its asks.
     fn asks(&self, questions: &[&str]) -> (Child, Vec<String>) {
@@ -1704,11 +1711,21 @@ impl Claude<'_> {
 
     /// Ends its turn with this message, and returns the hook that has its question on the board.
     fn ends_with(&self, message: &str) -> Child {
-        let mut hook = line_with(" question-in-text ", &self.shop.home, &self.folder, "Stop");
+        send(self.at_the_end(" question-in-text "), &turn_with(message))
+    }
+
+    /// The same with something between the hook and the board.
+    fn ends_through(&self, proxy: &Proxy, message: &str) -> Child {
+        let mut hook = self.at_the_end(" question-in-text ");
+        hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        send(hook, &turn_with(message))
+    }
+
+    /// The hook at the end of a turn that has `name` in its line.
+    fn at_the_end(&self, name: &str) -> Command {
+        let mut hook = line_with(name, &self.shop.home, &self.folder, "Stop");
         hook.env("CLAUDE_PID", self.process.id().to_string());
-        let mut over: Value = serde_json::from_str(&over("s", "Stop")).unwrap();
-        over["last_assistant_message"] = message.into();
-        send(hook, &over.to_string())
+        hook
     }
 
     /// What the hook after the tool says, for Claude and in the chat.
@@ -2023,18 +2040,28 @@ fn later_and_an_answer_a_moment_apart_are_told_as_what_counts_in_the_end() {
 
 /// The hook at the end of a turn, and what the owner does right before it locks the answer that it has read.
 fn locks(claude: &Claude, owner: impl FnOnce()) -> (Proxy, Child) {
+    let begins = |proxy: &Proxy| claude.through(proxy);
+    holds(claude, "POST /api/agent/settle ", begins, owner)
+}
+
+/// The same for the hook that `begins`, and right before its first `request`.
+fn holds(
+    claude: &Claude,
+    request: &'static str,
+    begins: impl FnOnce(&Proxy) -> Child,
+    owner: impl FnOnce(),
+) -> (Proxy, Child) {
     let (come, sent) = std::sync::mpsc::channel();
     let (done, thought) = std::sync::mpsc::channel::<()>();
     let once = AtomicBool::new(false);
-    let proxy = Proxy::new(claude.shop.addr(), move |_, request| {
-        let is_lock = request.starts_with("POST /api/agent/settle ");
-        if is_lock && !once.swap(true, Ordering::Relaxed) {
+    let proxy = Proxy::new(claude.shop.addr(), move |_, asked| {
+        if asked.starts_with(request) && !once.swap(true, Ordering::Relaxed) {
             come.send(()).unwrap();
             thought.recv_timeout(Duration::from_secs(10)).unwrap();
         }
         Act::Pass
     });
-    let hook = claude.through(&proxy);
+    let hook = begins(&proxy);
     sent.recv_timeout(Duration::from_secs(10)).unwrap();
     owner();
     done.send(()).unwrap();
@@ -2143,6 +2170,185 @@ fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     goes_on(&mut hook);
     shop.takes(None, &id, "Red", PAGE);
     assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
+}
+
+// ---- an answer that wasn't enough (#292) ----
+
+const AGAIN: &str = "That names no colour. Which colour?";
+
+/// A question of the chat with this answer. Its hook is gone, so nobody has locked that.
+fn answered(claude: &Claude, words: &str) -> String {
+    let mut hook = claude.ends_with(COLOUR);
+    let id = claude.shop.up(COLOUR);
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    claude.shop.takes(None, &id, words, PAGE);
+    id
+}
+
+/// Ends its turn with the question once more, and nothing goes up.
+fn is_up(claude: &Claude) {
+    let (is_woken, said) = woken(claude.ends_with(AGAIN));
+    assert!(!is_woken && said.contains("on the board already"), "{said}");
+}
+
+/// The question of `hook` is a new one, in the place of `id`, and its answer wakes Claude. Returns it as it was.
+fn goes_up(claude: &Claude, id: &str, hook: Child) -> Value {
+    let shop = claude.shop;
+    // The older one is locked first, so only the new one can be open.
+    let until = Instant::now() + Duration::from_secs(10);
+    while shop.status(id) != "settled" {
+        assert!(Instant::now() < until, "the older one stays");
+        sleep(Duration::from_millis(10));
+    }
+    let new = shop.up(COLOUR);
+    assert_ne!(new, id);
+    let shown = shop.shown(&format!("garden-shop:{new}"));
+    shop.takes(None, &new, "Blue", PAGE);
+    let (is_woken, said) = woken(hook);
+    assert!(is_woken && said.contains(r#""Blue""#), "{said}");
+    assert_eq!(shop.status(&new), "settled");
+    shown
+}
+
+#[test]
+fn a_question_goes_up_again_once_the_session_has_the_answer_that_was_not_enough() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = answered(&claude, "Whatever you like");
+    // On its way.
+    is_up(&claude);
+    assert_eq!(shop.status(&id), "open");
+    assert_eq!(claude.inbox(&[]), [&*id]);
+    let line = given(claude.at_the_end(" say-where"), &turn_with(AGAIN)).0;
+    let also = format!("Also on the board: http://{}", shop.addr());
+    assert_eq!(line["systemMessage"], also);
+    assert_eq!(shop.status(&id), "open", "the line changes nothing");
+    // It may still have something to settle there.
+    let other = claude.ends_with(PLACE);
+    let place = shop.up(PLACE);
+    assert_eq!(shop.status(&id), "open");
+    goes_up(&claude, &id, claude.ends_with(AGAIN));
+    assert!(!woken(other).0);
+    assert_eq!(shop.status(&place), "withdrawn");
+    assert!(claude.inbox(&[]).is_empty());
+    // What the owner has said is kept.
+    let kept = format!("garden-shop:{id}");
+    let kept = shop.store(move |s| s.answer(&kept).unwrap().unwrap().doc);
+    assert_eq!(kept["note"], "Whatever you like");
+}
+
+/// Both hooks at the end of a turn look at the older one, and only the other one locks it.
+#[test]
+fn the_line_in_the_chat_comes_also_if_the_older_question_goes_while_its_hook_looks() {
+    for looks in ["GET /api/agent/inbox/peek", "GET /api/agent/mine?id="] {
+        let shop = Shop::new();
+        let claude = Claude::new(&shop, "s").seen();
+        let id = answered(&claude, "Whatever you like");
+        let begins = |proxy: &Proxy| {
+            let mut hook = claude.at_the_end(" say-where");
+            hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+            send(hook, &turn_with(AGAIN))
+        };
+        let (proxy, hook) = holds(&claude, looks, begins, || {
+            let id = format!("garden-shop:{id}");
+            shop.store(move |s| drop(s.remove(&id, None).unwrap()));
+        });
+        let said = String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap();
+        let also = format!("Also on the board: http://{}", proxy.addr);
+        assert!(said.contains(&also), "{looks}: {said}");
+    }
+}
+
+/// In the desktop app, where Claude names other buttons this time.
+#[test]
+fn a_question_that_comes_again_with_buttons_takes_the_place_of_the_one_with_the_answer() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = answered(&claude, "Whatever you like");
+    assert_eq!(claude.inbox(&[]), [&*id]);
+    let block = |kind: &str, block: Value| {
+        let line = json!({ "type": kind, "uuid": "u", "promptId": "p1", "message": { "content": [block] } });
+        format!("{line}\n")
+    };
+    let input = json!({ "ask": COLOUR, "actions": [{ "label": "Green" }, { "label": "Blue" }] });
+    let name = "mcp__ccd_turn__wrap_up";
+    let call = json!({ "type": "tool_use", "id": "t", "name": name, "input": input });
+    let shown = json!([{ "type": "text", "text": "Shown in the next-step box." }]);
+    let result = json!({ "type": "tool_result", "tool_use_id": "t", "content": shown });
+    let conversation = [
+        block("user", json!({ "type": "text", "text": "Go on" })),
+        block("assistant", call),
+        block("user", result),
+        block("assistant", json!({ "type": "text", "text": AGAIN })),
+    ];
+    let file = shop.home.0.join("s.jsonl");
+    fs::write(&file, conversation.concat()).unwrap();
+    let mut turn: Value = serde_json::from_str(&turn_with(AGAIN)).unwrap();
+    turn["transcript_path"] = file.to_str().into();
+    turn["prompt_id"] = "p1".into();
+    let mut hook = claude.at_the_end(" question-in-text ");
+    hook.env("CLAUDE_CODE_ENTRYPOINT", "claude-desktop");
+    let new = goes_up(&claude, &id, send(hook, &turn.to_string()));
+    assert_eq!(new["options"][1]["label"], "Blue", "{new}");
+}
+
+#[test]
+fn an_answer_that_changes_before_the_question_comes_again_still_reaches_the_session() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = answered(&claude, "Whatever you like");
+    let has = |words: &str| {
+        let (_, inbox) = claude.run(&["inbox"]);
+        assert_eq!(inbox["asks"][0]["note"], words, "{inbox}");
+    };
+    has("Whatever you like");
+    shop.takes(None, &id, "Red", PAGE);
+    is_up(&claude);
+    has("Red");
+
+    // Between the hook's look and its lock.
+    let begins = |proxy: &Proxy| claude.ends_through(proxy, AGAIN);
+    let (_proxy, hook) = holds(&claude, "POST /api/agent/settle ", begins, || {
+        shop.takes(None, &id, "Green", PAGE);
+    });
+    let (is_woken, said) = woken(hook);
+    assert!(!is_woken && said.contains("on the board already"), "{said}");
+    assert_eq!(shop.status(&id), "open");
+    has("Green");
+
+    // A program's word isn't theirs before they confirm it, and the older question asks them to.
+    shop.takes(None, &id, "Pink", Via::Direct);
+    has("Pink");
+    is_up(&claude);
+    assert_eq!(shop.status(&id), "open");
+}
+
+#[test]
+fn a_question_comes_again_while_the_board_is_away_and_no_answer_is_lost() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = answered(&claude, "Whatever you like");
+    assert_eq!(claude.inbox(&[]), [&*id]);
+    shop.restart(|| {
+        let (is_woken, said) = woken(claude.ends_with(AGAIN));
+        assert!(!is_woken && !said.contains("already"), "{said}");
+    });
+    // It no longer knows who has got what, so the answer counts as on its way.
+    is_up(&claude);
+    assert_eq!(claude.inbox(&[]), [&*id]);
+
+    // The lock is done, and its reply is lost.
+    let once = AtomicBool::new(false);
+    let cuts = Proxy::new(shop.addr(), move |_, request| {
+        let is_lock = request.starts_with("POST /api/agent/settle ");
+        match is_lock && !once.swap(true, Ordering::Relaxed) {
+            true => Act::Cut(20),
+            false => Act::Pass,
+        }
+    });
+    let hook = claude.ends_through(&cuts, AGAIN);
+    goes_up(&claude, &id, hook);
 }
 
 /// The owner writes this in the chat of the session `s`: what Claude hears with it.

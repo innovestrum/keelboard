@@ -14,10 +14,10 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    call_output, cut, ignore_refusal, is_left, later, left_at, line_for, short_hash, stays, Asked,
-    Call, Left, OnLater, Round, State, CALL, PREFIX,
+    call_output, cut, ignore_refusal, is_from_the_page, is_left, later, left_at, line_for,
+    short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL, LOOK, PREFIX,
 };
-use crate::client::{Client, ClientError};
+use crate::client::{Client, ClientError, OwnAsk, Settles};
 use crate::config::{is_attended, is_in_app};
 use crate::store::check_unpushed;
 use crate::wake;
@@ -41,15 +41,17 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let mut question = question_of(&call)?;
     let client = call.client()?;
     let cursor = client.cursor()?;
-    if let Some(older) = look_for(&client, &call, &question)? {
+    let older = look_for(&client, &call, &question)?;
+    if let Some(open) = older.open {
         // In one write: without the new one the board keeps the older one.
-        question.asked.ask["replaces"] = older.into();
+        question.asked.ask["replaces"] = open.into();
     }
     let is_waited_for = client.is_waited_for();
     let mut round = Round::new(client.within(CALL), &call, vec![question.asked])?;
     if is_waited_for {
         round.later = OnLater::Wakes;
     }
+    lock_answers(&round, older.answered)?;
     let round = Arc::new(round);
     if is_in_app() {
         let round = Arc::clone(&round);
@@ -328,16 +330,27 @@ fn in_text(mine: &Value, call: &Call) -> Vec<Value> {
 
 fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
     let asks = mine["asks"].as_array().into_iter().flatten();
-    asks.filter(|ask| {
-        let state = ask["state"].as_str();
-        matches!(state, Some("open" | "later" | "answered" | "reopened"))
-    })
+    asks.filter(|ask| is_open(ask))
+}
+
+fn is_open(ask: &Value) -> bool {
+    let state = ask["state"].as_str();
+    matches!(state, Some("open" | "later" | "answered" | "reopened"))
+}
+
+/// Those of the session's questions whose place the new one takes.
+#[derive(Default)]
+struct Older {
+    /// The one before it: the board has only the session's last.
+    open: Option<String>,
+    /// The same question, with the version of the answer that Claude has read and that wasn't enough.
+    answered: Vec<(String, i64)>,
 }
 
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
-/// question that it comes back to while it waits. Returns the one before it, whose place it takes: the board has only
-/// the session's last. One that the owner has put off stays.
-fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<String>, Left> {
+/// question that it comes back to while that waits, or while the answer is on its way. One that the owner has put off
+/// stays.
+fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, Left> {
     let Question { asked, beside, .. } = question;
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
@@ -351,20 +364,57 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<
     if open_asks(&mine).any(|ask| linked.iter().any(|id| ask["id"] == **id)) {
         return Err(Left::IsUp);
     }
-    let mut before = None;
-    for ask in in_text(&mine, call) {
+    let mut older = Older::default();
+    let asks = in_text(&mine, call);
+    let own = match asks.iter().any(|ask| ask["state"] == "answered") {
+        // Before each is read: one that the other hook at the end of this turn locks meanwhile is no longer open then.
+        true => client.own_asks(None, LOOK)?.1.unwrap_or_default(),
+        false => Vec::new(),
+    };
+    for ask in asks {
         let id = ask["id"].as_str().unwrap_or_default();
-        let up = &client.read(id)?["ask"];
+        let read = client.read(id)?;
+        if id == asked.id || !is_open(&read) {
+            continue;
+        }
+        let up = &read["ask"];
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
         let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);
-        if id != asked.id && is_same && !is_other {
-            return Err(Left::IsUp);
+        if is_same {
+            match answer_it_has(&own, id, &read) {
+                Some(version) => older.answered.push((id.to_owned(), version)),
+                None if !is_other => return Err(Left::IsUp),
+                None => {}
+            }
         }
-        if id != asked.id && ask["state"] != "answered" && !stays(&call.session, id, &ask) {
-            before = Some(id.to_owned());
+        if ask["state"] != "answered" && !stays(&call.session, id, &ask) {
+            older.open = Some(id.to_owned());
         }
     }
-    Ok(before)
+    Ok(older)
+}
+
+/// The version of the owner's answer, if the session has read that. Where the board doesn't know, it hasn't.
+fn answer_it_has(own: &[OwnAsk], id: &str, read: &Value) -> Option<i64> {
+    let answer = &read["answer"];
+    let version = answer["answerVersion"].as_i64();
+    let is_it = |ask: &OwnAsk| ask.id == id && ask.read && ask.answer_version == version;
+    let is_theirs = read["state"] == "answered" && is_from_the_page(answer);
+    version.filter(|_| is_theirs && own.iter().any(is_it))
+}
+
+/// Locks the answers that Claude has read, as a hook that hands one on does. One that the owner has changed since is
+/// still on its way, and the question is up with it.
+fn lock_answers(round: &Round, answered: Vec<(String, i64)>) -> Result<(), Left> {
+    for (id, version) in answered {
+        let what = Settles::Answer(version);
+        let done = round.client.settle(&id, what, Some(&round.record));
+        if done.is_err_and(|e| matches!(e.code(), "answer_moved" | "not_answered")) {
+            return Err(Left::IsUp);
+        }
+        // Whatever else is in the way, such as a lock that is there already, keeps no question from the board.
+    }
+    Ok(())
 }
 
 /// The same words above other buttons are another question. Those that the app makes come only later.

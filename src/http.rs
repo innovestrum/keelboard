@@ -230,13 +230,14 @@ impl Board {
         self.listeners(|listening| listening.fetched(by, answers));
     }
 
-    /// Notes that a hook hands these on, and returns those that its session hadn't got before.
+    /// Notes that a hook hands these on, or that an agent has read one by its id, and returns those that the session
+    /// hadn't got before.
     pub(crate) fn handed(&self, by: &Asker, mut answers: Vec<Fetched>) -> Vec<Fetched> {
-        answers.retain(|answer| !self.was_woken_with(by, &answer.ask, answer.version));
         self.listeners(|listening| {
             listening.handed(by, &mut answers);
             !answers.is_empty()
         });
+        answers.retain(|answer| !self.was_woken_with(by, &answer.ask, answer.version));
         self.has_taken(by, &answers);
         answers
     }
@@ -255,8 +256,13 @@ impl Board {
     }
 
     pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
+        self.has_read(by, ask, version) || self.was_woken_with(by, ask, version)
+    }
+
+    /// The same, without a wake: that says only that there is an answer.
+    pub(crate) fn has_read(&self, by: &Asker, ask: &str, version: i64) -> bool {
         let signals = self.signals.borrow();
-        signals.listening.has_fetched(by, ask, version) || self.was_woken_with(by, ask, version)
+        signals.listening.has_fetched(by, ask, version)
     }
 
     fn was_woken_with(&self, by: &Asker, ask: &str, version: i64) -> bool {
