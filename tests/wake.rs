@@ -1229,6 +1229,234 @@ fn a_session_in_the_background_waits_for_its_next_answer_like_any_other() {
     assert_eq!(script.push("s")["wakes"], Value::Null);
 }
 
+// ---- a question in the chat, and its session is closed (#217) ----
+
+impl Computer {
+    /// Where the ask stands, and why it was taken back.
+    fn status(&self, id: &str) -> (String, String) {
+        let page = self.page();
+        let mut asks = page["asks"].as_array().unwrap().iter();
+        let ask = asks
+            .find(|ask| ask["id"].as_str().unwrap().ends_with(id))
+            .unwrap();
+        let text = |field: &str| ask[field].as_str().unwrap_or_default().to_owned();
+        (text("status"), text("withdrawReason"))
+    }
+
+    fn takes_back(&self, id: &str, why: &str) {
+        self.until(&format!("{id} is taken back"), |c| {
+            c.status(id).0 == "withdrawn"
+        });
+        let (_, said) = self.status(id);
+        assert!(said.contains(why), "{said}");
+    }
+
+    /// Longer than the board needs for its look at the questions of closed sessions.
+    fn keeps_open(&self, id: &str) {
+        sleep(Duration::from_secs(4));
+        assert_eq!(self.status(id).0, "open");
+    }
+}
+
+/// As Claude Code ends its hooks when it is closed.
+fn ends(mut hook: Child) {
+    let pid = hook.id().to_string();
+    assert!(Command::new("kill").arg(&pid).status().unwrap().success());
+    assert_eq!(hook.wait().unwrap().code(), Some(0));
+}
+
+#[test]
+fn a_question_in_the_chat_stays_when_its_session_is_closed_and_the_answer_wakes_that() {
+    for env in [&[("CLAUDE_CODE_ENTRYPOINT", "cli")], &APP] {
+        let computer = Computer::new();
+        let mut session = computer.session_with("Garden Shop", ONE, env).opens();
+        let (hook, id) = session.asks_at_the_end("Both are done. Shall I use blue?");
+        ends(hook);
+        session.lock = None;
+        computer.is(&id, "asleep", "");
+        computer.keeps_open(&id);
+        // The computer is started again.
+        computer.kill();
+        computer.start("", &[]);
+        computer.keeps_open(&id);
+        computer.answer(&id);
+        computer.until("it is awake", |c| c.wakes().len() == 1);
+        let woken = computer.wakes().remove(0);
+        assert!(woken.contains(ONE) && woken.contains(&format!("your ask {id} on the board")));
+        computer.stays_at(1);
+    }
+}
+
+#[test]
+fn a_question_goes_with_its_session_where_no_answer_wakes_that() {
+    let gone = |env: &[(&str, &str)], change: &dyn Fn(&Computer, &Session)| {
+        let computer = Computer::new();
+        let mut session = computer.session_with("Garden Shop", ONE, env).opens();
+        let (hook, id) = session.asks_at_the_end("Shall I use blue?");
+        change(&computer, &session);
+        ends(hook);
+        // At once, and not only when the board looks.
+        let (status, why) = computer.status(&id);
+        assert_eq!(status, "withdrawn", "{env:?}");
+        assert!(why.contains("has ended"), "{why}");
+        session.lock = None;
+    };
+    let terminal = [("CLAUDE_CODE_ENTRYPOINT", "cli")];
+    gone(&[("CLAUDE_CODE_ENTRYPOINT", "claude-vscode")], &|_, _| {});
+    gone(&terminal, &|_, session| {
+        fs::remove_file(session.conversation()).unwrap();
+    });
+    gone(&terminal, &|computer, session| {
+        let off = ["join", "KEELBOARD_WAKE=off"];
+        computer.home.well(&session.folder, &off);
+    });
+}
+
+#[test]
+fn a_dialog_goes_with_its_session_also_if_that_can_be_woken() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE).opens();
+    let option = |label: &str| json!({ "label": label, "description": "" });
+    let options = [option("Red"), option("Blue")];
+    let mut call: Value = serde_json::from_str(&session.says("PermissionRequest", "")).unwrap();
+    call["tool_name"] = "AskUserQuestion".into();
+    call["tool_input"] = json!({ "questions": [{ "question": "Which colour?", "header": "B", "options": options }] });
+    let hook = send(
+        session.hook("/PermissionRequest/0/hooks/0"),
+        &call.to_string(),
+    );
+    computer.until("it is on the board", |c| c.page()["asks"][0].is_object());
+    ends(hook);
+    let ask = &computer.page()["asks"][0];
+    assert_eq!(ask["status"], "withdrawn", "{ask}");
+}
+
+/// It was killed, or the board was off when the session was closed.
+#[test]
+fn a_question_that_its_hook_could_not_take_back_goes_once_no_answer_would_wake() {
+    let computer = Computer::new();
+    let mut session = computer.session("Garden Shop", ONE).opens();
+    let (hook, id) = session.asks_at_the_end("Shall I use blue?");
+    // The agent's own, which stay whatever becomes of the session.
+    session.push("own");
+    session.push("claude-code-upgrade");
+    computer.kill();
+    ends(hook);
+    session.lock = None;
+    computer.start("", &[]);
+    computer.keeps_open(&id);
+    fs::remove_file(session.conversation()).unwrap();
+    computer.takes_back(&id, "can't wake it");
+    for own in ["own", "claude-code-upgrade"] {
+        assert_eq!(computer.status(own).0, "open");
+    }
+}
+
+#[test]
+fn a_question_that_is_answered_or_put_off_or_waited_for_is_not_taken_back() {
+    let editor = [("CLAUDE_CODE_ENTRYPOINT", "claude-vscode")];
+    for said in ["", "later"] {
+        let computer = Computer::new();
+        let session = computer.session_with("Garden Shop", ONE, &editor).opens();
+        let (mut hook, id) = session.asks_at_the_end("Shall I use blue?");
+        hook.kill().unwrap();
+        hook.wait().unwrap();
+        let page = computer.page();
+        let ask = &page["asks"][0];
+        let choice = Some(said).filter(|said| !said.is_empty());
+        let answer = json!({
+            "choice": choice, "note": "Tell me more", "for": ask["createdAt"], "askVersion": 1,
+        });
+        let path = format!("/api/asks/{}/answer", ask["id"].as_str().unwrap());
+        computer.post(&path, &answer, &["Keelboard-Page: 1"]);
+        drop(session);
+        computer.keeps_open(&id);
+    }
+    // Its plugin's server doesn't run, so nothing but its hook says that the session is open.
+    let computer = Computer::new();
+    let session = computer.session_with("Garden Shop", ONE, &editor);
+    let (mut hook, id) = session.asks_at_the_end("Shall I use blue?");
+    computer.keeps_open(&id);
+    assert_eq!(hook.try_wait().unwrap(), None);
+    ends(hook);
+    computer.takes_back(&id, "has ended");
+}
+
+/// The hook that waits goes on in the same Claude Code, where another session knows nothing of the question.
+#[test]
+fn a_question_goes_after_a_clear_and_stays_when_the_owner_goes_to_another_session() {
+    for (source, is_board_off) in [("clear", false), ("clear", true), ("resume", false)] {
+        let computer = Computer::new();
+        let mut session = computer.session("Garden Shop", ONE).opens();
+        let (mut hook, id) = session.asks_at_the_end("Shall I use blue?");
+        let mut end: Value = serde_json::from_str(&session.says("SessionEnd", "")).unwrap();
+        end["reason"] = source.into();
+        if is_board_off {
+            computer.kill();
+        }
+        given_any(session.hook("/SessionEnd/0/hooks/0"), &end.to_string());
+        session.id = TWO.into();
+        fs::write(session.conversation(), "{}").unwrap();
+        given_any(session.started(0), &session.says("SessionStart", source));
+        computer.until("the hook has ended", |_| hook.try_wait().unwrap().is_some());
+        let output = hook.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "it wakes the other session");
+        if is_board_off {
+            computer.start("", &[]);
+        }
+        if source == "clear" {
+            computer.takes_back(&id, "has ended");
+            continue;
+        }
+        computer.keeps_open(&id);
+        computer.answer(&id);
+        computer.until("it is awake", |c| c.wakes().len() == 1);
+        assert!(computer.wakes()[0].contains(ONE), "{:?}", computer.wakes());
+    }
+}
+
+/// Whatever it says: the board can be off.
+fn given_any(hook: Command, input: &str) {
+    assert!(send(hook, input)
+        .wait_with_output()
+        .unwrap()
+        .status
+        .success());
+}
+
+/// The hook sees only after up to a second that Claude Code is gone, and what it locks then nobody would hear.
+#[test]
+fn an_answer_in_the_moment_after_a_crash_wakes_the_session() {
+    let computer = Computer::new();
+    let mut session = computer.session("Garden Shop", ONE).opens();
+    let mut stop: Value = serde_json::from_str(&session.says("Stop", "")).unwrap();
+    stop["last_assistant_message"] = "Shall I use blue?".into();
+    let line = session.hook("/Stop/0/hooks/2");
+    let mut claude = Command::new("/bin/sh");
+    claude
+        .args(["-c", r#"exec 3<&0; /bin/sh -c "$1" <&3 & wait"#, "sh"])
+        .arg(line.get_args().nth(1).unwrap())
+        .current_dir(line.get_current_dir().unwrap())
+        .env_clear()
+        .envs(line.get_envs().filter_map(|(k, v)| Some((k, v?))))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut claude = send(claude, &stop.to_string());
+    computer.until("it is on the board", |c| c.page()["asks"][0].is_object());
+    let id = computer.page()["asks"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // It waits by now, so that an answer reaches it at once.
+    sleep(QUIET);
+    claude.kill().unwrap();
+    claude.wait().unwrap();
+    session.lock = None;
+    computer.answer(&id);
+    computer.until("it is awake", |c| c.wakes().len() == 1);
+    assert_eq!(computer.status(&id).0, "open", "the session settles it");
+}
+
 // ---- the desktop app (#216) ----
 
 #[test]

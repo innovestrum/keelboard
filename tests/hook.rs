@@ -1219,6 +1219,17 @@ fn the_end_of_the_session_takes_the_asks_back_and_leaves_an_answer_in_the_inbox(
     until(|| (open() == 3).then_some(()));
 }
 
+/// This board can't wake a session, and a token doesn't say which one it is.
+#[test]
+fn a_question_in_a_text_goes_with_a_session_that_the_board_does_not_know() {
+    let board = Served::new();
+    let hook = in_text(&board, "Both are done. Shall I commit it?");
+    up(&board, 1);
+    signal("-TERM", hook.id());
+    assert_eq!(left(hook).0, Some(0));
+    assert_eq!(statuses(&board), ["withdrawn"]);
+}
+
 #[test]
 fn a_restart_of_the_board_is_waited_for() {
     let mut board = Served::new();

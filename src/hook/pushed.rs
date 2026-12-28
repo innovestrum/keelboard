@@ -338,7 +338,7 @@ fn is_same(one: &OwnAsk, other: &OwnAsk) -> bool {
 }
 
 /// Whether the id is one that the hooks for Claude's questions in the chat give: `claude-`, 16 hex digits and a number.
-fn has_its_own_hook(id: &str) -> bool {
+pub(super) fn has_its_own_hook(id: &str) -> bool {
     let rest = id
         .strip_prefix(PREFIX)
         .and_then(|rest| rest.split_once('-'));

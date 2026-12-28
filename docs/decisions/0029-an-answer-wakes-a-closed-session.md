@@ -112,7 +112,7 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour. The same holds if there is no `claude` any more for a minute: then the board gives the session up, says so in its log, and what is due goes on without it.
 
-**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
+**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). For the first this holds for [each session that can be woken](0024-every-question-on-the-board.md#the-session-is-closed-217) (#217), and for three days. An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
 
 **Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that Claude Code has made for the session, if nothing in it is left to commit or push. The app goes on in that worktree.
 

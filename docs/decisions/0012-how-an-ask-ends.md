@@ -6,6 +6,7 @@
 - Changed by #70, accepted (owner, 2026-12-23, [#70 decision](https://github.com/innovestrum/keelboard/issues/70#issuecomment-7974957149)): [what the owner names](#what-the-owner-names-70) to reopen or delete, and what a deletion tells an agent
 - Changed by #96, accepted (owner, 2026-12-23, [#96 decision](https://github.com/innovestrum/keelboard/issues/96#issuecomment-7975986603)): [what an answer is to](#what-an-answer-is-to-96)
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): a role may put an ask off for the owner, also one that it has withdrawn ([0021](0021-relayed-answer.md#put-off-elsewhere-256))
+- Changed by #217, accepted (owner, 2026-12-28, [#217 decision](https://github.com/innovestrum/keelboard/issues/217#issuecomment-8148030880)): the board takes back a question of a chat that nobody would hear the answer to, or that has stood for three days ([0024](0024-every-question-on-the-board.md#the-session-is-closed-217))
 - Builds: [0010](0010-tools-first.md), points 3 and 4. Changes [0001](0001-rust-sqlite-event-log.md), [0005](0005-blob-storage-and-rotation.md), [0008](0008-ask-format.md) and [0009](0009-default-page-and-api.md).
 
 ## Context
@@ -35,6 +36,7 @@ Until now an agent closed an ask, wrote the decision down and dropped the ask. I
 | withdrawn, not replaced | the same | role | open, "later" |
 | open, no answer or "later" | withdraw, with a reason | role | withdrawn |
 | open, no answer or "later" | a new ask that `replaces` it goes up | role | withdrawn |
+| open, no answer, out of the message of a session ([0024](0024-every-question-on-the-board.md#the-session-is-closed-217)) | it is closed and no answer wakes it, or 3 days pass since the last change | board | withdrawn |
 | open | remove; the answer goes | owner | removed |
 | removed | settle, naming no answer | role | settled, still marked as removed |
 | settled | reopen | owner | open |
@@ -102,7 +104,7 @@ The review itself isn't recorded: the board can't know whether an agent has read
 - **The time is fixed,** not a setting. It counts from `settledAt` or `withdrawnAt`, and a reopened ask starts again at its next `settle`.
 - **The server clears overdue asks and files when it starts and then every hour.** So one can stay up to an hour longer while the board runs. A stopped board clears nothing until its next start. Export and import clear nothing and carry every state.
 - **Besides these and drafts, no ask ever expires:** no open one, no answer waiting to be settled, no removal its role hasn't seen.
-- **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early, and drafts too. One that was set back keeps them longer.
+- **A wrong clock can only cost this short memory,** and a file that waits for its push. One that is far ahead clears them early, and drafts too, and takes back questions of chats, which the chat still has. One that was set back keeps them longer.
 - **Files go with the last ask on the board that names them.** A file no ask names goes 7 days after its upload: a correction took it out, a repeated push uploaded it twice, or its push never came. A push deletes no file, because the next one may name it.
 
 ### What stays

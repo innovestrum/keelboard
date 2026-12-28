@@ -153,8 +153,12 @@ fn taken_off(asks: &[(String, i64)]) -> String {
     )
 }
 
-/// `/clear` leaves the hook that waits running, and an answer would wake a session that knows nothing of it.
+/// `/clear` leaves the hook that waits running, and an answer would wake a session that knows nothing of it. After
+/// `/resume` that hook ends by itself, and an answer wakes the session that was left.
 pub(super) fn session_ended(call: &Call) -> Result<(), Left> {
+    if call.reason == "resume" && call.client()?.wakes_closed() {
+        return Ok(());
+    }
     take_back(call, "The session that asked has ended.", &mut Vec::new())
 }
 

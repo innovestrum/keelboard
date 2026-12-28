@@ -14,6 +14,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
+use std::os::unix::process::parent_id;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -26,7 +27,7 @@ use thiserror::Error;
 use crate::client::text::plain;
 use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
-use crate::model::Relayed;
+use crate::model::{short_id, Relayed, Versioned};
 use crate::project::{self, Changes, ConnectError, Member, Place};
 use crate::session::{Again, Claude, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
@@ -494,11 +495,21 @@ fn unmark(object: &mut Map<String, Value>) -> bool {
     was_marked
 }
 
+/// Whether an ask is a question out of a message, as a hook has put it up. Only its session has a use for the answer.
+/// One that another agent has corrected is that one's.
+pub(crate) fn is_in_message(ask: &Versioned) -> bool {
+    pushed::has_its_own_hook(short_id(&ask.id))
+        && ask.doc["refs"]["call"].is_null()
+        && ask.version == left_at(&ask.doc)
+}
+
 /// What Claude Code hands to a hook.
 struct Call {
     event: String,
     /// Why a session begins.
     source: String,
+    /// Why it ends.
+    reason: String,
     /// The tool has its answers.
     is_over: bool,
     input: Map<String, Value>,
@@ -561,6 +572,7 @@ impl Call {
             is_over: event == "PostToolUse",
             event,
             source: text(take("source")),
+            reason: text(take("reason")),
             input,
             response,
             was_marked,
@@ -587,6 +599,7 @@ impl Call {
         if let Some(claude) = Claude::of_command() {
             let event = match (&*self.event, &*self.source) {
                 ("SessionStart", "resume") => Event::Resumed,
+                ("SessionStart", "clear") => Event::Cleared,
                 ("UserPromptSubmit" | "Stop" | "Interrupt", _) => Event::Written,
                 _ => Event::Other,
             };
@@ -977,6 +990,9 @@ struct Round {
     record: String,
     session: String,
     later: OnLater,
+    /// Claude Code, as it was when it started this.
+    parent: u32,
+    claude: Option<Claude>,
 }
 
 /// What "later" does to a wait.
@@ -1014,7 +1030,20 @@ impl Round {
             record: call.record(),
             session: call.session.clone(),
             later: OnLater::GoesOn,
+            parent: parent_id(),
+            claude: Claude::of_command(),
         })
+    }
+
+    /// Claude Code has ended, or has gone to another session.
+    fn is_closed(&self) -> bool {
+        let has_left = |claude: Claude| claude.has_left(&self.session);
+        parent_id() != self.parent || self.claude.is_some_and(has_left)
+    }
+
+    /// A question at the end of a message stays if an answer to it still reaches the session.
+    fn outlives_its_session(&self) -> bool {
+        !matches!(self.later, OnLater::EndsCall(_)) && self.client.wakes_closed()
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<Asked>> {
@@ -1152,6 +1181,10 @@ impl Round {
     /// one that is put off is enough.
     fn standing(&self, is_over: bool) -> Result<Standing, Left> {
         let mut asks = self.lock();
+        if self.is_closed() {
+            // An answer that is locked now would reach nobody. In a moment this ends.
+            return Ok(Standing::Unclear);
+        }
         let open = asks.iter_mut();
         let open = open.filter(|ask| matches!(ask.state, State::Up(_)));
         let (mut said, mut later, mut untouched) = (Vec::new(), Vec::new(), Vec::new());
@@ -1328,10 +1361,10 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         .build()?;
     let end = {
         let _inside = runtime.enter();
-        end_of_session()?
+        end_of_session(Arc::clone(round))?
     };
     let round = Arc::clone(round);
-    let session = Claude::of_command().and_then(Claude::session);
+    let session = round.claude.and_then(Claude::session);
     let stays = session.is_some_and(|session| session.is_copy);
     thread::spawn(move || {
         runtime.block_on(end);
@@ -1341,25 +1374,27 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         }
         // Kept until the exit, so that no other ask goes up.
         let mut asks = round.lock();
-        round.take_back(
-            &mut asks,
-            "The session that asked has ended or was interrupted.",
-        );
+        if !round.outlives_its_session() {
+            round.take_back(
+                &mut asks,
+                "The session that asked has ended or was interrupted.",
+            );
+        }
         std::process::exit(0);
     });
     Ok(())
 }
 
 #[cfg(unix)]
-fn end_of_session() -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
-    use std::os::unix::process::parent_id;
+fn end_of_session(
+    round: Arc<Round>,
+) -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
     use tokio::signal::unix::{signal, SignalKind};
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut hangup = signal(SignalKind::hangup())?;
-    let parent = parent_id();
-    let orphaned = async move {
-        while parent_id() == parent {
+    let closed = async move {
+        while !round.is_closed() {
             tokio::time::sleep(PARENT_CHECK).await;
         }
     };
@@ -1368,13 +1403,15 @@ fn end_of_session() -> io::Result<impl std::future::Future<Output = ()> + Send +
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
             _ = hangup.recv() => {}
-            () = orphaned => {}
+            () = closed => {}
         }
     })
 }
 
 #[cfg(not(unix))]
-fn end_of_session() -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
+fn end_of_session(
+    _: Arc<Round>,
+) -> io::Result<impl std::future::Future<Output = ()> + Send + 'static> {
     Ok(async {
         let _ = tokio::signal::ctrl_c().await;
     })

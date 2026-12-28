@@ -47,6 +47,7 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
         .route("/agent/inbox/left", get(left).fallback(unknown_call))
         .route("/agent/inbox/told", post(told).fallback(unknown_call))
+        .route("/agent/wakes", get(wakes).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/relay", post(relay).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
@@ -388,6 +389,21 @@ async fn left(
     }
     let left: Vec<_> = left.iter().map(|owed| short_id(&owed.ask)).collect();
     Ok(json_response(&json!({ "left": left })))
+}
+
+/// Whether the owner's answer has the caller's session go on once it is closed. Its hook asks this before it leaves
+/// something on the board.
+async fn wakes(
+    State(Shared { board, .. }): State<Shared>,
+    Extension(by): Extension<Asker>,
+) -> Result<Response, Refused> {
+    let mut wakes = false;
+    if let (Some(waker), Some(session)) = (board.shared_waker(), by.from.session) {
+        // It reads files.
+        let look = tokio::task::spawn_blocking(move || waker.wakes_closed(&session));
+        wakes = look.await.map_err(|e| Refused::internal(&e))?;
+    }
+    Ok(json_response(&json!({ "wakes": wakes })))
 }
 
 #[derive(Deserialize)]

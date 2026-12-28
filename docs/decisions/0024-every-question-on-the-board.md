@@ -10,6 +10,7 @@
 - Changed by #245 (the owner's idea, 2026-12-27, and chosen by the trial that they asked for, [#245](https://github.com/innovestrum/keelboard/issues/245)): Claude is told not to close with a question about asks that are up, [below](#several-asks-in-one-message-245)
 - Changed by #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)): Claude hears once that an ask is put off, and what is put off stays on the board, [below](#put-off-until-later-259)
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): Claude hears that its question is off the board, and can put it off, [below](#put-off-in-the-chat-256)
+- Changed by #217, accepted (owner, 2026-12-28, [#217 decision](https://github.com/innovestrum/keelboard/issues/217#issuecomment-8148030880)): a question at the end of a message stays when its session is closed, [below](#the-session-is-closed-217)
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -29,7 +30,7 @@ At the end of a turn Claude Code gives a `Stop` hook the last message. If it end
 | `Stop` | `hook say-where` | the line under the message: `Also on the board: http://127.0.0.1:8080` |
 | `Stop`, in the background | `hook question-in-text --wait 72h` | puts the question up and waits |
 | `UserPromptSubmit` | `hook chat-went-on` | the owner has written in the chat: takes the question off the board |
-| `SessionEnd` at `/clear` and `/resume` | `hook chat-went-on` | the session is gone, so its asks go too |
+| `SessionEnd` at `/clear` and `/resume` | `hook chat-went-on` | the session is gone, so its asks go too. After `/resume` a question at the end of a message [can stay](#the-session-is-closed-217) |
 
 - **The answer wakes the session.** The hook runs with [`asyncRewake`](https://code.claude.com/docs/en/hooks#run-hooks-in-the-background): Claude Code doesn't wait for it, no token is spent meanwhile, and its exit code 2 starts a new turn with the answer. It is locked on the board first, as in 0018.
 - **What Claude reads then** is the answer, and that `mine` shows how it was given. Claude Code wraps it in a notice of its own: this is no message from the user, and must not be taken for their approval. That is a guard, and the hook doesn't argue with it. Claude can look at the board, where `auth` and `via` say who has answered. So a colour will hardly be a question again, but Claude may ask once more in the chat, above all before something that can't be undone. How often, only use will show.
@@ -40,6 +41,24 @@ At the end of a turn Claude Code gives a `Stop` hook the last message. If it end
 - **Two kinds of older question stay beside the new one.** One that has an answer: its own hook hands that on, also if the owner gave it a moment before. And one that they have put off, as after their message in the chat: they want to come back to it. If they do that in the moment between the hook's look at the board and its push, the older one goes all the same. Claude gets the note then with an answer on the board to the new one, and if that ends in another way, the note is in the archive only.
 - **A session with nobody at it,** `claude -p`, puts nothing up. It would wait for the hook: a script would hang until somebody answers (tried). Claude Code says so in `CLAUDE_CODE_SESSION_ATTENDED`, which its documentation doesn't name; without it `CLAUDE_CODE_ENTRYPOINT` decides.
 - **`stop_hook_active` isn't looked at.** The hook never makes Claude go on by itself, so there is no loop to break. After an answer from the board that flag is set, and the next question has to go up too. Claude Code itself stops waking after 8 times in a row, says its [changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) for 2.1.333. If that counts nine short answers one after the other too, Claude doesn't hear of the ninth, though the board says that it was handed on. Untried.
+
+### The session is closed (#217)
+
+Until this the hook took its question back when the session ended: the owner closed the terminal for the night, and in the morning the board had nothing. Now an answer can wake a closed session (0029). So the question stays, also when the computer is off in between, and the answer wakes the session with `inbox`, as with an ask of its own.
+
+| | |
+|---|---|
+| How many | the last one of each session, as while it is open. The next question replaces it, and the owner's next message in the chat or a wake with another answer takes it off |
+| Three days without an answer | the board takes it off, in its hourly round. The days count from the last that anybody did to it. An open session's hook gives up after 72 hours too |
+| `/clear` | it goes at once: the owner is through with that conversation |
+| An answer wouldn't wake the session | it goes at once: an editor, a conversation or folder that is gone, `KEELBOARD_WAKE=off`, a set role or a token, a board in a container, and each other case of [0029](0029-an-answer-wakes-a-closed-session.md#which-answers) |
+| `/resume` to another session | the one that was left is closed too, so its question stays under the same conditions |
+| `AskUserQuestion` | goes with its session, as before |
+
+- **The hook that waits decides at the end of the session.** It asks the board with `GET /api/agent/wakes`, and an older board, which doesn't know the call, means no. It also ends itself when its Claude Code has gone to another session, which knows nothing of the question. After `/branch` it goes on: there the conversation does too.
+- **What no hook has decided, the board does,** once a minute: the hook was killed, the board was off at the time, or the conversation was deleted later. It takes back only what a hook has put up out of a message, with nobody waiting for it, of a session that it knows and that is closed. That a session was left by `/clear` stands in its record in `~/.keelboard/_sessions`, so that this holds without the board too.
+- **Never taken by the board:** a question that has an answer, one that is put off, one that another agent has corrected, and what an agent has pushed itself.
+- **The price:** questions of sessions that the owner has closed for good stay up to three days, "What else can I help you with?" too.
 
 ### What is a question
 
@@ -106,7 +125,7 @@ An ask of `push`, of a new template or of a rule had nobody who waited for its a
 | `SessionStart` with `resume`, in the background | the same | the same, for a session that is opened again |
 
 - **Which asks are its own the board knows** (0026): `inbox/peek` tells a session where each of them stands ([0014](0014-agent-calls.md#peek-95)). Those that begin with `claude-` have their own hook, unless it has [left them on the board](#put-off-until-later-259). With none open the hook ends at once.
-- **It changes nothing on the board,** but for a question of the chat that its own hook has left there, because it or another one of its dialog was put off: it locks the answer to that. An ask that Claude has put up is Claude's, to settle or to withdraw. So neither the end of the session nor a signal takes it back, unlike a question from the chat, and nor does the owner's next message in the chat: if that was the answer, Claude says so with `relay`, and with that the wait ends.
+- **It changes nothing on the board,** but for a question of the chat that its own hook has left there, because it or another one of its dialog was put off: it locks the answer to that. An ask that Claude has put up is Claude's, to settle or to withdraw. So neither the end of the session nor a signal takes it back, unlike a dialog, and nor does the owner's next message in the chat: if that was the answer, Claude says so with `relay`, and with that the wait ends.
 - **Claude reads** the ask's title and id, the owner's words, up to 300 characters, and that `inbox` has it whole and how it was given. A removal by the owner wakes it too, with the words that it is no answer. "Later" does it [once](#put-off-until-later-259). A reopening doesn't: the owner has still to decide. An answer that a program gave (0020) waits until the owner confirms it on the page.
 - **One wait for each session,** whatever the number of turns: it holds a lock in `~/.keelboard/_sessions`, and the hook of a later turn finds it and ends. The answer comes during a turn as well, after the tool that is running.
 - **One wake for each answer.** The board keeps which answers a session has got, for its page (0009). A hook that is about to wake says so with [`inbox/told`](0014-agent-calls.md#peek-95), and the board leaves out what an `inbox`, a `mine` with the id or another hook has given the session already. The page then says that an agent has fetched the answer. An answer that the owner changes is a new one.
@@ -196,7 +215,7 @@ A simple question of the coordinator's is asked in the chat; with the plugin the
 
 ## Failure and abuse cases
 
-- **A crash or kill mid-operation:** at SIGTERM, or when Claude Code is gone, the hook takes its ask back. After SIGKILL the ask stays until the owner's next message in that session, or until they remove it. If the board is off when they write in the chat, the ask is there again with the board, until their next message.
+- **A crash or kill mid-operation:** at SIGTERM, or when Claude Code is gone, the hook takes its ask back or [leaves it](#the-session-is-closed-217). After SIGKILL a dialog stays until the owner's next message in that session, or until they remove it; about a question of a message the board decides. If the board is off when they write in the chat, the ask is there again with the board, until their next message. An answer in the second after Claude Code is gone isn't locked by the hook, or it would reach nobody: it wakes the session (#217).
 - **A concurrent or repeated call:** the same end of a turn gives the same id, and the second push changes nothing. With another box it is another end, and its question replaces the first. A message that the owner had written before the question was there, and that Claude Code sends right after it, can be faster than the push: the question stays up then, and rightly, since it wasn't answered. Answered on the board and in the chat at the same moment: Claude gets both.
 - **A hostile or malformed input:** the message is text on the page, and code in it too. The owner's words go to Claude as a JSON string.
 - **A resource exhausted:** each question that waits holds one process and one connection, mostly one for each open session. A board that goes away is asked again every second, without an end but the 72 hours.
@@ -236,6 +255,8 @@ Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a sc
 - One run more isn't counted: two sentences came after its question, so the board didn't have it.
 - Not tried: the desktop app, and a message that is both a "later" and something else.
 
+**For #217,** 2026-12-28, Claude Code 2.1.358 in a terminal, a scripted model, a home folder and a board of its own. A question, and then the end by a closed terminal, `/exit` and SIGKILL: it stayed each time, within two seconds the page said that an answer wakes the session, and that of the first did, with the id in its first message. After `/clear` it was gone at once. After `/resume` it stayed, the hook ended, and the answer woke the session that was left while nothing came to the other one. Esc leaves the hook running. Not tried: the desktop app, a restart of the whole computer, three real days.
+
 ## Compliance
 
-`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume, and what is put off, on the page (#259) and in the chat (#256). For the app's buttons `tests/hook.rs` has a file of each kind that must bring none, and `tests/page/check.mjs` options that come while the owner writes. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.
+`tests/hook.rs` drives each way above against a real board, with the board off, silent and restarted, and the hook ended and killed. The tests in `src/hook/message.rs` hold what is a question. `tests/plugin.rs` holds that only the hooks in the background may wake Claude. `tests/session.rs` has the wait for Claude's own asks, with a restart, a kill and a resume, and what is put off, on the page (#259) and in the chat (#256). `tests/wake.rs` has the closed session (#217), and `src/server.rs` the three days. For the app's buttons `tests/hook.rs` has a file of each kind that must bring none, and `tests/page/check.mjs` options that come while the owner writes. A review refuses a hook that makes Claude go on without an answer of the owner's, and any text of the plugin that asks for a question to be repeated.

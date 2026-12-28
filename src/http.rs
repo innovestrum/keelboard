@@ -293,6 +293,13 @@ impl Board {
         self.signals.borrow().listening.heard(ask, Moment::now())
     }
 
+    pub(crate) fn is_listening(&self, session: &str) -> bool {
+        self.signals
+            .borrow()
+            .listening
+            .is_at(session, Moment::now())
+    }
+
     pub(crate) fn fetched_at(&self, ask: &str, version: i64) -> Option<String> {
         let signals = self.signals.borrow();
         let at = signals.listening.fetched_at(ask, version);
