@@ -149,6 +149,14 @@ async function keepLinks($) {
   await $.store.set(key, { at, links: [...mine].slice(-MOST_LINKS) })
 }
 
+/** How far the words above the link stand in, in cells. */
+function insetOf({ surface, component }) {
+  // Behind a bullet.
+  if (surface === 'terminal') return 2
+  // TODO(#255): the app's 4 px, `--cds-assistant-message-text-inset`, for its paragraphs only. Goes when it changes that.
+  return surface === 'desktop' && component === 'AssistantMessage' ? 0.5 : 0
+}
+
 /** Claude Code's own drawing with the link below, or without one as it is. */
 async function withLink($, e, next) {
   const ask = about && links.get(e.requestId)
@@ -160,8 +168,7 @@ async function withLink($, e, next) {
     children: [
       theirs,
       Box({
-        // Under the words, which stand behind a bullet there.
-        paddingLeft: e.surface === 'terminal' ? 2 : 0,
+        paddingLeft: insetOf(e),
         children: [Text({ dimColor: true, children: [Link({ href: linkTo(about.board, ask), label: say('pane.link') })] })],
       }),
     ],
