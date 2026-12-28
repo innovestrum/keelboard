@@ -63,7 +63,7 @@
   .large > kb-media:not([data-kind="sound"], :popover-open) > kb-pick { display: none; }
   .large > [data-kind="sound"] { margin-top: 12px; }
   .large > :not(:popover-open) > .kb-bar { align-self: start; }
-  main:is(.large, .line) > :not(:popover-open) video { width: min(100%, max(320px, var(--kb-most, 0px)), var(--kb-tall) / var(--kb-ratio, 1)); margin: 0 auto; }
+  main:is(.large, .line, .mosaic) > :not(:popover-open) video { width: min(100%, max(320px, var(--kb-most, 0px)), var(--kb-tall) / var(--kb-ratio, 1)); margin: 0 auto; }
   /* The row says which one it is. */
   .large > .kb-at > .kb-stage:not(:focus-visible)::after { display: none; }
 
@@ -96,6 +96,48 @@
   .brief .kb-pick small { display: none; }
   /* From below the digit on, so that the long word stays whole. */
   .brief .kb-tag { display: block; margin-left: -26px; font-size: 11px; }
+
+  /* A picture for each option (#268). All equally large: as `tiles`, in as many columns as make them largest. */
+  main.sheet > :not(:popover-open) .kb-caption { padding: 0; }
+  :is(.sheet, .mosaic) .still:not(:popover-open > *) .kb-full, :is(.sheet, .mosaic) .bare:not(:popover-open > *) { display: none; }
+  main.sheet.beside > :not(:popover-open) { grid-row: span 2; grid-template: auto auto / var(--large) minmax(0, 1fr); column-gap: 12px; }
+  main.sheet.beside > :not(:popover-open) > kb-pick { grid-area: 1 / 2 / 3 / 3; align-self: start; margin: 0; padding: 0; }
+  main.sheet.beside :is(kb-pick, .kb-pick) { height: auto; }
+
+  /* Or the recommended one large, and the others in a column beside it or in a row below, each only once. */
+  main.mosaic { display: grid; grid-template: repeat(var(--others), auto) / var(--large) minmax(0, 1fr); gap: 12px; align-items: start; }
+  main.mosaic.under { grid-template: auto auto / repeat(var(--others), minmax(0, 1fr)); }
+  .mosaic > * { order: var(--turn); }
+  .mosaic > .on { grid-area: 1 / 1 / -1 / 2; }
+  .mosaic:not(.under) > :not(.on) { grid-column: 2; }
+  .mosaic.under > .on { grid-area: 1 / 1 / 2 / -1; }
+  .mosaic > :not(.on, :popover-open) { --box: var(--box-small); --kb-tall: calc(var(--box-small) - 2px); }
+  .mosaic > :not(:popover-open) > .kb-stage { height: var(--box); align-items: center; }
+  .mosaic > :not(.on, :popover-open) > .kb-bar { display: none; }
+  /* As high for each of them, or two that change places would move the others. */
+  .mosaic > :not(:popover-open) .kb-pick { min-height: var(--words); }
+  .mosaic > :not(.on, :popover-open) .kb-pick { min-height: var(--words-small); }
+  .mosaic > .on:not(:popover-open) > .kb-bar { min-height: var(--caps); }
+  /* What brings out a small clip, whose controls would have no room. */
+  .cover { position: absolute; inset: 0; min-height: 0; padding: 0; border: 0; border-radius: 7px; background: none; }
+  .cover[hidden] { display: none; }
+  .cover:focus-visible { outline-offset: -3px; }
+
+  @media (max-width: 560px) and (pointer: coarse) {
+    /* All of them on one screen: the words beside each picture, or the recommended one as wide as it goes. */
+    main.strip:is(.list, .patch) { display: grid; gap: 12px; padding: 0; overflow: visible; }
+    main.strip.list { --kb-tall: 200px; }
+    .list > :not(:popover-open) { display: grid; grid-template: auto auto / minmax(0, 46fr) minmax(0, 54fr); column-gap: 10px; }
+    /* Without the least height a browser reckons with the picture before it has its width, and leaves a gap below it. */
+    .list > :not(:popover-open) > kb-pick { grid-area: 1 / 2 / 3 / 3; min-height: 0; margin: 0; }
+    main.strip.patch { grid-template-columns: 1fr 1fr; --kb-tall: 300px; }
+    .patch > * { order: var(--turn); }
+    .patch > .on { grid-area: 1 / 1 / 2 / -1; }
+    .patch > :not(.on, :popover-open) > .kb-bar { display: none; }
+    .patch > :not(:popover-open) video { width: min(100%, max(320px, var(--kb-most, 0px)), var(--kb-tall) / var(--kb-ratio, 1)); margin: 0 auto; }
+    :is(.list, .patch) .still:not(:popover-open > *) .kb-full, :is(.list, .patch) .bare:not(:popover-open > *) { display: none; }
+  }
+
   .probe { position: absolute; display: block; visibility: hidden; }
   .large ~ .hint { display: none; }
   .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
@@ -189,11 +231,22 @@
   function inPlaces(seen, many, tile, stopAt) {
     const { body } = document;
     const isMany = !tile;
+    const optionOf = (media) => known[parts.indexOf(media)];
+    const isThere = (media) => media.canOpen || Boolean(media.player);
+    /** Few, and each for an option: the owner compares them, so all are whole and in sight at once. */
+    const isSet = seen.length > 1 && seen.length < MANY && seen.length === parts.length && seen.every(optionOf);
+    /** The recommended one is large. Without it none is, and of two neither: that would only be uneven. */
+    const lead = isSet && seen.length > 2 ? seen.find((media) => optionOf(media) === ask.recommended) : null;
+    const hasLead = () => Boolean(lead) && isThere(lead) && !failed.has(lead);
+    const finger = matchMedia("(max-width: 560px) and (pointer: coarse)");
+    /** One of the set is large, and another one can change places with it. */
+    const isApart = () => isSet && (main.matches(".mosaic") || (main.matches(".patch") && finger.matches));
+    const failed = new Set();
     const textOf = (n) => {
-      const option = known[parts.indexOf(seen[n])];
+      const option = optionOf(seen[n]);
       return option ? part("kb-pick", { option }) : part("p", {}, seen[n].caption);
     };
-    const labelOf = (media) => media.caption || ask.options.find(({ key }) => key === known[parts.indexOf(media)])?.label || "";
+    const labelOf = (media) => media.caption || ask.options.find(({ key }) => key === optionOf(media))?.label || "";
     const row = part("div", { class: "row", role: "group", "aria-label": ask.labels.all });
     // A browser makes a stop for Tab of what scrolls and has none in it.
     if (isMany) row.tabIndex = -1;
@@ -201,6 +254,60 @@
     /** Made when there is a place for them, so that a phone loads no picture twice. */
     let thumbs = [];
     let on = null;
+    let isBrief = false;
+
+    // ---- a picture for each option ----
+
+    /** Or one has something else in the line below it: a clip its button for the full window. */
+    let hasCaption = false;
+    const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+    const names = new Map(isSet ? seen.map((media) => [media, media.stage.ariaLabel]) : []);
+    const covers = new Map(seen.filter((media) => lead && media.player).map((media) => [media, part("button", { type: "button", class: "cover", hidden: "" }, part("span", { class: "play" }))]));
+
+    function setSet() {
+      seen.forEach((media, n) => {
+        media.style.setProperty("--turn", n);
+        // It stands right above the option, which says it already.
+        if (same(media.caption, ask.options.find(({ key }) => key === optionOf(media)).label)) media.bar.querySelector(".kb-caption")?.remove();
+        media.bar.classList.toggle("still", !media.player);
+        media.addEventListener("beforetoggle", ({ newState }) => face(media, newState === "open"));
+      });
+      hasCaption = seen.some(({ bar, player }) => player || bar.querySelector(".kb-caption"));
+      for (const { bar } of seen) bar.classList.toggle("bare", !hasCaption);
+      for (const [media, cover] of covers) media.stage.append(cover);
+      // Before the click of the picture itself, which leads to the full window.
+      main.addEventListener("click", (event) => {
+        const media = event.target.closest("kb-media");
+        if (!isApart() || !seen.includes(media) || media === on || !isThere(media) || !event.target.closest(".kb-stage") || document.querySelector(":popover-open")) return;
+        event.stopPropagation();
+        show(media);
+        media.player?.focus({ preventScroll: true });
+      }, true);
+      setNarrow();
+    }
+
+    /** For a phone. The controls of a clip have no room in a list. */
+    function setNarrow() {
+      main.classList.toggle("patch", hasLead());
+      main.classList.toggle("list", !hasLead() && !seen.some(({ player }) => player));
+    }
+
+    /** What a press on it does, and what it says that it does. */
+    function face(media, isFull = false) {
+      const isOut = isApart() && media === on;
+      const isSmall = isApart() && media !== on && !isFull;
+      // The arrows and F start from this one, though the others are in sight too.
+      media.toggleAttribute("data-out", isOut);
+      media.classList.toggle("brief", isBrief && !isOut);
+      if (!isThere(media)) return;
+      if (media.player) media.player.controls = !isSmall;
+      else media.stage.ariaLabel = isSmall ? ask.labels.enlarge(labelOf(media)) : names.get(media);
+      media.stage.title = isSmall ? media.caption : "";
+      const cover = covers.get(media);
+      if (cover) Object.assign(cover, { hidden: !isSmall, ariaLabel: ask.labels.enlarge(labelOf(media)) });
+    }
+
+    // ---- the large one, and the row ----
 
     function setRow() {
       if (!thumbs.length) {
@@ -223,9 +330,17 @@
 
     /** Marks nothing for the answer: only an option does. */
     function show(media) {
+      // Of equal ones none is brought out.
+      if (isSet && on && !isApart()) return;
       if (on !== media) on?.player?.pause();
+      if (isSet && on) {
+        const [turn, its] = [on, media].map(({ style }) => style.getPropertyValue("--turn"));
+        on.style.setProperty("--turn", its);
+        media.style.setProperty("--turn", turn);
+      }
       on = media;
       for (const other of seen) other.classList.toggle("on", other === media);
+      if (isSet) for (const other of seen) face(other);
       thumbs.forEach((thumb, n) => {
         thumb.setAttribute("aria-current", seen[n] === media);
         // A set has one stop for Tab, which is the large one.
@@ -239,8 +354,9 @@
     }
 
     const showOption = (key) => {
-      if (!key || known[parts.indexOf(on)] === key) return;
-      const media = seen.find((one) => known[parts.indexOf(one)] === key);
+      // All of a set are in sight, and choosing moves nothing.
+      if (isSet || !key || optionOf(on) === key) return;
+      const media = seen.find((one) => optionOf(one) === key);
       if (media) show(media);
     };
 
@@ -248,7 +364,7 @@
       if (!seen.includes(target)) return;
       show(target);
       // The keyboard is on the page, so nothing else says it.
-      if (row.isConnected && !document.hasFocus()) said.textContent = ask.labels.enlarged(labelOf(target), seen.indexOf(target) + 1, seen.length);
+      if ((row.isConnected || isApart()) && !document.hasFocus()) said.textContent = ask.labels.enlarged(labelOf(target), seen.indexOf(target) + 1, seen.length);
     });
     row.addEventListener("click", ({ target }) => showOption(target.closest("kb-pick")?.option));
     row.addEventListener("keydown", (event) => {
@@ -267,7 +383,6 @@
     /** So long all of them are waited for. One that comes later gets into the room that there is then. */
     const PATIENCE = 1_000;
     const start = performance.now();
-    const failed = new Set();
     const sizeOf = ({ player, stage, style }) => {
       // Before the part itself knows it, the plain tiles can't be measured.
       if (!style.getPropertyValue("--kb-ratio")) return null;
@@ -276,9 +391,9 @@
       // Narrower than that the controls of a clip have no room.
       return wide ? { wide: player ? Math.max(320, wide) : wide, ratio: high / wide } : null;
     };
-    const isSettled = (media) => Boolean(sizeOf(media)) || failed.has(media) || !(media.canOpen || media.player);
+    const isSettled = (media) => Boolean(sizeOf(media)) || failed.has(media) || !isThere(media);
     /** One that isn't here yet counts as a wide screen. */
-    const sizesNow = () => seen.filter((media) => !failed.has(media) && (media.canOpen || media.player)).map((media) => sizeOf(media) ?? { wide: 1600, ratio: 9 / 16 });
+    const sizesNow = () => seen.filter((media) => !failed.has(media) && isThere(media)).map((media) => sizeOf(media) ?? { wide: 1600, ratio: 9 / 16 });
 
     /** In pixels of the picture at most: larger it would only be blurred. */
     const widthIn = ({ wide, ratio }, width, height) => Math.min(wide, width, height / ratio);
@@ -360,7 +475,74 @@
       return [{ kind: "line", form: "under", isBrief: false, thumb: 0, large: tile, box: height - barAt(tile) - words }];
     }
 
+    // ---- the ways for a set ----
+
+    const [LEAST_EQUAL, LEAST_WORDS, LEAST_SMALL, LEAST_HIGH] = [140, 150, 120, 80];
+    /** Around the words below a picture. */
+    const EDGE = 16;
+    // One pixel more: these heights are measured in whole ones, and nothing may be higher than it was told.
+    const capsAt = (width) => (hasCaption ? 1 + Math.max(...measured("caps", width, "sheet", () => seen.map(({ bar }) => bar.cloneNode(true)))) : 0);
+    const wordsAt = (width, isBrief) => 1 + Math.max(...textsAt(width, isBrief));
+    const forms = (width) => HOW.filter((isBrief) => isBrief || width >= LEAST_WHOLE);
+    /** No higher than the highest of them needs. */
+    const boxIn = (sizes, width, room) => Math.floor(Math.min(room, Math.ceil(highest(setting(sizes), width - 2)) + 2));
+
+    /** All equally large, in each number of columns, with the words below each or beside it. */
+    function inSheet({ width }, sizes, height) {
+      return range(1, seen.length, 1).flatMap((columns) => {
+        const tile = Math.floor((width + GAP) / columns - GAP);
+        if (tile < LEAST_EQUAL) return [];
+        const room = (height + GAP) / Math.ceil(seen.length / columns) - GAP;
+        const under = forms(tile).map((isBrief) => ({ form: "under", isBrief, large: tile, room: room - capsAt(tile) - wordsAt(tile, isBrief) - EDGE }));
+        const beside = range(LEAST_EQUAL, tile - LEAST_WORDS - GAP, 10).filter((large) => wordsAt(tile - large - GAP, false) <= room)
+          .map((large) => ({ form: "side", isBrief: false, large, room: room - capsAt(large) }));
+        return [...under, ...beside].map((one) => ({ ...one, kind: "sheet", columns, evenness: evennessOf(columns) }));
+      });
+    }
+
+    /** One row is read in one go, and in several an empty place can stand beside the last ones. */
+    function evennessOf(columns) {
+      if (columns === 1 || columns === seen.length) return 1;
+      return seen.length % columns ? 0.6 : 0.8;
+    }
+
+    /** One large, and the others in a column beside it or in a row below. */
+    function inMosaic({ width }, sizes, height) {
+      const others = seen.length - 1;
+      const withWords = (at, isBrief) => wordsAt(at, isBrief) + BESIDE;
+      const whole = (large) => capsAt(large) + withWords(large, false);
+      const beside = range(0.6 * width, 0.78 * width, 8).map(Math.floor).flatMap((large) => {
+        const small = width - large - GAP;
+        return forms(small).map((isBrief) => ({ form: "aside", isBrief, large, small, room: height - whole(large), roomSmall: (height + GAP) / others - GAP - withWords(small, isBrief) }));
+      });
+      const small = (width + GAP) / others - GAP;
+      const below = range(0.4 * height, 0.8 * height, 10).flatMap((high) =>
+        forms(small).map((isBrief) => ({ form: "under", isBrief, large: width, small, room: high - whole(width), roomSmall: height - high - GAP - withWords(small, isBrief) })));
+      return [...beside, ...below].filter(({ small }) => small >= LEAST_SMALL)
+        .map((one) => ({ ...one, kind: "mosaic", boxSmall: boxIn(sizes, one.small, one.roomSmall) })).filter(({ boxSmall }) => boxSmall >= LEAST_HIGH);
+    }
+
+    function setWaysIn(place, sizes) {
+      const height = place.height - 1;
+      return [...(hasLead() ? inMosaic(place, sizes, height) : []), ...inSheet(place, sizes, height)].map((way) => {
+        const box = boxIn(sizes, way.large, way.room);
+        const [large, small] = [[way.large, box], [way.small, way.boxSmall]].map(([wide, high]) => (high > 0 ? areaIn(sizes, wide - 2, high - 2) : 0));
+        // `thumb`: of those that are as good in one form, the largest.
+        const area = way.boxSmall ? Math.sqrt(large * small) : large;
+        return { ...way, place, box, area, thumb: area, least: small || large, stands: !way.boxSmall || large >= STANDS_OUT * small };
+      }).filter(({ box, stands }) => box >= LEAST_HIGH && stands);
+    }
+
+    function chooseForSet(places, all) {
+      const isLow = places.some(({ at, isHigh }) => at === "above" && !isHigh);
+      const fits = ({ place }) => (place.at === "beside" ? (isLow ? ASIDE : 1) : place.isHigh ? HIGH : 1);
+      const [sheet, mosaic] = ["sheet", "mosaic"].map((name) => all.filter(({ kind }) => kind === name).map((way) => ({ ...way, evenness: (way.evenness ?? 1) * fits(way) })))
+        .map((some) => (some.length ? largest(some) : null));
+      return mosaic && (!sheet || mosaic.least >= FAIR ** 2 * sheet.least) ? mosaic : sheet;
+    }
+
     function waysIn(place, sizes) {
+      if (isSet) return setWaysIn(place, sizes);
       const height = place.height - soundsAt(place.width) - 1;
       const ways = [...inLine(place, sizes, height), ...(seen.length > 1 ? [...below(place, sizes, height), ...aside(place, sizes, height)] : [])];
       return ways.filter(({ box }) => box >= LEAST_BOX).map((way) => {
@@ -376,7 +558,13 @@
     const ORDER = ["above", "beside", "below", "aside", "under", "side"];
     /** What an option leads to stands with its picture, unless that costs so much of it. */
     const BRIEF = 0.8;
-    const worth = ({ area, isBrief }) => area * (isBrief ? BRIEF : 1);
+    /** For a set: beside a short text the room below it stays empty, and one above that isn't short pushes all down. */
+    const [ASIDE, HIGH] = [0.7, 0.85];
+    /** The large one must leave the others so much of the width that they'd have if all were equal, */
+    const FAIR = 0.6;
+    /** and have so much more area than each of them, or it would only look uneven. */
+    const STANDS_OUT = 2;
+    const worth = ({ area, isBrief, evenness = 1 }) => area * (isBrief ? BRIEF : 1) * evenness;
     const nameOf = ({ place, kind, form }) => `${place.at} ${kind} ${form}`;
 
     function largest(ways) {
@@ -399,6 +587,7 @@
       const all = places.filter(({ at }) => at).flatMap((place) => waysIn(place, sizes));
       const again = all.filter((way) => kept && nameOf(way).startsWith(kept));
       if (again.length) return largest(again);
+      if (isSet) return chooseForSet(places, all);
       const plain = TIE * plainArea(places.find(({ at }) => !at).width);
       // A long text stands above only where there is no room beside it.
       const tried = [all.filter(({ place }) => !place.isHigh), all].map((ways) => bestOf(ways, sizes));
@@ -418,15 +607,29 @@
 
     let covered = known.filter(Boolean).join();
     function lay(way) {
-      const isLarge = Boolean(way) && way.kind !== "line";
-      const names = { large: isLarge, aside: way?.kind === "aside", line: way?.kind === "line", tiles: !isLarge && !isMany, many: !way && isMany };
-      for (const [name, isSo] of Object.entries(names)) main.classList.toggle(name, isSo);
+      const is = (kind, form = way?.form) => way?.kind === kind && way.form === form;
+      const isLarge = is("below") || is("aside");
+      const looks = {
+        large: isLarge, aside: is("aside"), line: is("line") || is("sheet"), tiles: !isLarge && !is("mosaic") && !isMany, many: !way && isMany,
+        sheet: is("sheet"), beside: is("sheet", "side"), mosaic: is("mosaic"), under: is("mosaic", "under"),
+      };
+      for (const [name, isSo] of Object.entries(looks)) main.classList.toggle(name, isSo);
       const set = (node, name, pixels) => (pixels ? node.style.setProperty(name, `${pixels}px`) : node.style.removeProperty(name));
       set(main, "width", way?.place.width);
       set(main, "--box", way?.box);
       set(main, "--kb-tall", way && way.box - 2);
       set(main, "--tile", isLarge && way.tile);
-      if (way?.kind === "line") main.style.setProperty("--columns", many);
+      set(main, "--large", isSet && way?.large);
+      set(main, "--box-small", way?.boxSmall);
+      set(main, "--words", way?.boxSmall && wordsAt(way.large, false));
+      set(main, "--words-small", way?.boxSmall && wordsAt(way.small, way.isBrief));
+      set(main, "--caps", way?.boxSmall && capsAt(way.large));
+      if (is("line") || is("sheet")) main.style.setProperty("--columns", way.columns ?? many);
+      if (isSet) {
+        main.style.setProperty("--others", seen.length - 1);
+        isBrief = Boolean(way?.isBrief);
+        for (const media of seen) face(media);
+      }
       if (!isLarge) {
         row.remove();
         return;
@@ -456,11 +659,13 @@
     }
 
     main.after(said);
-    show(seen.find((media) => ask.current.choice && known[parts.indexOf(media)] === ask.current.choice) ?? seen[0]);
+    if (isSet) setSet();
+    show((isSet ? lead : seen.find((media) => ask.current.choice && optionOf(media) === ask.current.choice)) ?? seen[0]);
     for (const sign of ["load", "loadedmetadata", "error"]) {
       main.addEventListener(sign, ({ target, type }) => {
         const media = target.closest("kb-media");
         if (type === "error" && media) failed.add(media);
+        if (isSet) setNarrow();
         // A picture tells its part of its size only after this.
         setTimeout(settle);
       }, true);

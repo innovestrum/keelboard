@@ -22,6 +22,7 @@
 - Changed by #69, accepted (owner, 2026-12-24, [#69 decision](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8040939486), [what was asked](https://github.com/innovestrum/keelboard/issues/69#issuecomment-8041655395)): `refLinks` in what the page reads, and [roles, topics, addresses and refs](#roles-topics-addresses-and-refs-69), and [the language](#the-language-69)
 - Changed by #118, accepted (owner, 2026-12-24, [#118 decision](https://github.com/innovestrum/keelboard/issues/118#issuecomment-8040939028)): [one grid, and the middle of a wide window](#one-grid-and-the-middle-of-a-wide-window-118), with wider outer columns than #67 had
 - Changed by #123, accepted (owner, 2026-12-25, [#123 decision](https://github.com/innovestrum/keelboard/issues/123#issuecomment-8050835500)): [the place of the pictures](#the-place-of-the-pictures-123) of `gallery` and of `files`, and in [the keyboard](#the-keyboard-68) Backspace, N in the full window, and the right button that closes it
+- Changed by #268, accepted (owner, 2026-12-28, [#268 decision](https://github.com/innovestrum/keelboard/issues/268#issuecomment-8148029978)): [a picture for each option](#a-picture-for-each-option-268) has the recommended one large and the others beside or below it, in place of the row of #123
 - Changed by [0019](0019-two-doors.md) (#141): what is said here of the sign-in holds for the outside door. At home nobody signs in, `signIns` is `null` unless the outside door is open, and an answer has `auth: local`
 - Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): `projects` in place of `name` and `refLinks`. With several projects the page has a mark for each, shows and sends those of one alone, and gives each its archive; there "Updates by itself" makes room for the marks
@@ -254,7 +255,7 @@ The hook copies a question from the chat as it is ([0024](0024-every-question-on
 
 By the rules of #118 the pictures of an ask with three of them took a tenth of the middle in the owner's window of 2250 px, and the room below them was empty. The first fix, one large picture beside the text, was turned down on an ask with only a title: its empty column took a third of the middle.
 
-- **One picture is large, and a row of small ones stands with it.** ← →, a click on a small one, or the choice of its option brings another one out. Changing the large one chooses nothing. The options stand with their small pictures, and the caption of the large one only below that.
+- **One picture is large, and a row of small ones stands with it,** unless [each option has a picture](#a-picture-for-each-option-268). ← →, a click on a small one, or the choice of its option brings another one out. Changing the large one chooses nothing. The options stand with their small pictures, and the caption of the large one only below that.
 - **The page looks for the place, for each ask.** It measures the room with the text in a low strip above (the title left and the text beside it, or both below each other) and with the text in a column beside. The gallery tries the row below the large picture and beside it in each, and one line of equal ones, and takes the arrangement in which the pictures are largest. It goes by all of them, so the next picture of another shape moves nothing.
 - **Within 5% of the area it is a tie.** Then the text goes above and the row below, so that asks don't differ for a few pixels.
 - **A text above is read whole, without scrolling in it.** One that would take over a quarter of the column's height stands beside, if the pictures are still larger there than in tiles. By size alone some long texts would go above; the owner wants those beside.
@@ -266,6 +267,24 @@ By the rules of #118 the pictures of an ask with three of them took a tenth of t
 Measured with five pictures of 16:9 under a title: 1126 × 633 at 1806 × 1018, and 1480 × 833 at 2250 × 1115, where the owner's three had 290 px each before.
 
 **Known limits:** No picture is drawn larger than its own pixels, so small ones and phone screenshots leave room around them. A long text gains the pictures little, and at 1440 px it leaves them 376 px. In small tiles an option shows its name only; the page's list has the rest. When a correction makes the text longer, the pictures move down at once and get their new height a moment later.
+
+### A picture for each option (#268)
+
+With three pictures, one for each option, a window of 1280 × 800 showed the first one large and once more in the row, the second cut off and the third not at all: the arrangement of #123 goes by the size of the large one. In the trials of #266 all who had to search for something looked at such an ask. The owner chose on working pages: this look, all equal, or the row of #123 never cut off.
+
+- **It applies to two to six pictures or clips that each belong to an option,** with nothing else among them. A set in which one belongs to none, one with a sound, seven or more, and `files` stay with the rules of #123.
+- **The recommended one is large, the others stand in a column beside it or in a row below, each only once.** All of them, with their options, are whole in the first screen, if the text leaves room for it at all. The rest of #123 holds: the page offers the places, the gallery takes one, and it lasts as long as the window has its size.
+- **None is large where none is recommended:** size would say something that the agent didn't. Then all are equal, in as many columns as make them largest, with one row before several. So are two pictures, a set whose recommended picture is lost, and one in which a large one would leave the others less than 0.6 of the width that they have as equals: often six, or a long text at 1280 px.
+- **← → or a click on a small one changes places with the large one,** and nothing else moves: each place is as high as the longest text needs. Choosing moves nothing, since all are in sight. F and a click on the large one open the full window. An ask that is opened again starts with the recommended one, whatever is chosen.
+- **A short text stands above the pictures here too,** unless they get much larger beside it.
+- **The caption** shows below the large one, and at a small one when the pointer rests on it. One that repeats the name of its option is left out. Among equal ones each has its own.
+- **A small clip has no controls,** for which it has no room, but a sign that brings it out.
+- **On a phone** the recommended one is as wide as the screen and the others stand below it in twos; equal ones are a list, each beside its option. Equal ones with a clip among them keep the strip to swipe, which gives its controls room.
+- **For the keyboard and a screen reader** they stay in the order of the options, whichever is large.
+
+Measured with three plans of 800 × 660 at 1280 × 800: 425 px and twice 212 px wide, before 286 px and one of 186 px whole.
+
+**Known limits:** Drawings to one scale are harder to compare at two sizes, and size speaks for the recommendation. In a wide window the large one is smaller than by #123: a photo of 16:9 at 1806 × 1018 has 725 px in place of 1126. Of small tiles the page's list has what the options lead to. With texts that leave no room for the pictures they stand in tiles below, to scroll to.
 
 ### One button for all that is prepared (#102)
 
