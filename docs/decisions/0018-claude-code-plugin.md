@@ -10,6 +10,7 @@
 - Changed by [0028](0028-the-owners-rule-for-a-project.md) (accepted, #176): the start hook hands Claude the owner's rule for the project, a hook on `SubagentStart` does so for subagents, and the second skill is `/keelboard:settings`
 - Changed by #206 (accepted, owner, 2026-12-27: [the first decision](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108883856), [no lists of cases](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8108939504), [simple words](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143457), [shown the first time](https://github.com/innovestrum/keelboard/issues/206#issuecomment-8109143721)): [what agents are told on showing](#what-agents-are-told-on-showing-206)
 - Changed by [0023](0023-ready-made-programs.md#which-plugin-a-user-gets) (Proposed, #248): the plugin has a `version`, and from the first release on the marketplace names the plugin of the last release
+- Changed by #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)): "Later" ends the wait of a dialog, [below](#put-off-until-later-259)
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 - Changed by [0030](0030-beside-the-chat.md): a module stands beside the hooks and shows next to the chat what waits
 
@@ -28,19 +29,38 @@ The first form of the hook held the question back from the chat until the board 
 | Event | Command | |
 |---|---|---|
 | `PreToolUse` | `hook say-where` | adds the line "(Also on the board: http://127.0.0.1:8080)" to the question in the chat |
-| `PermissionRequest` | `hook ask-user-question --wait 8h` | puts the questions up, waits, and returns the owner's answers |
-| `PostToolUse` | `hook chat-went-on` | the chat was first: puts its answers on the board, which ends the asks of that call |
+| `PermissionRequest` | `hook ask-user-question --wait 8h` | puts the questions up, waits, and returns the owner's answers, or those that there are once they put one off |
+| `PostToolUse` | `hook chat-went-on` | the chat was first: puts its answers on the board, which ends the asks of that call. Or a question was put off: says so |
 | `Stop`, `Interrupt` | `hook chat-went-on` | ends what a question that was closed in the chat has left |
 
 The first three run for `AskUserQuestion` only.
 
 ### The question on the board
 
-- **One question is one ask,** with a random id that begins with `claude-`, and the session and a hash of the call's questions in `refs`. All questions of a call go up together, and nothing is settled before each has an answer. An ask that the board refuses takes the others back.
+- **One question is one ask,** with a random id that begins with `claude-`, and the session and a hash of the call's questions in `refs`. All questions of a call go up together, and nothing is settled before each has an answer or is put off. An ask that the board refuses takes the others back.
 - **The answer** is the label, `Blue (note: …)`, or the owner's own words. Of a question that takes several (#149) it is all labels, joined with commas as Claude Code does it, `Red, "Blue, but calm"`: one with a comma in it stands in quotation marks. For none of them it is `None of these`. It is settled first, with the session in `record`, and then handed on: what Claude has can't change any more. One that can't be settled isn't handed on.
 - **An answer that a program gave** (`via` is `direct` or `unknown`, 0020) isn't handed on until the owner confirms it on the page or answers in the chat. If another agent settles it, the question is in the chat only.
 - **It takes only its own asks.** It waits with `inbox/peek`, so the page doesn't call another agent's answers fetched. An answer counts only if it is to the version of the ask that the hook put up: another agent that has corrected the ask has taken it over.
 - **Not on the board, with the whole call:** a question with a `type` other than a choice or words. On a board from before #149 also one that takes several options: it refuses the field `several`.
+
+### Put off until later (#259)
+
+Until then Claude stood still in the middle of its work for up to 8 hours, though the owner had pressed "Later".
+
+- **"Later" on the board ends the dialog** once each question is answered or put off. If one is still untouched, it ends once the owner has done nothing on the board for 20 s: the page leads them from one question to the next, and an answer that comes after the end costs a turn of its own.
+- **Claude gets the answers that there are,** settled as always. The rest stays on the board, what was put off under "later", and neither the end of the turn nor Esc takes it back. An answer there wakes the session as [one to an ask of its own](0024-every-question-on-the-board.md#put-off-until-later-259) does, from the next end of a turn on.
+- **What Claude Code allows** (tried with 2.1.358 in a terminal, two questions, a stand-in for the hook):
+
+| The hook returns | The chat shows | Claude reads |
+|---|---|---|
+| `allow` with the answers that there are | "Answered Claude's questions: Which colour? → Blue" | "Your questions have been answered: …", with that one alone |
+| `allow` with none | nothing of the questions | "The user did not answer the questions." |
+| `deny` with a `message` | in red "Error: …", "Denied by PermissionRequest hook" | the message, as an error |
+
+- **So it allows, with what there is.** That is no error, and nothing in it can be taken for an answer. "Put off" in the place of an answer would read as "The user answered: …".
+- **`PermissionRequest` can say no more than that,** neither to Claude nor in the chat (tried). So it leaves the words in `~/.keelboard/_sessions` for the hook on `PostToolUse`, which gives them to Claude beside the tool's result and to the owner as a line: `Still on the board (http://127.0.0.1:8080): Which colour?` That hook needs no board for it. If the chat has all answers by then, it says nothing.
+- **Where a role or a token is set,** no hook waits for the answer after that. Claude hears that `inbox` will have it.
+- **A "Later" by a program** (0020) ends nothing.
 
 ### The chat is first
 
@@ -63,7 +83,7 @@ The owner missed a sign of the board there. The address is in the question's own
 - **Nobody is blocked, so an ask waits for up to 8 hours**, a working day. The hook's `timeout` is 5 minutes longer, to take the asks back. The [documentation](https://code.claude.com/docs/en/hooks#timeouts) names no highest value; one of more than 10 minutes, the default, was held for 13 in a trial, not for 8 hours.
 - **Whatever is in the way, the chat has the question.** The command makes no decision then and ends with 0, a wrong command line included. Only the hook in the background ends with 2, to wake Claude with an answer (0024). Claude Code reads exit code 2 as "refuse the question", and shows an error for any other. `onFailure: "continue"` is for a shell that can't run the line, such as PowerShell: there a failure would refuse the question too. Nobody has tried the plugin on Windows. The reason goes to standard error, which Claude Code keeps for its debug log.
 - **A board that is off** costs a hook nothing, and one that says nothing half a second: `Stop` runs at the end of each turn. One that goes away while a question waits is asked again every second.
-- **A note with "later"** keeps the ask open when a hook would take it back: withdrawn, the note would reach no agent. `mine` has it. An answer in the chat ends the ask all the same.
+- **A note with "later"** keeps the ask open when a hook would take it back: withdrawn, the note would reach no agent. `mine` has it. So does what Claude has heard of as put off. An answer in the chat ends the ask all the same.
 - **The session ends:** at SIGTERM, SIGINT or SIGHUP, or when the parent process is gone, the open asks are withdrawn. Esc in the terminal took an ask back within a second.
 - **The role is named after the project's folder,** `Garden Shop` is `garden-shop`, if the settings have no name and no token. The plugin passes the folder on in `KEELBOARD_PROJECT_DIR`, to the hooks and to its MCP server. 0019 rejected a default role because two agents that forgot theirs would read each other's answers. Here two projects differ, and the hooks tell sessions of one project apart. Two folders of the same name share an inbox; a name in the settings parts them ([#142](https://github.com/innovestrum/keelboard/issues/142)).
 - **The line in `hooks.json`** first looks whether `keelboard hook --help` knows the command. Without the program, or with an older one, whose exit code would be 2, it ends with 0. Then `exec`: with a shell in between the program wouldn't notice the end of Claude Code.
@@ -100,6 +120,8 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 
 - **A crash or kill mid-operation:** after SIGKILL of the waiting hook, `Stop` takes the ask back at the end of the turn. If the board is off then too, the ask stays until the next turn's end. A session that is gone leaves it: the owner can remove it, and an answer waits in the inbox. An ask whose push lost its reply counts as up and is taken back.
 - **The hook that relays is killed,** or gets no reply: Claude has the answer, and the board may not have it. `Stop` then withdraws the ask at the end of the turn. One with an answer on the board stays open, with that answer in the role's inbox, and the skill says to ask the owner before acting on any of the hook's asks there. One with a note under "Later" stays open too, and only `mine` has it. One ask that fails doesn't keep the others of its call, but on a slow board no other is begun after 15 seconds.
+- **The waiting hook is killed after "Later"** (#259): before it has noted that, all is as after any kill, and the dialog is still in the chat. After it, the ask stays on the board, and the hook at the end of the turn waits for its answer. If the chat answers, that counts.
+- **What it has to note can't be written** (#259), on a full disk: the dialog waits on, as before there was this.
 - **A concurrent or repeated call:** random ids, and each hook ends only asks of its own session. If both places are answered in the same moment, the chat may win in Claude Code while the board says that its answer was handed on.
 - **A question closed in the chat while Claude goes on working** stays on the board until the turn ends, and an answer there in that time reaches nobody, though the board says that it was handed on. Claude Code tells no hook of that tool that it was closed.
 - **A hostile or malformed input:** a question is text for the page, checked by the board like every ask, and names no file. What isn't the JSON of these hooks is left alone. The owner's words go back as a JSON string.
@@ -107,5 +129,5 @@ It [takes plugins with a Claude-compatible manifest](https://developers.openai.c
 
 ## Compliance
 
-- `tests/hook.rs` drives the commands against a real board, each way out of the lists above. `tests/plugin.rs` runs the lines of `hooks.json` without the program and with an older one, and holds their `exec`, the wait below the timeout and the size of the skill. `tests/page/check.mjs` reads the chat's answer on the page.
+- `tests/hook.rs` drives the commands against a real board, each way out of the lists above; "Later" in a dialog is in `tests/session.rs`. `tests/plugin.rs` runs the lines of `hooks.json` without the program and with an older one, and holds their `exec`, the wait below the timeout and the size of the skill. `tests/page/check.mjs` reads the chat's answer on the page.
 - The job `plugin` runs `claude plugin validate .` and `claude plugin validate ./plugin`.

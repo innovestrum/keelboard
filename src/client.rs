@@ -222,7 +222,7 @@ impl Client {
         if reply["state"] == "open" || reply["state"] == "proposed" {
             reply["page"] = format!("{}/#{address}", self.page()).into();
             // An older board doesn't say it, and there the plugin's hook can't wait for the answer.
-            if is_own == Some(true.into()) && self.identity.is_waited_for() && is_attended() {
+            if is_own == Some(true.into()) && self.is_waited_for() {
                 reply["wakes"] = true.into();
             }
         }
@@ -389,6 +389,11 @@ impl Client {
     /// Whether the board knows of which session these calls are.
     pub(crate) fn is_session(&self) -> bool {
         self.identity.is_session()
+    }
+
+    /// Whether a hook of the plugin wakes the calling session with the answer to what it has asked.
+    pub(crate) fn is_waited_for(&self) -> bool {
+        self.identity.is_waited_for() && is_attended()
     }
 
     /// The first reading of a wait.
