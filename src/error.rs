@@ -80,6 +80,12 @@ pub enum Error {
     /// What the owner says to it is for that session, and only that one says what they have said elsewhere.
     #[error("ask {0} was put up by another session: only that one can put it off")]
     OtherSession(String),
+    /// It stood in the chat of the caller's session, whose hooks would still end it.
+    #[error("another session has taken ask {0} over, and the owner's answer goes to that one")]
+    Taken(String),
+    /// Without one a caller has all asks of its role, and nobody to take them from.
+    #[error("your calls name no session of Claude Code, so there is nothing to take over: inbox has all answers of your role")]
+    NoSession,
     #[error("ask {id} is {status}")]
     NotOpen { id: String, status: String },
     /// Its role doesn't know yet how it ended, and deleting it would leave nothing to tell.
@@ -200,6 +206,7 @@ impl Error {
         | Error::Answered { id, .. }
         | Error::WrongRole { id, .. }
         | Error::OtherSession(id)
+        | Error::Taken(id)
         | Error::NotOpen { id, .. }
         | Error::NotEnded { id, .. }
         | Error::EndMoved { id, .. }

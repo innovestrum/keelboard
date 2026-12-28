@@ -139,7 +139,8 @@ mod tests {
             (
                 409,
                 "version_required version_moved id_used created_at_changed replaces_changed draft \
-                 not_draft closed not_answered answer_moved answered already_settled from_later",
+                 not_draft closed not_answered answer_moved answered already_settled taken \
+                 no_session from_later",
                 Class::Refused,
             ),
             (410, "removed", Class::Refused),

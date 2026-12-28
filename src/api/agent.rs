@@ -1,4 +1,4 @@
-//! The agents' calls (ADR-0014): `push`, `inbox`, `settle`, `relay`, `withdraw` and `mine`; `template` is in
+//! The agents' calls (ADR-0014): `push`, `inbox`, `settle`, `relay`, `withdraw`, `mine` and `take`; `template` is in
 //! [`super::template`]. The role is the
 //! one the token was made for, or at home the one that the caller says, each in its project (ADR-0025). An id in
 //! a call and in its reply is as the project writes it. An agent reads the owner's answer in one
@@ -52,6 +52,7 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/relay", post(relay).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
         .route("/agent/mine", get(mine).fallback(unknown_call))
+        .route("/agent/take", post(take).fallback(unknown_call))
 }
 
 /// By itself, because its check is another one: a push can bring files.
@@ -351,8 +352,19 @@ async fn peek(
     }
     if by.from.session.is_some() {
         let asker = by.clone();
-        let own = shared.board.call(move |s| s.asked_by(&asker)).await??;
-        let own = own.iter().map(|ask| own_entry(&shared.board, &by, ask));
+        let read = move |s: &mut Store| {
+            let own = s.asked_by(&asker)?.into_iter();
+            own.map(|own| Ok((s.was_taken(&own.ask.id)?, own)))
+                .collect::<crate::Result<Vec<_>>>()
+        };
+        let own = shared.board.call(read).await??;
+        let own = own.iter().map(|(was_taken, ask)| {
+            let mut entry = own_entry(&shared.board, &by, ask);
+            if *was_taken {
+                entry["taken"] = true.into();
+            }
+            entry
+        });
         reply["own"] = own.collect();
     }
     Ok(json_response(&reply))
@@ -492,9 +504,16 @@ async fn next_inbox(
     let until = Instant::now() + api.poll_wait;
     let mut waited_out = false;
     let mut listener = None;
+    // Where the board stood as this call began, once that is known.
+    let mut began = None;
     loop {
         let asked = by.clone();
         let read = move |s: &mut Store| {
+            let mut asked = asked.clone();
+            if let Some(began) = began {
+                // The caller can't know of a session that has come since, and would take it for one that is gone.
+                asked.from.there.extend(s.takers_since(began)?);
+            }
             let mut cursor = s.owner_cursor(&asked)?;
             if let Some(since) = since {
                 if !s.has_news(&asked, cursor, since)? {
@@ -530,6 +549,7 @@ async fn next_inbox(
             Ok(inbox) => return Ok(Inbox { listener, ..inbox }),
             Err(board_at) => board_at,
         };
+        began.get_or_insert(board_at);
         listener.get_or_insert_with(|| board.listen(by));
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
@@ -702,6 +722,52 @@ fn wanted(query: &str) -> Option<(Option<String>, Option<BlobId>)> {
     is_id.then(|| (Some(id.to_owned()), file))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TakeBody {
+    /// Left out for all of the role.
+    id: Option<String>,
+}
+
+/// The calling session goes on in the place of another one.
+async fn take(
+    State(Shared { board, .. }): State<Shared>,
+    Call(by, TakeBody { id }): Call<TakeBody>,
+) -> Result<Response, Refused> {
+    let take = move |s: &mut Store| {
+        let taken = s.take(&by, id.as_deref())?;
+        let mut is_any = id.is_some();
+        for Exchange { ask, .. } in &taken {
+            is_any |= s.was_taken(&ask.id)?;
+        }
+        // None may only mean that the other session has said its role in other words, or not at all.
+        let others = match is_any {
+            true => Vec::new(),
+            false => s.of_others(&by)?,
+        };
+        Ok((taken, others))
+    };
+    let (taken, others) = board.call(take).await??;
+    let yours = taken.iter().map(|Exchange { ask, answer }| {
+        json!({
+            "id": short_id(&ask.id),
+            "question": ask.doc["question"],
+            "state": state(ask, answer.as_ref()),
+        })
+    });
+    let mut reply = json!({ "yours": yours.collect::<Value>() });
+    if !others.is_empty() {
+        let others = others.iter().map(|(id, role)| match role {
+            Some(role) => json!({ "id": short_id(id), "role": role }),
+            None => json!({ "id": short_id(id) }),
+        });
+        reply["others"] = others.collect();
+        reply["if these are the ones"] =
+            "take with that role, or by the id if there is none".into();
+    }
+    Ok(json_response(&reply))
+}
+
 fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
     let topics = store.topics_of_others(by)?;
     let mut asks = Vec::new();
@@ -734,6 +800,7 @@ fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
     if !others.is_empty() {
         // Their ids and no more: what the owner says to them is for that session (ADR-0026).
         reply["withAnotherSession"] = others.iter().map(|id| short_id(id)).collect();
+        reply["if you go on in its place"] = "take".into();
     }
     Ok(reply)
 }

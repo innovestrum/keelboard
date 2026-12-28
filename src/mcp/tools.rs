@@ -1,4 +1,4 @@
-//! The seven tools: arguments in, one line of JSON out, and the guide as text. All the rest is in [`crate::client`].
+//! The eight tools: arguments in, one line of JSON out, and the guide as text. All the rest is in [`crate::client`].
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -110,6 +110,11 @@ fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
                 return usage("it takes id, version and reason");
             };
             Ok(client(role)?.withdraw(&id, version, &reason)?)
+        }
+        "take" => {
+            let id = args.text("id")?;
+            args.no_more()?;
+            Ok(client(role)?.take(id.as_deref())?)
         }
         TEMPLATE => template(args, role),
         _ => mine(args, role),
@@ -393,9 +398,9 @@ mod tests {
             let tool = tools.find(|tool| tool["name"] == name).unwrap();
             tool["description"].as_str().unwrap().to_owned()
         };
-        assert_eq!(tools.as_array().unwrap().len(), 7);
+        assert_eq!(tools.as_array().unwrap().len(), 8);
         let size = tools.to_string().len();
-        assert!(size < 5900, "{size} bytes");
+        assert!(size < 6300, "{size} bytes");
         assert!(about("inbox").contains("record, settle, act"));
         assert!(about("settle").contains("then settle, and act only after that"));
         assert!(about("relay").contains("never your own conclusion"));

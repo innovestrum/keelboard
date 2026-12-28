@@ -5,6 +5,7 @@
 - Changes: in [0014](0014-agent-calls.md) and [0001](0001-rust-sqlite-event-log.md) that a role alone says whose an ask is. For a session that is known it is the session, and then the role
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): the owner's answer wakes a closed session of Claude Code, the hooks also write down what that takes, and a session's record is kept for 30 days
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
+- Changed by #299, accepted (owner, 2026-12-28, #299): [a session can take over what another one has asked](#a-session-that-goes-on-in-the-place-of-another-one-299)
 - Builds on: [0018](0018-claude-code-plugin.md), [0024](0024-every-question-on-the-board.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -36,7 +37,7 @@ So `CLAUDE_CODE_SESSION_ID` alone isn't enough: after `/clear` the MCP server an
 - **An ask without a role goes to any session of the project,** also to one that has a role: otherwise nobody might come for it. So does one of a client that has no session, also while that still runs: the board can't know.
 - **What another one has left says so,** with `"askedBy": "an earlier session"`. It ends a wait once, however old the answer is, and has `"new": true` until an `inbox` has told the session of it. Who leaves it there isn't woken for it again, but once more after the board has restarted, which keeps this in memory only.
 - **Several sessions can be told of the same one,** if the one that asked is gone. The first to `settle` wins, as before, and the others learn its `record`.
-- **Who may `settle`, `withdraw`, `relay` and correct** is still the role, whoever of it is told. Only a "later" from the chat is for the session that has put the ask up ([0021](0021-relayed-answer.md#put-off-elsewhere-256)). A session may do so as well with all that it has asked, under whatever role, and with asks without one. **Whoever changes an ask has it from then on,** so one that the owner reopens goes to the session that recorded the decision. What the page calls whoever asked stays.
+- **Who may `settle`, `withdraw`, `relay` and correct** is still the role, whoever of it is told. Only a "later" from the chat is for the session that has put the ask up ([0021](0021-relayed-answer.md#put-off-elsewhere-256)). A session may do so as well with all that it has asked, under whatever role, and with asks without one. A question of its chat that [another one has taken](#a-session-that-goes-on-in-the-place-of-another-one-299) it may not. **Whoever changes an ask has it from then on,** so one that the owner reopens goes to the session that recorded the decision. What the page calls whoever asked stays.
 - **`alsoAsked`** in `mine` is about every ask that the caller isn't told of.
 - **`unclaimed`** in `inbox` names other roles that have an answer and no session that is there: theirs is gone, or was never known, as with an older program and a set role. An agent may say its role in other words than the one before it, and "engineering coordinator" isn't "engineering".
 
@@ -51,6 +52,21 @@ What others had left was in `inbox`, and a new session had to think of looking t
 - **At a start and after `/clear`.** A session that is resumed or shortened has its context. Not for `claude -p`: a script would be led away from its work, with nobody there.
 - **Not what the board is just waking a session with** (0029): that session has it in a moment, and two would act on it. If it doesn't wake, or ends without settling, the next new session hears of it.
 - **Nor asks of a caller without a session:** nobody can say that it has ended.
+
+### A session that goes on in the place of another one (#299)
+
+The owner replaces a long session by a fresh one. What the old one had asked stayed with it: while it was open the new one saw ids only, and once it was closed the owner's answer woke the old one. The only way was to put each question up again.
+
+**The new session calls `take`,** and has all asks of its role that nobody has settled: open, put off, answered, reopened, or removed by the owner. With an id it has that one, and what was asked in the same dialog. Whoever is to have an ask takes it: there is no call that gives one away, and no id of a session to find.
+
+- **Only whose it is changes.** The text, the version, the answer and what the page calls whoever asked stay. All that goes by the ask's session follows by itself: `inbox`, `mine`, the waits, the wake (0029) and what stands beside the chat (0030).
+- **The role, word for word.** What nobody has said a role for goes by its id only, to a session that has one: it may be anybody's. Another role's is refused, as ever. If nothing of another session is there under the role, the reply names the rest of the project by id and role. In a trial both agents called their role "engineering" where the old session had said "engineering coordinator", got an empty list, and would have told the owner that nothing is open. A draft is whoever's that publishes it.
+- **The reply is the same if it is sent again,** and names all that the session has now, also what it had before. Of two sessions the last one has the ask, and either can take it back.
+- **A caller without a session is refused,** `no_session`. It has all of its role already, and would take the ask away from the one that is woken with the answer. The other way round nothing can be taken away from it, or from a session with a set role: it goes on having all of its role, and its hooks still answer and end the questions of its chat.
+- **Where nobody says a role, all of the project's sessions have one,** as with `inbox`. Then `take` without an id has the asks of all of them, also of one that is open and at work. The board can't tell which of them is replaced; the reply names all, and the others can take theirs back.
+- **A question of the chat leaves that chat (0024).** Its hooks have run for days perhaps, with an older program, and know it by its id and its version. So it is the board that refuses it to the session of that chat, with `taken`, in the same write in which the hook would lock the answer or take the question off. Neither the next question there, nor the owner's next word, nor the end of that session ends it. Those of one dialog go together, because its hook hands over all of their answers or none. In the new session it is an ask as one that was pushed: the hook wakes it with the answer, it settles that, and the board doesn't take it back.
+- **A wait that began before the new session was there** names only the sessions of that moment. The board adds whoever has taken an ask since, or it would tell the old one of the answer.
+- **Two hints lead there:** the line that a new session hears, and one beside `withAnotherSession`.
 
 ### The role
 
@@ -95,6 +111,7 @@ An older board ignores the header. There a role works, and each role has one inb
 - **A heartbeat, or "gone" after some time without a call.** A session that waits for its owner over night is silent, and a table of times on the board would need a rule for each of them.
 - **To look whether the process still runs.** It takes a program such as `ps`, which a sandboxed shell may not start, and a number can belong to another process by now.
 - **To hand the answer over only if the role is said.** One that forgets to say it would lose it.
+- **A call that gives an ask to another session** (#299). An agent would have to find that one's id, and could give one to a session that never looks.
 - **To refuse a `settle` by another session of the role.** The owner may well tell another one to do it, and the first one wins in any case.
 
 ## Failure and abuse cases
@@ -107,4 +124,4 @@ An older board ignores the header. There a role works, and each role has one inb
 
 ## Compliance
 
-`tests/session.rs`, with the plugin's own lines and a shell in the place of Claude Code: three roles with nothing set, an end by `/clear`, exit and kill, no role, a wait that another one's end wakes, two that settle at once, subagents, a resume, and the clients from before. `tests/contract.rs` has the rules of the store and an ask from before sessions, `tests/page/projects.mjs` what the page shows. A test holds the size of the tools' texts and of the instructions. A review refuses a reading of the session from anything but `~/.keelboard/_sessions` and the hook's own input.
+`tests/session.rs`, with the plugin's own lines and a shell in the place of Claude Code: three roles with nothing set, an end by `/clear`, exit and kill, no role, a wait that another one's end wakes, two that settle at once, subagents, a resume, the clients from before, and an ask that another session takes while hooks and agents wait for it. `tests/wake.rs` and `tests/upgrade.rs` hold that the answer then wakes the new one, also after a restart and an upgrade. `tests/contract.rs` has the rules of the store and an ask from before sessions, `tests/page/projects.mjs` what the page shows. A test holds the size of the tools' texts and of the instructions. A review refuses a reading of the session from anything but `~/.keelboard/_sessions` and the hook's own input.

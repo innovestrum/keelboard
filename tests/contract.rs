@@ -5436,6 +5436,185 @@ fn an_ask_without_a_role_is_any_sessions_and_keeps_the_name_it_was_put_up_with()
     assert_eq!(seen(&s, &elsewhere).len(), 0);
 }
 
+fn ids_of(taken: Vec<keelboard::Exchange>) -> Vec<String> {
+    taken.into_iter().map(|one| one.ask.id).collect()
+}
+
+#[test]
+fn a_session_takes_what_its_role_has_not_settled_and_no_other_roles() {
+    let mut s = store();
+    let there = ["old", "new", "third"];
+    let (old, new) = (at(&ENG, "old", &there), at(&ENG, "new", &there));
+    for id in [
+        "open", "later", "said", "reopened", "removed", "settled", "back",
+    ] {
+        s.push(&old, id, ask(&ENG, T1), None).unwrap();
+    }
+    let mut draft = ask(&ENG, T1);
+    draft["status"] = "draft".into();
+    s.push(&old, "draft", draft, None).unwrap();
+    s.push(at(&PROD, "old", &there), "theirs", ask(&PROD, T1), None)
+        .unwrap();
+    // Nobody has said a role for it, so it may be anybody's.
+    let mut nobody = at(&Role::new("shop").unwrap(), "third", &there);
+    nobody.from.no_role = true;
+    let plain = ask(&nobody.role, T1);
+    s.push(&nobody, "plain", plain, None).unwrap();
+    s.answer_ask("later", answer(Some("later"), "", T1))
+        .unwrap();
+    for id in ["said", "reopened", "settled"] {
+        s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
+    }
+    for id in ["reopened", "settled"] {
+        s.settle(&old, id, Some(1), None).unwrap();
+    }
+    s.reopen("reopened").unwrap();
+    s.remove("removed", None).unwrap();
+    s.withdraw(&old, "back", 1, "moot").unwrap();
+
+    let before: Vec<_> = s.list(None, None).unwrap();
+    let cursor = s.page_cursor().unwrap();
+    let all = ["open", "later", "said", "reopened", "removed"];
+    assert_eq!(ids_of(s.take(&new, None).unwrap()), all);
+    assert_eq!(s.list(None, None).unwrap(), before, "a text has changed");
+    assert!(s.page_cursor().unwrap() > cursor, "no page hears of it");
+    assert_eq!(seen(&s, &old).len(), 0);
+    assert_eq!(seen(&s, &new), ["said", "reopened", "removed"]);
+    // Also once the new one is gone for a while: it is that one's, which the answer wakes.
+    for id in all {
+        let session = s.whose(id).unwrap().unwrap().session;
+        assert_eq!(session.as_deref(), Some("new"), "{id}");
+    }
+    // Once more is no error, and nothing happens on the board.
+    let cursor = s.cursor().unwrap();
+    assert_eq!(ids_of(s.take(&new, None).unwrap()), all);
+    assert_eq!(ids_of(s.take(&new, Some("said")).unwrap()), ["said"]);
+    assert_eq!(s.cursor().unwrap(), cursor);
+    // By its id, the one that nobody has said a role for.
+    assert_eq!(ids_of(s.take(&new, Some("plain")).unwrap()), ["plain"]);
+}
+
+#[test]
+fn what_cannot_be_taken_says_why_and_stays_where_it_is() {
+    let mut s = store();
+    let there = ["old", "new"];
+    let (old, new) = (at(&ENG, "old", &there), at(&ENG, "new", &there));
+    decided(&mut s, "settled", ask(&ENG, T1));
+    s.settle(&old, "settled", Some(1), Some("old.md")).unwrap();
+    s.push(&old, "back", ask(&ENG, T1), None).unwrap();
+    s.withdraw(&old, "back", 1, "moot").unwrap();
+    let mut draft = ask(&ENG, T1);
+    draft["status"] = "draft".into();
+    s.push(&old, "draft", draft, None).unwrap();
+    s.push(at(&PROD, "old", &there), "theirs", ask(&PROD, T1), None)
+        .unwrap();
+    let cursor = s.cursor().unwrap();
+    let mut refused = |by: &Asker, id| s.take(by, id).unwrap_err();
+    assert!(matches!(refused(&new, Some("none")), Error::NotFound(_)));
+    assert!(matches!(
+        refused(&new, Some("theirs")),
+        Error::WrongRole { .. }
+    ));
+    let Error::AlreadySettled { record, .. } = refused(&new, Some("settled")) else {
+        panic!("it can be taken");
+    };
+    assert_eq!(record.as_deref(), Some("old.md"));
+    for (id, is) in [("back", "withdrawn"), ("draft", "draft")] {
+        let refused = refused(&new, Some(id));
+        assert!(
+            matches!(&refused, Error::NotOpen { status, .. } if status == is),
+            "{refused}"
+        );
+    }
+    assert_eq!(s.cursor().unwrap(), cursor);
+}
+
+/// It would take the ask away from the session, and nobody would be woken.
+#[test]
+fn a_caller_without_a_session_takes_nothing() {
+    let mut s = store();
+    s.push(at(&ENG, "old", &["old"]), "q", ask(&ENG, T1), None)
+        .unwrap();
+    for id in [None, Some("q")] {
+        let refused = s.take(&*ENG, id).unwrap_err();
+        assert!(matches!(refused, Error::NoSession), "{refused}");
+    }
+    let session = s.whose("q").unwrap().unwrap().session;
+    assert_eq!(session.as_deref(), Some("old"));
+}
+
+/// The hooks of a chat know its questions by id and version, and have run for days when another session comes.
+#[test]
+fn a_question_that_was_taken_is_out_of_reach_for_the_chat_it_was_asked_in() {
+    let mut s = store();
+    let there = ["old", "new"];
+    let (old, new) = (at(&ENG, "old", &there), at(&ENG, "new", &there));
+    let mut asked = ask(&ENG, T1);
+    asked["refs"] = json!({ "session": "old" });
+    let id = "claude-0123456789abcdef-1";
+    s.push(&old, id, asked, None).unwrap();
+    s.push(&old, "pushed", ask(&ENG, T1), None).unwrap();
+    s.take(&new, None).unwrap();
+    s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
+    // Also when the new one has ended.
+    for there in [&there[..], &["old"]] {
+        let old = at(&ENG, "old", there);
+        let mut newer = ask(&ENG, T1);
+        newer["replaces"] = id.into();
+        for refused in [
+            s.settle(&old, id, Some(1), None).map(drop),
+            s.withdraw(&old, id, 1, "over").map(drop),
+            s.push(&old, "next", newer, None).map(drop),
+            s.readable(&old, id).map(drop),
+        ] {
+            assert!(matches!(refused, Err(Error::Taken(_))), "{refused:?}");
+        }
+    }
+    // Who may settle what an agent has pushed is the role, as ever.
+    s.answer_ask("pushed", answer(Some("a"), "", T1)).unwrap();
+    s.settle(&old, "pushed", Some(1), None).unwrap();
+    s.settle(&new, id, Some(1), None).unwrap();
+    assert!(matches!(s.readable(&old, id), Err(Error::Taken(_))));
+    s.reopen(id).unwrap();
+    // It can have it back.
+    s.take(&old, Some(id)).unwrap();
+    assert!(s.readable(&old, id).is_ok());
+}
+
+/// Each on its own connection, as two processes have.
+#[test]
+fn of_two_sessions_that_take_at_once_one_has_all_of_it_in_the_end() {
+    let dir = blob_dir("take");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    let there = ["old", "one", "two"];
+    let ids: Vec<_> = (0..20).map(|n| format!("q{n}")).collect();
+    for id in &ids {
+        s.push(at(&ENG, "old", &there), id, ask(&ENG, T1), None)
+            .unwrap();
+    }
+    let gate = Barrier::new(2);
+    std::thread::scope(|scope| {
+        for session in ["one", "two"] {
+            let (gate, db, ids) = (&gate, &db, &ids);
+            scope.spawn(move || {
+                let mut s = Store::open(db).unwrap();
+                gate.wait();
+                let taken = s.take(at(&ENG, session, &there), None).unwrap();
+                assert_eq!(ids_of(taken), *ids, "{session}");
+            });
+        }
+    });
+    let mut have: Vec<_> = ids
+        .iter()
+        .map(|id| s.whose(id).unwrap().unwrap().session.unwrap())
+        .collect();
+    have.dedup();
+    assert!(have == ["one"] || have == ["two"], "{have:?}");
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Schema 9 differs from this one in the three columns.
 #[test]
 fn an_ask_from_before_sessions_is_all_of_its_roles() {

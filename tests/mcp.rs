@@ -281,7 +281,7 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         let names = tools["result"]["tools"].as_array().unwrap().iter();
         assert_eq!(
             names.map(|tool| &tool["name"]).collect::<Vec<_>>(),
-            ["push", "inbox", "settle", "relay", "withdraw", "mine", "template"]
+            ["push", "inbox", "settle", "relay", "withdraw", "mine", "take", "template"]
         );
         assert_eq!(tools["result"].get("resultType"), None, "{asked}");
         assert_eq!(client.done("mine", json!({})), json!({ "asks": [] }));
@@ -761,7 +761,7 @@ fn a_server_without_a_usable_token_starts_and_says_so() {
         let mut client = Session::start(&board, command);
         client.request("initialize", json!({ "protocolVersion": "2025-11-25" }));
         let tools = client.request("tools/list", json!({}));
-        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 7);
+        assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
         let refusal = client.refused("inbox", json!({}), code, "a person");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains(hint), "{message}");

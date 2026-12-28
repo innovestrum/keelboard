@@ -55,6 +55,9 @@ time it takes them, the better. What doesn't serve that goes.
   mine                       your asks, and where each one stands
   mine <id>                  one ask with its texts: yours, or a draft of another role
        --files <dir>         save its files there
+  take                       go on in the place of another session: all asks of your role that aren't settled
+                             are yours from now on, and the owner's answers come to you. Then read inbox
+  take <id>                  only this one
 
   template list              the forms an ask can name, each with an example of its data (a name with ? may be left out)
   Take one that can show it. One nearly can: propose a change under its name. None: a new one, if it
@@ -159,6 +162,8 @@ pub enum AgentCommand {
         id: String,
         files: Option<PathBuf>,
     },
+    /// The asks of another session: one, or all of the role.
+    Take(Option<String>),
     Template(TemplateCommand),
     /// What the owner wants to be asked about in this project.
     Rule,
@@ -186,6 +191,7 @@ pub(super) fn parser(name: &str) -> Option<fn(Arguments) -> Parsed> {
         "relay" => relay,
         "withdraw" => withdraw,
         "mine" => mine,
+        "take" => take,
         "template" => template::parse,
         "rule" => rule,
         _ => return None,
@@ -444,6 +450,14 @@ fn mine(mut args: Arguments) -> Parsed {
     Ok(AgentCommand::Read { id, files })
 }
 
+fn take(args: Arguments) -> Parsed {
+    let mut ids = args.all_words()?;
+    match ids.len() {
+        0 | 1 => Ok(AgentCommand::Take(ids.pop())),
+        _ => wrong("the command is: take [<id>]"),
+    }
+}
+
 impl AgentCommand {
     /// Prints the reply or the refusal, and says how it went.
     pub fn run(self) -> ExitCode {
@@ -546,6 +560,7 @@ impl AgentCommand {
                 id,
                 files: Some(dir),
             } => client.read_with_files(&id, &dir),
+            AgentCommand::Take(id) => client.take(id.as_deref()),
             AgentCommand::Template(command) => command.call(client),
             AgentCommand::Rule => client.rule(),
             AgentCommand::ProposeRule(words) => client.propose_rule(&words),
@@ -710,6 +725,13 @@ mod tests {
         for line in ["push --help", "settle q --help", "inbox --help"] {
             assert_eq!(parse(line), Ok(Command::AgentHelp), "{line}");
         }
+    }
+
+    #[test]
+    fn a_session_takes_one_ask_or_all() {
+        assert_eq!(agent("take"), AgentCommand::Take(None));
+        assert_eq!(agent("take q"), AgentCommand::Take(Some("q".into())));
+        assert!(parse("take q r").is_err());
     }
 
     #[test]

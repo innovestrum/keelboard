@@ -12,6 +12,7 @@
 - Changed by [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) (accepted, owner, 2026-12-27, #210): [`peek`](#peek-95) tells a session where its own asks stand, there is `inbox/told`, and the reply to a push, a template or a rule has `ownSession: true` if a session has asked. The command line and the MCP server make `wakes` of that, or leave it out
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): what an agent couldn't know from the plugin alone, the replies say. New in them: `next` with an answer that [isn't known to be the owner's](0020-trace-of-an-answer.md#what-to-do-about-it-230), `unchanged` with a push that changes nothing, `staysWith` with an ask that is still another session's, `withAnotherSession` in `mine`, and a call for the hook, [`inbox/left`](0026-roles-and-sessions.md#what-a-new-session-hears-230). `ownSession` now means that the ask is the calling session's: `wakes` was promised to a session that had only pushed the same again
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and `wrong_role` for one that another session has put up
+- Changed by [0026](0026-roles-and-sessions.md#a-session-that-goes-on-in-the-place-of-another-one-299) (accepted, owner, 2026-12-28, #299): one more call, `take`, with the refusals `no_session` and `taken`. In `peek` an ask of `own` has `taken` if another session had it before
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
@@ -34,6 +35,7 @@ The store has every move an ask can make, and until now only a program that uses
 | `relay` | `POST /api/agent/relay` | `{id, version}`, and `choice`, `quote`, `link`, `record`, or `later`: [0021](0021-relayed-answer.md) |
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
 | `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
+| `take` | `POST /api/agent/take` | `{}`, or `{id}` for one ask |
 | `template` | `GET /api/agent/template` | the list, or `?name=<name>` and then `&version=<n>` for a file |
 | | `POST /api/agent/template` | `{name, html}` asks the owner whether it may come into the project's set, with `version` in the place of the one there; `ask` is the example they see |
 | | `POST /api/agent/template/remove` | `{name, version}` |
@@ -150,6 +152,8 @@ The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-ye
 | 409 | `answer_moved` | records `answer`, the new one, and settles that. If it has no `answerVersion` (`later`, `reopened`), there is nothing to record: it waits |
 | 409 | `answered` | settles `answer`, or waits if it is `reopened`. For `relay` too: what the owner has said on the board counts, and after a reopening it waits, also if the answer is `later` |
 | 409 | `already_settled` | acts only if `record` is its own link: then it was the first and lost the reply |
+| 409 | `no_session` | has nothing to take over: its `inbox` has all of its role |
+| 409 | `taken` | leaves the ask to the session that has taken it over, or takes it back |
 | 410 | `removed` | settles without `answerVersion` |
 | 413 | `too_big` | moves data into a file; makes a template smaller than 1 MiB |
 | 413 | `uploads_too_big` | sends smaller or fewer files; `limit` is in bytes, or files if there were too many |

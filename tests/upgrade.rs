@@ -286,6 +286,31 @@ fn a_newer_program_gets_the_board_with_all_that_is_on_it_and_the_old_one_can_com
 }
 
 #[test]
+fn an_ask_that_a_session_has_taken_is_still_that_ones_after_an_upgrade() {
+    let user = User::new();
+    let as_taker = |path: &str, more: &[&str]| {
+        let own = [
+            "Authorization: Role garden-shop:garden-shop",
+            r#"Keelboard-From: {"session":"taker"}"#,
+        ];
+        open(user.at(), path, &[&own, more].concat())
+    };
+    let json = ["Content-Type: application/json", "Content-Length: 13"];
+    let mut take = as_taker("POST /api/agent/take", &json);
+    take.write_all(br#"{"id":"open"}"#).unwrap();
+    assert_eq!(reply(take).0, 200);
+    let new = user.program("new", "new", WELL);
+    let output = user.upgrade(&new, "").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(user.answer("open"), 200);
+    let has = reply(as_taker("GET /api/agent/inbox/peek", &[])).2;
+    let own = json!([{
+        "id": "open", "state": "answered", "answerVersion": 1, "fetched": false, "read": false, "taken": true,
+    }]);
+    assert_eq!(has["own"], own);
+}
+
+#[test]
 fn whatever_step_fails_the_old_program_runs_with_all_that_is_on_the_board() {
     let steps = [
         "stage", "copy", "try", "tried", "end", "stop", "licences", "keep", "swap", "start",

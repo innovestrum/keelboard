@@ -665,7 +665,7 @@ fn a_new_session_hears_which_answers_others_have_left_and_nothing_if_there_are_n
     old.killed();
     let line = told(&new, "new", "startup");
     assert!(
-        line.contains(": answered, noted, reopened. `inbox`"),
+        line.contains(": answered, noted, reopened. `inbox`") && line.ends_with(": `take`."),
         "{line}"
     );
     assert!(line.contains("for your information") && !line.contains('\n'));
@@ -745,7 +745,7 @@ fn a_list_of_ones_own_asks_names_those_of_the_role_that_another_session_waits_fo
     let seen = mine(&two, "engineering");
     assert_eq!(
         seen,
-        json!({ "asks": [], "withAnotherSession": ["q1"] }),
+        json!({ "asks": [], "withAnotherSession": ["q1"], "if you go on in its place": "take" }),
         "the answer is for the other one"
     );
     drop(one);
@@ -2624,4 +2624,284 @@ fn what_is_put_off_while_the_session_is_closed_begins_no_turn_when_it_is_opened(
     goes_on(&mut hook);
     shop.says("q", "", PAGE);
     assert_eq!(woken(hook), (true, has_answer(&["q"])));
+}
+
+/// As the session `id` calls the board, which it says knows only these to run.
+fn as_session(id: &str, there: &[&str]) -> [String; 2] {
+    let from = json!({ "session": id, "there": there });
+    [
+        "Authorization: Role garden-shop:engineering".into(),
+        format!("Keelboard-From: {from}"),
+    ]
+}
+
+fn yours(took: &Value) -> Vec<String> {
+    let yours = took["yours"].as_array();
+    let yours = yours.unwrap_or_else(|| panic!("{took}")).iter();
+    yours
+        .map(|ask| ask["id"].as_str().unwrap().into())
+        .collect()
+}
+
+#[test]
+fn a_session_that_goes_on_for_another_one_has_its_answers_and_the_old_ones_waits_end_without() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "old").seen();
+    for id in ["q1", "q2", "put-off"] {
+        old.push(id, Some("engineering"));
+    }
+    shop.puts_off("put-off", "After lunch");
+    old.push("theirs", Some("design"));
+    let mut new = Claude::new(&shop, "new").seen();
+    let mut wait = old.command(&["inbox", "--wait", "5s"]);
+    let wait = wait.spawn().unwrap();
+    let mut hook = old.waits("old", "Stop");
+    // It says once that one is put off.
+    assert!(woken(hook).1.contains("later"));
+    hook = old.waits("old", "Stop");
+    goes_on(&mut hook);
+
+    let took = new.tool("take", &json!({ "role": "engineering" }));
+    let ask = |id: &str, state: &str| json!({ "id": id, "question": "Q?", "state": state });
+    let all = [
+        ask("q1", "open"),
+        ask("q2", "open"),
+        ask("put-off", "later"),
+    ];
+    assert_eq!(took, json!({ "yours": all, "wakes": true }));
+    let mut waits = new.waits("new", "Stop");
+    goes_on(&mut waits);
+    shop.says("q1", "", PAGE);
+    assert_eq!(woken(waits), (true, has_answer(&["q1"])));
+    assert_eq!(new.inbox(&[]), ["q1"]);
+    assert_eq!(ids(&new.run(&["mine"]).1), ["q1", "q2", "put-off"]);
+
+    let (code, inbox) = read(wait.wait_with_output().unwrap());
+    assert_eq!((code, ids(&inbox).len()), (6, 0), "{inbox}");
+    // It goes on only for what is still its own.
+    goes_on(&mut hook);
+    let (_, mine) = old.run(&["mine", "--role", "design"]);
+    assert_eq!(ids(&mine), ["theirs"]);
+    shop.says("theirs", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["theirs"])));
+
+    // One that is answered already comes with the call, and once more, if the reply was lost.
+    let third = Claude::new(&shop, "third").seen();
+    let once = AtomicBool::new(false);
+    let cuts = Proxy::new(shop.addr(), move |_, request| {
+        let is_it = request.starts_with("POST /api/agent/take ");
+        match is_it && !once.swap(true, Ordering::Relaxed) {
+            true => Act::Cut(20),
+            false => Act::Pass,
+        }
+    });
+    let mut take = third.command(&["take", "garden-shop:q1", "--role", "engineering"]);
+    take.env("KEELBOARD_URL", format!("http://{}", cuts.addr));
+    let (code, took) = read(take.output().unwrap());
+    assert_eq!(
+        (code, took),
+        (0, json!({ "yours": [ask("q1", "answered")] }))
+    );
+    assert_eq!(third.inbox(&[]), ["q1"]);
+    assert_eq!(new.inbox(&[]), NONE);
+}
+
+#[test]
+fn what_a_session_cannot_take_is_refused_and_says_why() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "old").seen();
+    old.push("q", Some("engineering"));
+    old.push("theirs", Some("design"));
+    old.push("done", Some("engineering"));
+    shop.answer("done");
+    settle(&old, "done", &["--answer", "1"]);
+    let mut new = Claude::new(&shop, "new").seen();
+    for (id, code) in [
+        ("none", "not_found"),
+        ("theirs", "wrong_role"),
+        ("done", "already_settled"),
+    ] {
+        let (exit, refused) = new.run(&["take", id, "--role", "engineering"]);
+        assert_eq!((exit, &refused["code"]), (3, &json!(code)), "{refused}");
+    }
+    assert_eq!(new.tool("take", &json!({ "ids": ["q"] }))["code"], "usage");
+    assert_eq!(ids(&old.run(&["mine"]).1), ["q", "theirs", "done"]);
+}
+
+/// An empty list alone, and it would tell the owner that nothing is open.
+#[test]
+fn a_session_that_says_another_role_than_the_old_one_hears_what_there_is() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "old").seen();
+    let new = Claude::new(&shop, "new").seen();
+    let take = |role: &str| new.run(&["take", "--role", role]).1;
+    assert_eq!(take("engineering"), json!({ "yours": [] }));
+    old.push("plain", None);
+    old.push("q", Some("engineering coordinator"));
+    let others = json!([{ "id": "plain" }, { "id": "q", "role": "Engineering coordinator" }]);
+    let hint = "take with that role, or by the id if there is none";
+    let empty = json!({ "yours": [], "others": others, "if these are the ones": hint });
+    assert_eq!(take("engineering"), empty);
+    // Nor does one of its own make up for them.
+    new.push("own", Some("engineering"));
+    let beside = take("engineering");
+    assert_eq!(
+        (yours(&beside), &beside["others"]),
+        (vec!["own".into()], &others)
+    );
+    assert_eq!(yours(&take("Engineering coordinator")), ["q"]);
+    assert_eq!(yours(&new.run(&["take", "plain"]).1), ["plain"]);
+}
+
+#[test]
+fn a_session_with_a_role_that_was_set_has_nothing_to_take() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "old").seen();
+    old.push("q", Some("engineering"));
+    let new = Claude::new(&shop, "new").seen();
+    // With a name that is set, a session is none to the board.
+    let mut named = new.command(&["take"]);
+    named.env("KEELBOARD_ROLE_NAME", "engineering");
+    let (exit, refused) = read(named.output().unwrap());
+    assert_eq!((exit, &refused["code"]), (3, &json!("no_session")));
+    assert_eq!(ids(&old.run(&["mine"]).1), ["q"]);
+}
+
+/// The call to the board that waits can't name a session that has come since, and that one isn't gone.
+#[test]
+fn a_wait_that_began_before_the_new_session_came_does_not_end_with_its_answer() {
+    let shop = Shop::new();
+    let post = |path: &str, session: &[String; 2], body: &Value| {
+        let body = body.to_string();
+        let length = format!("Content-Length: {}", body.len());
+        let headers = [
+            &session[0],
+            &session[1],
+            "Content-Type: application/json",
+            &length,
+        ];
+        let mut stream = open(shop.addr(), &format!("POST {path}"), &headers);
+        stream.write_all(body.as_bytes()).unwrap();
+        let (status, _, said) = reply(stream);
+        assert_eq!(status, 200, "{said}");
+        said
+    };
+    let old = as_session("old", &["old"]);
+    let ask = json!({ "title": "T", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
+    post("/api/agent/push", &old, &json!({ "id": "q", "ask": ask }));
+    let wait = open(
+        shop.addr(),
+        "GET /api/agent/inbox?since=0",
+        &[&old[0], &old[1]],
+    );
+    sleep(Duration::from_millis(200));
+    let took = post(
+        "/api/agent/take",
+        &as_session("new", &["old", "new"]),
+        &json!({}),
+    );
+    assert_eq!(yours(&took), ["q"]);
+    shop.answer("q");
+    let (_, _, inbox) = reply(wait);
+    assert_eq!(inbox, json!({ "cursor": 0, "asks": [] }));
+}
+
+/// Of one that is put off the old session's own hook would have locked the answer, for that has nothing to settle.
+#[test]
+fn a_question_of_the_chat_that_was_put_off_and_taken_is_the_new_sessions_to_settle() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "s").seen();
+    let hook = old.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    woken(hook);
+    let new = Claude::new(&shop, "new").seen();
+    let (_, took) = new.run(&["take"]);
+    assert_eq!(took["yours"][0]["state"], "later", "{took}");
+    let mut waits = new.waits("new", "Stop");
+    goes_on(&mut waits);
+    shop.takes(None, &id, "Blue", PAGE);
+    let (is_woken, said) = woken(waits);
+    assert!(is_woken && said.contains("`inbox` has it"), "{said}");
+    assert_eq!(new.inbox(&[]), [&*id]);
+    settle(&new, &id, &["--answer", "2"]);
+}
+
+/// Its hook knows it by its id, and is still there. So is the one that ends what the chat has left.
+#[test]
+fn a_question_of_the_chat_that_another_session_has_taken_is_no_longer_the_chats() {
+    let shop = Shop::new();
+    let old = Claude::new(&shop, "s").seen();
+    old.run(&["inbox", "--role", "engineering"]);
+    let new = Claude::new(&shop, "new").seen();
+    let taken = |id: &str| {
+        let (_, took) = new.run(&["take", "--role", "engineering"]);
+        assert!(yours(&took).contains(&id.to_owned()), "{took}");
+    };
+    let hook = old.ends_with(COLOUR);
+    let colour = shop.up(COLOUR);
+    taken(&colour);
+    // The pane of the new session has its text, and no place in that chat for it.
+    let waiting = |session: &str| {
+        let session = &as_session(session, &[])[1];
+        reply(open(shop.addr(), "GET /api/waiting", &[session])).2["projects"][0]["asks"][0].clone()
+    };
+    assert_eq!(waiting("new")["question"], COLOUR);
+    assert_eq!(waiting("new")["asked"], Value::Null);
+    assert_eq!(waiting("s")["question"], Value::Null);
+
+    let mut waits = new.waits("new", "Stop");
+    goes_on(&mut waits);
+    assert_eq!(writes(&old, "Something else"), Value::Null);
+    let next = old.ends_with(PLACE);
+    shop.up(PLACE);
+    assert_eq!(shop.status(&colour), "open");
+    shop.takes(None, &colour, "Blue", PAGE);
+    let (is_woken, said) = woken(waits);
+    assert!(
+        is_woken && said.contains(&colour) && said.contains("Blue"),
+        "{said}"
+    );
+    gives_up(hook);
+    assert_eq!(
+        shop.status(&colour),
+        "open",
+        "it is the new one's to settle"
+    );
+    settle(&new, &colour, &["--answer", "1"]);
+
+    // The same for a dialog, which is answered in the old chat now. One of its questions brings the other along.
+    let (hook, ids) = old.asks(&["Which font?", "Which size?"]);
+    let (_, took) = new.run(&["take", &ids[1]]);
+    assert_eq!(yours(&took), ids);
+    let output = hook.wait_with_output().unwrap();
+    assert!(
+        output.status.success() && output.stdout.is_empty(),
+        "{output:?}"
+    );
+    let answers = json!({ "Which font?": "A", "Which size?": "B" });
+    assert_eq!(
+        old.hears(&["Which font?", "Which size?"], &answers).0,
+        Value::Null
+    );
+    old.hook("Stop", &over("s", "Stop"));
+    for id in &ids {
+        assert_eq!(shop.status(id), "open");
+    }
+
+    // Also when the new one is gone, so that the old chat hears of it again, and when that ends itself.
+    kill("-TERM", next.id());
+    next.wait_with_output().unwrap();
+    let hook = old.ends_with("Which one is the last?");
+    let last = shop.up("Which one is the last?");
+    taken(&last);
+    kill("-TERM", hook.id());
+    hook.wait_with_output().unwrap();
+    drop(new);
+    assert_eq!(writes(&old, "Something else"), Value::Null);
+    let more = old.ends_with("And after that?");
+    shop.up("And after that?");
+    kill("-TERM", more.id());
+    more.wait_with_output().unwrap();
+    assert_eq!(shop.status(&last), "open");
 }

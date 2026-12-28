@@ -71,7 +71,7 @@ project says, still does.";
 /// Around the ids of asks.
 const LEFT: [&str; 2] = [
     "keelboard, for your information: sessions that have ended left these asks with an answer, or the owner has reopened them: ",
-    ". `inbox`, with your `role` if you have one, has those that are yours.",
+    ". `inbox`, with your `role` if you have one, has those that are yours. If you go on in the place of such a session: `take`.",
 ];
 /// So many of them are named.
 const MOST_LEFT: usize = 5;
@@ -508,6 +508,14 @@ pub(crate) fn is_in_message(ask: &Versioned) -> bool {
     pushed::has_its_own_hook(short_id(&ask.id))
         && ask.doc["refs"]["call"].is_null()
         && ask.version == left_at(&ask.doc)
+}
+
+/// An ask of the hook's session. `None` if another one has taken it over a moment ago.
+fn read_own(client: &Client, id: &str) -> Result<Option<Value>, ClientError> {
+    match client.read(id) {
+        Err(e) if e.code() == "taken" => Ok(None),
+        read => read.map(Some),
+    }
 }
 
 /// Without a board that runs there is no client yet.

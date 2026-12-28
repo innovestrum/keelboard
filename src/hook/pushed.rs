@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    cut, is_from_the_page, is_starting, joined, later, once_it_runs, put_off_by_owner, record_of,
-    with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX, START,
+    cut, is_from_the_page, is_starting, joined, later, once_it_runs, put_off_by_owner, read_own,
+    record_of, with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX, START,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
@@ -181,7 +181,8 @@ impl Waiting {
         let left_since = session::left(session);
         let is_left = |id: &String| left.contains(id) || left_since.contains(id);
         let is_ours = |id: &String| is_left(id) || Stays::of(session, id).is_some();
-        own.retain(|ask| !has_its_own_hook(&ask.id) || is_ours(&ask.id));
+        // The hook of one that was taken over waited for another session.
+        own.retain(|ask| !has_its_own_hook(&ask.id) || ask.taken || is_ours(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
         }
@@ -258,11 +259,12 @@ impl Waiting {
         Ok(texts)
     }
 
-    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it.
+    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it. Nor
+    /// what it has taken from another chat, which it settles itself.
     fn is_to_lock(&self, ask: &OwnAsk) -> bool {
         let is_left = || Stays::of(&self.session, &ask.id).is_some();
         let was_there = self.found.iter().any(|found| is_same(found, ask));
-        !was_there && has_its_own_hook(&ask.id) && is_left()
+        !was_there && !ask.taken && has_its_own_hook(&ask.id) && is_left()
     }
 
     /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude
@@ -290,7 +292,9 @@ impl Waiting {
             if state != "later" || is_heard() || self.unnoted.contains(id) {
                 continue;
             }
-            let read = self.client.read(id)?;
+            let Some(read) = read_own(&self.client, id)? else {
+                continue;
+            };
             if let Some(note) = put_off_by_owner(&read["answer"]) {
                 let title = read["ask"]["title"].as_str().unwrap_or_default();
                 later.push(Open {
@@ -345,7 +349,9 @@ pub(super) fn has_its_own_hook(id: &str) -> bool {
 /// What Claude reads about one ask. `None` if the answer isn't known to be the owner's until they confirm it on the
 /// page (ADR-0020), or if there is none any more.
 fn news_of(client: &Client, ask: &OwnAsk) -> Result<Option<String>, ClientError> {
-    let read = client.read(&ask.id)?;
+    let Some(read) = read_own(client, &ask.id)? else {
+        return Ok(None);
+    };
     let title = read["ask"]["title"].as_str().unwrap_or_default();
     let named = format!("{} ({})", json!(title), ask.id);
     if ask.state == "removed" {

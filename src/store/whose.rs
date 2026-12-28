@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
-use super::{is_decision, live_ask, read_answer, read_ask, Store};
+use super::ending::{log, refuse_settled};
+use super::{is_decision, live_ask, read_answer, read_ask, str_field, Store};
 use crate::asker::{Asker, Whose};
 use crate::error::{Error, Result};
 use crate::model::{Actor, Exchange, Role, Versioned};
@@ -19,6 +21,7 @@ pub(crate) struct Owed {
 }
 
 const ANSWERED: &str = "ask.answered";
+const TAKEN: &str = "ask.taken";
 
 const COLUMNS: &str = "id, status, role, session, no_role, who";
 
@@ -73,19 +76,124 @@ pub(super) fn whose(conn: &Connection, id: &str) -> Result<Option<Whose>> {
     row.map(|row| Ok(Known::read(row)?.whose)).transpose()
 }
 
+/// The questions of one dialog of a chat go together: its hook hands over all of their answers or none, and would take
+/// the others back.
+fn with_its_dialog(conn: &Connection, by: &Asker, ask: Known) -> Result<Vec<Known>> {
+    let dialog = |ask: &Known| {
+        let refs = live_ask(conn, &ask.id)?.doc["refs"].take();
+        let of = |name| str_field(&refs, name).map(str::to_owned);
+        Ok::<_, Error>(of("call").zip(of("session")))
+    };
+    let Some(own) = dialog(&ask)? else {
+        return Ok(vec![ask]);
+    };
+    let mut all = Vec::new();
+    for ask in known(conn)? {
+        if ask.is_open() && by.owns(&ask.whose) && dialog(&ask)?.as_ref() == Some(&own) {
+            all.push(ask);
+        }
+    }
+    Ok(all)
+}
+
 /// [`own_ask`], for whoever changes it: that one has it from then on, also if the owner reopens it.
 pub(super) fn take_on(tx: &Transaction, by: &Asker, id: &str) -> Result<Versioned> {
     let ask = own_ask(tx, by, id)?;
-    tx.execute(
-        "update asks set session = ?2 where id = ?1",
-        params![ask.id, by.from.session],
-    )?;
+    give_to(tx, by, &ask.id)?;
+    Ok(ask)
+}
+
+fn give_to(tx: &Transaction, by: &Asker, id: &str) -> Result<()> {
+    let sql = "update asks set session = ?2 where id = ?1";
+    tx.execute(sql, params![id, by.from.session])?;
+    Ok(())
+}
+
+pub(super) fn was_taken(conn: &Connection, id: &str) -> Result<bool> {
+    let sql = "select exists(select 1 from events where subject = ?1 and kind = ?2)";
+    Ok(conn.query_row(sql, [id, TAKEN], |r| r.get(0))?)
+}
+
+/// The ask that `by` calls `id`, if a session can take it.
+fn unsettled_ask(conn: &Connection, by: &Asker, id: &str) -> Result<Known> {
+    let ask = known_ask(conn, by, id)?;
+    if !ask.is_open() {
+        let answer = read_answer(conn, &ask.id)?;
+        refuse_settled(&live_ask(conn, &ask.id)?, answer.as_ref())?;
+        return Err(Error::NotOpen {
+            id: ask.id,
+            status: ask.status,
+        });
+    }
     Ok(ask)
 }
 
 impl Store {
     pub fn whose(&self, id: &str) -> Result<Option<Whose>> {
         whose(&self.conn, id)
+    }
+
+    /// Asks that wait for the owner, or whose answer or removal nobody has settled, are the calling session's from now
+    /// on: the one with that id, or all of its role. Nothing else about them changes. Returns them as they stand, also
+    /// those that it had already, so the same call again returns the same.
+    pub fn take(&mut self, by: impl Into<Asker>, id: Option<&str>) -> Result<Vec<Exchange>> {
+        let by = by.into();
+        if by.from.session.is_none() {
+            return Err(Error::NoSession);
+        }
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let wanted = match id {
+            Some(id) => with_its_dialog(&tx, &by, unsettled_ask(&tx, &by, id)?)?,
+            None => {
+                let of_role = |ask: &Known| ask.is_open() && ask.whose.role == by.role;
+                known(&tx)?.into_iter().filter(of_role).collect()
+            }
+        };
+        let mut taken = Vec::new();
+        for Known { id, whose, .. } in wanted {
+            let ask = live_ask(&tx, &id)?;
+            if !by.has_asked(&whose) {
+                give_to(&tx, &by, &id)?;
+                let payload = json!({ "version": ask.version });
+                log(&tx, &now, Actor::Role(&by.role), TAKEN, &ask, payload)?;
+            }
+            let answer = read_answer(&tx, &id)?;
+            taken.push(Exchange { ask, answer });
+        }
+        tx.commit()?;
+        Ok(taken)
+    }
+
+    /// What `by` could take beside the asks of its role: the other ones of its project that aren't settled, by their
+    /// ids, each with its role as it was said, if one was.
+    pub(crate) fn of_others(&self, by: &Asker) -> Result<Vec<(String, Option<String>)>> {
+        let is_beside = |ask: &Known| {
+            let Whose { role, .. } = &ask.whose;
+            let is_of_project = role.project() == by.role.project();
+            ask.is_open() && is_of_project && *role != by.role && !by.has_asked(&ask.whose)
+        };
+        let others = known(&self.conn)?.into_iter().filter(is_beside);
+        let others = others.map(|Known { id, whose, .. }| {
+            let said = || whose.name.unwrap_or_else(|| whose.role.to_string());
+            (id, (!whose.no_role).then(said))
+        });
+        Ok(others.collect())
+    }
+
+    /// Whether a session has ever taken it from another one: no hook of its own waits for it any more.
+    pub(crate) fn was_taken(&self, id: &str) -> Result<bool> {
+        was_taken(&self.conn, id)
+    }
+
+    /// The sessions that have taken an ask after the event `since`, and still have it.
+    pub(crate) fn takers_since(&self, since: i64) -> Result<Vec<String>> {
+        let mut takers = self.conn.prepare(
+            "select distinct session from asks join events on subject = asks.id
+             where seq > ?1 and kind = ?2 and session is not null",
+        )?;
+        let takers = takers.query_map(params![since, TAKEN], |r| r.get(0))?;
+        Ok(takers.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The asks that `by` is told of, in the order they arrived.
@@ -294,15 +402,31 @@ impl Store {
 
 /// The ask that `by` calls `id`, if it may change it.
 pub(super) fn own_ask(conn: &Connection, by: &Asker, id: &str) -> Result<Versioned> {
+    let Known { id, whose, .. } = known_ask(conn, by, id)?;
+    let ask = live_ask(conn, &id)?;
+    // The hooks of the chat that it was asked in go by its id and its version, and neither has changed. Those that have
+    // run for days, perhaps of an older program, would hand the answer to their own session, or take the ask back.
+    let from_its_chat =
+        |session: &String| str_field(&ask.doc["refs"], "session") == Some(session.as_str());
+    let is_from_its_chat = by.from.session.as_ref().is_some_and(from_its_chat);
+    if is_from_its_chat && !by.has_asked(&whose) && was_taken(conn, &id)? {
+        return Err(Error::Taken(id));
+    }
+    Ok(ask)
+}
+
+/// The same without its text, and also if it is out of the caller's reach by now.
+fn known_ask(conn: &Connection, by: &Asker, id: &str) -> Result<Known> {
     let id = by.role.full_id(id)?;
-    let missing = || Error::NotFound(id.clone());
-    let whose = whose(conn, &id)?.ok_or_else(missing)?;
-    if !by.owns(&whose) {
+    let sql = format!("select {COLUMNS} from asks where id = ?1");
+    let row = conn.query_row(&sql, [&id], known_row).optional()?;
+    let ask = Known::read(row.ok_or_else(|| Error::NotFound(id.clone()))?)?;
+    if !by.owns(&ask.whose) {
         return Err(Error::WrongRole {
             id,
-            owner: whose.role.to_string(),
+            owner: ask.whose.role.to_string(),
             caller: by.role.to_string(),
         });
     }
-    live_ask(conn, &id)
+    Ok(ask)
 }

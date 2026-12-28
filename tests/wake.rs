@@ -841,6 +841,75 @@ fn an_answer_that_the_owner_takes_back_in_time_wakes_nobody() {
     computer.is("put-off", "asleep", "");
 }
 
+/// Also if the answer came first, and the old one was just to be woken with it.
+#[test]
+fn an_answer_wakes_the_session_that_has_taken_the_ask_and_not_the_one_that_put_it_up() {
+    let computer = Computer::new();
+    let old = computer.session("Garden Shop", ONE);
+    for id in ["answered", "open", "put-off"] {
+        old.push(id);
+    }
+    let (_hook, in_chat) = old.asks_at_the_end("Shall I use blue?");
+    computer.answers(&["put-off"], "later", &["Keelboard-Page: 1"]);
+    computer.kill();
+    computer.start("hold", &[]);
+    computer.answer("answered");
+    computer.keeps("answered", "due");
+    computer.is("answered", "waking", "");
+    {
+        let new = computer.session("Garden Shop", TWO).opens();
+        let took = new.runs(&["take"]);
+        assert_eq!(took["yours"].as_array().unwrap().len(), 4, "{took}");
+        assert!(new.hears().unwrap().contains("(answered)"));
+    }
+    computer.kill();
+    computer.start("", &[]);
+    computer.stays_at(0);
+    computer.is("answered", "", "");
+    for id in ["open", "put-off", &in_chat] {
+        computer.is(id, "asleep", "");
+    }
+    computer.answers(&["open", "put-off", &in_chat], "a", &["Keelboard-Page: 1"]);
+    computer.until("it is awake", |c| c.wakes().len() == 1);
+    let wakes = computer.wakes();
+    assert!(
+        wakes[0].contains(&format!("--resume {TWO} ")) && wakes[0].contains("3 of your asks"),
+        "{wakes:?}"
+    );
+    computer.is("open", "woken", "");
+    computer.stays_at(1);
+}
+
+/// It is the old one that was woken, and the ask is no longer that one's.
+#[test]
+fn the_page_says_of_an_ask_that_was_taken_nothing_about_the_wake_of_the_old_session() {
+    let computer = Computer::new();
+    computer.session("Garden Shop", ONE).push("q");
+    computer.answer("q");
+    computer.is("q", "woken", "");
+    let new = computer.session("Garden Shop", TWO).opens();
+    new.runs(&["take", "q"]);
+    computer.is("q", "", "");
+    assert!(new.hears().unwrap().contains("(q)"));
+    computer.stays_at(1);
+}
+
+/// Where that one can't be woken an ask stays all the same, as any that an agent has put up.
+#[test]
+fn a_question_of_the_chat_that_was_taken_is_not_taken_back_when_its_new_session_ends() {
+    let computer = Computer::new();
+    let old = computer.session("Garden Shop", ONE).opens();
+    let (_hook, id) = old.asks_at_the_end("Shall I use blue?");
+    let editor = [("CLAUDE_CODE_ENTRYPOINT", "claude-vscode")];
+    let new = computer.session_with("Garden Shop", TWO, &editor).opens();
+    new.runs(&["take", &id]);
+    drop((old, new));
+    // The board looks every three seconds here, and takes back what it finds twice.
+    sleep(Duration::from_secs(8));
+    let page = computer.page();
+    assert_eq!(page["asks"][0]["status"], "open", "{page}");
+}
+
 /// It is no answer. Theirs wakes the session as always.
 #[test]
 fn a_later_that_an_agent_brought_from_the_chat_wakes_no_closed_session() {

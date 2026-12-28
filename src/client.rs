@@ -25,6 +25,7 @@ mod files;
 mod http;
 mod identity;
 mod relay;
+mod take;
 pub mod text;
 mod token;
 mod trial;
@@ -96,6 +97,9 @@ pub(crate) struct OwnAsk {
     /// And not only by a wake, which says no more than that there is something.
     #[serde(default)]
     pub read: bool,
+    /// Another session had it before.
+    #[serde(default)]
+    pub taken: bool,
 }
 
 /// What a wait asks the board again and again, and what it knows by now.
@@ -545,6 +549,7 @@ impl Client {
                 answer_version: answer_version.filter(|_| !is_removed),
                 fetched: false,
                 read: false,
+                taken: false,
             }]);
         }
         Ok(reply)

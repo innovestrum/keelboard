@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
-use super::whose::{known, take_on};
+use super::whose::{known, take_on, was_taken};
 use super::{
     append, check_open, check_version, is_decision, live_ask, merge, problems, read_answer,
     read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
@@ -104,11 +104,15 @@ impl Store {
         Ok(taken)
     }
 
-    /// The questions of chats, by the word of `is_one`: how they look is a matter of the hook that puts them up.
+    /// The questions of chats, by the word of `is_one`: how they look is a matter of the hook that puts them up. One
+    /// that another session has taken over stays until that settles or withdraws it, like any ask of an agent's.
     pub(crate) fn passing(&self, is_one: fn(&Versioned) -> bool) -> Result<Vec<Passing>> {
         let mut passing = Vec::new();
         for known in known(&self.conn)? {
-            if known.status != "open" || read_answer(&self.conn, &known.id)?.is_some() {
+            if known.status != "open"
+                || read_answer(&self.conn, &known.id)?.is_some()
+                || was_taken(&self.conn, &known.id)?
+            {
                 continue;
             }
             if let Some(ask) = read_ask(&self.conn, &known.id)?.filter(is_one) {

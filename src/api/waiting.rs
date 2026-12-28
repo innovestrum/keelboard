@@ -88,7 +88,10 @@ fn waiting(
         }
         if session.is_some() && whose.session.as_deref() == session {
             shown["question"] = ask.doc["question"].clone();
-            if let Some(place) = place_in_chat(&ask) {
+            // In the chat of the session that it was taken from, not here.
+            let asked_in = ask.doc["refs"]["session"].as_str();
+            let is_here = asked_in.is_none_or(|asked_in| Some(asked_in) == session);
+            if let Some(place) = place_in_chat(&ask).filter(|_| is_here) {
                 shown["asked"] = json!({ "in": place, "at": ask.doc["createdAt"] });
             }
         }
