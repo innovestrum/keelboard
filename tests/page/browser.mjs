@@ -15,6 +15,8 @@ const PATIENCE = 15_000;
 const INPUT_PATIENCE = 2_000;
 /** So many connections Chrome opens to one host and port for the tabs that share a browser context. */
 const CONNECTIONS = 6;
+/** The document that Chrome shows in place of one that it can't load. */
+const ERROR_PAGE = "chrome-error://chromewebdata/";
 
 /** Asks until `probe` gives something truthy, and gives that back. */
 export async function until(what, probe, patience = PATIENCE) {
@@ -227,7 +229,7 @@ export class Browser {
 }
 
 export class Page {
-  /** What the page asked for, and what it wrote to the console, the browser's own errors included. */
+  /** What the page asked for, without what Chrome's error page did, and what it wrote to the console, the browser's own errors included. */
   requests = [];
   problems = [];
   /** What the browser asked before it left the page. The answer is always yes. */
@@ -247,7 +249,7 @@ export class Page {
   receive(method, params) {
     // It may be gone again, with a template that was started anew.
     if (method === "Target.attachedToTarget") this.onFrame?.(params.sessionId).catch(() => {});
-    if (method === "Network.requestWillBeSent") this.requests.push(params.request);
+    if (method === "Network.requestWillBeSent" && params.documentURL !== ERROR_PAGE) this.requests.push(params.request);
     if (method === "Log.entryAdded") this.problems.push(params.entry.text);
     if (method === "Runtime.consoleAPICalled") this.problems.push(params.args.map((arg) => arg.value).join(" "));
     if (method === "Runtime.exceptionThrown") this.#fail(params.exceptionDetails);

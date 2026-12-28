@@ -1,6 +1,7 @@
 // How the checks load the page: `load` and `reload` of browser.mjs, on which all others stand.
 
 import assert from "node:assert/strict";
+import { until } from "./browser.mjs";
 
 /** `opened` is a name of the page's own scripts. */
 const STATE = `[window.isOld ?? false, typeof opened !== "undefined"]`;
@@ -29,11 +30,18 @@ export function loadingChecks({ board, openTab, fresh, seconds }) {
       const page = await tabWith("board.js", () => ({ type: "text/javascript", body: "nothere();" }));
       await assert.rejects(page.load(), /breaks at the start:\nReferenceError: nothere is not defined/);
       await assert.rejects(page.reload(), /breaks at the start:\nReferenceError: nothere is not defined/);
+      const picture = "data:image/png;base64,AAAA";
+      await page.get(`void (new Image().src = "${picture}")`);
+      await until("the page's own picture counts as loaded", () => page.requests.some(({ url }) => url === picture));
+      page.requests = page.requests.filter(({ url }) => url !== picture);
       page.url += "/#archive";
       await assert.rejects(page.load(), /nothing is loaded/);
       await page.leave();
       await board("stop");
       await assert.rejects(page.load(), /doesn't load: net::ERR_CONNECTION_REFUSED/);
+      // Chrome's own page has pictures too, and they don't count. It loads itself anew now and then, and has no document then.
+      await until("Chrome's own page is whole", () =>
+        page.get(`location.protocol === "chrome-error:" && document.readyState === "complete"`).catch(() => false));
       await board("start");
       return page;
     },
