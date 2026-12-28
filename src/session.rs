@@ -522,9 +522,15 @@ pub(crate) fn put_off(id: &str, ask: &str) -> io::Result<()> {
     File::create(folder.join(file)).map(drop)
 }
 
+/// Each hook at the end of a turn asks this, so what still counts isn't cleared away as old.
 pub(crate) fn is_put_off(id: &str, ask: &str) -> bool {
     let file = folder().zip(put_off_by(id, ask));
-    file.is_some_and(|(folder, file)| folder.join(file).exists())
+    let file = file.map(|(folder, file)| File::options().write(true).open(folder.join(file)));
+    let Some(Ok(file)) = file else {
+        return false;
+    };
+    let _ = file.set_modified(SystemTime::now());
+    true
 }
 
 /// The ask's id is the board's word.

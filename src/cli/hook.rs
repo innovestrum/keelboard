@@ -52,9 +52,10 @@ the owner answers there, or puts it off, it says so on standard error and ends w
 Claude. In any other case the exit code is 0.
 
 answers waits, in the background too, for what the owner says to the asks that this session has put on the
-board itself, and to questions that they have put off, and wakes Claude with it in the same way. It changes
-none of them. That one is put off it says once. One waits for each session, and it ends once none of its asks
-is open. While the agent waits with `inbox --wait`, it leaves the answers to that.
+board itself, and to questions of the chat that they have put off, and wakes Claude with it in the same way.
+It changes only the latter: it locks their answer first. That one is put off it says once. One waits for each
+session, and it ends once none of its asks is open. While the agent waits with `inbox --wait`, it leaves the
+answers to that.
 
 pane reads nothing. It prints where the board is and the words for the pane beside the chat, or nothing if there
 is to be none.

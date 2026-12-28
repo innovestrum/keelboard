@@ -1395,12 +1395,17 @@ fn what_the_owner_writes_in_the_chat_takes_the_question_off_the_board() {
         (&json!("withdrawn"), &json!("You went on in the chat."))
     );
 
-    // What the owner has done on the board isn't lost for it.
+    // What the owner has done on the board isn't lost for it. Where the board doesn't know the session, no other hook
+    // would wait, so this one goes on.
     let child = in_text(&board, "And where does it go?");
     let id = up(&board, 2).into_iter().find(|new| *new != id).unwrap();
-    says(&board, &id, Some("later"), "After lunch");
+    says(&board, &id, Some("later"), "");
     chat_went_on(&board, &prompt("Something else"));
+    let next = in_text(&board, "Which font?");
+    new_one(&board, &up(&board, 2));
     assert_eq!(ask_of(&board, &id)["status"], "open");
+    signal("-TERM", next.id());
+    next.wait_with_output().unwrap();
     says(&board, &id, None, "At the top");
     chat_went_on(&board, &prompt("Something else"));
     assert_eq!(left(child).0, Some(2));

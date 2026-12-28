@@ -40,7 +40,7 @@ mod pushed;
 mod talk;
 
 pub use in_text::question_in_text;
-use later::{is_put_off_with_a_note, put_off_by_owner, stays, Open};
+use later::{is_left, put_off_by_owner, stays, Open};
 pub(crate) use pane::is_pane_on;
 pub use pane::pane;
 pub use pushed::answers;
@@ -402,7 +402,7 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
             return Err(Left::Slow);
         }
         // An answer that is there already stays in the role's inbox.
-        if !stays(ask, &call.session) {
+        if !is_left(&call.session, id, ask) {
             let taken = client.withdraw(id, PUSHED, "The question was closed in the chat.");
             done = done.and(ignore_refusal(taken));
         }
@@ -645,7 +645,7 @@ impl Call {
     }
 
     fn record(&self) -> String {
-        format!("Handed to Claude Code, session {}", self.session)
+        record_of(&self.session)
     }
 
     /// For the board, where the owner looks later. The id ends with the number of the question.
@@ -709,6 +709,11 @@ impl Call {
         let decision = json!({ "behavior": "allow", "updatedInput": input });
         call_output(&self.event, json!({ "decision": decision }))
     }
+}
+
+/// What the board keeps with an answer that a hook has locked.
+fn record_of(session: &str) -> String {
+    format!("Handed to Claude Code, session {session}")
 }
 
 /// The version at which the hooks have left an ask. At another one another agent has corrected it.
@@ -988,7 +993,7 @@ impl Round {
         );
         if asks.len() > 1 {
             waits += &format!(
-                " Here it goes on once each of its {} asks is answered or put off.",
+                " Here it takes an answer to all {} of its asks, or goes on soon after a \"Later\".",
                 asks.len()
             );
         }
@@ -1148,7 +1153,7 @@ impl Round {
         let (mut said, mut later, mut untouched) = (Vec::new(), Vec::new(), Vec::new());
         for ask in open {
             match self.now(ask) {
-                Ok(Now::Waiting) => untouched.push((ask, None)),
+                Ok(Now::Waiting) => untouched.push(ask),
                 Ok(Now::PutOff(note)) => later.push((ask, note)),
                 Ok(Now::InChat) => return Err(Left::InChat),
                 Ok(Now::Gone) => return Err(Left::Gone(ask.id.clone())),
@@ -1172,26 +1177,34 @@ impl Round {
                 Err(e) => return Err(e.into()),
             }
         }
-        later.append(&mut untouched);
         // What can't be noted Claude would hear of again and again, and no hook would wait for it.
-        Ok(match later.is_empty() || self.leave(later).is_ok() {
-            true => Standing::Done,
-            false => Standing::Waiting,
-        })
+        Ok(
+            match later.is_empty() || self.leave(later, untouched).is_ok() {
+                true => Standing::Done,
+                false => Standing::Waiting,
+            },
+        )
     }
 
     /// Nobody waits here for these any more, and they stay on the board. Noted before Claude hears of it: if this is
     /// killed in between, the next hook waits for the answers all the same.
-    fn leave(&self, asks: Vec<(&mut Asked, Option<String>)>) -> io::Result<()> {
+    fn leave(
+        &self,
+        later: Vec<(&mut Asked, Option<String>)>,
+        untouched: Vec<&mut Asked>,
+    ) -> io::Result<()> {
         if let OnLater::EndsCall(call) = &self.later {
-            let open = asks.iter();
-            let open = open.map(|(ask, note)| ask.left_open(note));
-            later::hand_on(&self.session, call, &self.client, &open.collect::<Vec<_>>())?;
+            let beside: Vec<_> = untouched.iter().map(|ask| ask.left_open(&None)).collect();
+            let later = later.iter().map(|(ask, note)| ask.left_open(note));
+            let later: Vec<_> = later.collect();
+            later::hand_on(&self.session, call, &self.client, &later, &beside)?;
         }
-        for (ask, _) in &asks {
+        let untouched = untouched.into_iter().map(|ask| (ask, None));
+        let all: Vec<_> = later.into_iter().chain(untouched).collect();
+        for (ask, _) in &all {
             session::put_off(&self.session, &ask.id)?;
         }
-        for (ask, note) in asks {
+        for (ask, note) in all {
             ask.state = State::PutOff(note);
         }
         Ok(())
@@ -1284,7 +1297,7 @@ impl Round {
         let read = self.client.read(id)?;
         let mut ask = read["answer"].clone();
         ask["state"] = read["state"].clone();
-        if !is_put_off_with_a_note(&ask) {
+        if !is_left(&self.session, id, &ask) {
             let left = left_at(&read["ask"]).max(version);
             self.client.withdraw(id, left, reason)?;
         }

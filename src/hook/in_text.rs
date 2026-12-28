@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    cut, ignore_refusal, later, left_at, line_for, short_hash, stays, Asked, Call, Left, OnLater,
-    Round, State, CALL, PREFIX,
+    cut, ignore_refusal, is_left, later, left_at, line_for, short_hash, stays, Asked, Call, Left,
+    OnLater, Round, State, CALL, PREFIX,
 };
 use crate::client::{Client, ClientError};
 use crate::config::{is_attended, is_in_app};
@@ -63,7 +63,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let answered = round.wait(cursor, until)?;
     let answer = answered.iter().find_map(|ask| match &ask.state {
         State::Answered(words) => Some(for_claude(ask, words)),
-        State::PutOff(note) => Some(later::told(&[ask.left_open(note)], is_waited_for)),
+        State::PutOff(note) => Some(later::told(&[ask.left_open(note)], &[], is_waited_for)),
         _ => None,
     });
     answer.ok_or(Left::NoQuestion)
@@ -142,13 +142,15 @@ fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
     let client = client.within(TAKE_BACK);
     let until = Instant::now() + 2 * TAKE_BACK;
     let mut done = Ok(());
-    for ask in asks.iter().filter(|ask| !stays(ask, &call.session)) {
+    for ask in &asks {
         if Instant::now() > until {
             return Err(Left::Slow);
         }
         // An answer that is there already is on its way to Claude.
         let id = ask["id"].as_str().unwrap_or_default();
-        done = done.and(withdraw(&client, ask, id, reason));
+        if !is_left(&call.session, id, ask) {
+            done = done.and(withdraw(&client, ask, id, reason));
+        }
     }
     Ok(done?)
 }
@@ -321,7 +323,7 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<
         if id != asked.id && is_same && !is_other {
             return Err(Left::IsUp);
         }
-        if id != asked.id && ask["state"] != "answered" && !stays(&ask, &call.session) {
+        if id != asked.id && ask["state"] != "answered" && !stays(&call.session, id, &ask) {
             before = Some(id.to_owned());
         }
     }
