@@ -1,7 +1,7 @@
 [
   {
     "name": "push",
-    "description": "Ask the owner to decide on the board's page. What is hard to put into words, show: `template` or `files`. Give options, recommend one; short, for a phone. Show them the reply's `page` link.",
+    "description": "Ask the owner to decide on the board's page. What is hard to put into words, show: `template` or `files`. The picture is there so that they see, without reading, how the options differ in what decides and why you recommend one. Look at it as they will, who know the project but not the details that you know: the less time it takes them, the better. What doesn't serve that goes. Give options, recommend one; short, for a phone. Show them the reply's `page` link.",
     "inputSchema": {
       "type": "object",
       "properties": {

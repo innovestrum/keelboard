@@ -38,7 +38,7 @@ keelboard template remove seats --version 1          asks the owner too
 keelboard push hall-friday friday.json               "template": "seats", "data": {…} in the ask
 ```
 
-In MCP it is one more tool, `template`, with `action` and an absolute `path`. The guide comes only when asked for. The tools' texts stay under 4.8 KB ([0016](0016-mcp-server.md#the-tools)); the plan had expected 6.1.
+In MCP it is one more tool, `template`, with `action` and an absolute `path`. The guide comes only when asked for. It begins with [what a picture is for](0018-claude-code-plugin.md#what-a-picture-is-for-266). What the tools' texts may take is in [0016](0016-mcp-server.md#the-tools).
 
 - **`push` and `template save` can both be sent again.** Another file under a used name is `version_required`, like an ask: two agents may pick one name by chance.
 - **The same ask pushed again with its current `--version` takes a template mended since.** Without it an agent would have to change a word of the ask. If the template is the same, it changes nothing.

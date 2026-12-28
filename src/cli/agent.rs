@@ -23,6 +23,9 @@ pub const HELP: &str = r#"usage: keelboard <command>
 For agents: ask the owner, and read the answer. Each prints one line of JSON, errors too.
 What is hard to put into words, show at once, as they grasp it best, with "template" or "files", not on a
 page of your own. Say the rest simply, and show it if they didn't understand.
+The picture is there so that they see, without reading, how the options differ in what decides and why you
+recommend one. Look at it as they will, who know the project but not the details that you know: the less
+time it takes them, the better. What doesn't serve that goes.
 
   push <id> <ask.json>       put up an ask; - in place of the file reads standard input. "page" in the
                              reply is its address: give it to the owner in the chat

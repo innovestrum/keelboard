@@ -1,6 +1,6 @@
 A template is one HTML file with its own <style> and <script>, for all questions of a kind: what belongs to
-one comes with the ask, as `data`. A good one lets the owner see or try how the options differ before they
-read, and has nothing that doesn't help to choose.
+one comes with the ask, as `data`. The owner sees, without reading, how the options differ in what decides
+and why you recommend one. What doesn't serve that goes.
 
 {{calls}}
 

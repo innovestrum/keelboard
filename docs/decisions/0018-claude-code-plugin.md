@@ -12,6 +12,7 @@
 - Changed by [0023](0023-ready-made-programs.md#which-plugin-a-user-gets) (Proposed, #248): the plugin has a `version`, and from the first release on the marketplace names the plugin of the last release
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 - Changed by [0030](0030-beside-the-chat.md): a module stands beside the hooks and shows next to the chat what waits
+- Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): [what a picture is for](#what-a-picture-is-for-266)
 
 ## Context
 
@@ -82,6 +83,20 @@ In trials agents saw by themselves that words wouldn't do, and then drew in the 
 - **Which form** is in the text of the tool `template`, and what makes a good one in its `guide`, so only an agent that is at it pays for that ([0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)).
 
 It had to fit: the instructions stayed under 770 bytes (825 since #245), and with the skill's line a session gets 55 characters more. The sentence that the board writes down when, from where and how each answer came went out of the instructions for it; `keelboard --help` still has it.
+
+### What a picture is for (#266)
+
+The first pictures for the README were made with the rule above and failed: from the map nobody could say why the recommended place wins ([#262](https://github.com/innovestrum/keelboard/issues/262)). The owner: agents lacked the goal, and what they are told has to be abstract, not a hint. So `push` and `keelboard --help` say:
+
+> The picture is there so that they see, without reading, how the options differ in what decides and why you recommend one. Look at it as they will, who know the project but not the details that you know: the less time it takes them, the better. What doesn't serve that goes.
+
+- **It stands in `push`,** and shorter in the guide. Not in the instructions, which every session pays for, nor in the skill or the tool `template`: in the trials every agent had loaded `push` before it made anything or called `template`. Some never opened the skill, and none the guide.
+- **No chart, colour, number of things or number of seconds.** The owner took "five seconds" back, and "somebody who knows nothing" too: they know their project.
+- **Simple things stay simple,** the owner's condition. When to show something is still the rule of #206. Four simple questions, 24 asks: none had a picture or a table, with the old words or the new, for 894 and 914 tokens.
+- **What it brings** ([the larger trial](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8138437478), three questions that weren't used to find the words, 12 asks for each wording, its rule written down first): all options stood in one picture or table on the first screen in 10 of 12 asks, with the old words in 4 of 12 (exact test, p = 0.009, the limit was 0.025). An ask took a fifth more tokens and 5 seconds more.
+- **How far that holds:** it is likely and not certain. A second blind grading counted one table differently, 5 of 12, and p = 0.028 is just over the limit. And it isn't more understanding: on the real page all judges could say what is asked, what is recommended and why, 24 of 24 with either wording. The judges were agents.
+- **Tried and left out:** the same with "all that the decision needs is there", which the owner had asked for, changed nothing that could be measured: 9 of 12, and a fact that decides was missed as rarely (4 of 24 looks against 3). "All options are seen at once, and the picture itself shows which one wins and why" did no better than the old words when alone, and worse than the goal when added to it, in one run for each question.
+- **What words don't mend:** the board's own gallery can cut off the second of three pictures ([#268](https://github.com/innovestrum/keelboard/issues/268)).
 
 ## Rejected
 
