@@ -14,10 +14,10 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    call_output, cut, ignore_refusal, is_left, later, left_at, line_for, short_hash, stays, Asked,
-    Call, Left, OnLater, Round, State, CALL, PREFIX,
+    call_output, cut, ignore_refusal, is_from_the_page, is_left, later, left_at, line_for,
+    short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL, LOOK, PREFIX,
 };
-use crate::client::{Client, ClientError};
+use crate::client::{Client, ClientError, Settles};
 use crate::config::{is_attended, is_in_app};
 use crate::store::check_unpushed;
 use crate::wake;
@@ -41,15 +41,17 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let mut question = question_of(&call)?;
     let client = call.client()?;
     let cursor = client.cursor()?;
-    if let Some(older) = look_for(&client, &call, &question)? {
+    let older = look_for(&client, &call, &question)?;
+    if let Some(open) = older.open {
         // In one write: without the new one the board keeps the older one.
-        question.asked.ask["replaces"] = older.into();
+        question.asked.ask["replaces"] = open.into();
     }
     let is_waited_for = client.is_waited_for();
     let mut round = Round::new(client.within(CALL), &call, vec![question.asked])?;
     if is_waited_for {
         round.later = OnLater::Wakes;
     }
+    lock_answers(&round, older.answered)?;
     let round = Arc::new(round);
     if is_in_app() {
         let round = Arc::clone(&round);
@@ -334,10 +336,19 @@ fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
     })
 }
 
+/// Those of the session's questions whose place the new one takes.
+#[derive(Default)]
+struct Older {
+    /// The one before it: the board has only the session's last.
+    open: Option<String>,
+    /// The same question, with the version of the answer that Claude has and that wasn't enough.
+    answered: Vec<(String, i64)>,
+}
+
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
-/// question that it comes back to while it waits. Returns the one before it, whose place it takes: the board has only
-/// the session's last. One that the owner has put off stays.
-fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<String>, Left> {
+/// question that it comes back to while that waits, or while the answer is on its way. One that the owner has put off
+/// stays.
+fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, Left> {
     let Question { asked, beside, .. } = question;
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
@@ -351,20 +362,55 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<
     if open_asks(&mine).any(|ask| linked.iter().any(|id| ask["id"] == **id)) {
         return Err(Left::IsUp);
     }
-    let mut before = None;
+    let mut older = Older::default();
     for ask in in_text(&mine, call) {
         let id = ask["id"].as_str().unwrap_or_default();
-        let up = &client.read(id)?["ask"];
+        let read = client.read(id)?;
+        let up = &read["ask"];
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
         let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);
-        if id != asked.id && is_same && !is_other {
-            return Err(Left::IsUp);
+        if id == asked.id {
+            continue;
         }
-        if id != asked.id && ask["state"] != "answered" && !stays(&call.session, id, &ask) {
-            before = Some(id.to_owned());
+        if is_same {
+            match answer_it_has(client, id, &read)? {
+                Some(version) => older.answered.push((id.to_owned(), version)),
+                None if !is_other => return Err(Left::IsUp),
+                None => {}
+            }
+        }
+        if ask["state"] != "answered" && !stays(&call.session, id, &ask) {
+            older.open = Some(id.to_owned());
         }
     }
-    Ok(before)
+    Ok(older)
+}
+
+/// The version of the owner's answer, if the session has got that. Where the board doesn't know, it hasn't.
+fn answer_it_has(client: &Client, id: &str, read: &Value) -> Result<Option<i64>, ClientError> {
+    let answer = &read["answer"];
+    if read["state"] != "answered" || !is_from_the_page(answer) {
+        return Ok(None);
+    }
+    let version = answer["answerVersion"].as_i64();
+    let (_, own) = client.own_asks(None, LOOK)?;
+    let mut own = own.into_iter().flatten();
+    let has_it = own.any(|ask| ask.id == id && ask.fetched && ask.answer_version == version);
+    Ok(version.filter(|_| has_it))
+}
+
+/// Locks the answers that Claude has, as a hook that hands one on does. One that the owner has changed since is still on
+/// its way, and the question is up with it.
+fn lock_answers(round: &Round, answered: Vec<(String, i64)>) -> Result<(), Left> {
+    for (id, version) in answered {
+        let what = Settles::Answer(version);
+        let done = round.client.settle(&id, what, Some(&round.record));
+        if done.is_err_and(|e| matches!(e.code(), "answer_moved" | "not_answered")) {
+            return Err(Left::IsUp);
+        }
+        // Whatever else is in the way, such as a lock that is there already, keeps no question from the board.
+    }
+    Ok(())
 }
 
 /// The same words above other buttons are another question. Those that the app makes come only later.
