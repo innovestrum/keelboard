@@ -524,6 +524,17 @@ test('a question in a dialog has its link at the answer', async ($, on) => {
   expect(await $.ui.render(dialog('ToolResult', 'call2', ''))).toMatchObject({ type: 'engine' })
 })
 
+test('the link begins where the words above it begin', async ($, on) => {
+  const world = around(on, { store: { 'links:s1': { at: 1, links: [['m1', 'a:claude-1'], ['call1', 'a:claude-2']] } } })
+  await started($, world)
+  const inset = async (what) => ((await $.ui.render(what)) as any).children[1].props.paddingLeft
+  const [message, answer] = [said('m1', 'Hard?'), dialog('ToolResult', 'call1', '')]
+  expect(await inset(message)).toBe(0.5)
+  expect(await inset(answer)).toBe(0)
+  expect(await inset({ ...message, surface: 'terminal' })).toBe(2)
+  expect(await inset({ ...answer, surface: 'terminal' })).toBe(2)
+})
+
 test('of very many asks the pane lists the first, and says how many more there are', async ($, on) => {
   const many = Array.from({ length: 70 }, (_, n) => ({ id: 'a:q' + n, title: 'x'.repeat(900) }))
   const world = around(on, { board: { ...reply(many), projects: [{ name: 'A', asks: many }, { name: 'Last', asks: ASKS }] } })
