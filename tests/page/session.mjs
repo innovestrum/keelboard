@@ -84,7 +84,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
     },
 
     async "session: a press on it asks nothing, keeps what the owner writes, and the page goes on by itself"() {
-      const page = await open([["one"], ["mine", { template: "mine", data: {} }]], { one: ONE, mine: TWO }, { templates: { mine: SPOT } });
+      const page = await open([["one"], ["two"]], { one: ONE });
       await page.get(`${part("one", "note")}.focus()`);
       await page.type("Half a sente");
       // In the note the key belongs to the text.
@@ -105,20 +105,24 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       await page.get("ledToAppAt = -Infinity; 0");
       await page.reload();
       assert.deepEqual(page.asked, ["beforeunload"]);
+      page.problems = [];
+      page.requests = page.requests.filter(({ url }) => !url.startsWith("keelboard-nobody:"));
+      return page;
+    },
 
-      // Out of a frame the key comes from the code of an agent.
-      await go(page, "mine");
+    // On a page of its own: in CI, on Linux, no press got into a frame any more once such an address was followed. Most
+    // likely Chrome asks about it there and waits for a word.
+    async "session: out of a frame, where an agent's code can make the key up, it only leads to the button"() {
+      const page = await open([["mine", { template: "mine", data: {} }]], { mine: TWO }, { templates: { mine: SPOT } });
       await page.until("the template runs", "opened.stage?.ready === true");
       await bringIntoSight(page, "mine");
       await seconds(0.3);
       await pressAt(page, await page.get(`(({ x, y }) => ({ x: x + 20, y: y + 40 }))(opened.stage.frame.getBoundingClientRect())`));
       await seconds(0.3);
       await key(page, "KeyO");
-      await page.until("it only leads to the link", `document.activeElement === ${HERE}`);
+      await page.until("it leads to the button", `document.activeElement === ${HERE}`);
       await seconds(0.3);
       assert.equal(await followed(page), 0, "a template has opened the app");
-      page.problems = [];
-      page.requests = page.requests.filter(({ url }) => !url.startsWith("keelboard-nobody:"));
       return page;
     },
 
