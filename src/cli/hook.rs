@@ -45,12 +45,13 @@ time to take the asks back.
 
 chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
 turn it takes back what is left. A question in a text it takes back once the owner writes in the chat, and
-tells Claude its id, which can put it off if that is what they wrote; or once the session is over. What the
-owner has put off stays. After a dialog that ended so, it tells Claude.
+tells Claude its id, which can put it off if that is what they wrote; or after /clear, and after /resume where
+no answer can wake the session. What the owner has put off stays. After a dialog that ended so, it tells Claude.
 
 question-in-text puts a question that ends a message of Claude's on the board and waits, in the background. If
 the owner answers there, or puts it off, it says so on standard error and ends with exit code 2, which wakes
-Claude. In any other case the exit code is 0.
+Claude. In any other case the exit code is 0. If the session is closed, the question stays on the board as long
+as an answer can wake the session, for three days at the most.
 
 answers waits, in the background too, for what the owner says to the asks that this session has put on the
 board itself, and to questions of the chat that they have put off, and wakes Claude with it in the same way.

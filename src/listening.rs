@@ -216,6 +216,12 @@ impl Listening {
         self.is_any(ears.any(|ear| self.listens(ear, now)), now)
     }
 
+    /// Whether a hook or an agent of this very session waits, or has just waited.
+    pub fn is_at(&self, session: &str, now: Instant) -> bool {
+        let mut ears = self.ears.iter();
+        ears.any(|((_, id), ear)| id.as_deref() == Some(session) && self.listens(ear, now))
+    }
+
     fn listens(&self, ear: &Ear, now: Instant) -> bool {
         let quiet_for = ear.quiet_since.map(|then| now.duration_since(then));
         ear.waiting > 0 || quiet_for.is_some_and(|quiet| quiet < self.patience.between_waits)

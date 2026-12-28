@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
-use super::whose::take_on;
+use super::whose::{known, take_on};
 use super::{
     append, check_open, check_version, is_decision, live_ask, merge, problems, read_answer,
     read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
@@ -18,8 +18,19 @@ use crate::model::{Actor, Exchange, Versioned};
 
 /// How long a settled or withdrawn ask stays readable, its files included.
 pub const MEMORY_DAYS: u32 = 7;
+/// How long a question of a chat stays without an answer. The hook that waits for one gives up after as long.
+const PASSING_DAYS: u32 = 3;
 /// The longest link to a record, or reason for a withdrawal.
 pub const MAX_REMARK_CHARS: usize = 500;
+
+/// A question that an agent has asked in passing, in its chat, and that nobody has answered or put off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Passing {
+    pub id: String,
+    pub version: i64,
+    /// Whose it is, if that is known.
+    pub session: Option<String>,
+}
 
 impl Store {
     /// Locks the answer `by` has read and recorded, or, with no `answer`, acknowledges that the
@@ -88,22 +99,63 @@ impl Store {
             let [ask] = gone;
             return Ok(Exchange { ask, answer: None });
         }
-        check_open(&live)?;
-        let answer = refuse_answered(&tx, &live)?;
-        check_version(&live, version)?;
-        let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "withdrawReason": reason });
-        let ask = change(&tx, live, patch)?;
-        let payload = json!({ "version": ask.version });
-        log(
-            &tx,
-            &now,
-            Actor::Role(&by.role),
-            "ask.withdrawn",
-            &ask,
-            payload,
-        )?;
+        let taken = take_back(&tx, &now, Actor::Role(&by.role), live, version, &reason)?;
         tx.commit()?;
-        Ok(Exchange { ask, answer })
+        Ok(taken)
+    }
+
+    /// The questions of chats, by the word of `is_one`: how they look is a matter of the hook that puts them up.
+    pub(crate) fn passing(&self, is_one: fn(&Versioned) -> bool) -> Result<Vec<Passing>> {
+        let mut passing = Vec::new();
+        for known in known(&self.conn)? {
+            if known.status != "open" || read_answer(&self.conn, &known.id)?.is_some() {
+                continue;
+            }
+            if let Some(ask) = read_ask(&self.conn, &known.id)?.filter(is_one) {
+                passing.push(Passing {
+                    id: ask.id,
+                    version: ask.version,
+                    session: known.whose.session,
+                });
+            }
+        }
+        Ok(passing)
+    }
+
+    /// The board takes back a question of a chat, because an answer to it would reach nobody. Refused like
+    /// [`Store::withdraw`], and also if the owner has put it off: they may have done either a moment ago.
+    pub fn give_up(&mut self, id: &str, version: i64, reason: &str) -> Result<()> {
+        let now = self.now();
+        let tx = self.conn.transaction()?;
+        let live = live_ask(&tx, id)?;
+        if let Some(answer) = read_answer(&tx, id)? {
+            return Err(Error::Answered {
+                id: live.id,
+                answer: Box::new(answer),
+            });
+        }
+        take_back(&tx, &now, Actor::Board, live, version, reason)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The same for those that have stood untouched for [`PASSING_DAYS`].
+    pub fn give_up_old(&mut self, is_one: fn(&Versioned) -> bool) -> Result<()> {
+        let now = self.now();
+        let sql = format!(
+            "select max(at) <= {} from events where subject = ?2",
+            days_before(PASSING_DAYS)
+        );
+        for ask in self.passing(is_one)? {
+            let is_old = self
+                .conn
+                .query_row(&sql, [&now, &ask.id], |r| r.get::<_, Option<bool>>(0))?;
+            if is_old == Some(true) {
+                let why = format!("Nobody answered it for {PASSING_DAYS} days.");
+                self.give_up(&ask.id, ask.version, &why)?;
+            }
+        }
+        Ok(())
     }
 
     /// The owner undoes the lock. The old answer stays, marked `reopened`: it can't be settled again,
@@ -195,7 +247,7 @@ impl Store {
 
     /// Clears the asks that were settled or withdrawn [`MEMORY_DAYS`] ago and the drafts last changed as
     /// long ago, and returns their ids. Files as old that no ask names go too: a correction took them
-    /// out, or their push never came. No other ask ever expires: a wrong clock can cost this short
+    /// out, or their push never came. No other ask is ever deleted: a wrong clock can cost this short
     /// memory, a draft, and an upload that waits for its push.
     pub fn expire(&mut self) -> Result<Vec<String>> {
         self.take_off(Actor::Board, "expired", |tx, now| {
@@ -251,10 +303,14 @@ fn clear(
     drop_unnamed(tx, files)
 }
 
-/// [`MEMORY_DAYS`] before the time `?1`, in SQL. A time SQLite can't read gives null, and nothing is
-/// older than that.
+/// [`MEMORY_DAYS`] before the time `?1`, in SQL.
 fn cutoff() -> String {
-    format!("strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{MEMORY_DAYS} days')")
+    days_before(MEMORY_DAYS)
+}
+
+/// A time SQLite can't read gives null, and nothing is older than that.
+fn days_before(days: u32) -> String {
+    format!("strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '-{days} days')")
 }
 
 /// The asks whose time is over. A draft's `createdAt` is its role's word, so the log says when it
@@ -354,6 +410,25 @@ pub(super) fn remark(what: &str, text: &str, limit: usize) -> Result<String> {
         return Err(Error::Invalid(format!("{what} is 1 to {limit} characters")));
     }
     Ok(text.into())
+}
+
+/// Withdraws an open ask that has no decision, and returns what the owner had said with "later".
+fn take_back(
+    tx: &Transaction,
+    now: &str,
+    actor: Actor,
+    live: Versioned,
+    version: i64,
+    reason: &str,
+) -> Result<Exchange> {
+    check_open(&live)?;
+    let answer = refuse_answered(tx, &live)?;
+    check_version(&live, version)?;
+    let patch = json!({ "status": "withdrawn", "withdrawnAt": now, "withdrawReason": reason });
+    let ask = change(tx, live, patch)?;
+    let payload = json!({ "version": ask.version });
+    log(tx, now, actor, "ask.withdrawn", &ask, payload)?;
+    Ok(Exchange { ask, answer })
 }
 
 pub(super) fn change(tx: &Transaction, mut ask: Versioned, patch: Value) -> Result<Versioned> {

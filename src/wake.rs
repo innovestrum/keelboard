@@ -23,11 +23,12 @@ use tokio::time::sleep;
 
 use crate::config::{has_home_bind, Config};
 use crate::data_dir;
+use crate::hook::is_in_message;
 use crate::http::{Board, CallError};
 use crate::model::short_id;
 use crate::project::{self, Place as Project};
-use crate::session::{self, Again, Place, Seen, Session};
-use crate::store::{Owed, Store};
+use crate::session::{self, Again, LeftBy, Place, Seen, Session, Stays};
+use crate::store::{Owed, Passing, Store};
 
 mod claude;
 mod copy;
@@ -365,6 +366,41 @@ impl Waker {
                 && Some(&wake.owed.session) == session
                 && (&*wake.owed.ask, wake.owed.version) == (ask, version)
         })
+    }
+
+    /// Whether an answer has the session go on if it is closed. A cleared one the owner is through with: what it asked
+    /// in its chat no longer matters.
+    pub fn wakes_closed(&self, session: &str) -> bool {
+        let known = session::known().remove(session);
+        known.is_some_and(|known| self.can_wake(&known))
+    }
+
+    fn can_wake(&self, session: &Session) -> bool {
+        let can_go_on =
+            |again: &Again| self.is_on_in(&again.folder) && can_go_on(again, &session.id).is_ok();
+        session.left_by != Some(LeftBy::Clear)
+            && is_session_id(&session.id)
+            && session.again.as_ref().is_some_and(can_go_on)
+    }
+
+    /// Leaves those of sessions that are closed and that no answer wakes. One that isn't known here can be open on
+    /// another computer.
+    fn unheard(&self, mut asks: Vec<Passing>) -> Vec<Passing> {
+        if asks.is_empty() {
+            return asks;
+        }
+        let (claudes, known) = (session::claudes(), session::known());
+        asks.retain(|ask| {
+            let Some(known) = ask.session.as_ref().and_then(|id| known.get(id)) else {
+                return false;
+            };
+            // What it can do is only known for certain once it has ended.
+            let is_on_its_way = self.is_coming_up(&known.id) || self.has_copy(&known.id);
+            let seen = claudes.iter().filter(|seen| seen.session == known.id);
+            let is_closed = !is_on_its_way && door(seen) == Door::Closed;
+            is_closed && !self.can_wake(known) && Stays::of(&known.id, short_id(&ask.id)).is_none()
+        });
+        asks
     }
 
     /// Whether the session is about to have this answer, though it isn't there yet.
@@ -993,8 +1029,53 @@ pub(crate) async fn run(board: Board, waker: Arc<Waker>) {
     tokio::join!(
         record_all(&board, &waker),
         wake_all(&board, &waker),
-        save_all(&waker)
+        save_all(&waker),
+        give_up_all(&board, &waker)
     );
+}
+
+/// Takes back the questions of chats whose hook has ended without being able to: it was killed, or the board was off.
+/// Those of a session that has changed since too, such as one whose conversation was deleted.
+async fn give_up_all(board: &Board, waker: &Arc<Waker>) {
+    let mut before = Vec::new();
+    loop {
+        // So long a hook has to come back to a board that was away.
+        sleep(waker.pace.comes_up).await;
+        let asks = match board.call(|s| s.passing(is_in_message)).await {
+            Ok(Ok(asks)) => asks,
+            Ok(Err(e)) => {
+                eprintln!("keelboard: looking for questions of closed sessions: {e}");
+                continue;
+            }
+            Err(CallError::Closed) => return,
+            Err(e @ CallError::Task(_)) => {
+                eprintln!("keelboard: looking for questions of closed sessions: {e}");
+                continue;
+            }
+        };
+        let look = move |waker: &Waker| waker.unheard(asks);
+        let unheard = on_thread(waker, look).await.unwrap_or_default();
+        // Once may be a moment's matter, such as a program that is just being replaced.
+        let again = unheard.iter().filter(|ask| before.contains(*ask));
+        let again: Vec<_> = again.cloned().collect();
+        before = unheard;
+        for ask in again {
+            // Its hook waits also where nothing else says that the session is open.
+            let session = ask.session.as_ref();
+            if session.is_some_and(|id| board.is_listening(id)) {
+                continue;
+            }
+            let why = "The session that asked has ended, and an answer can't wake it.";
+            let id = ask.id.clone();
+            // Refused if the owner has answered it in this moment.
+            if let Ok(Err(e)) = board
+                .call(move |s| s.give_up(&ask.id, ask.version, why))
+                .await
+            {
+                eprintln!("keelboard: {id} stays on the board: {e}");
+            }
+        }
+    }
 }
 
 async fn save_all(waker: &Arc<Waker>) {

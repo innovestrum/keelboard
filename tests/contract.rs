@@ -1702,6 +1702,34 @@ fn an_ended_ask_stays_seven_days_and_everything_else_as_long_as_it_takes() {
     assert_eq!(left, ["removed", "answered", "waiting"]);
 }
 
+/// What nobody would hear an answer to. The owner may have said something in the moment before, and that counts.
+#[test]
+fn the_board_takes_a_question_back_only_while_the_owner_has_said_nothing() {
+    let (mut s, _) = store_at(DAY_0);
+    for id in ["untouched", "later", "answered", "corrected"] {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    s.answer_ask("later", answer(Some("later"), "", T1))
+        .unwrap();
+    s.answer_ask("answered", answer(Some("a"), "", T1)).unwrap();
+    let mut other = ask(&ENG, T1);
+    other["title"] = "Another".into();
+    s.push(&ENG, "corrected", other, Some(1)).unwrap();
+    for id in ["later", "answered"] {
+        let refused = s.give_up(id, 1, "gone").unwrap_err();
+        assert!(matches!(refused, Error::Answered { .. }), "{id}: {refused}");
+    }
+    assert!(s.give_up("corrected", 1, "gone").is_err());
+    s.give_up("untouched", 1, "gone").unwrap();
+    let last = s.events_since(0, 100).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("ask.withdrawn", "@board"));
+    let status = |id: &str| s.ask(id).unwrap().unwrap().doc["status"].clone();
+    assert_eq!(status("untouched"), "withdrawn");
+    for id in ["later", "answered", "corrected"] {
+        assert_eq!(status(id), "open", "{id}");
+    }
+}
+
 #[test]
 fn a_reopen_stops_the_seven_days_and_the_next_settle_starts_new_ones() {
     let (mut s, set) = store_at(DAY_0);

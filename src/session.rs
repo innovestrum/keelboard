@@ -62,6 +62,19 @@ pub(crate) struct Session {
     /// Missing of a session at which nobody was, such as `claude -p`, and from an older plugin or program.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub again: Option<Again>,
+    /// Its Claude Code is still there and has gone to another session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_by: Option<LeftBy>,
+}
+
+/// How the owner went from one session to another in the same Claude Code. Nothing is said of `/branch`: there the
+/// conversation goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum LeftBy {
+    /// They are through with it.
+    Clear,
+    Resume,
 }
 
 /// What it takes to go on with a session once it is closed (ADR-0029). The board starts a program by it, so nothing
@@ -200,9 +213,21 @@ fn is_runtime(program: &Path) -> bool {
 pub(crate) enum Event {
     /// It was opened again.
     Resumed,
+    /// It took the place of one that was cleared.
+    Cleared,
     /// Somebody has written in it, or it has had a turn all the same.
     Written,
     Other,
+}
+
+impl Event {
+    fn leaves_by(self) -> Option<LeftBy> {
+        match self {
+            Event::Cleared => Some(LeftBy::Clear),
+            Event::Resumed => Some(LeftBy::Resume),
+            Event::Written | Event::Other => None,
+        }
+    }
 }
 
 impl Session {
@@ -216,6 +241,7 @@ impl Session {
             is_untouched: false,
             is_copy: false,
             again: None,
+            left_by: None,
         }
     }
 }
@@ -257,7 +283,8 @@ impl Claude {
         let last = known().remove(id).and_then(|last| last.again);
         if before.as_ref().is_none_or(|session| session.id != id) {
             // It can be resumed, and this file is another one's now.
-            if let Some(left) = before.take() {
+            if let Some(mut left) = before.take() {
+                left.left_by = event.leaves_by();
                 write(&folder, &past(&left.id), &left)?;
             }
             // It may have been at several. A role that it has said in one of them is its role.
@@ -293,6 +320,7 @@ impl Claude {
             waits: plugin_waits(),
             is_untouched,
             is_copy: is_app && is_in_background(),
+            left_by: None,
         };
         if found.as_ref() == Some(&new) {
             // Its age says when the session was last heard of. Written again, it could undo what `says` has just
@@ -301,6 +329,13 @@ impl Claude {
             return record?.set_modified(SystemTime::now());
         }
         write(&folder, &self.record(), &new)
+    }
+
+    /// Whether it was at the session `id` and has left it, which is closed by that.
+    pub fn has_left(self, id: &str) -> bool {
+        let is_elsewhere = self.session().is_some_and(|now| now.id != id);
+        let left = || read(&folder()?.join(past(id)))?.left_by;
+        is_elsewhere && left().is_some()
     }
 
     /// Notes the role that was said, if it is the first one of the session.
@@ -501,6 +536,13 @@ pub(crate) fn leave(id: &str, asks: &[String]) -> io::Result<()> {
     let folder = folder().ok_or(io::ErrorKind::NotFound)?;
     make(&folder)?;
     fs::write(folder.join(left_by(id)), serde_json::to_vec(asks)?)
+}
+
+/// Adds one that its hook leaves on the board. If the session goes on all the same, the hook `answers` waits for it.
+pub(crate) fn leave_too(id: &str, ask: &str) -> io::Result<()> {
+    let mut asks = left(id);
+    asks.push(ask.into());
+    leave(id, &asks)
 }
 
 pub(crate) fn left(id: &str) -> Vec<String> {

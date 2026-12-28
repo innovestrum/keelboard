@@ -90,7 +90,7 @@ The board looks after 5, 20 and 60 seconds, and then once a minute for an hour, 
 
 A session in the background counts as attended, although Claude Code says that nobody is there: it stays after its turn, its hooks wait for the next answer, and once Claude Code has stopped it, after about an hour, the board wakes it again.
 
-A question at the end of a message that a crash has left on the board goes when its session is woken with another answer: its hook has ended, and nobody would hear of an answer. An answered one stays.
+A question at the end of a message stays on the board when its session is closed, [for up to three days](0024-every-question-on-the-board.md#the-session-is-closed-217) (#217). It goes when its session is woken with another answer: its hook has ended, and nobody would hear of an answer. An answered one stays.
 
 ### Sessions of the desktop app (#216)
 

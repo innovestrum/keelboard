@@ -39,6 +39,7 @@ mod whose;
 
 pub use crate::templates::file::MAX_TEMPLATE_BYTES;
 pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
+pub(crate) use ending::Passing;
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
 pub use rules::MAX_RULE_CHARS;

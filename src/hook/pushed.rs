@@ -16,7 +16,7 @@ use super::{
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
-use crate::session::{leave, left, wait_alone, Claude, Stays};
+use crate::session::{self, leave, left, wait_alone, Claude, Stays};
 use crate::wake;
 
 /// The board may just be starting: after a restart of the computer the first session starts it.
@@ -188,7 +188,10 @@ impl Waiting {
             left
         });
         let session = &self.session;
-        let is_ours = |id: &String| left.contains(id) || Stays::of(session, id).is_some();
+        // Also what a hook has left since this one began.
+        let left_since = session::left(session);
+        let is_left = |id: &String| left.contains(id) || left_since.contains(id);
+        let is_ours = |id: &String| is_left(id) || Stays::of(session, id).is_some();
         own.retain(|ask| !has_its_own_hook(&ask.id) || is_ours(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
@@ -338,7 +341,7 @@ fn is_same(one: &OwnAsk, other: &OwnAsk) -> bool {
 }
 
 /// Whether the id is one that the hooks for Claude's questions in the chat give: `claude-`, 16 hex digits and a number.
-fn has_its_own_hook(id: &str) -> bool {
+pub(super) fn has_its_own_hook(id: &str) -> bool {
     let rest = id
         .strip_prefix(PREFIX)
         .and_then(|rest| rest.split_once('-'));
