@@ -401,6 +401,8 @@ summary { min-height: 44px; padding: var(--s) 0; color: var(--muted); cursor: po
 .news p { margin: var(--xs) 0 var(--m); }
 .news button { background: var(--card); }
 #backups p:last-child { margin-bottom: 0; }
+/* What has become of the ask that was open before this one. */
+#led { font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 #news-bar { position: fixed; z-index: 1; inset: 0 0 auto; width: 100%; border-width: 0 0 1px; border-color: var(--warning); border-radius: 0; background: var(--warning-soft); }
 /* It must not cover what the owner is writing. */
 body:has(textarea:focus) #news-bar { display: none; }

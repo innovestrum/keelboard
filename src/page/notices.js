@@ -7,6 +7,25 @@ const TRIED_AGAIN = new Set(["notWritable", "full", "failed"]);
 /** How many sign-ins the board had when this page last read it. */
 let signInsMade = null;
 
+// ---- an ask that has ended while it was open ----
+
+/** The one from which the page has led on by itself, until the owner goes on. */
+let ledFrom = null;
+
+/** What has become of it, in the words of its card, with the way to it. */
+const ledWords = (card) => (card.gone ? refused("not_found")[0] : card.closed ? card.fate() : t("tag.crossed"));
+
+function showLed() {
+  const line = byId("led");
+  line.hidden = !ledFrom || !signIn || place().archive;
+  if (line.hidden) return;
+  const { ask, closed, gone } = ledFrom;
+  const title = quoted(ask.title);
+  const way = gone ? title : el("a", { href: closed ? archiveAddress(ask.id) : `#${ask.id}` }, title);
+  // Filled anew only with other words, or a link would lose the focus.
+  if (line.textContent !== `${ask.title}: ${ledWords(ledFrom)}`) line.replaceChildren(way, `: ${ledWords(ledFrom)}`);
+}
+
 // ---- a sign-in the owner hasn't seen ----
 
 /** How many sign-ins outside this browser has told of at home. For the others the board knows it. */

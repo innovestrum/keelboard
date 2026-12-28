@@ -49,10 +49,10 @@ function goProject(key) {
 }
 
 /** The project has nothing to show, and its place says so. */
-function openNothing() {
-  openCard(null);
+function openNothing(takesFocus = true, byItself = false) {
+  openCard(null, byItself);
   nameAsk(null);
-  byId("nothing").focus({ preventScroll: true });
+  if (takesFocus) byId("nothing").focus({ preventScroll: true });
 }
 
 function stepProject(by) {

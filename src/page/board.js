@@ -27,8 +27,8 @@ function add(ask) {
   return card;
 }
 
-/** Shows this ask in place of the one before, which keeps all that was marked. */
-function openCard(card) {
+/** Shows this ask in place of the one before, which keeps all that was marked. `byItself`: the owner had no hand in it. */
+function openCard(card, byItself = false) {
   const before = opened;
   asking?.arm(false);
   if (before === card) {
@@ -37,6 +37,8 @@ function openCard(card) {
     return;
   }
   opened = card;
+  if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
+  showLed();
   before?.toggle(false);
   card?.toggle(true);
   if (card) noteOpened(card, before);
@@ -81,7 +83,7 @@ function showNothing() {
 }
 
 /** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
-function goToCard(card) {
+function goToCard(card, byItself) {
   if (place().archive) {
     // It has ended since the owner went there, and with this it goes from the open ones.
     if (card.done) {
@@ -90,7 +92,7 @@ function goToCard(card) {
     }
     goTo("", true);
   }
-  openCard(card);
+  openCard(card, byItself);
   nameAsk(card);
   // In one column the page may stand anywhere.
   const { top } = card.root.getBoundingClientRect();
@@ -127,6 +129,44 @@ function goToEnd(these) {
   leftAt.delete(projectOf(opened.ask));
   openNothing();
 }
+
+/** Whether the owner is at the page, or may be in the chat or at another tab. */
+const isInFront = () => !document.hidden && document.hasFocus();
+
+/** When the page has led on by itself last: a press on its way was meant for the ask before. */
+let ledAt = -Infinity;
+
+/**
+ * The open ask was there to be answered and isn't any more, though nobody has answered it here: to the one that
+ * replaces it, or else as after sending. It waits while the owner is in a text, a template, the full window or the
+ * archive, or is about to remove an ask. `focused` had the focus before the board was read. `wasLost`: the answer from here has arrived after all.
+ */
+function leadOn({ wasLost }, focused) {
+  if (place().archive) return false;
+  if (fullStage() || (isInFront() && (asking || isText(focused) || focused.matches(".stage .frame")))) return false;
+  const from = opened;
+  const newer = [...cards.values()].find((card) => card.ask.id === from.ask.replacedBy && isListed(card) && card.needsOwner);
+  const next = newer ?? nextAfter(from) ?? leftAfter(from);
+  const isAtIt = focused === document.body || from.holds(focused);
+  ledFrom = wasLost ? null : from;
+  ledAt = performance.now();
+  if (!next) openNothing(isAtIt, true);
+  else if (isAtIt) goToCard(next, true);
+  else {
+    openCard(next, true);
+    nameAsk(next);
+  }
+  // In one column it stands above the ask.
+  if (isAtIt) byId("led").scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+/** The open ask that is over, while the page can't lead on from it yet. */
+let over = null;
+/** The open ask as it stands before the board is read. */
+const openedNow = () => opened && { card: opened, needsOwner: opened.needsOwner, done: opened.done, wasLost: opened.told === "lost" };
+/** It is over since, and the owner hasn't come to it when it was. What they have taken back they can still put back there. */
+const isOver = ({ card, needsOwner, done }) => card === opened && !card.needsOwner && !card.undo && (card === over || needsOwner || (!done && card.done));
 
 /** What opens in place of `from` when none waits: the next that needs the owner in another way. */
 function nearest(from) {
@@ -230,6 +270,7 @@ function showBoard(board) {
   showArchive(board);
   arrived = false;
   showNothing();
+  showLed();
   count();
   if (board.signIns) {
     showSignIns(board.signIns);
@@ -243,6 +284,8 @@ function showBoard(board) {
 
 function showAsks({ asks, answers, listening = {} }) {
   const fresh = [];
+  const before = openedNow();
+  const focused = document.activeElement;
   for (const ask of asks) {
     const known = cards.get(keyOf(ask));
     // Its own reply says more than this board, which may be older than the answer.
@@ -263,7 +306,12 @@ function showAsks({ asks, answers, listening = {} }) {
   dropGone(asks);
   tellWhoListens();
   if (!started) bringBackDrafts(asks);
-  else if (fresh.length) announce(t("list.new", { titles: fresh.join(", ") }));
+  else {
+    over = before && isOver(before) && !leadOn(before, focused) ? opened : null;
+    const led = ledFrom && ledFrom === before?.card ? `${ledFrom.ask.title}: ${ledWords(ledFrom)}` : "";
+    const news = [led, fresh.length && t("list.new", { titles: fresh.join(", ") })].filter(Boolean);
+    if (news.length) announce(news.join(" "));
+  }
   if (arrived) {
     tidy();
     leaveEmptyRole();
@@ -346,7 +394,7 @@ function bringBackDrafts(asks) {
 function openFirst() {
   const all = ordered().filter(isListed);
   const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => card.needsOwner].map((is) => all.find(is)).find(Boolean);
-  openCard(first ?? null);
+  openCard(first ?? null, true);
 }
 
 /** An update must not throw the keyboard back to the top of the page. */

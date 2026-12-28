@@ -307,6 +307,10 @@ function pressed(event) {
     opened.part.heading.focus({ preventScroll: true });
     return;
   }
+  if (event.timeStamp - ledAt < UNREAD && !ASK_KEYS.includes(name)) {
+    event.preventDefault();
+    return;
+  }
   // Held down, or pressed twice, it doesn't go on where it has led.
   if (code === "Space" && (event.repeat ? isSpaceHeldBack : event.timeStamp - ledOnAt < UNREAD)) {
     event.preventDefault();
@@ -329,6 +333,13 @@ function pressed(event) {
   act(event);
 }
 window.addEventListener("keydown", pressed);
+
+// The same with a mouse or a finger: what lay under it has given way to another ask.
+window.addEventListener("click", (event) => {
+  if (!event.isTrusted || event.timeStamp - ledAt >= UNREAD || !opened?.root.contains(event.target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+}, true);
 
 /**
  * A browser may press a button only when Space comes up again. So that does nothing if it was held back on its way

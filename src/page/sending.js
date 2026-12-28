@@ -60,11 +60,11 @@ async function deliver(these, byItself = false) {
     showSent();
   });
   if (!signIn) return;
-  // To another ask the owner has gone meanwhile, and by themselves.
-  const hasStayed = opened === from;
-  // By itself it leads to no other ask: they may be reading.
-  if (!byItself) goOnFrom(all);
-  if (hasStayed) goToEnd(all.map(({ card }) => card));
+  if (opened === from) {
+    // By itself it leads to no other ask: the owner may be reading.
+    if (!byItself) goOnFrom(all);
+    goToEnd(all.map(({ card }) => card));
+  } else if (!byItself) tidy(); // They have gone to another one meanwhile, and stay there.
   announce(outcomeWords());
   readAgain();
 }

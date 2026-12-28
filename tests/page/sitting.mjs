@@ -11,7 +11,7 @@ const NOTHING = `(byId("nothing").offsetParent ? byId("nothing").innerText.repla
 const EMPTY = "There is no open ask. A new one comes in here by itself.";
 const BUSY = { status: 503, body: `{"code":"busy"}` };
 
-export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, SEND }) {
+export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }) {
   const go = (page, id) => page.get(`goToCard(${cardOf(id)})`);
   const ATTENDED = `[${NOTHING}, ${OPENED}, document.activeElement.id, location.hash]`;
   const isEnd = [EMPTY, null, "nothing", ""];
@@ -251,13 +251,18 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
 
     async "what the owner does while an answer is on its way, and a request that failed on an answered ask, end no sitting"() {
       const page = await boardOf([["one"], ["two"]]);
+      /** The reply to these calls comes once this is called. */
+      const holdUp = async (calls) => {
+        let release;
+        const held = new Promise((done) => (release = done));
+        await page.intercept(calls, () => held.then(() => null));
+        return release;
+      };
       await page.get(`${cardOf("two")}.pick("a")`);
       await go(page, "two");
       await sendAll(page);
       await page.until("the other one is open", `${OPENED} === "one"`);
-      let release;
-      const held = new Promise((done) => (release = done));
-      await page.intercept("*/api/answers", () => held.then(() => null));
+      let release = await holdUp("*/api/answers");
       await page.get(`opened.pick("a")`);
       await sendAll(page);
       await page.until("it is on its way", `busy === "sending"`);
@@ -267,13 +272,39 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       await seconds(0.2);
       assert.deepEqual(await page.get(`[${OPENED}, document.activeElement === ${part("two", "heading")}]`), ["two", true], "the ask closes under the owner's hands");
 
+      // The same after a question that was sent back as the last one.
+      release = await holdUp("*/answer");
+      await page.get(`${part("two", "explain")}.click()`);
+      await page.until("it is on its way", `${cardOf("two")}.sending === "answer"`);
+      await go(page, "one");
+      await page.get("document.activeElement.blur()");
+      release();
+      await page.until("it is sent back", `${cardOf("two")}.isSentBack`);
+      await seconds(0.2);
+      assert.equal(await page.get(OPENED), "one");
+
+      // And while another one waits: the owner looks at what is on its way too.
+      await push("four");
+      await page.until("it is there", `Boolean(${cardOf("four")})`);
+      release = await holdUp("*/api/answers");
+      await page.get(`${cardOf("one")}.pick("b"); ${cardOf("two")}.pick("b")`);
+      await sendAll(page);
+      await page.until("both are on their way", `busy === "sending"`);
+      await go(page, "two");
+      release();
+      await page.until("they are sent", `${SEND} === "2 answers sent"`);
+      await seconds(0.2);
+      assert.equal(await page.get(OPENED), "two", "it leads on from where the owner has just gone");
+      await board("withdraw", { id: "four" });
+      await page.until("it has ended", `!${cardOf("four")} || ${cardOf("four")}.closed`);
+
       // Nothing is prepared in it, and still the question didn't go back.
       await page.intercept("*/answer", () => BUSY);
       await page.get(`${part("two", "explain")}.click()`);
       await page.until("it is refused", `${cardOf("two")}.told === "answer"`);
-      await page.get(`${cardOf("one")}.pick("b")`);
+      await page.get(`${cardOf("one")}.pick("a")`);
       await sendAll(page);
-      await page.until("the other one went", `${cardOf("one")}.answer.choice === "b"`);
+      await page.until("the other one went", `${cardOf("one")}.answer.choice === "a"`);
       await seconds(0.2);
       assert.deepEqual(await page.get(`[${OPENED}, ${NOTHING}, opened.part.problem.textContent !== ""]`), ["two", "", true]);
 
@@ -284,6 +315,167 @@ export function sittingChecks({ board, push, openTab, fresh, prepare, sendAll, s
       await go(page, "three");
       for (let n = 0; n < 2; n++) await page.get(`${part("three", "remove")}.click()`);
       await atEnd(page);
+      return page;
+    },
+
+    async "an ask that ends by itself while it is open gives way to the next one, and a line says what happened"() {
+      const page = await boardOf([["one"], ["two"], ["three"], ["four"]]);
+      const LED = `(byId("led").offsetParent ? byId("led").innerText : "")`;
+      const HEADED = `document.activeElement === opened?.part.heading`;
+      await board("withdraw", { id: "one" });
+      await page.until("the next one is open", `${OPENED} === "two"`);
+      assert.deepEqual(await page.get(`[${LED}, ${HEADED}, location.hash]`), ["Title one: Withdrawn by the agent just now", true, "#two"]);
+      assert.match(await page.get(`document.getElementById("announcer").textContent`), /^Title one: Withdrawn by the agent/);
+      // A press on its way was for the ask before.
+      await page.get("ledAt = performance.now() + 60_000; 0");
+      await pressAt(page, await middleOf(page, `opened.root.querySelector(".option")`));
+      assert.equal(await page.get("opened.held.choice"), null, "it marks an ask that nobody has read");
+      await page.get("ledAt = -Infinity; 0");
+      // The newer one, and not the next in the list.
+      await push("newer", { replaces: "two" });
+      await page.until("the newer one is open", `${OPENED} === "newer"`);
+      assert.equal(await page.get(LED), "Title two: Replaced by the agent just now");
+      // Answered on another device, and by the way it goes there.
+      await sendAnswer("newer", { choice: "a" });
+      await page.until("the next one is open", `${OPENED} === "three"`);
+      assert.equal(await page.get(LED), "Title newer: Answered elsewhere");
+      await page.get(`document.querySelector("#led a").click()`);
+      await page.until("it is open", `${OPENED} === "newer"`);
+      assert.equal(await page.get(LED), "", "it stays though the owner has gone on");
+
+      // The owner has opened an answered one, and it is settled then.
+      await board("settle", { id: "newer" });
+      await page.until("the next one is open", `${OPENED} === "three"`);
+      await page.get(`document.querySelector("#led a").click()`);
+      await page.until("the archive has it", `place().id === "newer"`);
+      assert.equal(await page.get(LED), "");
+      await page.get("history.back()");
+      await page.until("it is back", "!place().archive");
+      await go(page, "three");
+
+      // Something chosen and not sent stays.
+      await page.get(`opened.pick("a")`);
+      await board("withdraw", { id: "three" });
+      await page.until("it has ended", `${cardOf("three")}.closed`);
+      await readAnew(page);
+      assert.deepEqual(await page.get(`[${OPENED}, opened.part.unsent.textContent, ${LED}]`), ["three", "Keep", "Title newer: Taken on by the agent just now"]);
+      await page.get("opened.dismiss()");
+      await page.until("the next one is open", `${OPENED} === "four"`);
+      await board("withdraw", { id: "four" });
+      await atEnd(page);
+      assert.deepEqual(await page.get(`[${LED}, document.activeElement.id]`), ["Title four: Withdrawn by the agent just now", "nothing"]);
+
+      // By its link an ask that has ended shows itself.
+      await push("five");
+      const link = await openTab({ beside: page });
+      link.url = `${await page.get("location.origin")}/#four`;
+      await link.load();
+      await link.until("the archive has it", `place().id === "four" && document.getElementById("archive-title").textContent.includes("Title four")`);
+      await readAnew(link);
+      assert.equal(await link.get("place().id"), "four");
+      return page;
+    },
+
+    async "an ask that ends waits for the owner who is in its note, a template, a picture or the archive, but not for one who is away"() {
+      const page = await boardOf([["one"], ["two"], ["three"]]);
+      await push("shown", { files: [{ name: "a.png", url: await board("blob", { type: "image/png", bytes: [...png(300, 200, [0, 0, 200])] }) }] });
+      await page.until("it is there", `Boolean(${cardOf("shown")})`);
+      const ended = (id) => page.until("it has ended", `${cardOf(id)}?.closed`);
+      await page.get("opened.part.note.focus()");
+      assert.equal(await page.get("document.hasFocus()"), true);
+      await board("withdraw", { id: "one" });
+      await ended("one");
+      assert.equal(await page.get(OPENED), "one");
+      await readAnew(page);
+      await page.until("then it leads on", `${OPENED} === "two"`);
+      await page.get(`location.hash = "#archive"`);
+      await page.until("the archive shows", "place().archive");
+      await board("withdraw", { id: "two" });
+      await ended("two");
+      assert.equal(await page.get("place().archive"), true);
+      await page.get(`location.hash = ""`);
+      await page.until("the next one is open", `${OPENED} === "three"`);
+
+      await go(page, "shown");
+      await page.until("its picture shows", `opened.gallery?.can.includes("full")`);
+      await page.get(`opened.gallery.press("KeyF")`);
+      await page.until("it is full", "Boolean(fullStage())");
+      await board("withdraw", { id: "shown" });
+      await ended("shown");
+      assert.deepEqual(await page.get("[opened.ask.id, Boolean(fullStage())]"), ["shown", true]);
+      await page.press("Escape");
+      await page.until("it is closed", "!fullStage() && !history.state?.full");
+      await readAnew(page);
+      await page.until("then it leads on", `${OPENED} === "three"`);
+
+      await push("table", { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 1], ["Remove", 0]], options: ["a", "b"] } });
+      await page.until("it is there", `Boolean(${cardOf("table")})`);
+      await go(page, "table");
+      await page.until("the template runs", "opened.stage?.ready === true");
+      await page.get("opened.stage.frame.focus()");
+      await board("withdraw", { id: "table" });
+      await ended("table");
+      assert.equal(await page.get(OPENED), "table");
+      await page.get("opened.part.heading.focus()");
+      await readAnew(page);
+      await page.until("then it leads on", `${OPENED} === "three"`);
+
+      // An answer from here whose reply was lost, and which the board has: no news for the owner.
+      await push("four");
+      await page.until("it is there", `Boolean(${cardOf("four")})`);
+      await go(page, "four");
+      await page.get(`opened.pick("a")`);
+      await page.intercept("*/api/answers", async () => {
+        await sendAnswer("four", { choice: "a" });
+        return "lost";
+      });
+      await sendAll(page);
+      await page.until("it leads on", `${OPENED} === "three"`);
+      assert.equal(await page.get(`byId("led").hidden`), true);
+
+      // Away, a caret in the note holds nothing up.
+      await page.get(`document.hasFocus = () => false; opened.part.note.focus()`);
+      await board("withdraw", { id: "three" });
+      await atEnd(page);
+      return page;
+    },
+
+    async "a new ask opens by itself where none was, however the owner got there, and only within the filter"() {
+      const page = await boardOf([["one"]]);
+      await page.get(`opened.pick("a")`);
+      await sendAll(page);
+      await atEnd(page);
+      // Of two at once the first in the list, also when the page was in the background.
+      await visit(page, true);
+      await push("two");
+      await push("three");
+      await visit(page, false);
+      await page.until("the first one is open", `${OPENED} === "two"`);
+      for (const id of ["three", "two"]) await board("withdraw", { id });
+      await atEnd(page);
+      await push("four");
+      await page.until("it is open", `${OPENED} === "four"`);
+      assert.match(await page.get(`byId("led").innerText`), /^Title two: /, "what has ended before is said no more");
+      await page.get(`opened.pick("a")`);
+      await sendAll(page);
+      await atEnd(page);
+      // One that was put off elsewhere, and one that was taken out of the archive.
+      await sendAnswer("one", { choice: "later" });
+      await page.until("it is open", `${OPENED} === "one"`);
+      await page.get(`opened.pick("a")`);
+      await sendAll(page);
+      await atEnd(page);
+
+      // One of another project doesn't pull the owner there.
+      await push("cafe:one");
+      await page.until("it is open", `${OPENED} === "cafe:one"`);
+      await page.get(`goProject("")`);
+      await atEnd(page);
+      await push("cafe:two");
+      await page.until("the button counts it", `byId("nothing-next").innerText.includes("2")`);
+      assert.equal(await page.get(OPENED), null);
+      await push("five");
+      await page.until("one of its own opens", `${OPENED} === "five"`);
       return page;
     },
 

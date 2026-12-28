@@ -2399,7 +2399,8 @@ const checks = {
     await sendAnswer("two", { choice: "b" });
     await page.until("the other answer shows", `${tagged("two", "Answered: Keep")} && !${says("two", "Your answer was not saved.")}`);
 
-    await open(page, "one");
+    await page.until("the page leads on from it", expanded("one"));
+    await page.get("ledAt = -Infinity; 0");
     await click(page, "one", "Remove all");
     const form = `[${card("one")}.querySelector("input:checked")?.value ?? null, ${note("one")}]`;
     assert.deepEqual(await page.get(form), [null, ""]);
@@ -2461,7 +2462,7 @@ const checks = {
     await page.until("it is sent", tagged("one", "Answered: Remove them all"));
     await open(page, "one");
     await board("settle", { id: "one" });
-    await page.until("it is settled", says("one", "Taken on by the agent"));
+    await page.until("it is settled", `${expanded("two")} && ${tagged("one", "Answered: Remove them all")}`);
     await reopenElsewhere("one");
     await page.until("it is open", tagged("one", "Reopened"));
     await open(page, "one");
@@ -2491,6 +2492,9 @@ const checks = {
     await open(page, "one");
     await push("one", { options: SWAPPED });
     await board("settle", { id: "one" });
+    // The page has led on from it, and the owner goes back.
+    await page.until("it has ended", `opened === null && byId("led").innerText.startsWith("Title one: ")`);
+    await open(page, "one");
     const marked = (root) => `Boolean(${root}.querySelector("input:checked"))`;
     await page.until("it is taken on", says("one", "Taken on by the agent"));
     assert(await page.get(tagged("one", "Answered before the question changed")));
@@ -2743,8 +2747,7 @@ const checks = {
     // One that another browser removes doesn't vanish under the owner's eyes either.
     await open(page, "three");
     await board("remove", { id: "three" });
-    await page.until("it says so", `${says("three", "Removed by you just now")} && ${tagged("three", "Removed")}`);
-    assert(await page.get(expanded("three")), "it closed under the owner's eyes");
+    await page.until("it says so", `${expanded("two")} && ${tagged("three", "Removed")} && byId("led").innerText === "Title three: Removed by you just now"`);
 
     await comeBack(page);
     await page.until("they are in the archive only", `!${card("one")} && !${card("three")}`);
@@ -2836,7 +2839,9 @@ const checks = {
     const hostile = "Keep <img src=x onerror=pwn()> them";
     await relay("one", { choice: "a", quote: hostile, link: "http://chat.example/7", record: "docs/log.md" });
     const put = "The agent engineering has put an answer here that you gave elsewhere.";
-    await page.until("the open ask says so", says("one", `${put} If you gave none, reopen the ask in the archive.`));
+    await page.until("the page leads on from it", expanded("two"));
+    await open(page, "one");
+    await page.until("the ask says so", says("one", `${put} If you gave none, reopen the ask in the archive.`));
     assert(await page.get(says("one", "Relayed by the agent engineering just now")));
     assert(await page.get(says("one", "Your words, as the agent engineering quotes them")));
     await relay("two", { quote: "Neither", link: "javascript:pwn()" });
@@ -3588,7 +3593,7 @@ Object.assign(checks, endedChecks({ board, push, openTab, fresh, prepare, sendAl
 
 Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, sendAnswer, seconds, away, SEND, NOTE }));
 
-Object.assign(checks, sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, SEND }));
+Object.assign(checks, sittingChecks({ board, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }));
 
 Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 

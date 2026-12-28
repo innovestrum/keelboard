@@ -1108,7 +1108,7 @@ class Card {
       const next = nextAfter(this);
       if (next && this.expanded && !focusElsewhere([this])) goToCard(next);
       // A question that was sent back is an answer too, and may be the last one.
-      else if (!next && choice === null && !focusElsewhere([this])) goToEnd([this]);
+      else if (!next && choice === null && this.expanded && !focusElsewhere([this])) goToEnd([this]);
       tidy();
     }
     readAgain();
