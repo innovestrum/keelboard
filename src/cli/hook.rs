@@ -39,20 +39,22 @@ have left. tell-rule tells a subagent the first of the two.
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
 ask-user-question puts Claude's questions on the board, waits, and prints the owner's answers once all are
-there. Otherwise it prints nothing, and the chat's answer counts. Keep --wait below the hook's own timeout,
-so that there is time to take the asks back.
+there. If the owner puts one off, it prints those that are there, and the rest stays on the board. Otherwise
+it prints nothing, and the chat's answer counts. Keep --wait below the hook's own timeout, so that there is
+time to take the asks back.
 
 chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
 turn it takes back what is left. A question in a text it takes back once the owner writes in the chat, or
-the session is over.
+the session is over. What the owner has put off stays. After a dialog that ended so, it tells Claude.
 
 question-in-text puts a question that ends a message of Claude's on the board and waits, in the background. If
-the owner answers there, it says so on standard error and ends with exit code 2, which wakes Claude. In any
-other case the exit code is 0.
+the owner answers there, or puts it off, it says so on standard error and ends with exit code 2, which wakes
+Claude. In any other case the exit code is 0.
 
 answers waits, in the background too, for what the owner says to the asks that this session has put on the
-board itself, and wakes Claude with it in the same way. It changes none of them. One waits for each session,
-and it ends once none of its asks is open. While the agent waits with `inbox --wait`, it leaves that to it.
+board itself, and to questions that they have put off, and wakes Claude with it in the same way. It changes
+none of them. That one is put off it says once. One waits for each session, and it ends once none of its asks
+is open. While the agent waits with `inbox --wait`, it leaves the answers to that.
 
 pane reads nothing. It prints where the board is and the words for the pane beside the chat, or nothing if there
 is to be none.

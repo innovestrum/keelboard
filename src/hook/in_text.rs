@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    cut, ignore_refusal, is_put_off_with_a_note, left_at, line_for, short_hash, Asked, Call, Left,
+    cut, ignore_refusal, later, left_at, line_for, short_hash, stays, Asked, Call, Left, OnLater,
     Round, State, CALL, PREFIX,
 };
 use crate::client::{Client, ClientError};
@@ -45,7 +45,11 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
         // In one write: without the new one the board keeps the older one.
         question.asked.ask["replaces"] = older.into();
     }
-    let round = Round::new(client.within(CALL), &call, vec![question.asked])?;
+    let is_waited_for = client.is_waited_for();
+    let mut round = Round::new(client.within(CALL), &call, vec![question.asked])?;
+    if is_waited_for {
+        round.later = OnLater::Wakes;
+    }
     let round = Arc::new(round);
     if is_in_app() {
         let round = Arc::clone(&round);
@@ -59,6 +63,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let answered = round.wait(cursor, until)?;
     let answer = answered.iter().find_map(|ask| match &ask.state {
         State::Answered(words) => Some(for_claude(ask, words)),
+        State::PutOff(note) => Some(later::told(&[ask.left_open(note)], is_waited_for)),
         _ => None,
     });
     answer.ok_or(Left::NoQuestion)
@@ -137,7 +142,7 @@ fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
     let client = client.within(TAKE_BACK);
     let until = Instant::now() + 2 * TAKE_BACK;
     let mut done = Ok(());
-    for ask in asks.iter().filter(|ask| !is_put_off_with_a_note(ask)) {
+    for ask in asks.iter().filter(|ask| !stays(ask, &call.session)) {
         if Instant::now() > until {
             return Err(Left::Slow);
         }
@@ -292,7 +297,7 @@ fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
 
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
 /// question that it comes back to while it waits. Returns the one before it, whose place it takes: the board has only
-/// the session's last. One that the owner has put off with a note stays, for no agent would read that note any more.
+/// the session's last. One that the owner has put off stays.
 fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<String>, Left> {
     let Question { asked, beside, .. } = question;
     let mine = client.mine()?;
@@ -316,7 +321,7 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Option<
         if id != asked.id && is_same && !is_other {
             return Err(Left::IsUp);
         }
-        if id != asked.id && ask["state"] != "answered" && !is_put_off_with_a_note(&ask) {
+        if id != asked.id && ask["state"] != "answered" && !stays(&ask, &call.session) {
             before = Some(id.to_owned());
         }
     }

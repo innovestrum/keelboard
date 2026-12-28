@@ -17,10 +17,12 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::asker::{name, Said, MAX_THERE};
 use crate::config::{home_folder, is_attended, is_in_background, plugin_project, plugin_waits};
 use crate::project;
+use crate::store::is_id;
 
 /// No key of a project has a `_`.
 const FOLDER: &str = "_sessions";
@@ -509,6 +511,44 @@ pub(crate) fn left(id: &str) -> Vec<String> {
 
 fn left_by(id: &str) -> String {
     format!("left-{}", plain(id))
+}
+
+/// Notes that the session has heard that the owner answers this ask later. The hook that had put it up is gone, and those
+/// that wait from now on wait for this one too. The file has nothing in it, and it outlives the board and the session.
+pub(crate) fn put_off(id: &str, ask: &str) -> io::Result<()> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    let file = put_off_by(id, ask).ok_or(io::ErrorKind::InvalidInput)?;
+    make(&folder)?;
+    File::create(folder.join(file)).map(drop)
+}
+
+pub(crate) fn is_put_off(id: &str, ask: &str) -> bool {
+    let file = folder().zip(put_off_by(id, ask));
+    file.is_some_and(|(folder, file)| folder.join(file).exists())
+}
+
+/// The ask's id is the board's word.
+fn put_off_by(id: &str, ask: &str) -> Option<String> {
+    is_id(ask).then(|| format!("{}.{ask}.off", plain(id)))
+}
+
+/// Leaves something for the next hook on the same call of a tool, where the board may be away.
+pub(crate) fn hand_on(id: &str, call: &str, said: &Value) -> io::Result<()> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    fs::write(folder.join(handed_by(id, call)), said.to_string())
+}
+
+/// Once.
+pub(crate) fn handed_on(id: &str, call: &str) -> Option<Value> {
+    let file = folder()?.join(handed_by(id, call));
+    let said = fs::read(&file).ok()?;
+    let _ = fs::remove_file(file);
+    serde_json::from_slice(&said).ok()
+}
+
+fn handed_by(id: &str, call: &str) -> String {
+    format!("{}.{}.said", plain(id), plain(call))
 }
 
 fn lock_file(name: &str) -> io::Result<File> {

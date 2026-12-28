@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    cut, is_from_the_page, joined, with_note, Call, Left, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX,
+    cut, is_from_the_page, joined, later, put_off_by_owner, with_note, Call, Left, Open, CALL,
+    PARENT_CHECK, PAUSE, POLL, PREFIX,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk};
 use crate::config::is_attended;
-use crate::session::{leave, left, wait_alone, Claude};
+use crate::session::{is_put_off, leave, left, put_off, wait_alone, Claude};
 use crate::wake;
 
 /// The board may just be starting: after a restart of the computer the first session starts it.
@@ -56,6 +57,8 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         claude,
         is_reached: false,
         sent: Vec::new(),
+        unnoted: Vec::new(),
+        is_opened: call.event == "SessionStart",
         left: (call.event != "SessionStart").then(|| left(&call.session)),
         session: call.session.clone(),
     };
@@ -156,6 +159,10 @@ struct Waiting {
     /// The questions of the chat that were on the board when the session was opened again, by their ids: the hooks that
     /// had put them up are gone. Known from the first reply of the board, before there can be another one.
     left: Option<Vec<String>>,
+    /// Put off, and that couldn't be noted. Told, it would be told again at the end of each turn.
+    unnoted: Vec<String>,
+    /// The session has just been opened again.
+    is_opened: bool,
 }
 
 impl Waiting {
@@ -177,13 +184,51 @@ impl Waiting {
             }
             left
         });
-        own.retain(|ask| !has_its_own_hook(&ask.id) || left.contains(&ask.id));
+        let session = &self.session;
+        let is_ours = |id: &String| left.contains(id) || is_put_off(session, id);
+        own.retain(|ask| !has_its_own_hook(&ask.id) || is_ours(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
+        }
+        let mut later = self.put_off(&own)?;
+        if std::mem::take(&mut self.is_opened) {
+            // While it was closed: no reason for a turn.
+            self.note(&mut later);
+            later.clear();
         }
         if self.is_untouched() {
             return Ok(Seen::Nothing(cursor));
         }
+        let mut news = self.news(own)?;
+        // The agent's own wait has the answers when it ends, and has told the board before it does. What is put off is in
+        // no inbox.
+        if self.claude.is_some_and(Claude::is_waiting) {
+            news.clear();
+        }
+        if news.is_empty() && later.is_empty() {
+            return Ok(Seen::Nothing(cursor));
+        }
+        if parent_id() != self.parent {
+            // Nobody is left to wake, and the answer is still to be had.
+            return Err(Left::NoSession);
+        }
+        let mut texts = self.tell(news)?;
+        if !texts.is_empty() {
+            texts.push("`inbox` has it whole, and how it was given.".into());
+        }
+        // Last, for after that nothing may keep it from Claude.
+        self.note(&mut later);
+        if !later.is_empty() {
+            texts.push(later::told(&later, true));
+        }
+        Ok(match texts.is_empty() {
+            true => Seen::Nothing(cursor),
+            false => Seen::News(texts.join(" ")),
+        })
+    }
+
+    /// What the owner has decided and the session hasn't got.
+    fn news(&self, mut own: Vec<OwnAsk>) -> Result<Vec<(OwnAsk, String)>, Left> {
         own.retain(|ask| matches!(&*ask.state, "answered" | "removed"));
         own.retain(|ask| !ask.fetched || self.was_sent(ask));
         let mut news = Vec::new();
@@ -192,13 +237,13 @@ impl Waiting {
                 news.push((ask, text));
             }
         }
-        // The agent's own wait has the answers when it ends, and has told the board before it does.
-        if news.is_empty() || self.claude.is_some_and(Claude::is_waiting) {
-            return Ok(Seen::Nothing(cursor));
-        }
-        if parent_id() != self.parent {
-            // Nobody is left to wake, and the answer is still to be had.
-            return Err(Left::NoSession);
+        Ok(news)
+    }
+
+    /// Says to the board what Claude is about to get, and returns that.
+    fn tell(&mut self, news: Vec<(OwnAsk, String)>) -> Result<Vec<String>, Left> {
+        if news.is_empty() {
+            return Ok(Vec::new());
         }
         let (asks, texts): (Vec<_>, Vec<_>) = news.into_iter().unzip();
         let sent = std::mem::replace(&mut self.sent, asks.clone());
@@ -206,13 +251,40 @@ impl Waiting {
         let is_new = |ask: &OwnAsk| new.contains(&ask.id) || sent.iter().any(|s| is_same(s, ask));
         let texts = asks.iter().zip(texts);
         let texts = texts.filter(|(ask, _)| is_new(ask));
-        let texts: Vec<_> = texts.map(|(_, text)| text).collect();
+        let texts = texts.map(|(_, text)| text).collect();
         self.sent.clear();
-        if texts.is_empty() {
-            return Ok(Seen::Nothing(cursor));
+        Ok(texts)
+    }
+
+    /// Those that the owner has put off and the session hasn't heard of.
+    fn put_off(&self, own: &[OwnAsk]) -> Result<Vec<Open>, Left> {
+        let mut later = Vec::new();
+        for OwnAsk { id, state, .. } in own {
+            if state != "later" || is_put_off(&self.session, id) || self.unnoted.contains(id) {
+                continue;
+            }
+            let read = self.client.read(id)?;
+            if let Some(note) = put_off_by_owner(&read["answer"]) {
+                let title = read["ask"]["title"].as_str().unwrap_or_default();
+                later.push(Open {
+                    title: title.into(),
+                    id: id.clone(),
+                    note,
+                });
+            }
         }
-        let more = "`inbox` has it whole, and how it was given.";
-        Ok(Seen::News(format!("{} {more}", texts.join(" "))))
+        Ok(later)
+    }
+
+    /// Notes that the session hears of these, and leaves in `later` those of which it may.
+    fn note(&mut self, later: &mut Vec<Open>) {
+        later.retain(|ask| {
+            let is_noted = put_off(&self.session, &ask.id).is_ok();
+            if !is_noted {
+                self.unnoted.push(ask.id.clone());
+            }
+            is_noted
+        });
     }
 
     fn was_sent(&self, ask: &OwnAsk) -> bool {
@@ -264,7 +336,7 @@ fn news_of(client: &Client, ask: &OwnAsk) -> Result<Option<String>, ClientError>
 }
 
 /// The option as Claude knows it, with what the owner has added, or that alone.
-fn words_of(answer: &Value) -> String {
+pub(super) fn words_of(answer: &Value) -> String {
     let more = [&answer["note"], &answer["words"]];
     let more: Vec<_> = more.into_iter().filter_map(Value::as_str).collect();
     let more = more.join(" / ");
