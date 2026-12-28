@@ -5,6 +5,7 @@
 - Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
 - Changed by #216, accepted (owner, 2026-12-27, [#216 decision](https://github.com/innovestrum/keelboard/issues/216#issuecomment-8119312079)): [a closed session of the desktop app is woken too](#sessions-of-the-desktop-app-216), and the board ends it in the background once its turn is over. Tried in the owner's app before the merge, a woken session had more rights than before, so [the board now gives it its mode](#what-a-woken-session-may-do)
 - #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)), tells an open session of "Later". A closed one still isn't woken by it
+- Changed by #226, accepted (owner, 2026-12-28, on the board, q226-1, [recorded](https://github.com/innovestrum/keelboard/issues/226#issuecomment-8148030446)): a woken session of the desktop app [edits in the project's folder](#where-a-session-of-the-app-edits-226), and not in a worktree
 - Builds on: [0018](0018-claude-code-plugin.md), [0020](0020-trace-of-an-answer.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -48,7 +49,7 @@ A failed wake isn't repeated, and a changed answer is a new one. One that the ow
 ### What is started, and with what
 
 - **The session's id, folder, conversation and program come only from `~/.keelboard/_sessions`,** which the plugin's hooks write. A call can name a session, and nothing more about it: an unknown one is never started. The id has to look like one of Claude Code's.
-- **Arguments go to the program directly,** without a shell. No flag but `--resume`, `--bg` and `--permission-mode`, the last with one of the six modes that Claude Code has, never with a text from elsewhere.
+- **Arguments go to the program directly,** without a shell. No flag but `--resume`, `--bg`, `--permission-mode` with one of the six modes that Claude Code has, and for a session of the app `--settings` with [one fixed text](#where-a-session-of-the-app-edits-226). Never a text from elsewhere.
 - **The prompt is one fixed English sentence** with the ask's id, or the number of asks. Nothing of a question or an answer is in it. The agent reads those with `inbox`, as data.
 - **The environment** is `HOME`, `PATH`, `TMPDIR`, `TZ` and `USER`, and `CLAUDE_CONFIG_DIR` if the session had one. Nothing else that the board was started with, so a key for Claude that is only in a shell's environment isn't there either. Without `USER` Claude Code doesn't find its sign-in on a Mac.
 - **The program** is the `claude` on the `PATH`, else in `~/.local/bin`, else the one that the session ran in. It is looked for each time, because an update moves it.
@@ -68,9 +69,9 @@ Which sessions: those of Claude Code in a terminal, in the desktop app or in the
 
 | Was it in the background before? | What the board does (2.1.358) |
 |---|---|
-| no | `--permission-mode <mode>`. The session keeps its id |
-| yes, and Claude Code keeps the same mode for it, and beside that at most a model and an effort | no flag: it goes on in that mode, whatever the settings say. With any flag, also the same one, it starts a copy under a new id |
-| yes, with another mode or none | `claude rm` first, which takes away what is kept and leaves the conversation, then as in the first row. Not if Claude Code has made a worktree for it, which `rm` would delete, nor if other flags are kept |
+| no | `--permission-mode <mode>`, and for one of the app the setting of [#226](#where-a-session-of-the-app-edits-226). The session keeps its id |
+| yes, and Claude Code keeps the same for it, and beside that at most a model and an effort | no flag: it goes on in that mode, whatever the settings say. With any flag, also the same one, it starts a copy under a new id |
+| yes, with another mode or none, or with the setting where it doesn't belong, or without it where it does | `claude rm` first, which takes away what is kept and leaves the conversation, then as in the first row. Not if the session has a worktree, which `rm` would delete, nor if other flags are kept. One of the app that is in a worktree in the same mode goes on without the setting |
 
 What is kept is in `respawnFlags` of `~/.claude/jobs/<id>/state.json`, a file of Claude Code's own.
 
@@ -82,7 +83,7 @@ What is kept is in `respawnFlags` of `~/.claude/jobs/<id>/state.json`, a file of
 - **What the app gives at each start is lost,** the mode aside. Less is allowed without its list of allowed tools and with no folder that was added, and the model is the one of the settings. **More is possible in two things:** its `--disallowedTools` and `--settings` keep a session away from files of the app and of Chrome's extensions, and from a few MCP servers by name. What the owner's settings deny still holds. All sessions of the app have these flags, so to refuse such sessions would be to wake none, and `docs/agents.md` says it.
 - **At a permission prompt it stops,** and nothing answers for the owner. The page says so, with the command that shows the prompt.
 - **It uses tokens** with nobody at the computer. That is what the owner asked for, and why it can be turned off.
-- **Claude Code tells a session in the background to work differently,** says its [documentation](https://code.claude.com/docs/en/agent-view): in a repository's main checkout it moves into a worktree under `.claude/worktrees/` before it edits, and it commits, pushes its branch and may open a draft pull request without asking. The permission mode still decides whether each command may run. So the sentence that wakes it ends with: being in the background allows nothing new, commit, push or open a pull request only if you would have done so anyway. That is a request to the model and no lock.
+- **Claude Code tells a session in the background to work differently,** says its [documentation](https://code.claude.com/docs/en/agent-view): in a repository's main checkout it moves into a worktree under `.claude/worktrees/` before it edits, unless it is [one of the app](#where-a-session-of-the-app-edits-226), and it commits, pushes its branch and may open a draft pull request without asking. The permission mode still decides whether each command may run. So the sentence that wakes it ends with: being in the background allows nothing new, commit, push or open a pull request only if you would have done so anyway. That is a request to the model and no lock.
 
 ### After the wake
 
@@ -116,7 +117,30 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that Claude Code has made for the session, if nothing in it is left to commit or push. The app goes on in that worktree.
 
-**After a worktree there can be two conversations.** When a session goes into a worktree, Claude Code moves the file of its conversation to that folder's project. The next wake finds it there, and as long as the app isn't used in between, that is right. When the owner's app went on, there was a second file with the same id where the first had been, with all until then, and the app wrote to that one. From then on Claude Code reads the first in the background: its job says so, not the time or the folder that it is called in. The next wake knew nothing of the ask that had been put up in the app, and what it did is not in what the app shows. Neither the file's path in place of the id nor a flag changes that, each makes a copy under a new id, and `claude rm` could delete the worktree. So **a session with two files isn't woken,** and the page says to open it in the app. That is each answer after the first turn that has edited in a repository's main folder, once the owner has gone on in the app.
+**After a worktree there can be two conversations.** When a session goes into a worktree, Claude Code moves the file of its conversation to that folder's project. The next wake finds it there, and as long as the app isn't used in between, that is right. When the owner's app went on, there was a second file with the same id where the first had been, with all until then, and the app wrote to that one. From then on Claude Code reads the first in the background: its job says so, not the time or the folder that it is called in. The next wake knew nothing of the ask that had been put up in the app, and what it did is not in what the app shows. Neither the file's path in place of the id nor a flag changes that, each makes a copy under a new id, and `claude rm` could delete the worktree. So **a session with two files isn't woken,** and the page says to open it in the app. Until #226 that was each answer after the first turn that had edited in a repository's main folder, once the owner had gone on in the app. Now it takes a session that goes into a worktree by its own choice while it is in the background, or that an older board has woken.
+
+### Where a session of the app edits (#226)
+
+**In the folder that it was opened in, as with the owner there.** Claude Code refuses `Edit` and `Write` in a repository's main checkout to a session in the background until that has gone into a worktree. Its setting `worktree.bgIsolation: "none"` turns that off, and the board gives it along: `--settings '{"worktree":{"bgIsolation":"none"}}'`. So the conversation stays in one file, each answer wakes the session, also after it has edited, and what it did lies where the owner works.
+
+**For sessions of the app only.** One of the terminal has no second file: it goes on in its worktree, with the protection.
+
+**What is given up** is that protection, which Claude Code puts between sessions at work at the same time. Two sessions of one project that are woken together write to the same folder, and to the one that the owner has open. Tried with 2.1.358:
+
+| Both at once | What came of it |
+|---|---|
+| `Edit` in different lines of one file | both are in it |
+| `Write` of the whole file that both had read | the second one is refused, "File has been modified since read" |
+| each a file of its own, then `git add -A` and a commit | the first commit has the files of both, the second one finds nothing to commit |
+| `git checkout -b` in one | the other one is on that branch too |
+
+The board doesn't make them wait for each other: open in the app, they could work in that folder at the same time as well.
+
+**The next wake.** Claude Code keeps the flag with the session (`respawnFlags`), and begins a copy if it is given one again. So the board knows its own text there, letter by letter, and goes on without a flag. Any other `--settings` is one that it doesn't know, and such a session isn't woken. If the owner goes on with a session of the app in a terminal, the setting goes at the next wake.
+
+**A session that is in a worktree by its own choice stays there,** with the setting too: Claude Code goes back into it, and refuses edits in the main checkout.
+
+The setting goes before the one of the project and of the owner, so `"worktree"` there doesn't hold for a woken session of the app. What they deny does.
 
 **Which program.** Claude Code tells no hook which one it is, so the hook asks the system for the path of its process. The app has a `claude` of its own that no `PATH` finds, and with it a session is woken where there is none in the terminal.
 
@@ -142,6 +166,7 @@ The line below an ask, which says whether an agent listens, says in place of tha
 - **To be told by a hook that the turn is over** (#216). It runs before the turn has ended, and knows nothing of the work in the background. The look costs 0.05 s of a processor.
 - **`claude -p --resume`.** Nobody sees it, no later answer reaches it, and a permission prompt ends it.
 - **A flag that allows something,** such as `--allowedTools`. It would be more than the owner has allowed. `--permission-mode` was turned down here too, as if a session went on in its own mode without it. It doesn't (#216).
+- **`worktree.bgIsolation` for all sessions, or only named in the docs** (#226). A session of the terminal is woken after an edit as it is. And with the docs only, answers would stop waking a session of the app until the owner finds that out, project by project.
 - **To carry over all flags of the app** (#216). They are in an environment that also has its keys, and they are the app's business.
 - **To ask the owner before each wake.** The answer is that already.
 - **The text of the answer in the prompt.** It would make a text of the board an instruction (0001).
@@ -176,8 +201,17 @@ The two folders were one project for keelboard, as a folder that Claude Code tru
 - **After the first trial in the owner's app,** with `defaultMode` `bypassPermissions` in the settings: a session of the app in `default` stopped at the prompt before a command; the same one, in `acceptEdits` by then, ran it; one that had gone to `plan` after its question stayed in that; one from the terminal in `default` stopped too; one in `bypassPermissions` went on in it, and didn't start where that was never agreed to. After a worktree the next answer went on in the same conversation, and one after the app had gone on in its own file woke nobody.
 - **As it is now, in the owner's app** (2026-12-27, a throwaway session in `default`, a board of its own, real presses on its page): four times closed, answered and woken, each within 4 s, in `default` although the settings say `bypassPermissions`, in one conversation, with nothing in front of the owner; ended 4 to 10 s after its turn. At a command that needed a permission it stopped, and the page said that the owner is needed. Only opened in the app, it wasn't given the answer and the page said to write "go on"; after that word it had the answer.
 
-Not tried: whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
+**Of the place of the edits (#226),** on 2026-12-28, with the real program 2.1.358, a scripted model and a home folder of its own, sessions run as the app runs them:
+
+- One session was closed, answered and woken four times, each time with an edit of the same file and a new one, and gone on with as in the app in between: one conversation file, one id, all edits in the project's folder, no worktree, ended 9 to 12 s after the answer.
+- Two sessions of one project, answered together, four times: the table [above](#where-a-session-of-the-app-edits-226).
+- One that had gone into a worktree before it was closed, and one that did so while it was awake: both were woken there again, and `Write` in the main folder was refused.
+- One that an older board had woken: without a worktree it now edits in the project's folder, with one it stays there.
+- One of the terminal, and one of the app that was gone on with in a terminal: `Write` in the main folder was refused, as before.
+- What the project's settings deny, a file and `git push`, was refused with the setting too.
+
+Not tried: a second wake after an edit in the owner's own app (#226); whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
 
 ## Compliance
 
-`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions; of the app, each reason not to end one yet, a kill before and after its end, a stop that fails, and an answer in the same moment; each mode, a missing and an unknown one, what is kept from before, a start with a limiting flag, and two conversations. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission in any other way than back to the session's own mode, a text of the board in the prompt, a stop of a session that the board hasn't started itself or that may still be at work, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.
+`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions; of the app, each reason not to end one yet, a kill before and after its end, a stop that fails, and an answer in the same moment; each mode, a missing and an unknown one, what is kept from before, a start with a limiting flag, two conversations, and the setting of #226 at the first wake, at the next ones, after an older board and in a terminal. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission in any other way than back to the session's own mode, beside the one setting of #226, a text of the board in the prompt, a stop of a session that the board hasn't started itself or that may still be at work, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.

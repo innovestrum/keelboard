@@ -1,7 +1,7 @@
 //! Claude Code as a program of this computer: where it is, whether it has a session open, and how one goes on in the
 //! background (ADR-0029). All that differs between systems stands here and in [`crate::session`], for Windows (#164).
 //! Every call is a program with its arguments, never a line for a shell. The one that says what a session may do gives
-//! it the mode that it had.
+//! it the mode that it had, and one of the app the folder that it was in.
 
 use std::env::{self, split_paths};
 use std::fs::{self, File};
@@ -32,6 +32,9 @@ const REPLIES_AT_THE_START: Duration = Duration::from_secs(4);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// Of the id of a session in the background, which is how its own id begins.
 const SHORT: usize = 8;
+/// Without it a session in the background moves into a worktree before it edits, and the app goes on in a second file
+/// of its conversation (#226).
+const IN_PLACE: &str = r#"{"worktree":{"bgIsolation":"none"}}"#;
 
 /// The program for a session, as one would find it who types `claude` today. The one that it ran in comes last: an
 /// update leaves it behind, or takes it away.
@@ -115,36 +118,57 @@ struct Job {
     worktree_path: Option<PathBuf>,
 }
 
-/// How a session gets to go on in the mode that it had.
+/// What a session is to go on with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Wanted {
+    mode: &'static str,
+    /// It edits in the folder that it was opened in. The owner has allowed that for sessions of the app only.
+    is_in_place: bool,
+}
+
+impl Wanted {
+    fn flags(self) -> Vec<&'static str> {
+        let mut flags = vec!["--permission-mode", self.mode];
+        if self.is_in_place {
+            flags.extend(["--settings", IN_PLACE]);
+        }
+        flags
+    }
+}
+
+/// How a session gets to go on with that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Way {
     /// It has never been in the background.
-    Told(&'static str),
-    /// It was, in the same mode, and Claude Code goes on in that by itself.
+    Told(Wanted),
+    /// It was, with the same, and Claude Code goes on with that by itself.
     Kept,
-    /// It was, in another one. What Claude Code keeps of that has to go first.
-    Afresh(&'static str),
+    /// It was, with something else. What Claude Code keeps of that has to go first.
+    Afresh(Wanted),
 }
 
 impl Job {
     /// `None` if it can't be said.
-    fn way(&self, mode: &'static str) -> Option<Way> {
-        let mut kept = None;
+    fn way(&self, wanted: Wanted) -> Option<Way> {
+        let mut mode = None;
+        let mut is_in_place = false;
         let mut flags = self.respawn_flags.as_ref()?.iter();
-        let mut is_known = true;
         while let Some(flag) = flags.next() {
-            match (&**flag, flags.next()) {
-                ("--permission-mode", Some(value)) => kept = Some(value),
-                ("--model" | "--effort", Some(_)) => {}
+            match (&**flag, &**flags.next()?) {
+                ("--permission-mode", value) => mode = Some(value),
+                ("--settings", IN_PLACE) => is_in_place = true,
+                ("--model" | "--effort", _) => {}
                 // It may be one that takes something away from it, or gives it more.
-                _ => is_known = false,
+                _ => return None,
             }
         }
-        match kept {
-            Some(kept) if kept == mode && is_known => Some(Way::Kept),
-            _ if is_known && self.worktree_path.is_none() => Some(Way::Afresh(mode)),
-            _ => None,
+        let has_worktree = self.worktree_path.is_some();
+        // In a worktree already, it stays there without the setting too.
+        let is_placed = is_in_place == wanted.is_in_place || (has_worktree && !is_in_place);
+        if mode == Some(wanted.mode) && is_placed {
+            return Some(Way::Kept);
         }
+        (!has_worktree).then_some(Way::Afresh(wanted))
     }
 }
 
@@ -157,14 +181,17 @@ fn way(again: &Again, session: &str) -> Option<Way> {
     if again.is_limited == Some(true) {
         return None;
     }
-    let mode = again.mode.and_then(Mode::name)?;
+    let wanted = Wanted {
+        mode: again.mode.and_then(Mode::name)?,
+        is_in_place: again.place == Place::App,
+    };
     let path = job(again, session)?;
     if matches!(path.try_exists(), Ok(false)) {
         // Of one from the terminal nobody may have seen how it was started.
         let is_seen = again.place != Place::Terminal || again.is_limited.is_some();
-        return is_seen.then_some(Way::Told(mode));
+        return is_seen.then_some(Way::Told(wanted));
     }
-    read::<Job>(&path)?.way(mode)
+    read::<Job>(&path)?.way(wanted)
 }
 
 fn job(again: &Again, session: &str) -> Option<PathBuf> {
@@ -187,21 +214,19 @@ struct InFlight {
 impl Claude<'_> {
     /// Has the session go on in the background with `prompt`. Claude Code gives it to a service of its own and ends.
     pub fn start(&self, prompt: &str) -> Result<Started, Why> {
-        let mode = match way(self.again, self.session).ok_or(Why::Rights)? {
-            Way::Told(mode) => Some(mode),
+        let wanted = match way(self.again, self.session).ok_or(Why::Rights)? {
+            Way::Told(wanted) => Some(wanted),
             Way::Kept => None,
-            Way::Afresh(mode) => {
+            Way::Afresh(wanted) => {
                 // The conversation stays.
                 if !self.does(&["rm", &self.session[..SHORT]]) {
                     return Err(Why::Rights);
                 }
-                Some(mode)
+                Some(wanted)
             }
         };
-        let mode = mode.map(|mode| ["--permission-mode", mode]);
-        let mut args = vec!["--resume", self.session, "--bg"];
-        args.extend(mode.iter().flatten());
-        args.push(prompt);
+        let flags = wanted.map(Wanted::flags).unwrap_or_default();
+        let args = [&["--resume", self.session, "--bg"], &flags[..], &[prompt]].concat();
         let (is_well, said) = self.run(&args, STARTS_WITHIN).map_err(|e| {
             eprintln!("keelboard: {} didn't start: {e}", self.program.display());
             Why::Other
@@ -408,8 +433,12 @@ mod tests {
 
     #[test]
     fn a_session_goes_on_in_its_own_mode_or_not_at_all() {
-        let way = |job: &str| serde_json::from_str::<Job>(job).unwrap().way("plan");
-        for (flags, more, wanted) in [
+        let wanted = Wanted {
+            mode: "plan",
+            is_in_place: false,
+        };
+        let way = |job: &str| serde_json::from_str::<Job>(job).unwrap().way(wanted);
+        for (flags, more, expected) in [
             (r#""--permission-mode","plan""#, "", Some(Way::Kept)),
             (
                 r#""--model","haiku","--permission-mode","plan""#,
@@ -419,10 +448,10 @@ mod tests {
             (
                 r#""--permission-mode","auto""#,
                 "",
-                Some(Way::Afresh("plan")),
+                Some(Way::Afresh(wanted)),
             ),
             // It has gone by the settings, which can say anything by now.
-            (r#""--model","haiku""#, "", Some(Way::Afresh("plan"))),
+            (r#""--model","haiku""#, "", Some(Way::Afresh(wanted))),
             // It would go with what is kept.
             (r#""--model","haiku""#, r#","worktreePath":"/w""#, None),
             (r#""--tools","Read""#, "", None),
@@ -430,9 +459,45 @@ mod tests {
             (r#""--dangerously-skip-permissions""#, "", None),
         ] {
             let job = format!(r#"{{"respawnFlags":[{flags}]{more}}}"#);
-            assert_eq!(way(&job), wanted, "{job}");
+            assert_eq!(way(&job), expected, "{job}");
         }
         assert_eq!(way("{}"), None, "nobody says what is kept");
+    }
+
+    #[test]
+    fn only_a_session_of_the_app_goes_on_in_its_own_folder_and_one_in_a_worktree_stays_there() {
+        let [same, other] = ["plan", "auto"].map(|mode| vec!["--permission-mode", mode]);
+        let own = |flags: &[&'static str]| [flags, &["--settings", IN_PLACE]].concat();
+        let more = own(&["--permission-mode", "plan", "--model", "haiku"]);
+        let foreign = [&same[..], &["--settings", r#"{"model":"haiku"}"#]].concat();
+        let (kept, afresh) = (Some("kept"), Some("afresh"));
+        // Of the app and of the terminal, and both once more in a worktree that `rm` would delete.
+        for (flags, expected) in [
+            (&own(&same), [kept, afresh, kept, None]),
+            (&more, [kept, afresh, kept, None]),
+            (&same, [afresh, kept, kept, kept]),
+            (&own(&other), [afresh, afresh, None, None]),
+            (&other, [afresh, afresh, None, None]),
+            (&foreign, [None; 4]),
+        ] {
+            let places = [
+                (true, None),
+                (false, None),
+                (true, Some("/w")),
+                (false, Some("/w")),
+            ];
+            let ways = places.map(|(is_in_place, worktree)| {
+                let job = serde_json::json!({ "respawnFlags": flags, "worktreePath": worktree });
+                let job: Job = serde_json::from_value(job).unwrap();
+                let mode = "plan";
+                job.way(Wanted { mode, is_in_place }).map(|way| match way {
+                    Way::Kept => "kept",
+                    Way::Afresh(_) => "afresh",
+                    Way::Told(_) => "told",
+                })
+            });
+            assert_eq!(ways, expected, "{flags:?}");
+        }
     }
 
     #[test]
