@@ -316,12 +316,17 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       assert.deepEqual(await page.get(`[${NAME}, ${OPENED}]`), ["Café Linden", "cafe:q1"]);
 
       // An address leads to the ask of its project, and one from before still does.
+      const leadsTo = async (address, what, isThere) => {
+        const tab = await tabAt(page, address);
+        await tab.until(what, isThere);
+        await tab.close();
+      };
       for (const [address, id] of [["#cafe:q1", "cafe:q1"], ["#q1", "q1"]]) {
-        await (await tabAt(page, address)).until("it is open", `${OPENED} === "${id}"`);
+        await leadsTo(address, "it is open", `${OPENED} === "${id}"`);
       }
       const ended = [["#cafe:old", "Title cafe:old", ""], ["#archive/old", "Title old", ""], ["#archive/bar:", "Archive: BA bar", "bar:old"], ["#archive", "Archive: GS Guest shop", "old"]];
       for (const [address, title, rows] of ended) {
-        await (await tabAt(page, address)).until(`${address} has it`, `JSON.stringify(${ARCHIVE}) === '${JSON.stringify([title, rows])}'`);
+        await leadsTo(address, `${address} has it`, `JSON.stringify(${ARCHIVE}) === '${JSON.stringify([title, rows])}'`);
       }
       return page;
     },
