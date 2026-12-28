@@ -1,75 +1,89 @@
 <!doctype html>
-<title>The front of a house in several colours, between its neighbours, by day and in the evening. One option for each colour</title>
+<title>The front of a house in two to four colours beside each other, and all of them get dark together. One option for each colour, whose detail says in a few words how it looks in the evening</title>
 <script type="application/json" id="example">
-{"sign": "Music school", "colours": [{"option": "a", "wall": "#2f5f53", "trim": "#f2e8d3"}, {"option": "b", "wall": "#e0a83c", "trim": "#4a2f1b"}],
-  "neighbours?": ["#a8654c", "#b9bcc0"], "texts": {"day": "By day", "evening": "In the evening"}}
+{"sign": "Music school", "colours": [{"option": "a", "day": "#2f6b57", "evening": "#141c2c"}, {"option": "b", "day": "#e9b13f", "evening": "#d0962c"}],
+  "texts": {"day": "By day", "evening": "In the evening"}}
 </script>
 <style>
-  :root { --night: 0; }
-  svg { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
-  .wall { fill: var(--wall); }
-  .trim { fill: var(--trim); }
-  .dusk { fill: #101a3c; opacity: calc(var(--night) * .64); mix-blend-mode: multiply; }
-  .light { opacity: var(--night); }
-  .sign { font-size: 21px; font-weight: 700; text-anchor: middle; fill: var(--wall); }
-  .when { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; }
-  .when input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
-  .picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-  .picks i { display: block; height: 20px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 6px; }
-  @media (max-width: 460px) { .picks { grid-template-columns: 1fr; } .picks > div { display: grid; grid-template-columns: 28px 1fr; gap: 8px; } .picks i { height: auto; margin: 0; } }
+  /* Each colour goes from its day to its evening. */
+  svg { display: block; width: 100%; height: auto; --night: calc(var(--dark) * 100%); }
+  .sky { fill: color-mix(in srgb, #1a2035 var(--night), #bfdcee); }
+  .road { fill: color-mix(in srgb, #242831 var(--night), #858b92); }
+  .wall { fill: color-mix(in srgb, var(--evening) var(--night), var(--day)); }
+  .trim { fill: color-mix(in srgb, #3b404d var(--night), #f6f1e6); }
+  .glass { fill: color-mix(in srgb, #232a3c var(--night), #cfe0e6); }
+  .lit { fill: color-mix(in srgb, #ffd98a var(--night), #cfe0e6); }
+  text { font-size: 21px; font-weight: 700; text-anchor: middle; }
+  #fronts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .front { display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  .front:first-child svg { border-radius: 12px 0 0 12px; }
+  .front:last-child svg { border-radius: 0 12px 12px 0; }
+  .says { flex: 1; box-sizing: border-box; width: calc(100% - 10px); margin: 10px 5px 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+  [aria-pressed=true] .says { border-color: var(--accent); background: var(--soft); }
+  .says b, .says small, .says span { display: block; }
+  .says b { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+  .says small { color: var(--ok); font-size: 14px; }
+  .says span { color: var(--muted); font-size: 14px; }
+  .when { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+  .when input { flex: 1; min-width: 0; height: 32px; margin: 0; accent-color: var(--accent); }
+  @media (max-width: 460px) { .says { width: calc(100% - 6px); margin-inline: 3px; padding: 8px; } }
 </style>
-<svg viewBox="0 0 520 250" role="img">
-  <defs><radialGradient id="glow"><stop offset="0" stop-color="#ffd98a" stop-opacity=".75"/><stop offset="1" stop-color="#ffd98a" stop-opacity="0"/></radialGradient></defs>
-  <path fill="#bfdcee" d="M0 0h520v250H0z"/>
-  <path id="left" d="M0 62h128v158H0z"/><path id="right" d="M392 40h128v180H392z"/>
-  <path fill="#5b4a44" d="M0 62 L20 38 H128 V62z"/><path fill="#6a6f76" d="M392 40h128v-10H392z"/>
-  <g fill="#dfe8ec" stroke="#fff" stroke-width="4"><path d="M22 86h32v42H22zM76 86h32v42H76zM22 154h32v42H22zM76 154h32v66H76z"/><path d="M412 64h32v42h-32zM468 64h32v42h-32zM412 138h32v42h-32zM468 138h32v82h-32z"/></g>
-  <path class="wall" d="M128 34h264v186H128z"/>
-  <path class="trim" d="M122 26h276v12H122zM122 112h276v6H122zM128 212h264v8H128z"/>
-  <path class="trim" d="M158 50h44v52h-44zM238 50h44v52h-44zM318 50h44v52h-44zM142 126h86v76h-86zM292 126h86v76h-86zM240 126h40v94h-40z"/>
-  <path fill="#cfe0e6" d="M163 55h34v42h-34zM243 55h34v42h-34zM323 55h34v42h-34zM147 151h76v46h-76zM297 151h76v46h-76z"/>
-  <path class="wall" d="M245 131h30v89h-30z"/><path fill="#cfe0e6" d="M250 154h20v26h-20z"/>
-  <path fill="#6d7278" d="M0 220h520v30H0z"/><path fill="#a9adb2" d="M0 220h520v7H0z"/>
-  <path fill="#34383d" d="M429 122h4v100h-4zM422 108h18v16h-18z"/>
-  <path class="dusk" d="M0 0h520v250H0z"/>
-  <g class="light">
-    <path fill="#ffd98a" d="M163 55h34v42h-34zM243 55h34v42h-34zM147 151h76v46h-76zM297 151h76v46h-76zM24 88h28v38H24zM470 66h28v38h-28zM424 110h14v12h-14zM250 154h20v26h-20z"/>
-    <circle cx="431" cy="116" r="62" fill="url(#glow)"/><ellipse cx="185" cy="206" rx="70" ry="30" fill="url(#glow)"/><ellipse cx="335" cy="206" rx="70" ry="30" fill="url(#glow)"/>
-  </g>
-  <g fill="#23262b"><path d="M156 197v-33h12v15h10v5h-3v13zM184 197v-9h15v9h-3v-5h-9v5z"/><circle cx="194" cy="165" r="5"/><path d="M178 178l12-6q9-2 9 6v11h-11v-9l-9 2z"/><circle cx="318" cy="163" r="5"/><path d="M311 197v-19q0-8 7-8t7 8v19zM324 174l14-5 1 3-14 6zM349 197v-20l-9-12 3-2 9 12v22z"/></g>
-  <path class="trim" d="M142 122h236v27H142z"/><text class="sign" x="260" y="143"></text>
-</svg>
-<div class="when"><span id="day"></span><input id="slider" type="range" min="0" max="100" value="0"><span id="evening"></span></div>
-<div class="picks"></div>
+<div id="fronts"></div>
+<div class="when"><span id="day"></span><input id="slider" type="range" min="0" max="100" value="100"><span id="evening"></span></div>
+<template>
+  <button type="button" class="front">
+    <svg viewBox="0 0 200 270" aria-hidden="true">
+      <path class="sky" d="M0 0h200v270H0z"/><path class="road" d="M0 242h200v28H0z"/>
+      <path class="wall" d="M16 34h168v208H16z"/>
+      <path class="trim" d="M10 24h180v12H10zM34 52h54v62H34zM112 52h54v62h-54zM24 128h152v34H24zM30 172h34v70H30zM76 172h94v58H76z"/>
+      <path class="glass" d="M39 57h44v52H39zM117 57h44v52h-44z"/>
+      <path class="wall" d="M35 177h24v65H35z"/><path class="lit" d="M81 177h84v48H81z"/>
+      <path fill="#23262b" d="M92 225v-34h12v15h12v5h-3v14zM124 225v-9h15v9h-3v-5h-9v5zM118 206l12-6q9-2 9 6v11h-11v-9l-9 2z"/><circle fill="#23262b" cx="134" cy="193" r="5"/>
+      <text class="wall" x="100" y="152"></text>
+    </svg>
+    <span class="says"><b><kb-key></kb-key></b><small></small><span></span></span>
+  </button>
+</template>
 <script>
   const byId = (id) => document.getElementById(id);
-  const { sign, colours, neighbours = ["#a8654c", "#b9bcc0"], texts } = ask.data;
-  const slider = byId("slider"), house = document.querySelector("svg");
+  const { sign, colours, texts } = ask.data;
+  const slider = byId("slider"), fronts = byId("fronts");
 
-  function show() {
-    // Before a press the house has the colour that the agent recommends.
-    const seen = [ask.current.choice, ask.recommended].map((key) => colours.find((one) => one.option === key)).find(Boolean) ?? colours[0];
-    house.style.setProperty("--wall", seen.wall);
-    house.style.setProperty("--trim", seen.trim);
-    house.style.setProperty("--night", slider.value / 100);
-    house.setAttribute("aria-label", `${sign}: ${ask.options.find((option) => option.key === seen.option)?.label ?? seen.option}`);
+  for (const { option, day, evening } of colours) {
+    const front = document.querySelector("template").content.firstElementChild.cloneNode(true);
+    const { label = option, detail = "" } = ask.options.find(({ key }) => key === option) ?? {};
+    front.style.setProperty("--day", day);
+    front.style.setProperty("--evening", evening);
+    front.dataset.option = option;
+    front.querySelector("text").textContent = sign;
+    front.querySelector("kb-key").setAttribute("option", option);
+    front.querySelector("b").append(label);
+    front.querySelector("small").textContent = option === ask.recommended ? ask.labels.recommended : "";
+    front.querySelector(".says span").textContent = detail;
+    front.onclick = () => { ask.answer({ choice: option }); mark(); };
+    fronts.append(front);
   }
+  const mark = () => { for (const front of fronts.children) front.setAttribute("aria-pressed", front.dataset.option === ask.current.choice); };
+  const show = () => fronts.style.setProperty("--dark", slider.value / 100);
 
-  for (const { option, wall } of colours) {
-    const pick = document.createElement("div"), colour = document.createElement("i"), button = document.createElement("kb-pick");
-    colour.style.background = wall;
-    button.setAttribute("option", option);
-    button.addEventListener("click", show);
-    pick.append(colour, button);
-    document.querySelector(".picks").append(pick);
-  }
-  byId("left").style.fill = neighbours[0];
-  byId("right").style.fill = neighbours[1];
-  document.querySelector(".sign").textContent = sign;
   for (const id of ["day", "evening"]) byId(id).textContent = texts[id];
   slider.setAttribute("aria-label", `${texts.day} – ${texts.evening}`);
-  slider.oninput = show;
   ask.covers = colours.map((one) => one.option);
-  ask.onchange = show;
+  ask.onchange = mark;
+  mark();
   show();
+
+  const WAIT = 1200, DUSK = 1800;
+  let began, isOver = matchMedia("(prefers-reduced-motion: reduce)").matches || Boolean(ask.current.choice);
+  /** Once from the day to the evening, until the owner takes the slider. */
+  function play(now) {
+    if (isOver) return;
+    began ??= now;
+    slider.value = Math.max(0, now - began - WAIT) / DUSK * 100;
+    show();
+    if (now - began < WAIT + DUSK) requestAnimationFrame(play);
+  }
+  slider.onpointerdown = slider.onkeydown = () => { isOver = true; };
+  slider.oninput = () => { isOver = true; show(); };
+  requestAnimationFrame(play);
 </script>

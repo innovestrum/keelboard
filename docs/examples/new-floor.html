@@ -1,122 +1,96 @@
 <!doctype html>
-<title>Work that takes days: move its beginning, and see what is closed when, and on which days it matters. One option for each way to do it</title>
+<title>Which week is the best one, such as to close: a month as a calendar, where the weeks with a special day are red, for one or two of these in a week. One option for each week, Monday to Sunday, whose detail says in a few words what it means</title>
 <script type="application/json" id="example">
-{"from": "2027-03-08", "days": 28, "begin": "2027-03-08", "fixed": [{"name": "Spring fair", "from": "2027-03-13", "days": 2}],
-  "plans": [{"option": "a", "days": 6, "state": "closed"}, {"option": "b", "days": 10, "state": "half"}],
-  "texts": {"begin": "Begin on", "closed": "closed", "half": "half open", "open": "open", "clear": "Nothing falls on a special day", "gone": "is no longer possible. Choose again.", "language?": "en"}}
+{"month": "2027-03", "weeks": [{"option": "a", "monday": "2027-03-08"}, {"option": "b", "monday": "2027-03-15"}],
+  "special": [{"name": "Spring fair", "date": "2027-03-13"}], "language?": "en"}
 </script>
 <style>
-  output { display: block; font-size: 1.25rem; font-weight: 700; }
-  input { display: block; width: 100%; height: 32px; margin: 0; accent-color: var(--accent); }
-  .axis { position: relative; height: 44px; margin: 4px 13px 0; color: var(--muted); font-size: 13px; }
-  .axis span { position: absolute; white-space: nowrap; }
-  .axis .week { bottom: 2px; }
-  .axis .name { top: 0; transform: translateX(-50%); color: var(--text); font-weight: 700; }
-  button.plan { display: block; width: 100%; margin: 0 0 10px; padding: 9px 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-  button.plan[aria-pressed=true] { border-color: var(--accent); background: var(--soft); }
-  .head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; }
-  .head b { font-weight: 600; }
-  .head small { color: var(--ok); font-size: 14px; }
-  .head span { color: var(--muted); font-size: 14px; }
-  .says { margin: 0; color: var(--ok); font-size: 14px; font-weight: 700; }
-  .says.half { color: var(--warn); background: none; }
-  .says.closed { color: var(--danger); background: none; }
-  .track { position: relative; height: 28px; margin: 6px 0; border-radius: 6px; background: color-mix(in srgb, var(--ok) 22%, var(--card)); overflow: hidden; }
-  .track > * { position: absolute; top: 0; bottom: 0; }
-  .work { box-sizing: border-box; }
-  .name-of { left: 0; z-index: 1; display: grid; place-items: center; font-size: 13px; font-weight: 700; }
-  .name-of span { margin-left: 5px; padding: 0 5px; border-radius: 4px; }
-  .name-of.closed, .name-of.half { background: none; }
-  .name-of.half span { background: var(--card); }
-  .closed { background: var(--muted); color: var(--card); }
-  .half { background: repeating-linear-gradient(-45deg, var(--line) 0 6px, var(--card) 6px 12px); }
-  /* Open by day, with work at night. */
-  .work.open { border-bottom: 5px solid var(--muted); }
-  .day { border: 2px solid var(--ok); border-radius: 4px; }
-  .day.half { border-color: var(--warn); background: none; }
-  .day.closed { border-color: var(--danger); background: var(--danger); }
-  @media (max-width: 460px) { .name-of { font-size: 12px; } .name-of span { margin-left: 2px; padding: 0 3px; } }
+  h2 { margin: 0 0 6px; font-size: 1.25rem; }
+  .names, .week { display: grid; grid-template-columns: repeat(7, 1fr); }
+  .names { color: var(--muted); font-size: 14px; }
+  .names span { padding: 0 8px 4px; }
+  #weeks { position: relative; --row: 72px; }
+  .week { position: relative; box-sizing: border-box; width: 100%; height: var(--row); margin: 0; padding: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+  button.week { background: color-mix(in srgb, var(--ok) 22%, var(--card)); cursor: pointer; }
+  button.week.bad { background: color-mix(in srgb, var(--danger) 18%, var(--card)); }
+  .week > span { padding: 7px 9px; font-size: 17px; line-height: 1.2; }
+  .week .other { color: var(--muted); }
+  .special { background: var(--soft); }
+  .bad .special { background: var(--danger); color: var(--card); }
+  .special b { display: block; font-size: 14px; line-height: 1.1; }
+  .week p { position: absolute; bottom: 9px; box-sizing: border-box; padding: 0 9px; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--ok); font-size: 16px; font-weight: 700; line-height: 1.2; }
+  .bad p { color: var(--danger); }
+  .week p small { padding: 2px 7px; border-radius: 6px; background: var(--ok); color: var(--card); font-size: 13px; }
+  /* Over the days, and a press goes to the week below it. */
+  #block { position: absolute; z-index: 1; inset: 0 0 auto; box-sizing: border-box; height: calc(var(--row) + 1px); border: 4px solid var(--accent); border-radius: 10px; pointer-events: none; }
+  @media (max-width: 460px) { .names span, .week > span { padding-inline: 6px; } .week p { padding: 0 7px; gap: 5px; font-size: 14px; } .special b { margin-inline: -4px; font-size: 11px; } }
 </style>
-<output id="begin" for="slider"></output>
-<div id="gone" role="status"></div>
-<input id="slider" type="range" min="0" step="1">
-<div class="axis"></div>
-<div id="plans"></div>
+<h2 id="month"></h2>
+<div class="names" aria-hidden="true"></div>
+<div id="weeks"><div id="block"></div></div>
 <script>
   const DAY = 86400000;
-  const { from, days, begin, fixed, plans, texts } = ask.data;
-  const slider = document.getElementById("slider"), axis = document.querySelector(".axis");
-  const add = (parent, tag, cls, text) => {
+  const { month, weeks, special, language = "en-GB" } = ask.data;
+  const block = document.getElementById("block"), rows = [];
+  const add = (parent, tag, cls, text = "") => {
     const made = document.createElement(tag);
     made.className = cls;
-    if (text !== undefined) made.textContent = text;
+    made.textContent = text;
     parent.append(made);
     return made;
   };
-  // Days are counted from the first one of the calendar, in UTC: no clock change can shift them.
-  const dayOf = (date) => Math.round((Date.parse(date) - Date.parse(from)) / DAY);
-  const dateOf = (day) => new Date(Date.parse(from) + day * DAY);
-  const say = (day, form) => dateOf(day).toLocaleDateString(texts.language ?? "en-GB", { timeZone: "UTC", ...form });
-  const place = (node, day, length) => { node.style.left = `${(day / days) * 100}%`; if (length) node.style.width = `${(length / days) * 100}%`; };
+  // In UTC: no clock change can shift a day.
+  const say = (time, form) => new Date(time).toLocaleDateString(language, { timeZone: "UTC", ...form });
+  const first = Date.parse(`${month}-01`), next = new Date(first).setUTCMonth(new Date(first).getUTCMonth() + 1);
+  const monday = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY;
 
-  for (let day = 0; day < days; day += 7) place(add(axis, "span", "week", say(day, { day: "numeric", month: "short" })), day);
-  for (const { name, from, days } of fixed) place(add(axis, "span", "name", name), dayOf(from) + days / 2);
+  document.getElementById("month").textContent = say(first, { month: "long", year: "numeric" });
+  for (let day = 0; day < 7; day++) add(document.querySelector(".names"), "span", "", say(monday + day * DAY, { weekday: "short" }));
 
-  const cards = plans.map((plan) => {
-    const button = add(document.getElementById("plans"), "button", "plan");
-    button.type = "button";
-    const option = ask.options.find(({ key }) => key === plan.option);
-    const head = add(button, "div", "head");
-    add(head, "kb-key", "").setAttribute("option", plan.option);
-    add(head, "b", "", option?.label ?? plan.option);
-    if (plan.option === ask.recommended) add(head, "small", "", ask.labels.recommended);
-    add(head, "span", "", option?.detail ?? "");
-    const track = add(button, "div", "track"), says = add(button, "p", "says");
-    button.onclick = () => { ask.answer({ choice: plan.option }); show(); };
-    return { plan, button, track, says };
-  });
-
-  function show() {
-    const first = Number(slider.value), told = say(first, { weekday: "long", day: "numeric", month: "long" });
-    document.getElementById("begin").textContent = `${texts.begin} ${told}`;
-    slider.setAttribute("aria-valuetext", told);
-    for (const { plan, button, track, says } of cards) {
-      button.setAttribute("aria-pressed", plan.option === ask.current.choice);
-      track.replaceChildren();
-      place(add(track, "div", `work ${plan.state}`), first, plan.days);
-      const name = add(track, "div", `name-of ${plan.state}`);
-      add(name, "span", "", texts[plan.state]);
-      place(name, first);
-      const met = [];
-      for (const one of fixed) {
-        // Only the days on which both are.
-        const start = Math.max(first, dayOf(one.from)), end = Math.min(first + plan.days, dayOf(one.from) + one.days);
-        place(add(track, "div", "day"), dayOf(one.from), one.days);
-        if (end <= start) continue;
-        place(add(track, "div", `day ${plan.state}`), start, end - start);
-        met.push(`${one.name}: ${texts[plan.state]}${end - start < one.days ? ` (${end - start}/${one.days})` : ""}`);
-      }
-      says.className = met.length ? `says ${plan.state}` : "says";
-      says.textContent = met.length ? met.join(", ") : texts.clear;
+  for (let start = monday; start < next; start += 7 * DAY) {
+    const option = weeks.find((week) => Date.parse(week.monday) === start)?.option;
+    // The most days in a row without a special one: there the words have room.
+    let free = 0, room = { from: 0, days: 0 };
+    const row = add(document.getElementById("weeks"), option ? "button" : "div", "week");
+    for (let time = start; time < start + 7 * DAY; time += DAY) {
+      const day = special.find(({ date }) => Date.parse(date) === time);
+      const cell = add(row, "span", day ? "special" : time < first || time >= next ? "other" : "", say(time, { day: "numeric" }));
+      free = day ? 0 : free + 1;
+      if (free > room.days) room = { from: (time - start) / DAY - free + 1, days: free };
+      if (!day) continue;
+      add(cell, "b", "", day.name);
+      row.classList.add("bad");
     }
+    rows.push({ row, option });
+    if (!option) continue;
+    const { label = option, detail = "" } = ask.options.find(({ key }) => key === option) ?? {}, says = add(row, "p", "");
+    says.style.left = `${room.from / 7 * 100}%`;
+    says.style.width = `${room.days / 7 * 100}%`;
+    add(says, "kb-key", "").setAttribute("option", option);
+    says.append(detail);
+    if (option === ask.recommended) add(says, "small", "", ask.labels.recommended);
+    row.type = "button";
+    row.setAttribute("aria-label", [label, detail, option === ask.recommended && ask.labels.recommended].filter(Boolean).join(". "));
+    row.onclick = () => { ask.answer({ choice: option }); draw(); };
   }
 
-  /** The day that is marked, or the agent's while none is. A correction can leave it outside the calendar. */
+  const placeOf = (option) => `translateY(calc(var(--row) * ${rows.findIndex((one) => one.option === option)}))`;
+  const hasWeek = (option) => rows.some((one) => option && one.option === option);
+  let playing;
+  /** The block is on the week that is chosen, or on the recommended one while none is. An option without a week has no place for it. */
   function draw() {
-    const marked = ask.current.data?.begin && dayOf(ask.current.data.begin);
-    const isGone = marked !== undefined && (marked < 0 || marked > slider.max);
-    document.getElementById("gone").textContent = isGone ? `${say(marked, { weekday: "long", day: "numeric", month: "long" })} ${texts.gone}` : "";
-    slider.value = isGone ? dayOf(begin) : (marked ?? dayOf(begin));
-    show();
+    playing?.cancel();
+    const option = ask.current.choice ?? ask.recommended;
+    block.hidden = !hasWeek(option);
+    block.style.transform = placeOf(option);
+    for (const { row, option } of rows) if (option) row.setAttribute("aria-pressed", option === ask.current.choice);
   }
-  slider.max = days - Math.max(...plans.map((plan) => plan.days));
-  slider.setAttribute("aria-label", texts.begin);
-  slider.oninput = () => {
-    document.getElementById("gone").textContent = "";
-    show();
-    ask.answer({ words: document.getElementById("begin").textContent, data: { begin: dateOf(Number(slider.value)).toISOString().slice(0, 10) } });
-  };
-  ask.covers = plans.map((plan) => plan.option);
+  ask.covers = weeks.map((week) => week.option).filter(hasWeek);
   ask.onchange = draw;
   draw();
+  // Once over the other weeks, and then to the best one.
+  if (!ask.current.choice && hasWeek(ask.recommended) && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const stops = [...ask.options.map(({ key }) => key).filter((key) => hasWeek(key) && key !== ask.recommended), ask.recommended].map(placeOf);
+    playing = block.animate({ transform: stops.flatMap((stop) => [stop, stop]) }, { duration: 1200 * stops.length, easing: "ease-in-out" });
+  }
 </script>

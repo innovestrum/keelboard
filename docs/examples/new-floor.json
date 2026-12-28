@@ -1,20 +1,17 @@
 {
   "title": "The new floor",
-  "question": "How do we lay the new floor?",
-  "why": "The floor layer has time from 8 March.",
+  "question": "In which week do we close for the new floor?",
+  "why": "The floor layer needs one week, and has time from 8 March.",
   "options": [
-    {"key": "a", "label": "All at once", "detail": "€3,000. One week, and nobody can come in."},
-    {"key": "b", "label": "In two halves", "detail": "€3,600. Ten days, with half of the tables."},
-    {"key": "c", "label": "At night", "detail": "€5,200. Two weeks, and open every day."}
+    {"key": "a", "label": "8 to 14 March", "detail": "Closed during the fair"},
+    {"key": "b", "label": "15 to 21 March", "detail": "Closed on quiet days"},
+    {"key": "c", "label": "22 to 28 March", "detail": "Closed over Easter"}
   ],
   "recommended": "b",
   "template": "new-floor",
   "data": {
-    "from": "2027-03-08",
-    "days": 28,
-    "begin": "2027-03-08",
-    "fixed": [{"name": "Spring fair", "from": "2027-03-13", "days": 2}, {"name": "Easter", "from": "2027-03-27", "days": 3}],
-    "plans": [{"option": "a", "days": 7, "state": "closed"}, {"option": "b", "days": 10, "state": "half"}, {"option": "c", "days": 14, "state": "open"}],
-    "texts": {"begin": "Begin on", "closed": "closed", "half": "half open", "open": "open", "clear": "No special day is lost", "gone": "is no longer possible. Choose again."}
+    "month": "2027-03",
+    "weeks": [{"option": "a", "monday": "2027-03-08"}, {"option": "b", "monday": "2027-03-15"}, {"option": "c", "monday": "2027-03-22"}],
+    "special": [{"name": "Spring fair", "date": "2027-03-13"}, {"name": "Easter", "date": "2027-03-28"}]
   }
 }
