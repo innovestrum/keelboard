@@ -1,7 +1,7 @@
 //! Whether a session that the board has woken stands still where it needs the owner (#224). Below an open ask the page
 //! says that anyway. But an agent often settles its ask first and then does the work, and nothing on the page is about
 //! it any more when it stops at a permission. So the board looks after each session for an hour after its last answer,
-//! and beyond that as long as it waits for the owner.
+//! and beyond that as long as it is at work or waits for the owner.
 //!
 //! It is written down with the wakes, before the session is started, so the next board goes on with it.
 

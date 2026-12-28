@@ -96,7 +96,10 @@ impl Pace {
             comes_up: faster(PACE.comes_up),
             looks: PACE.looks.map(faster),
             again: faster(PACE.again),
-            until: PACE.until,
+            until: match is_wanted("brief") {
+                true => Duration::from_secs(4),
+                false => PACE.until,
+            },
             waits: faster(PACE.waits),
             copy: faster(PACE.copy),
             // The hooks don't hurry there.
@@ -283,6 +286,8 @@ struct Woken {
     last: Duration,
     /// For the owner, at that look.
     waits: bool,
+    /// It was at work then: however long that takes, it may stop at the end of it.
+    runs: bool,
     asks: Vec<Owed>,
     /// Not by the board before this one, whose memory of what an agent has read is gone.
     by_us: bool,
@@ -794,7 +799,7 @@ impl Waker {
             let more = woken.looked + 1 - looks.len();
             last + self.pace.again * u32::try_from(more).unwrap_or(u32::MAX)
         });
-        (after < self.pace.until).then_some(after)
+        (woken.runs || after < self.pace.until).then_some(after)
     }
 
     /// Until one of the sessions that were woken is to be looked at.
@@ -829,7 +834,8 @@ impl Waker {
                 woken.last = woken.from.elapsed();
                 is_due = true;
             }
-            if self.next_look_at(woken).is_none() {
+            // After the last look, which may say that it is still at work.
+            if !is_due && self.next_look_at(woken).is_none() {
                 kept.followed.remove(session);
             }
             if is_due && (woken.copy.is_some() || kept.followed.contains_key(session)) {
@@ -879,6 +885,10 @@ impl Waker {
             self.forget_copy(session);
         }
         let has_ended = was_copy && !self.has_copy(session);
+        if let Some(woken) = lock(&self.woken).get_mut(session) {
+            // What Claude Code doesn't say changes nothing.
+            woken.runs = now.map_or(woken.runs, |now| now == Now::Runs);
+        }
         let is_gone = !was_copy && now == Some(Now::Closed);
         let is_other = self.note_stand(session, how, is_gone);
         let is_new = self.say(asks, how) || has_ended || is_other;
@@ -958,6 +968,7 @@ impl Waker {
             looked: 0,
             last: Duration::ZERO,
             waits: self.stands(&session),
+            runs: false,
             asks,
             by_us,
         };

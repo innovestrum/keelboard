@@ -1963,6 +1963,10 @@ fn a_session_that_settles_first_and_stops_then_is_named_until_the_owner_was_ther
     let shown = &computer.page()["stopped"][0];
     assert_eq!(shown["session"], ONE);
     let since = shown["since"].clone();
+    computer.until("it is written down", |c| {
+        let kept = fs::read_to_string(c.home.0.join("data/wakes.json")).unwrap();
+        kept.contains(&format!(r#""since":{since}"#))
+    });
 
     // It holds over the end of the board, and over that of the computer: then no process is left.
     computer.kill();
@@ -2088,4 +2092,25 @@ fn a_session_that_waits_at_a_question_that_is_on_the_board_is_not_named_beside_i
     fs::write(&file, ask.to_string()).unwrap();
     session.runs(&["push", "dialog", file.to_str().unwrap()]);
     computer.stands("its question is there", &[]);
+}
+
+#[test]
+fn a_session_that_works_for_longer_than_the_board_looks_after_one_at_rest_is_named_when_it_stops() {
+    let computer = Computer::new();
+    computer.kill();
+    computer.start("brief", &[]);
+    let _session = settled(&computer);
+    sleep(Duration::from_secs(8));
+    listed(&computer, WAITS);
+    computer.stands("it stopped", &[("q", false)]);
+    listed(&computer, r#""pid":7,"status":"idle","state":"done""#);
+    computer.stands("it is through", &[]);
+    sleep(Duration::from_secs(8));
+    let looks = computer.calls("agents").len();
+    sleep(Duration::from_secs(4));
+    assert_eq!(
+        computer.calls("agents").len(),
+        looks,
+        "nobody has to look any more"
+    );
 }

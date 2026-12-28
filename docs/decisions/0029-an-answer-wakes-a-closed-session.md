@@ -5,6 +5,7 @@
 - Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
 - Changed by #216, accepted (owner, 2026-12-27, [#216 decision](https://github.com/innovestrum/keelboard/issues/216#issuecomment-8119312079)): [a closed session of the desktop app is woken too](#sessions-of-the-desktop-app-216), and the board ends it in the background once its turn is over. Tried in the owner's app before the merge, a woken session had more rights than before, so [the board now gives it its mode](#what-a-woken-session-may-do)
 - #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)), tells an open session of "Later". A closed one still isn't woken by it
+- Changed by #224, **Proposed**: the board knows of [a session that stands still once its asks are settled](#a-session-that-stands-still-224). Where the page says it is the owner's to choose
 - Builds on: [0018](0018-claude-code-plugin.md), [0020](0020-trace-of-an-answer.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -86,7 +87,7 @@ What is kept is in `respawnFlags` of `~/.claude/jobs/<id>/state.json`, a file of
 
 ### After the wake
 
-The board looks after 5, 20 and 60 seconds, and then once a minute for an hour, as long as the ask is open. If the session waits for a permission, the page says so. If it hasn't read the answer and isn't signed in, the board stops it, so that it can be opened by hand; if it has ended, the page says that it didn't wake.
+The board looks after 5, 20 and 60 seconds, and then once a minute for an hour, or longer if the session is still at work, also when the ask is settled (#224). If the session waits for a permission, the page says so. If it hasn't read the answer and isn't signed in, the board stops it, so that it can be opened by hand; if it has ended, the page says that it didn't wake.
 
 A session in the background counts as attended, although Claude Code says that nobody is there: it stays after its turn, its hooks wait for the next answer, and once Claude Code has stopped it, after about an hour, the board wakes it again.
 
@@ -124,9 +125,20 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **Editors aren't woken.** Nobody has tried whether one goes on with a session that was in the background, or how it says that it can't.
 
+### A session that stands still (#224)
+
+An agent often settles its ask, writes the decision down and then does the work. If it needs a permission for that, nothing on the board was about it any more.
+
+- **The board looks after each session that it has woken** for an hour after the wake, after each further answer that its hook has taken, and after the owner was there, and beyond that as long as it is at work. While it waits for the owner, the board looks every 10 s, and after an hour each minute, however long that lasts. The sign is `waiting` in `claude agents`, as before. So a stop is known within a minute, and its end within 10 s.
+- **It counts until the owner was there:** in the terminal until the session no longer waits, whoever has allowed or ended it. One of the app, which the board has ended there, until it was opened in the app and something was written.
+- **The owner can put it away** without going there. If the session stops once more, that is a new one.
+- **It holds over a restart** of the board, in `wakes.json`, written before the session is started. After a restart of the computer Claude Code still lists a session that had waited, as `blocked` and without a process, and `claude attach` opens it. A stop in the last minute before the computer went down can be missed.
+- **Not said twice:** a session at a dialog whose question is on the board isn't named beside it.
+- **Only sessions that the board has woken.** One in a window of the owner's has its prompt in front of them, and there are many of those in a day.
+
 ### On the page
 
-The line below an ask, which says whether an agent listens, says in place of that: before the answer that it wakes the closed session, or why it can't; after it, that the session is being woken, is awake, needs a permission or didn't wake, and what to do. Of one of the app it also says when its turn is over, and that it stopped where it needed the owner, until they have been there. All this is said below open asks only: once a session has settled what it was woken with, the page doesn't say that it stopped at a prompt. Nothing else is new there.
+The line below an ask, which says whether an agent listens, says in place of that: before the answer that it wakes the closed session, or why it can't; after it, that the session is being woken, is awake, needs a permission or didn't wake, and what to do. Of one of the app it also says when its turn is over, and that it stopped where it needed the owner, until they have been there. All this is said below open asks only. For one that has settled first and stops then: [below](#a-session-that-stands-still-224).
 
 ### Turned off
 
@@ -176,8 +188,10 @@ The two folders were one project for keelboard, as a folder that Claude Code tru
 - **After the first trial in the owner's app,** with `defaultMode` `bypassPermissions` in the settings: a session of the app in `default` stopped at the prompt before a command; the same one, in `acceptEdits` by then, ran it; one that had gone to `plan` after its question stayed in that; one from the terminal in `default` stopped too; one in `bypassPermissions` went on in it, and didn't start where that was never agreed to. After a worktree the next answer went on in the same conversation, and one after the app had gone on in its own file woke nobody.
 - **As it is now, in the owner's app** (2026-12-27, a throwaway session in `default`, a board of its own, real presses on its page): four times closed, answered and woken, each within 4 s, in `default` although the settings say `bypassPermissions`, in one conversation, with nothing in front of the owner; ended 4 to 10 s after its turn. At a command that needed a permission it stopped, and the page said that the owner is needed. Only opened in the app, it wasn't given the answer and the page said to write "go on"; after that word it had the answer.
 
-Not tried: whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
+- **A session that settles first and stops then (#224),** 2026-12-28, with the real program, a scripted model and a home folder of its own: one from the terminal was named until `claude attach` and a yes there, and one that ran as the app runs it until something was written in it, not when it was only opened.
+
+Not tried: a restart of the whole computer with a session that stands still; whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
 
 ## Compliance
 
-`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions; of the app, each reason not to end one yet, a kill before and after its end, a stop that fails, and an answer in the same moment; each mode, a missing and an unknown one, what is kept from before, a start with a limiting flag, and two conversations. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission in any other way than back to the session's own mode, a text of the board in the prompt, a stop of a session that the board hasn't started itself or that may still be at work, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.
+`tests/wake.rs`, with the real board, the plugin's own lines and a stand-in for `claude`: sessions that are closed, open, idle in the background and gone; a kill of the board at each step; a session that is opened in the same moment; each reason why one doesn't wake; both settings; answers by programs and invented sessions; of the app, each reason not to end one yet, a kill before and after its end, a stop that fails, and an answer in the same moment; each mode, a missing and an unknown one, what is kept from before, a start with a limiting flag, and two conversations; a session that settles first and stops then, from the terminal and of the app, over a restart, put away, and beside a dialog. `tests/page/wake.mjs` has what the page says, in three languages. A review refuses a flag for `claude` that changes a permission in any other way than back to the session's own mode, a text of the board in the prompt, a stop of a session that the board hasn't started itself or that may still be at work, and a path or an id for the start that comes from anywhere but `~/.keelboard/_sessions`.
