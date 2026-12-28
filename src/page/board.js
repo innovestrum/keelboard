@@ -7,7 +7,7 @@ const list = byId("list");
 const cards = new Map();
 /** The one whose question and answer show, or null. */
 let opened = null;
-/** The ask that was open last was the last one, the owner has answered it, and the page has seen nothing come since. */
+/** The last ask was answered here, and the page has seen nothing come since. It holds while the owner looks at one that is done. */
 let hasAnswered = false;
 /** The place without an open ask plays its picture when it shows next: the open ask is done, or the page has just loaded. */
 let playsNext = false;
@@ -44,7 +44,6 @@ function openCard(card, byItself = false) {
   over = null;
   if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
   showLed();
-  if (card) hasAnswered = false;
   before?.toggle(false);
   card?.toggle(true);
   if (card) noteOpened(card, before);
@@ -75,13 +74,17 @@ function noteOpened(card, before) {
 
 const laterOnes = () => ordered().filter((card) => isListed(card) && card.postponed);
 
+/** Whether an ask waits for the owner, is put off, or was sent back and only waits for its agent. */
+const isAnyLeft = () => [...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
+
 /** Without an open ask its place says so, leads on to a project where something waits, and names what was put off. */
 function showNothing() {
-  // For good: what comes and is withdrawn again wasn't answered. One that was sent back only waits for its agent.
-  hasAnswered &&= ![...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
+  // For good: what comes and is withdrawn again wasn't answered.
+  hasAnswered &&= !isAnyLeft();
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
   if (byId("nothing").hidden) {
-    playsNext = false;
+    // What was done beside the archive is still to be played after it.
+    playsNext &&= place().archive && !opened;
     calm.stop();
     return;
   }
@@ -142,12 +145,14 @@ const leftAfter = (from) => around(from).flat().find((card) => isListed(card) &&
  * in the full window, in the archive, or while the owner writes in another field.
  */
 function goToEnd(these) {
-  if (!opened || opened.needsOwner || leftAfter(opened) || place().archive || fullStage()) return;
+  if (!opened || opened.needsOwner || leftAfter(opened)) return;
+  // Also if the page can't go there yet: the agent may end the ask before it can.
+  hasAnswered = opened.answered && !isAnyLeft();
+  if (place().archive || fullStage()) return;
   if (isText(document.activeElement) && focusElsewhere(these)) return;
   // To come back to its project isn't to come back to it.
   leftAt.delete(projectOf(opened.ask));
   playsNext = true;
-  hasAnswered = opened.answered;
   openNothing();
 }
 
@@ -174,7 +179,7 @@ function leadOn({ wasLost }, focused) {
   ledAt = performance.now();
   if (!next) {
     playsNext = true;
-    hasAnswered = from.isAnsweredHere;
+    if (wasLost) hasAnswered = from.answered && !from.isSentBack;
     openNothing(isAtIt, true);
   } else if (isAtIt) goToCard(next, true);
   else {
@@ -291,7 +296,7 @@ function showBoard(board) {
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
   if (!started) seesList();
-  playsNext = !started;
+  if (!started) playsNext = !place().archive;
   started = true;
   followArchive();
   showArchive(board);

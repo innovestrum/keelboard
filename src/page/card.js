@@ -136,8 +136,6 @@ class Card {
     this.heard = "";
     /** The owner has just sent an answer and hasn't been told yet who listens. */
     this.untold = false;
-    /** When the answer that went from here last was saved. */
-    this.sentAt = null;
     /** The template at work, while the card is open. */
     this.stage = null;
     /** The same for the files of the ask. */
@@ -1014,11 +1012,6 @@ class Card {
     return Boolean(this.answer) && this.answer.choice !== "later" && !this.reopened;
   }
 
-  /** What counts is an answer that went from this page, and not a question that was sent back. */
-  get isAnsweredHere() {
-    return this.answered && this.answer.at === this.sentAt && !isRequest(this.answer);
-  }
-
   /** The agent has it already that the question isn't clear as it stands, and the owner has added nothing since. */
   get isSentBack() {
     const hasMore = this.prepared || (this.held.note.trim() !== this.saved.note.trim() && !this.old.includes("note"));
@@ -1137,7 +1130,6 @@ class Card {
     // The owner may have gone on typing while the answer was on its way.
     const edited = !same(this.form(), form);
     this.answer = answer;
-    this.sentAt = answer.at;
     this.undo = null;
     // The board is read again now, and that says who listens.
     this.heard = "";

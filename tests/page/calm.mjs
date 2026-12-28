@@ -152,6 +152,15 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
         "\"Remove\"": [EMPTY, async () => {
           for (let n = 0; n < 2; n++) await page.get("opened?.part.remove.click()");
         }],
+        "\"Remove\" beside the archive": [EMPTY, async (id) => {
+          await page.get("goTo(archiveHome())");
+          await page.until("the archive shows", "place().archive");
+          for (let n = 0; n < 2; n++) await page.get(`${cardOf(id)}?.part.remove.click()`);
+          await page.until("it is gone", `!${cardOf(id)}`);
+          await page.get("readAgain()");
+          await page.until("the board was read", "cursor !== null");
+          await page.get(`goTo("")`);
+        }],
         "\"Dismiss\"": [EMPTY, async (id) => {
           await pick();
           await board("withdraw", { id });
@@ -392,14 +401,26 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       await back.until("it opens", `opened?.ask.id === "five"`);
       await answer(back);
       assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [5, EMPTY]);
+      // Nor is it true once something has come and gone unanswered, also when an answer from before is looked at and settled.
+      const looksAgain = async (id) => {
+        await back.get(`goToCard(${cardOf(id)})`);
+        await board("settle", { id });
+        await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      };
+      await board("settle", { id: "four" });
+      await back.until("none is left", `${cardOf("four")}?.closed ?? true`);
+      await push("gone");
+      await back.until("it opens", `opened?.ask.id === "gone"`);
+      await board("withdraw", { id: "gone" });
+      await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      await looksAgain("five");
+      assert.deepEqual(await back.get(WORDS), EMPTY, "one that was withdrawn counts as answered");
       // Sent back, looked at again, and settled then.
       await push("six");
       await back.until("it opens", `opened?.ask.id === "six"`);
       await back.get("opened.part.explain.click()");
       await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
-      await back.get(`goToCard(${cardOf("six")})`);
-      await board("settle", { id: "six" });
-      await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      await looksAgain("six");
       assert.deepEqual(await back.get(WORDS), EMPTY, "a question that was sent back counts as answered once it has ended");
       await page.close();
       // Another sign-in begins anew.
