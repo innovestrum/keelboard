@@ -18,14 +18,15 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
     await push("one");
     const page = await browser.open(base);
     let now = wake;
-    let told;
+    let said = 0;
     let turn = Promise.withResolvers();
     await page.intercept(`${base}/api/board*`, async ({ url }) => {
-      if (url.includes("since=") && told === now) await Promise.race([turn.promise, seconds(20)]);
-      told = now;
+      // By the cursor of this poll, as the board itself does it: the page may have given up the one that was told last.
+      if (new URL(url).searchParams.get("since")?.endsWith(`.${said}`)) await Promise.race([turn.promise, seconds(20)]);
       const board = await (await fetch(`${base}/api/board`)).json();
       const ask = board.asks.find(({ id }) => id === "one");
       if (now) ask.wake = { session: SESSION, ...now };
+      board.cursor = `${board.cursor}.${said}`;
       return { body: JSON.stringify(board) };
     });
     await page.load();
@@ -33,6 +34,7 @@ export function wakeChecks({ browser, push, fresh, sendAll, seconds, size }) {
     await page.get(`opened?.ask.id === "one" || ${part("one", "head")}.click()`);
     const say = (wake) => {
       now = wake;
+      said++;
       const before = turn;
       turn = Promise.withResolvers();
       before.resolve();

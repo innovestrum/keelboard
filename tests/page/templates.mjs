@@ -651,16 +651,19 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         window.waits = acting !== null;
         for (const end = performance.now() + 150; performance.now() < end;);
       })`);
+      // Let go beside the button, the press still is a click, on what holds both. It comes right behind the release and
+      // ends the page's wait, before or after the Tab. So the wait is held here until the Tab has led in.
+      await page.get(`window.waitFor = actFor; actFor = () => waitFor(600_000); 0`);
       const isInside = `${cardOf("one")}.stage.isInside()`;
       const mouse = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       for (const pressed of [false, true]) {
         if (pressed) await mouse("mousePressed", x);
         await page.get(`${part("one", "heading")}.focus()`);
-        // Right behind each other: the page waits for the button for 0.4 s.
-        const letGo = pressed && mouse("mouseReleased", x - 300);
+        if (pressed) await mouse("mouseReleased", x - 300);
         await tab(page, "into the template", () => page.get(isInside));
-        await letGo;
         assert.equal(await page.get("window.waits"), pressed, "the page waits for the button");
+        if (pressed) await page.get("waitFor(0)");
+        await page.until("the page waits no longer", "acting === null");
         await seconds(0.6);
         assert.equal(await page.get(isInside), true, `the page takes the focus back, pressed: ${pressed}`);
         await focusHead(page, "one", frame);
