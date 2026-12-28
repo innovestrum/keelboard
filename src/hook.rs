@@ -28,7 +28,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::Relayed;
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{self, Again, Claude, Event, Mode};
+use crate::session::{Again, Claude, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod app;
@@ -1199,12 +1199,14 @@ impl Round {
             let later: Vec<_> = later.collect();
             later::hand_on(&self.session, call, &self.client, &later, &beside)?;
         }
-        let untouched = untouched.into_iter().map(|ask| (ask, None));
-        let all: Vec<_> = later.into_iter().chain(untouched).collect();
-        for (ask, _) in &all {
-            session::put_off(&self.session, &ask.id)?;
+        for (ask, _) in &later {
+            Stays::PutOff.note(&self.session, &ask.id)?;
         }
-        for (ask, note) in all {
+        for ask in &untouched {
+            Stays::Untouched.note(&self.session, &ask.id)?;
+        }
+        let untouched = untouched.into_iter().map(|ask| (ask, None));
+        for (ask, note) in later.into_iter().chain(untouched) {
             ask.state = State::PutOff(note);
         }
         Ok(())

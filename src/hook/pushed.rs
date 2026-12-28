@@ -16,7 +16,7 @@ use super::{
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
-use crate::session::{is_put_off, leave, left, put_off, wait_alone, Claude};
+use crate::session::{leave, left, wait_alone, Claude, Stays};
 use crate::wake;
 
 /// The board may just be starting: after a restart of the computer the first session starts it.
@@ -59,6 +59,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         sent: Vec::new(),
         unnoted: Vec::new(),
         is_opened: call.event == "SessionStart",
+        was_opened: call.event == "SessionStart",
         left: (call.event != "SessionStart").then(|| left(&call.session)),
         session: call.session.clone(),
     };
@@ -161,8 +162,10 @@ struct Waiting {
     left: Option<Vec<String>>,
     /// Put off, and that couldn't be noted. Told, it would be told again at the end of each turn.
     unnoted: Vec<String>,
-    /// The session has just been opened again.
+    /// The session has just been opened again, and the board not yet asked.
     is_opened: bool,
+    /// The hook began with that.
+    was_opened: bool,
 }
 
 impl Waiting {
@@ -185,7 +188,7 @@ impl Waiting {
             left
         });
         let session = &self.session;
-        let is_ours = |id: &String| left.contains(id) || is_put_off(session, id);
+        let is_ours = |id: &String| left.contains(id) || Stays::of(session, id).is_some();
         own.retain(|ask| !has_its_own_hook(&ask.id) || is_ours(&ask.id));
         if own.is_empty() {
             return Err(Left::NothingOpen);
@@ -247,8 +250,7 @@ impl Waiting {
         let new = self.client.tell(&asks)?;
         let is_new = |ask: &OwnAsk| new.contains(&ask.id) || sent.iter().any(|s| is_same(s, ask));
         let news = asks.iter().zip(texts).filter(|(ask, _)| is_new(ask));
-        let (in_chat, own): (Vec<_>, Vec<_>) =
-            news.partition(|(ask, _)| has_its_own_hook(&ask.id) && self.is_heard(ask));
+        let (in_chat, own): (Vec<_>, Vec<_>) = news.partition(|(ask, _)| self.is_to_lock(ask));
         let mut texts: Vec<_> = own.into_iter().map(|(_, text)| text).collect();
         if !texts.is_empty() {
             texts.push("`inbox` has it whole, and how it was given.".into());
@@ -263,17 +265,21 @@ impl Waiting {
         Ok(texts)
     }
 
-    fn is_heard(&self, ask: &OwnAsk) -> bool {
-        is_put_off(&self.session, &ask.id)
+    /// Not in a session that was just opened again: it can have begun with the words that `inbox` has the answer.
+    fn is_to_lock(&self, ask: &OwnAsk) -> bool {
+        let is_left = || Stays::of(&self.session, &ask.id).is_some();
+        !self.was_opened && has_its_own_hook(&ask.id) && is_left()
     }
 
     /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude
     /// asked it in passing, and has nothing to settle. False if the owner has said something else since.
     fn lock(&self, ask: &OwnAsk) -> bool {
-        let what = ask.answer_version.map_or(Settles::Removal, Settles::Answer);
-        let done = self
-            .client
-            .settle(&ask.id, what, Some(&record_of(&self.session)));
+        let record = record_of(&self.session);
+        let (what, record) = match ask.answer_version {
+            Some(version) => (Settles::Answer(version), Some(&*record)),
+            None => (Settles::Removal, None),
+        };
+        let done = self.client.settle(&ask.id, what, record);
         // In any other case, such as a lost reply, better told than not.
         !done.is_err_and(|e| matches!(e.code(), "answer_moved" | "not_answered"))
     }
@@ -282,7 +288,8 @@ impl Waiting {
     fn put_off(&self, own: &[OwnAsk]) -> Result<Vec<Open>, Left> {
         let mut later = Vec::new();
         for OwnAsk { id, state, .. } in own {
-            if state != "later" || is_put_off(&self.session, id) || self.unnoted.contains(id) {
+            let is_heard = || Stays::of(&self.session, id) == Some(Stays::PutOff);
+            if state != "later" || is_heard() || self.unnoted.contains(id) {
                 continue;
             }
             let read = self.client.read(id)?;
@@ -301,7 +308,7 @@ impl Waiting {
     /// Notes that the session hears of these, and leaves in `later` those of which it may.
     fn note(&mut self, later: &mut Vec<Open>) {
         later.retain(|ask| {
-            let is_noted = put_off(&self.session, &ask.id).is_ok();
+            let is_noted = Stays::PutOff.note(&self.session, &ask.id).is_ok();
             if !is_noted {
                 self.unnoted.push(ask.id.clone());
             }
