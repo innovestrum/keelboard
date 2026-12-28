@@ -16,6 +16,9 @@ use keelboard::{Access, Role};
 #[path = "common/doors.rs"]
 mod doors;
 use doors::{address, binary};
+#[path = "common/port.rs"]
+mod port;
+use port::free_port;
 #[path = "common/temp.rs"]
 mod temp;
 use temp::temp_dir;
@@ -202,10 +205,7 @@ fn what_is_missing_is_named_with_what_to_do() {
     assert!(!said.contains("door: "), "{said}");
     assert!(!said.contains("docker start"), "{said}");
 
-    let free = TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = free.local_addr().unwrap().port();
-    drop(free);
-    let (is_well, said) = computer.at(port);
+    let (is_well, said) = computer.at(free_port());
     assert!(
         !is_well && said.contains("docker start keelboard"),
         "{said}"

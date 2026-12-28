@@ -83,7 +83,7 @@ impl Drop for Bench {
 impl Bench {
     fn new() -> Self {
         let board = Board::new(Store::open_in_memory().unwrap());
-        let mut bench = Bench {
+        Bench {
             board: board.with_patience(LONG_UP),
             patience: LONG_UP,
             server: None,
@@ -95,9 +95,7 @@ impl Bench {
             auto_send: Config::default().auto_send,
             ref_links: BTreeMap::new(),
             language: Language::default(),
-        };
-        bench.start();
-        bench
+        }
     }
 
     fn start(&mut self) {
@@ -212,7 +210,6 @@ impl Bench {
             "fresh" => {
                 self.stop();
                 *self = Bench::new();
-                self.stop();
                 self.project_name = step["name"].as_str().map(Into::into);
                 self.home = step["home"].as_str().map(Into::into);
                 self.know_templates(step["templates"].as_object());
