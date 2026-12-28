@@ -1,10 +1,8 @@
 name: codeql
-# GitHub's CodeQL reads the code for known mistakes. What a PR adds is said in the PR, and a serious one makes its check
-# red. What is on `main` is under Security, for those who may write here, and the job is red until it is dealt with.
+# GitHub's CodeQL reads the code for known mistakes. What it finds is under Security, for those who may write here, and
+# the job is red until it is dealt with. Not on a PR: the Rust takes three minutes, and a push of documents alone would
+# wait for it. With the other two alone there, GitHub can't compare the PR with `main`.
 on:
-  pull_request:
-    branches: [main]
-    paths-ignore: ["**/*.md", "assets/**"]
   push:
     branches: [main]
     paths-ignore: ["**/*.md", "assets/**"]
@@ -14,15 +12,13 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codeql
 jobs:
   read:
     strategy:
       fail-fast: false
       matrix:
-        # Rust takes three minutes, so no PR waits for it.
-        language: ${{ fromJSON(github.event_name == 'pull_request' && '["actions", "javascript-typescript"]' || '["actions", "javascript-typescript", "rust"]') }}
+        language: [actions, javascript-typescript, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -44,8 +40,7 @@ jobs:
         with:
           category: /language:${{ matrix.language }}
       # Or nobody hears of it. Only the number of the findings: the log is public.
-      - name: Nothing is open on main
-        if: github.event_name != 'pull_request'
+      - name: Nothing is open
         env:
           GH_TOKEN: ${{ github.token }}
           CATEGORY: /language:${{ matrix.language }}
