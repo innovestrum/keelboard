@@ -254,7 +254,8 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         assert_eq!(about["serverInfo"]["name"], "keelboard");
         let instructions = about["instructions"].as_str().unwrap();
         assert!(instructions.contains("then act"));
-        assert!(instructions.contains("a few words on what it is about and its link"));
+        assert!(instructions.contains("an ask in a line with its link"));
+        assert!(instructions.contains("not \"Which do you choose?\""));
         client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
         assert_eq!(client.request("ping", json!({}))["result"], json!({}));
         let tools = client.request("tools/list", json!({}));

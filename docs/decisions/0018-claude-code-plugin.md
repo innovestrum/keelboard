@@ -81,7 +81,7 @@ In trials agents saw by themselves that words wouldn't do, and then drew in the 
 - **Not everything is shown.** The owner weighed that and turned it down, for the tokens. The rule is about what is put before them to decide, not about how an agent writes elsewhere.
 - **Which form** is in the text of the tool `template`, and what makes a good one in its `guide`, so only an agent that is at it pays for that ([0017](0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)).
 
-It had to fit: the instructions stay under 770 bytes, and with the skill's line a session gets 55 characters more. The sentence that the board writes down when, from where and how each answer came went out of the instructions for it; `keelboard --help` still has it.
+It had to fit: the instructions stayed under 770 bytes (825 since #245), and with the skill's line a session gets 55 characters more. The sentence that the board writes down when, from where and how each answer came went out of the instructions for it; `keelboard --help` still has it.
 
 ## Rejected
 
