@@ -4,6 +4,7 @@
 - Issue: #24, step 3c. The owner has said yes to waking closed sessions, and to it being on from the start ([#24](https://github.com/innovestrum/keelboard/issues/24)).
 - Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
 - Changed by #216, accepted (owner, 2026-12-27, [#216 decision](https://github.com/innovestrum/keelboard/issues/216#issuecomment-8119312079)): [a closed session of the desktop app is woken too](#sessions-of-the-desktop-app-216), and the board ends it in the background once its turn is over. Tried in the owner's app before the merge, a woken session had more rights than before, so [the board now gives it its mode](#what-a-woken-session-may-do)
+- #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)), tells an open session of "Later". A closed one still isn't woken by it
 - Builds on: [0018](0018-claude-code-plugin.md), [0020](0020-trace-of-an-answer.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
@@ -55,7 +56,7 @@ A failed wake isn't repeated, and a changed answer is a new one. One that the ow
 
 ### Which answers
 
-Those that the owner gives on the page, at either door. Not "later", not a removal or a reopening, and not an answer that came from a program (0020).
+Those that the owner gives on the page, at either door. Not "later", not a removal or a reopening, and not an answer that came from a program (0020). An open session hears of a "Later" from its hook ([0024](0024-every-question-on-the-board.md#put-off-until-later-259)), a closed one neither now nor when it is opened again. The ask stays, and its answer wakes the session.
 
 Which sessions: those of Claude Code in a terminal, in the desktop app or in the background, at which somebody was. Not `claude -p`, not one with a set role or a token, which the board doesn't know, and none on another computer. A board in a container starts nothing.
 

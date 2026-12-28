@@ -17,10 +17,12 @@ use std::thread;
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::asker::{name, Said, MAX_THERE};
 use crate::config::{home_folder, is_attended, is_in_background, plugin_project, plugin_waits};
 use crate::project;
+use crate::store::is_id;
 
 /// No key of a project has a `_`.
 const FOLDER: &str = "_sessions";
@@ -509,6 +511,67 @@ pub(crate) fn left(id: &str) -> Vec<String> {
 
 fn left_by(id: &str) -> String {
     format!("left-{}", plain(id))
+}
+
+/// Why an ask of a hook stays on the board without that hook. Those that wait from then on wait for it too.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stays {
+    /// The owner has put it off, and the session needn't hear that again.
+    PutOff,
+    /// Nobody had touched it when its dialog ended.
+    Untouched,
+}
+
+impl Stays {
+    /// The ask's id is the board's word. The file has nothing in it, and it outlives the board and the session.
+    fn file(self, id: &str, ask: &str) -> Option<PathBuf> {
+        let end = match self {
+            Stays::PutOff => "off",
+            Stays::Untouched => "open",
+        };
+        let name = is_id(ask).then(|| format!("{}.{ask}.{end}", plain(id)))?;
+        Some(folder()?.join(name))
+    }
+
+    pub fn note(self, id: &str, ask: &str) -> io::Result<()> {
+        let file = self.file(id, ask).ok_or(io::ErrorKind::NotFound)?;
+        file.parent().map_or(Ok(()), make)?;
+        File::create(file).map(drop)
+    }
+
+    /// Each hook at the end of a turn asks this, so what still counts isn't cleared away as old.
+    fn is_noted(self, id: &str, ask: &str) -> bool {
+        let file = self.file(id, ask);
+        let file = file.and_then(|file| File::options().write(true).open(file).ok());
+        file.is_some_and(|file| {
+            let _ = file.set_modified(SystemTime::now());
+            true
+        })
+    }
+
+    pub fn of(id: &str, ask: &str) -> Option<Self> {
+        let mut both = [Stays::PutOff, Stays::Untouched].into_iter();
+        both.find(|stays| stays.is_noted(id, ask))
+    }
+}
+
+/// Leaves something for the next hook on the same call of a tool, where the board may be away.
+pub(crate) fn hand_on(id: &str, call: &str, said: &Value) -> io::Result<()> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    fs::write(folder.join(handed_by(id, call)), said.to_string())
+}
+
+/// Once.
+pub(crate) fn handed_on(id: &str, call: &str) -> Option<Value> {
+    let file = folder()?.join(handed_by(id, call));
+    let said = fs::read(&file).ok()?;
+    let _ = fs::remove_file(file);
+    serde_json::from_slice(&said).ok()
+}
+
+fn handed_by(id: &str, call: &str) -> String {
+    format!("{}.{}.said", plain(id), plain(call))
 }
 
 fn lock_file(name: &str) -> io::Result<File> {

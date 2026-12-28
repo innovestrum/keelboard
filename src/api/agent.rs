@@ -543,10 +543,11 @@ fn fetched(exchange: &Exchange, now: &str) -> Fetched {
     }
 }
 
-/// The version of what the owner has done last: of the answer, or of an ask that they have removed.
+/// The version of what the owner has done last: of the answer, or of an ask that they have removed. Each counts for itself,
+/// so that one is below zero: a session that has got an answer hasn't heard that the ask is gone.
 fn said_at(Exchange { ask, answer }: &Exchange) -> i64 {
     let answer = answer.as_ref().map(|answer| answer.version);
-    answer.unwrap_or(ask.version)
+    answer.unwrap_or(-ask.version)
 }
 
 fn inbox_entry(Exchange { ask, answer }: &Exchange, problems: Option<&Problems>) -> Value {

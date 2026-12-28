@@ -42,7 +42,7 @@ impl Default for Patience {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fetched {
     pub ask: String,
-    /// The answer's, or without one the ask's, which nothing but a settling can change any more.
+    /// The answer's, or below zero the ask's, which nothing but a settling can change any more.
     pub version: i64,
     pub at: String,
 }
