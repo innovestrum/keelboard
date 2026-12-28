@@ -1151,7 +1151,7 @@ class Card {
     const { saved, code, text } = await this.write("remove", body, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     this.arm(false);
     if (saved || code === "not_found") {
-      this.discard();
+      this.discard(true);
       announce(t("answer.removed"));
     } else if (!this.expanded) announce(this.named(text));
     this.render();
@@ -1204,11 +1204,15 @@ class Card {
     this.render();
     this.part.heading.focus();
     this.goOnHere();
+    if (this.done) this.discard(true);
     tidy();
   }
 
-  /** Takes the card off the page. If it was the open one, another opens in its place, and gets a focus it held. */
-  discard() {
+  /**
+   * Takes the card off the page. If it was the open one, another opens in its place, and gets a focus it held.
+   * `byOwner`: they are done with it, and the page isn't only tidying up.
+   */
+  discard(byOwner = false) {
     const near = nextAfter(this) ?? nearest(this);
     const held = this.holds(document.activeElement);
     this.stage?.stop();
@@ -1218,7 +1222,10 @@ class Card {
     this.root.remove();
     this.item.remove();
     goneOnWith(this, false);
-    if (opened === this) openCard(near);
+    if (opened === this) {
+      playsNext = byOwner;
+      openCard(near);
+    }
     // An ask that has just come gets its row with this.
     count();
     const isShown = near === opened && !place().archive;
