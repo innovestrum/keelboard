@@ -10,7 +10,7 @@ For Claude Code the [plugin](#claude-code-plugin) does this [by itself](#the-fir
 sh plugin/get.sh            # or: sh plugin/get.sh <folder>
 ```
 
-It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). Beside it go the licence texts of all that is in it, as `keelboard-LICENSES.txt`. If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. **Until the first release it finds nothing,** and says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
+It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). Beside it go the licence texts of all that is in it, as `keelboard-LICENSES.txt`. If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. <!-- TODO(ADR-0023): the PR of 0.1.0 → "Where there is no ready-made one, it says how to build …" -->**Until the first release it finds nothing,** and says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
 
 ```sh
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
@@ -201,7 +201,7 @@ Say it once for a project, in your own words: "Ask me about money, releases and 
 
 ### The first start
 
-The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS, and compares its checksum ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). **Until the first release there is nothing to download,** and `/keelboard:settings` builds the program instead.
+The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS, and compares its checksum ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). <!-- TODO(ADR-0023): the PR of 0.1.0 → "Where there is no ready-made one, …" -->**Until the first release there is nothing to download,** and `/keelboard:settings` builds the program instead.
 
 - **You can work meanwhile.** It goes on in the background, also if you close Claude Code. Then the board starts, and at your next message a line says where it is. Claude's questions are there from then on; the MCP tools come with the next session. In a session that names its board itself, with `KEELBOARD_URL` or a token, no board is started.
 - **If it doesn't work,** one line says why, and only once. It tries again when you open Claude Code an hour later or more. All that was said is in `~/.claude/plugins/data/keelboard-keelboard/log`.

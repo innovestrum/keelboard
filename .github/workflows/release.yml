@@ -1,0 +1,48 @@
+name: release
+# Makes a release out of the commit on `main` that it is started on, up to a draft (ADR-0023). Publishing the draft is
+# a person's step: only that makes a tag, and what is public then stays.
+on:
+  workflow_dispatch:
+    inputs:
+      number:
+        description: As in Cargo.toml and plugin.json, such as 0.1.0
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: release
+# What is built here goes to users: GitHub's own actions only, each pinned to a commit. test_release.py holds that, and
+# that no other job of the repository may write contents.
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+        run: python3 .github/scripts/release.py check "$NUMBER"
+  # Often there is no Apple silicon free, and that job ends without a start: re-run the failed jobs, as often as it takes.
+  programs:
+    needs: check
+    uses: ./.github/workflows/programs.yml
+  draft:
+    needs: programs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: keelboard-programs
+          path: programs
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ inputs.number }}
+        run: python3 .github/scripts/release.py draft "$NUMBER" programs
