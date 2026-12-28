@@ -651,7 +651,8 @@ export function templateChecks({ board, browser, push, openTab, fresh, card, thi
         window.waits = acting !== null;
         for (const end = performance.now() + 150; performance.now() < end;);
       })`);
-      // The click comes right behind the release and ends the wait. Here it lasts until the Tab has led in.
+      // Let go beside the button, the press still is a click, on what holds both. It comes right behind the release and
+      // ends the page's wait, before or after the Tab. So the wait is held here until the Tab has led in.
       await page.get(`window.waitFor = actFor; actFor = () => waitFor(600_000); 0`);
       const isInside = `${cardOf("one")}.stage.isInside()`;
       const mouse = (type, x) => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
