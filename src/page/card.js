@@ -952,7 +952,11 @@ class Card {
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });
     if (this.crossed) return t("fate.crossed");
     if (this.reopened) return t(this.prepared ? "fate.reopenedReady" : "fate.reopened");
-    if (this.isPutOffForThem) return [t("fate.relayed", { ...this.answer.via, ago: ago(this.answer.at) }), this.answer.note && t("archive.quoted", this.answer)].filter(Boolean).join(": ");
+    if (this.isPutOffForThem) {
+      const { at, note, via } = this.answer;
+      const said = [note && t("archive.quoted", { note }), via.link && inSight(via.link)].filter(Boolean);
+      return `${t("fate.relayed", { ...via, ago: ago(at) })}: ${said.join(" · ")}`;
+    }
     if (this.isByProgram) return t(this.postponed ? "fate.directLater" : "fate.direct", { ago: ago(this.answer.at) });
     if (!this.answered) return "";
     if (this.prepared) return t("fate.unsent");

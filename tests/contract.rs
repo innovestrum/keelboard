@@ -3626,12 +3626,13 @@ fn a_later_from_elsewhere_is_for_the_session_that_asked_and_says_nothing_else() 
     s.withdraw(&one, "ones-back", 1, "You went on in the chat.")
         .unwrap();
     let before = s.cursor().unwrap();
-    // That the other session has ended changes nothing.
-    let alone = at(&ENG, "two", &["two"]);
+    // That the other session has ended changes nothing. A caller without a session would take it away from that one.
+    let (alone, nobody) = (at(&ENG, "two", &["two"]), Asker::from(&ENG));
     for (by, id, version) in [
         (&two, "ones", 1),
         (&two, "ones-back", 2),
         (&alone, "ones-back", 2),
+        (&nobody, "ones", 1),
     ] {
         let refused = s.relay(by, later(id, version, "Tomorrow"));
         assert!(
