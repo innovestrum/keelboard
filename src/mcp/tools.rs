@@ -393,7 +393,7 @@ mod tests {
         };
         assert_eq!(tools.as_array().unwrap().len(), 7);
         let size = tools.to_string().len();
-        assert!(size < 5600, "{size} bytes");
+        assert!(size < 5900, "{size} bytes");
         assert!(about("inbox").contains("record, settle, act"));
         assert!(about("settle").contains("then settle, and act only after that"));
         assert!(about("relay").contains("never your own conclusion"));

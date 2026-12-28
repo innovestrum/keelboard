@@ -93,7 +93,7 @@ keelboard settle checkout-look --answer 1 --record decisions.md
 
 ### The templates of a project
 
-Each project has a set of templates, `compare`, `gallery` and `table` from the start, and its asks can name no others: `unknown_template` says which there are. An ask that none of them fits goes up without `template` and `data`. **A changed or a new one comes into the set only by the owner's yes on the board** ([ADR-0017](decisions/0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)). An agent takes one that can show what is to be decided; if one nearly can, it proposes a change of it; and only if none can, it proposes a new one, for all questions of the kind, without being asked:
+Each project has a set of templates, `compare`, `gallery` and `table` from the start, and its asks can name no others: `unknown_template` says which there are. An ask that none of them fits goes up without `template` and `data`. **A changed or a new one comes into the set only by the owner's yes on the board** ([ADR-0017](decisions/0017-templates.md#the-set-of-a-project-and-the-owners-yes-175)). An agent takes one that can show what is to be decided; if one nearly can, it proposes a change of it; and only if none can, it proposes a new one, for all questions of the kind, without being asked. What a picture is for, agents are told in `push`, in `--help` and in the guide: the owner sees from it, without reading, how the options differ in what decides and why one is recommended ([why](decisions/0018-claude-code-plugin.md#what-a-picture-is-for-266)).
 
 ```sh
 keelboard template list                              # the set, each with what it is for and an example of its data
