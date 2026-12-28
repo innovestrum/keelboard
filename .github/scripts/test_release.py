@@ -210,7 +210,9 @@ class Workflows(unittest.TestCase):
         may = re.compile(r"""[\w-]+['"]?\s*:\s*['"]?write(?:-all)?\b""")
         found = {name: may.findall(text) for name, text in self.texts().items() if may.search(text)}
         self.assertEqual(found, {"release.yml": ["contents: write"]})
-        self.assertFalse(may.search(self.texts()["release.yml"].partition("\n  draft:\n")[0]))
+        before, _, job = self.texts()["release.yml"].partition("\n  draft:\n")
+        self.assertFalse(may.search(before))
+        self.assertIn("persist-credentials: false", job)
 
     def test_the_marketplace_names_a_tag_that_is_there(self):
         """Or nobody could install the plugin. Which tag it has to be: tests/plugin.rs."""
