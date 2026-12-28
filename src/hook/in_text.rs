@@ -161,7 +161,7 @@ fn taken_off(asks: &[(String, i64)]) -> String {
         .iter()
         .map(|(id, version)| format!("id {id}, version {version}"));
     format!(
-        "Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it with \
+        "Your question is off the owner's board. Only if they will answer it within days, `relay` puts it back, with \
          `later` and a `quote`: {}.",
         each.collect::<Vec<_>>().join("; ")
     )

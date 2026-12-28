@@ -88,7 +88,7 @@
   },
   {
     "name": "relay",
-    "description": "The owner answered your ask in the chat or elsewhere: put it on the board, settled. Only what they said, never your own conclusion. First read `later` in the reply: they wrote it here.",
+    "description": "The owner answered your ask in chat or elsewhere: put it here, settled. Only what they said, never your own conclusion. First read `later` in the reply: they wrote it here.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -96,7 +96,7 @@
         "version": {"type": "integer"},
         "choice": {"type": "string", "description": "Key, else the quote answers"},
         "choices": {"type": "array", "description": "For `several`"},
-        "later": {"type": "boolean", "description": "Instead: they put it off"},
+        "later": {"type": "boolean", "description": "Instead: they'll answer within days"},
         "quote": {"type": "string", "description": "Their words. Or `link`"},
         "link": {"type": "string"},
         "record": {"type": "string"}

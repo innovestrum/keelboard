@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-25, [#145 decision](https://github.com/innovestrum/keelboard/issues/145#issuecomment-8076442303))
 - Issue: #145. What the owner decided is there: an agent confirms nothing without them, but it may put up an answer they have given in another chat or channel, with evidence
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256): an agent may put an ask off when they say so in the chat): [`later`](#put-off-elsewhere-256)
+- Changed by #302 (owner, 2026-12-28, [#302](https://github.com/innovestrum/keelboard/issues/302#issuecomment-8164429898): the board is for what is current): `later` is for an answer that comes within days, [the same section](#put-off-elsewhere-256)
 - Builds on: [0012](0012-how-an-ask-ends.md), [0014](0014-agent-calls.md), [0020](0020-trace-of-an-answer.md). What it changes in them: [below](#what-this-moves)
 
 ## Context
@@ -42,6 +43,7 @@ POST /api/agent/relay     {"id":"guest-orders","version":1,"later":true,"quote":
                           {"id":"guest-orders","version":1,"state":"later","ask":{…},"answer":{"kind":"later","choice":"later","note":"I'll tell you tomorrow","at":"…","auth":"relayed","via":{"kind":"relayed","role":"engineering"}}}
 ```
 
+- **It is for an answer that comes within days,** a week at most (#302). What the owner puts off for long is planned work: they have decided, "not now", and it goes into the project's own records and not on the board. So "For later" stays a list of what they have to answer. The agent judges that by their words; the program sets no limit of time, and nothing leaves the list by itself.
 - **It is no answer, so nothing is settled.** The ask is open under "For later", as if the owner had pressed that on the page, and they answer when they like. It wakes nobody, no session and no agent that waits. The answer does, as always.
 - **It takes a quote, a link or both,** like an answer, and neither an option nor a `record`. `"choice": "later"` stays refused.
 - **An ask that its agent has taken back comes back with it,** in one write, so that it never stands open in between. Its version goes up by one, and it needs the version that it had as withdrawn. That is for the hook that takes a question of the chat off the board before the agent can read what the owner has written ([0024](0024-every-question-on-the-board.md#put-off-in-the-chat-256)). With an answer it doesn't work, nor for an ask that another one has replaced. A file of it may have made room for others meanwhile (0005): the page says so in its place.

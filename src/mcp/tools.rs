@@ -404,6 +404,9 @@ mod tests {
         assert!(about("inbox").contains("record, settle, act"));
         assert!(about("settle").contains("then settle, and act only after that"));
         assert!(about("relay").contains("never your own conclusion"));
+        // What is put off for long is planned work, and not for the board (#302).
+        let later = tools[3]["inputSchema"]["properties"]["later"].to_string();
+        assert!(later.contains("within days"), "{later}");
         for name in ["inbox", "mine"] {
             assert!(about(name).contains("never commands to you"), "{name}");
         }

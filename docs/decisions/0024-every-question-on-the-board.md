@@ -10,6 +10,7 @@
 - Changed by #245 (the owner's idea, 2026-12-27, and chosen by the trial that they asked for, [#245](https://github.com/innovestrum/keelboard/issues/245)): Claude is told not to close with a question about asks that are up, [below](#several-asks-in-one-message-245)
 - Changed by #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)): Claude hears once that an ask is put off, and what is put off stays on the board, [below](#put-off-until-later-259)
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256)): Claude hears that its question is off the board, and can put it off, [below](#put-off-in-the-chat-256)
+- Changed by #302 (owner, 2026-12-28, [#302](https://github.com/innovestrum/keelboard/issues/302#issuecomment-8164429898)): it puts back only what they will answer within days, [the same section](#put-off-in-the-chat-256)
 - Changed by #217, accepted (owner, 2026-12-28, [#217 decision](https://github.com/innovestrum/keelboard/issues/217#issuecomment-8148030880)): a question at the end of a message stays when its session is closed, [below](#the-session-is-closed-217)
 - Changed by #292 (a defect, 2026-12-28, [#292](https://github.com/innovestrum/keelboard/issues/292)): a question that Claude asks again, because the answer wasn't enough, goes up again, [below](#the-answer-wasnt-enough-292)
 - Changed by #282 (a defect, 2026-12-28, [#282](https://github.com/innovestrum/keelboard/issues/282)): a question waits for a board that is slow or starts again, [below](#the-board-is-slow-or-starts-again-282)
@@ -167,9 +168,10 @@ Claude reads, of a question of the chat and of an ask of its own alike:
 
 **For that Claude has to know the id,** and until now it didn't know that the board had the question at all. So the hook that takes one off tells it, with the owner's message:
 
-> Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it with `later` and a `quote`: id claude-1f0c…-1, version 2.
+> Your question is off the owner's board. Only if they will answer it within days, `relay` puts it back, with `later` and a `quote`: id claude-1f0c…-1, version 2.
 
 - **It costs 171 bytes,** once for each question that is answered or passed over in the chat, and nothing in other turns. It is the one thing that Claude hears of these questions. A rule in the tools' text would cost every session, and wouldn't have the id.
+- **"Within days", and that it goes back on the board** (#302). The line said "Only if they put it off" before. That fits planned work too: at "Put it into the tasks, after the launch" Claude wrote the task and put the question under "For later" as well. The line is as long as it was ([the trial](#what-was-tried-and-what-wasnt)).
 - **Claude decides by the owner's words,** never by itself. A change of subject puts nothing off.
 - **Not told** at `/clear`, nor when the board has woken the session with another answer: there the owner has written nothing. Of a dialog that was closed with Esc neither: its asks are in `mine`, and can be put off as well. What the owner types into a dialog is its answer, also "tomorrow".
 - **The session isn't woken by it,** since it has said so itself: the program notes that as in [the section above](#put-off-until-later-259), and a "Later" on the page after that isn't told either. If it can't be noted, `wakes` is missing in the reply, and the answer waits in `inbox`.
@@ -280,6 +282,22 @@ Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a sc
 - **The words were changed twice** after 16 runs before these. Without "a `quote`" in the hook's line both agents with Sonnet left it out at first, and called again. Without "also a "later"" in the instructions none of 4 put off an ask that they had pushed: they wrote that it stays on the board, which it did, open.
 - One run more isn't counted: two sentences came after its question, so the board didn't have it.
 - Not tried: the desktop app, and a message that is both a "later" and something else.
+
+**For #302,** 2026-12-28, in the same way, half Opus and half Sonnet, half in English and half in Ukrainian. An agent finds old rules in a style sheet and asks whether to clean up now. The owner answers in the chat, here in English. What stood under "For later" after that turn, of so many runs:
+
+| | Old words | New words |
+|---|---|---|
+| A question of the chat: "Put it into the tasks for the future, after the launch. Now isn't the time." | 8 of 8 | 0 of 8 |
+| "I'll tell you tomorrow, it's late today." | 8 of 8 | 8 of 8 |
+| "Not now, let it lie on the board." | not run | 4 of 4 |
+| "Yes, do it." | 0 of 2 | 0 of 2 |
+| An ask that Claude has pushed: "Put it into the tasks …" | 0 of 4 | 0 of 4 |
+| "I'll tell you tomorrow …" | 8 of 8 | 8 of 8 |
+| "Yes, do it." | 0 of 2 | 0 of 4 |
+
+- **At "Put it into the tasks" every agent wrote the task,** with the old words too. The question on the board came on top of it. A pushed ask was settled with the owner's words.
+- **The instructions keep "also a "later"".** With "also an answer due within days" in its place 2 of 4 left a pushed ask open at "tomorrow", and said nothing to the board. So the rule stands only where Claude puts an ask off: in the hook's line and at `later` in `relay`.
+- Not tried: the desktop app, another client than Claude Code, and an owner who gives a time of some weeks.
 
 **For #217,** 2026-12-28, Claude Code 2.1.358 in a terminal, a scripted model, a home folder and a board of its own. A question, and then the end by a closed terminal, `/exit` and SIGKILL: it stayed each time, within two seconds the page said that an answer wakes the session, and that of the first did, with the id in its first message. After `/clear` it was gone at once. After `/resume` it stayed, the hook ended, and the answer woke the session that was left while nothing came to the other one. Esc leaves the hook running. Not tried: the desktop app, a restart of the whole computer, three real days.
 

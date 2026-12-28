@@ -45,8 +45,8 @@ time it takes them, the better. What doesn't serve that goes.
                              in the reply is what they had written here before: read it first
        --choice <key>        the option they took; left out, the quote is the answer
        --choices <a,c>       the same for an ask with "several"; "" is none of them
-       --later               in place of an answer: they have put it off, and answer on the board when they
-                             like. It may be an ask that you, or a hook, have taken back
+       --later               in place of an answer: they will answer on the board, within days.
+                             It may be an ask that you, or a hook, have taken back
        --quote <text>        their own words
        --link <text>         where they said it. A quote, a link or both have to be there
        --record <text>       where the decision is written down. If a reply is lost, it tells your own
@@ -632,6 +632,13 @@ pub(super) fn note(line: &str) {
 mod tests {
     use super::*;
     use crate::cli::Command;
+
+    /// The tool `relay` says the same (#302).
+    #[test]
+    fn later_is_for_an_answer_within_days() {
+        let later = HELP.split("--later").nth(1).unwrap();
+        assert!(later.lines().next().unwrap().contains("within days"));
+    }
 
     fn parse(line: &str) -> Result<Command, UsageError> {
         Command::parse(line.split(' ').map(OsString::from))
