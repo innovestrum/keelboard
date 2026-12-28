@@ -97,9 +97,6 @@ gh run watch                             # 4. `released` gets it as a user does.
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
 
-<!-- TODO(ADR-0023): the PR of 0.2.0-dev, step 5 → this one goes. -->
-At the first release, from step 1 to step 5, nothing that changes `plugin/` is merged ([why](decisions/0023-ready-made-programs.md#which-plugin-a-user-gets)).
-
 `version` in `Cargo.toml` is the number, `keelboard --version` says it, and the plugin has the same. On `main` it ends in `-dev`.
 
 ## Layout

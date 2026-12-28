@@ -1,7 +1,7 @@
 {
   "name": "keelboard",
-  "version": "0.1.0",
-  "description": "Claude's questions are in the chat and on a board of your own, for all your projects, and the first answer counts. When Claude Code opens, it downloads its program, about 5 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer",
+  "version": "0.2.0-dev",
+  "description": "Claude's questions are in the chat and on a board of your own, for all your projects, and the first answer counts. When Claude Code opens, it downloads its program, 5 to 8 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer",
   "author": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
   "homepage": "https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#claude-code-plugin",
   "repository": "https://github.com/innovestrum/keelboard",
