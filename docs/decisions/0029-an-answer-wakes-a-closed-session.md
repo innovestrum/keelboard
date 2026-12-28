@@ -210,7 +210,9 @@ The two folders were one project for keelboard, as a folder that Claude Code tru
 - One of the terminal, and one of the app that was gone on with in a terminal: `Write` in the main folder was refused, as before.
 - What the project's settings deny, a file and `git push`, was refused with the setting too.
 
-Not tried: a second wake after an edit in the owner's own app, nor there one that is in a worktree by its own choice (#226); whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
+**Of the folder (#226), in the owner's app** (2026-12-28, a throwaway session in `acceptEdits`, a board of its own, the owner's own answers on its page): closed and woken three times, in one conversation, each within 4 s. Only the first wake had `--settings`. The second wrote a file in the project's folder, the third, after that edit, a second line into the same file; no worktree came. An answer that was given while the session was only opened in the app woke it 2 s after it was closed. The session was closed by ending its process.
+
+Not tried: in the owner's own app a session that is in a worktree by its own choice (#226); whether the owner's app takes the first message from a hook, and there a change of the mode between two wakes; editors; Linux with the real program; a restart of the whole computer; whether a model moves into a worktree and pushes by itself, which is from Claude Code's documentation.
 
 ## Compliance
 
