@@ -1,5 +1,6 @@
 # The actions are pinned to commits, so somebody has to say when there is a newer one: once a month, all in one PR.
-# `pr-check` is red until a person has read it and put `Refs #249` into its text. Crates: advisories.yml.
+# `pr-check` is red until a person has read it, put `Refs #249` into its text, and written its `Bump` small in the title
+# and in the commit. Crates: advisories.yml.
 version: 2
 updates:
   - package-ecosystem: github-actions
