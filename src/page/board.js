@@ -49,7 +49,7 @@ function openCard(card, byItself = false) {
   if (onlyRole || isShared) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
-  showRow();
+  if (!byItself || !isAtList()) showRow();
   renderWay();
   renderKeys();
 }
@@ -214,7 +214,8 @@ function arrange() {
   if (!moved) return;
   if (focused !== document.activeElement) focused.focus({ preventScroll: true });
   if (!at?.width) {
-    showRow();
+    // Not under the pointer or the keyboard.
+    if (!isAtList()) showRow();
     return;
   }
   const now = opened.item.getBoundingClientRect();

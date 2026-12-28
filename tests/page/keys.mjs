@@ -42,7 +42,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   /** Right after the last key, or the press in a frame. */
   const goOnTyping = (page, ...codes) => type(page, lastAt + 0.1, codes);
   /** The pause after which a key is meant for the page, without waiting for it. The check of our table does wait. */
-  const pause = (page) => page.get("typedAt -= PAUSE; 0");
+  const pause = (page) => page.get("typedAt = -Infinity; 0");
   /** The open ask has been there for long enough to have been read. */
   const isRead = (page) => page.get("openedAt = ledOnAt = -Infinity; 0");
   const choice = (id) => `${cardOf(id)}.held.choice`;
@@ -101,6 +101,38 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
         await keys(page, code);
         await page.until(`${code} does it`, `JSON.stringify(${PLACE}) === '${JSON.stringify(there)}'`);
       }
+      return page;
+    },
+
+    async "keys: Alt with the arrows goes through what waits, or through what was put off, and not from one to the other"() {
+      const page = await boardOf([["one"], ["two"], ["three"], ["four"], ["five"]]);
+      const at = `(opened?.ask.id ?? null)`;
+      for (const id of ["two", "four"]) {
+        await page.get(`goToCard(${cardOf(id)})`);
+        await isRead(page);
+        await keys(page, "KeyL");
+        await page.until("it is put off", `${cardOf(id)}.postponed`);
+      }
+      const way = async (id, code, times) => {
+        await page.get(`goToCard(${cardOf(id)})`);
+        const went = [];
+        for (let i = 0; i < times; i++) {
+          await keys(page, code);
+          went.push(await page.get(at));
+        }
+        return went.join();
+      };
+      assert.equal(await way("one", NEXT, 3), "three,five,one", "it goes on into what was put off");
+      assert.equal(await way("one", PREVIOUS, 3), "five,three,one");
+      assert.equal(await way("two", NEXT, 2), "four,two");
+      assert.equal(await way("two", PREVIOUS, 1), "four");
+      // With only such left the keys lead nowhere from the empty place.
+      for (const id of ["one", "three", "five"]) await board("withdraw", { id });
+      await page.get(`goToCard(${cardOf("two")})`);
+      await page.until("the others have ended", `["one", "three", "five"].every((id) => ![...cards.values()].some((card) => card.ask.id === id && !card.closed))`);
+      await page.get("tidy(); openNothing()");
+      await keys(page, NEXT, PREVIOUS);
+      assert.equal(await page.get(at), null);
       return page;
     },
 

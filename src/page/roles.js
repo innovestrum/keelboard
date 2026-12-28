@@ -33,8 +33,8 @@ function showOnly(role) {
   keepRole(role === onlyRole ? "" : role);
   if (!opened || !isInView(opened)) {
     const those = ordered().filter(isInView);
-    const first = those.find(isUntouched) ?? those.find((card) => (opened ? !card.done : card.needsOwner));
-    if (first) openCard(first);
+    const first = those.find(isUntouched) ?? those.find((card) => card.needsOwner || (opened && !card.done && !card.postponed));
+    openCard(first ?? null);
     showNothing();
   }
   count();

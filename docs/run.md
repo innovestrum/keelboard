@@ -166,7 +166,7 @@ What a key stops and what it doesn't: [ADR-0011](decisions/0011-keys-and-sign-in
 
 ## Answer with the keyboard
 
-Every option shows its number, and `1`–`9` chooses it. Then Space goes to the next ask that has no answer yet. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask, and with Shift too to another project. `P` opens the list of all projects. Enter goes to the button that sends all prepared answers, and a second Enter sends them. After the last one the page says that no ask is open; what you sent stays in the list and can be changed there. A new ask then opens by itself, and an open one that the agent takes back gives way to the next, with a line that says so.
+Every option shows its number, and `1`–`9` chooses it. Then Space goes to the next ask that has no answer yet. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask, but not from those that wait to those you have put off, and with Shift too to another project. `P` opens the list of all projects. Enter goes to the button that sends all prepared answers, and a second Enter sends them. After the last one the page says that no ask is open; what you sent stays in the list and can be changed there. A new ask then opens by itself, and an open one that the agent takes back gives way to the next, with a line that says so.
 
 - **The page lists the other keys** at the end of the answer, only those that do something there.
 - While you type, they do nothing. Escape leaves the note.

@@ -576,6 +576,51 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       return page;
     },
 
+    async "what was put off opens only when the owner goes to it, not with a role, a project or an ask that ends"() {
+      const page = await boardOf([["one"], ["two", { role: "design" }], ["three", { role: "design" }]]);
+      const LATER = `(byId("nothing-later").offsetParent ? byId("nothing-later").innerText : "")`;
+      for (const id of ["two", "three"]) await sendAnswer(id, { choice: "later" });
+      await page.until("they are put off", `${cardOf("two")}.postponed && ${cardOf("three")}.postponed`);
+      await page.get(`document.querySelector('#roles [data-role="design"]').click()`);
+      assert.deepEqual(await page.get(`[${OPENED}, ${LATER}]`), [null, "2 for later"], "a role opens one that was put off");
+      await page.get(`document.querySelector('#roles [data-role="design"]').click()`);
+      assert.equal(await page.get(OPENED), "one");
+      // One of them is open, and ends.
+      await go(page, "two");
+      await board("withdraw", { id: "two" });
+      await page.until("the one that waits is open", `${OPENED} === "one"`);
+      await board("withdraw", { id: "one" });
+      await atEnd(page);
+      assert.equal(await page.get(LATER), "1 for later");
+
+      // The owner has left a project at one of them.
+      await push("cafe:six");
+      await page.until("a second project is there", `isShared && ${OPENED} === "cafe:six"`);
+      await go(page, "three");
+      for (const [key, there] of [["cafe", "cafe:six"], ["", null]]) {
+        await page.get(`goProject(${JSON.stringify(key)})`);
+        assert.equal(await page.get(OPENED), there, `project "${key}"`);
+      }
+      assert.equal(await page.get(LATER), "1 for later");
+      return page;
+    },
+
+    async "an ask that ends while the keyboard is in a long list moves nothing there"() {
+      const page = await boardOf(Array.from({ length: 30 }, (_, i) => [`n${i}`]));
+      assert.equal(await page.get("list.scrollHeight > list.clientHeight"), true, "the list doesn't scroll");
+      // To one that comes in at the end, and from there to one at the start, each out of sight.
+      for (const [id, end, there] of [["n0", () => push("newer", { replaces: "n0" }), "newer"], ["newer", () => board("withdraw", { id: "newer" }), "n1"]]) {
+        const place = `[document.activeElement === ${part(id, "head")}, list.scrollTop, Math.round(${part(id, "head")}.getBoundingClientRect().top)]`;
+        await page.get(`${part(id, "head")}.focus()`);
+        const before = await page.get(place);
+        await end();
+        await page.until("the next one is open", `${OPENED} === "${there}"`);
+        await seconds(0.2);
+        assert.deepEqual(await page.get(place), before, id);
+      }
+      return page;
+    },
+
     async "a new ask opens by itself where none was, however the owner got there, and only within the filter"() {
       const page = await boardOf([["one"]]);
       await page.get(`opened.pick("a")`);

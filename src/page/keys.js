@@ -70,7 +70,8 @@ const along = (all, from, by) => all.at(from < 0 && by < 0 ? -1 : (from + by) % 
 /** In the order of the list, or of the archive. */
 function goAlong(by) {
   if (!place().archive) {
-    const inList = GROUPS.flatMap(cardsIn);
+    // What was put off is a list of its own, and the way in is its row.
+    const inList = GROUPS.flatMap(cardsIn).filter((card) => card.postponed === Boolean(opened?.postponed));
     if (inList.length) goToCard(along(inList, inList.indexOf(opened), by));
     return;
   }
