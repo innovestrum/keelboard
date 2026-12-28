@@ -946,7 +946,7 @@ class Card {
     const { removedAt, settledAt, withdrawnAt, replacedBy } = this.ask;
     if (this.gone) return "";
     if (removedAt) return t("fate.removed", { ago: ago(removedAt) });
-    if (this.closed && isRelayed(this.answer)) return t("fate.relayed", { ...this.answer.via, ago: ago(settledAt) });
+    if (settledAt && isRelayed(this.answer)) return t("fate.relayed", { ...this.answer.via, ago: ago(settledAt) });
     if (this.closed && saidInChat(this.ask, this.answer)) return t("fate.inChat", { ago: ago(settledAt ?? withdrawnAt) });
     if (this.closed && settledAt) return t("fate.settled", { ago: ago(settledAt) });
     if (this.closed) return t(replacedBy ? "fate.replaced" : "fate.withdrawn", { ago: ago(withdrawnAt) });

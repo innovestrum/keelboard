@@ -2912,6 +2912,11 @@ const checks = {
     await page.until("so is this one", `${card("six")} && ${tagged("six", "Later")}`);
     await open(page, "six");
     await page.until("it says where", says("six", "Relayed by the agent engineering just now: the chat, 9:12"));
+    // Taken back after that it has no answer.
+    await board("withdraw", { id: "six" });
+    await page.until("it has ended", `${card("six")} && ${tagged("six", "Withdrawn")}`);
+    await open(page, "six");
+    await page.until("it says how", says("six", "Withdrawn by the agent just now"));
     return page;
   },
 
