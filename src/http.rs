@@ -255,8 +255,13 @@ impl Board {
     }
 
     pub(crate) fn has_fetched(&self, by: &Asker, ask: &str, version: i64) -> bool {
+        self.has_read(by, ask, version) || self.was_woken_with(by, ask, version)
+    }
+
+    /// The same, without a wake: that says only that there is an answer.
+    pub(crate) fn has_read(&self, by: &Asker, ask: &str, version: i64) -> bool {
         let signals = self.signals.borrow();
-        signals.listening.has_fetched(by, ask, version) || self.was_woken_with(by, ask, version)
+        signals.listening.has_fetched(by, ask, version)
     }
 
     fn was_woken_with(&self, by: &Asker, ask: &str, version: i64) -> bool {

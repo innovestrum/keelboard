@@ -93,6 +93,9 @@ pub(crate) struct OwnAsk {
     /// The session has got what the owner did to it.
     #[serde(default)]
     pub fetched: bool,
+    /// And not only by a wake, which says no more than that there is something.
+    #[serde(default)]
+    pub read: bool,
 }
 
 /// What a wait asks the board again and again, and what it knows by now.
@@ -541,6 +544,7 @@ impl Client {
                 state: String::new(),
                 answer_version: answer_version.filter(|_| !is_removed),
                 fetched: false,
+                read: false,
             }]);
         }
         Ok(reply)

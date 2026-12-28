@@ -330,10 +330,12 @@ fn in_text(mine: &Value, call: &Call) -> Vec<Value> {
 
 fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
     let asks = mine["asks"].as_array().into_iter().flatten();
-    asks.filter(|ask| {
-        let state = ask["state"].as_str();
-        matches!(state, Some("open" | "later" | "answered" | "reopened"))
-    })
+    asks.filter(|ask| is_open(ask))
+}
+
+fn is_open(ask: &Value) -> bool {
+    let state = ask["state"].as_str();
+    matches!(state, Some("open" | "later" | "answered" | "reopened"))
 }
 
 /// Those of the session's questions whose place the new one takes.
@@ -341,7 +343,7 @@ fn open_asks(mine: &Value) -> impl Iterator<Item = &Value> {
 struct Older {
     /// The one before it: the board has only the session's last.
     open: Option<String>,
-    /// The same question, with the version of the answer that Claude has and that wasn't enough.
+    /// The same question, with the version of the answer that Claude has read and that wasn't enough.
     answered: Vec<(String, i64)>,
 }
 
@@ -366,12 +368,13 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
     for ask in in_text(&mine, call) {
         let id = ask["id"].as_str().unwrap_or_default();
         let read = client.read(id)?;
+        // The other hook at the end of this turn may just have locked it.
+        if id == asked.id || !is_open(&read) {
+            continue;
+        }
         let up = &read["ask"];
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
         let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);
-        if id == asked.id {
-            continue;
-        }
         if is_same {
             match answer_it_has(client, id, &read)? {
                 Some(version) => older.answered.push((id.to_owned(), version)),
@@ -386,7 +389,7 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
     Ok(older)
 }
 
-/// The version of the owner's answer, if the session has got that. Where the board doesn't know, it hasn't.
+/// The version of the owner's answer, if the session has read that. Where the board doesn't know, it hasn't.
 fn answer_it_has(client: &Client, id: &str, read: &Value) -> Result<Option<i64>, ClientError> {
     let answer = &read["answer"];
     if read["state"] != "answered" || !is_from_the_page(answer) {
@@ -395,11 +398,11 @@ fn answer_it_has(client: &Client, id: &str, read: &Value) -> Result<Option<i64>,
     let version = answer["answerVersion"].as_i64();
     let (_, own) = client.own_asks(None, LOOK)?;
     let mut own = own.into_iter().flatten();
-    let has_it = own.any(|ask| ask.id == id && ask.fetched && ask.answer_version == version);
+    let has_it = own.any(|ask| ask.id == id && ask.read && ask.answer_version == version);
     Ok(version.filter(|_| has_it))
 }
 
-/// Locks the answers that Claude has, as a hook that hands one on does. One that the owner has changed since is still on
+/// Locks the answers that Claude has read, as a hook that hands one on does. One that the owner has changed since is still on
 /// its way, and the question is up with it.
 fn lock_answers(round: &Round, answered: Vec<(String, i64)>) -> Result<(), Left> {
     for (id, version) in answered {

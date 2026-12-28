@@ -1681,11 +1681,16 @@ fn a_copy_that_asks_again_after_an_answer_that_was_not_enough_has_the_question_o
     let copy = computer
         .session_with("Garden Shop", ONE, &BACKGROUND)
         .opens();
+    let mut stop: Value = serde_json::from_str(&copy.says("Stop", "")).unwrap();
+    stop["last_assistant_message"] = "Which colour for the sign: green or blue?".into();
+    // It has been told that there is an answer, and hasn't read it.
+    let unread = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
+    let unread = unread.wait_with_output().unwrap();
+    let said = String::from_utf8(unread.stderr).unwrap();
+    assert!(said.contains("on the board already"), "{said}");
     let inbox = copy.runs(&["inbox"]);
     assert!(inbox.to_string().contains(&id), "{inbox}");
 
-    let mut stop: Value = serde_json::from_str(&copy.says("Stop", "")).unwrap();
-    stop["last_assistant_message"] = "Which colour for the sign: green or blue?".into();
     let mut hook = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
     let mut new = None;
     computer.until("the question is on the board again", |c| {

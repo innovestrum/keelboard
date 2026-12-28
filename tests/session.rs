@@ -2040,21 +2040,22 @@ fn later_and_an_answer_a_moment_apart_are_told_as_what_counts_in_the_end() {
 
 /// The hook at the end of a turn, and what the owner does right before it locks the answer that it has read.
 fn locks(claude: &Claude, owner: impl FnOnce()) -> (Proxy, Child) {
-    locks_in(claude, |proxy| claude.through(proxy), owner)
+    let begins = |proxy: &Proxy| claude.through(proxy);
+    holds(claude, "POST /api/agent/settle ", begins, owner)
 }
 
-/// The same for the hook that `begins`.
-fn locks_in(
+/// The same for the hook that `begins`, and right before its first `request`.
+fn holds(
     claude: &Claude,
+    request: &'static str,
     begins: impl FnOnce(&Proxy) -> Child,
     owner: impl FnOnce(),
 ) -> (Proxy, Child) {
     let (come, sent) = std::sync::mpsc::channel();
     let (done, thought) = std::sync::mpsc::channel::<()>();
     let once = AtomicBool::new(false);
-    let proxy = Proxy::new(claude.shop.addr(), move |_, request| {
-        let is_lock = request.starts_with("POST /api/agent/settle ");
-        if is_lock && !once.swap(true, Ordering::Relaxed) {
+    let proxy = Proxy::new(claude.shop.addr(), move |_, asked| {
+        if asked.starts_with(request) && !once.swap(true, Ordering::Relaxed) {
             come.send(()).unwrap();
             thought.recv_timeout(Duration::from_secs(10)).unwrap();
         }
@@ -2237,6 +2238,26 @@ fn a_question_goes_up_again_once_the_session_has_the_answer_that_was_not_enough(
     assert_eq!(kept["note"], "Whatever you like");
 }
 
+/// Both hooks at the end of a turn look at the older one, and only the other one locks it.
+#[test]
+fn the_line_in_the_chat_comes_also_if_the_older_question_goes_while_its_hook_looks() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = answered(&claude, "Whatever you like");
+    let begins = |proxy: &Proxy| {
+        let mut hook = claude.at_the_end(" say-where");
+        hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+        send(hook, &turn_with(AGAIN))
+    };
+    let (proxy, hook) = holds(&claude, "GET /api/agent/mine?id=", begins, || {
+        let id = format!("garden-shop:{id}");
+        shop.store(move |s| drop(s.remove(&id, None).unwrap()));
+    });
+    let said = String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap();
+    let also = format!("Also on the board: http://{}", proxy.addr);
+    assert!(said.contains(&also), "{said}");
+}
+
 /// In the desktop app, where Claude names other buttons this time.
 #[test]
 fn a_question_that_comes_again_with_buttons_takes_the_place_of_the_one_with_the_answer() {
@@ -2286,7 +2307,7 @@ fn an_answer_that_changes_before_the_question_comes_again_still_reaches_the_sess
 
     // Between the hook's look and its lock.
     let begins = |proxy: &Proxy| claude.ends_through(proxy, AGAIN);
-    let (_proxy, hook) = locks_in(&claude, begins, || {
+    let (_proxy, hook) = holds(&claude, "POST /api/agent/settle ", begins, || {
         shop.takes(None, &id, "Green", PAGE);
     });
     let (is_woken, said) = woken(hook);
