@@ -214,8 +214,8 @@ class Workflows(unittest.TestCase):
         self.assertEqual(found, {"release.yml": ["contents: write"], "codeql.yml": ["security-events: write"],
                                  "registry.yml": ["id-token: write"]})
         for name, job in (("release.yml", "draft"), ("registry.yml", "publish")):
-            before, _, its = texts[name].partition(f"\n  {job}:\n")
-            self.assertFalse(may.search(before), name)
+            its = re.search(rf"\n  {job}:\n((?: {{4}}.*\n|\n)+)", texts[name])[1]
+            self.assertTrue(may.search(its), name)
             self.assertIn("persist-credentials: false", its)
 
     def test_only_the_draft_may_write_contents_codeql_its_findings_and_the_registry_job_prove_who_we_are(self):
@@ -226,9 +226,11 @@ class Workflows(unittest.TestCase):
         for name in ("registry.yml", "ci.yml", "release.yml"):
             with self.subTest(name), self.assertRaises(AssertionError):
                 self.hold_rights(self.texts() | {name: self.texts()[name] + "  another:\n" + right})
-        for_all = self.texts()["registry.yml"].replace("      id-token: write\n", "").replace("\njobs:", "\n  id-token: write\njobs:")
-        with self.assertRaises(AssertionError):
-            self.hold_rights(self.texts() | {"registry.yml": for_all})
+        without = self.texts()["registry.yml"].replace("      id-token: write\n", "")
+        for_all = without.replace("\njobs:", "\n  id-token: write\njobs:")
+        for moved in (for_all, without + "  another:\n" + right, without.replace("\njobs:\n", "\njobs:\n  another:\n" + right)):
+            with self.subTest(moved), self.assertRaises(AssertionError):
+                self.hold_rights(self.texts() | {"registry.yml": moved})
 
     def test_the_marketplace_names_a_tag_that_is_there(self):
         """Or nobody could install the plugin. Which tag it has to be: tests/plugin.rs."""
