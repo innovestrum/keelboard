@@ -18,7 +18,7 @@ ISSUE_LINK = re.compile(r"(?i)\b(close[sd]?|fix(e[sd])?|resolve[sd]?|refs?)\s+#\
 SIZE_CAP = 600
 LARGE_FILE = 512 * 1024
 OVERSIZE_LABEL = "large-change"
-UNCOUNTED = re.compile(r"^(Cargo\.lock|LICENSE-[A-Z]+|docs/.*)$")
+UNCOUNTED = re.compile(r"^(Cargo\.lock|LICENSE|docs/.*)$")
 
 
 def subject_errors(kind, subject):

@@ -87,11 +87,6 @@ claude plugin install keelboard@keelboard
 
 **2. Open Claude Code** in any project. After your first message or two it says where the board is.
 
-<!-- TODO(ADR-0023): the PR of 0.1.0 → this paragraph goes. -->
-**There is no release yet, so nothing can be downloaded for now.** Type `/keelboard:settings` in Claude
-Code instead: after your yes it builds the program on your computer and starts the board. That takes
-[Rust](https://rustup.rs), a C compiler and a minute or two.
-
 From then on the questions from every project are on the page, and each one says which project it is from.
 You can also look at one project alone.
 
@@ -119,5 +114,4 @@ You would rather do it yourself? [Install it by hand](docs/run.md#by-hand).
 Once you use it: [start and stop](docs/run.md#by-hand) · [what your agents ask you](docs/agents.md#what-you-are-asked-about) ·
 [backups](docs/run.md#back-up-and-restore) · [upgrade](docs/run.md#upgrade) · [remove](docs/run.md#remove)
 
-[Documents](docs/README.md) · [How to work on keelboard](docs/develop.md) · [MIT](LICENSE-MIT) or
-[Apache-2.0](LICENSE-APACHE) © InnoVestrum
+[Documents](docs/README.md) · [How to work on keelboard](docs/develop.md) · [MIT](LICENSE) © InnoVestrum

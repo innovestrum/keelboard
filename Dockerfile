@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 LABEL org.opencontainers.image.source=https://github.com/innovestrum/keelboard \
-      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 # A fixed UID, so a named volume created from the image is owned by the user that writes it.
 RUN addgroup -S -g 10001 keelboard \
     && adduser -S -D -H -h /data -u 10001 -G keelboard keelboard \

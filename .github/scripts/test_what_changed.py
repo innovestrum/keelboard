@@ -16,7 +16,7 @@ class Documents(unittest.TestCase):
     def test_what_a_test_or_a_user_gets_is_code(self):
         for path in ["docs/examples/free-delivery.html", "plugin/skills/ask/SKILL.md", "plugin/README.md", "schema/a.md",
                      "src/docs/a.md", "src/templates/guide.txt", ".github/licences/README.md", ".claude/settings.json",
-                     "tests/docs/a.md", "x/README.md", "README.md.rs", "docs/a.md\n", "docs/", "Cargo.lock", "LICENSE-MIT"]:
+                     "tests/docs/a.md", "x/README.md", "README.md.rs", "docs/a.md\n", "docs/", "Cargo.lock", "LICENSE"]:
             self.assertFalse(w.is_document(path), path)
 
 

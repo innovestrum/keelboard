@@ -67,7 +67,7 @@ The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac
 ```sh
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
 gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
-.github/scripts/program_try.sh target/release/keelboard 0.1.0-dev      # what each of them goes through
+.github/scripts/program_try.sh target/release/keelboard "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"      # what each of them goes through
 python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
 cargo test --test first_start                     # what the plugin does with it where there is no program
 ```
@@ -96,9 +96,6 @@ gh run watch                             # 4. `released` gets it as a user does.
 #    what has to be there.
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
-
-<!-- TODO(ADR-0023): the PR of 0.1.0 → this sentence goes, and what has the same mark in README.md and docs/agents.md. -->
-There is no release yet.
 
 <!-- TODO(ADR-0023): the PR of 0.2.0-dev, step 5 → this one goes. -->
 At the first release, from step 1 to step 5, nothing that changes `plugin/` is merged ([why](decisions/0023-ready-made-programs.md#which-plugin-a-user-gets)).
@@ -175,4 +172,4 @@ In the README a `<source>` for the dark wide picture comes before the one for a 
 
 ## Licence
 
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in keelboard by you, as defined in the Apache-2.0 license, shall be dual licensed under [Apache-2.0](../LICENSE-APACHE) and [MIT](../LICENSE-MIT), without any additional terms or conditions.
+keelboard is under [MIT](../LICENSE), and so is what you contribute, unless you say otherwise. Before 0.1.0 this repository offered Apache-2.0 as a choice too: what was in it then can still be used under either.
