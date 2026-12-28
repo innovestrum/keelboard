@@ -13,6 +13,7 @@
 - Changed by #217, accepted (owner, 2026-12-28, [#217 decision](https://github.com/innovestrum/keelboard/issues/217#issuecomment-8148030880)): a question at the end of a message stays when its session is closed, [below](#the-session-is-closed-217)
 - Changed by #292 (a defect, 2026-12-28, [#292](https://github.com/innovestrum/keelboard/issues/292)): a question that Claude asks again, because the answer wasn't enough, goes up again, [below](#the-answer-wasnt-enough-292)
 - Changed by #282 (a defect, 2026-12-28, [#282](https://github.com/innovestrum/keelboard/issues/282)): a question waits for a board that is slow or starts again, [below](#the-board-is-slow-or-starts-again-282)
+- Changed by [0026](0026-roles-and-sessions.md#a-session-that-goes-on-in-the-place-of-another-one-299), accepted (owner, 2026-12-28, #299): a question that another session has taken over leaves its chat, and no hook there answers or ends it any more
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context

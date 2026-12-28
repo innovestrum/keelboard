@@ -15,8 +15,8 @@ use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
     call_output, cut, ignore_refusal, is_from_the_page, is_left, is_starting, later, left_at,
-    line_for, once_it_runs, short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL,
-    LOOK, PREFIX, START,
+    line_for, once_it_runs, read_own, short_hash, stays, Asked, Call, Left, OnLater, Round, State,
+    CALL, LOOK, PREFIX, START,
 };
 use crate::client::{Client, ClientError, OwnAsk, Settles};
 use crate::config::{is_attended, is_in_app};
@@ -390,10 +390,10 @@ fn look_for(
     };
     for ask in asks {
         let id = ask["id"].as_str().unwrap_or_default();
-        let read = client.read(id)?;
-        if id == asked.id || !is_open(&read) {
+        let read = read_own(client, id)?.filter(|read| id != asked.id && is_open(read));
+        let Some(read) = read else {
             continue;
-        }
+        };
         let up = &read["ask"];
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
         let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);

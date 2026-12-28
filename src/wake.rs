@@ -523,8 +523,15 @@ impl Waker {
     fn how(&self, ask: &Asked, standing: &Standing) -> Option<How> {
         let kept = lock(&self.kept);
         let said = ask.answer.as_ref().and_then(|answer| {
-            let is_it =
-                |wake: &&Wake| (&wake.owed.ask, wake.owed.version) == (&ask.id, answer.version);
+            // Another session may have had it before.
+            let is_it = |wake: &&Wake| {
+                let Owed {
+                    ask: id,
+                    version,
+                    session,
+                } = &wake.owed;
+                (id, *version, session) == (&ask.id, answer.version, &ask.session)
+            };
             Some(kept.wakes.iter().find(is_it)?.how)
         });
         let is_fetched = ask.answer.as_ref().is_some_and(|answer| answer.is_fetched);

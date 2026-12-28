@@ -30,6 +30,8 @@ For a newer one on a board in use see [upgrade](run.md#upgrade). `keelboard --ve
 
 **A new session hears by itself of what others have left:** at its start and after `/clear` one line names the asks of the project, by their ids, that a session which has ended has left with your answer, or that you have reopened. Without any there is no line. It says that the session's `inbox` has those of its own role, and it changes neither who gets an answer nor who is woken. `claude -p` gets none, nor does a session with a set role or a token. **What is with another session** that is there, `mine` names in `withAnotherSession`: the ids of open asks of the same role, not what you have said to them.
 
+**To replace a session by a new one,** tell the new one to take over the old one's questions. It calls `take`, or `keelboard take`, and has all asks of its role that aren't settled, also those you have put off or answered. From then on your answers go to it and wake it, and the old session hears nothing of them, open or closed. The reply names what the new one has: `{"yours": [{"id": "guest-orders", "question": "Can guests order?", "state": "open"}], "wakes": true}`. With an id it is that one ask only. If there is nothing under its role, `others` names what is there under another one or under none: the old session may have said its role in other words, or not yet. It is for sessions of Claude Code with the plugin: any other client has all answers of its role in any case, and is told `no_session` ([ADR-0026](decisions/0026-roles-and-sessions.md#a-session-that-goes-on-in-the-place-of-another-one-299)).
+
 **An agent sees and changes only the asks of its own project.** It writes their ids short, `guest-orders`; only in the address on the page does the project stand before it, `/#garden-shop:guest-orders`. An agent outside of any project says its name, for the board that `KEELBOARD_URL` names; its asks are then those of the project that this board itself is named after. Through the plugin that takes a token:
 
 ```sh
@@ -271,6 +273,7 @@ Another client gets the same command, `keelboard mcp`, and the variable `KEELBOA
 | `relay` | `id`, `version`, and `quote`, `link` or both; `choice` or `choices`, `record`; or `later` |
 | `withdraw` | `id`, `version`, `reason` |
 | `mine` | none, or `id`, and `dir` to save its files in |
+| `take` | none, or `id`; `role` |
 | `template` | `action`: `list` and `guide` take nothing more; `try` takes `path`, and `ask`, the file of one; `save` takes `name`, `path`, `ask` to show it with, and `version` for a name in use; `read` takes `name`, and `path` to save it as and `version`; `remove` takes `name` and `version` |
 
 - **`role`** is needed in no other tool: a session remembers the first one that it has said. All of them take it.

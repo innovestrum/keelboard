@@ -132,6 +132,18 @@
     "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
   },
   {
+    "name": "take",
+    "description": "Go on in another session's place: its questions are yours from now on, and the owner's answers come to you. With `id` one, else all of your role that aren't settled. Then read `inbox`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": {"type": "string"},
+        "role": {"type": "string"}
+      }
+    },
+    "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+  },
+  {
     "name": "template",
     "description": "Forms for an ask's `data`: `list`. Take one that can show it. One nearly can: propose a change under its name. None: a new one, if it will serve again: it costs minutes and many tokens. `guide`, `try`, `save`; the owner allows it before you use it. `remove` only if they want it.",
     "inputSchema": {
