@@ -7,7 +7,7 @@ const list = byId("list");
 const cards = new Map();
 /** The one whose question and answer show, or null. */
 let opened = null;
-/** The ask that was open last was the last one, and the owner has answered it. */
+/** The ask that was open last was the last one, the owner has answered it, and nothing has come since. */
 let hasAnswered = false;
 /** The place without an open ask plays its picture when it shows next: after an answer or "Later", and on a new load. */
 let playsNext = false;
@@ -77,6 +77,8 @@ const laterOnes = () => ordered().filter((card) => isListed(card) && card.postpo
 
 /** Without an open ask its place says so, leads on to a project where something waits, and names what was put off. */
 function showNothing() {
+  // For good: what comes and is withdrawn again wasn't answered. One that was sent back only waits for its agent.
+  hasAnswered &&= ![...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
   if (byId("nothing").hidden) {
     playsNext = false;
@@ -89,11 +91,9 @@ function showNothing() {
   const isOne = isShared && onlyProject !== null;
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
-  // One that was sent back only waits for its agent, and one that was put off for the owner.
-  const isAll = hasAnswered && ![...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
   const empty = () => (!isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty"));
-  byId("nothing-text").textContent = isAll ? t("list.answered") : isOne ? t("list.emptyProject") : empty();
-  byId("nothing-more").textContent = isAll || isOne ? t("list.newAsk") : t("list.newOne");
+  byId("nothing-text").textContent = hasAnswered ? t("list.answered") : isOne ? t("list.emptyProject") : empty();
+  byId("nothing-more").textContent = hasAnswered || isOne ? t("list.newAsk") : t("list.newOne");
   const later = laterOnes().length;
   byId("nothing-later").hidden = !later;
   byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";

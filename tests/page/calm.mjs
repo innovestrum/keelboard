@@ -201,15 +201,21 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       await page.get(`byId("nothing-next").click()`);
       await answer(page);
       assert.deepEqual(await page.get(WORDS), ANSWERED);
-      // It isn't true any more once something waits in the other project.
+      // Nor is it true any more once something waits in the other project, also when that is withdrawn.
       await push("two");
       await page.until("the way there shows", `!byId("nothing-next").hidden`);
       assert.deepEqual(await page.get(WORDS), IN_PROJECT);
+      await board("withdraw", { id: "two" });
+      await page.until("nothing waits there", `byId("nothing-next").hidden`);
+      assert.deepEqual(await page.get(WORDS), IN_PROJECT, "one that was withdrawn counts as answered");
 
       const back = await boardOf(["one"]);
       await back.get(`opened.part.explain.click()`);
       await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
       assert.deepEqual(await back.get(WORDS), EMPTY, "a question that was sent back isn't answered");
+      await board("settle", { id: "one" });
+      await back.until("it has ended", `${cardOf("one")}?.closed ?? true`);
+      assert.deepEqual(await back.get(WORDS), EMPTY, "nor once its agent has settled it");
       assert.equal(await back.get("counted.begun.length"), 1);
       // Neither is one that the owner removes, and it isn't played for that.
       await push("two");
@@ -226,10 +232,22 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       // With one that was sent back, the owner hasn't answered everything when they answer the last.
       await push("four");
       await back.until("it opens", `opened?.ask.id === "four"`);
+      await back.get("opened.part.explain.click()");
+      await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      await push("five");
+      await back.until("it opens", `opened?.ask.id === "five"`);
       await answer(back);
-      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [2, EMPTY]);
+      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [3, EMPTY]);
       await page.close();
-      return back;
+      // Another sign-in begins anew.
+      const again = await boardOf(["one"]);
+      await answer(again);
+      assert.deepEqual(await again.get(WORDS), ANSWERED);
+      await again.get("clearBoard(); readAgain()");
+      await again.until("the board is there again", `started && !byId("nothing").hidden`);
+      assert.deepEqual(await again.get(WORDS), EMPTY);
+      await back.close();
+      return again;
     },
 
     async "calm: the picture and the words are in the middle, in each language and at each width"() {
