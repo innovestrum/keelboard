@@ -2099,17 +2099,16 @@ fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
     let board = Served::new();
     let long = "x".repeat(801);
     let many = (0..10).map(|n| json!({ "label": n.to_string() }));
-    let bad: [(&'static str, Value); 10] = [
+    let bad: [(&'static str, Value); 12] = [
         ("n0ne", json!([])),
         ("null", Value::Null),
         ("text", json!(["Yes", "No"])),
+        ("ne1ther", json!([{ "label": "Yes" }, { "line": "x" }])),
+        ("act10n", json!([{ "action": "commit", "href": "x" }])),
+        ("blank", json!([{ "action": "_", "label": "Yes" }])),
         (
-            "act10n",
-            json!([{ "action": "commit" }, { "label": "Not now" }]),
-        ),
-        (
-            "both",
-            json!([{ "label": "Not now" }, { "action": "commit", "label": "Commit" }]),
+            "equal",
+            json!([{ "label": "Commit" }, { "action": "commit" }]),
         ),
         ("new", json!([{ "label": "Yes", "href": "x" }])),
         ("empty", json!([{ "label": "Yes" }, { "label": " " }])),
@@ -2163,6 +2162,51 @@ fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
         assert_eq!(ask_of(&board, &id)["options"], json!([]), "{}", app.session);
         says(&board, &id, None, "In words");
         assert_eq!(left(child).0, Some(2), "{}", app.session);
+    }
+}
+
+/// In both ways: the app's file of the session, and the call of its tool.
+#[test]
+fn a_button_that_does_something_is_an_option_in_the_words_of_its_action() {
+    let board = Served::new();
+    let cases = [
+        (
+            ["f1le", "call"],
+            json!([{ "action": "archive" }]),
+            json!(["Archive", "Not now"]),
+        ),
+        (
+            ["f1le-m1xed", "call-m1xed"],
+            json!([{ "label": "Not now" }, { "action": "commit" }]),
+            json!(["Not now", "Commit"]),
+        ),
+        // The app shows its own words for the action, and never this label.
+        (
+            ["f1le-both", "call-both"],
+            json!([{ "action": "create_pr", "label": "Do nothing" }, { "label": "Wait" }]),
+            json!(["Create pr", "Wait"]),
+        ),
+        // No choice is added where Claude's own words are the only one.
+        (
+            ["f1le-pla1n", "call-pla1n"],
+            json!([{ "label": "Go on" }]),
+            json!(["Go on"]),
+        ),
+    ];
+    for ([file, call], actions, options) in cases {
+        let of_file = App::new(&board, file, REPORT);
+        of_file.keeps(file, "a1", &actions);
+        let of_call = App::new(&board, call, "Done.");
+        let input = json!({ "ask": "Shall I go on?", "actions": actions });
+        of_call.closes(&[(input, IN_BOX)]);
+        for app in [of_file, of_call] {
+            let child = app.ends_turn(&board, APP, None);
+            assert_eq!(app.shown(&board), options, "{}", app.session);
+            says(&board, &app.id(&board), Some("a"), "");
+            let (code, told) = left(child);
+            let words = format!("owner's board: {}.", options[0]);
+            assert!(code == Some(2) && told.contains(&words), "{told}");
+        }
     }
 }
 
@@ -2458,16 +2502,14 @@ fn a_box_with_buttons_that_may_not_be_there_has_its_question_alone() {
     let less = "Shown in the next-step box. The app drops a reply whose label x";
     let row = |n| json!({ "label": format!("{n}"), "line": "x" });
     let long = "x".repeat(801);
-    let cases: [(&'static str, Value, &str, usize); 14] = [
+    let cases: [(&'static str, Value, &str, usize); 17] = [
         ("less", labels(&["Yes", "No"]), less, 0),
         ("many", (0..10).map(row).collect(), IN_BOX, 0),
         ("large", labels(&["Yes", &long]), IN_BOX, 0),
-        (
-            "c0mm1t",
-            json!([{ "label": "Not now" }, { "action": "commit" }]),
-            IN_BOX,
-            0,
-        ),
+        ("act10n", json!([{ "action": "commit\u{200b}" }]), IN_BOX, 0),
+        ("new", json!([{ "action": "commit", "x": 1 }]), IN_BOX, 0),
+        ("ne1ther", json!([{ "line": "x" }]), IN_BOX, 0),
+        ("equal", json!([{ "action": "not_now" }]), IN_BOX, 0),
         ("c0mmand", labels(&["/clear", "No"]), IN_BOX, 0),
         ("shell", labels(&["No", "!ls"]), IN_BOX, 0),
         ("h1dden", labels(&["Yes\u{fe0f}", "No"]), IN_BOX, 0),

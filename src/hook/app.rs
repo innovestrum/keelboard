@@ -49,13 +49,27 @@ struct Session {
     answer_box: Value,
 }
 
-/// A button that sends its label to Claude. One that commits or archives has an `action`, and is none.
+/// A button that sends its label to Claude, or one that commits or archives, with an `action`.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Reply {
-    label: String,
+    label: Option<String>,
+    action: Option<String>,
     /// An explanation beside it.
     line: Option<String>,
+}
+
+impl Reply {
+    /// The action first: the app ignores a label beside it, which could say something else than the button does.
+    fn words(&self) -> String {
+        let Some(action) = &self.action else {
+            return self.label.clone().unwrap_or_default();
+        };
+        let words = action.replace('_', " ");
+        let mut letters = words.chars();
+        let first = letters.next().into_iter().flat_map(char::to_uppercase);
+        first.chain(letters).collect()
+    }
 }
 
 /// What Claude has put into the app's box, or that it wanted none.
@@ -120,7 +134,7 @@ impl Closing {
         }
         let has_steps = input["steps"].as_array().is_some_and(|all| !all.is_empty());
         let labels = replies(&input["actions"]).filter(|replies| {
-            let is_shown = |reply: &Reply| is_shown(&reply.label);
+            let is_shown = |reply: &Reply| is_shown(&reply.words());
             let has_line = |reply: &Reply| reply.line.is_some();
             // Of more than two it takes the first two, unless each has its line.
             let is_whole = replies.len() <= PLAIN
@@ -212,16 +226,18 @@ fn line_of(call: &Call) -> Option<String> {
     (last.is_claudes() && is_same).then_some(last.uuid)
 }
 
-/// All of them or none: with "Not now" alone, beside a button that commits, half of the choice would be missing.
+/// All of them or none: without one of them, part of the choice would be missing.
 fn replies(actions: &Value) -> Option<Vec<Reply>> {
     Vec::deserialize(actions).ok()
 }
 
 fn labels_of(replies: Vec<Reply>) -> Option<Vec<String>> {
-    let labels = replies
-        .into_iter()
-        .map(|reply| reply.label.trim().to_owned());
-    let labels: Vec<_> = labels.collect();
+    let labels = replies.iter().map(|reply| reply.words().trim().to_owned());
+    let mut labels: Vec<_> = labels.collect();
+    // An action alone is no choice: the app's box can be left, an ask on the board waits for an answer.
+    if replies.len() == 1 && replies[0].action.is_some() {
+        labels.push("Not now".into());
+    }
     let different: HashSet<_> = labels.iter().collect();
     let is_clear = different.len() == labels.len() && labels.iter().all(|label| !label.is_empty());
     (is_clear && !labels.is_empty()).then_some(labels)

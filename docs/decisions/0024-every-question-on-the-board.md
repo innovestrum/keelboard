@@ -15,6 +15,7 @@
 - Changed by #292 (a defect, 2026-12-28, [#292](https://github.com/innovestrum/keelboard/issues/292)): a question that Claude asks again, because the answer wasn't enough, goes up again, [below](#the-answer-wasnt-enough-292)
 - Changed by #282 (a defect, 2026-12-28, [#282](https://github.com/innovestrum/keelboard/issues/282)): a question waits for a board that is slow or starts again, [below](#the-board-is-slow-or-starts-again-282)
 - Changed by [0026](0026-roles-and-sessions.md#a-session-that-goes-on-in-the-place-of-another-one-299), accepted (owner, 2026-12-28, #299): a question that another session has taken over leaves its chat, and no hook there answers or ends it any more
+- Changed by #304, accepted (owner, 2026-12-28, [#304](https://github.com/innovestrum/keelboard/issues/304#issuecomment-8166625439)): a button that does something in the app is an option too, [below](#the-buttons-of-the-desktop-app-232). Before, one such button left the question without any
 - Changes: in 0018 a question with previews was in the chat only, and a board that was off said nothing. A sentence on code in 0008
 
 ## Context
@@ -121,14 +122,24 @@ Before its last message it calls the app's tool, `mcp__ccd_turn__wrap_up`, with 
 |---|---|
 | `cliSessionId` | is the hook's `session_id` |
 | `answerBox.afterUuid` | is the line with the hook's message in the conversation, `transcript_path`: Claude's last one in the turn that has the hook's `prompt_id`. A box of an earlier question or of a later one, also in the same words, names another line |
-| `answerBox.actions` | each is `{"label": "…"}`, with or without `line`, an explanation. The label goes to the board, `line` doesn't |
+| `answerBox.actions` | each has a `label`, an `action` or both, with or without `line`, an explanation. The [words of the button](#the-words-of-a-button-304) go to the board, `line` doesn't |
 
-- **All of the buttons, or none,** in both ways. The app has some that do something: `{"action": "commit"}`, or archive. With such a one among them, "Not now" alone would be half of a choice. None come either if there is a field that this program doesn't know, two equal labels, or more than an ask takes.
+- **All of the buttons, or none,** in both ways. None come if an entry has a field that this program doesn't know, or neither a label nor an action, if two have equal words, or if there are more than an ask takes.
 - **The question is up at once, and gets its options as a correction.** For the buttons the app asks the model once more: it begins 0.2 s after the turn, gives up after 10 s, and writes its file 1 to 3 s after that. So they come some seconds late or, after many a turn, never. To wait for them would hold up every question for a gain that nobody sees.
 - **What the owner has begun to write in those seconds stays.** The page says that the question has changed, and asks them to press "Checked, keep it" before it goes. An answer that was on its way is refused and stays in the same manner. One that the board has already goes to Claude, with or without options.
 - **It looks for 15 s, four times a second,** only in a session of the desktop app, and never again. Until it knows the session's file it opens only those that were written since the turn. Of the conversation it reads the last MiB.
 - **An ask that got its options is at version 2** and says so in `refs.hookVersion`. The page shows that only if a project has a link for refs of this name. By that `chat-went-on` knows it for one of the hook's, and takes it back. At any other version another agent has corrected it, and it is theirs.
-- **Only the labels leave the file.** Nothing else of it is stored, logged or sent, also not in an error.
+- **Only the words of the buttons leave the file.** Nothing else of it is stored, logged or sent, also not in an error.
+
+#### The words of a button (#304)
+
+Some buttons do something in the app: `{"action": "archive"}`, `commit`, `create_pr`. In both ways:
+
+- **The words are the name of the action,** with spaces for underscores and a capital: "Archive", "Create pr". Without an action they are the `label`. The action goes first, because the app ignores a label beside it, and that label could say something else than the button does.
+- **An action alone gets "Not now" beside it.** The box in the chat can be left as it is, an ask with one option looks like no choice. A plain label alone stays alone.
+- **No list of the actions, and no translation:** one that the app adds later works too. The price is that the words are English in every chat, and not always those of the app.
+- **A press is the owner's answer in those words,** as with every option. Claude does it with its own tools; the board does nothing in the app.
+- **Why the old rule went.** Until #304 one such button left the question without any options, because "Not now" alone would have been half of a choice. With the action's words beside it, it is the whole one. And it was the closing question of a session, "Archive this session?", that had nothing to press.
 
 ### What Claude puts up itself (#210)
 
