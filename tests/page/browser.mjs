@@ -13,6 +13,8 @@ const CHROME =
 const PATIENCE = 15_000;
 /** How long a key or a press may stay unanswered: see `send`. */
 const INPUT_PATIENCE = 2_000;
+/** So many connections Chrome opens to one host and port for the tabs that share a browser context. */
+const CONNECTIONS = 6;
 
 /** Asks until `probe` gives something truthy, and gives that back. */
 export async function until(what, probe, patience = PATIENCE) {
@@ -36,6 +38,8 @@ export class Browser {
   #calls = new Map();
   #last = 0;
   #pages = new Map();
+  /** The open tabs that `open` made, by their session: in which browser context, and on which board. */
+  #tabs = new Map();
 
   /** `more` are further flags for Chrome. */
   static async start(more = []) {
@@ -90,6 +94,7 @@ export class Browser {
 
   /** A tab or frame is gone, and Chrome answers none of the calls that were on their way to it. */
   #lose(sessionId) {
+    this.#tabs.delete(sessionId);
     for (const [id, { failed, call, to }] of this.#calls) {
       if (to !== sessionId) continue;
       this.#calls.delete(id);
@@ -112,13 +117,16 @@ export class Browser {
   /**
    * A new tab, wide enough for the list, the question and the answer beside each other. `phone` gives it a 375 px
    * touch screen. It shares no storage with other tabs, unless `beside` names one. `cutOff`: see `#cutOff`. An `ordinary` one is what an owner uses: only there Chrome connects ahead of a request.
+   * `close` ends it alone if it is `ordinary` or was opened `beside` another one, else with all that are beside it.
    */
   async open(url, { phone = false, beside = null, ordinary = false, cutOff = false } = {}) {
     const { browserContextId } = ordinary ? {} : (beside ?? (await this.send("Target.createBrowserContext")));
+    this.#assertConnection(browserContextId, new URL(url).origin);
     const { targetId } = await this.send("Target.createTarget", {
       url: "about:blank", browserContextId, newWindow: true, // in one window only the last tab is visible
     });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
+    this.#tabs.set(sessionId, { browserContextId, board: new URL(url).origin });
     const page = new Page((call, params) => this.send(call, params, sessionId));
     this.#pages.set(sessionId, page);
     for (const domain of ["Page", "Runtime", "Network", "Log", "Accessibility"]) await page.send(`${domain}.enable`);
@@ -133,9 +141,23 @@ export class Browser {
     if (cutOff) await this.#cutOff(page);
     page.browserContextId = browserContextId;
     page.phone = phone;
-    page.close = () => ordinary ? this.send("Target.closeTarget", { targetId }) : this.send("Target.disposeBrowserContext", { browserContextId });
+    page.close = async () => {
+      if (!ordinary && !beside) return this.send("Target.disposeBrowserContext", { browserContextId });
+      await this.send("Target.closeTarget", { targetId });
+      await until(`the tab of ${page.url} is closed`, () => !this.#tabs.has(sessionId));
+    };
     page.url = url;
     return page;
+  }
+
+  /**
+   * Each tab in sight keeps a request waiting for news, so one more than there are connections gets nothing for 25 s
+   * and longer. With as many as that an answer already waits, so a check that sends one needs fewer.
+   */
+  #assertConnection(browserContextId, board) {
+    const open = [...this.#tabs.values()].filter((tab) => tab.browserContextId === browserContextId && tab.board === board).length;
+    if (open < CONNECTIONS) return;
+    throw new Error(`${open} tabs of one browser are open on ${board}, and Chrome has no connection for another one: \`close\` those that the check is done with`);
   }
 
   /**
