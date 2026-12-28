@@ -585,6 +585,13 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
       assert.deepEqual(await page.get(`[${OPENED}, ${LATER}]`), [null, "2 for later"], "a role opens one that was put off");
       await page.get(`document.querySelector('#roles [data-role="design"]').click()`);
       assert.equal(await page.get(OPENED), "one");
+      // What is chosen in another role stays in the list, and the page doesn't go back to it by itself.
+      await page.get(`opened.pick("a")`);
+      await page.get(`document.querySelector('#roles [data-role="design"]').click()`);
+      await readAnew(page);
+      assert.deepEqual(await page.get(`[${OPENED}, ${SEND}, ${part("one", "head")}.checkVisibility()]`), [null, "Send 1 answer", true]);
+      await page.get(`document.querySelector('#roles [data-role="design"]').click()`);
+      await page.get("opened.takeBack()");
       // One of them is open, and ends.
       await go(page, "two");
       await board("withdraw", { id: "two" });

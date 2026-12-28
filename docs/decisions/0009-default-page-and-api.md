@@ -402,10 +402,10 @@ With several agents the page was one flat list. A role showed only while its ask
 
 - **The role stands in every row,** also once the ask is answered, and in the archive. With one role on the board its name makes room for what became of the ask, as before.
 - **A filter by role** stands above the list: a button for each role, with the number of its asks that wait, and one for all. With one role there is none. Many of them scroll within four rows, so that the asks keep their room.
-- **It never hides the open ask or one that holds something the owner hasn't sent.** These stand under "From other roles". So "Send 3 answers" never counts one out of sight, and sending by itself needs no rule of its own. *(One project alone hides the others, and what is ready there isn't sent: [0025](0025-one-board-for-all-projects.md).)*
+- **It hides no ask that is open or holds something the owner hasn't sent.** These stand under "From other roles". So "Send 3 answers" never counts one out of sight, and sending by itself needs no rule of its own. *(One project alone hides the others, and what is ready there isn't sent: [0025](0025-one-board-for-all-projects.md).)*
 - **"Next ask", "Later" and Alt with ↑ ↓ go only through the list.** There is no new key.
 - **A new ask from a hidden role opens nothing.** The number of its role goes up, and a screen reader hears whose it is.
-- **Choosing a role opens its first ask that waits,** if the open one is of another role, and none that was put off. A second press on the role shows all again.
+- **Choosing a role opens its first ask that waits,** if the open one is of another role, and none that was put off. If the role has nothing to open, the place without an open ask says so, and what wasn't sent in another role stays in the list. A second press on the role shows all again.
 - **The filter lasts for the tab,** over a reload too. A new tab shows all, so no ask stays out of sight for days. If the role has nothing left in the list, the filter goes when the owner comes back to the page, and not under their eyes.
 - **It leaves the archive alone.** There "Select all" would otherwise mean something else than what is there. *(Several projects: each has its own archive, [0025](0025-one-board-for-all-projects.md).)*
 - **Asks with the same `refs.topic`** (0008) stand next to each other within their part of the list, under its name, at the place of the first one. In one column a line joins them instead.

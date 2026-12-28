@@ -395,10 +395,10 @@ function bringBackDrafts(asks) {
 
 /**
  * While nothing is open: what the owner has begun and can't send as it is, or else the first that waits. One that was
- * answered or put off doesn't open by itself.
+ * answered or put off doesn't open by itself, nor does one of another role than the chosen one.
  */
 function openFirst() {
-  const all = ordered().filter((card) => isListed(card) && !card.sending);
+  const all = ordered().filter((card) => isInView(card) && !card.sending);
   const first = [(card) => card.draft && !card.prepared, isUntouched, (card) => card.needsOwner].map((is) => all.find(is)).find(Boolean);
   openCard(first ?? null, true);
 }
