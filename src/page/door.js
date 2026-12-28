@@ -77,6 +77,7 @@ function clearBoard() {
   cursor = null;
   arrived = true;
   started = false;
+  hasAnswered = false;
   document.title = pageName = byId("name").textContent = t("board.name");
   byId("count").textContent = t("list.loading");
   byId("count").dataset.drawn = "";

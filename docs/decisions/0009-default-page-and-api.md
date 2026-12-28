@@ -13,6 +13,7 @@
 - Changed by #219: [a button that sends a question back](#a-question-that-isnt-clear-219) when the owner doesn't understand it, and the keys Alt (⌥) and E
 - Changed by #225, accepted (owner, 2026-12-27, [#225 decision](https://github.com/innovestrum/keelboard/issues/225#issuecomment-8121990299)): [the button that removes an ask stands in the list](#the-button-that-removes-an-ask-225), and "Take back" always in its row
 - Changed by #244, accepted (owner, [the look](https://github.com/innovestrum/keelboard/issues/244#issuecomment-8132380677), 2026-12-27, and [the key](https://github.com/innovestrum/keelboard/issues/244#issuecomment-8133042965), 2026-12-28, and [the ask that ends by itself](https://github.com/innovestrum/keelboard/issues/244#issuecomment-8133640312), 2026-12-28): [the way on after a choice, and the end of a sitting](#the-end-of-a-sitting-244), [an ask that ends by itself](#an-open-ask-that-ends-by-itself-244), and in [the keyboard](#the-keyboard-68) Space for "Next ask"
+- Changed by #252, accepted (owner, 2026-12-28, [#252 decision](https://github.com/innovestrum/keelboard/issues/252#issuecomment-8133857273), [with asks put off](https://github.com/innovestrum/keelboard/issues/252#issuecomment-8135112651)): [the picture where no ask is open](#the-picture-where-no-ask-is-open-252)
 - Changed by #205: [bold, code, headings, lists and tables in a text are drawn](#the-marks-of-a-chat-205)
 - Changed by #102, accepted (owner, 2026-12-23, [#102 decision](https://github.com/innovestrum/keelboard/issues/102#issuecomment-7991082383)): `POST /api/answers`, `autoSendSecs`, and [one button for all that is prepared](#one-button-for-all-that-is-prepared-102) in place of one on each card
 - Changed by #67, accepted (owner, 2026-12-24, [#67 decision](https://github.com/innovestrum/keelboard/issues/67#issuecomment-8013042930)): [the list, the question and the answer side by side](#the-list-the-question-and-the-answer-67), one ask open at a time, and where the button for all stands
@@ -365,7 +366,7 @@ The owner answers a sitting of asks without the mouse.
 After a choice nothing showed the way on, and after the last answer the page stayed on the ask that was sent.
 
 - **"Next ask" stands out once the open ask is prepared** and another one waits: frame, tint and words in the colour of the accent, and its key too. It isn't filled, or it would pass for "Send". Its words always have the room of the heavier letters, so nothing in the row moves.
-- **After the last answer "There is no open ask" opens,** with the focus on it, whether it went by "Send", by itself or as "Explain better". What was sent stays in the list, opens from there and can be changed. In one project the place leads on to the next one where something waits, as before (0025).
+- **After the last answer [the place without an open ask](#the-picture-where-no-ask-is-open-252) opens,** with the focus on it, whether it went by "Send", by itself or as "Explain better". What was sent stays in the list, opens from there and can be changed. In one project the place leads on to the next one where something waits, as before (0025).
 - **The last answer has gone when nothing in the list needs the owner:** no ask waits or is prepared, none was refused or got no reply, and none has to be checked after a correction or an answer of a program.
 - **If something is left, "Send" leads to it:** to the next ask with nothing prepared, then to what was refused or has to be checked.
 - **What the owner has put off holds nothing up** (owner, [#244](https://github.com/innovestrum/keelboard/issues/244)): "Later" on the last ask that waits leads to the place too. A line there, "1 for later", is the way to it, and it stays in the list, in a part of its own. "Next ask", Space and Alt with ↑ ↓ don't lead there from the others, nor does choosing a role or a project; from one that the owner has opened, Alt with ↑ ↓ goes through these (owner, #244). It needs the owner again only once they have begun something in it.
@@ -385,6 +386,17 @@ An ask that was withdrawn, because the owner had gone on in the chat say, stayed
 - **The focus goes along only from the ask itself.** From its row it doesn't: the list keeps the keyboard, and nothing moves under it (#153).
 - **For half a second no key and no press counts in the ask that has come,** in its template neither, except the way to another ask: it was meant for the one before.
 - **If the reply to an answer was lost** and the board then says that it had arrived, the page goes on too, and without the line.
+
+### The picture where no ask is open (#252)
+
+The owner comes here after each last answer (#244) and found one small grey line. They wanted a small good moment there, and to see without reading that nothing waits.
+
+- **One of three drawings, by chance, but never the same twice in a row:** a question mark becomes the horizon, and its dot the sun that sets; the three cards of keelboard's sign become a boat; the lines of the questions become even around a stone, the answer. The browser remembers the last one, and without its storage only the tab does.
+- **It plays once, for 2.6 s:** after the last answer or "Later" on the last ask, and on a new load with nothing open. What was put off doesn't count: the owner wants the same picture when only that is left. An update of the board, the way back from the archive and another project without asks show it still. So does an end without an answer from here: "Remove", "Dismiss", or the last ask that is over [by itself](#an-open-ask-that-ends-by-itself-244).
+- **What stands there afterwards is its last frame.** Nothing runs then. A new ask, which opens by itself (#244), or the archive ends it on the way, and a tab that goes to the background on the way has the last frame when it is back. One where it hasn't begun plays it then. With `prefers-reduced-motion` that is there at once.
+- **Two lines stay below it,** the first larger and in the colour of the text. They come in with the end of the picture, and a screen reader has them from the start. "You have answered everything" stands there only after an answer, and while nothing waits, is put off or was sent back with "Explain better", in any project. Once the page has seen something come, it says so no more, also when that is withdrawn. Else the line says that no ask is open, or that none is in this project or from this role. Apart from the two stands the way to what was put off (#244), and it is there from the start.
+- **The frames come from a script** (`src/page/calm.js`), not from CSS: Safari can't change the outline of a shape there. Each drawing is a function of the time that gives paths, so all three share the rest.
+- **The amber is the owner's,** as in the sign (`--owner`). It is only for what is drawn: as a colour of words it is too pale.
 
 ### Several options (#149)
 

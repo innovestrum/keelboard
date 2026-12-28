@@ -7,6 +7,10 @@ const list = byId("list");
 const cards = new Map();
 /** The one whose question and answer show, or null. */
 let opened = null;
+/** The ask that was open last was the last one, the owner has answered it, and the page has seen nothing come since. */
+let hasAnswered = false;
+/** The place without an open ask plays its picture when it shows next: after an answer or "Later", and on a new load. */
+let playsNext = false;
 let cursor = null;
 /** Where everything on the board but its asks stood when this page last read it. */
 let beside = null;
@@ -40,6 +44,7 @@ function openCard(card, byItself = false) {
   over = null;
   if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
   showLed();
+  if (card) hasAnswered = false;
   before?.toggle(false);
   card?.toggle(true);
   if (card) noteOpened(card, before);
@@ -72,12 +77,23 @@ const laterOnes = () => ordered().filter((card) => isListed(card) && card.postpo
 
 /** Without an open ask its place says so, leads on to a project where something waits, and names what was put off. */
 function showNothing() {
+  // For good: what comes and is withdrawn again wasn't answered. One that was sent back only waits for its agent.
+  hasAnswered &&= ![...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
   byId("nothing").hidden = !signIn || !started || place().archive || Boolean(opened);
-  if (byId("nothing").hidden) return;
+  if (byId("nothing").hidden) {
+    playsNext = false;
+    calm.stop();
+    return;
+  }
+  if (playsNext) calm.play();
+  else calm.show();
+  playsNext = false;
   const isOne = isShared && onlyProject !== null;
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
-  byId("nothing-text").textContent = isOne ? t("list.emptyProject") : !isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty");
+  const empty = () => (!isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty"));
+  byId("nothing-text").textContent = hasAnswered ? t("list.answered") : isOne ? t("list.emptyProject") : empty();
+  byId("nothing-more").textContent = hasAnswered || isOne ? t("list.newAsk") : t("list.newOne");
   const later = laterOnes().length;
   byId("nothing-later").hidden = !later;
   byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";
@@ -130,6 +146,8 @@ function goToEnd(these) {
   if (isText(document.activeElement) && focusElsewhere(these)) return;
   // To come back to its project isn't to come back to it.
   leftAt.delete(projectOf(opened.ask));
+  playsNext = true;
+  hasAnswered = opened.answered;
   openNothing();
 }
 
@@ -154,8 +172,11 @@ function leadOn({ wasLost }, focused) {
   const isAtIt = focused === document.body || from.root.contains(focused);
   ledFrom = wasLost ? null : from;
   ledAt = performance.now();
-  if (!next) openNothing(isAtIt, true);
-  else if (isAtIt) goToCard(next, true);
+  if (!next) {
+    playsNext = wasLost;
+    hasAnswered = wasLost && from.answered;
+    openNothing(isAtIt, true);
+  } else if (isAtIt) goToCard(next, true);
   else {
     openCard(next, true);
     nameAsk(next);
@@ -270,6 +291,7 @@ function showBoard(board) {
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
   if (!started) seesList();
+  playsNext = !started;
   started = true;
   followArchive();
   showArchive(board);
