@@ -37,7 +37,8 @@ export class Browser {
   #last = 0;
   #pages = new Map();
 
-  static async start() {
+  /** `more` are further flags for Chrome. */
+  static async start(more = []) {
     const browser = new Browser();
     browser.#profile = mkdtempSync(join(tmpdir(), "keelboard-chrome-"));
     // A tab behind another one counts as hidden otherwise, and the page then stops polling.
@@ -51,7 +52,7 @@ export class Browser {
       `--host-resolver-rules=MAP ${HTTPS_NAME} 127.0.0.1`, "--ignore-certificate-errors",
       // Or a Mac asks the person in front of it for a keychain when the test has a HOME of its own.
       "--use-mock-keychain"];
-    const child = spawn(CHROME, [...flags, `--user-data-dir=${browser.#profile}`, "about:blank"], {
+    const child = spawn(CHROME, [...flags, ...more, `--user-data-dir=${browser.#profile}`, "about:blank"], {
       stdio: ["ignore", "ignore", "pipe"],
     });
     browser.#process = child;

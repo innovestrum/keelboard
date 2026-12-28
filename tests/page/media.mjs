@@ -59,8 +59,9 @@ export function wav() {
 /** The file of our `gallery`, for an agent's template: the page offers that no place, so it keeps its tiles at any width. */
 export const GALLERY = readFileSync(new URL("../../src/templates/gallery.html", import.meta.url), "utf8");
 const CLIP = readFileSync(new URL("clip.mp4", import.meta.url));
-/** The example that docs/agents.md leads to. */
-const SLIDER = readFileSync(new URL("../../docs/examples/free-delivery.html", import.meta.url), "utf8");
+/** The examples that docs/agents.md leads to. */
+const EXAMPLES = new URL("../../docs/examples/", import.meta.url);
+const SLIDER = readFileSync(new URL("free-delivery.html", EXAMPLES), "utf8");
 
 /**
  * A template of an agent that wants the window all the time, and says how often it has asked. It wants the focus only
@@ -1331,7 +1332,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         const says = (text) => frame.until(`it says ${text}`, `document.getElementById("value").textContent === "${text}"`);
         const goes = (value) => page.until(`${value} is prepared`, `((extra) => extra?.words === "Free delivery from €${value}" && extra.data.value === ${value})(${cardOf("one")}.held.extra)`);
         await says("Free delivery from €50");
-        assert.deepEqual(await frame.get(tooWide("input, .row, .bar, button")), [], `phone: ${phone}`);
+        assert.deepEqual(await frame.get(tooWide("input, .row, .bars, button")), [], `phone: ${phone}`);
         // A quarter of the way along six steps is the second.
         const { x, y } = await spotOf(page, frame, "#slider");
         await (phone ? tapAt : pressAt)(page, { x: x - (await frame.get(`document.getElementById("slider").offsetWidth`)) / 4, y });
@@ -1354,5 +1355,38 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       }
       return last;
     },
+
+    async "each example in docs/examples draws its ask, fits a phone, and an option can be chosen in it"() {
+      let last;
+      for (const name of ["second-shop", "garden-gate", "new-floor", "school-front"]) {
+        const ask = JSON.parse(readFileSync(new URL(`${name}.json`, EXAMPLES), "utf8"));
+        for (const phone of [false, true]) {
+          await fresh({ templates: { [name]: readFileSync(new URL(`${name}.html`, EXAMPLES), "utf8") } });
+          const { page, frame, press } = await shown(ask, { phone });
+          assert.deepEqual(await frame.get(tooWide("body *:not(svg *)")), [], `${name}, phone: ${phone}`);
+          for (const at of ask.options.keys()) {
+            await press(`:is(kb-pick, button):has(kb-key[option="${ask.options[at].key}"]), kb-pick[option="${ask.options[at].key}"]`);
+            await page.until(`${name}: ${ask.options[at].label} is chosen`, `${held("one")} === "${ask.options[at].key}"`);
+          }
+          if (name === "new-floor") await beginsLater(page, press, ask);
+          await last?.close();
+          last = page;
+        }
+      }
+      return last;
+    },
   };
+
+  /** In the middle of the slider, of 0 to 14 days, and the option stays. Then a correction leaves no room for that day. */
+  async function beginsLater(page, press, ask) {
+    await press("#slider");
+    await page.until("the first day is prepared", `((extra) => extra?.words === "Begin on Monday 15 March" && extra.data.begin === "2027-03-15")(${cardOf("one")}.held.extra)`);
+    assert.equal(await page.get(held("one")), "c");
+    const plans = ask.data.plans.map((plan) => (plan.option === "c" ? { ...plan, days: 22 } : plan));
+    await push("one", { ...ask, data: { ...ask.data, plans } });
+    await page.until("the template runs again", `${cardOf("one")}.ask.version === 2 && ${cardOf("one")}.stage?.ready === true`);
+    const again = await browser.frameIn(page, "one");
+    await again.until("it says that the day is gone", `document.getElementById("gone").textContent === "Monday 15 March is no longer possible. Choose again."`);
+    await again.until("the agent's day is there", `document.getElementById("begin").textContent === "Begin on Monday 8 March"`);
+  }
 }

@@ -102,6 +102,17 @@
     }
     byId("detail").textContent = ask.options.find((option) => option.key === seen.option)?.detail ?? "";
   }
+  /** With a wide font, or on a small phone, a name near the edge would be cut off. */
+  function keepInside() {
+    const edge = byId("map").getBoundingClientRect();
+    for (const button of buttons) {
+      button.style.marginLeft = "";
+      const { left, right } = button.getBoundingClientRect();
+      button.style.marginLeft = `${Math.max(0, edge.left + 4 - left) - Math.max(0, right + 4 - edge.right)}px`;
+    }
+  }
+  const sizes = new ResizeObserver(keepInside);
+  for (const node of [byId("map"), ...buttons]) sizes.observe(node);
   ask.covers = places.map((place) => place.option);
   ask.onchange = show;
   show();

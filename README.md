@@ -31,16 +31,16 @@ your projects (in a narrow terminal, after `/board`):
 </p>
 
 This is the real page: a small garden shop and three invented neighbours, all on one board. Each
-project has a coloured mark, and each question shows which project it is from, and which of its
-agents asks if there are several. “All projects” opens the list, if you want to look at one alone. The page
-calls a question an **ask**, and you can answer all of them [without the mouse](docs/run.md#answer-with-the-keyboard).
+project has a coloured mark, and each question shows which project it is from. “All projects” opens the
+list, if you want to look at one alone. The page calls a question an **ask**, and you can answer all of them
+[without the mouse](docs/run.md#answer-with-the-keyboard). Here are five, one after the other:
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="assets/page-dark.png">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/page-phone-dark.png">
-    <source media="(max-width: 600px)" srcset="assets/page-phone-light.png">
-    <img src="assets/page-light.png" alt="The board with eight asks from four projects, each with the coloured mark of its project. The open one has a small bin in the list, to remove it, and is from the product agent of the garden shop: a small button “Explain better”, its reasons, a chart, two options, a field for your own answer, and a button to send." width="800">
+    <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="assets/show-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/show-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="assets/show-phone-light.svg">
+    <img src="assets/show-light.svg" alt="The board with six asks from four projects, and five of them opened in turn, each with its own way to show what it is about. Place: a map with three places for a second shop, their rent, how many people pass and the way there. Movement: a gate from above that swings out and hits you, or slides and doesn’t. Time: a calendar with three ways to lay a floor, and what is closed during the spring fair. Colour: the front of a music school in yellow, by day and in the evening. Numbers: a slider for free delivery, with a chart of the orders and one of the cost. Beside each: the options or the value that you set, a field for your own answer, and a button to send." width="800">
   </picture>
 </p>
 
@@ -53,13 +53,8 @@ it to you, and so build a bridge:
   <img src="assets/bridge.svg" alt="Where do we open the second shop? On the left a wall of words: Mill Lane 12, €1,900 rent, 900 people, narrow gate, loud street. The agent shows each of them, as a map, bars, people, a gate that opens and a sound, and these are the stones of a bridge. You walk over it, see the shop and choose." width="800">
 </p>
 
-Both of these are on the real page. Press a place on the map to see its rent, how many people pass and
-the way there. Open the gate to see whether it hits you.
-
-<p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/map-dark.png"><img src="assets/map-light.png" alt="A map of an invented town with the first shop and three places for the second. Mill Lane 12 is pressed: the way to it, its rent, the people who pass and the minutes on foot, each beside the other two places." width="400"></picture>
-  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/gate-dark.png"><img src="assets/gate-light.png" alt="The gate of the yard from above, half open, in two ways. The one that swings out hits you where you stand, the one that slides doesn't." width="400"></picture>
-</p>
+The five questions above are made like that. [Try them yourself](docs/agents.md#examples-to-try): press a
+place on the map, open the gate, or let it get dark.
 
 An agent needs some minutes to make such a form, and your project uses it only after your yes. Ready
 from the start: a table, a gallery of pictures or sounds, and two pictures side by side.

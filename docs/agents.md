@@ -108,12 +108,29 @@ keelboard push hall-friday ask.json                  # "template": "seats", "dat
 - **`save` puts up an ask,** in the board's own words and the language of the page. The owner sees the template in it with the ask of `--data`, or with the example in its file. If that example names files, `--data` has to be there, with real ones. What they press in the example is no answer. `remove` asks in the same way.
 - **The yes counts from the moment of the answer,** and only from the board's page: `relay` is refused (`only_on_page`). Settle the ask like any other. Until then, and after a reopening, the owner can change their mind, and the set follows.
 - **Each project has its own set,** and one project's yes changes no other's. Templates that were saved before there were sets are in the set of every project that the board knew at the upgrade.
-- **Examples:** [second-shop.html](examples/second-shop.html), the map in the README, [garden-gate.html](examples/garden-gate.html), the gate there, and [free-delivery.html](examples/free-delivery.html), a slider that sends a value. `keelboard template try` opens each with the data it brings. For the first two that is little: `--data` with the `.json` of the same name beside them shows them as in the README.
 - **A template is one HTML file** with its own CSS and JS, up to 1 MiB. Its `<title>` says what it is for, and `<script type="application/json" id="example">` shows its `data`. It runs in a sandboxed frame and loads nothing from the internet.
 - **`guide` and `try` need no board and no token.** `try` writes one file that works in any browser. A bar in it shows what would be sent and what is refused, and plays the owner: another option, words taken away, the ask opened again or corrected. For a real correction `ask.json` is a list of two asks, before and after. It never reads a file that the template's own example names. The file runs the template's code without the board's headers, so try another agent's template only with data that may be seen.
 - **Under a name of the set, `save` takes `--version`** with the version that is there; without it, another file is refused. The three that are built in are version 0. Once a yes has replaced a template and its ask has left the board, nothing brings the old file back but to save it again.
 - **An ask keeps the version it was pushed with,** also after the template is changed or removed. To show an open ask with a mended template, push it again with `--version`. `template read seats --version 1` gives an older one while an ask or a sent answer on the board has it. What the owner has marked and not sent doesn't keep it.
 - **`template read table --out mine.html`** is a way to start from one of ours. It writes over no file that has something else in it, and only one whose name ends in `.html`.
+
+#### Examples to try
+
+The five questions in the README are in [`docs/examples/`](examples/), each a template and, in the `.json` of the same name, the ask it is shown with. In a clone of the repository this writes a file that opens in any browser, without a board:
+
+```sh
+keelboard template try docs/examples/garden-gate.html --data docs/examples/garden-gate.json
+```
+
+| Example | What it shows |
+|---|---|
+| [`second-shop`](examples/second-shop.html) | Places on a map, the way to each, and its numbers beside the others |
+| [`garden-gate`](examples/garden-gate.html) | How a gate opens, and whom it hits: play it, and stand elsewhere |
+| [`new-floor`](examples/new-floor.html) | Work that takes days: move its beginning, and see what is closed on the days that matter. It sends the first day along |
+| [`school-front`](examples/school-front.html) | A house in several colours, between its neighbours, by day and in the evening |
+| [`free-delivery`](examples/free-delivery.html) | A price to set with a slider, with a chart of what each value brings. It sends the value, and needs no options |
+
+A project of yours can start from one of them: change it, and `save` it there.
 
 The other commands in `--help`, such as `role-token` and `export`, are for the board itself and run where it runs: in a container, `docker exec keelboard keelboard roles`. Without a command the program serves a board.
 
