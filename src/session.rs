@@ -538,7 +538,7 @@ pub(crate) fn leave(id: &str, asks: &[String]) -> io::Result<()> {
     fs::write(folder.join(left_by(id)), serde_json::to_vec(asks)?)
 }
 
-/// Adds one that its hook leaves on the board. If the session goes on all the same, its next hook waits for the answer.
+/// Adds one that its hook leaves on the board. If the session goes on all the same, the hook `answers` waits for it.
 pub(crate) fn leave_too(id: &str, ask: &str) -> io::Result<()> {
     let mut asks = left(id);
     asks.push(ask.into());

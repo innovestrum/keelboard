@@ -1390,14 +1390,20 @@ fn a_question_that_is_answered_or_put_off_or_waited_for_is_not_taken_back() {
 
 /// Nothing is known to do that, and an answer would reach nobody.
 #[test]
-fn a_question_whose_hook_alone_was_ended_is_waited_for_from_the_next_turn_on() {
-    let computer = Computer::new();
-    let session = computer.session("Garden Shop", ONE).opens();
-    let (hook, id) = session.asks_at_the_end("Shall I use blue?");
-    ends(hook);
-    let next = send(session.hook("/Stop/0/hooks/3"), &session.says("Stop", ""));
-    computer.answer(&id);
-    assert!(within(next, SOON).unwrap().contains(&id));
+fn a_question_whose_hook_alone_was_ended_is_waited_for_by_the_other_one() {
+    for waits_already in [false, true] {
+        let computer = Computer::new();
+        let session = computer.session("Garden Shop", ONE).opens();
+        session.push("own");
+        let (hook, id) = session.asks_at_the_end("Shall I use blue?");
+        let waits = || send(session.hook("/Stop/0/hooks/3"), &session.says("Stop", ""));
+        let before = waits_already.then(waits);
+        sleep(QUIET);
+        ends(hook);
+        let next = before.unwrap_or_else(waits);
+        computer.answer(&id);
+        assert!(within(next, SOON).unwrap().contains(&id), "{waits_already}");
+    }
 }
 
 /// The hook that waits goes on in the same Claude Code, where another session knows nothing of the question.
