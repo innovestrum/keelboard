@@ -42,10 +42,10 @@ The app shows a session at `claude://claude.ai/epitaxy/<id>`, where the id is th
 - **A hostile or malformed input:** a repository can bring variables along. The most that one can do is to name another session of the owner's own app, which a press then shows. A page of an agent in its frame can neither read the id nor press the button.
 - **A resource exhausted:** each reading of the board reads the records, one small file for each session, as it does already for the wake.
 
-## Not known
+## Limits, and what isn't known
 
-- What the app shows for a session that was deleted or archived in it. Nor whether other browsers ask, and how: only Chrome was tried.
-- A Claude Code that somebody starts by hand, with a person at it, out of a session of the app, inherits the id as well. Its button leads to the session that it was started from.
+- A Claude Code that somebody starts by hand in the shell of a session of the app inherits the id, and also the variable that says who has started it (tried with 2.1.358). Nothing tells the two apart, so its button leads to the session that it was started from.
+- Not tried: what the app shows for a session that was deleted or archived in it, or after `/clear`, where an older ask may lead to a chat that no longer shows the question; and whether other browsers than Chrome ask first.
 
 ## Compliance
 

@@ -14,13 +14,14 @@ const HERE = `(place().archive ? document.querySelector("#archive-entry [data-pa
 const WAY = `(${HERE}.checkVisibility() ? ${HERE}.href : null)`;
 /**
  * An address like the app's that nobody has: Chrome does all that it does for the app's, and then finds none. Each press
- * goes there, whatever the page has made of the link by then.
+ * goes there, whatever the page has made of the link by then. How often Chrome was about to leave the page is counted.
  */
 const NOBODY = `addEventListener("click", ({ target }) => {
   const link = target.closest?.("[data-part=session]");
   if (link) [window.pressedLink, link.href] = [link.href, "keelboard-nobody://x"];
-}, true)`;
-const FOLLOWED = /^Failed to launch 'keelboard-nobody:'/;
+}, true);
+window.timesFollowed = 0;
+addEventListener("beforeunload", () => timesFollowed++);`;
 
 export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
   /** The page at home with these asks. `ways` says to which session of the app each leads, and can be changed. */
@@ -48,7 +49,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
   }
   const middle = (page, node) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
   /** How often such a link was followed. */
-  const followed = (page) => page.problems.filter((text) => FOLLOWED.test(text)).length;
+  const followed = (page) => page.get("timesFollowed");
 
   return {
     async "session: an ask leads to its session in the app, also another one's and in the archive, and without one to none"() {
@@ -88,10 +89,10 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       await page.type("Half a sente");
       // In the note the key belongs to the text.
       await key(page, "KeyO");
-      assert.equal(followed(page), 0);
+      assert.equal(await followed(page), 0);
       await pressAt(page, await middle(page, HERE));
       await seconds(0.5);
-      assert.deepEqual([followed(page), page.asked, await page.get("pressedLink")], [1, [], APP + ONE], "it asks whether the owner wants to leave");
+      assert.deepEqual([await followed(page), page.asked, await page.get("pressedLink")], [1, [], APP + ONE], "it asks whether the owner wants to leave");
       await push("new");
       await page.until("a new ask comes in", `cards.size === 3 && connected`);
       assert.equal(await page.get(`${part("one", "note")}.value`), "Half a sente");
@@ -99,7 +100,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       await page.get("document.activeElement.blur(); typedAt = -Infinity; 0");
       await key(page, "KeyO");
       await seconds(0.5);
-      assert.deepEqual([followed(page), page.asked], [2, []]);
+      assert.deepEqual([await followed(page), page.asked], [2, []]);
       // Who really leaves is still asked.
       await page.get("ledToAppAt = -Infinity; 0");
       await page.reload();
@@ -115,7 +116,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       await key(page, "KeyO");
       await page.until("it only leads to the link", `document.activeElement === ${HERE}`);
       await seconds(0.3);
-      assert.equal(followed(page), 2, "a template has opened the app");
+      assert.equal(await followed(page), 0, "a template has opened the app");
       page.problems = [];
       page.requests = page.requests.filter(({ url }) => !url.startsWith("keelboard-nobody:"));
       return page;
@@ -127,17 +128,21 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       const seen = `(() => {
         const box = (node) => node.getBoundingClientRect();
         const [own, thing] = [box(${HERE}), box(${HERE}.closest(".thing"))];
-        const others = [...${HERE}.closest(".said").querySelectorAll("[data-part=explain], [data-part=heading], [data-part=meta]")].filter((n) => n.checkVisibility()).map(box);
+        const isOver = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        const explain = ${HERE}.parentElement.querySelector("[data-part=explain]:not([hidden])");
+        const others = [...${HERE}.closest(".said").querySelectorAll("[data-part=heading], [data-part=meta]")].filter((n) => n.checkVisibility()).map(box);
         const { top, bottom } = getComputedStyle(${HERE}, "::before");
         const [from, to] = [own.top + parseFloat(top), own.bottom - parseFloat(bottom)];
         return {
-          high: to - from, isOver: others.some((b) => own.left < b.right && b.left < own.right && from < b.bottom - 0.5 && b.top < to - 0.5),
+          high: to - from, isOver: others.some((other) => isOver({ left: own.left, right: own.right, top: from, bottom: to }, other)),
+          // A finger beside one must not press the other.
+          isShared: Boolean(explain) && isOver(own, box(explain)),
           isOut: own.right > thing.right || document.documentElement.scrollWidth > innerWidth,
           isSmall: matchMedia("(pointer: coarse)").matches && own.height < 44,
         };
       })()`;
       for (const [language, words] of Object.entries(WORDS)) {
-        for (const [phone, widths] of [[true, [320, 390]], [false, [740, 760, 1280, 1440, 2250]]]) {
+        for (const [phone, widths] of [[true, [250, 320, 390]], [false, [740, 760, 1280, 1440, 2250]]]) {
           await page?.close();
           page = await open([["one"], ["ended"]], { one: ONE, ended: ONE }, { language, phone });
           await board("withdraw", { id: "ended" });
@@ -148,7 +153,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
               await page.get(address === "one" ? `goToCard(${cardOf("one")})` : `goTo("#${address}")`);
               const which = `${language}, ${width} px, ${address}`;
               assert.equal((await page.get(`${HERE}.innerText`)).split("\n")[0].trim(), words, which);
-              assert.deepEqual(await page.get(seen), { high: 28, isOver: false, isOut: false, isSmall: false }, which);
+              assert.deepEqual(await page.get(seen), { high: 28, isOver: false, isShared: false, isOut: false, isSmall: false }, which);
             }
           }
         }

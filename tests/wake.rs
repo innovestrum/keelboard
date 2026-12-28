@@ -2354,6 +2354,7 @@ fn an_ask_of_a_session_of_the_app_has_the_way_there_whatever_put_it_up() {
     let example = r#"<script type="application/json" id="example">{}</script>"#;
     fs::write(&grid, format!("<title>A grid</title>{example}")).unwrap();
     let proposed = session.runs(&["template", "save", "grid", grid.to_str().unwrap()]);
+    let rule = session.runs(&["rule", "set", "Ask me about money."]);
     let option = |label: &str| json!({ "label": label, "description": "" });
     let options = [option("Red"), option("Blue")];
     let mut call: Value = serde_json::from_str(&session.says("PermissionRequest", "")).unwrap();
@@ -2362,13 +2363,14 @@ fn an_ask_of_a_session_of_the_app_has_the_way_there_whatever_put_it_up() {
     let dialog = session.hook("/PermissionRequest/0/hooks/0");
     let mut dialog = send(dialog, &call.to_string());
     computer.until("all are up", |c| {
-        c.page()["asks"].as_array().unwrap().len() == 4
+        c.page()["asks"].as_array().unwrap().len() == 5
     });
     let page = computer.page();
     for ask in page["asks"].as_array().unwrap() {
         assert_eq!(ask["appSession"], IN_APP, "{ask}");
     }
-    for id in ["pushed", &in_message, proposed["ask"].as_str().unwrap()] {
+    let [template, rule] = [&proposed, &rule].map(|said| said["ask"].as_str().unwrap());
+    for id in ["pushed", &in_message, template, rule] {
         assert_eq!(way_to(&page, id).as_deref(), Some(IN_APP), "{id}");
     }
     dialog.kill().unwrap();
@@ -2381,7 +2383,7 @@ fn an_ask_has_no_way_to_a_session_that_the_app_does_not_show() {
     let long = format!("{IN_APP}0");
     let app = APP[0];
     let cases: [(&str, &[(&str, &str)]); 9] = [
-        // Started in the shell of a session of the app, it has that one's id.
+        // Whatever the variable says, the app hasn't started it.
         (
             "terminal",
             &[("CLAUDE_CODE_ENTRYPOINT", "cli"), (HOST, IN_APP)],
