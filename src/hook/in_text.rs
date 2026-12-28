@@ -3,7 +3,7 @@
 //! Claude spends no words on any of it.
 
 use std::fs::{self, OpenOptions};
-use std::io::{ErrorKind, Read};
+use std::io::{self, ErrorKind, Read};
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
@@ -14,8 +14,8 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    cut, ignore_refusal, is_left, later, left_at, line_for, short_hash, stays, Asked, Call, Left,
-    OnLater, Round, State, CALL, PREFIX,
+    call_output, cut, ignore_refusal, is_left, later, left_at, line_for, short_hash, stays, Asked,
+    Call, Left, OnLater, Round, State, CALL, PREFIX,
 };
 use crate::client::{Client, ClientError};
 use crate::config::{is_attended, is_in_app};
@@ -118,25 +118,48 @@ fn is_first(sign: &Path) -> bool {
 }
 
 /// The owner has written in the chat, so they have seen the question there. Whether that is the answer only
-/// Claude knows, and asking it would cost a call.
-pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
-    match &call.prompt {
+/// Claude knows, and asking it would cost a call. It can put the question off, if that is what they have written, and
+/// `reply` gets what it needs for that: until now it didn't know that the board had the question.
+pub(super) fn owner_wrote(
+    call: &Call,
+    reply: impl FnOnce(&Value) -> io::Result<()>,
+) -> Result<(), Left> {
+    let mut taken = Vec::new();
+    let done = match &call.prompt {
         prompt if is_from_claude_code(prompt) => Ok(()),
         // Nobody waits for the others any more: the hooks that did ended with the session.
-        prompt if wake::is_prompt(prompt) => take_back(
-            call,
-            "The session that asked went on with another answer of yours.",
-        ),
-        _ => take_back(call, "You went on in the chat."),
+        prompt if wake::is_prompt(prompt) => {
+            let reason = "The session that asked went on with another answer of yours.";
+            return take_back(call, reason, &mut taken);
+        }
+        _ => take_back(call, "You went on in the chat.", &mut taken),
+    };
+    if !taken.is_empty() {
+        let told = json!({ "additionalContext": taken_off(&taken) });
+        reply(&call_output(&call.event, told)).map_err(Left::Input)?;
     }
+    done
+}
+
+/// Claude pays for it with each question that is answered in the chat, so it is short.
+fn taken_off(asks: &[(String, i64)]) -> String {
+    let each = asks
+        .iter()
+        .map(|(id, version)| format!("id {id}, version {version}"));
+    format!(
+        "Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it with \
+         `later` and a `quote`: {}.",
+        each.collect::<Vec<_>>().join("; ")
+    )
 }
 
 /// `/clear` leaves the hook that waits running, and an answer would wake a session that knows nothing of it.
 pub(super) fn session_ended(call: &Call) -> Result<(), Left> {
-    take_back(call, "The session that asked has ended.")
+    take_back(call, "The session that asked has ended.", &mut Vec::new())
 }
 
-fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
+/// `taken` gets each with the version that it has then.
+fn take_back(call: &Call, reason: &str, taken: &mut Vec<(String, i64)>) -> Result<(), Left> {
     let client = call.client()?;
     let asks = in_text(&client.mine()?, call);
     let client = client.within(TAKE_BACK);
@@ -149,22 +172,27 @@ fn take_back(call: &Call, reason: &str) -> Result<(), Left> {
         // An answer that is there already is on its way to Claude.
         let id = ask["id"].as_str().unwrap_or_default();
         if !is_left(&call.session, id, ask) {
-            done = done.and(withdraw(&client, ask, id, reason));
+            match withdraw(&client, ask, id, reason) {
+                Ok(reply) => {
+                    let version = reply["version"].as_i64();
+                    taken.extend(version.map(|version| (id.to_owned(), version)));
+                }
+                refused => done = done.and(ignore_refusal(refused)),
+            }
         }
     }
     Ok(done?)
 }
 
-fn withdraw(client: &Client, ask: &Value, id: &str, reason: &str) -> Result<(), ClientError> {
-    let done = match client.withdraw(id, left_at(ask), reason) {
+fn withdraw(client: &Client, ask: &Value, id: &str, reason: &str) -> Result<Value, ClientError> {
+    match client.withdraw(id, left_at(ask), reason) {
         // It has just got its options.
         Err(e) if e.code() == "version_moved" => {
             let now = client.read(id)?;
             client.withdraw(id, left_at(&now["ask"]), reason)
         }
         done => done,
-    };
-    ignore_refusal(done)
+    }
 }
 
 /// Such as the end of a task in the background: `<task-notification>` and others of its kind.
@@ -283,9 +311,14 @@ fn end_of(text: &str, most: usize) -> String {
     format!("…{}", &text[start.map_or(0, |(at, _)| at)..])
 }
 
-/// This session's open asks out of a message.
+/// This session's open asks out of a message: as its hooks have left them, or put off, which can be at a later version.
 fn in_text(mine: &Value, call: &Call) -> Vec<Value> {
-    let is_in_text = |ask: &&Value| call.is_mine(ask) && ask["refs"]["call"].is_null();
+    let is_put_off = |ask: &Value| {
+        let id = ask["id"].as_str().unwrap_or_default();
+        call.has_put_up(ask) && stays(&call.session, id, ask)
+    };
+    let is_in_text =
+        |ask: &&Value| ask["refs"]["call"].is_null() && (call.is_mine(ask) || is_put_off(ask));
     open_asks(mine).filter(is_in_text).cloned().collect()
 }
 

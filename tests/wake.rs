@@ -841,6 +841,22 @@ fn an_answer_that_the_owner_takes_back_in_time_wakes_nobody() {
     computer.is("put-off", "asleep", "");
 }
 
+/// It is no answer. Theirs wakes the session as always.
+#[test]
+fn a_later_that_an_agent_brought_from_the_chat_wakes_no_closed_session() {
+    let computer = Computer::new();
+    let session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    let said = session.runs(&["relay", "q", "--version=1", "--later", "--quote=Tomorrow"]);
+    assert_eq!(said["state"], "later");
+    drop(session);
+    computer.stays_at(0);
+    computer.is("q", "asleep", "");
+    computer.answer("q");
+    computer.is("q", "woken", "");
+    computer.stays_at(1);
+}
+
 #[test]
 fn a_page_that_waits_hears_of_a_session_that_opens_or_closes() {
     let computer = Computer::new();

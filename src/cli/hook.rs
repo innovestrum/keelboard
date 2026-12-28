@@ -44,8 +44,9 @@ it prints nothing, and the chat's answer counts. Keep --wait below the hook's ow
 time to take the asks back.
 
 chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
-turn it takes back what is left. A question in a text it takes back once the owner writes in the chat, or
-the session is over. What the owner has put off stays. After a dialog that ended so, it tells Claude.
+turn it takes back what is left. A question in a text it takes back once the owner writes in the chat, and
+tells Claude its id, which can put it off if that is what they wrote; or once the session is over. What the
+owner has put off stays. After a dialog that ended so, it tells Claude.
 
 question-in-text puts a question that ends a message of Claude's on the board and waits, in the background. If
 the owner answers there, or puts it off, it says so on standard error and ends with exit code 2, which wakes

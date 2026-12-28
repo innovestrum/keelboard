@@ -1446,6 +1446,26 @@ fn an_answer_from_elsewhere_ends_the_ask_and_a_reopening_tells_the_agent() {
     assert_eq!(refused.2["answer"]["kind"], "reopened");
 }
 
+/// As when the owner presses "Later" on the page, but for whose word it is.
+#[test]
+fn a_later_from_elsewhere_is_in_no_inbox() {
+    let board = Served::new();
+    assert_eq!(board.eng.push("tomorrow", ask()).0, 200);
+    let body = json!({ "id": "tomorrow", "version": 1, "later": true, "quote": "Tomorrow" });
+    let mut chosen = body.clone();
+    chosen["choice"] = "a".into();
+    assert_refused(&board.eng.post("relay", &chosen), 422, "invalid", "both");
+    let told = board.eng.does("relay", body);
+    let mut want = json!({
+        "kind": "later", "choice": "later", "note": "Tomorrow", "auth": "relayed",
+        "via": { "kind": "relayed", "role": "engineering" },
+    });
+    want["at"] = told["answer"]["at"].clone();
+    assert_eq!((&told["state"], &told["answer"]), (&json!("later"), &want));
+    let inbox = board.eng.reads("inbox");
+    assert!(!inbox.to_string().contains("tomorrow"), "{inbox}");
+}
+
 #[test]
 fn a_role_neither_reads_nor_changes_another_roles_ask() {
     let board = Served::new();

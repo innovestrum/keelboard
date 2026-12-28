@@ -2145,6 +2145,156 @@ fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
 }
 
+/// The owner writes this in the chat of the session `s`: what Claude hears with it.
+fn writes(claude: &Claude, text: &str) -> Value {
+    let mut wrote: Value = serde_json::from_str(&over("s", "UserPromptSubmit")).unwrap();
+    wrote["prompt"] = text.into();
+    let said = claude.hook("UserPromptSubmit", &wrote.to_string());
+    said["hookSpecificOutput"]["additionalContext"].clone()
+}
+
+impl Claude<'_> {
+    /// It says that the owner has put the ask off.
+    fn puts_off(&self, id: &str, version: &str, with: [&str; 2]) -> (i32, Value) {
+        let relay = ["relay", id, "--version", version, "--later"];
+        self.run(&[&relay[..], &with].concat())
+    }
+}
+
+/// Another hook has it from now on, so this one ends and wakes nobody.
+fn gives_up(mut hook: Child) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while hook.try_wait().unwrap().is_none() {
+        if Instant::now() > until {
+            hook.kill().unwrap();
+            panic!("it goes on");
+        }
+        sleep(Duration::from_millis(20));
+    }
+    assert!(!woken(hook).0, "it is told what it has said itself");
+}
+
+const TOMORROW: [&str; 2] = ["--quote", "Tomorrow"];
+
+#[test]
+fn a_question_that_the_owner_puts_off_in_the_chat_goes_back_so_and_wakes_nobody_until_they_answer()
+{
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    let told = writes(&claude, "Tomorrow");
+    let names = format!("id {id}, version 2.");
+    assert!(told.as_str().unwrap().ends_with(&names), "{told}");
+    assert_eq!(shop.status(&id), "withdrawn");
+    gives_up(hook);
+    let other = Claude::new(&shop, "0ther").seen();
+    let (code, refused) = other.puts_off(&id, "2", TOMORROW);
+    assert_eq!((code, &refused["code"]), (3, &json!("wrong_role")));
+
+    // As it stands in the link to the page.
+    let linked = format!("garden-shop:{id}");
+    let (code, said) = claude.puts_off(&linked, "2", TOMORROW);
+    let is_so = (code, &said["state"], &said["version"], &said["wakes"]);
+    assert_eq!(is_so, (0, &json!("later"), &json!(3), &json!(true)));
+    assert_eq!(shop.status(&id), "open");
+    let (_, _, waits) = reply(open(shop.addr(), "GET /api/waiting", &[]));
+    assert_eq!(waits["projects"], json!([]));
+    let mut waits = claude.waits("s", "Stop");
+    goes_on(&mut waits);
+    // The owner says it once more, on the page.
+    shop.puts_off(&id, "On Friday");
+    goes_on(&mut waits);
+    // It stays, whatever comes next, and isn't put up beside itself.
+    assert_eq!(writes(&claude, "Something else"), Value::Null);
+    let (_, said) = woken(claude.ends_with(&format!("Still open: {COLOUR}")));
+    assert!(said.contains("on the board already"), "{said}");
+    let next = claude.ends_with(PLACE);
+    shop.up(PLACE);
+    assert_eq!(shop.status(&id), "open");
+    shop.takes(None, &id, "Blue", PAGE);
+    assert_eq!(woken(waits), (true, answered_later(COLOUR, &id, "Blue")));
+    assert_eq!(shop.status(&id), "settled");
+    kill("-TERM", next.id());
+    next.wait_with_output().unwrap();
+}
+
+#[test]
+fn an_ask_of_its_own_that_the_session_puts_off_for_the_owner_wakes_it_with_the_answer_only() {
+    let shop = Shop::new();
+    let mut claude = Claude::new(&shop, "s").seen();
+    claude.push("q", None);
+    let mut hook = claude.waits("s", "Stop");
+    let later = json!({ "id": "q", "version": 1, "later": true, "quote": "Tomorrow" });
+    let said = claude.tool("relay", &later);
+    assert_eq!(
+        (&said["state"], &said["wakes"]),
+        (&json!("later"), &json!(true))
+    );
+    goes_on(&mut hook);
+    shop.says("q", "", PAGE);
+    assert_eq!(woken(hook), (true, has_answer(&["q"])));
+}
+
+/// The hook that has put it up still waits then, as when the board was too slow to take the question off.
+#[test]
+fn a_question_that_is_still_up_is_left_to_one_hook_when_the_session_puts_it_off() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    let (code, said) = claude.puts_off(&id, "1", ["--link", "the chat"]);
+    assert_eq!((code, &said["version"]), (0, &json!(1)));
+    gives_up(hook);
+    assert_eq!(shop.status(&id), "open");
+    let mut hook = claude.waits("s", "Stop");
+    goes_on(&mut hook);
+    shop.takes(None, &id, "Blue", PAGE);
+    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
+}
+
+/// The owner presses Esc in the dialog and then writes why.
+#[test]
+fn a_question_of_a_closed_dialog_can_be_put_off_too() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let (hook, ids) = claude.asks(&[COLOUR]);
+    claude.hook("Interrupt", &over("s", "Interrupt"));
+    hook.wait_with_output().unwrap();
+    assert_eq!(shop.status(&ids[0]), "withdrawn");
+    assert_eq!(writes(&claude, "Tomorrow"), Value::Null);
+    let (code, said) = claude.puts_off(&ids[0], "2", TOMORROW);
+    assert_eq!((code, &said["state"]), (0, &json!("later")));
+    claude.hook("Stop", &over("s", "Stop"));
+    let hook = claude.waits("s", "Stop");
+    assert_eq!(shop.status(&ids[0]), "open");
+    shop.takes(Some("b"), &ids[0], "", PAGE);
+    assert_eq!(woken(hook), (true, answered_later("T", &ids[0], "B")));
+}
+
+/// Then the agent isn't told that it is woken, and the answer is in its inbox.
+#[test]
+fn a_later_that_cannot_be_noted_promises_no_wake() {
+    use std::os::unix::fs::PermissionsExt;
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    let sessions = shop.home.0.join(".keelboard/_sessions");
+    let may = |mode| fs::set_permissions(&sessions, fs::Permissions::from_mode(mode)).unwrap();
+    may(0o500);
+    let (code, said) = claude.puts_off(&id, "1", ["--link", "the chat"]);
+    assert_eq!(
+        (code, &said["state"], said.get("wakes")),
+        (0, &json!("later"), None)
+    );
+    gives_up(hook);
+    may(0o700);
+    assert_eq!(shop.status(&id), "open");
+    shop.takes(None, &id, "Blue", PAGE);
+    assert_eq!(claude.inbox(&[]), [&*id]);
+}
+
 /// Or each end of a turn would begin the next one.
 #[test]
 fn what_cannot_be_noted_is_not_told_and_the_answer_still_wakes() {

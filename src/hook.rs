@@ -325,8 +325,8 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
 /// puts the owner's answer from the chat there. `reply` gets what Claude is to read in place of the tool's
-/// result, also without a board. A question in a text it takes back once the owner has written, or the
-/// session is over.
+/// result, also without a board. A question in a text it takes back once the owner has written, and says so to Claude,
+/// or the session is over.
 pub fn chat_went_on(
     input: impl Read,
     reply: impl FnOnce(&Value) -> io::Result<()>,
@@ -338,7 +338,7 @@ pub fn chat_went_on(
                 call.note_session();
             }
             if event == "UserPromptSubmit" {
-                return in_text::owner_wrote(&call);
+                return in_text::owner_wrote(&call, reply);
             }
         }
         "SessionEnd" => in_text::session_ended(&call)?,
@@ -638,10 +638,13 @@ impl Call {
     /// Whether this ask is still open, and one of this session's hooks.
     fn is_mine(&self, ask: &Value) -> bool {
         let is_open = matches!(ask["state"].as_str(), Some("open" | "later" | "answered"));
-        let is_ours = ask["id"].as_str().is_some_and(|id| id.starts_with(PREFIX))
-            && ask["refs"]["session"] == self.session;
         // At another version another agent has corrected it, and taken it over.
-        is_open && is_ours && ask["version"] == left_at(ask)
+        is_open && self.has_put_up(ask) && ask["version"] == left_at(ask)
+    }
+
+    fn has_put_up(&self, ask: &Value) -> bool {
+        let id = ask["id"].as_str();
+        id.is_some_and(|id| id.starts_with(PREFIX)) && ask["refs"]["session"] == self.session
     }
 
     fn record(&self) -> String {
@@ -694,6 +697,7 @@ impl Call {
                     MAX_REMARK_CHARS,
                 )),
                 record: Some(self.record()),
+                later: false,
             },
         })
     }
@@ -1233,15 +1237,15 @@ impl Round {
         let answer = &read["answer"];
         Ok(match state {
             "open" => Now::Waiting,
+            // Claude has said that they have put it off. The other hook waits for the answer from now on.
+            "later" if is_relayed(answer) && matches!(self.later, OnLater::Wakes) => Now::Gone,
             "later" => match put_off_by_owner(answer).filter(|_| self.ends_with_later()) {
                 Some(note) => Now::PutOff(note),
                 None => Now::Waiting,
             },
             // Not known to be the owner's until they confirm it on the page (ADR-0020).
             "answered" if !is_from_the_page(answer) => Now::Waiting,
-            "settled" if answer["via"]["kind"] == "relayed" && answer["record"] == self.record => {
-                Now::InChat
-            }
+            "settled" if is_relayed(answer) && answer["record"] == self.record => Now::InChat,
             // Another agent has taken it on.
             "settled" if !is_from_the_page(answer) => Now::Gone,
             // The options as the owner saw them: they can have come later.
@@ -1310,6 +1314,11 @@ impl Round {
 /// An older board doesn't say how an answer came.
 fn is_from_the_page(answer: &Value) -> bool {
     matches!(answer["via"]["kind"].as_str(), None | Some("page"))
+}
+
+/// An agent has brought it from elsewhere (ADR-0021).
+fn is_relayed(answer: &Value) -> bool {
+    answer["via"]["kind"] == "relayed"
 }
 
 /// From now on a signal to end, or the end of Claude Code itself, takes the asks back and ends the program.

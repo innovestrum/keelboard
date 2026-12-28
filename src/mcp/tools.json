@@ -88,15 +88,16 @@
   },
   {
     "name": "relay",
-    "description": "The owner answered your ask elsewhere, say in this chat: put it on the board, settled. Only what they really said, never your own conclusion. `later` in the reply is what they wrote here before: read it first.",
+    "description": "The owner answered your ask in the chat or elsewhere: put it on the board, settled. Only what they said, never your own conclusion. First read `later` in the reply: they wrote it here.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "id": {"type": "string"},
         "version": {"type": "integer"},
-        "choice": {"type": "string", "description": "Key of an option, unless the quote is the answer"},
-        "choices": {"type": "array", "description": "Keys, for `several`"},
-        "quote": {"type": "string", "description": "Their own words. Or give `link`"},
+        "choice": {"type": "string", "description": "Key, else the quote answers"},
+        "choices": {"type": "array", "description": "For `several`"},
+        "later": {"type": "boolean", "description": "Instead: they put it off"},
+        "quote": {"type": "string", "description": "Their words. Or `link`"},
         "link": {"type": "string"},
         "record": {"type": "string"}
       },
