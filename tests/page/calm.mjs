@@ -1,6 +1,7 @@
 // The picture where no ask is open (#252). `check.mjs` runs these with its own helpers.
 
 import assert from "node:assert/strict";
+import { png } from "./media.mjs";
 import { cardOf } from "./templates.mjs";
 
 /** The words of the place, as the owner sees them once they are there. */
@@ -9,17 +10,31 @@ const SHOWN = `["nothing-text", "nothing-more"].map((id) => getComputedStyle(byI
 const ANSWERED = ["You have answered everything", "A new ask comes in here by itself"];
 const EMPTY = ["There is no open ask", "A new one comes in here by itself"];
 const PICTURE = `byId("nothing-picture").innerHTML`;
-/** Which drawings were played, and how many frames there were, from the start of the page on. */
+/**
+ * Which drawings were played, and how many frames there were, from the start of the page on. `counted.reply`, if a check
+ * sets it, holds up what the board says to an answer, and `counted.early` is how often it said meanwhile that the ask has ended.
+ */
 const COUNTED = `
-  const counted = { begun: [], frames: 0 };
+  const counted = { begun: [], frames: 0, reply: null, early: 0 };
+  const fetchNow = window.fetch;
+  window.fetch = async (...asked) => {
+    const reply = await fetchNow(...asked);
+    if (String(asked[0]).endsWith("/answers")) await counted.reply;
+    return reply;
+  };
   document.addEventListener("DOMContentLoaded", () => {
     const { draw, play } = calm;
     calm.draw = function (t) { counted.frames++; counted.lastTime = t; return draw.call(this, t); };
     calm.play = function () { play.call(this); counted.begun.push(this.name); };
+    const show = showBoard;
+    showBoard = (board) => {
+      if (busy === "sending" && board.asks.some((ask) => ask.id === opened?.ask.id && ask.status !== "open")) counted.early++;
+      show(board);
+    };
   });`;
 const REDUCED = { features: [{ name: "prefers-reduced-motion", value: "reduce" }] };
 
-export function calmChecks({ board, push, openTab, fresh, settled, sendAll, sendAnswer, seconds, size, comeBack }) {
+export function calmChecks({ board, push, openTab, fresh, settled, sendAll, sendAnswer, seconds, away, visit, size, comeBack }) {
   async function boardOf(ids, { tab, before = "", ...fields } = {}) {
     await fresh(fields);
     for (const id of ids) await push(id);
@@ -69,6 +84,145 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       await page.until("the place shows again", `!byId("nothing").hidden`);
       await seconds(0.2);
       assert.deepEqual(await page.get(`[counted.begun.length, calm.frame, ${PICTURE}, ${WORDS}]`), [1, null, picture, ANSWERED]);
+      return page;
+    },
+
+    async "calm: it plays each time that the last ask is done, however that comes about"() {
+      const page = await boardOf([], { autoSend: 60 });
+      const picture = await board("blob", { type: "image/png", bytes: [...png(300, 200, [0, 0, 200])] });
+      const pick = () => page.get(`opened.pick("a")`);
+      const has = (id, what) => page.until(`${id}: ${what}`, `${cardOf(id)}?.${what}`);
+      /** Answered, where the page can't go on from the ask, and settled there. */
+      const settledThere = async (id) => {
+        await pick();
+        await sendAll(page);
+        await has(id, "answered");
+        assert.equal(await page.get("opened?.ask.id"), id, "it leads away from where the owner is");
+        await board("settle", { id });
+        await has(id, "closed");
+      };
+      let plays = await page.get("counted.begun.length");
+      const WAYS = {
+        "an answer": [ANSWERED, async () => {
+          await pick();
+          await sendAll(page);
+        }],
+        "an answer that goes by itself": [ANSWERED, async () => {
+          await page.get("wish(true)");
+          await pick();
+          await away(page, 90);
+          await page.until("it has gone", "opened === null");
+          await page.get("wish(false)");
+        }],
+        "an answer that the agent takes before the page hears of it": [ANSWERED, async (id) => {
+          const before = await page.get("counted.reply = new Promise((done) => (counted.release = done)); counted.early");
+          await pick();
+          await sendAll(page);
+          await page.until("it has arrived", `busy === "sending"`);
+          for (let n = 0; !(await board("answer", { id })) && n < 100; n++) await seconds(0.05);
+          await board("settle", { id });
+          await page.until("the page reads that it has ended", `counted.early > ${before}`);
+          await page.get("counted.release(); counted.reply = null; 0");
+        }],
+        "an answer in the full window": [ANSWERED, async (id) => {
+          await page.until("its picture shows", `opened.gallery?.can.includes("full")`);
+          await page.get(`opened.gallery.press("KeyF")`);
+          await page.until("it is full", "Boolean(fullStage())");
+          await settledThere(id);
+          await page.press("Escape");
+          await page.until("it is closed", "!fullStage() && !history.state?.full");
+          await page.get("readAgain()");
+        }, { files: [{ name: "a.png", url: picture }] }],
+        "an answer from the archive": [ANSWERED, async (id) => {
+          await page.get("goTo(archiveHome())");
+          await page.until("the archive shows", "place().archive");
+          await settledThere(id);
+          await page.get(`goTo(""); readAgain()`);
+        }],
+        "an answer that was looked at again": [ANSWERED, async (id) => {
+          await answer(page);
+          plays++;
+          await page.get(`goToCard(${cardOf(id)})`);
+          await board("settle", { id });
+        }],
+        "\"Later\"": [EMPTY, async (id) => {
+          await page.get("opened.part.later.click()");
+          await has(id, "postponed");
+        }],
+        "\"Remove\"": [EMPTY, async () => {
+          for (let n = 0; n < 2; n++) await page.get("opened?.part.remove.click()");
+        }],
+        "\"Dismiss\"": [EMPTY, async (id) => {
+          await pick();
+          await board("withdraw", { id });
+          await has(id, "stranded");
+          await page.get("opened.part.dismiss.click()");
+        }],
+        "its withdrawal": [EMPTY, (id) => board("withdraw", { id })],
+        "an answer in the chat": [EMPTY, (id) => board("relay", { id, given: { choice: "a", choices: null, quote: "Yes, keep it" } })],
+        "an answer on another device": [EMPTY, (id) => sendAnswer(id, { choice: "a" })],
+        "its end while the owner is at another tab": [EMPTY, async (id) => {
+          await visit(page, true);
+          await board("withdraw", { id });
+          await visit(page, false);
+        }],
+      };
+      for (const n of [1, 2]) {
+        for (const [i, [way, [words, end, more]]] of Object.entries(WAYS).entries()) {
+          const id = `${"abcdefghijklmnop"[i]}${n}`;
+          const why = `${way}, time ${n}`;
+          await push(id, more);
+          await page.until(`it opens for ${why}`, `opened?.ask.id === "${id}"`);
+          await end(id);
+          await page.until(`no ask is open after ${why}`, `opened === null && !byId("nothing").hidden`);
+          const [begun, [before, name], said] = await page.get(`[counted.begun.length, counted.begun.slice(-2), ${WORDS}]`);
+          assert.equal(begun, ++plays, `it doesn't play once after ${why}`);
+          assert.notEqual(name, before, `the same picture as before after ${why}`);
+          assert.deepEqual(said, words, why);
+          // Nor does it once more with the next reading of the board. What was put off would stand in the words from now on.
+          if (way === "\"Later\"") await board("withdraw", { id });
+          await page.get("readAgain()");
+          await page.until("the board was read", "cursor !== null");
+          assert.equal(await page.get("counted.begun.length"), plays, `it plays again after ${why}`);
+        }
+      }
+      return page;
+    },
+
+    async "calm: what ends without having been open, and an ended ask that only leaves, plays nothing"() {
+      const page = await boardOf(["one", "cafe:one"]);
+      // On a slow computer too an ended one is still in the list when it is opened below.
+      await page.get("clearList = () => {}; goProject('')");
+      await answer(page);
+      await page.get("calm.stop()");
+      const isQuiet = async (why, plays = 1) => {
+        await seconds(0.2);
+        assert.deepEqual(await page.get(`[counted.begun.length, calm.frame, opened, byId("nothing").hidden]`), [plays, null, null, false], why);
+      };
+      // In another project.
+      await push("cafe:two");
+      await page.until("it is there", `Boolean(${cardOf("cafe:two")})`);
+      for (const id of ["cafe:one", "cafe:two"]) await board("withdraw", { id });
+      await page.until("both have ended", `!byId("nothing-next").offsetParent`);
+      await isQuiet("asks of another project have ended");
+      await page.get("goProject('cafe')");
+      await isQuiet("the owner goes to a project without asks");
+      await page.get("goProject('')");
+      // While the owner is at another tab.
+      await visit(page, true);
+      await push("two");
+      await board("withdraw", { id: "two" });
+      await visit(page, false);
+      await page.until("it has read the board anew", "!arrived");
+      await isQuiet("one that the owner has never seen has ended");
+      // One that is over, which they have opened, leaves while they are away.
+      await page.get(`goToCard(${cardOf("one")})`);
+      await board("settle", { id: "one" });
+      await page.until("it leads on", "opened === null");
+      await page.get(`calm.stop(); goToCard(${cardOf("one")})`);
+      assert.equal(await page.get("opened?.ask.id"), "one");
+      await comeBack(page);
+      await isQuiet("an ended ask has left", 2);
       return page;
     },
 
@@ -217,18 +371,18 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       await back.until("it has ended", `${cardOf("one")}?.closed ?? true`);
       assert.deepEqual(await back.get(WORDS), EMPTY, "nor once its agent has settled it");
       assert.equal(await back.get("counted.begun.length"), 1);
-      // Neither is one that the owner removes, and it isn't played for that.
+      // Neither is one that the owner removes.
       await push("two");
       await back.until("the new one opens", `opened?.ask.id === "two"`);
       for (let n = 0; n < 2; n++) await back.get(`${cardOf("two")}.part.remove.click()`);
       await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
-      assert.deepEqual(await back.get(`[counted.begun.length, calm.frame, ${WORDS}]`), [1, null, EMPTY]);
+      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [2, EMPTY]);
       // Nor one that ends by itself while it is open.
       await push("three");
       await back.until("it opens", `opened?.ask.id === "three"`);
       await board("withdraw", { id: "three" });
       await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
-      assert.deepEqual(await back.get(`[counted.begun.length, calm.frame, ${WORDS}]`), [1, null, EMPTY]);
+      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [3, EMPTY]);
       // With one that was sent back, the owner hasn't answered everything when they answer the last.
       await push("four");
       await back.until("it opens", `opened?.ask.id === "four"`);
@@ -237,7 +391,16 @@ export function calmChecks({ board, push, openTab, fresh, settled, sendAll, send
       await push("five");
       await back.until("it opens", `opened?.ask.id === "five"`);
       await answer(back);
-      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [3, EMPTY]);
+      assert.deepEqual(await back.get(`[counted.begun.length, ${WORDS}]`), [5, EMPTY]);
+      // Sent back, looked at again, and settled then.
+      await push("six");
+      await back.until("it opens", `opened?.ask.id === "six"`);
+      await back.get("opened.part.explain.click()");
+      await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      await back.get(`goToCard(${cardOf("six")})`);
+      await board("settle", { id: "six" });
+      await back.until("no ask is open", `opened === null && !byId("nothing").hidden`);
+      assert.deepEqual(await back.get(WORDS), EMPTY, "a question that was sent back counts as answered once it has ended");
       await page.close();
       // Another sign-in begins anew.
       const again = await boardOf(["one"]);

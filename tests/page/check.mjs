@@ -3597,7 +3597,7 @@ Object.assign(checks, severalChecks({ board, browser, push, openTab, fresh, answ
 
 Object.assign(checks, sittingChecks({ board, browser, push, openTab, fresh, prepare, sendAll, sendAnswer, answerTo, seconds, away, press, size, comeBack, visit, SEND }));
 
-Object.assign(checks, calmChecks({ board, push, openTab, fresh, settled, sendAll, sendAnswer, seconds, size, comeBack }));
+Object.assign(checks, calmChecks({ board, push, openTab, fresh, settled, sendAll, sendAnswer, seconds, away, visit, size, comeBack }));
 
 Object.assign(checks, proposalChecks({ board, browser, push, openTab, fresh, answerTo, sendAll, seconds, SEND }));
 

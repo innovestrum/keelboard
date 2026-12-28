@@ -9,7 +9,7 @@ const cards = new Map();
 let opened = null;
 /** The ask that was open last was the last one, the owner has answered it, and the page has seen nothing come since. */
 let hasAnswered = false;
-/** The place without an open ask plays its picture when it shows next: after an answer or "Later", and on a new load. */
+/** The place without an open ask plays its picture when it shows next: the open ask is done, or the page has just loaded. */
 let playsNext = false;
 let cursor = null;
 /** Where everything on the board but its asks stood when this page last read it. */
@@ -173,8 +173,8 @@ function leadOn({ wasLost }, focused) {
   ledFrom = wasLost ? null : from;
   ledAt = performance.now();
   if (!next) {
-    playsNext = wasLost;
-    hasAnswered = wasLost && from.answered;
+    playsNext = true;
+    hasAnswered = from.isAnsweredHere;
     openNothing(isAtIt, true);
   } else if (isAtIt) goToCard(next, true);
   else {
