@@ -2192,7 +2192,9 @@ fn a_question_that_the_owner_puts_off_in_the_chat_goes_back_so_and_wakes_nobody_
     let (code, refused) = other.puts_off(&id, "2", TOMORROW);
     assert_eq!((code, &refused["code"]), (3, &json!("wrong_role")));
 
-    let (code, said) = claude.puts_off(&id, "2", TOMORROW);
+    // As it stands in the link to the page.
+    let linked = format!("garden-shop:{id}");
+    let (code, said) = claude.puts_off(&linked, "2", TOMORROW);
     let is_so = (code, &said["state"], &said["version"], &said["wakes"]);
     assert_eq!(is_so, (0, &json!("later"), &json!(3), &json!(true)));
     assert_eq!(shop.status(&id), "open");

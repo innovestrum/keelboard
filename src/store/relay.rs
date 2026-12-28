@@ -163,8 +163,8 @@ fn check_put_off(
     before: Option<&Versioned>,
 ) -> Result<bool> {
     // Its own session is told what the owner says there, and may go by it already.
-    let is_known = by.from.session.is_some() && whose.is_some_and(|whose| whose.session.is_some());
-    if is_known && !whose.is_some_and(|whose| by.has_asked(whose)) {
+    let is_anothers = |whose: &Whose| whose.session.is_some() && !by.has_asked(whose);
+    if whose.is_some_and(is_anothers) {
         return Err(Error::OtherSession(live.id.clone()));
     }
     if live.doc.get("removedAt").is_none() {

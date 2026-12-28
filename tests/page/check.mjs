@@ -2898,15 +2898,20 @@ const checks = {
 
     // Put off elsewhere it is for later, and the agent's words don't stand in the form.
     await push("five");
-    await relay("five", { later: true, quote: hostile });
+    await relay("five", { later: true, quote: hostile, link: "the chat, 9:12" });
     await page.until("it is put off", `${card("five")} && ${tagged("five", "Later")}`);
     await open(page, "five");
-    await page.until("it says by whom", says("five", `Relayed by the agent engineering just now: “${hostile}”`));
+    await page.until("it says by whom", says("five", `Relayed by the agent engineering just now: “${hostile}” · the chat, 9:12`));
     assert.deepEqual(await page.get(`[opened.group, opened.needsOwner, opened.part.note.value, opened.part.again.hidden, opened.prepared]`), ["later", false, "", true, false]);
     await page.get(`${card("five")}.querySelector("input[value=a]").click()`);
     await sendAll(page);
     await until("the owner's own answer is there", async () => (await answerTo("five")).choice === "a");
     assert.deepEqual([(await answerTo("five")).note, (await answerTo("five")).via.kind], ["", "page"]);
+    await push("six");
+    await relay("six", { later: true, link: "the chat, 9:12" });
+    await page.until("so is this one", `${card("six")} && ${tagged("six", "Later")}`);
+    await open(page, "six");
+    await page.until("it says where", says("six", "Relayed by the agent engineering just now: the chat, 9:12"));
     return page;
   },
 

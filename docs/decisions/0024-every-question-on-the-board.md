@@ -136,7 +136,7 @@ Claude reads, of a question of the chat and of an ask of its own alike:
 
 > Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it with `later` and a `quote`: id claude-1f0c…-1, version 2.
 
-- **It costs 190 bytes,** once for each question that is answered or passed over in the chat, and nothing in other turns. It is the one thing that Claude hears of these questions. A rule in the tools' text would cost every session, and wouldn't have the id.
+- **It costs 171 bytes,** once for each question that is answered or passed over in the chat, and nothing in other turns. It is the one thing that Claude hears of these questions. A rule in the tools' text would cost every session, and wouldn't have the id.
 - **Claude decides by the owner's words,** never by itself. A change of subject puts nothing off.
 - **Not told** at `/clear`, nor when the board has woken the session with another answer: there the owner has written nothing. Of a dialog that was closed with Esc neither: its asks are in `mine`, and can be put off as well. What the owner types into a dialog is its answer, also "tomorrow".
 - **The session isn't woken by it,** since it has said so itself: the program notes that as in [the section above](#put-off-until-later-259), and a "Later" on the page after that isn't told either. If it can't be noted, `wakes` is missing in the reply, and the answer waits in `inbox`.
