@@ -65,7 +65,7 @@ Until this the hook took its question back when the session ended: the owner clo
 
 "Green or blue?" was up, and the owner's answer named no colour. The session, woken by the board, read it with `inbox` and asked again, "Which colour for the sign: green or blue?". The hook took that for the question that was there, and put nothing up: the page showed an answered ask, and nobody saw that Claude still waited.
 
-**Once the session has read the answer, the same question is a new one.** The board knows whether it has, with an `inbox` or from a hook ([`own`](0014-agent-calls.md#peek-95)). A wake alone doesn't count: it only says that there is an answer.
+**Once the session has read the answer, the same question is a new one.** The board knows whether it has, with an `inbox`, with `mine` and the id, or from a hook ([`own`](0014-agent-calls.md#peek-95)). A wake alone doesn't count: it only says that there is an answer.
 
 - **The answered one is locked first,** at the version that the session has read, like each answer that a hook hands on. So the page has one question that waits, and the answer is in the archive. The owner can't change that one any more, and has the new one for it.
 - **An answer that they change before that isn't lost:** the board refuses the lock, the older question stays with the new answer on its way to Claude, and nothing goes up beside it.

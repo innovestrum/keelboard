@@ -2241,21 +2241,23 @@ fn a_question_goes_up_again_once_the_session_has_the_answer_that_was_not_enough(
 /// Both hooks at the end of a turn look at the older one, and only the other one locks it.
 #[test]
 fn the_line_in_the_chat_comes_also_if_the_older_question_goes_while_its_hook_looks() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let id = answered(&claude, "Whatever you like");
-    let begins = |proxy: &Proxy| {
-        let mut hook = claude.at_the_end(" say-where");
-        hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
-        send(hook, &turn_with(AGAIN))
-    };
-    let (proxy, hook) = holds(&claude, "GET /api/agent/mine?id=", begins, || {
-        let id = format!("garden-shop:{id}");
-        shop.store(move |s| drop(s.remove(&id, None).unwrap()));
-    });
-    let said = String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap();
-    let also = format!("Also on the board: http://{}", proxy.addr);
-    assert!(said.contains(&also), "{said}");
+    for looks in ["GET /api/agent/inbox/peek", "GET /api/agent/mine?id="] {
+        let shop = Shop::new();
+        let claude = Claude::new(&shop, "s").seen();
+        let id = answered(&claude, "Whatever you like");
+        let begins = |proxy: &Proxy| {
+            let mut hook = claude.at_the_end(" say-where");
+            hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+            send(hook, &turn_with(AGAIN))
+        };
+        let (proxy, hook) = holds(&claude, looks, begins, || {
+            let id = format!("garden-shop:{id}");
+            shop.store(move |s| drop(s.remove(&id, None).unwrap()));
+        });
+        let said = String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap();
+        let also = format!("Also on the board: http://{}", proxy.addr);
+        assert!(said.contains(&also), "{looks}: {said}");
+    }
 }
 
 /// In the desktop app, where Claude names other buttons this time.

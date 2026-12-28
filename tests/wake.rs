@@ -1665,6 +1665,12 @@ fn a_question_at_the_end_of_a_copys_turn_stays_on_the_board_and_its_answer_wakes
 /// As in the trial of #226: the owner's words named no colour.
 #[test]
 fn a_copy_that_asks_again_after_an_answer_that_was_not_enough_has_the_question_on_the_board() {
+    asks_again_after(|_| vec!["inbox"]);
+    asks_again_after(|id| vec!["mine", id]);
+}
+
+/// `reads` is how the copy gets the answer.
+fn asks_again_after(reads: impl Fn(&str) -> Vec<&str>) {
     let computer = Computer::new();
     let mut copy = computer.copy_of_app("q");
     let (mut hook, id) = copy.asks_at_the_end("The sign is next. Green or blue?");
@@ -1688,8 +1694,8 @@ fn a_copy_that_asks_again_after_an_answer_that_was_not_enough_has_the_question_o
     let unread = unread.wait_with_output().unwrap();
     let said = String::from_utf8(unread.stderr).unwrap();
     assert!(said.contains("on the board already"), "{said}");
-    let inbox = copy.runs(&["inbox"]);
-    assert!(inbox.to_string().contains(&id), "{inbox}");
+    let answer = copy.runs(&reads(&id));
+    assert!(answer.to_string().contains(&id), "{answer}");
 
     let mut hook = send(copy.hook("/Stop/0/hooks/2"), &stop.to_string());
     let mut new = None;

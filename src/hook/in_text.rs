@@ -17,7 +17,7 @@ use super::{
     call_output, cut, ignore_refusal, is_from_the_page, is_left, later, left_at, line_for,
     short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL, LOOK, PREFIX,
 };
-use crate::client::{Client, ClientError, Settles};
+use crate::client::{Client, ClientError, OwnAsk, Settles};
 use crate::config::{is_attended, is_in_app};
 use crate::store::check_unpushed;
 use crate::wake;
@@ -365,10 +365,15 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
         return Err(Left::IsUp);
     }
     let mut older = Older::default();
-    for ask in in_text(&mine, call) {
+    let asks = in_text(&mine, call);
+    let own = match asks.iter().any(|ask| ask["state"] == "answered") {
+        // Before each is read: one that the other hook at the end of this turn locks meanwhile is no longer open then.
+        true => client.own_asks(None, LOOK)?.1.unwrap_or_default(),
+        false => Vec::new(),
+    };
+    for ask in asks {
         let id = ask["id"].as_str().unwrap_or_default();
         let read = client.read(id)?;
-        // The other hook at the end of this turn may just have locked it.
         if id == asked.id || !is_open(&read) {
             continue;
         }
@@ -376,7 +381,7 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
         let is_same = is_same(up["question"].as_str().unwrap_or_default(), &asked.question);
         let is_other = question.is_boxed && labels_in(up) != labels_in(&asked.ask);
         if is_same {
-            match answer_it_has(client, id, &read)? {
+            match answer_it_has(&own, id, &read) {
                 Some(version) => older.answered.push((id.to_owned(), version)),
                 None if !is_other => return Err(Left::IsUp),
                 None => {}
@@ -390,20 +395,16 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
 }
 
 /// The version of the owner's answer, if the session has read that. Where the board doesn't know, it hasn't.
-fn answer_it_has(client: &Client, id: &str, read: &Value) -> Result<Option<i64>, ClientError> {
+fn answer_it_has(own: &[OwnAsk], id: &str, read: &Value) -> Option<i64> {
     let answer = &read["answer"];
-    if read["state"] != "answered" || !is_from_the_page(answer) {
-        return Ok(None);
-    }
     let version = answer["answerVersion"].as_i64();
-    let (_, own) = client.own_asks(None, LOOK)?;
-    let mut own = own.into_iter().flatten();
-    let has_it = own.any(|ask| ask.id == id && ask.read && ask.answer_version == version);
-    Ok(version.filter(|_| has_it))
+    let is_it = |ask: &OwnAsk| ask.id == id && ask.read && ask.answer_version == version;
+    let is_theirs = read["state"] == "answered" && is_from_the_page(answer);
+    version.filter(|_| is_theirs && own.iter().any(is_it))
 }
 
-/// Locks the answers that Claude has read, as a hook that hands one on does. One that the owner has changed since is still on
-/// its way, and the question is up with it.
+/// Locks the answers that Claude has read, as a hook that hands one on does. One that the owner has changed since is
+/// still on its way, and the question is up with it.
 fn lock_answers(round: &Round, answered: Vec<(String, i64)>) -> Result<(), Left> {
     for (id, version) in answered {
         let what = Settles::Answer(version);
