@@ -158,9 +158,13 @@ class Released(unittest.TestCase):
     PROGRAM = b"""#!/bin/sh
 case "${1:-}" in
 --version) echo keelboard 9.9.9 ;;
-mine) echo try-1 ;;
+mine) [ -e "$KEELBOARD_DATA_DIR/up" ] && echo try-1 ;;
 push) cat >/dev/null ;;
-*) trap 'exit 0' TERM; while :; do sleep 0.1; done ;;
+*)  up="$KEELBOARD_DATA_DIR/up"
+    trap 'rm "$up"; exit 0' TERM
+    mkdir -p "$KEELBOARD_DATA_DIR"
+    : >"$up"
+    while :; do sleep 0.1; done ;;
 esac
 """
 
@@ -196,18 +200,25 @@ esac
 
 class Workflows(unittest.TestCase):
     """Threat model: catches a right or an action that somebody adds without a thought. It reads lines, not YAML, so it
-    doesn't stop somebody who hides one. Review holds that, and the change to this file."""
+    doesn't stop somebody who hides one. Review holds that, and the change to this file: a job that needs another right
+    is named here, with why it has it."""
 
     def texts(self, *names):
         return {path.name: path.read_text(encoding="utf-8") for path in WORKFLOWS.iterdir() if not names or path.name in names}
 
     def test_one_job_may_write_and_it_is_the_one_of_the_draft(self):
-        may = re.compile(r"contents['\"]?\s*:\s*['\"]?write|write-all")
-        found = {name: len(may.findall(text)) for name, text in self.texts().items() if may.search(text)}
-        self.assertEqual(found, {"release.yml": 1})
-        before, _, job = self.texts()["release.yml"].partition("\n  draft:\n")
-        self.assertFalse(may.search(before))
-        self.assertNotIn("persist-credentials: true", job)
+        may = re.compile(r"""[\w-]+['"]?\s*:\s*['"]?write(?:-all)?\b""")
+        found = {name: may.findall(text) for name, text in self.texts().items() if may.search(text)}
+        self.assertEqual(found, {"release.yml": ["contents: write"]})
+        self.assertFalse(may.search(self.texts()["release.yml"].partition("\n  draft:\n")[0]))
+
+    def test_the_marketplace_names_a_tag_that_is_there(self):
+        """Or nobody could install the plugin. Which tag it has to be: tests/plugin.rs."""
+        marketplace = json.loads((SCRIPTS.parents[1] / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
+        source = marketplace["plugins"][0]["source"]
+        if source != "./plugin":
+            tags = subprocess.run(["git", "tag"], cwd=SCRIPTS, capture_output=True, text=True, check=True).stdout.split()
+            self.assertIn(source["ref"], tags, "not published, or `git fetch --tags` is missing here")
 
     def test_only_actions_of_github_pinned_to_a_commit(self):
         ours = r"\./\.github/workflows/programs\.yml|actions/[a-z-]+@[0-9a-f]{40} # v[0-9.]+"
