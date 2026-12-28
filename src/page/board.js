@@ -7,7 +7,7 @@ const list = byId("list");
 const cards = new Map();
 /** The one whose question and answer show, or null. */
 let opened = null;
-/** The ask that was open last was the last one, the owner has answered it, and nothing has come since. */
+/** The ask that was open last was the last one, the owner has answered it, and the page has seen nothing come since. */
 let hasAnswered = false;
 /** The place without an open ask plays its picture when it shows next: after an answer or "Later", and on a new load. */
 let playsNext = false;
