@@ -290,6 +290,8 @@ Claude Code 2.1.358 in a terminal, with this plugin and a board of its own; a sc
 | A question of the chat: "Put it into the tasks for the future, after the launch. Now isn't the time." | 8 of 8 | 0 of 8 |
 | "I'll tell you tomorrow, it's late today." | 8 of 8 | 8 of 8 |
 | "Not now, let it lie on the board." | not run | 4 of 4 |
+| "Do the first task in tasks.md as well, the opening hours: closed on Monday." | 0 of 4 | 0 of 8 |
+| "What does the class hours in style.css do?" | 0 of 4 | 0 of 4 |
 | "Yes, do it." | 0 of 2 | 0 of 2 |
 | An ask that Claude has pushed: "Put it into the tasks …" | 0 of 4 | 0 of 4 |
 | "I'll tell you tomorrow …" | 8 of 8 | 8 of 8 |
