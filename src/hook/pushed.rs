@@ -164,7 +164,7 @@ struct Waiting {
     unnoted: Vec<String>,
     /// The session has just been opened again, and the board not yet asked.
     is_opened: bool,
-    /// What the owner had answered by then.
+    /// What the owner had answered or removed by then.
     found: Vec<OwnAsk>,
 }
 
@@ -198,7 +198,7 @@ impl Waiting {
             // While it was closed: no reason for a turn.
             self.note(&mut later);
             later.clear();
-            self.found.clone_from(&own);
+            self.found = own.iter().filter(|ask| is_decided(ask)).cloned().collect();
         }
         if self.is_untouched() {
             return Ok(Seen::Nothing(cursor));
@@ -230,7 +230,7 @@ impl Waiting {
 
     /// What the owner has decided and the session hasn't got.
     fn news(&self, mut own: Vec<OwnAsk>) -> Result<Vec<(OwnAsk, String)>, Left> {
-        own.retain(|ask| matches!(&*ask.state, "answered" | "removed"));
+        own.retain(is_decided);
         own.retain(|ask| !ask.fetched || self.was_sent(ask));
         let mut news = Vec::new();
         for ask in own {
@@ -325,6 +325,11 @@ impl Waiting {
     fn was_sent(&self, ask: &OwnAsk) -> bool {
         self.sent.iter().any(|sent| is_same(sent, ask))
     }
+}
+
+/// The owner has done something that there is to settle.
+fn is_decided(ask: &OwnAsk) -> bool {
+    matches!(&*ask.state, "answered" | "removed")
 }
 
 /// With the same answer, or removed.

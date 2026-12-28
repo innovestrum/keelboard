@@ -2089,11 +2089,36 @@ fn a_question_that_was_put_off_and_is_removed_leaves_nothing_to_settle() {
     let id = shop.up(COLOUR);
     shop.puts_off(&id, "");
     assert!(woken(hook).0);
-    let hook = claude.waits("s", "Stop");
+    // Also where it was put off before the session was opened again.
+    let mut hook = claude.waits("s", "SessionStart");
+    goes_on(&mut hook);
     let full = format!("garden-shop:{id}");
     shop.store(move |s| drop(s.remove(&full, None).unwrap()));
     let (is_woken, said) = woken(hook);
     assert!(is_woken && said.contains("which is no answer"), "{said}");
+    assert_eq!(shop.status(&id), "settled");
+}
+
+/// The second try is refused, and only this hook still knows the answer.
+#[test]
+fn a_late_answer_whose_lock_got_no_reply_still_wakes_the_session() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let hook = claude.ends_with(COLOUR);
+    let id = shop.up(COLOUR);
+    shop.puts_off(&id, "");
+    assert!(woken(hook).0);
+    shop.takes(None, &id, "Blue", PAGE);
+    let once = AtomicBool::new(false);
+    let cuts = Proxy::new(shop.addr(), move |_, request| {
+        let is_lock = request.starts_with("POST /api/agent/settle ");
+        match is_lock && !once.swap(true, Ordering::Relaxed) {
+            true => Act::Cut(20),
+            false => Act::Pass,
+        }
+    });
+    let hook = claude.through(&cuts);
+    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
     assert_eq!(shop.status(&id), "settled");
 }
 
