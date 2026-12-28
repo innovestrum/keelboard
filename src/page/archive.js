@@ -126,7 +126,7 @@ function goTo(address, isToAsk) {
 
 function showTitle() {
   const name = isShared && shownProject() !== null ? projectName(shownProject()) : pageName;
-  const parts = [!byId("news").hidden && t("news.short"), place().archive && signIn && t("archive.name"), name];
+  const parts = [!byId("news").hidden && t("news.short"), signIn && stops.length > 0 && t("stopped.short"), place().archive && signIn && t("archive.name"), name];
   document.title = parts.filter(Boolean).join(" · ");
 }
 

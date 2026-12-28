@@ -24,6 +24,7 @@
 <script src="/switcher.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/calm.js" defer></script>
+<script src="/stopped.js" defer></script>
 <script src="/archive.js" defer></script>
 <script src="/sending.js" defer></script>
 <script src="/keys.js" defer></script>
@@ -39,6 +40,7 @@
   </p>
   <div id="marks" role="group" aria-label="{{project.names}}" hidden></div>
   <div id="roles" role="group" aria-label="{{roles.name}}" hidden></div>
+  <ul id="stopped" role="list" aria-label="{{stopped.names}}" hidden></ul>
   <p id="count" class="muted">{{list.loading}}</p>
   <!-- The roles say again what the elements are: as a strip to swipe they have no box of their own. -->
   <nav id="list" aria-label="{{list.name}}">
@@ -118,6 +120,7 @@
     <svg id="nothing-picture" viewBox="0 0 280 150" aria-hidden="true"></svg>
     <p id="nothing-text"></p>
     <p id="nothing-more"></p>
+    <div id="stands" hidden></div>
     <button type="button" id="nothing-next" hidden></button>
     <!-- Of its own, apart from the text above. -->
     <button type="button" id="nothing-later" hidden></button>
@@ -236,6 +239,7 @@
 <p id="announcer" class="unseen" role="status"></p>
 <p id="alarm" class="unseen" role="alert"></p>
 <p id="backups-spoken" class="unseen" role="status"></p>
+<p id="stopped-spoken" class="unseen" role="status"></p>
 <noscript>{{noScript}}</noscript>
 
 <template id="item">
@@ -250,6 +254,27 @@
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
     </button>
   </li>
+</template>
+
+<template id="stop-row">
+  <li role="listitem">
+    <button type="button" class="item">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9v6M14.2 9v6"/></svg>
+      <span class="title"></span>
+      <span class="sub"><span>{{stopped.short}}</span></span>
+    </button>
+  </li>
+</template>
+<template id="stand">
+  <section class="stand">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.8 9v6M14.2 9v6"/></svg>
+    <h2>{{stopped.title}}</h2>
+    <p class="whom"></p>
+    <p class="after"></p>
+    <p class="todo"></p>
+    <p class="problem" role="alert"></p>
+    <button type="button" class="quiet">{{stopped.hide}}</button>
+  </section>
 </template>
 
 <template id="icon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path/></svg></template>

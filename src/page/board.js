@@ -42,6 +42,7 @@ function openCard(card, byItself = false) {
   }
   opened = card;
   over = null;
+  if (card) isAtStops = false;
   if (!byItself) [ledFrom, ledAt] = [null, -Infinity];
   showLed();
   before?.toggle(false);
@@ -88,10 +89,16 @@ function showNothing() {
     calm.stop();
     return;
   }
-  if (playsNext) calm.play();
+  const isStopped = stops.length > 0;
+  byId("stands").hidden = !isStopped;
+  for (const id of ["nothing-picture", "nothing-text", "nothing-more"]) byId(id).toggleAttribute("hidden", isStopped);
+  if (isStopped) {
+    calm.stop();
+    renderStands();
+  } else if (playsNext) calm.play();
   else calm.show();
   playsNext = false;
-  const isOne = isShared && onlyProject !== null;
+  const isOne = isShared && onlyProject !== null && !isStopped;
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
   const empty = () => (!isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty"));
@@ -100,7 +107,7 @@ function showNothing() {
   const later = laterOnes().length;
   byId("nothing-later").hidden = !later;
   byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";
-  const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
+  const next = isShared && onlyProject !== null ? projectKeys.find((key) => waitingIn(key)) : undefined;
   byId("nothing-next").hidden = next === undefined;
   if (next === undefined) return;
   byId("nothing-next").dataset.key = next;
@@ -276,7 +283,7 @@ function countRoles(all) {
   const waiting = all.filter((card) => card.waiting && isInView(card)).length;
   const later = all.filter((card) => card.postponed && isInView(card)).length;
   const others = all.filter((card) => card.waiting && !isInView(card)).length;
-  const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
+  const text = waiting ? t("list.waiting", { n: waiting }) : t(stops.length ? "stopped.noAsk" : "list.nothing");
   const more = others ? [el("span", { textContent: ` · ${t("list.countOthers", { n: others })}` })] : [];
   const box = byId("count");
   box.classList.remove("lost");
@@ -292,7 +299,11 @@ function showBoard(board) {
   pageName = boardName(board.asks);
   if (!isShared) byId("name").textContent = pageName;
   clockAhead = Date.parse(board.now) - Date.now();
-  inPlace(() => showAsks(board));
+  takeStops(board);
+  inPlace(() => {
+    renderStops();
+    showAsks(board);
+  });
   if (board.autoSendSecs) quietTime = board.autoSendSecs * 1_000;
   settleSending();
   if (!started) seesList();
@@ -348,7 +359,7 @@ function showAsks({ asks, answers, listening = {} }) {
     tidy();
     leaveEmptyRole();
   }
-  if (!opened && !openNamed()) openFirst();
+  if (!opened && !isAtStops && !openNamed()) openFirst();
 }
 
 /** Of what has just been sent: whether an agent listens, once for all if they fare the same. */

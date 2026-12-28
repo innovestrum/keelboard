@@ -313,6 +313,25 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .more { min-height: 0; margin: calc(-1 * var(--l)) 0 var(--m); padding: var(--xs) 0; border: 0; background: none; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .more:hover { background: none; }
 
+/* ---- a session that stands still (stopped.js): its row above the list, and what to do where no ask is open ---- */
+
+#stopped { display: grid; gap: var(--xs); margin: 0; padding: 0; list-style: none; }
+#stopped .item, #stopped .item:hover { grid-template: auto auto / auto minmax(0, 1fr); column-gap: 6px; background: var(--warning-soft); color: var(--text); }
+#stopped .icon { width: 16px; height: 16px; margin-top: 2px; color: var(--warning); }
+#stopped .title { -webkit-line-clamp: 1; overflow-wrap: anywhere; }
+#stopped .sub { grid-column: 1 / -1; gap: 6px; color: var(--warning); }
+#stopped .sub > .chip { width: 22px; font-size: 10px; }
+
+#stands { display: grid; gap: calc(2 * var(--xl)); }
+.stand { display: grid; justify-items: center; max-width: 440px; }
+.stand > .icon { width: 44px; height: 44px; margin-bottom: var(--l); color: var(--owner); stroke-width: 1.5; }
+.stand h2 { color: var(--text); font-size: 20px; font-weight: 600; line-height: 28px; text-wrap: balance; }
+.stand .whom { margin-top: var(--s); color: var(--text); line-height: 22px; }
+.stand .chip { margin-right: 6px; vertical-align: 1px; }
+.stand .after { line-height: 22px; text-wrap: balance; }
+.stand .todo { margin: var(--l) 0 var(--s); padding: var(--m) var(--l); border-radius: 8px; background: var(--warning-soft); color: var(--text); font-size: 15px; line-height: 24px; text-wrap: balance; }
+.stand .problem:empty { display: none; }
+
 /* ---- where no ask is open: a picture (calm.js), and two lines below it ---- */
 
 #nothing { display: grid; grid-template-rows: auto auto; justify-items: center; padding: var(--m) var(--side); text-align: center; }
@@ -741,6 +760,12 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .shared #archive-words { display: grid; gap: 0; line-height: 17px; }
   #archive-whose { font-size: 11px; line-height: 14px; }
   .shared #list { grid-column: 1 / -1; }
+  /* One line above the strip. Where no ask is open its place says it, right below. */
+  #stopped { order: 1; flex: 0 0 100%; grid-column: 1 / -1; margin-top: var(--s); }
+  body:has(#nothing:not([hidden])) #stopped { display: none; }
+  #stopped .item, #stopped .item:hover { grid-template: auto / auto minmax(0, 1fr) auto; align-items: center; min-height: 40px; }
+  #stopped .icon { margin: 0; }
+  #stopped .sub { grid-column: auto; margin: 0; }
   /* The archive of a project has the page for itself. */
   .shared:has(#archive-view:not([hidden])) #list { display: none; }
   #marks { display: none; }
@@ -820,6 +845,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .shared #count { flex: none; height: 20px; }
   .shared #name { flex: none; }
   #count { margin-top: var(--xs); font-size: 12px; font-weight: 600; }
+  #stopped { flex: none; margin-top: var(--s); }
   #list { flex: 1 1 0; min-height: 120px; margin: 0 calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; }
   body:not(.shut) > #rail > *, #list > * { width: calc(var(--list) - var(--start) - var(--m)); }
   body:not(.shut) > #rail > :is(#list, #roles) { width: var(--list); }
