@@ -352,6 +352,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
         ["one", async () => askWith([[800, 660], [800, 660], [800, 660]], { tied: 3, recommended: "b", ...SHORT })],
         ["same", async () => askWith([[800, 660], [800, 660], [800, 660]], { tied: 3, recommended: undefined, ...SHORT })],
         ["brief", async () => askWith(Array(3).fill([800, 660]), { tied: 3, recommended: "b", ...SHORT, options: OPTIONS.slice(0, 3).map((one) => ({ ...one, detail: `${one.detail} And more. `.repeat(6) })) })],
+        ["late", async () => askWith(wide(3), { tied: 3, recommended: "a", ...LONG })],
         ["clip", withClip],
       ], { width: 1280, height: 800 });
       const LARGE = `[...document.querySelectorAll("main > kb-media")].findIndex((one, n, all) => all.every((other) => other.offsetWidth <= one.offsetWidth))`;
@@ -401,7 +402,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       await page.until("it is back", "!fullStage()");
       // Its choice opens with it, and the recommended one is still the large one.
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 4`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 5`);
       frame = await open(page, "one");
       await is(1, "c", "loaded again");
 
@@ -429,6 +430,23 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       assert.equal(await frame.get(says), true, "what the option leads to is nowhere in the full window");
       await key(page, "Escape");
       await page.until("it is closed again", "!fullStage()");
+
+      // What the ring is on stays that when a wider window makes another one large.
+      frame = await open(page, "late");
+      const look = `document.querySelector("main").matches(".mosaic") ? "one is large" : "equal"`;
+      assert.equal(await frame.get(look), "equal", "the text leaves room for a large one");
+      await focusHead(page, "late", frame);
+      await seconds(1.1);
+      await key(page, "ArrowRight", "ArrowRight", "ArrowRight");
+      await size(page, 1806, 1018);
+      await frame.until("one is large", `(${look}) === "one is large"`);
+      await seconds(0.3);
+      await key(page, "KeyF");
+      await page.until("F opens one", "Boolean(fullStage())");
+      assert.equal(await frame.get(`document.querySelector(":popover-open").caption`), "Photo 3", "F leaves the ring");
+      await key(page, "Escape");
+      await page.until("it is back again", "!fullStage()");
+      await size(page, 1280, 800);
 
       // The controls of a small clip would have no room.
       frame = await open(page, "clip");
@@ -489,6 +507,20 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       await turned.until("turned, the clip can be played", `innerWidth > 560 && ${clipIs} === "true,false"`);
       await size(page, 375, 700);
       await turned.until("and turned back it has its cover", `${clipIs} === "false,true"`);
+      // Not in the full window, in which it can be turned too.
+      await size(page, 700, 375);
+      await turned.until("it can be played again", `innerWidth > 560 && ${clipIs} === "true,false"`);
+      await bringIntoSight(page, "clip");
+      await seconds(0.5);
+      await pressOn(page, turned, "main > kb-media:nth-of-type(3) .kb-full", 0, tapAt);
+      await page.until("the clip has the full window", "Boolean(fullStage())");
+      await size(page, 375, 700);
+      await turned.until("the full window has turned", "innerWidth <= 560");
+      await seconds(0.3);
+      assert.equal(await turned.get(clipIs), "true,false", "a cover lies over it in the full window");
+      await page.press("Escape");
+      await page.until("it is closed after that", "!fullStage()");
+      await turned.until("the owner has got to the clip, so it is the large one", `Boolean(document.querySelector("main > .on video")) && ${clipIs} === "true,false"`);
 
       const frame = await open(page, "one");
       await bringIntoSight(page, "one");

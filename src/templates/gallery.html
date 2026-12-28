@@ -284,7 +284,8 @@
         media.player?.focus({ preventScroll: true });
       }, true);
       setNarrow();
-      // A phone that is turned: the page has no place to offer in either, so nothing else says it.
+      // A phone that is turned, or whose frame gets its width late: below 760 px the page offers no place either way, and
+      // nothing else says it.
       finger.addEventListener("change", () => seen.forEach((media) => face(media)));
     }
 
@@ -295,7 +296,7 @@
     }
 
     /** What a press on it does, and what it says that it does. */
-    function face(media, isFull = false) {
+    function face(media, isFull = media.matches(":popover-open")) {
       const isOut = isApart() && media === on;
       const isSmall = isApart() && media !== on && !isFull;
       // The arrows and F start from this one, though the others are in sight too.
