@@ -816,10 +816,11 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
       }
     },
 
-    async "where the middle is narrow tiles stand in rows, and only a finger gets a strip to swipe"() {
+    async "where the middle is narrow tiles stand in rows, and only a finger gets a strip to swipe, or a list if each is for an option"() {
       const options = ["a", "b", "c"].map((key) => ({ key, label: `Option ${key}` }));
       let last;
-      // With a mouse our own `gallery` has a large one there too, see pictures.mjs. On a phone it has the strip.
+      // With a mouse our own `gallery` has a large one there too, see pictures.mjs. On a phone it has the strip,
+      // or with a picture for each option all of them one below the other (#268).
       for (const tied of [true, false]) for (const [phone, template] of [[false, "mine"], [true, tied ? "gallery" : "mine"]]) {
         await fresh({ templates: { mine: GALLERY } });
         const items = [];
@@ -829,7 +830,7 @@ export function mediaChecks({ board, browser, push, openTab, fresh, settled, go,
         await frame.until("it is narrow", "innerWidth <= 560");
         const rows = `new Set([...document.querySelectorAll("kb-media")].map((one) => Math.round(one.getBoundingClientRect().top))).size`;
         const scrolls = `document.querySelector("main").scrollWidth > document.querySelector("main").clientWidth`;
-        await frame.until(`tied: ${tied}, phone: ${phone}, ${template}`, phone ? `${rows} === 1 && ${scrolls}` : `${rows} > 1 && !(${scrolls})`);
+        await frame.until(`tied: ${tied}, phone: ${phone}, ${template}`, phone && !tied ? `${rows} === 1 && ${scrolls}` : `${rows} > 1 && !(${scrolls})`);
         await last?.close();
         last = page;
       }

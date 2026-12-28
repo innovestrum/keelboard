@@ -567,13 +567,15 @@
     tell({ show: [top, bottom] });
   }
 
+  /** Brought out by our gallery, beside others that are in sight as well. */
+  const isOut = (part) => Boolean(part?.hasAttribute("data-out"));
   const isInView = (part) => part.checkVisibility({ visibilityProperty: true });
 
-  /** The one that the owner is at, if it can do this, or else the first that can. Of several on one spot it is the one that shows. */
+  /** The one that the owner is at, if it can do this, or else the first that can. Of several on one spot it is the one that shows, and what has the ring goes before what is only large. */
   function partFor(can) {
     const all = shownParts();
     const seen = all.filter(isInView);
-    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find((part) => part === reached);
+    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find((part) => part === reached && part.matches(".kb-at")) || seen.find(isOut) || seen.find((part) => part === reached);
     return at && can(at) ? at : (seen.find(can) ?? all.find(can));
   }
 
@@ -581,7 +583,7 @@
     const all = shownParts();
     const at = partFor(() => true);
     // Where one shows for all of them, the owner is at that one from the start.
-    const isThere = at === reached || at?.contains(document.activeElement) || !all.every(isInView);
+    const isThere = at === reached || isOut(at) || at?.contains(document.activeElement) || !all.every(isInView);
     if (all.length > 1) goTo(isThere ? all[(all.indexOf(at) + by + all.length) % all.length] : all.at(by > 0 ? 0 : -1));
     return all.length > 1;
   }
