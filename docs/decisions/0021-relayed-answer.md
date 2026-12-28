@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-25, [#145 decision](https://github.com/innovestrum/keelboard/issues/145#issuecomment-8076442303))
 - Issue: #145. What the owner decided is there: an agent confirms nothing without them, but it may put up an answer they have given in another chat or channel, with evidence
+- Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256): an agent may put an ask off when they say so in the chat): [`later`](#put-off-elsewhere-256)
 - Builds on: [0012](0012-how-an-ask-ends.md), [0014](0014-agent-calls.md), [0020](0020-trace-of-an-answer.md). What it changes in them: [below](#what-this-moves)
 
 ## Context
@@ -25,11 +26,28 @@ POST /api/agent/relay     {"id":"guest-orders","version":1,"choice":"a","quote":
 | `quote` | the owner's own words, up to 4,000 characters |
 | `link` | where they said it, up to 500 characters: an address, or a text such as "the team's chat, 9:12" |
 | `record` | where the decision is written down, as with `settle` |
+| `later` | `true` in place of all but the quote and the link: [put off](#put-off-elsewhere-256) (#256) |
 
 - **Evidence is a quote, a link, or both.** Without either it is refused (`no_evidence`). The board checks that it is there, not that it is true.
 - **Only what the owner has really said,** never what an agent concludes from it. The command's help and the tool's text say so.
 - **Answered and settled in one write.** The agent has the answer already, so nothing is left to fetch. It writes the decision down first and acts after the call, as with `settle`.
 - **The quote is the answer's `note`.** So the page and `mine` show it with no field of its own, and `kind` says by itself that it may limit the choice.
+
+### Put off elsewhere (#256)
+
+"I'll tell you tomorrow", the owner writes in the chat. Only they could put an ask off, on the page, so it went on standing among those that wait.
+
+```
+POST /api/agent/relay     {"id":"guest-orders","version":1,"later":true,"quote":"I'll tell you tomorrow"}
+                          {"id":"guest-orders","version":1,"state":"later","ask":{…},"answer":{"kind":"later","choice":"later","note":"I'll tell you tomorrow","at":"…","auth":"relayed","via":{"kind":"relayed","role":"engineering"}}}
+```
+
+- **It is no answer, so nothing is settled.** The ask is open under "For later", as if the owner had pressed that on the page, and they answer when they like. It wakes nobody, no session and no agent that waits. The answer does, as always.
+- **It takes a quote, a link or both,** like an answer, and neither an option nor a `record`. `"choice": "later"` stays refused.
+- **An ask that its agent has taken back comes back with it,** in one write, so that it never stands open in between. Its version goes up by one, and it needs the version that it had as withdrawn. That is for the hook that takes a question of the chat off the board before the agent can read what the owner has written ([0024](0024-every-question-on-the-board.md#put-off-in-the-chat-256)). With an answer it doesn't work, nor for an ask that another one has replaced.
+- **What the owner has put off on the page stays as they wrote it,** and the call succeeds. So does the same call again, and nothing is written. With other words the agent's own is replaced.
+- **Refused like an answer:** once there is one (`answered`, `already_settled`), after a reopening for good, after a removal, for a proposal of a template or a rule (`only_on_page`). And for an ask that another session has put up, also one that has ended: `wrong_role`. That session goes by what is said to its asks.
+- **The page** says who has put it off, with the quote. The form is empty: an agent's words don't stand there as the owner's own. Nor does a later relayed answer keep them as `later`.
 
 ### How it is marked: `auth` and `via`
 
@@ -66,6 +84,7 @@ All others are those of 0014: `wrong_role`, `not_found`, `version_moved`, `answe
 ### What it doesn't show
 
 - **An agent can make a quote up,** or take an unclear sentence for a yes. The owner sees it only if they look into the archive.
+- **A "later" that is made up** takes an ask out of the owner's sight, as a withdrawal does. It stays on the board, counted under "for later", with the agent's name.
 - **It gives an agent no new power.** Without the board it could act on a made-up answer just as well, and at the home door nothing stops it from answering as the page does (0019). This way there is a line that says who it was.
 - **The board opens no link and reads no chat.**
 
@@ -79,7 +98,7 @@ No schema change, nothing is migrated. A build from before opens the same files 
 |---|---|
 | 0008 | `auth` can be `relayed` |
 | 0010 | A role token still doesn't answer for the owner. It may bring their answer from elsewhere, marked as such |
-| 0012 | One more move: an open ask with no answer or "later" → settled, by its role |
+| 0012 | One more move: an open ask with no answer or "later" → settled, by its role. With #256 another two: open → put off, and withdrawn → open and put off |
 | 0014 | One more call |
 | 0015, 0016 | One more command and tool. The tools' texts take 5.6 KB, and the test's limit goes from 4,800 to 5,600 bytes |
 | 0020 | One more `kind` |
@@ -88,6 +107,8 @@ No schema change, nothing is migrated. A build from before opens the same files 
 
 ## Rejected
 
+- **A command of its own to put an ask off** (#256): one more tool in every session for what differs in one field.
+- **To put it up again under a new id** (#256): the owner would have it twice, once in the archive.
 - **Only one of `auth` and `via`.** With `via` alone, `auth` would have to name a door that the owner didn't come in by. With `auth` alone, role and link would need a place of their own, and 0020 has one.
 - **`answer` and then `settle`,** two calls. An agent that dies in between leaves an answer that looks as if somebody still had to act on it.
 - **Left open for the owner to confirm.** They would answer the same question twice, which is what this is to end.
@@ -99,9 +120,9 @@ No schema change, nothing is migrated. A build from before opens the same files 
 
 - A crash or kill mid-operation: answer, settling and event are one transaction.
 - A concurrent or repeated call: the first one stands, also against an answer that the owner sends at that moment.
-- A hostile or malformed input: quote and link are text on the page, never HTML. The event `ask.relayed` has the role and the versions, no quote and no link: the log outlives the ask and holds no text (0012). Unknown fields are refused, so nobody can send an `auth`.
+- A hostile or malformed input: quote and link are text on the page, never HTML. The event `ask.relayed` has the role and the versions, no quote and no link: the log outlives the ask and holds no text (0012). Unknown fields are refused, so nobody can send an `auth`. With `later` the event says that too.
 - A resource exhausted: the limits above. The ask leaves after 7 days, as any settled one.
 
 ## Compliance
 
-`tests/contract.rs` has each refusal with nothing written, the race with the owner's answer and between two sessions, a reopening that the same call can't undo, and a write that fails halfway. `tests/agent.rs` drives the call over HTTP, `tests/door.rs` with every kind of key. The check "a relayed answer shows …" in `tests/page/check.mjs` has the archive, a hostile quote and a link that is none. A review refuses a relayed answer whose `auth` is one of the owner's.
+`tests/contract.rs` has each refusal with nothing written, the race with the owner's answer and between two sessions, a reopening that the same call can't undo, and a write that fails halfway. `tests/agent.rs` drives the call over HTTP, `tests/door.rs` with every kind of key. The check "a relayed answer shows …" in `tests/page/check.mjs` has the archive, a hostile quote and a link that is none. For #256 `tests/contract.rs` has what may be put off and what not, the race with the owner's answer, and the ask that comes back in one write; `tests/session.rs` and `tests/wake.rs` who is woken. A review refuses a relayed answer whose `auth` is one of the owner's.

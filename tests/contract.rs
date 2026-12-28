@@ -3457,6 +3457,244 @@ fn of_an_answer_and_two_relayings_at_once_the_first_stands() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The owner has put it off, says the agent, in these words.
+fn later(id: &str, version: i64, quote: &str) -> Relayed {
+    Relayed {
+        version,
+        later: true,
+        ..relayed(id, None, quote)
+    }
+}
+
+#[test]
+fn a_later_from_elsewhere_puts_the_ask_off_and_settles_nothing() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    let cursor = s.owner_cursor(&ENG).unwrap();
+    let given = Relayed {
+        link: Some("https://chat.example/walrus".into()),
+        ..later("q", 1, " Tomorrow ")
+    };
+    let done = s.relay(&ENG, given.clone()).unwrap();
+    assert_eq!((&done.ask.doc, done.ask.version), (&ask(&ENG, T1), 1));
+    let kept = done.answer.clone().unwrap();
+    assert_eq!(
+        kept.doc,
+        json!({
+            "choice": "later", "note": "Tomorrow", "at": kept.doc["at"], "for": T1, "askVersion": 1,
+            "auth": "relayed",
+            "via": { "kind": "relayed", "role": "engineering", "link": "https://chat.example/walrus" }
+        })
+    );
+    assert_eq!(s.owner_cursor(&ENG).unwrap(), cursor, "it wakes somebody");
+    let last = s.events_since(0, 100).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("ask.relayed", "engineering"));
+    assert_eq!(
+        last.payload,
+        json!({ "version": 1, "answer": 1, "later": true }),
+        "the log keeps no text"
+    );
+    let settled = s.settle(&ENG, "q", Some(1), None);
+    assert!(matches!(settled, Err(Error::NotAnswered(_))), "{settled:?}");
+
+    // Its reply was lost.
+    let before = s.cursor().unwrap();
+    assert_eq!(s.relay(&ENG, given).unwrap(), done);
+    assert_eq!(s.cursor().unwrap(), before);
+    // They have said something else since.
+    let next = s.relay(&ENG, later("q", 1, "On Friday")).unwrap();
+    let next = next.answer.unwrap();
+    assert_eq!((next.version, &next.doc["note"]), (2, &json!("On Friday")));
+
+    // An agent's quote never comes back as what the owner wrote here.
+    let done = s.relay(&ENG, relayed("q", Some("a"), "light")).unwrap();
+    assert_eq!(done.answer.unwrap().doc.get("later"), None);
+
+    s.push(&ENG, "own", ask(&ENG, T1), None).unwrap();
+    s.relay(&ENG, later("own", 1, "Tomorrow")).unwrap();
+    let own = s.answer_ask("own", answer(Some("b"), "", T1)).unwrap();
+    assert_eq!((own.version, own.doc.get("auth")), (2, None));
+    assert_eq!(s.unsettled(&ENG).unwrap().len(), 1);
+    s.settle(&ENG, "own", Some(2), None).unwrap();
+}
+
+/// A hook takes a question of the chat off the board before the agent can read what the owner has written.
+#[test]
+fn an_ask_that_was_taken_back_comes_back_put_off_in_one_write() {
+    let mut s = store();
+    s.push(&ENG, "q", ask(&ENG, T1), None).unwrap();
+    s.withdraw(&ENG, "q", 1, "You went on in the chat.")
+        .unwrap();
+    let old = s.relay(&ENG, later("q", 1, "Tomorrow"));
+    assert!(matches!(old, Err(Error::Conflict { current: 2, .. })));
+    let before = s.cursor().unwrap();
+    let done = s.relay(&ENG, later("q", 2, "Tomorrow")).unwrap();
+    assert_eq!(s.cursor().unwrap(), before + 1);
+    assert_eq!((&done.ask.doc, done.ask.version), (&ask(&ENG, T1), 3));
+    let kept = done.answer.clone().unwrap();
+    assert_eq!(
+        (&kept.doc["choice"], &kept.doc["askVersion"]),
+        (&json!("later"), &json!(3))
+    );
+    assert_eq!(s.relay(&ENG, later("q", 2, "Tomorrow")).unwrap(), done);
+    // The owner's page has the text of the push.
+    let own = s.answer_ask("q", answer(Some("a"), "", T1)).unwrap();
+    assert_eq!(own.version, 2);
+    s.settle(&ENG, "q", Some(2), None).unwrap();
+
+    // Put off by the owner here before the agent took it back: that is what stands.
+    s.push(&ENG, "theirs", ask(&ENG, T1), None).unwrap();
+    let own = s
+        .answer_ask("theirs", answer(Some("later"), "not before the sale", T1))
+        .unwrap();
+    let before = s.cursor().unwrap();
+    let same = s.relay(&ENG, later("theirs", 1, "Tomorrow")).unwrap();
+    assert_eq!(
+        (same.answer.as_ref(), s.cursor().unwrap()),
+        (Some(&own), before)
+    );
+    s.withdraw(&ENG, "theirs", 1, "moot").unwrap();
+    let back = s.relay(&ENG, later("theirs", 2, "Tomorrow")).unwrap();
+    assert_eq!(
+        (&back.ask.doc["status"], back.answer),
+        (&json!("open"), Some(own))
+    );
+}
+
+#[test]
+fn a_later_from_elsewhere_undoes_nothing_that_the_owner_or_another_session_did() {
+    let mut s = store();
+    s.push(&PROD, "theirs", ask(&PROD, T1), None).unwrap();
+    s.push(&ENG, "draft", draft("d"), None).unwrap();
+    for id in ["answered", "settled", "relayed", "reopened"] {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    for id in ["answered", "settled", "reopened"] {
+        s.answer_ask(id, answer(Some("a"), "", T1)).unwrap();
+    }
+    s.settle(&ENG, "settled", Some(1), None).unwrap();
+    s.relay(&ENG, relayed("relayed", Some("a"), "light"))
+        .unwrap();
+    s.settle(&ENG, "reopened", Some(1), None).unwrap();
+    s.reopen("reopened").unwrap();
+    for id in ["removed", "acknowledged", "replaced", "deleted"] {
+        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
+    }
+    s.remove("removed", None).unwrap();
+    s.remove("acknowledged", None).unwrap();
+    s.settle(&ENG, "acknowledged", None, None).unwrap();
+    let mut newer = ask(&ENG, T1);
+    newer["replaces"] = "replaced".into();
+    s.push(&ENG, "newer", newer, None).unwrap();
+    s.withdraw(&ENG, "deleted", 1, "moot").unwrap();
+    s.delete_now("deleted").unwrap();
+    let before = s.cursor().unwrap();
+    for (id, version, why) in [
+        ("theirs", 1, "WrongRole"),
+        ("draft", 1, "NotOpen"),
+        ("answered", 1, "Answered"),
+        ("settled", 2, "AlreadySettled"),
+        ("relayed", 2, "AlreadySettled"),
+        ("reopened", 3, "Answered"),
+        ("removed", 2, "Removed"),
+        ("acknowledged", 3, "Removed"),
+        ("replaced", 2, "NotOpen"),
+        ("deleted", 2, "NotFound"),
+        ("nowhere", 1, "NotFound"),
+    ] {
+        let refused = s.relay(&ENG, later(id, version, "Tomorrow")).unwrap_err();
+        let refused = format!("{refused:?}");
+        assert!(refused.starts_with(why), "{id}: {refused}");
+    }
+    assert_eq!(s.cursor().unwrap(), before);
+
+    // Once reopened it waits for the owner, also if they put it off themselves then.
+    s.answer_ask("reopened", answer(Some("later"), "", T1))
+        .unwrap();
+    let again = s.relay(&ENG, later("reopened", 3, "Tomorrow"));
+    assert!(matches!(again, Err(Error::Answered { .. })), "{again:?}");
+}
+
+#[test]
+fn a_later_from_elsewhere_is_for_the_session_that_asked_and_says_nothing_else() {
+    let mut s = store();
+    let both = ["one", "two"];
+    let (one, two) = (at(&ENG, "one", &both), at(&ENG, "two", &both));
+    for id in ["ones", "ones-back"] {
+        s.push(&one, id, ask(&ENG, T1), None).unwrap();
+    }
+    s.withdraw(&one, "ones-back", 1, "You went on in the chat.")
+        .unwrap();
+    let before = s.cursor().unwrap();
+    // That the other session has ended changes nothing.
+    let alone = at(&ENG, "two", &["two"]);
+    for (by, id, version) in [
+        (&two, "ones", 1),
+        (&two, "ones-back", 2),
+        (&alone, "ones-back", 2),
+    ] {
+        let refused = s.relay(by, later(id, version, "Tomorrow"));
+        assert!(
+            matches!(refused, Err(Error::OtherSession(_))),
+            "{refused:?}"
+        );
+    }
+    let old = s.relay(&one, later("ones", 2, "Tomorrow"));
+    assert!(matches!(old, Err(Error::Conflict { .. })), "{old:?}");
+    for given in [
+        relayed("ones", Some("a"), "Tomorrow"),
+        Relayed {
+            choices: Some(Vec::new()),
+            ..relayed("ones", None, "Tomorrow")
+        },
+        Relayed {
+            record: Some("docs/12.md".into()),
+            ..relayed("ones", None, "Tomorrow")
+        },
+        relayed("ones", None, " "),
+    ] {
+        let given = Relayed {
+            later: true,
+            ..given
+        };
+        let refused = s.relay(&one, given);
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+    }
+    let bare = Relayed {
+        quote: None,
+        ..later("ones", 1, "")
+    };
+    assert!(matches!(s.relay(&one, bare), Err(Error::NoEvidence)));
+    assert_eq!(s.cursor().unwrap(), before);
+    s.relay(&one, later("ones", 1, "Tomorrow")).unwrap();
+    s.relay(&one, later("ones-back", 2, "Tomorrow")).unwrap();
+}
+
+/// The owner presses "Send" while an agent puts the ask off.
+#[test]
+fn of_an_answer_and_a_later_from_elsewhere_at_once_the_answer_stands() {
+    let dir = blob_dir("later-race");
+    let db = dir.join("board.db");
+    let mut s = Store::open(&db).unwrap();
+    for round in 0..20 {
+        let id = format!("q{round}");
+        s.push(&ENG, &id, ask(&ENG, T1), None).unwrap();
+        let (put, own) = at_once(
+            &db,
+            |s| s.relay(&ENG, later(&id, 1, "Tomorrow")),
+            |s| s.answer_ask(&id, answer(Some("b"), "", T1)),
+        );
+        own.unwrap();
+        assert!(
+            matches!(put, Ok(_) | Err(Error::Answered { .. })),
+            "{put:?}"
+        );
+        assert_eq!(s.answer(&id).unwrap().unwrap().doc["choice"], "b");
+    }
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 // ---- files that come with a push (ADR-0014) ----
 
 fn upload(byte: u8, size: usize) -> Upload {
@@ -5256,9 +5494,12 @@ fn no_agent_can_say_yes_to_a_rule_nor_reword_its_ask() {
             quote: Some("Yes".into()),
             link: None,
             record: None,
+            later: false,
         },
     );
     assert!(matches!(relayed, Err(Error::OnlyOnPage(_))), "{relayed:?}");
+    let put_off = s.relay(&ENG, later(&id, 1, "Tomorrow"));
+    assert!(matches!(put_off, Err(Error::OnlyOnPage(_))), "{put_off:?}");
     let direct = AnswerIn {
         via: None,
         ..from_page(&s, &id, "a")

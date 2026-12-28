@@ -69,6 +69,18 @@ fn chat_went_on(board: &Served, input: &Value) {
     assert_eq!((reply, &*err), (Value::Null, ""));
 }
 
+/// The owner writes this in the chat, and Claude hears that its question is off the board.
+fn takes_off(board: &Served, id: &str, text: &str) {
+    let command = board.command("engineering", &["hook", "chat-went-on"]);
+    let (reply, err) = ended(given(command, &prompt(text).to_string()));
+    let told = format!(
+        "Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it \
+         with `later` and a `quote`: id {id}, version 2."
+    );
+    let told = json!({ "hookEventName": "UserPromptSubmit", "additionalContext": told });
+    assert_eq!((reply, &*err), (told, ""));
+}
+
 fn given(mut command: Command, input: &str) -> Child {
     let mut child = command.stdin(Stdio::piped()).spawn().unwrap();
     // One that needs no input may have ended.
@@ -1326,11 +1338,12 @@ fn of_a_long_message_the_board_has_the_last_paragraphs() {
         let before = up(&board, 0);
         let child = in_text(&board, &long(&text));
         let new = || up(&board, 0).into_iter().find(|id| !before.contains(id));
-        let context = ask_of(&board, &until(new))["context"].clone();
+        let id = until(new);
+        let context = ask_of(&board, &id)["context"].clone();
         let shown = context[0].as_str().unwrap();
         let length = shown.chars().count();
         assert!(shown.starts_with(begins) && length < 3100, "{shown}");
-        chat_went_on(&board, &prompt("Blue"));
+        takes_off(&board, &id, "Blue");
         left(child);
     }
 }
@@ -1385,6 +1398,8 @@ fn what_the_owner_writes_in_the_chat_takes_the_question_off_the_board() {
     other["session_id"] = "0ther".into();
     chat_went_on(&board, &other);
     assert_eq!(statuses(&board), ["open"]);
+    takes_off(&board, &id, "Blue");
+    // Once.
     chat_went_on(&board, &prompt("Blue"));
     let (code, _) = left(child);
     assert_eq!(code, Some(0), "Claude has it from the chat");
@@ -1492,13 +1507,14 @@ fn a_question_that_claude_comes_back_to_is_on_the_board_once() {
     let reason = "The session that asked has ended or was interrupted.";
     assert_eq!(ask_of(&board, &id)["withdrawReason"], reason);
     let second = in_text(&board, "And where does it go?");
-    assert_eq!(up(&board, 3).len(), 3);
+    let is_open = |id: &String| ask_of(&board, id)["status"] == "open";
+    let second_id = up(&board, 3).into_iter().find(is_open).unwrap();
     // Nobody is left to take this one back but the owner's next message.
     signal("-KILL", second.id());
     left(second);
     let open = || statuses(&board).iter().filter(|s| *s == "open").count();
     assert_eq!(open(), 1);
-    chat_went_on(&board, &prompt("At the top"));
+    takes_off(&board, &second_id, "At the top");
     assert_eq!(open(), 0);
 
     // After `/clear` it would wake a session that knows nothing of the question.

@@ -1,4 +1,4 @@
-//! An answer that the owner gave elsewhere (ADR-0021).
+//! What the owner said elsewhere (ADR-0021).
 
 use serde_json::Value;
 
@@ -6,11 +6,20 @@ use super::{Client, Result};
 use crate::model::Relayed;
 
 impl Client {
-    /// Puts it on the board and settles the ask with it. Sent again after a lost reply it is refused as
+    /// Puts it on the board and settles the ask with it, unless they have only put it off. An answer that is sent again after a lost reply it is refused as
     /// `already_settled`; only a `record` tells the caller then that the first one was its own.
     pub fn relay(&self, relayed: &Relayed) -> Result<Value> {
         self.checked(&relayed.id)?;
         let call = serde_json::to_value(relayed).expect("texts and a number are JSON");
-        self.post("relay", &call)
+        let mut reply = self.post("relay", &call)?;
+        if relayed.later {
+            // The session has just said so itself, and a hook is to wait for the answer from now on.
+            if let Err(e) = self.identity.notes_put_off(&relayed.id) {
+                (self.notice)(&format!("no hook may wait for the answer to this ask: {e}"));
+            } else if self.is_waited_for() {
+                reply["wakes"] = true.into();
+            }
+        }
+        Ok(reply)
     }
 }

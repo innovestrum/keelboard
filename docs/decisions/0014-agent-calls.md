@@ -11,6 +11,7 @@
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): a session of Claude Code has in `inbox`, `peek` and `mine` its own asks and those that sessions which are gone have left, not all of its role's. New in a reply of `inbox`: `askedBy` and `unclaimed`
 - Changed by [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) (accepted, owner, 2026-12-27, #210): [`peek`](#peek-95) tells a session where its own asks stand, there is `inbox/told`, and the reply to a push, a template or a rule has `ownSession: true` if a session has asked. The command line and the MCP server make `wakes` of that, or leave it out
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): what an agent couldn't know from the plugin alone, the replies say. New in them: `next` with an answer that [isn't known to be the owner's](0020-trace-of-an-answer.md#what-to-do-about-it-230), `unchanged` with a push that changes nothing, `staysWith` with an ask that is still another session's, `withAnotherSession` in `mine`, and a call for the hook, [`inbox/left`](0026-roles-and-sessions.md#what-a-new-session-hears-230). `ownSession` now means that the ask is the calling session's: `wakes` was promised to a session that had only pushed the same again
+- Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and `wrong_role` for one that another session has put up
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
@@ -30,7 +31,7 @@ The store has every move an ask can make, and until now only a program that uses
 | `push` | `POST /api/agent/push` | `{id, ask}`, and `version` for a correction. `{id, version, publish: true}` puts a draft up. With `uploads`, [files](#files) follow |
 | `inbox` | `GET /api/agent/inbox` | `?since=<cursor>` waits up to 25 s |
 | `settle` | `POST /api/agent/settle` | `{id, answerVersion, record}`. `record` is optional. Without `answerVersion` it acknowledges a removal |
-| `relay` | `POST /api/agent/relay` | `{id, version}`, and `choice`, `quote`, `link`, `record`: [0021](0021-relayed-answer.md) |
+| `relay` | `POST /api/agent/relay` | `{id, version}`, and `choice`, `quote`, `link`, `record`, or `later`: [0021](0021-relayed-answer.md) |
 | `withdraw` | `POST /api/agent/withdraw` | `{id, version, reason}` |
 | `mine` | `GET /api/agent/mine` | `?id=<id>` reads one ask whole, `?id=<id>&file=<file>` a file it names |
 | `template` | `GET /api/agent/template` | the list, or `?name=<name>` and then `&version=<n>` for a file |
@@ -135,7 +136,7 @@ The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-ye
 | 401 | `no_token` | needs a new token: none came, or it was replaced or revoked |
 | 401 | `no_role` | says its role, `KEELBOARD_ROLE_NAME`: none came, or what came is no name of a role (home door, 0019) |
 | 403 | `not_a_role` | used a key of the owner's |
-| 403 | `wrong_role` | leaves that id alone. It isn't told whose it is |
+| 403 | `wrong_role` | leaves that id alone. It isn't told whose it is. For `relay` with `later` also: another session has put it up |
 | 403 | `needs_passkey` | can't ask this yet (#71) |
 | 403 | `only_on_page` | asks the owner to answer on the board's page: this ask changes the project's templates, and a relayed word isn't enough (#175) |
 | 404 | `not_found` | has a wrong id, or the ask has left the board; for a file, the ask doesn't name it or it is gone. For a template: no such name, or that version is gone |
@@ -144,7 +145,7 @@ The rules are in [0017](0017-templates.md#the-set-of-a-project-and-the-owners-ye
 | 409 | `id_used` | takes a new id |
 | 409 | `created_at_changed`, `replaces_changed` | leaves that field as it was |
 | 409 | `draft`, `not_draft` | publishes the draft, or corrects the open ask |
-| 409 | `closed` | does nothing: settled or withdrawn before |
+| 409 | `closed` | does nothing: settled or withdrawn before. With `later`, `relay` takes a withdrawn one, but none that was replaced |
 | 409 | `not_answered` | waits |
 | 409 | `answer_moved` | records `answer`, the new one, and settles that. If it has no `answerVersion` (`later`, `reopened`), there is nothing to record: it waits |
 | 409 | `answered` | settles `answer`, or waits if it is `reopened`. For `relay` too: what the owner has said on the board counts, and after a reopening it waits, also if the answer is `later` |

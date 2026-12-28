@@ -268,7 +268,7 @@ pub enum Via {
     },
 }
 
-/// What a role says the owner has answered elsewhere, with its evidence: a quote, a link, or both.
+/// What a role says the owner has answered elsewhere, or put off there, with its evidence: a quote, a link, or both.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Relayed {
@@ -289,6 +289,9 @@ pub struct Relayed {
     /// Where the decision was written down, as with a settling.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
+    /// In place of an answer: they have said that they answer later. An older board doesn't know the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub later: bool,
 }
 
 /// What the owner sends from the page.

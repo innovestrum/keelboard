@@ -7,7 +7,7 @@ use std::io;
 use serde_json::{json, Value};
 
 use super::pushed::words_of;
-use super::{is_from_the_page, Call};
+use super::{is_from_the_page, is_relayed, Call};
 use crate::client::Client;
 use crate::session::{self, Stays};
 
@@ -94,13 +94,13 @@ pub(super) fn handed_on(call: &Call) -> Option<(String, String)> {
 /// Whether no hook may take the ask off the board: the owner wants to come back to it, or Claude goes by it that it is
 /// there. What a program has put off stays with a note only, which no agent would read any more.
 pub(super) fn stays(session: &str, id: &str, ask: &Value) -> bool {
-    let is_kept = is_from_the_page(ask) || ask["note"].is_string();
+    let is_kept = is_from_the_page(ask) || is_relayed(ask) || ask["note"].is_string();
     (ask["state"] == "later" && is_kept) || Stays::of(session, id).is_some()
 }
 
 /// The same for a hook that would take it off now. Nobody may be waiting for it any more, so the next hook is to.
 pub(super) fn is_left(session: &str, id: &str, ask: &Value) -> bool {
-    if ask["state"] == "later" && is_from_the_page(ask) {
+    if ask["state"] == "later" && (is_from_the_page(ask) || is_relayed(ask)) {
         // Without it the answer is in the inbox all the same.
         let _ = Stays::PutOff.note(session, id);
     }

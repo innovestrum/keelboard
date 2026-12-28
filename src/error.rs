@@ -77,6 +77,9 @@ pub enum Error {
         owner: String,
         caller: String,
     },
+    /// What the owner says to it is for that session, and only that one says what they have said elsewhere.
+    #[error("ask {0} was put up by another session: only that one can put it off")]
+    OtherSession(String),
     #[error("ask {id} is {status}")]
     NotOpen { id: String, status: String },
     /// Its role doesn't know yet how it ended, and deleting it would leave nothing to tell.
@@ -196,6 +199,7 @@ impl Error {
         | Error::AlreadySettled { id, .. }
         | Error::Answered { id, .. }
         | Error::WrongRole { id, .. }
+        | Error::OtherSession(id)
         | Error::NotOpen { id, .. }
         | Error::NotEnded { id, .. }
         | Error::EndMoved { id, .. }

@@ -48,6 +48,7 @@ stateDiagram-v2
     Settled --> Open: owner reopens
     Open --> Settled: agent relays your answer
     Open --> Withdrawn: agent withdraws
+    Withdrawn --> Open: put off by you in the chat
     Open --> Removed: owner removes
     Removed --> Settled: agent acknowledges
     Settled --> Gone: 7 days, or owner deletes
@@ -66,7 +67,7 @@ stateDiagram-v2
 | **Removed** | The owner took the ask off the board. Its answer is deleted. This is never treated as an answer. The ask waits until the agent has seen it. |
 | **Gone** | The ask, its answer and its files are deleted. Only their lines in the history remain, and the id is never used again. The owner can also delete a settled or withdrawn ask at once. |
 
-The answer **later** means "not now". The ask stays open, and the agent can still withdraw it.
+The answer **later** means "not now". The ask stays open, and the agent can still withdraw it. If the owner says so in the chat, the agent can put the ask off for them, with their words.
 
 **An answer given elsewhere,** in a chat for example, can be put on the board by the agent that asked, with the owner's own words, a link to them, or both. The ask is then settled at once. The archive says which agent did it, and shows the words and the link. If the owner never said so, they reopen the ask, and from then on only an answer on the board counts ([decision record 0021](decisions/0021-relayed-answer.md)).
 
