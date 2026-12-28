@@ -1628,9 +1628,15 @@ fn a_question_in_a_text_waits_for_a_board_that_is_slow_or_starts_again() {
         }
     });
     let app = App::new(&board, "5e55", "Which size?");
-    // They are for a question that is up, so they wait for the push.
-    app.makes(&BUTTONS);
     let slow = app.ends_turn(&board, APP, Some(proxy.addr));
+    // They come during the push, and are only for a question that is up.
+    until(|| {
+        let seen = proxy.seen();
+        let mut seen = seen.iter();
+        seen.find(|asked| asked.starts_with(b"POST /api/agent/push"))
+            .map(drop)
+    });
+    app.makes(&BUTTONS);
     let size = new_one(&board, &[id.clone(), next.clone()]);
     assert_eq!(app.shown(&board), json!(BUTTONS));
     std::thread::sleep(Duration::from_secs(2));

@@ -17,6 +17,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::process::parent_id;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -1012,6 +1013,8 @@ struct Round {
     client: Client,
     /// Locked while a call changes one of them, so that the end of the session doesn't come in between.
     asks: Mutex<Vec<Asked>>,
+    /// The board has said that it has all of them.
+    is_up: AtomicBool,
     record: String,
     session: String,
     later: OnLater,
@@ -1052,6 +1055,7 @@ impl Round {
         Ok(Round {
             client,
             asks: Mutex::new(asks),
+            is_up: AtomicBool::new(false),
             record: call.record(),
             session: call.session.clone(),
             later: OnLater::GoesOn,
@@ -1105,6 +1109,13 @@ impl Round {
     /// to write stays on the page. An answer that is there already stays as it is, and so does "later".
     fn give_options(&self, labels: &[String]) {
         let mut asks = self.lock();
+        // Between two tries of the push they would be a correction, and the next try would be refused.
+        let is_sent = |asks: &[Asked]| asks.iter().any(|ask| !matches!(ask.state, State::New));
+        while is_sent(&asks) && !self.is_up.load(Ordering::Relaxed) {
+            drop(asks);
+            thread::sleep(PAUSE / 10);
+            asks = self.lock();
+        }
         let [ask] = &mut asks[..] else {
             return;
         };
@@ -1183,22 +1194,17 @@ impl Round {
         let count = self.lock().len();
         let until = Instant::now() + self.patience();
         for n in 0..count {
-            // Kept over all tries, so that the options come to a question that is up.
-            let ask = &mut self.lock()[n];
             loop {
-                match self.put_one_up(ask) {
-                    // The same push again changes nothing.
-                    Err(Left::Board(e))
-                        if e.class() == Class::Away
-                            && Instant::now() < until
-                            && !self.is_closed() =>
-                    {
+                match self.put_one_up(n) {
+                    // The same push again changes nothing. In the pause the end of the session can take the ask back.
+                    Err(Left::Board(e)) if e.class() == Class::Away && Instant::now() < until => {
                         thread::sleep(PAUSE);
                     }
                     done => break done?,
                 }
             }
         }
+        self.is_up.store(true, Ordering::Relaxed);
         Ok(())
     }
 
@@ -1210,7 +1216,8 @@ impl Round {
         }
     }
 
-    fn put_one_up(&self, ask: &mut Asked) -> Result<(), Left> {
+    fn put_one_up(&self, n: usize) -> Result<(), Left> {
+        let ask = &mut self.lock()[n];
         let fields = ask.ask.as_object().cloned().unwrap_or_default();
         // Before the call: if its reply is lost, the ask may be up all the same.
         ask.state = State::Up(PUSHED);
