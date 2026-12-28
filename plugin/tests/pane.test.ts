@@ -527,7 +527,8 @@ test('a question in a dialog has its link at the answer', async ($, on) => {
 test('the link begins where the words above it begin', async ($, on) => {
   const world = around(on, { store: { 'links:s1': { at: 1, links: [['m1', 'a:claude-1'], ['call1', 'a:claude-2']] } } })
   await started($, world)
-  const inset = async (what) => ((await $.ui.render(what)) as any).children[1].props.paddingLeft
+  // As it is drawn: past Claude Code's check of a drawing, which drops one with a prop that it doesn't take.
+  const inset = async (what) => ((await (await $.ui.mount(what)).drawn()) as any).children[1].props.paddingLeft
   const [message, answer] = [said('m1', 'Hard?'), dialog('ToolResult', 'call1', '')]
   expect(await inset(message)).toBe(0.5)
   expect(await inset(answer)).toBe(0)

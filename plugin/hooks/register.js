@@ -153,7 +153,7 @@ async function keepLinks($) {
 function insetOf({ surface, component }) {
   // Behind a bullet.
   if (surface === 'terminal') return 2
-  // The app's own 4 px, `--cds-assistant-message-text-inset`, which it gives to its paragraphs only: goes if that changes.
+  // TODO(#255): the app's 4 px, `--cds-assistant-message-text-inset`, for its paragraphs only. Goes when it changes that.
   return surface === 'desktop' && component === 'AssistantMessage' ? 0.5 : 0
 }
 
