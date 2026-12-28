@@ -612,6 +612,28 @@ pub(crate) fn handed_on(id: &str, call: &str) -> Option<Value> {
     serde_json::from_slice(&said).ok()
 }
 
+/// Notes the question at the end of the session's last message, by the id of its ask, and waits until no other hook of
+/// the session is putting one up. The next one has its turn once the file is dropped.
+pub(crate) fn asks(id: &str, ask: &str) -> io::Result<File> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    let file = folder.join(asked_by(id));
+    fs::write(&file, ask)?;
+    let turn = File::open(file)?;
+    turn.lock()?;
+    Ok(turn)
+}
+
+/// Whether it is another one by now. Where nothing could be noted, that isn't known.
+pub(crate) fn asks_another(id: &str, ask: &str) -> bool {
+    let last = folder().and_then(|folder| fs::read(folder.join(asked_by(id))).ok());
+    last.is_some_and(|last| last != ask.as_bytes())
+}
+
+fn asked_by(id: &str) -> String {
+    format!("asks-{}", plain(id))
+}
+
 fn handed_by(id: &str, call: &str) -> String {
     format!("{}.{}.said", plain(id), plain(call))
 }

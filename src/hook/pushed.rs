@@ -11,16 +11,14 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    cut, is_from_the_page, joined, later, put_off_by_owner, record_of, with_note, Call, Left, Open,
-    CALL, PARENT_CHECK, PAUSE, POLL, PREFIX,
+    cut, is_from_the_page, is_starting, joined, later, once_it_runs, put_off_by_owner, record_of,
+    with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX, START,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
 use crate::session::{self, leave, left, wait_alone, Claude, Stays};
 use crate::wake;
 
-/// The board may just be starting: after a restart of the computer the first session starts it.
-const START: Duration = Duration::from_secs(20);
 /// The hook of the turn before may be about to end.
 const TURN: Duration = Duration::from_secs(2);
 /// Of each answer, in characters. `inbox` has all of it.
@@ -36,7 +34,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     if !is_attended() {
         return Err(Left::Unattended);
     }
-    let mut client = client_of(&call);
+    let client = client_of(&call);
     if client.as_ref().is_err_and(|e| !is_starting(e)) {
         return client.map(|_| String::new());
     }
@@ -47,12 +45,8 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
     let claude = Claude::of_command();
     end_with_the_session(claude, call.session.clone());
     let _alone = alone(&call.session)?;
-    while client.as_ref().is_err_and(is_starting) && started.elapsed() < START {
-        thread::sleep(PAUSE);
-        client = client_of(&call);
-    }
     let mut waiting = Waiting {
-        client: client?,
+        client: once_it_runs(started + START, || client_of(&call))?,
         parent,
         claude,
         is_reached: false,
@@ -120,11 +114,6 @@ fn client_of(call: &Call) -> Result<Client, Left> {
         client if client.is_session() => Ok(client.within(START)),
         _ => Err(Left::NoSession),
     }
-}
-
-/// Without a board that runs there is no client yet.
-fn is_starting(left: &Left) -> bool {
-    matches!(left, Left::Setup(e) if e.class() == Class::Away)
 }
 
 fn alone(session: &str) -> Result<File, Left> {

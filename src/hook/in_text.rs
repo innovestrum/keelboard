@@ -14,11 +14,13 @@ use serde_json::{json, Value};
 use super::app::{buttons, closing};
 use super::message::{asks, paragraphs, Asks};
 use super::{
-    call_output, cut, ignore_refusal, is_from_the_page, is_left, later, left_at, line_for,
-    short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL, LOOK, PREFIX,
+    call_output, cut, ignore_refusal, is_from_the_page, is_left, is_starting, later, left_at,
+    line_for, once_it_runs, short_hash, stays, Asked, Call, Left, OnLater, Round, State, CALL,
+    LOOK, PREFIX, START,
 };
 use crate::client::{Client, ClientError, OwnAsk, Settles};
 use crate::config::{is_attended, is_in_app};
+use crate::session;
 use crate::store::check_unpushed;
 use crate::wake;
 
@@ -39,9 +41,16 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
     let mut question = question_of(&call)?;
-    let client = call.client()?;
+    let client = call.client();
+    if client.as_ref().is_err_and(|e| !is_starting(e)) {
+        return client.map(|_| String::new());
+    }
+    // From here on it may wait for the board, and a later turn can end with a question meanwhile. If this can't be
+    // noted, the question goes up all the same, and nothing is said: Claude would read it with the answer.
+    let turn = session::asks(&call.session, &question.asked.id).ok();
+    let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let cursor = client.cursor()?;
-    let older = look_for(&client, &call, &question)?;
+    let older = look_for(&client, &call, &question, START)?;
     if let Some(open) = older.open {
         // In one write: without the new one the board keeps the older one.
         question.asked.ask["replaces"] = open.into();
@@ -50,6 +59,9 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
     let mut round = Round::new(client.within(CALL), &call, vec![question.asked])?;
     if is_waited_for {
         round.later = OnLater::Wakes;
+    }
+    if round.is_closed() || session::asks_another(&call.session, &round.lock()[0].id) {
+        return Err(Left::WentOn);
     }
     lock_answers(&round, older.answered)?;
     let round = Arc::new(round);
@@ -62,7 +74,7 @@ pub fn question_in_text(input: impl Read, wait: Duration) -> Result<String, Left
             }
         });
     }
-    let answered = round.wait(cursor, until)?;
+    let answered = round.wait(cursor, until, turn)?;
     let answer = answered.iter().find_map(|ask| match &ask.state {
         State::Answered(words) => Some(for_claude(ask, words)),
         State::PutOff(note) => Some(later::told(&[ask.left_open(note)], &[], is_waited_for)),
@@ -106,7 +118,7 @@ pub(super) fn say_where(call: &Call) -> Result<Value, Left> {
 /// The address of the board that takes the question.
 fn page_for(call: &Call, question: Question) -> Result<String, Left> {
     let client = call.client()?;
-    look_for(&client, call, &question)?;
+    look_for(&client, call, &question, LOOK)?;
     let page = client.page();
     Round::new(client, call, vec![question.asked])?;
     Ok(page)
@@ -349,8 +361,13 @@ struct Older {
 
 /// Nothing goes up twice: neither what Claude has pushed and names beside the question with its link, nor a
 /// question that it comes back to while that waits, or while the answer is on its way. One that the owner has put off
-/// stays.
-fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, Left> {
+/// stays. Each look takes `limit` at the most.
+fn look_for(
+    client: &Client,
+    call: &Call,
+    question: &Question,
+    limit: Duration,
+) -> Result<Older, Left> {
     let Question { asked, beside, .. } = question;
     let mine = client.mine()?;
     let link = format!("{}/#", client.page());
@@ -368,7 +385,7 @@ fn look_for(client: &Client, call: &Call, question: &Question) -> Result<Older, 
     let asks = in_text(&mine, call);
     let own = match asks.iter().any(|ask| ask["state"] == "answered") {
         // Before each is read: one that the other hook at the end of this turn locks meanwhile is no longer open then.
-        true => client.own_asks(None, LOOK)?.1.unwrap_or_default(),
+        true => client.own_asks(None, limit)?.1.unwrap_or_default(),
         false => Vec::new(),
     };
     for ask in asks {

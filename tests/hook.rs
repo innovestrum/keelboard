@@ -3,7 +3,7 @@
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
@@ -1540,8 +1540,18 @@ fn a_board_that_is_off_is_said_once_under_a_question_and_holds_nothing_up() {
     let board = Served::new();
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let silent = silent.local_addr().unwrap().to_string();
+    let args = ["hook", "question-in-text", "--wait", "30s"];
+    let mut behind = Vec::new();
     for (addr, asked) in [("127.0.0.1:1", REPORT), (&silent, "Where does it go?")] {
         let url = format!("http://{addr}");
+        // In the background, where it tries for longer.
+        let mut command = board.command("engineering", &args);
+        command.env("KEELBOARD_URL", &url);
+        behind.push((
+            given(command, &said(asked).to_string()),
+            Instant::now(),
+            addr,
+        ));
         let started = Instant::now();
         let under = |message: &str| {
             let mut command = say_where(&board);
@@ -1555,17 +1565,130 @@ fn a_board_that_is_off_is_said_once_under_a_question_and_holds_nothing_up() {
         assert!(line_under(say_where(&board), asked).is_some());
         assert_eq!(under(asked).as_deref(), Some(line));
         assert_eq!(under("Done."), None);
-        let args = ["hook", "question-in-text", "--wait", "30s"];
-        let mut command = board.command("engineering", &args);
-        command.env("KEELBOARD_URL", &url);
-        let (code, err) = left(given(command, &said(asked).to_string()));
-        assert!(code == Some(0) && err.contains("in the chat only"), "{err}");
         let mut command = board.command("engineering", &["hook", "chat-went-on"]);
         command.env("KEELBOARD_URL", &url);
         ended(given(command, &prompt("Blue").to_string()));
-        // Six calls of half a second at the most, and the starts on a busy computer.
-        assert!(started.elapsed() < Duration::from_secs(8), "{addr}");
+        // Five calls of half a second at the most, and the starts on a busy computer.
+        assert!(started.elapsed() < Duration::from_secs(7), "{addr}");
     }
+    for (child, started, addr) in behind {
+        let (code, err) = left(child);
+        assert!(code == Some(0) && err.contains("in the chat only"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(25), "{addr}");
+    }
+}
+
+/// Nobody waits for this hook, and nothing would put the question up after it.
+#[test]
+fn a_question_in_a_text_waits_for_a_board_that_is_slow_or_starts_again() {
+    let mut board = Served::new();
+    let mut gone = in_text(&board, REPORT);
+    let id = up(&board, 1).remove(0);
+    gone.kill().unwrap();
+    gone.wait().unwrap();
+    // With an answer there it looks in each of its ways.
+    says(&board, &id, None, "Blue");
+    let looks = [
+        "GET /api/agent/inbox/peek HTTP",
+        "GET /api/agent/mine HTTP",
+        "GET /api/agent/mine?id=",
+    ];
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        if looks.iter().any(|look| request.starts_with(look)) {
+            std::thread::sleep(Duration::from_millis(800));
+        }
+        Act::Pass
+    });
+    let args = ["hook", "question-in-text", "--wait", "30s"];
+    let mut command = board.command("engineering", &args);
+    command.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
+    let slow = given(command, &said(NEXT).to_string());
+    let next = new_one(&board, std::slice::from_ref(&id));
+    let seen = proxy.seen();
+    let count = |look: &str| {
+        let seen = seen
+            .iter()
+            .filter(|asked| asked.starts_with(look.as_bytes()));
+        seen.count()
+    };
+    assert_eq!(looks.map(count), [2, 1, 1]);
+    says(&board, &next, None, "At the top");
+    assert_eq!(left(slow).0, Some(2));
+
+    // Longer than one call may take. The board has done it then, and the hook hears nothing.
+    let once = std::sync::atomic::AtomicBool::new(false);
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        let is_push = request.starts_with("POST /api/agent/push");
+        match is_push && !once.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            true => {
+                std::thread::sleep(Duration::from_millis(5500));
+                Act::Cut(9)
+            }
+            false => Act::Pass,
+        }
+    });
+    let app = App::new(&board, "5e55", "Which size?");
+    let slow = app.ends_turn(&board, APP, Some(proxy.addr));
+    // They come during the push, and are only for a question that is up.
+    until(|| {
+        let seen = proxy.seen();
+        let mut seen = seen.iter();
+        seen.find(|asked| asked.starts_with(b"POST /api/agent/push"))
+            .map(drop)
+    });
+    app.makes(&BUTTONS);
+    let size = new_one(&board, &[id.clone(), next.clone()]);
+    assert_eq!(app.shown(&board), json!(BUTTONS));
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(ask_of(&board, &size)["status"], "open");
+    says(&board, &size, None, "The large one");
+    assert_eq!(left(slow).0, Some(2));
+
+    board.stop();
+    let restarted = in_text(&board, "Which font?");
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    let font = new_one(&board, &[id, next, size]);
+    says(&board, &font, None, "A plain one");
+    assert_eq!(left(restarted).0, Some(2));
+}
+
+/// Its end can come while the hook still waits for the board. The shell is in the place of Claude Code.
+#[test]
+fn a_session_that_is_killed_before_its_question_is_up_leaves_none() {
+    let board = Served::new();
+    let (come, sent) = channel();
+    let (done, killed) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |n, _| {
+        if n == 0 {
+            come.send(()).unwrap();
+            killed.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let program = env!("CARGO_BIN_EXE_keelboard");
+    let line =
+        format!("exec 3<&0; {program} hook question-in-text --wait 30s <&3 >/dev/null & wait");
+    let mut shell = Command::new("sh");
+    shell.args(["-c", &line]).env_clear();
+    for (name, value) in board.command("engineering", &[]).get_envs() {
+        shell.env(name, value.unwrap());
+    }
+    shell
+        .env("KEELBOARD_URL", format!("http://{}", proxy.addr))
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut shell = given(shell, &said(REPORT).to_string());
+    sent.recv_timeout(SOON).unwrap();
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    done.send(()).unwrap();
+    // The hook has it too, so this is over with the hook.
+    let mut said = String::new();
+    let mut from_hook = shell.stderr.take().unwrap();
+    from_hook.read_to_string(&mut said).unwrap();
+    assert!(said.contains("or has ended"), "{said}");
+    assert_eq!(asks(&board).len(), 0);
 }
 
 #[test]
@@ -1821,11 +1944,39 @@ impl App {
         given(command, &input.to_string())
     }
 
-    fn id(&self, board: &Served) -> String {
+    fn open(&self, board: &Served) -> Option<String> {
         let is_own = |(_, ask): &(String, Value)| {
             ask["refs"]["session"] == self.session && ask["status"] == "open"
         };
-        until(|| asks(board).into_iter().find(is_own)).0
+        asks(board).into_iter().find(is_own).map(|(id, _)| id)
+    }
+
+    fn id(&self, board: &Served) -> String {
+        until(|| self.open(board))
+    }
+
+    /// The same for one of several sessions. If it doesn't come, the failure says whose it is, and what its hook
+    /// said (#282).
+    fn id_from(&self, child: &mut Child, board: &Served) -> String {
+        let started = Instant::now();
+        loop {
+            // Before the board, or it could have come and gone in between.
+            let code = child.try_wait().unwrap();
+            if let Some(id) = self.open(board) {
+                return id;
+            }
+            if code.is_some() || started.elapsed() > SOON {
+                let _ = child.kill();
+                let mut said = String::new();
+                let mut from_hook = child.stderr.take().unwrap();
+                from_hook.read_to_string(&mut said).unwrap();
+                let (session, took) = (self.session, started.elapsed());
+                panic!(
+                    "no question of {session} after {took:?}. Its hook: {code:?}, it said {said:?}"
+                );
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     /// The labels on the board, once there are some.
@@ -1918,8 +2069,8 @@ fn buttons_of_another_message_never_come_to_a_question() {
     let open = wrong.map(|(session, before)| {
         let app = App::new(&board, session, go_on);
         before(&app);
-        let child = app.ends_turn(&board, APP, None);
-        app.id(&board);
+        let mut child = app.ends_turn(&board, APP, None);
+        app.id_from(&mut child, &board);
         (app, child)
     });
     // Several looks of each.
@@ -2001,13 +2152,14 @@ fn a_box_that_is_no_choice_of_answers_leaves_the_question_as_it_is() {
     // It has them in the same time.
     let app = App::new(&board, "g00d", REPORT);
     app.keeps("g00d", "a1", &good);
-    let child = app.ends_turn(&board, APP, None);
+    let mut child = app.ends_turn(&board, APP, None);
+    app.id_from(&mut child, &board);
     assert_eq!(app.shown(&board), json!(["Yes", "No"]));
     ended(app.writes(&board, board.addr));
     assert_eq!(left(child).0, Some(0));
     std::thread::sleep(Duration::from_secs(1));
-    for (child, app) in open {
-        let id = app.id(&board);
+    for (mut child, app) in open {
+        let id = app.id_from(&mut child, &board);
         assert_eq!(ask_of(&board, &id)["options"], json!([]), "{}", app.session);
         says(&board, &id, None, "In words");
         assert_eq!(left(child).0, Some(2), "{}", app.session);

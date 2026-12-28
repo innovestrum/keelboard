@@ -13,9 +13,11 @@
 //! (ADR-0030).
 
 use std::collections::{BTreeSet, HashSet};
+use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::process::parent_id;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -77,9 +79,12 @@ const MOST_LEFT: usize = 5;
 const NONE: &str = "None of these";
 /// Far more than four questions take.
 const MAX_INPUT: u64 = 4 << 20;
-/// For the first look at the board. Shorter than the pause before a second try: at the end of each turn a
-/// board that is off costs nothing.
+/// For the first look at the board of a hook that a turn waits for. Shorter than the pause before a second try: at the
+/// end of each turn a board that is off costs nothing.
 const LOOK: Duration = Duration::from_millis(500);
+/// The same in the background, where nobody waits. The board may be busy or start again, or just be starting: after a
+/// restart of the computer the first session starts it.
+const START: Duration = Duration::from_secs(20);
 /// For each later call, second tries included.
 const CALL: Duration = Duration::from_secs(5);
 /// Once so much time is gone, no other ask is begun, which takes up to three calls. The hook's `timeout` is
@@ -119,6 +124,8 @@ pub enum Left {
     NoQuestion,
     #[error("the question is on the board already")]
     IsUp,
+    #[error("the session has asked another question since, or has ended")]
+    WentOn,
     #[error("nobody is at this session who could answer")]
     Unattended,
     #[error("no ask of this session waits for the owner")]
@@ -137,7 +144,7 @@ impl Left {
         let away = "it doesn't answer, see `keelboard doctor`";
         match self {
             Left::Setup(ClientConfigError::NotConnected(_)) => None,
-            Left::NoQuestion | Left::IsUp | Left::Unattended => None,
+            Left::NoQuestion | Left::IsUp | Left::WentOn | Left::Unattended => None,
             // Of the hook that says nothing in the chat.
             Left::NothingOpen | Left::Waited | Left::NoSession | Left::Older => None,
             Left::Unfit(_) => Some("it can't show this one"),
@@ -321,7 +328,7 @@ pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left
     let cursor = client.cursor()?;
     let mut round = Round::new(client.within(CALL), &call, call.asks()?)?;
     round.later = OnLater::EndsCall(call.key());
-    Ok(call.answered(&Arc::new(round).wait(cursor, until)?))
+    Ok(call.answered(&Arc::new(round).wait(cursor, until, None)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
@@ -503,8 +510,25 @@ pub(crate) fn is_in_message(ask: &Versioned) -> bool {
         && ask.version == left_at(&ask.doc)
 }
 
+/// Without a board that runs there is no client yet.
+fn is_starting(left: &Left) -> bool {
+    matches!(left, Left::Setup(e) if e.class() == Class::Away)
+}
+
+/// Waits until then for a board that is just starting.
+fn once_it_runs(until: Instant, client: impl Fn() -> Result<Client, Left>) -> Result<Client, Left> {
+    loop {
+        match client() {
+            Err(e) if is_starting(&e) && Instant::now() < until => thread::sleep(PAUSE),
+            client => return client,
+        }
+    }
+}
+
 /// What Claude Code hands to a hook.
 struct Call {
+    /// Claude Code, as it was when it started this.
+    parent: u32,
     event: String,
     /// Why a session begins.
     source: String,
@@ -536,6 +560,7 @@ struct Call {
 
 impl Call {
     fn read(input: impl Read) -> Result<Self, Left> {
+        let parent = parent_id();
         let mut text = Vec::new();
         let read = input.take(MAX_INPUT).read_to_end(&mut text);
         read.map_err(Left::Input)?;
@@ -569,6 +594,7 @@ impl Call {
             was_marked |= unmark(response);
         }
         Ok(Call {
+            parent,
             is_over: event == "PostToolUse",
             event,
             source: text(take("source")),
@@ -987,6 +1013,8 @@ struct Round {
     client: Client,
     /// Locked while a call changes one of them, so that the end of the session doesn't come in between.
     asks: Mutex<Vec<Asked>>,
+    /// The board has said that it has all of them.
+    is_up: AtomicBool,
     record: String,
     session: String,
     later: OnLater,
@@ -1027,10 +1055,11 @@ impl Round {
         Ok(Round {
             client,
             asks: Mutex::new(asks),
+            is_up: AtomicBool::new(false),
             record: call.record(),
             session: call.session.clone(),
             later: OnLater::GoesOn,
-            parent: parent_id(),
+            parent: call.parent,
             claude: Claude::of_command(),
         })
     }
@@ -1051,10 +1080,17 @@ impl Round {
     }
 
     /// Puts all of them up and returns them with their answers, or put off. If neither comes, or the session ends, it
-    /// takes them back.
-    fn wait(self: &Arc<Self>, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+    /// takes them back. Once they are up, the next hook has its `turn`.
+    fn wait(
+        self: &Arc<Self>,
+        cursor: i64,
+        until: Instant,
+        turn: Option<File>,
+    ) -> Result<Vec<Asked>, Left> {
         end_with_the_session(self).map_err(Left::Unwatched)?;
-        let done = self.answered(cursor, until);
+        let up = self.put_up();
+        drop(turn);
+        let done = up.and_then(|()| self.answered(cursor, until));
         let mut asks = self.lock();
         let reason = match &done {
             Ok(()) => return Ok(std::mem::take(&mut *asks)),
@@ -1073,6 +1109,13 @@ impl Round {
     /// to write stays on the page. An answer that is there already stays as it is, and so does "later".
     fn give_options(&self, labels: &[String]) {
         let mut asks = self.lock();
+        // Between two tries of the push they would be a correction, and the next try would be refused.
+        let is_sent = |asks: &[Asked]| asks.iter().any(|ask| !matches!(ask.state, State::New));
+        while is_sent(&asks) && !self.is_up.load(Ordering::Relaxed) {
+            drop(asks);
+            thread::sleep(PAUSE / 10);
+            asks = self.lock();
+        }
         let [ask] = &mut asks[..] else {
             return;
         };
@@ -1101,9 +1144,8 @@ impl Round {
         }
     }
 
-    /// Puts all of them up, and returns once each has an answer that is locked, or Claude goes on without it.
+    /// Returns once each has an answer that is locked, or Claude goes on without it.
     fn answered(&self, mut cursor: i64, until: Instant) -> Result<(), Left> {
-        self.put_up()?;
         // For those that nobody has touched, beside one that is put off.
         let mut goes_on: Option<Instant> = None;
         loop {
@@ -1150,30 +1192,55 @@ impl Round {
 
     fn put_up(&self) -> Result<(), Left> {
         let count = self.lock().len();
+        let until = Instant::now() + self.patience();
         for n in 0..count {
-            let ask = &mut self.lock()[n];
-            let fields = ask.ask.as_object().cloned().unwrap_or_default();
-            // Before the call: if its reply is lost, the ask may be up all the same.
-            ask.state = State::Up(PUSHED);
-            let mut reply = self.client.push(&ask.id, fields, None);
-            if matches!(&reply, Err(ClientError::Refused(_))) && ask.leaves_the_older() {
-                // The owner has just answered that one, say. Then its own hook has the answer for Claude.
-                let fields = ask.ask.as_object().cloned().unwrap_or_default();
-                reply = self.client.push(&ask.id, fields, None);
+            loop {
+                match self.put_one_up(n) {
+                    // The same push again changes nothing. In the pause the end of the session can take the ask back.
+                    Err(Left::Board(e)) if e.class() == Class::Away && Instant::now() < until => {
+                        thread::sleep(PAUSE);
+                    }
+                    done => break done?,
+                }
             }
-            if reply
-                .as_ref()
-                .is_err_and(|e| e.code() == "version_required")
-            {
-                // Another hook was called for the same message, and its ask has changed since.
-                ask.state = State::Ended;
-                return Err(Left::IsUp);
-            }
-            let reply = reply?;
-            ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
-            // Put off just now, so the ask has gone all the same.
-            ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         }
+        self.is_up.store(true, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// How long a board that is away is asked again to take them. In a dialog the chat may have its answer by then.
+    fn patience(&self) -> Duration {
+        match self.later {
+            OnLater::EndsCall(_) => Duration::ZERO,
+            OnLater::GoesOn | OnLater::Wakes => START,
+        }
+    }
+
+    fn put_one_up(&self, n: usize) -> Result<(), Left> {
+        let ask = &mut self.lock()[n];
+        let fields = ask.ask.as_object().cloned().unwrap_or_default();
+        // Before the call: if its reply is lost, the ask may be up all the same.
+        ask.state = State::Up(PUSHED);
+        let mut reply = self.client.push(&ask.id, fields, None);
+        let is_refused =
+            |e: &ClientError| matches!(e, ClientError::Refused(_)) && e.class() != Class::Away;
+        if reply.as_ref().is_err_and(is_refused) && ask.leaves_the_older() {
+            // The owner has just answered that one, say. Then its own hook has the answer for Claude.
+            let fields = ask.ask.as_object().cloned().unwrap_or_default();
+            reply = self.client.push(&ask.id, fields, None);
+        }
+        if reply
+            .as_ref()
+            .is_err_and(|e| e.code() == "version_required")
+        {
+            // Another hook was called for the same message, and its ask has changed since.
+            ask.state = State::Ended;
+            return Err(Left::IsUp);
+        }
+        let reply = reply?;
+        ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
+        // Put off just now, so the ask has gone all the same.
+        ask.noted_before = note_with_later(&reply["replaced"]["answer"]);
         Ok(())
     }
 
