@@ -1,10 +1,12 @@
 """release.py and released_try.sh (ADR-0023), with a stand-in for `gh`, and what the workflows may do."""
 
+import hashlib
 import json
 import os
 import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -206,13 +208,27 @@ class Workflows(unittest.TestCase):
     def texts(self):
         return {path.name: path.read_text(encoding="utf-8") for path in WORKFLOWS.iterdir()}
 
-    def test_only_the_draft_may_write_contents_and_codeql_its_findings(self):
+    def hold_rights(self, texts):
         may = re.compile(r"""[\w-]+['"]?\s*:\s*['"]?write(?:-all)?\b""")
-        found = {name: may.findall(text) for name, text in self.texts().items() if may.search(text)}
-        self.assertEqual(found, {"release.yml": ["contents: write"], "codeql.yml": ["security-events: write"]})
-        before, _, job = self.texts()["release.yml"].partition("\n  draft:\n")
-        self.assertFalse(may.search(before))
-        self.assertIn("persist-credentials: false", job)
+        found = {name: may.findall(text) for name, text in texts.items() if may.search(text)}
+        self.assertEqual(found, {"release.yml": ["contents: write"], "codeql.yml": ["security-events: write"],
+                                 "registry.yml": ["id-token: write"]})
+        for name, job in (("release.yml", "draft"), ("registry.yml", "publish")):
+            before, _, its = texts[name].partition(f"\n  {job}:\n")
+            self.assertFalse(may.search(before), name)
+            self.assertIn("persist-credentials: false", its)
+
+    def test_only_the_draft_may_write_contents_codeql_its_findings_and_the_registry_job_prove_who_we_are(self):
+        self.hold_rights(self.texts())
+
+    def test_a_second_job_that_could_prove_who_we_are_is_refused(self):
+        right = "    permissions:\n      id-token: write\n"
+        for name in ("registry.yml", "ci.yml", "release.yml"):
+            with self.subTest(name), self.assertRaises(AssertionError):
+                self.hold_rights(self.texts() | {name: self.texts()[name] + "  another:\n" + right})
+        for_all = self.texts()["registry.yml"].replace("      id-token: write\n", "").replace("\njobs:", "\n  id-token: write\njobs:")
+        with self.assertRaises(AssertionError):
+            self.hold_rights(self.texts() | {"registry.yml": for_all})
 
     def test_the_marketplace_names_a_tag_that_is_there(self):
         """Or nobody could install the plugin. Which tag it has to be: tests/plugin.rs."""
@@ -222,15 +238,74 @@ class Workflows(unittest.TestCase):
             tags = subprocess.run(["git", "tag"], cwd=SCRIPTS, capture_output=True, text=True, check=True).stdout.split()
             self.assertIn(source["ref"], tags, "not published, or `git fetch --tags` is missing here")
 
-    def test_every_action_is_pinned_to_a_commit_and_what_users_get_needs_only_those_of_github(self):
+    def test_every_action_is_pinned_to_a_commit_and_what_goes_out_needs_only_those_of_github(self):
         pinned = r"@[0-9a-f]{40} # v[0-9.]+"
         ours = rf"\./\.github/workflows/programs\.yml|actions/[a-z-]+{pinned}"
         for name, text in self.texts().items():
             used = re.findall(r"uses['\"]?\s*:\s*(.*)", text)
             self.assertTrue(used, name)
             for one in used:
-                allowed = ours if name in ("programs.yml", "release.yml", "released.yml") else rf"[\w./-]+{pinned}"
+                allowed = ours if name in ("programs.yml", "registry.yml", "release.yml", "released.yml") else rf"[\w./-]+{pinned}"
                 self.assertRegex(one, rf"^({allowed})$", name)
+
+
+class Registry(unittest.TestCase):
+    """The commands of registry.yml, with stand-ins for `curl` and the publisher."""
+
+    PUBLISHER = """#!/bin/sh
+echo "$*" >>"$RUNNER_TEMP/calls"
+[ "$1" != "$FAILS" ]
+"""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.program("mcp-publisher", self.PUBLISHER)
+        subprocess.run(["tar", "czf", "there.tar.gz", "mcp-publisher"], cwd=self.root, check=True)
+        (self.root / "mcp-publisher").unlink()
+        self.program("curl", '#!/bin/sh\necho fetch >>"$RUNNER_TEMP/calls"\ncp "$RUNNER_TEMP/there.tar.gz" "$RUNNER_TEMP/publisher.tar.gz"\n')
+        self.workflow = (WORKFLOWS / "registry.yml").read_text(encoding="utf-8")
+
+    def program(self, name, text):
+        (self.root / name).write_text(text)
+        (self.root / name).chmod(0o755)
+
+    def calls(self, ref="refs/heads/main", fails="", damaged=False):
+        """What was called, and whether the job is green."""
+        (self.root / "calls").write_text("")
+        digest = hashlib.sha256((self.root / "there.tar.gz").read_bytes()).hexdigest()
+        env = {"PATH": f"{self.root}:{os.environ['PATH']}", "RUNNER_TEMP": str(self.root), "GITHUB_REF": ref, "FAILS": fails,
+               "URL": "https://127.0.0.1", "SHA256": "0" * 64 if damaged else digest}
+        commands = textwrap.dedent(self.workflow.partition("        run: |\n")[2])
+        done = subprocess.run(["bash", "-e", "-c", commands], env=env, capture_output=True, text=True, timeout=60)
+        return (self.root / "calls").read_text().splitlines(), done.returncode == 0
+
+    def test_validates_before_it_signs_in_and_publishes(self):
+        steps = ["fetch", "validate server.json", "login github-oidc", "publish --skip-existing server.json"]
+        self.assertEqual(self.calls(), (steps, True))
+        for n, fails in enumerate(("validate", "login", "publish"), 2):
+            with self.subTest(fails):
+                self.assertEqual(self.calls(fails=fails), (steps[:n], False))
+
+    def test_only_from_main_and_only_by_hand(self):
+        for ref in ("refs/heads/feature/1-x", "refs/tags/main", "refs/pull/1/merge"):
+            with self.subTest(ref):
+                self.assertEqual(self.calls(ref=ref), ([], False))
+        self.assertIn("\non:\n  workflow_dispatch:\npermissions:\n", self.workflow)
+
+    def test_a_publisher_that_is_not_the_one_we_looked_at_is_never_started(self):
+        self.assertEqual(self.calls(damaged=True), (["fetch"], False))
+        self.assertRegex(self.workflow, r"URL: https://github\.com/modelcontextprotocol/registry/releases/download/v[0-9.]+/\S+\n"
+                                        r" +SHA256: [0-9a-f]{64}\n")
+
+    def test_the_entry_leads_to_a_part_of_our_document_that_is_there(self):
+        """The entry of a version stays as it is, so the heading has to."""
+        root = SCRIPTS.parents[1]
+        url = json.loads((root / "server.json").read_text(encoding="utf-8"))["websiteUrl"]
+        path, _, part = url.removeprefix("https://github.com/innovestrum/keelboard/blob/main/").partition("#")
+        headings = re.findall(r"^#+ (.+)$", (root / path).read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIn(part, [heading.lower().replace(" ", "-") for heading in headings])
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@
 - Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): [the first start](#the-first-start) gets the program by itself. That nothing has to be set up is the owner's word ([#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377)); how it is done here is new
 - Changed by #176, accepted (owner, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): the README's Install for after the release is the one that is there, without its paragraph on building. The set-up is `/keelboard:settings` ([0022](0022-set-up-with-the-plugin.md))
 - Changed by #248 (accepted, owner, 2026-12-28, [#248 decision](https://github.com/innovestrum/keelboard/issues/248#issuecomment-8134085394)): CI makes a release up to a draft, a person publishes it ([who does what](#a-release)); the plugin has the program's number, and users get the plugin of a release ([which plugin a user gets](#which-plugin-a-user-gets))
+- Changed by #288 (accepted, owner, chat, 2026-12-28, [#288](https://github.com/innovestrum/keelboard/issues/288)): each release has an entry in the official MCP registry ([what it says](#the-entry-in-the-mcp-registry))
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
@@ -113,11 +114,12 @@ Install the plugin, open Claude Code, and the board is there. The plugin holds n
 2. **The draft.** Once `ci` is green on `main`: `gh workflow run release -f number=0.1.0`. A job that ended without a start, or a `ci` that wasn't through yet: `gh run rerun <run> --failed`, as often as it takes. If a later merge has cancelled that commit's `ci`, run that one again first. The programs that are there already are kept for 14 days. At the first release the README promises, from the merge of step 1 until step 3, a download that isn't there yet, so do them in one sitting.
 3. **A look at the draft,** and the owner's word in chat. The links in the text that name the tag lead nowhere until it is published. Then the owner presses "Publish release" on its page. This makes it public: the tag on the built commit, the six files, the text.
 4. **The trial from outside.** The workflow [`released`](../../.github/workflows/released.yml) starts by itself, gets the program with `plugin/get.sh` from the public address on all four kinds of computer, starts a board and asks. By hand: the two steps of the README on a computer, or in a home folder, without keelboard.
-5. **The next number.** A PR puts `0.2.0-dev` into the same three files and the released tag into `.claude-plugin/marketplace.json`, [below](#which-plugin-a-user-gets). `tests/plugin.rs` refuses one without the other, and `test_release.py` a tag that isn't there: so not before step 3.
+5. **The next number.** A PR puts `0.2.0-dev` into the same three files and the released tag into `.claude-plugin/marketplace.json`, [below](#which-plugin-a-user-gets), and `server.json`. `tests/plugin.rs` refuses one without the others, and `test_release.py` a tag that isn't there: so not before step 3.
+6. **The entry in the MCP registry,** after that PR: `gh workflow run registry`, [below](#the-entry-in-the-mcp-registry).
 
 **No draft is made** if the run isn't on `main`, the number differs from one of the files or has `-dev`, a tag, a release or a draft of that number is there, the text is missing, a program didn't build or didn't pass its trial, `ci` has no whole green run for the commit, a file is missing or too many, or a checksum doesn't fit. After it is made, the job compares what GitHub has with what it sent. A draft that is wrong is deleted by a person, and the run can begin again.
 
-- **One job may write contents,** the one that makes the draft. It builds nothing, and has the files from the jobs before it. `test_release.py` holds that no other job in the repository has a right to write, but for what CodeQL finds: `security-events`, which publishes nothing (#249). GitHub knows no smaller right: with it the job could publish too. It is `--draft` in `release.py` that keeps it from that.
+- **One job may write contents,** the one that makes the draft. It builds nothing, and has the files from the jobs before it. `test_release.py` holds that no other job in the repository has a right to write, but for what CodeQL finds: `security-events`, which publishes nothing (#249), and `id-token` for [the entry in the MCP registry](#the-entry-in-the-mcp-registry). GitHub knows no smaller right than `contents: write`: with it the job could publish too. It is `--draft` in `release.py` that keeps it from that.
 - **By hand and not by a pushed tag:** a tag is public before anything has been built, and with immutable releases it would be the wrong thing to have to take back.
 - **Tried on 2026-12-28** up to the draft, with the number `0.0.0-trial` on a branch of its own ([run](https://github.com/innovestrum/keelboard/actions/runs/52189930013)): all four programs, the six files and the text as sent, seen by nobody without a sign-in, and no tag. The branch had gone on by then. The same job once more refused a second draft. The draft is deleted. For the trial three checks of `release.py` were changed: that it is on `main`, the form of the number, and the green `ci`, which a branch without a PR has none of. The first two have tests only. The question for a green `ci` was asked from there, and by hand about two commits of `main`, with the right answers. Not tried, since each would publish: the last press, and `released` against a real release. That one ran there against nothing, and said so on a Mac and on Linux.
 
@@ -144,6 +146,15 @@ So **from the first release on the marketplace names the tag of the last one,** 
 What is public stays so: copies stay, and a number can't be used a second time, not even after the release and its tag are deleted. The way on is the next number, `0.1.1`, made like any other. Until it is there, deleting the release makes `get.sh` fetch the one before, or say that there is none. Its tag stays, since the marketplace names it.
 
 No image goes to a registry, and nothing to crates.io.
+
+#### The entry in the MCP registry
+
+The workflow [`registry`](../../.github/workflows/registry.yml) puts [`server.json`](../../server.json) into the [official MCP registry](https://registry.modelcontextprotocol.io), where clients and other lists look for MCP servers. It is a name, a sentence, the number of the release and a link to [our instructions](../agents.md#mcp-server). It names no file to fetch: keelboard's MCP server needs a board, and the instructions bring one.
+
+- **It is for good.** The text is [in the public domain, CC0](https://modelcontextprotocol.io/registry/terms-of-service). A version there can't be changed or taken away, only marked as `deprecated`, or as `deleted`, which hides it from the lists. So the heading that the link names has to stay: `test_release.py` holds it.
+- **One job has `id-token: write`.** With it GitHub confirms to the registry whose repository this is, and no secret is needed. The registry looks at the owner only, not at the repository, branch or workflow: any job of innovestrum with this right can publish under `io.github.innovestrum/`. A PR from a fork can't get it.
+- **The publisher is the registry's own program,** a fixed version with its checksum in the workflow. It gets our proof, so it is at least seven days old, as Dependabot's cooldown has it for the actions of others.
+- **Marking an entry** is done by hand, by an owner of the organization: `mcp-publisher login github --token <token>`, a classic one with `read:org` alone, then `mcp-publisher status --status deprecated --message "<why>" io.github.innovestrum/keelboard <number>`. The sign-in without a token [doesn't reach an organization](https://github.com/modelcontextprotocol/registry/issues/1468).
 
 ## Rejected
 
@@ -182,6 +193,13 @@ At the first start:
 - A hostile or malformed input: a reason is text from the system, with paths in it. It is cut to one sentence, and what could end the JSON is made harmless. A project that the user trusts can run commands of its own anyway; without that trust Claude Code starts no hooks.
 - A resource exhausted: if the plugin's own folder can't be written either, nothing is begun and nobody is told, since it couldn't be remembered.
 
+At the entry in the MCP registry:
+
+- A crash or kill mid-operation: the version is there or it isn't. The next run finds out.
+- A concurrent or repeated call: a version that is there with the same text ends green and says so. With another text, or marked as outdated, it is red and says why, and nothing changes.
+- A hostile or malformed input: the workflow takes none. A publisher with another checksum isn't started, and a `server.json` that the registry wouldn't take ends the run before the sign-in.
+- A resource exhausted: a registry that is down is red. The run can begin again.
+
 At a release:
 
 - A crash or kill mid-operation: before the last step there is nothing to see. Within it a draft may be left without all files. The next run refuses because of it, and names it.
@@ -191,4 +209,4 @@ At a release:
 
 ## Compliance
 
-The workflow `programs`; `.github/scripts/test_release.py` has a test for each refusal of `release.py`, tries `released_try.sh` with a stand-in, and holds which job may write and which actions are used, and `tests/plugin.rs` the numbers and what the marketplace names; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. `tests/first_start.rs` holds the first start, with the plugin's own lines and a stand-in for `curl`: the session isn't held up, two fetch once, each failure is said once, an older program stays, nobody at the session means no request, and `KEELBOARD_DOWNLOAD_URL` names no other place. `test_licences.py` does the same for a crate without a licence text, and the job `licences` in `programs` holds it for the real ones. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml`, `release.yml` and `released.yml` without a new record.
+The workflow `programs`; `.github/scripts/test_release.py` has a test for each refusal of `release.py`, tries `released_try.sh` with a stand-in, and holds which job may write and which actions are used, runs the commands of `registry.yml` with stand-ins, and `tests/plugin.rs` the numbers and what the marketplace and `server.json` name; `.github/scripts/test_get.py` has a test for each refusal of `get.sh`, runs on every PR with a stand-in and on the four runners with the real program. `tests/first_start.rs` holds the first start, with the plugin's own lines and a stand-in for `curl`: the session isn't held up, two fetch once, each failure is said once, an older program stays, nobody at the session means no request, and `KEELBOARD_DOWNLOAD_URL` names no other place. `test_licences.py` does the same for a crate without a licence text, and the job `licences` in `programs` holds it for the real ones. A review refuses a write permission, a secret, or an action of somebody else in `programs.yml`, `registry.yml`, `release.yml` and `released.yml` without a new record.

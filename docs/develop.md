@@ -93,7 +93,8 @@ gh release view v<number>                # 2. the draft: text and six files. Onl
                                          # 3. the owner presses "Publish release" on its page. It is for good
 gh run watch                             # 4. `released` gets it as a user does. Red: say so at once
 # 5. The next PR: the next number with -dev in the same three files, and v<number> in .claude-plugin/marketplace.json. tests/plugin.rs says
-#    what has to be there.
+#    what has to be there. <number> in server.json too
+gh workflow run registry                 # 6. once that is merged: the entry in the MCP registry. It is for good
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
 
