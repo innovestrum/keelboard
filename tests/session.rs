@@ -1663,6 +1663,13 @@ fn put_off(this: &str, it: &str, asks: &str) -> String {
     )
 }
 
+/// What it hears of the answer to a question of the chat that was put off. Nothing is left for it to settle.
+fn answered_later(title: &str, id: &str, words: &str) -> String {
+    format!(
+        r#"Your ask "{title}" ({id}) has an answer on the owner's board: "{words}". `mine` with the id has it whole, and how it was given."#
+    )
+}
+
 /// A call of `AskUserQuestion` at the session `s`, and with `answers` the end of it.
 fn dialog(questions: &[&str], answers: Option<&Value>) -> String {
     let option = |label: &str| json!({ "label": label, "description": "" });
@@ -1777,7 +1784,13 @@ fn a_question_of_a_dialog_that_is_put_off_ends_it_and_its_answer_wakes_the_sessi
     goes_on(&mut hook);
     assert_eq!(shop.status(&ids[1]), "open");
     shop.says(&ids[1], "", PAGE);
-    assert_eq!(woken(hook), (true, has_answer(&[&ids[1]])));
+    assert_eq!(woken(hook), (true, answered_later("T", &ids[1], "A")));
+    let (_, asked) = claude.run(&["mine", &ids[1]]);
+    let record = "Handed to Claude Code, session s";
+    assert_eq!(
+        (&asked["state"], &asked["answer"]["record"]),
+        (&json!("settled"), &json!(record))
+    );
 }
 
 /// The page leads the owner from one to the next, and each answer after the end costs a turn.
@@ -1803,12 +1816,36 @@ fn a_dialog_waits_a_moment_for_the_questions_beside_one_that_is_put_off() {
     assert_eq!(answers, json!({}));
     assert!(took > Duration::from_secs(10), "{took:?}");
     let (told, _) = claude.hears(&["Which font?", "Which size?"], &answers);
-    let asks = format!(r#""Which font?" ({}); "Which size?" ({})"#, ids[0], ids[1]);
-    assert_eq!(told, put_off("these", "them", &asks));
+    let asks = format!(
+        r#""Which font?" ({}). Not answered yet: "Which size?" ({})"#,
+        ids[0], ids[1]
+    );
+    assert_eq!(told, put_off("this", "them", &asks));
     claude.hook("Stop", &over("s", "Stop"));
     let hook = claude.waits("s", "Stop");
     shop.says(&ids[1], "", PAGE);
-    assert_eq!(woken(hook), (true, has_answer(&[&ids[1]])));
+    assert_eq!(woken(hook), (true, answered_later("T", &ids[1], "A")));
+}
+
+/// By Esc or with the session, before the hook has told Claude of it.
+#[test]
+fn what_is_put_off_stays_on_the_board_however_its_dialog_ends() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    for ends in ["-TERM", "-KILL"] {
+        let (mut hook, ids) = claude.asks(&[COLOUR, PLACE]);
+        shop.puts_off(&ids[0], "");
+        goes_on(&mut hook);
+        kill(ends, hook.id());
+        hook.wait().unwrap();
+        claude.hook("Interrupt", &over("s", "Interrupt"));
+        assert_eq!(shop.status(&ids[0]), "open", "{ends}");
+        assert_eq!(shop.status(&ids[1]), "withdrawn", "{ends}");
+        let mut hook = claude.waits("s", "Stop");
+        goes_on(&mut hook);
+        shop.says(&ids[0], "", PAGE);
+        assert_eq!(woken(hook), (true, answered_later("T", &ids[0], "A")));
+    }
 }
 
 #[test]
@@ -1895,9 +1932,13 @@ fn a_question_in_a_text_that_is_put_off_wakes_the_session_once_and_stays_until_i
     let mut hook = claude.waits("s", "Stop");
     goes_on(&mut hook);
     shop.takes(None, &id, "Blue", PAGE);
-    let (is_woken, said) = woken(hook);
-    let answer = format!(r#"({id}) has an answer on the owner's board: "Blue"."#);
-    assert!(is_woken && said.contains(&answer), "{said}");
+    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
+    assert_eq!(shop.status(&id), "settled");
+    // The same question is a new one then.
+    let again = claude.ends_with(&format!("The old one is gone. {COLOUR}"));
+    assert_ne!(shop.up(COLOUR), id);
+    kill("-TERM", again.id());
+    again.wait_with_output().unwrap();
     kill("-TERM", next.id());
     next.wait_with_output().unwrap();
 }

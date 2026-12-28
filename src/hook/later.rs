@@ -1,6 +1,6 @@
 //! What the owner puts off on the board (ADR-0024). Claude hears of it once for each ask, so that its work goes on, and
-//! that this is no answer. The ask stays where it is. Whichever hook has put it up is gone then, and [`super::answers`]
-//! waits for its answer.
+//! that this is no answer. No hook takes such an ask off the board. The one that has put it up is gone then, and
+//! [`super::answers`] waits for the answer.
 
 use std::io;
 
@@ -27,37 +27,55 @@ pub(super) fn put_off_by_owner(answer: &Value) -> Option<Option<String>> {
     is_theirs.then(|| Some(words_of(answer)).filter(|words| !words.is_empty()))
 }
 
-/// What Claude reads. `is_waited_for` says that a hook wakes the session with the answer.
-pub(super) fn told(asks: &[Open], is_waited_for: bool) -> String {
-    let each = asks.iter().map(|Open { title, id, note }| {
-        let note = note
-            .as_ref()
-            .map(|note| format!(", and they wrote: {}", json!(note)));
-        format!("{} ({id}){}", json!(title), note.unwrap_or_default())
-    });
-    let each: Vec<_> = each.collect();
-    let (this, it) = match asks {
-        [_] => ("this", "it"),
-        _ => ("these", "them"),
+/// What Claude reads. `untouched` are those beside `later` in a dialog. `is_waited_for` says that a hook wakes the session
+/// with the answer.
+pub(super) fn told(later: &[Open], untouched: &[Open], is_waited_for: bool) -> String {
+    let this = match later {
+        [_] => "this",
+        _ => "these",
+    };
+    let it = match later.len() + untouched.len() {
+        1 => "it",
+        _ => "them",
+    };
+    let beside = match untouched {
+        [] => String::new(),
+        _ => format!(" Not answered yet: {}.", named(untouched)),
     };
     let comes = match is_waited_for {
         true => "theirs wakes you",
         false => "`inbox` has theirs once it is there",
     };
     format!(
-        "The owner answers {this} later: {}. That is no answer, and you needn't ask again: {comes}. \
+        "The owner answers {this} later: {}.{beside} That is no answer, and you needn't ask again: {comes}. \
          Go on with what doesn't depend on {it}, or end your turn.",
-        each.join("; ")
+        named(later)
     )
+}
+
+fn named(asks: &[Open]) -> String {
+    let each = asks.iter().map(|Open { title, id, note }| {
+        let note = note.as_ref();
+        let note = note.map(|note| format!(", and they wrote: {}", json!(note)));
+        format!("{} ({id}){}", json!(title), note.unwrap_or_default())
+    });
+    each.collect::<Vec<_>>().join("; ")
 }
 
 /// Leaves for the hook after the tool what it is to say, for Claude and in the chat: the one that ends the dialog can say
 /// neither. It needs no board for it, which may be away by then.
-pub(super) fn hand_on(session: &str, call: &str, to: &Client, asks: &[Open]) -> io::Result<()> {
-    let titles: Vec<_> = asks.iter().map(|ask| &*ask.title).collect();
+pub(super) fn hand_on(
+    session: &str,
+    call: &str,
+    to: &Client,
+    later: &[Open],
+    untouched: &[Open],
+) -> io::Result<()> {
+    let titles = later.iter().chain(untouched).map(|ask| &*ask.title);
+    let titles: Vec<_> = titles.collect();
     let shown = format!("{STILL_ON} ({}): {}", to.page(), titles.join(" / "));
-    let said = json!({ "told": told(asks, to.is_waited_for()), "shown": shown });
-    session::hand_on(session, call, &said)
+    let told = told(later, untouched, to.is_waited_for());
+    session::hand_on(session, call, &json!({ "told": told, "shown": shown }))
 }
 
 /// What was left for the hook after the tool. Nothing if the chat has all answers: the owner was faster there.
@@ -73,14 +91,18 @@ pub(super) fn handed_on(call: &Call) -> Option<(String, String)> {
     text("told").zip(text("shown")).filter(|_| is_open)
 }
 
-/// Whether no hook may take the ask off the board: Claude goes by it that it is there, or the owner has written with
-/// "later" what no agent would read any more.
-pub(super) fn stays(ask: &Value, session: &str) -> bool {
-    let id = ask["id"].as_str().unwrap_or_default();
-    is_put_off_with_a_note(ask) || session::is_put_off(session, id)
+/// Whether no hook may take the ask off the board: the owner wants to come back to it, or Claude goes by it that it is
+/// there. What a program has put off stays with a note only, which no agent would read any more.
+pub(super) fn stays(session: &str, id: &str, ask: &Value) -> bool {
+    let is_kept = is_from_the_page(ask) || ask["note"].is_string();
+    (ask["state"] == "later" && is_kept) || session::is_put_off(session, id)
 }
 
-/// `mine` has the note while the ask is open.
-pub(super) fn is_put_off_with_a_note(ask: &Value) -> bool {
-    ask["state"] == "later" && ask["note"].is_string()
+/// The same for a hook that would take it off now. Nobody may be waiting for it any more, so the next hook is to.
+pub(super) fn is_left(session: &str, id: &str, ask: &Value) -> bool {
+    if ask["state"] == "later" && is_from_the_page(ask) {
+        // Without it the answer is in the inbox all the same.
+        let _ = session::put_off(session, id);
+    }
+    stays(session, id, ask)
 }

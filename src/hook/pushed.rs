@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::{
-    cut, is_from_the_page, joined, later, put_off_by_owner, with_note, Call, Left, Open, CALL,
-    PARENT_CHECK, PAUSE, POLL, PREFIX,
+    cut, is_from_the_page, joined, later, put_off_by_owner, record_of, with_note, Call, Left, Open,
+    CALL, PARENT_CHECK, PAUSE, POLL, PREFIX,
 };
-use crate::client::{Class, Client, ClientError, OwnAsk};
+use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
 use crate::session::{is_put_off, leave, left, put_off, wait_alone, Claude};
 use crate::wake;
@@ -213,13 +213,10 @@ impl Waiting {
             return Err(Left::NoSession);
         }
         let mut texts = self.tell(news)?;
-        if !texts.is_empty() {
-            texts.push("`inbox` has it whole, and how it was given.".into());
-        }
         // Last, for after that nothing may keep it from Claude.
         self.note(&mut later);
         if !later.is_empty() {
-            texts.push(later::told(&later, true));
+            texts.push(later::told(&later, &[], true));
         }
         Ok(match texts.is_empty() {
             true => Seen::Nothing(cursor),
@@ -249,11 +246,36 @@ impl Waiting {
         let sent = std::mem::replace(&mut self.sent, asks.clone());
         let new = self.client.tell(&asks)?;
         let is_new = |ask: &OwnAsk| new.contains(&ask.id) || sent.iter().any(|s| is_same(s, ask));
-        let texts = asks.iter().zip(texts);
-        let texts = texts.filter(|(ask, _)| is_new(ask));
-        let texts = texts.map(|(_, text)| text).collect();
+        let news = asks.iter().zip(texts).filter(|(ask, _)| is_new(ask));
+        let (in_chat, own): (Vec<_>, Vec<_>) =
+            news.partition(|(ask, _)| has_its_own_hook(&ask.id) && self.is_heard(ask));
+        let mut texts: Vec<_> = own.into_iter().map(|(_, text)| text).collect();
+        if !texts.is_empty() {
+            texts.push("`inbox` has it whole, and how it was given.".into());
+        }
+        let in_chat = in_chat.into_iter().filter(|(ask, _)| self.lock(ask));
+        let in_chat: Vec<_> = in_chat.map(|(_, text)| text).collect();
+        if !in_chat.is_empty() {
+            texts.extend(in_chat);
+            texts.push("`mine` with the id has it whole, and how it was given.".into());
+        }
         self.sent.clear();
         Ok(texts)
+    }
+
+    fn is_heard(&self, ask: &OwnAsk) -> bool {
+        is_put_off(&self.session, &ask.id)
+    }
+
+    /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude
+    /// asked it in passing, and has nothing to settle. False if the owner has said something else since.
+    fn lock(&self, ask: &OwnAsk) -> bool {
+        let what = ask.answer_version.map_or(Settles::Removal, Settles::Answer);
+        let done = self
+            .client
+            .settle(&ask.id, what, Some(&record_of(&self.session)));
+        // In any other case, such as a lost reply, better told than not.
+        !done.is_err_and(|e| matches!(e.code(), "answer_moved" | "not_answered"))
     }
 
     /// Those that the owner has put off and the session hasn't heard of.
