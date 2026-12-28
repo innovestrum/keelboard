@@ -284,6 +284,8 @@
         media.player?.focus({ preventScroll: true });
       }, true);
       setNarrow();
+      // A phone that is turned: the page has no place to offer in either, so nothing else says it.
+      finger.addEventListener("change", () => seen.forEach((media) => face(media)));
     }
 
     /** For a phone. The controls of a clip have no room in a list. */
@@ -298,7 +300,7 @@
       const isSmall = isApart() && media !== on && !isFull;
       // The arrows and F start from this one, though the others are in sight too.
       media.toggleAttribute("data-out", isOut);
-      media.classList.toggle("brief", isBrief && !isOut);
+      media.classList.toggle("brief", isBrief && !isOut && !isFull);
       if (!isThere(media)) return;
       if (media.player) media.player.controls = !isSmall;
       else media.stage.ariaLabel = isSmall ? ask.labels.enlarge(labelOf(media)) : names.get(media);
@@ -364,7 +366,10 @@
       if (!seen.includes(target)) return;
       show(target);
       // The keyboard is on the page, so nothing else says it.
-      if ((row.isConnected || isApart()) && !document.hasFocus()) said.textContent = ask.labels.enlarged(labelOf(target), seen.indexOf(target) + 1, seen.length);
+      if (document.hasFocus() || !(row.isConnected || isSet)) return;
+      const [n, all] = [seen.indexOf(target) + 1, seen.length];
+      // Of equal ones the ring marks one, and none gets large.
+      said.textContent = isSet && !isApart() ? `${labelOf(target)}, ${n} / ${all}` : ask.labels.enlarged(labelOf(target), n, all);
     });
     row.addEventListener("click", ({ target }) => showOption(target.closest("kb-pick")?.option));
     row.addEventListener("keydown", (event) => {

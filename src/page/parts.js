@@ -575,7 +575,7 @@
   function partFor(can) {
     const all = shownParts();
     const seen = all.filter(isInView);
-    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find((part) => part === reached) || seen.find(isOut);
+    const at = (!fromPage && seen.find((part) => part.contains(document.activeElement))) || seen.find(isOut) || seen.find((part) => part === reached);
     return at && can(at) ? at : (seen.find(can) ?? all.find(can));
   }
 

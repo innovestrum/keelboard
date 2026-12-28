@@ -55,6 +55,12 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
     return { template: "gallery", data: { items }, options: OPTIONS.slice(0, Math.max(2, tied)), ...more };
   }
   const wide = (many) => Array(many).fill([1920, 1080]);
+  /** Three for an option each, of which the last is a clip. */
+  async function withClip() {
+    const ask = await askWith(wide(3), { tied: 3, recommended: "a", ...SHORT });
+    ask.data.items[2].file = await store("video/mp4", readFileSync(new URL("clip.mp4", import.meta.url)));
+    return ask;
+  }
 
   async function boardOf(asks, { width = 1806, height = 1018, before = async () => {}, ...options } = {}) {
     await fresh();
@@ -342,15 +348,11 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
     },
 
     async "a picture for each option: a small one changes places with the large one, and choosing moves nothing"() {
-      const clip = readFileSync(new URL("clip.mp4", import.meta.url));
       const page = await boardOf([
         ["one", async () => askWith([[800, 660], [800, 660], [800, 660]], { tied: 3, recommended: "b", ...SHORT })],
         ["same", async () => askWith([[800, 660], [800, 660], [800, 660]], { tied: 3, recommended: undefined, ...SHORT })],
-        ["clip", async () => {
-          const ask = await askWith(wide(3), { tied: 3, recommended: "a", ...SHORT });
-          ask.data.items[2].file = await store("video/mp4", clip);
-          return ask;
-        }],
+        ["brief", async () => askWith(Array(3).fill([800, 660]), { tied: 3, recommended: "b", ...SHORT, options: OPTIONS.slice(0, 3).map((one) => ({ ...one, detail: `${one.detail} And more. `.repeat(6) })) })],
+        ["clip", withClip],
       ], { width: 1280, height: 800 });
       const LARGE = `[...document.querySelectorAll("main > kb-media")].findIndex((one, n, all) => all.every((other) => other.offsetWidth <= one.offsetWidth))`;
       const SPOTS = `[...document.querySelectorAll("main > kb-media")].map(({ offsetLeft, offsetTop }) => [offsetLeft, offsetTop].join()).join(" ")`;
@@ -387,9 +389,19 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
       assert.equal(await frame.get(`document.querySelector(":popover-open").caption`), "Photo 2", "F opens another one than the large");
       await key(page, "Escape");
       await page.until("it is back", "!fullStage()");
+      // The keys go by the large one, also if a click has brought it out and an arrow another one before.
+      await pressOn(page, frame, "main .kb-stage", 2);
+      await is(2, "c", "a click after the arrows");
+      await focusHead(page, "one", frame);
+      await seconds(1.1);
+      await key(page, "KeyF");
+      await page.until("F opens it", "Boolean(fullStage())");
+      assert.equal(await frame.get(`document.querySelector(":popover-open").caption`), "Photo 3", "F goes back to where the arrows were");
+      await key(page, "Escape");
+      await page.until("it is back", "!fullStage()");
       // Its choice opens with it, and the recommended one is still the large one.
       await page.load();
-      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 3`);
+      await page.until("the asks show", `document.querySelectorAll("#list .item").length === 4`);
       frame = await open(page, "one");
       await is(1, "c", "loaded again");
 
@@ -401,10 +413,22 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
         await key(page, "ArrowRight");
         assert.deepEqual([await frame.get(SPOTS), await frame.get(`[...document.querySelectorAll("main > kb-media")].findIndex((one) => one.matches(".kb-at"))`)], [before, n], `→ among equal ones, ${n}`);
       }
+      assert.equal(await frame.get(`document.querySelector("[role=status]").textContent`), "Photo 3, 3 / 3", "a screen reader hears nothing of equal ones");
       await pressOn(page, frame, "main .kb-stage", 1);
       await page.until("a click on one of them opens it", "Boolean(fullStage())");
       await key(page, "Escape");
       await page.until("it is closed", "!fullStage()");
+
+      // A small one has the name of its option only, and in the full window all that it says.
+      frame = await open(page, "brief");
+      const says = `document.querySelector("main > kb-media small").checkVisibility()`;
+      assert.equal(await frame.get(says), false, "the small ones have room for all of it");
+      await toFull(page, frame);
+      await key(page, "ArrowLeft");
+      await frame.until("the small one has the window", `Boolean(document.querySelector("main > kb-media").matches(":popover-open"))`);
+      assert.equal(await frame.get(says), true, "what the option leads to is nowhere in the full window");
+      await key(page, "Escape");
+      await page.until("it is closed again", "!fullStage()");
 
       // The controls of a small clip would have no room.
       frame = await open(page, "clip");
@@ -440,6 +464,7 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
 
       const page = await boardOf([
         ["one", async () => askWith(Array(3).fill([800, 660]), { tied: 3, recommended: "b" })], ["none", async () => askWith(Array(3).fill([800, 660]), { tied: 3, recommended: undefined })], ["two", async () => askWith(Array(2).fill([800, 660]), { tied: 2, recommended: "a" })],
+        ["clip", withClip],
       ], { phone: true });
       for (const [id, isApart] of [["one", true], ["none", false], ["two", false]]) {
         const frame = await open(page, id);
@@ -456,6 +481,15 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
           assert.equal(await frame.get(`[...document.querySelectorAll("main > kb-media")].every((one) => one.getBoundingClientRect().bottom - Math.max(...[...one.children].map((part) => part.getBoundingClientRect().bottom)) < 1 && one.querySelector(".kb-caption").getBoundingClientRect().top - one.querySelector(".kb-stage").getBoundingClientRect().bottom < 10)`), true, `a gap, ${told}`);
         }
       }
+      // Turned to its side it shows tiles, in which a clip has its controls.
+      const turned = await open(page, "clip");
+      const clipIs = `[document.querySelector("video").controls, document.querySelector(".cover").checkVisibility()].join()`;
+      await turned.until("the small clip has a cover", `${clipIs} === "false,true"`);
+      await size(page, 700, 375);
+      await turned.until("turned, the clip can be played", `innerWidth > 560 && ${clipIs} === "true,false"`);
+      await size(page, 375, 700);
+      await turned.until("and turned back it has its cover", `${clipIs} === "false,true"`);
+
       const frame = await open(page, "one");
       await bringIntoSight(page, "one");
       await seconds(0.5);
