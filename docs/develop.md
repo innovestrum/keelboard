@@ -90,10 +90,12 @@ RUSTUP_TOOLCHAIN=$rust python3 .github/scripts/licences.py /tmp/LICENSES.txt
 gh workflow run release -f number=<number>
 gh run rerun <run> --failed              # no Mac was free, or `ci` wasn't through: as often as it takes
 gh release view v<number>                # 2. the draft: text and six files. Only who may write sees it
+git fetch && git diff origin/release/<number>^ origin/release/<number>      # what gets the tag: the built commit with the checksums in the plugin
                                          # 3. the owner presses "Publish release" on its page. It is for good
 gh run watch                             # 4. `released` gets it as a user does. Red: say so at once
 # 5. The next PR: the next number with -dev in the same three files, and v<number> in .claude-plugin/marketplace.json. tests/plugin.rs says
-#    what has to be there. <number> in server.json too
+#    what has to be there. <number> in server.json too, and the checksums:
+git fetch --tags && git checkout v<number> -- plugin/program.txt
 gh workflow run registry                 # 6. once that is merged: the entry in the MCP registry. It is for good
 python3 -m unittest discover -s .github/scripts -p test_release.py     # the scripts of both workflows
 ```
@@ -123,7 +125,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page. `examples/show.mjs` makes the README's pictures of it |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs, the releases and their texts |
-| `plugin/get.sh`, `plugin/first-start.sh` | Fetches the ready-made program, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
+| `plugin/get.sh`, `plugin/program.txt`, `plugin/first-start.sh` | Fetches the ready-made program, the one version and the checksums that it takes, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 

@@ -1,10 +1,10 @@
 #!/bin/sh
 # After a release is public (ADR-0023): gets the program with plugin/get.sh from the place that everybody gets it from,
-# into a home folder of its own, and tries it. It can't undo a release, it only says at once that something is wrong.
+# into a home folder of its own, and tries it. This get.sh is the one of the release, with the checksums in it. It can't undo a release, it only says at once that something is wrong.
 #
 #   released_try.sh <number>
 #
-# TRY_WAIT: seconds between two tries. The newest release may take a moment to be the one that GitHub hands out.
+# TRY_WAIT: seconds between two tries. A new release may take a moment until GitHub hands it out everywhere.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)

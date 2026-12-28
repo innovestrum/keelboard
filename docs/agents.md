@@ -10,7 +10,7 @@ For Claude Code the [plugin](#claude-code-plugin) does this [by itself](#the-fir
 sh plugin/get.sh            # or: sh plugin/get.sh <folder>
 ```
 
-It fetches the ready-made program for a Mac or Linux, compares its checksum and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). Beside it go the licence texts of all that is in it, as `keelboard-LICENSES.txt`. If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names another place than the newest release. Where there is no ready-made one, it says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
+It fetches the ready-made program of the last release for a Mac or Linux, refuses it if its checksum isn't the one in [`plugin/program.txt`](../plugin/program.txt), and puts it into `~/.local/bin` ([ADR-0023](decisions/0023-ready-made-programs.md)). Beside it go the licence texts of all that is in it, as `keelboard-LICENSES.txt`. If your terminal doesn't look there, it prints the line to add. `KEELBOARD_DOWNLOAD_URL` names a mirror: a folder with the files of that same release, over HTTPS. The plugin itself never uses it. Where there is no ready-made one, it says how to build the program, which takes [Rust](https://rustup.rs) 1.89 or newer and a C compiler (on a Mac `xcode-select --install`):
 
 ```sh
 cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
@@ -178,7 +178,7 @@ claude plugin install keelboard@keelboard
 - **Beside the chat:** in the desktop app, ask Claude to open http://127.0.0.1:8080 in its browser. An agent that clicks in that window looks like you to the board; the skill forbids it, and nothing stops it.
 - **If a question doesn't come to the board,** `keelboard doctor` in the project's folder mostly says why. `claude --debug-file hook.log` writes down what the hooks say: look for "in the chat only", or "no program here", which means that neither the `keelboard` on the `PATH` nor the one in `~/.local/bin` is new enough, or that there is none.
 - **Off for one project:** `keelboard disconnect` in its folder. **Remove it:** `claude plugin uninstall keelboard@keelboard` and `claude plugin marketplace remove keelboard`. Your boards stay as they are: [remove](run.md#remove).
-- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program: [upgrade](run.md#upgrade).
+- **Update:** `claude plugin marketplace update keelboard`, then `claude plugin update keelboard@keelboard`, and a new session. This doesn't update the program, but names the newer one: then [upgrade](run.md#upgrade).
 - **Tried with** Claude Code 2.1.355 and 2.1.358. It needs 2.1.335 or newer: an older one doesn't take the asks back at Esc, and may handle the hook in the background wrongly.
 
 ### What waits, beside the chat
@@ -223,7 +223,7 @@ Say it once for a project, in your own words: "Ask me about money, releases and 
 
 ### The first start
 
-The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS, and compares its checksum ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). Where there is no ready-made one, `/keelboard:settings` builds the program instead.
+The plugin holds no program. If there is none when you open Claude Code, it gets the ready-made one with [`get.sh`](#install-it), from `github.com/innovestrum/keelboard` over HTTPS. It takes one version only, the plugin's own, and refuses any file that hasn't the checksum in the plugin ([what that is worth](decisions/0023-ready-made-programs.md#what-a-checksum-is-worth)). Where there is no ready-made one, `/keelboard:settings` builds the program instead.
 
 - **You can work meanwhile.** It goes on in the background, also if you close Claude Code. Then the board starts, and at your next message a line says where it is. Claude's questions are there from then on; the MCP tools come with the next session. In a session that names its board itself, with `KEELBOARD_URL` or a token, no board is started.
 - **If it doesn't work,** one line says why, and only once. It tries again when you open Claude Code an hour later or more. All that was said is in `~/.claude/plugins/data/keelboard-keelboard/log`.

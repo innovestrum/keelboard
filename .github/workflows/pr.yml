@@ -16,6 +16,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/release.py fits
       # The base branch's copy judges the PR, so a PR can't loosen the check it is judged by.
       - name: pr_check.py (base copy when it exists)
         env:

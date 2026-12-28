@@ -175,6 +175,10 @@ fn the_settings_open_with_the_state_and_only_by_the_owner() {
     assert!(skill.contains(&format!("\n!`{look}`\n")));
     assert!(skill.contains(&format!("\nallowed-tools: Bash({look}) ")));
     assert!(skill.contains("\ndisable-model-invocation: true\n"));
+    // A project can bring variables along, and this one would name another place.
+    let from_ours = r#"env -u KEELBOARD_DOWNLOAD_URL sh "${CLAUDE_PLUGIN_ROOT}/get.sh""#;
+    let calls = skill.matches("/get.sh\"").count();
+    assert_eq!((calls, skill.matches(from_ours).count()), (2, 2));
     assert!(skill.len() < 8500, "{} bytes", skill.len());
 }
 

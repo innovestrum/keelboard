@@ -2,7 +2,7 @@
 name: settings
 description: See and change how keelboard asks you in this project, or have it mended
 disable-model-invocation: true
-allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/run.sh" doctor) Bash(docker ps *) Bash(command -v cargo) Bash(curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS)
+allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/run.sh" doctor) Bash(docker ps *) Bash(command -v cargo)
 ---
 
 keelboard is a page on the user's own computer, the board, where Claude's questions from all their projects wait for them. They have typed this command to see how it is set for this project, or to change something. Have a conversation, not a form. Speak their language, or that of the page if they have written nothing yet, in plain words, and spare them the commands.
@@ -65,23 +65,22 @@ Anything else: https://github.com/innovestrum/keelboard/blob/main/docs/run.md
 
 ## 3. Get the program
 
-Look whether there is one to download: `curl -fsIL https://github.com/innovestrum/keelboard/releases/latest/download/SHA256SUMS`. If not, it can be built here with Rust and a C compiler, in a minute or two, if `command -v cargo` finds one. Without Rust name https://rustup.rs, and stop: they can type this command again later.
+`get.sh` fetches the version in `${CLAUDE_PLUGIN_ROOT}/program.txt` and refuses any other. If there is no ready-made one, it prints the line that builds it here, with Rust and a C compiler, if `command -v cargo` finds one. Without Rust name https://rustup.rs, and stop.
 
-**There is none yet.** The plugin gets it by itself when Claude Code opens, once an hour at most. `${CLAUDE_PLUGIN_DATA}/log` says why it isn't there, or, as its only line, that it is being fetched and since when: then wait, for up to an hour, and look again. Else say what will happen, and ask once whether you shall: one file of 5 to 8 MB goes into `~/.local/bin`, a downloaded one with the licence texts beside it; the board's data are in `~/.keelboard`, nothing goes to the internet, and nothing is written into a project. After a yes, the first of these, or to build it the second:
+**There is none yet.** The plugin gets it by itself when Claude Code opens, once an hour at most. `${CLAUDE_PLUGIN_DATA}/log` says why it isn't there, or, as its only line, that it is being fetched and since when: then wait, for up to an hour, and look again. Else say what will happen, and ask once whether you shall: one file of 5 to 8 MB goes into `~/.local/bin`, a downloaded one with the licence texts beside it; the board's data are in `~/.keelboard`, nothing goes to the internet, and nothing is written into a project. After a yes:
 
 ```sh
-sh "${CLAUDE_PLUGIN_ROOT}/get.sh"
-cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.local
+env -u KEELBOARD_DOWNLOAD_URL sh "${CLAUDE_PLUGIN_ROOT}/get.sh"
 ```
 
 Tell them where the program and the licence texts are. Whatever `get.sh` says about the `PATH`, change no shell profile unasked. Then `~/.local/bin/keelboard start`, and `~/.local/bin/keelboard doctor`. Give them the board's address on a line of its own, and say that from now on each question is in the chat and on the board, in every project, and the first answer counts. Then go on with 1.
 
-**An older one is there,** or they want a newer one: never put it in the old one's place yourself. The new one goes into a folder of its own and takes over from there, with their yes. If it can't open the board, the old one runs on:
+**An older one is there,** or they want a newer one. Unless theirs is older than the plugin's, the plugin comes first: `claude plugin marketplace update keelboard`, `claude plugin update keelboard@keelboard`. If that brings nothing newer, say so and stop, else this command again in a new session. Never put it in the old one's place: it goes into a folder of its own and takes over from there, with their yes. If it can't open the board, the old one runs on:
 
 ```sh
 new=$(mktemp -d)
-sh "${CLAUDE_PLUGIN_ROOT}/get.sh" "$new"
+env -u KEELBOARD_DOWNLOAD_URL sh "${CLAUDE_PLUGIN_ROOT}/get.sh" "$new"
 "$new/keelboard" upgrade && rm -r "$new"
 ```
 
-Built here it is `cargo install … --root "$new"` and `"$new/bin/keelboard" upgrade`. Tell them what `upgrade` printed, also if it refused, and leave `keelboard.before` where it is: it is the way back.
+Built here it is that line with `--root "$new"`, and `"$new/bin/keelboard" upgrade`. Tell them what `upgrade` printed, also if it refused, and leave `keelboard.before` where it is: it is the way back.
