@@ -246,7 +246,7 @@ Saved files live long. Without a number `ask` could only grow.
 | `<kb-pick option>`: a button with an option's own label. Inside a `kb-media` it is in the full window too. "Recommended" in it is green text without a box, as on the page, also in templates that were saved before (#118) | must say what the answer block says |
 | `<kb-key option>`: the number that chooses this option, inside a button of the author's own ([keys](#keys-68)) | only the page knows whether its keys are on |
 
-A `kb-media` or `kb-compare` that ← → lead to gets the event `kb-go`, which bubbles, before it is scrolled to: a template that shows one of several on one spot brings that one out (#123). ← →, Space and F go by the one that shows. Our `gallery` marks the one that it has brought out beside others that are in sight (`data-out`, #268), and they start from that; the mark is no part of what a template may count on.
+A `kb-media` or `kb-compare` that ← → lead to gets the event `kb-go`, which bubbles, before it is scrolled to: a template that shows one of several on one spot brings that one out (#123). ← →, Space and F go by the one that shows. Our `gallery` marks the one that it has brought out beside others that are in sight (`data-out`, #268), and they start from that unless another one has the ring; the mark is no part of what a template may count on.
 
 Plus the board's colours for light and dark as variables, and plain styles for bare HTML. No row, table, window or form: HTML has them.
 

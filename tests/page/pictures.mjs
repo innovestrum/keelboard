@@ -290,8 +290,23 @@ export function pictureChecks({ board, browser, push, openTab, fresh, seconds, s
 
       // Narrower windows: from 760 px on the page looks for the place, and on a phone there is a strip to swipe.
       await size(page, 1440, 850);
-      const names = await (await open(page, "tied")).get(`[Boolean(document.querySelector("main > .brief")), [...document.querySelectorAll(".brief small")].some((one) => one.checkVisibility())]`);
+      const layout = `opened.stage.root.placed?.layout`;
+      const tied = await open(page, "tied");
+      await page.until("the gallery has taken a place", `${layout}?.includes(" ")`);
+      const names = await tied.get(`[Boolean(document.querySelector("main > .brief")), [...document.querySelectorAll(".brief small")].some((one) => one.checkVisibility())]`);
       assert.deepEqual([names, await page.get("opened.part.options.checkVisibility() && opened.part.options.innerText.includes('What it leads to.')")], [[true, false], true], "what an option leads to is nowhere");
+      // With a frame that takes so long that the page has guessed the place, it is the same.
+      const quick = await page.get(layout);
+      await page.intercept("*/frame", async () => {
+        await seconds(2);
+        return null;
+      });
+      await page.get(`goToCard(${cardOf("phones")}), 0`);
+      await size(page, 1438, 850);
+      await open(page, "tied");
+      await page.until("the gallery has taken a place", `${layout}?.includes(" ")`);
+      assert.equal(await page.get(layout), quick, "a slow frame gets another arrangement");
+      await page.intercept("*/frame", () => null);
       const which = {};
       for (const [width, id] of [[1440, "mixed"], [900, "mixed"], [900, "phones"], [740, "mixed"]]) {
         await size(page, width, 850);

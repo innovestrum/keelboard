@@ -592,8 +592,9 @@
     function choose(places, sizes, kept) {
       const all = places.filter(({ at }) => at).flatMap((place) => waysIn(place, sizes));
       const again = all.filter((way) => kept && nameOf(way).startsWith(kept));
+      // Kept can be the place alone, which the page has guessed for a frame that took long.
+      if (isSet) return chooseForSet(places, again.length ? again : all);
       if (again.length) return largest(again);
-      if (isSet) return chooseForSet(places, all);
       const plain = TIE * plainArea(places.find(({ at }) => !at).width);
       // A long text stands above only where there is no room beside it.
       const tried = [all.filter(({ place }) => !place.isHigh), all].map((ways) => bestOf(ways, sizes));
