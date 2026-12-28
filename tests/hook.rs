@@ -378,7 +378,7 @@ fn several_options_from_the_chat_are_named_in_the_order_of_the_board() {
     );
 }
 
-/// It refuses the field that it doesn't know, and nothing of the call goes up.
+/// It refuses the field that it doesn't know, and what went up of the call before that is taken back.
 #[test]
 fn a_board_from_before_several_options_leaves_the_question_to_the_chat() {
     let board = Served::new();
