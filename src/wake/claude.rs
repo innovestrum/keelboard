@@ -75,6 +75,8 @@ pub(super) enum Now {
     Rests,
     /// For a permission, or for an answer in its own window.
     WaitsForTheOwner,
+    /// It did when its process ended, with the computer mostly. Opened again it is where it was.
+    LeftWaiting,
     /// It has stopped and says no more than that it can't go on by itself.
     Stuck,
 }
@@ -347,7 +349,10 @@ fn running<'a>(listed: &'a [Listed], session: &'a str) -> impl Iterator<Item = &
 }
 
 fn read_state(listed: &[Listed], session: &str) -> Now {
+    let is_own = |one: &&Listed| one.session_id.as_deref() == Some(session);
+    let is_left = |one: &Listed| one.state.as_deref() == Some("blocked");
     match running(listed, session).next() {
+        None if listed.iter().filter(is_own).any(is_left) => Now::LeftWaiting,
         None => Now::Closed,
         Some(one) if one.status.as_deref() == Some("waiting") => Now::WaitsForTheOwner,
         Some(one) if one.state.as_deref() == Some("blocked") => Now::Stuck,
@@ -445,6 +450,7 @@ mod tests {
         for (more, now) in [
             (r#","state":"stopped""#, Now::Closed),
             (r#","state":"working""#, Now::Closed),
+            (r#","state":"blocked""#, Now::LeftWaiting),
             (r#","pid":7,"status":"busy""#, Now::Runs),
             // A command that it has left running.
             (r#","pid":7,"status":"busy","state":"done""#, Now::Runs),

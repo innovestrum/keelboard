@@ -55,7 +55,8 @@ impl Waker {
         may_have_read: bool,
     ) -> How {
         let is_waiting = match now {
-            Some(Now::Closed) => self.has_waited(session),
+            // At the look before this one.
+            None | Some(Now::Closed) => self.stands(session),
             now => now == Some(Now::WaitsForTheOwner),
         };
         let is_over = match now {
@@ -88,13 +89,6 @@ impl Waker {
                 How::Cannot(Why::Other)
             }
         }
-    }
-
-    /// At the look before this one.
-    fn has_waited(&self, session: &str) -> bool {
-        let kept = lock(&self.kept);
-        let mut own = kept.wakes.iter();
-        own.any(|wake| wake.how == How::NeedsOwner && wake.owed.session == session)
     }
 
     /// Notes whether it rests, and returns whether it did before.
@@ -165,6 +159,11 @@ impl Waker {
             &session[..8]
         );
         self.forget_copy(session);
+        let how = match self.stands(session) {
+            true => How::EndedForOwner,
+            false => How::Ended,
+        };
+        self.note_stand(session, how, false);
         self.note();
         true
     }

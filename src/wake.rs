@@ -31,8 +31,11 @@ use crate::store::{Owed, Store};
 
 mod claude;
 mod copy;
+mod stands;
 use claude::{Claude, Now, Started};
 use copy::AppCopy;
+use stands::Followed;
+pub(crate) use stands::Stopped;
 
 /// Beside the database, and not in it: an older program can go on with the same board (ADR-0027).
 const FILE: &str = "wakes.json";
@@ -52,6 +55,8 @@ struct Pace {
     /// From then on, and until when. Claude Code itself ends one that is idle after about an hour.
     again: Duration,
     until: Duration,
+    /// While it waits for the owner, who may be there now: the page is to say so no longer than that.
+    waits: Duration,
     /// One of the app, until it has ended: so long the app can't go on with it. A look costs 0.05 s of a processor.
     copy: Duration,
     /// So long after a hook has taken an answer the turn that it starts may not show yet.
@@ -69,6 +74,7 @@ const PACE: Pace = Pace {
     ],
     again: Duration::from_secs(60),
     until: LONG,
+    waits: Duration::from_secs(10),
     copy: Duration::from_secs(3),
     begins: Duration::from_secs(10),
 };
@@ -91,6 +97,7 @@ impl Pace {
             looks: PACE.looks.map(faster),
             again: faster(PACE.again),
             until: PACE.until,
+            waits: faster(PACE.waits),
             copy: faster(PACE.copy),
             // The hooks don't hurry there.
             begins: PACE.begins,
@@ -208,6 +215,9 @@ struct Kept {
     /// The sessions of the app that go on in the background until the board ends that.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     copies: BTreeSet<String>,
+    /// All that the board looks after, also once nothing of theirs is open.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    followed: BTreeMap<String, Followed>,
 }
 
 /// For the page, about one ask.
@@ -266,7 +276,13 @@ enum Door {
 #[derive(Debug, Clone)]
 struct Woken {
     at: Instant,
+    /// The looks are counted from here: it was woken, has got another answer, or the owner was there.
+    from: Instant,
     looked: usize,
+    /// When the last look was, after `from`.
+    last: Duration,
+    /// For the owner, at that look.
+    waits: bool,
     asks: Vec<Owed>,
     /// Not by the board before this one, whose memory of what an agent has read is gone.
     by_us: bool,
@@ -294,6 +310,8 @@ pub(crate) struct Asked {
     pub id: String,
     pub session: String,
     pub answer: Option<Given>,
+    /// The session stands at a dialog with this question.
+    pub is_dialog: bool,
 }
 
 /// An answer of the owner's own.
@@ -383,6 +401,7 @@ impl Waker {
         answers: impl Iterator<Item = (&'a str, i64)>,
     ) {
         let mut is_new = false;
+        let mut more = Vec::new();
         {
             let mut kept = lock(&self.kept);
             for (ask, version) in answers {
@@ -392,6 +411,7 @@ impl Waker {
                         is_new |= wake.how == How::Due;
                         if wake.how == How::Due {
                             wake.how = How::Taken;
+                            more.push(wake.owed.clone());
                         }
                     }
                     (None, Some(session)) => {
@@ -403,11 +423,15 @@ impl Waker {
                             session,
                         };
                         let how = How::Taken;
+                        more.push(owed.clone());
                         kept.wakes.push(Wake { owed, how });
                     }
                     _ => {}
                 }
             }
+        }
+        if let Some(session) = session.filter(|_| !more.is_empty()) {
+            self.follow_on(session, more);
         }
         if is_new {
             self.taken.notify_one();
@@ -437,8 +461,9 @@ impl Waker {
         changed
     }
 
-    /// What there is to say on the page about the sessions of these asks, each with the ask's place.
-    pub fn look(&self, asked: &[Asked]) -> Vec<(usize, Shown)> {
+    /// What there is to say on the page about the sessions of these asks, each with the ask's place, and which ones
+    /// stand still where they need the owner, with an ask there or without.
+    pub fn look(&self, asked: &[Asked]) -> (Vec<(usize, Shown)>, Vec<Stopped>) {
         let stamp = session::stamp();
         let (claudes, known) = (session::claudes(), session::known());
         let mut standings = HashMap::new();
@@ -466,9 +491,16 @@ impl Waker {
             is_open: is_open.collect(),
             ..Drawn::default()
         };
+        let asking = asked.iter().filter(|ask| ask.is_dialog);
+        let asking: Vec<_> = asking.map(|ask| &*ask.session).collect();
+        let stopped = self.stopped(&known, &asking);
+        for Stopped { session, .. } in &stopped {
+            let door = door(claudes.iter().filter(|seen| seen.session == *session));
+            drawn.is_open.insert(session.clone(), door);
+        }
         drawn.watch(claudes, stamp);
         *lock(&self.shown) = drawn;
-        shown
+        (shown, stopped)
     }
 
     /// The same for the page, which has other words where the session is the app's.
@@ -654,14 +686,17 @@ impl Waker {
             // Before it is there: a board that ends in between must not forget to end it.
             lock(&self.kept).copies.insert(session.to_owned());
         }
+        let before = self.follow(session, asks.clone());
         if let Err(e) = self.save() {
             lock(&self.kept).copies.remove(session);
+            self.follow_as_before(session, before);
             eprintln!("keelboard: the session {session} isn't woken: {FILE}: {e}");
             self.say(&asks, How::Cannot(Why::Other));
             return true;
         }
         if !self.start(session, &again, asks) {
             lock(&self.kept).copies.remove(session);
+            self.follow_as_before(session, before);
         }
         self.note();
         true
@@ -670,7 +705,7 @@ impl Waker {
     /// Claude Code itself may know better than the lock: a session without our plugin's server has none.
     fn is_listed(&self, session: &str, again: &Again) -> bool {
         let now = self.claude(session, again).and_then(|claude| claude.now());
-        !matches!(now, None | Some(Now::Closed))
+        !matches!(now, None | Some(Now::Closed | Now::LeftWaiting))
     }
 
     fn claude<'a>(&self, session: &'a str, again: &'a Again) -> Option<Claude<'a>> {
@@ -738,11 +773,20 @@ impl Waker {
         false
     }
 
-    /// How long after its wake a session is to be looked at next.
+    /// How long after `from` a session is to be looked at next. `None` once that is over.
     fn next_look_at(&self, woken: &Woken) -> Option<Duration> {
         if woken.copy.is_some() {
             let looked = u32::try_from(woken.looked).unwrap_or(u32::MAX - 1);
             return Some(self.pace.copy * (looked + 1));
+        }
+        if woken.waits {
+            let is_long = woken.last > self.pace.until;
+            let every = if is_long {
+                self.pace.again
+            } else {
+                self.pace.waits
+            };
+            return Some(woken.last + every);
         }
         let looks = &self.pace.looks;
         let last = looks[looks.len() - 1];
@@ -756,9 +800,12 @@ impl Waker {
     /// Until one of the sessions that were woken is to be looked at.
     fn next_look(&self) -> Duration {
         let woken = lock(&self.woken);
-        let due = woken
-            .values()
-            .filter_map(|woken| Some(self.next_look_at(woken)?.saturating_sub(woken.at.elapsed())));
+        let due = woken.values().filter_map(|woken| {
+            Some(
+                self.next_look_at(woken)?
+                    .saturating_sub(woken.from.elapsed()),
+            )
+        });
         let up = woken
             .values()
             .map(|woken| self.pace.comes_up.saturating_sub(woken.at.elapsed()));
@@ -767,25 +814,30 @@ impl Waker {
         due.chain(up).min().unwrap_or(LONG)
     }
 
-    /// Those that are due for a look, with what they were woken with. One that has settled it all is left alone, unless
-    /// it is one that the board has to end.
+    /// Those that are due for a look, with what they were woken with.
     fn due(&self) -> Vec<(String, Woken)> {
-        let kept = lock(&self.kept);
-        // Perhaps with another answer by now.
-        let is_open = |owed: &Owed| kept.wakes.iter().any(|wake| wake.owed.ask == owed.ask);
+        let mut kept = lock(&self.kept);
         let mut woken = lock(&self.woken);
         let mut due = Vec::new();
         for (session, woken) in woken.iter_mut() {
             let mut is_due = false;
             while self
                 .next_look_at(woken)
-                .is_some_and(|after| woken.at.elapsed() >= after)
+                .is_some_and(|after| woken.from.elapsed() >= after)
             {
                 woken.looked += 1;
+                woken.last = woken.from.elapsed();
                 is_due = true;
             }
-            if is_due && (woken.copy.is_some() || woken.asks.iter().any(is_open)) {
-                due.push((session.clone(), woken.clone()));
+            if self.next_look_at(woken).is_none() {
+                kept.followed.remove(session);
+            }
+            if is_due && (woken.copy.is_some() || kept.followed.contains_key(session)) {
+                let mut woken = woken.clone();
+                // Perhaps with another answer by now. An agent that has settled it all has read it.
+                let is_open = |owed: &Owed| kept.wakes.iter().any(|wake| wake.owed.ask == owed.ask);
+                woken.by_us &= woken.asks.iter().any(is_open);
+                due.push((session.clone(), woken));
             }
         }
         due
@@ -802,7 +854,10 @@ impl Waker {
             return was_copy && self.has_lost(session);
         };
         self.has_found(session);
-        let now = claude.now();
+        let now = match claude.now() {
+            Some(Now::LeftWaiting) if was_copy || !self.stands(session) => Some(Now::Closed),
+            now => now,
+        };
         let how = match now {
             Some(Now::Stuck) if !may_have_read && claude.is_signed_out() => {
                 // Or its hook would take the answer to where nobody can read it.
@@ -810,7 +865,8 @@ impl Waker {
                 How::Cannot(Why::SignedOut)
             }
             _ if was_copy => self.look_at_copy(session, &claude, now, may_have_read),
-            Some(Now::WaitsForTheOwner) => How::NeedsOwner,
+            Some(Now::WaitsForTheOwner | Now::LeftWaiting) => How::NeedsOwner,
+            None if self.stands(session) => How::NeedsOwner,
             Some(Now::Closed) if !may_have_read => {
                 eprintln!("keelboard: the session {session} has ended without reading the answer: `claude logs {}` may say why", &session[..8]);
                 How::Cannot(Why::Other)
@@ -823,8 +879,10 @@ impl Waker {
             self.forget_copy(session);
         }
         let has_ended = was_copy && !self.has_copy(session);
-        let is_new = self.say(asks, how) || has_ended;
-        if is_new {
+        let is_gone = !was_copy && now == Some(Now::Closed);
+        let is_other = self.note_stand(session, how, is_gone);
+        let is_new = self.say(asks, how) || has_ended || is_other;
+        if is_new || is_gone {
             self.note();
         }
         is_new
@@ -872,13 +930,20 @@ impl Waker {
             let asks = own.map(|(_, asks)| asks.clone()).unwrap_or_default();
             self.watch(session, asks, false);
         }
+        let followed = lock(&self.kept).followed.clone();
+        for (session, one) in &followed {
+            if !self.has_copy(session) && !one.is_ended() {
+                self.watch(session.clone(), one.asks.clone(), false);
+            }
+        }
         for (session, asks) in given {
-            if self.has_copy(&session) {
+            if self.has_copy(&session) || followed.contains_key(&session) {
                 continue;
             }
             let again = known.remove(&session).and_then(|known| known.again);
             let is_listed = || again.is_some_and(|again| self.is_listed(&session, &again));
             if there.contains(&session) || is_listed() {
+                self.follow(&session, asks.clone());
                 self.watch(session, asks, false);
             }
         }
@@ -889,7 +954,10 @@ impl Waker {
         let woken = Woken {
             copy: self.has_copy(&session).then(AppCopy::default),
             at: Instant::now(),
+            from: Instant::now(),
             looked: 0,
+            last: Duration::ZERO,
+            waits: self.stands(&session),
             asks,
             by_us,
         };

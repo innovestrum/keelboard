@@ -184,6 +184,32 @@ impl Computer {
         reply(open(addr, "GET /api/board", &[])).2
     }
 
+    /// The ask of each session that the page says to wait for the owner, and whether that is in the app.
+    fn stopped(&self) -> Vec<(String, bool)> {
+        let page = self.page();
+        let stopped = page["stopped"].as_array().unwrap().iter();
+        let ask = |one: &Value| {
+            one["ask"]
+                .as_str()
+                .unwrap()
+                .split(':')
+                .next_back()
+                .unwrap()
+                .to_owned()
+        };
+        stopped
+            .map(|one| (ask(one), one["app"].as_bool().unwrap()))
+            .collect()
+    }
+
+    fn stands(&self, what: &str, wanted: &[(&str, bool)]) {
+        let wanted: Vec<_> = wanted
+            .iter()
+            .map(|(ask, app)| ((*ask).to_owned(), *app))
+            .collect();
+        self.until(&format!("{what}: {wanted:?}"), |c| c.stopped() == wanted);
+    }
+
     /// What the page has about the session of the ask: its state, and why not.
     fn shown(&self, id: &str) -> (String, String) {
         let page = self.page();
@@ -1890,4 +1916,176 @@ fn a_session_with_two_conversations_does_not_wake() {
     computer.answer("q");
     computer.stays_at(0);
     computer.is("q", "cannot", "twofoldApp");
+}
+
+// ---- a session that stops at a permission once it has settled its ask (#224) ----
+
+/// What `claude agents` says of the session `ONE`, which runs in a terminal's stead.
+fn listed(computer: &Computer, more: &str) {
+    computer.says(
+        "agents.new",
+        &format!(r#"[{{"sessionId":"{ONE}",{more}}}]"#),
+    );
+    let agents = computer.home.0.join("agents");
+    fs::rename(computer.home.0.join("agents.new"), agents).unwrap();
+}
+
+const RUNS: &str = r#""pid":7,"status":"busy","state":"working""#;
+const WAITS: &str = r#""pid":7,"status":"waiting","state":"blocked""#;
+
+/// The answer to `q` has woken it, and it has written that down before it does the work.
+fn settled(computer: &Computer) -> Session<'_> {
+    let session = computer.session("Garden Shop", ONE);
+    session.push("q");
+    computer.answer("q");
+    computer.until("it begins", |c| c.wakes().len() == 1);
+    listed(computer, RUNS);
+    let session = session.opens();
+    settles(&session, "q");
+    session
+}
+
+fn settles(session: &Session, id: &str) {
+    session.runs(&["inbox"]);
+    session.runs(&["settle", id, "--answer", "1", "--record", "done"]);
+    // Nothing of it is in what the agent reads any more.
+    session.runs(&["inbox"]);
+}
+
+#[test]
+fn a_session_that_settles_first_and_stops_then_is_named_until_the_owner_was_there() {
+    let computer = Computer::new();
+    let session = settled(&computer);
+    sleep(QUIET);
+    assert_eq!(computer.stopped(), [], "it is at work");
+    listed(&computer, WAITS);
+    computer.stands("it stopped", &[("q", false)]);
+    let shown = &computer.page()["stopped"][0];
+    assert_eq!(shown["session"], ONE);
+    let since = shown["since"].clone();
+
+    // It holds over the end of the board, and over that of the computer: then no process is left.
+    computer.kill();
+    listed(&computer, r#""state":"blocked""#);
+    computer.start("", &[]);
+    assert_eq!(computer.stopped(), [("q".into(), false)], "at once");
+    sleep(QUIET);
+    assert_eq!(computer.page()["stopped"][0]["since"], since);
+    // Claude Code says nothing for a moment.
+    computer.says("agents", "busy, try again");
+    sleep(QUIET);
+    assert_eq!(computer.stopped().len(), 1);
+
+    // They have allowed it. The next permission is another matter.
+    listed(&computer, RUNS);
+    computer.stands("it goes on", &[]);
+    listed(&computer, WAITS);
+    computer.stands("it stopped again", &[("q", false)]);
+    assert_ne!(computer.page()["stopped"][0]["since"], since);
+    // Somebody has ended it there.
+    listed(&computer, r#""state":"stopped""#);
+    computer.stands("it has ended", &[]);
+    drop(session);
+    computer.stays_at(1);
+}
+
+#[test]
+fn a_board_that_ends_before_the_session_stops_leaves_it_to_the_next_one() {
+    let computer = Computer::new();
+    let _session = settled(&computer);
+    computer.kill();
+    listed(&computer, WAITS);
+    computer.start("", &[]);
+    computer.stands("it stopped meanwhile", &[("q", false)]);
+}
+
+#[test]
+fn a_session_of_the_app_that_settles_first_is_named_until_something_is_written_there() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    settles(&copy, "q");
+    computer.goes_on(WAITING, UNWATCHED, 0);
+    computer.until("it is ended", |c| c.calls("stop").len() == 1);
+    copy.lock = None;
+    computer.stands("it stopped", &[("q", true)]);
+    computer.until("it is written down", |c| {
+        let kept = fs::read_to_string(c.home.0.join("data/wakes.json")).unwrap();
+        !kept.contains("copies")
+    });
+    computer.kill();
+    computer.start("", &[]);
+    assert_eq!(computer.stopped(), [("q".into(), true)], "at once");
+    let session = computer.begins("Garden Shop", ONE, &APP, "resume").0;
+    let session = session.opens();
+    sleep(QUIET);
+    assert_eq!(computer.stopped().len(), 1, "they have only looked at it");
+    session.is_written_in("go on");
+    computer.stands("they were there", &[]);
+    computer.kill();
+    computer.start("", &[]);
+    assert_eq!(computer.stopped(), []);
+}
+
+#[test]
+fn a_session_that_is_through_with_its_work_is_not_named() {
+    let computer = Computer::new();
+    let mut copy = computer.copy_of_app("q");
+    settles(&copy, "q");
+    computer.goes_on(IDLE, UNWATCHED, 0);
+    computer.until("it is ended", |c| c.calls("stop").len() == 1);
+    copy.lock = None;
+    sleep(QUIET);
+    assert_eq!(computer.stopped(), []);
+}
+
+#[test]
+fn a_session_that_the_owner_has_put_away_comes_back_only_if_it_stops_anew() {
+    let computer = Computer::new();
+    let _session = settled(&computer);
+    listed(&computer, WAITS);
+    computer.stands("it stopped", &[("q", false)]);
+    let seen = |since: &Value| {
+        let body = json!({ "session": ONE, "since": since });
+        computer.post("/api/stopped/seen", &body, &["Keelboard-Page: 1"]);
+    };
+    let since = computer.page()["stopped"][0]["since"].clone();
+    seen(&json!(since.as_u64().unwrap() - 1));
+    assert_eq!(computer.stopped().len(), 1, "that was another one");
+    seen(&since);
+    assert_eq!(computer.stopped(), []);
+    computer.kill();
+    computer.start("", &[]);
+    sleep(QUIET);
+    assert_eq!(computer.stopped(), []);
+    listed(&computer, RUNS);
+    sleep(QUIET);
+    listed(&computer, WAITS);
+    computer.stands("it stopped anew", &[("q", false)]);
+}
+
+/// Its hook has the answer, and nothing was started for it.
+#[test]
+fn a_session_that_stops_at_what_it_has_got_after_its_wake_is_named_too() {
+    let computer = Computer::new();
+    let session = settled(&computer);
+    session.push("next");
+    computer.answer("next");
+    assert!(session.hears().unwrap().contains("(next)"));
+    settles(&session, "next");
+    listed(&computer, WAITS);
+    computer.stands("it stopped", &[("next", false)]);
+    computer.stays_at(1);
+}
+
+#[test]
+fn a_session_that_waits_at_a_question_that_is_on_the_board_is_not_named_beside_it() {
+    let computer = Computer::new();
+    let session = settled(&computer);
+    listed(&computer, WAITS);
+    computer.stands("it stopped", &[("q", false)]);
+    let ask = json!({ "title": "T", "question": "Q?", "refs": { "call": "toolu_1" } });
+    let file = computer.home.0.join("dialog.json");
+    fs::write(&file, ask.to_string()).unwrap();
+    session.runs(&["push", "dialog", file.to_str().unwrap()]);
+    computer.stands("its question is there", &[]);
 }

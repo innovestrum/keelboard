@@ -143,6 +143,7 @@ pub(crate) fn routes(board: Board, api: Api, frames: Frames) -> Router {
         .route("/asks/{id}/remove", post(remove))
         .route("/asks/{id}/reopen", post(ended::reopen))
         .route("/asks/delete", post(ended::delete))
+        .route("/stopped/seen", post(stopped_seen))
         .route("/sign-out", post(sign_in::sign_out));
     let api = shared.api.clone();
     let agents = agent::routes().with_state(shared.clone());
@@ -345,12 +346,14 @@ async fn read_board(
     let (mut view, asked) = board
         .call(move |store| view(store, &agents, &own))
         .await??;
-    if let Some(waker) = board.shared_waker().filter(|_| !asked.is_empty()) {
+    if let Some(waker) = board.shared_waker() {
         // It reads files, and the store is for the next call.
         let look = tokio::task::spawn_blocking(move || waker.look(&asked)).await;
-        for (at, wake) in look.unwrap_or_default() {
+        let (wakes, stopped) = look.unwrap_or_default();
+        for (at, wake) in wakes {
             view["asks"][at]["wake"] = json!(wake);
         }
+        view["stopped"] = json!(stopped);
     }
     view["signIns"] = sign_ins;
     view["backups"] = json!(backups);
@@ -462,6 +465,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<(Val
                         id: id.clone(),
                         session,
                         answer: given,
+                        is_dialog: ask["refs"]["call"].is_string(),
                     });
                 }
                 None => drop(listening.insert(whose.role.key(), heard)),
@@ -667,6 +671,29 @@ fn remove_seen(store: &mut Store, id: &str, seen: &str, auth: OwnerAuth) -> crat
         });
     }
     store.remove(id, Some(auth)).map(drop)
+}
+
+/// The one that the owner saw, by the time it stopped: the session may have gone on since, and stand anew.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoppedBody {
+    session: String,
+    since: u64,
+}
+
+/// The owner needs no reminder of this session any more. It changes nothing about the session.
+async fn stopped_seen(
+    State(Shared { board, .. }): State<Shared>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, Refused> {
+    let body: StoppedBody = from_json(&headers, &body)?;
+    if let Some(waker) = board.shared_waker() {
+        let put_away = move || waker.put_away(&body.session, body.since);
+        let _ = tokio::task::spawn_blocking(put_away).await;
+        board.changed_beside();
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn from_json<T: DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> Result<T, Refused> {
