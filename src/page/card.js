@@ -866,6 +866,7 @@ class Card {
     part.back.hidden = frozen;
     part.back.disabled = !this.canTurnBack;
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
+    showSession(part.session, this.ask);
     part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || "";

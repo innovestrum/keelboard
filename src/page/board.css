@@ -302,21 +302,28 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 /* Where it seldom has room it never stands beside: the time gets longer, and would move the title with it. */
 @media (width < 760px) { .shared .asker > p { flex-basis: 100%; } }
 @media (width < 360px) { .asker > p { flex-basis: 100%; } }
+/* Two buttons stay together. */
+@media (width < 760px) { .asker:has(> [data-part="session"]:not([hidden])) > p { flex-basis: 100%; } }
+.asker:not(:has(> :not([hidden]))) { display: none; }
 /* A thumb gets 44 px of it, and the line no more than without it. The surface is drawn behind what is seen. */
-.asker button { position: relative; z-index: 0; display: flex; flex: none; align-items: center; gap: 5px; margin: -12px 0; padding: 0 10px 0 8px; border: 0; background: none; font-size: 13px; line-height: 20px; white-space: nowrap; }
-.asker button::before { position: absolute; z-index: -1; inset: 8px 0; border: 1px solid var(--field); border-radius: 7px; background: color-mix(in srgb, var(--text) var(--light, 11%), var(--page)); content: ""; }
-@media (hover: hover) { .asker button[aria-disabled="false"]:hover { --light: 20%; } }
-.asker .icon { width: 16px; height: 16px; color: var(--accent); }
+.little { position: relative; z-index: 0; display: flex; flex: none; align-items: center; gap: 5px; min-height: 44px; margin: -12px 0; padding: 0 10px 0 8px; border: 0; background: none; font-size: 13px; line-height: 20px; white-space: nowrap; }
+.little:hover { background: none; }
+.little::before { position: absolute; z-index: -1; inset: 8px 0; border: 1px solid var(--field); border-radius: 7px; background: color-mix(in srgb, var(--text) var(--light, 11%), var(--page)); content: ""; }
+@media (hover: hover) { .little:not([aria-disabled="true"]):hover { --light: 20%; } }
+.little .icon { width: 16px; height: 16px; color: var(--accent); }
 /* Its key has two caps. The sign on the first is small in the font of the others. */
-.asker .caps { display: none; gap: 3px; }
-.asker .caps kbd { min-width: 18px; height: 18px; padding: 0 2px; border-color: var(--field); }
-.asker .caps kbd:first-child { font: 600 12px/1 system-ui, sans-serif; }
-.asker .caps kbd:first-child::before { content: var(--Alt, ""); }
-.asker .caps kbd:last-child::before { content: var(--KeyE, "E"); }
+.little .caps { display: none; gap: 3px; }
+.little .caps kbd { min-width: 18px; height: 18px; padding: 0 2px; border-color: var(--field); }
+.little .caps kbd:first-child { font: 600 12px/1 system-ui, sans-serif; }
+.little .caps kbd:first-child::before { content: var(--Alt, ""); }
+.little .caps kbd:last-child::before { content: var(--KeyE, "E"); }
+.little[data-part="session"] .caps kbd:last-child::before { content: var(--KeyO, "O"); }
+/* The same look, though it leads out of the page and is a link to every browser. */
+a.little { color: inherit; text-decoration: none; }
 /* Nothing to press any more. */
-.asker button[aria-disabled="true"] { color: var(--muted); cursor: default; }
-.asker button[aria-disabled="true"]::before { border-color: var(--line); background: none; }
-.asker button[aria-disabled="true"] .icon { color: inherit; }
+.little[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.little[aria-disabled="true"]::before { border-color: var(--line); background: none; }
+.little[aria-disabled="true"] .icon { color: inherit; }
 :is(.story, [data-part="context"]) > * { max-width: 72ch; }
 /* In columns the last margin of a text is lost. */
 .story { margin-bottom: var(--m); }
@@ -614,8 +621,8 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 }
 @media (width >= 1440px) {
   .keys [data-part="later"]::after { min-width: 18px; margin-left: var(--xs); vertical-align: 1px; content: var(--KeyL, "L") / ""; }
-  .keys .asker button[aria-disabled="false"] { padding-right: 6px; }
-  .keys .asker button[aria-disabled="false"] .caps { display: flex; }
+  .keys .little:not([aria-disabled="true"]) { padding-right: 6px; }
+  .keys .little:not([aria-disabled="true"]) .caps { display: flex; }
   /* Without room beside the words it wraps out of sight. */
   .keys :is([data-part="next"], [data-part="back"]) { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; justify-content: center; gap: var(--s) var(--xs); height: 0; overflow: hidden; line-height: 34px; }
   /* "Следующий" in heavier letters of a wide font takes all of it. */
@@ -708,8 +715,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .tight button { font-size: 13px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .asker button { min-height: 28px; margin: -4px 0; }
-  .asker button::before { inset: 0; }
+  .little { min-height: 28px; margin: -4px 0; }
+  .little::before { inset: 0; }
   .tight button { min-height: 36px; }
   .keys .tight :is([data-part="next"], [data-part="back"]) { line-height: 26px; }
   .note-line { margin-bottom: var(--xs); }
@@ -833,7 +840,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .first { min-height: 24px; line-height: 20px; }
   .first::before { font-size: 17px; line-height: 24px; content: "\200b" / ""; }
   /* That line has its words 1 px below the middle. */
-  .asker button { top: 1px; }
+  .little { top: 1px; }
   body:not(.shut) :is(#name, #link, #count, #list > p) { padding-inline: var(--s); }
   .shared #count { flex: none; height: 20px; }
   .shared #name { flex: none; }

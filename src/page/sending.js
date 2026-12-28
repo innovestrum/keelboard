@@ -555,5 +555,6 @@ function clearSending() {
 
 /** A tab that is closed takes its texts along. A reload doesn't, but no browser says which of the two it is. */
 window.addEventListener("beforeunload", (event) => {
+  if (isLeavingForApp()) return;
   if (busy === "sending" || [...drafts.values()].some((draft) => !isBlank(draft))) event.preventDefault();
 });

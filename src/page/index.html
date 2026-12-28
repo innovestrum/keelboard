@@ -18,6 +18,7 @@
 <script src="/right.js" defer></script>
 <script src="/place.js" defer></script>
 <script src="/stage.js" defer></script>
+<script src="/session.js" defer></script>
 <script src="/card.js" defer></script>
 <script src="/projects.js" defer></script>
 <script src="/roles.js" defer></script>
@@ -200,6 +201,7 @@
     <div data-for="answer"><dt><kbd data-code="KeyN">N</kbd></dt><dd>{{keys.note}}</dd></div>
     <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>{{keys.later}}</dd></div>
     <div data-for="answer"><dt><kbd class="alt"></kbd> <kbd data-code="KeyE">E</kbd></dt><dd>{{keys.explain}}</dd></div>
+    <div data-for="session"><dt><kbd class="alt"></kbd> <kbd data-code="KeyO">O</kbd></dt><dd>{{keys.session}}</dd></div>
     <div data-for="answer"><dt><kbd class="erase">⌫</kbd></dt><dd>{{keys.back}}</dd></div>
     <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.archive}}</dd></div>
     <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.open}}</dd></div>
@@ -263,11 +265,12 @@
       <div class="said">
         <div class="asker">
           <p class="muted first" data-part="meta"></p>
-          <button type="button" data-part="explain">
+          <button type="button" class="little" data-part="explain">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-6.5L7 21.5v-4H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5z"/><path d="M9.7 8.4a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.2.8-1.2 1.5M12 14.4v.1"/></svg>
             <span data-part="explainWord"></span>
             <span class="caps" aria-hidden="true"><kbd></kbd><kbd></kbd></span>
           </button>
+          <span data-slot="to-session"></span>
         </div>
         <h2 class="heading" data-part="heading" tabindex="-1"></h2>
         <div data-slot="texts"></div>
@@ -336,6 +339,14 @@
   </article>
 </template>
 
+<template id="to-session">
+  <a class="little" data-part="session" title="{{session.open.how}}" hidden>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M14 4h6v6M20 4l-9 9"/></svg>
+    <span>{{session.open}}</span>
+    <span class="caps" aria-hidden="true"><kbd></kbd><kbd></kbd></span>
+  </a>
+</template>
+
 <template id="texts">
   <p class="refs" data-part="refs" hidden></p>
   <div class="story" data-part="story">
@@ -366,7 +377,10 @@
 <template id="entry">
   <div class="card">
     <div class="column thing">
-      <div class="said"><div data-slot="texts"></div></div>
+      <div class="said">
+        <div class="asker"><span data-slot="to-session"></span></div>
+        <div data-slot="texts"></div>
+      </div>
       <div class="shown"><div data-slot="shown"></div></div>
     </div>
     <div class="column answer">

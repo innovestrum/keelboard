@@ -14,6 +14,8 @@ const ASK_KEYS = ["Alt+ArrowUp", "Alt+ArrowDown", "Shift+Alt+ArrowUp", "Shift+Al
  * Chrome on Windows and Linux opens its menu with it, but asks the page first.
  */
 const EXPLAIN_KEY = "Alt+KeyE";
+/** The same: it leads out of the browser. */
+const SESSION_KEY = "Alt+KeyO";
 /** Where this browser keeps that the owner has turned them off. */
 const KEYS_OFF = "keelboard.keys-off";
 /** After such a pause in typing a key is meant for the page. */
@@ -151,6 +153,12 @@ function sendBack({ timeStamp }) {
   card.sendBack();
 }
 
+/** The link to the session of the ask that shows, also of one that has ended. */
+function sessionLink() {
+  const link = place().archive ? byId("archive-entry").querySelector("[data-part=session]") : opened?.part.session;
+  return link?.checkVisibility() ? link : null;
+}
+
 /** Only as far as the button: the next Enter is a press on it. */
 function toSending() {
   const button = byId("send-all");
@@ -208,6 +216,7 @@ function actionOf(code, control) {
   }
   if (option) return () => chooseNumber(option);
   if (code === "Backspace") return withBack() ? turnBack : null;
+  if (code === SESSION_KEY) return sessionLink() && (() => sessionLink().click());
   // On the button that sends Space stays with the pictures.
   if (code === "Space" && control !== byId("send-all") && withNextOut()) return goOn;
   const shown = stagesShown().find(({ can }) => PICTURES.get(code)?.some((use) => can.includes(use)));
@@ -380,6 +389,7 @@ function keyFromFrame(code) {
     card.showOption(option.key).focus({ preventScroll: true });
   } else if (code === "KeyL") card?.part.later.focus();
   else if (code === EXPLAIN_KEY) card?.part.explain.focus();
+  else if (code === SESSION_KEY) sessionLink()?.focus();
   else if (isShared && PROJECT_MOVES.has(code)) PROJECT_MOVES.get(code)();
   else (place().archive ? IN_ARCHIVE : AT_ASKS).get(code)?.();
   ledTo = document.activeElement;
@@ -414,7 +424,7 @@ function renderKeys() {
   byId("keys-project").replaceChildren(...(isShared ? ["; ", ...tParts(place().archive ? "keys.otherArchive" : "keys.otherProject", { shift })] : []));
   const numbers = askInHand()?.ask.options?.length ?? 0;
   byId("keys-numbers").textContent = (numbers > 1 ? `1–${numbers}` : "1") + (askInHand()?.ask.several ? ", 0" : "");
-  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...(askInHand() && nextAfter(askInHand()) ? ["next"] : []), ...stagesShown().flatMap(({ can }) => can)]);
+  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...(sessionLink() ? ["session"] : []), ...(askInHand() && nextAfter(askInHand()) ? ["next"] : []), ...stagesShown().flatMap(({ can }) => can)]);
   // Of two uses of Space the one that it has now. The other stays in its place, pale, or each choice would move the rest.
   const leads = Boolean(withNextOut());
   const isPale = { next: !leads, flip: leads, play: leads };

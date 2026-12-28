@@ -20,10 +20,13 @@ use serde_json::{json, Value};
 mod client;
 #[path = "common/computer.rs"]
 mod computer;
+#[path = "common/owner.rs"]
+mod owner;
 #[path = "common/temp.rs"]
 mod temp;
 use client::{open, reply};
 use computer::{free_port, given, is_there, send, write_program, Home, PLUGIN};
+use owner::Owner;
 
 /// It goes by files in the home folder: those that a test has put there, and `running`, which has those it has begun.
 const CLAUDE: &str = r#"#!/bin/sh
@@ -2316,4 +2319,177 @@ fn a_session_with_two_conversations_does_not_wake() {
     computer.answer("q");
     computer.stays_at(0);
     computer.is("q", "cannot", "twofoldApp");
+}
+
+// ---- the way from an ask to its session in the app (ADR-0031) ----
+
+const HOST: &str = "CLAUDE_CODE_HOST_SESSION_ID";
+const IN_APP: &str = "local_0a0f0c1e-0000-4000-8000-00000000000a";
+const ELSEWHERE: &str = "local_0b0f0c1e-0000-4000-8000-00000000000b";
+
+/// By what the page makes its link to the session of this ask.
+fn way_to(page: &Value, id: &str) -> Option<String> {
+    let mut asks = page["asks"].as_array().unwrap().iter();
+    let ask = asks.find(|ask| ask["id"].as_str().unwrap().ends_with(id));
+    let way = ask
+        .unwrap_or_else(|| panic!("no {id}: {page}"))
+        .get("appSession");
+    way.map(|way| way.as_str().unwrap().to_owned())
+}
+
+impl Computer {
+    fn way_to(&self, id: &str) -> Option<String> {
+        way_to(&self.page(), id)
+    }
+}
+
+#[test]
+fn an_ask_of_a_session_of_the_app_has_the_way_there_whatever_put_it_up() {
+    let computer = Computer::new();
+    let env = [APP[0], (HOST, IN_APP)];
+    let session = computer.session_with("Garden Shop", ONE, &env).opens();
+    let (_message, in_message) = session.asks_at_the_end("Shall I use blue?");
+    session.push("pushed");
+    let grid = computer.home.0.join("grid.html");
+    let example = r#"<script type="application/json" id="example">{}</script>"#;
+    fs::write(&grid, format!("<title>A grid</title>{example}")).unwrap();
+    let proposed = session.runs(&["template", "save", "grid", grid.to_str().unwrap()]);
+    let option = |label: &str| json!({ "label": label, "description": "" });
+    let options = [option("Red"), option("Blue")];
+    let mut call: Value = serde_json::from_str(&session.says("PermissionRequest", "")).unwrap();
+    call["tool_name"] = "AskUserQuestion".into();
+    call["tool_input"] = json!({ "questions": [{ "question": "Which colour?", "header": "B", "options": options }] });
+    let dialog = session.hook("/PermissionRequest/0/hooks/0");
+    let mut dialog = send(dialog, &call.to_string());
+    computer.until("all are up", |c| {
+        c.page()["asks"].as_array().unwrap().len() == 4
+    });
+    let page = computer.page();
+    for ask in page["asks"].as_array().unwrap() {
+        assert_eq!(ask["appSession"], IN_APP, "{ask}");
+    }
+    for id in ["pushed", &in_message, proposed["ask"].as_str().unwrap()] {
+        assert_eq!(way_to(&page, id).as_deref(), Some(IN_APP), "{id}");
+    }
+    dialog.kill().unwrap();
+    dialog.wait().unwrap();
+}
+
+#[test]
+fn an_ask_has_no_way_to_a_session_that_the_app_does_not_show() {
+    let computer = Computer::new();
+    let long = format!("{IN_APP}0");
+    let app = APP[0];
+    let cases: [(&str, &[(&str, &str)]); 9] = [
+        // Started in the shell of a session of the app, it has that one's id.
+        (
+            "terminal",
+            &[("CLAUDE_CODE_ENTRYPOINT", "cli"), (HOST, IN_APP)],
+        ),
+        (
+            "script",
+            &[app, (HOST, IN_APP), ("CLAUDE_CODE_SESSION_ATTENDED", "0")],
+        ),
+        ("without", &[app]),
+        ("empty", &[app, (HOST, "")]),
+        ("no-local", &[app, (HOST, &IN_APP[6..])]),
+        ("long", &[app, (HOST, &long)]),
+        (
+            "path",
+            &[app, (HOST, "local_../../new?q=0000-4000-8000-0000000a")],
+        ),
+        (
+            "line",
+            &[app, (HOST, "local_0a0f0c1e-0000-4000-8000-0000000000\n0")],
+        ),
+        ("other", &[app, (HOST, "javascript:alert(1)")]),
+    ];
+    for (n, (ask, env)) in cases.into_iter().enumerate() {
+        let id = ONE.replace("0001", &format!("002{n}"));
+        computer.session_with("Garden Shop", &id, env).push(ask);
+    }
+    let page = computer.page();
+    for (ask, _) in cases {
+        assert_eq!(way_to(&page, ask), None, "{ask}");
+    }
+    // What is no session of the hooks at all.
+    let body = json!({ "id": "bare", "ask": { "title": "T", "question": "Q?" } });
+    computer.post(
+        "/api/agent/push",
+        &body,
+        &["Authorization: Role engineering"],
+    );
+    assert_eq!(computer.way_to("bare"), None);
+}
+
+#[test]
+fn the_way_leads_to_the_session_that_has_the_ask_now_and_stays_once_that_is_answered() {
+    let computer = Computer::new();
+    let at = |id, host| computer.session_with("Garden Shop", id, &[APP[0], (HOST, host)]);
+    let old = at(ONE, IN_APP).opens();
+    old.push("q");
+    old.push("stays");
+    let new = at(TWO, ELSEWHERE).opens();
+    new.runs(&["take", "q"]);
+    assert_eq!(computer.way_to("q").as_deref(), Some(ELSEWHERE));
+    assert_eq!(computer.way_to("stays").as_deref(), Some(IN_APP));
+
+    computer.answer("q");
+    new.runs(&["settle", "q", "--answer", "1"]);
+    drop(new);
+    let page = computer.page();
+    let asks = page["asks"].as_array().unwrap();
+    assert!(asks.iter().any(|ask| ask["status"] == "settled"), "{page}");
+    assert_eq!(way_to(&page, "q").as_deref(), Some(ELSEWHERE));
+}
+
+/// One that was open before the program knew of this, and one that the owner has gone on with in a terminal.
+#[test]
+fn a_session_gets_its_way_with_the_next_word_in_it_and_loses_it_outside_the_app() {
+    let computer = Computer::new();
+    let mut session = computer.session_with("Garden Shop", ONE, &APP);
+    session.push("q");
+    assert_eq!(computer.way_to("q"), None);
+    session.env.push((HOST.into(), IN_APP.into()));
+    session.is_written_in("Go on");
+    assert_eq!(computer.way_to("q").as_deref(), Some(IN_APP));
+    drop(session);
+
+    let resumed = computer.begins(
+        "Garden Shop",
+        ONE,
+        &[("CLAUDE_CODE_ENTRYPOINT", "cli")],
+        "resume",
+    );
+    assert_eq!(computer.way_to("q"), None);
+    drop(resumed);
+}
+
+/// It is the app's again after that, and has the id still.
+#[test]
+fn a_session_of_the_app_that_goes_on_in_the_background_keeps_its_way() {
+    let computer = Computer::new();
+    drop(computer.session_with("Garden Shop", ONE, &[APP[0], (HOST, IN_APP)]));
+    let copy = computer
+        .session_with("Garden Shop", ONE, &BACKGROUND)
+        .opens();
+    copy.push("q");
+    assert_eq!(computer.way_to("q").as_deref(), Some(IN_APP));
+}
+
+#[test]
+fn from_outside_nobody_is_told_of_the_way() {
+    let computer = Computer::new();
+    let session = computer.session_with("Garden Shop", ONE, &[APP[0], (HOST, IN_APP)]);
+    session.push("q");
+    computer.kill();
+    let owner = Owner::of(&computer.home.0.join("data"));
+    let outside = free_port();
+    computer.start("", &[("KEELBOARD_OUTSIDE_PORT", &outside.to_string())]);
+    computer.until("the other door is open", |_| is_there(outside));
+    assert_eq!(computer.way_to("q").as_deref(), Some(IN_APP));
+    let addr = SocketAddr::from(([127, 0, 0, 1], outside));
+    let page = reply(open(addr, "GET /api/board", &[&owner.header()])).2;
+    assert_eq!(way_to(&page, "q"), None);
+    assert!(!page.to_string().contains("local_"), "{page}");
 }
