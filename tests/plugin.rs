@@ -136,6 +136,15 @@ fn the_plugin_has_the_number_of_the_program_and_users_get_the_released_one() {
     assert_eq!(marketplace["plugins"][0]["source"], expected);
 }
 
+/// The entry in the MCP registry (ADR-0023) is of the release that users get.
+#[test]
+fn the_registry_gets_the_release_that_the_marketplace_names() {
+    let marketplace = json_in(".claude-plugin/marketplace.json");
+    let released = marketplace["plugins"][0]["source"]["ref"].clone();
+    let version = json_in("server.json")["version"].clone();
+    assert_eq!(released, format!("v{}", version.as_str().unwrap()));
+}
+
 /// The pane (ADR-0030). What is in the module `plugin/tests/` drives, with a Claude Code that CI fetches.
 #[test]
 fn the_module_is_named_beside_the_hooks_and_is_there() {
