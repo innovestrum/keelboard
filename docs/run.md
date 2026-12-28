@@ -103,7 +103,7 @@ It tries the door at this computer's own address in the network, as a program el
 
 The archive says of each answer when it came, from where and how: "today, 09:12 · on the board's computer · the page in Chrome, Mac". One that a program sent by a direct call is marked, in the archive and while the ask is still open; then "This is my answer" and "Send" confirm it, or you give another one. Answers from before this was written down say "where from and how isn't known". The board keeps no address, and of the browser only that short name ([ADR-0020](decisions/0020-trace-of-an-answer.md)).
 
-An answer that you gave elsewhere can be put here by the agent that asked. The archive then says "relayed by the agent engineering", with your words, the place where you said it, or both. If you never said so, reopen the ask ([ADR-0021](decisions/0021-relayed-answer.md)). The same goes for "tomorrow" or "not now" in the chat: the ask is then under "For later", and says which agent has put it there, with your words.
+An answer that you gave elsewhere can be put here by the agent that asked. The archive then says "relayed by the agent engineering", with your words, the place where you said it, or both. If you never said so, reopen the ask ([ADR-0021](decisions/0021-relayed-answer.md)). The same goes for "tomorrow" in the chat: the ask is then under "For later", and says which agent has put it there, with your words.
 
 **It shows slips, and stops nobody.**
 

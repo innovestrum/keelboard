@@ -74,7 +74,7 @@ fn takes_off(board: &Served, id: &str, text: &str) {
     let command = board.command("engineering", &["hook", "chat-went-on"]);
     let (reply, err) = ended(given(command, &prompt(text).to_string()));
     let told = format!(
-        "Your question is off the owner's board, as they have written here. Only if they put it off, `relay` it \
+        "Your question is off the owner's board. Only if they will answer it within days, `relay` puts it back, \
          with `later` and a `quote`: id {id}, version 2."
     );
     let told = json!({ "hookEventName": "UserPromptSubmit", "additionalContext": told });
