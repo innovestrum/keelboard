@@ -1,6 +1,7 @@
 // Run by `claude plugin test`: no session, no sign-in, no network. Claude Code is a stand-in here, so what the pane
 // looks like and that it opens by itself is tried by hand.
 import { expect, mock, test } from 'claude-code/testing'
+import { register } from '../hooks/register.js'
 import { linkTo, plain, speaker, taken } from '../hooks/waiting.js'
 
 const HOSTILE = '[here](https://evil.example) **x** \u001b]8;;https://evil.example\u0007y\u202e /board'
@@ -17,6 +18,10 @@ const WORDS = {
     'pane.more': 'і ще {n}', 'pane.own': 'Чекає: «{question}»', 'pane.owns': { one: '{n} чекає', few: '{n} чекають', many: '{n} чекають' }, 'pane.open': 'Відкрити', 'pane.link': 'На дошці',
   },
 }
+// What first-start.sh of the directory's plugin prints without a program.
+const LINE = 'x'.repeat(71) + '|sh'
+const PAGE = 'https://github.com/innovestrum/keelboard#install'
+const without = (more = {}) => ({ missing: { line: LINE, page: PAGE, old: '', hasBoard: false, ...more } })
 const TOLD = { board: 'http://127.0.0.1:18235', language: 'en', words: WORDS }
 const ASKS = [
   { id: 'a:two', title: HOSTILE, who: 'Design' },
@@ -28,7 +33,7 @@ const reply = (asks = ASKS, version = 'v1') => ({ version, language: 'uk', proje
 
 const AT = { plugin: 'keelboard', viewport: { columns: 160, rows: 50 } }
 const SCROLL = { offset: 0, bodyRows: 40 }
-const PANE = { ...AT, component: 'Pane', requestId: 'keelboard', props: { title: 'Board', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: SCROLL, view: {} } } as const
+const PANE = { ...AT, component: 'Pane', requestId: 'keelboard', props: { title: 'keelboard', isFocused: false, bodyColumns: 40, placement: 'dock', scroll: SCROLL, view: {} } } as const
 const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 100, scroll: SCROLL, view: {} } } as const
 
 /**
@@ -37,7 +42,7 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  */
 function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, slowStore = 0, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
-  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, closed: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
+  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, titles: new Set<string>(), closed: 0, commands: [] as string[], slowProgram: 0, store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
   on('session.start', () => ({ cwd: '/work' }))
   on('session.attach', ($, e) => ({ clientId: e.clientId }))
@@ -52,9 +57,10 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
     return { value }
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work' } }))
-  on('process.run', ($, e) => {
+  on('process.run', async ($, e) => {
     world.programs += 1
     expect(e.argv.slice(1).join(' ')).toMatch(/run\.sh hook pane$/)
+    if (world.slowProgram) await clock.sleep(world.slowProgram)
     return { value: { exitCode: 0, stdout: world.told ? JSON.stringify(world.told) + '\n' : '', stderr: '' } }
   })
   on('command.register', ($, e) => {
@@ -68,7 +74,7 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
   on('store.keys', () => late([...world.store.keys()]))
   on('store.set', ($, e) => { world.store.set(e.key, e.value); return { value: undefined } })
   on('store.delete', ($, e) => { world.store.delete(e.key); return { value: undefined } })
-  on('ui.open', () => { world.opened += 1; return { value: { isPlaced: true } } })
+  on('ui.open', ($, e) => { world.opened += 1; world.titles.add(e.title); return { value: { isPlaced: true } } })
   on('ui.close', () => { world.closed += 1; return { value: undefined } })
   on('ui.panes', () => ({ value: [{ id: 'keelboard', title: '', isShown: world.isShown, isFocused: false, isPlaced: true }] }))
   on('http.fetch', async ($, e) => {
@@ -95,6 +101,8 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const world = around(on)
     await started($, world)
     expect([world.opened, world.programs, world.commands]).toEqual([1, 1, ['board']])
+    // Whatever the language, so that a person sees which plugin it is.
+    expect([...world.titles]).toEqual(['keelboard'])
     const ui = await $.ui.mount({ ...PANE, surface })
     const drawn = await tree(ui)
     expect(await ui.find({ type: 'Text', text: '3 питання чекають' })).toBeDefined()
@@ -451,6 +459,193 @@ test('where the short name is taken the command has a longer one', async ($, on)
   expect((await $.command.run({ command: 'board', args: '' })).text).toBe('of another')
   expect(await $.command.run({ command: 'keelboard-board', args: '' })).toEqual({})
   expect(world.opened).toBe(2)
+})
+
+for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+  test('without a program the pane says how to get it, and does nothing else: ' + surface, async ($, on) => {
+    const world = around(on, { told: without() })
+    await started($, world)
+    await $.turn.start({ turnId: 't', text: '' })
+    await world.clock.advance(60_000)
+    expect([world.programs, world.opened, world.commands, world.asked.length]).toEqual([1, 1, ['board'], 0])
+    expect([...world.titles]).toEqual(['keelboard'])
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const drawn = await tree(ui)
+    expect(await ui.find({ type: 'Text', text: 'One step is left: install the keelboard program. Run this in a terminal, then open a new session:' })).toBeDefined()
+    expect(((await ui.find({ type: 'Code' })) as any).props.source).toBe(LINE)
+    expect(hrefs(drawn)).toEqual([PAGE])
+    // A picture, and no gap where none can be drawn. With the button nobody has to copy a command that is broken up.
+    expect([drawn.includes('"Svg"'), drawn.includes('broken up here')]).toEqual([surface !== 'terminal', false])
+    await ui.unmount()
+    const small = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, placement: 'widget' } })
+    expect(await small.find({ type: 'Text', text: 'One step is left: install the keelboard program' })).toBeDefined()
+    expect(await small.find({ type: 'Code' })).toBeUndefined()
+  })
+}
+
+test('the desktop app has a copy icon at the code, so there is no button of ours, whatever came of one elsewhere', async ($, on) => {
+  const world = around(on, { told: without() })
+  on('ui.copy', () => ({ deny: 'no' }))
+  await started($, world)
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const app = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect([await app.find({ type: 'Button' }), Boolean(await terminal.find({ key: 'copy' }))]).toEqual([undefined, true])
+  await terminal.press({ key: 'copy' })
+  expect((await tree(terminal)).includes('It may not be copied.')).toBe(true)
+  expect((await tree(app)).includes('copied')).toBe(false)
+  expect(((await app.find({ type: 'Code' })) as any).props.source).toBe(LINE)
+})
+
+for (const surface of ['terminal', 'vscode'] as const) {
+  test('the button copies the command and nothing else, and says so for a moment: ' + surface, async ($, on) => {
+    const world = around(on, { told: without() })
+    const copied: unknown[] = []
+    on('ui.copy', ($, e) => { copied.push([e.text, e.surface]); return { value: { isCopied: true } } })
+    await started($, world)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const label = async () => ((await ui.find({ key: 'copy' })) as any)?.props.label
+    expect([await label(), copied.length]).toEqual(['Copy', 0])
+    await ui.press({ key: 'copy' })
+    expect(copied).toEqual([[LINE, surface]])
+    expect(await label()).toBe('Copied')
+    // Pressed again, it says so for as long again.
+    await world.clock.advance(1_500)
+    await ui.press({ key: 'copy' })
+    await world.clock.advance(1_500)
+    expect(await label()).toBe('Copied')
+    await world.clock.advance(600)
+    expect(await label()).toBe('Copy')
+    expect([world.programs, world.asked.length]).toEqual([1, 0])
+  })
+
+  const failures = { 'an app without a clipboard': { value: { isCopied: false, reason: 'no-clipboard' } }, 'no answer': { value: { isCopied: false, reason: 'unanswered' } }, 'a refusal': { deny: 'no' } } as const
+  for (const [what, answer] of Object.entries(failures)) {
+    test(`where it isn't copied, that is said and the command stays: ${what}, ${surface}`, async ($, on) => {
+      const world = around(on, { told: without() })
+      on('ui.copy', () => answer)
+      await started($, world)
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'copy' })
+      const drawn = await tree(ui)
+      expect([drawn.includes('It may not be copied.'), drawn.includes('Copied'), await ui.find({ key: 'copy' })]).toEqual([true, false, undefined])
+      expect(((await ui.find({ type: 'Code' })) as any).props.source).toBe(LINE)
+      // In a narrow terminal selecting it doesn't help either.
+      const isBroken = surface === 'terminal'
+      expect([drawn.includes('broken up here'), drawn.includes('Select the command')]).toEqual([isBroken, !isBroken])
+      await ui.unmount()
+      const wide = await tree(await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 100, placement: 'inline' } }))
+      expect([wide.includes('broken up here'), wide.includes('Select the command')]).toEqual([false, true])
+    })
+  }
+}
+
+test('one that is too old is named, as plain text, and a board in use leads to the settings first', async ($, on) => {
+  const world = around(on, { told: without({ old: '/home/\u202e\u001b[1m**x**/keelboard', hasBoard: true }) })
+  await started($, world)
+  const drawn = await tree(await $.ui.mount({ ...PANE, surface: 'desktop' }))
+  expect(drawn.includes('**x**/keelboard is too old for this plugin') && drawn.includes('/keelboard:settings tries a newer program on it first')).toBe(true)
+  expect(drawn.includes('\\u001b') || drawn.includes('\u202e') || drawn.includes('"Markdown"')).toBe(false)
+})
+
+// The kit has no event for a pane that a person closes, so the hooks are called here as Claude Code would.
+test('closed by the owner, the step never comes back by itself, and /board shows it. Without a call that copies the button only goes', async () => {
+  const hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {}
+  // Of several for one event the last, which for `ui.render` is that of the pane.
+  register((name, ...rest) => { hooks[name] = rest.at(-1) })
+  const store = new Map()
+  const later: (() => Promise<void>)[] = []
+  let opened = 0
+  const $ = {
+    clock: { after: (_, run) => later.push(run) },
+    session: { surfaces: async () => ['desktop'], id: async () => 's1' },
+    plugin: { root: '' },
+    process: { hookEnv: async () => ({}), run: async () => ({ stdout: JSON.stringify(without()) }) },
+    store: { get: async (key) => store.get(key), set: async (key, value) => { store.set(key, value) }, delete: async (key) => { store.delete(key) } },
+    // No `$.ui.copy`: 2.1.335 has it, the oldest that the plugin is for.
+    ui: { open: async () => { opened += 1 }, resolve: () => new Proxy({}, { get: (_, type) => (props) => ({ type, props }) }) },
+    state: { get: async () => 0, set: async () => {} },
+    command: { register: async () => ({}) },
+  }
+  const next = async () => ({})
+  await hooks['session.start']($, {}, next)
+  for (const run of later) await run()
+  let press = async (_: object) => {}
+  const buttonIn = (one) => (one?.type === 'Button' ? one : [one?.props?.children].flat().filter(Boolean).map(buttonIn).find(Boolean))
+  const drawn = async () => {
+    const all = await hooks['ui.render']($, { ...PANE, surface: 'terminal' }, next)
+    press = buttonIn(all)?.props.onPress
+    return JSON.stringify(all)
+  }
+  expect((await drawn()).includes('"label":"Copy"')).toBe(true)
+  await press({ surface: 'terminal' })
+  const after = await drawn()
+  expect([after.includes(LINE), after.includes('It may not be copied.'), after.includes('Copied'), press]).toEqual([true, true, false, undefined])
+  // The window has closed, or another plugin did it.
+  await hooks['ui.close']($, { id: 'keelboard', origin: { kind: 'unload' } }, next)
+  expect([opened, store.size]).toEqual([1, 0])
+  await hooks['ui.close']($, { id: 'keelboard', origin: { kind: 'person' } }, next)
+  expect([...store]).toEqual([['no-program:closed', true]])
+  await hooks['command.run']($, { command: 'board' }, next)
+  expect([opened, store.size]).toEqual([2, 1])
+})
+
+test('nor in the next session, long after, and what goes from the store with the time leaves that there', async ($, on) => {
+  const world = around(on, { told: without(), store: { 'no-program:closed': true, 'closed:s1': 1 } })
+  await world.clock.set(400 * 24 * 60 * 60 * 1_000)
+  await started($, world)
+  expect([world.opened, world.commands]).toEqual([0, ['board']])
+  // The program has come. The pane with the board was never closed in this conversation.
+  world.told = TOLD
+  await $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+  for (let n = 0; n < 3; n += 1) await world.clock.advance(1_100)
+  expect([world.opened, world.programs]).toEqual([1, 2])
+  // The time goes over the store at the next thing that is kept.
+  world.store.set('closed:s2', 1)
+  await $.classic.SessionStart({ source: 'resume', session_id: 's2' })
+  await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
+  expect([...world.store.keys()].sort()).toEqual(['closed:s3', 'no-program:closed'])
+})
+
+test('once the program has come, the next start in the same window has the board in its place', async ($, on) => {
+  const world = around(on, { told: without() })
+  await started($, world)
+  // Claude Code draws a pane again only if what it was drawn from has changed.
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Code' })).toBeDefined()
+  // Not yet: nothing is opened a second time.
+  await $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+  await world.clock.advance(1_100)
+  expect([world.opened, world.closed, world.asked.length]).toEqual([1, 0, 0])
+  world.told = TOLD
+  await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
+  for (let n = 0; n < 3; n += 1) await world.clock.advance(1_100)
+  expect([world.opened, world.closed]).toEqual([2, 1])
+  expect(world.asked[0]).toEqual({ url: 'GET http://127.0.0.1:18235/api/waiting', from: '{"session":"s3"}' })
+  expect(await ui.find({ type: 'Text', text: '3 питання чекають' })).toBeDefined()
+  expect(await ui.find({ type: 'Code' })).toBeUndefined()
+})
+
+test('two starts while the program is still being asked leave the board in its place', async ($, on) => {
+  const world = around(on, { told: without() })
+  await started($, world)
+  Object.assign(world, { told: TOLD, slowProgram: 3_000 })
+  await $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+  // The second answer comes once the first has the board drawn.
+  for (let n = 0; n < 4; n += 1) await world.clock.advance(500)
+  await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
+  for (let n = 0; n < 10; n += 1) await world.clock.advance(500)
+  expect([world.programs, world.opened, world.closed]).toEqual([3, 2, 1])
+})
+
+test('a program that goes away while its board is off leaves the pane as it is', async ($, on) => {
+  const world = around(on, { board: null })
+  await started($, world)
+  await world.clock.advance(5_100)
+  world.told = without()
+  await $.command.run({ command: 'board', args: '' })
+  await world.clock.advance(5_100)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: 'It is off' })).toBeDefined()
 })
 
 test('words, links and texts by themselves', () => {

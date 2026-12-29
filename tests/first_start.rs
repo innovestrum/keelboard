@@ -439,6 +439,21 @@ fn a_program_that_is_there_is_named_and_left() {
     fs::remove_dir_all(parent).unwrap();
 }
 
+/// The program comes by itself, so the pane beside the chat has nothing to ask of the user (ADR-0030).
+#[test]
+fn the_pane_says_nothing_of_a_missing_program_and_fetches_none() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    let run = format!("{PLUGIN}/run.sh");
+    let pane = || new.with_plugin(new.0.command(&shop, "/bin/sh", &[&run, "hook", "pane"]));
+    assert_eq!(given(pane(), "").0, Value::Null);
+    new.write("bin/keelboard", "#!/bin/sh\nexit 2\n");
+    assert_eq!(given(pane(), "").0, Value::Null);
+    sleep(Duration::from_millis(500));
+    assert_eq!(new.asked(), [""; 0]);
+    assert!(!new.at("plugin data").exists());
+}
+
 #[test]
 fn a_folder_that_cannot_be_written_is_the_reason() {
     let new = Fresh::new();

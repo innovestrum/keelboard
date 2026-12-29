@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 594" width="800" height="594" role="img" aria-labelledby="t d">
+  <title id="t">One place for every question</title>
+  <desc id="d">Without keelboard, two questions get lost in chats, and a third agent gets no answer and decides alone. With keelboard, all three questions wait on one board. You answer them, and the agents go on.</desc>
+  <defs>
+    <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
+      <stop offset="0" stop-color="#1d2e51"/>
+      <stop offset="1" stop-color="#0f1c34"/>
+    </linearGradient>
+  </defs>
+  <style>
+    /* Text never moves or hides. Base styles are the final frame; every animation shares one 16s loop:
+       lost 0.6s, asked 3.4s, answered 6.4s to 8.6s, then the finished picture for 6s. */
+    text { font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: #f3f7fc; }
+    .soft { fill: #b9c8e2; } .owner { fill: #f0bd68; } .agent { fill: #a9c4f5; } .drift { fill: #ff9d8c; } .ok { fill: #8ee0bb; } .ink { fill: #241a0b; }
+    .b { font-weight: 700; }
+    .lit { stroke-dasharray: 100 100; }
+    .lost { animation: lost 16s linear infinite; }
+    @keyframes lost { 0%, 4% { opacity: 0; } 8%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .ask { animation: ask 16s linear infinite; }
+    @keyframes ask { 0%, 21% { stroke-dashoffset: 100; opacity: 1; } 30%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    .on { animation: on 16s linear infinite; }
+    @keyframes on { 0%, 29% { opacity: 0; } 32%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .a1 { animation: a1 16s linear infinite; }
+    @keyframes a1 { 0%, 40% { opacity: 0; } 43%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .a2 { animation: a2 16s linear infinite; }
+    @keyframes a2 { 0%, 46% { opacity: 0; } 49%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .a3 { animation: a3 16s linear infinite; }
+    @keyframes a3 { 0%, 52% { opacity: 0; } 55%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="1" y="1" width="798" height="592" rx="22" fill="url(#sea)" stroke="#3a527f"/>
+
+  <!-- ===== without: three chats ===== -->
+  <text x="36" y="54" font-size="24" class="b">Without keelboard</text>
+  <g fill="#16243f" stroke="#4d6592" stroke-width="2">
+    <rect x="36" y="76" width="234" height="150" rx="14"/>
+    <rect x="283" y="76" width="234" height="150" rx="14"/>
+    <rect x="530" y="76" width="234" height="150" rx="14"/>
+  </g>
+  <!-- the messages around each question -->
+  <path d="M54,98 H214 M54,114 H180 M54,168 H232 M54,184 H200 M301,98 H470 M301,114 H494 M301,168 H440 M301,184 H480 M548,98 H700 M548,114 H740 M548,168 H728 M548,184 H690" fill="none" stroke="#4d6592" stroke-width="6" stroke-linecap="round"/>
+  <g class="lost" fill="none" stroke="#ff9d8c" stroke-width="3">
+    <rect x="40" y="124" width="226" height="34" rx="8"/>
+    <rect x="287" y="124" width="226" height="34" rx="8"/>
+    <rect x="534" y="124" width="226" height="34" rx="8"/>
+  </g>
+  <text x="153" y="148" font-size="20" text-anchor="middle">Who pays for delivery?</text>
+  <text x="400" y="148" font-size="20" text-anchor="middle">Is this basket good?</text>
+  <text x="647" y="148" font-size="20" text-anchor="middle">Remove guest orders?</text>
+  <text x="153" y="213" font-size="20" text-anchor="middle" class="drift">you didn’t see it</text>
+  <text x="400" y="213" font-size="20" text-anchor="middle" class="drift">you didn’t see it</text>
+  <text x="647" y="213" font-size="20" text-anchor="middle" class="drift">it decided without you</text>
+  <path d="M36,256 H764" stroke="#4d6592" stroke-width="2"/>
+
+  <!-- ===== with: one board ===== -->
+  <text x="36" y="302" font-size="24" class="b">With keelboard</text>
+  <g fill="none" stroke="#4d6592" stroke-width="3">
+    <path d="M134,363 H206"/><path d="M134,429 H206"/><path d="M134,495 H206"/>
+  </g>
+  <g fill="none" stroke="#a9c4f5" stroke-width="4">
+    <path class="ask lit" pathLength="100" d="M134,363 H206"/>
+    <path class="ask lit" pathLength="100" d="M134,429 H206"/>
+    <path class="ask lit" pathLength="100" d="M134,495 H206"/>
+  </g>
+  <g fill="#a9c4f5">
+    <rect x="36" y="343" width="98" height="40" rx="20"/>
+    <rect x="36" y="409" width="98" height="40" rx="20"/>
+    <rect x="36" y="475" width="98" height="40" rx="20"/>
+  </g>
+  <g font-size="20" text-anchor="middle">
+    <text x="85" y="370" class="b ink">agent</text>
+    <text x="85" y="436" class="b ink">agent</text>
+    <text x="85" y="502" class="b ink">agent</text>
+  </g>
+
+  <rect x="206" y="320" width="558" height="218" rx="16" fill="#16243f" stroke="#9fb6e0" stroke-width="3"/>
+  <g fill="#263963" stroke="#4d6592" stroke-width="2">
+    <rect x="222" y="336" width="526" height="54" rx="10"/>
+    <rect x="222" y="402" width="526" height="54" rx="10"/>
+    <rect x="222" y="468" width="526" height="54" rx="10"/>
+  </g>
+  <g class="on" fill="none" stroke="#a9c4f5" stroke-width="3">
+    <rect x="222" y="336" width="526" height="54" rx="10"/>
+    <rect x="222" y="402" width="526" height="54" rx="10"/>
+    <rect x="222" y="468" width="526" height="54" rx="10"/>
+  </g>
+  <g fill="#f0bd68" fill-opacity=".16" stroke="#f0bd68" stroke-width="3">
+    <rect class="a1" x="222" y="336" width="526" height="54" rx="10"/>
+    <rect class="a2" x="222" y="402" width="526" height="54" rx="10"/>
+    <rect class="a3" x="222" y="468" width="526" height="54" rx="10"/>
+  </g>
+  <g font-size="21">
+    <text x="242" y="370">Who pays for delivery?</text>
+    <text x="242" y="436">Is this basket good?</text>
+    <text x="242" y="502">Remove guest orders?</text>
+  </g>
+  <g font-size="21" text-anchor="end">
+    <text x="730" y="370" class="b owner">you: the customer</text>
+    <text x="730" y="436" class="b owner">you: yes, use it</text>
+    <text x="730" y="502" class="b owner">you: no, keep them</text>
+  </g>
+  <text x="485" y="571" font-size="21" text-anchor="middle" class="b ok">nothing is lost, and the agents go on</text>
+</svg>

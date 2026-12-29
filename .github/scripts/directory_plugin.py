@@ -2,8 +2,8 @@
 
     directory_plugin.py        after each change in plugin/. test_directory_plugin.py is red without it
 
-The two differ in how the program gets to the computer, and in nothing else. All that is in plugin/ goes over as it is,
-but for what LEFT_OUT and `made` name. What is written by hand in directory-plugin/ stays: the files in OWN, OWN_FIELDS
+The two differ in how the program gets to the computer, and in nothing else but the README with its pictures. All that is
+in plugin/ goes over as it is, but for what LEFT_OUT and `made` name, and PICTURES come from the main README's. What is written by hand in directory-plugin/ stays, and so does the clip that examples/show.mjs makes: the files in OWN, OWN_FIELDS
 of the manifest, and the last part of the skill `settings`.
 Stdlib only.
 """
@@ -17,7 +17,8 @@ OURS = ROOT / "plugin"
 THEIRS = ROOT / "directory-plugin"
 # What fetches the program, and what only we need.
 LEFT_OUT = {"get.sh", "program.txt", "tests/pane.test.ts"}
-OWN = {"README.md", "first-start.sh", "install.txt"}
+OWN = {"README.md", "first-start.sh", "install.txt", "assets/show.svg"}
+PICTURES = ("assets/logo.svg", "assets/one-place.svg", "assets/bridge.svg")
 MANIFEST = ".claude-plugin/plugin.json"
 OWN_FIELDS = ("description", "homepage")
 SERVER = ".mcp.json"
@@ -88,7 +89,7 @@ def made(ours=OURS, theirs=THEIRS):
     """{path: its bytes} of all that isn't written by hand."""
     if missing := LEFT_OUT - files(ours):
         raise ValueError(f"not in plugin/ any more: {', '.join(sorted(missing))}")
-    found = {}
+    found = {path: (ROOT / path).read_bytes() for path in PICTURES}
     for path in files(ours) - LEFT_OUT - OWN:
         body = (ours / path).read_bytes()
         own = theirs / path

@@ -10,7 +10,7 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[path = "common/computer.rs"]
 mod computer;
@@ -63,6 +63,21 @@ impl Fresh {
     fn opens(&self, folder: &Path) -> Option<String> {
         let (said, _) = given(self.hook(folder, "SessionStart"), "{}");
         said["systemMessage"].as_str().map(str::to_owned)
+    }
+
+    /// As the module asks for what the pane beside the chat shows.
+    fn pane(&self, folder: &Path) -> Command {
+        let run = format!("{PLUGIN}/run.sh");
+        let mut pane = self.0.command(folder, "/bin/sh", &[&run, "hook", "pane"]);
+        let path = format!("{}:/usr/bin:/bin", self.at("bin").display());
+        pane.env("PATH", path)
+            .env("CLAUDE_PLUGIN_DATA", self.at("plugin data"));
+        pane
+    }
+
+    /// What of the program is missing, by the pane.
+    fn missing(&self, folder: &Path) -> Value {
+        given(self.pane(folder), "").0["missing"].take()
     }
 
     fn asked_nobody(&self) {
@@ -142,6 +157,9 @@ fn a_program_that_is_too_old_is_named_once_and_left() {
         let named = format!("keelboard: {} is too old for", new.at(path).display());
         assert!(told.starts_with(&named) && has_the_line(&told), "{told}");
         assert!(!told.contains("/keelboard:settings"), "{told}");
+        let missing = new.missing(&shop);
+        assert_eq!(missing["old"], new.at(path).to_str().unwrap());
+        assert_eq!(missing["hasBoard"], false);
         assert_eq!(new.opens(&shop), None, "a second time");
         assert_eq!(fs::read_to_string(new.at(path)).unwrap(), older);
         new.asked_nobody();
@@ -173,6 +191,35 @@ fn where_there_is_a_board_an_old_program_leads_to_the_settings_first() {
         assert!(has_the_line(&told), "{told}");
         let said = told.contains("/keelboard:settings");
         assert_eq!(said, leads_there, "{program}, {board}: {told}");
+        assert_eq!(new.missing(&shop)["hasBoard"], leads_there, "{program}");
+    }
+}
+
+/// In each session: that it was closed is for the module to know. And the line in the chat isn't used up by it.
+#[test]
+fn the_pane_gets_the_line_and_where_it_is_explained() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    let page =
+        "https://github.com/innovestrum/keelboard/blob/main/directory-plugin/README.md#install";
+    let all = json!({ "line": LINE.trim_end(), "page": page, "old": "", "hasBoard": false });
+    assert_eq!(new.missing(&shop), all);
+    assert!(new.opens(&shop).is_some());
+    assert_eq!(new.missing(&shop), all);
+    let readme = fs::read_to_string(format!("{PLUGIN}/README.md")).unwrap();
+    assert!(readme.contains("\n## Install\n"));
+    new.asked_nobody();
+
+    for (name, value) in [
+        ("CLAUDE_CODE_SESSION_ATTENDED", "0"),
+        ("CLAUDE_CODE_ENTRYPOINT", "sdk-cli"),
+        ("CLAUDE_CODE_REMOTE", "true"),
+        ("CLAUDE_JOB_DIR", "/x"),
+        ("KEELBOARD_PANE", "off"),
+    ] {
+        let mut pane = new.pane(&shop);
+        pane.env(name, value);
+        assert_eq!(given(pane, "").0, Value::Null, "{name}");
     }
 }
 

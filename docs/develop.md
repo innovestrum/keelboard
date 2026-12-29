@@ -38,7 +38,7 @@ The module of the plugin has tests of its own, for which Claude Code brings the 
 claude --plugin-dir ./plugin          # with the installed keelboard plugin off, and the new program first in the PATH
 ```
 
-**After each change in `plugin/`** make the plugin for Claude's plugin directory anew ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). `pr-check` is red without it. Its README, `first-start.sh`, `install.txt`, the description and the last part of its `/keelboard:settings` are written by hand, in `directory-plugin/`:
+**After each change in `plugin/`,** or in one of the three pictures that go over as well (`assets/logo.svg`, `one-place.svg`, `bridge.svg`), make the plugin for Claude's plugin directory anew ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). `pr-check` is red without it. Its README, `first-start.sh`, `install.txt`, the description and the last part of its `/keelboard:settings` are written by hand, in `directory-plugin/`:
 
 ```sh
 python3 .github/scripts/directory_plugin.py
@@ -130,13 +130,13 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/asker.rs`, `src/store/whose.rs`, `src/session.rs`, `src/client/identity.rs` | Whose an ask is and who is told of its answer: the rule, the board's side of it, which sessions of Claude Code there are, and what a call says of itself ([ADR-0026](decisions/0026-roles-and-sessions.md)) |
 | `src/project.rs`, `src/project/` | Which project a folder is, which board it is on, and starting and stopping that ([ADR-0025](decisions/0025-one-board-for-all-projects.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)); `upgrade.rs` gives it a newer program ([ADR-0027](decisions/0027-upgrade-of-a-board-in-use.md)) |
 | `src/hook.rs`, `src/hook/`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, with the skill `/keelboard:settings`, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0032](decisions/0032-a-question-in-the-chat-is-answered-there.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)) |
-| `plugin/hooks/register.js`, `plugin/hooks/waiting.js`, `src/hook/pane.rs`, `src/api/waiting.rs` | What waits, beside the chat: the module that Claude Code runs and what can be tested without it, where the board is, and the route ([ADR-0030](decisions/0030-beside-the-chat.md)) |
+| `plugin/hooks/register.js`, `plugin/hooks/waiting.js`, `plugin/hooks/no-program.js`, `src/hook/pane.rs`, `src/api/waiting.rs` | What waits, beside the chat: the module that Claude Code runs and what can be tested without it, what it says without a program, where the board is, and the route ([ADR-0030](decisions/0030-beside-the-chat.md)) |
 | `src/wake.rs`, `src/wake/claude.rs`, `src/wake/copy.rs` | Has a closed session go on once the owner has answered: when, at most once, the calls of `claude`, and the end of one of the desktop app ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)). A debug build takes `KEELBOARD_TEST_WAKE` from `tests/wake.rs`: shorter times, and a step at which it ends |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page. `examples/show.mjs` makes the README's pictures of it |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs, the releases and their texts |
 | `plugin/get.sh`, `plugin/program.txt`, `plugin/first-start.sh` | Fetches the ready-made program, the one version and the checksums that it takes, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
-| `directory-plugin/`, `.github/scripts/directory_plugin.py`, `install.sh` | The plugin for Claude's plugin directory, which downloads nothing, what makes it out of `plugin/`, and the script behind the line that it shows. **That line leads to `install.sh` on `main`: a user's next install has what is merged** ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)) |
+| `directory-plugin/`, `.github/scripts/directory_plugin.py`, `install.sh` | The plugin for Claude's plugin directory, which downloads nothing, what makes it out of `plugin/` and three of our pictures, and the script behind the line that it shows. **That line leads to `install.sh` on `main`: a user's next install has what is merged** ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 
@@ -170,7 +170,7 @@ The README is for somebody who has never heard of keelboard: common words, short
 - No text under 18 px at a width of 800, or a phone can't show it. `terminal` and `desktop` stand side by side, 400 px each, and one below the other on a phone: there it is 14 px at a width of 460.
 - **`terminal` and `desktop` show Claude Code** in keelboard's own colours, without its logo. The words of the pane, the line and the group "Waits in the chat" are those of `src/page/words/en.json`, so a change of these, or of what `plugin/hooks/register.js` draws, changes both. `terminal` shows what the owner decides on the board, `desktop` what they have to do first and say in the chat ([ADR-0032](decisions/0032-a-question-in-the-chat-is-answered-there.md)). Both work in the terminal and in the app, but for the link to the session, which only one of the app has.
 
-**`assets/show*.svg` are the real page,** five questions of the [examples](agents.md#examples-to-try), one after the other, for 5.5 seconds each. A change that can be seen in them brings new ones. `node examples/show.mjs http://127.0.0.1:8099` makes all four, light and dark, wide and phone, in two minutes or more. In them every ask is from "just now", also if it isn't.
+**`assets/show*.svg` are the real page,** five questions of the [examples](agents.md#examples-to-try), one after the other, for 5.5 seconds each. A change that can be seen in them brings new ones. `node examples/show.mjs http://127.0.0.1:8099` makes all four, light and dark, wide and phone, and [the plugin's](#the-readme-and-its-pictures-of-the-directorys-plugin) as a fifth, in two minutes or more. In them every ask is from "just now", also if it isn't.
 
 - **They are screenshots inside an SVG,** as lossless WebP in `data:` addresses. In an `<img>` on GitHub they show in Chrome, Firefox and Safari's WebKit (tried 2026-12-27). Opened by itself at `raw.githubusercontent.com`, the file has a sign for a missing picture and the five words: there the `Content-Security-Policy` counts. CSS fades from one to the next. A GIF or an animated WebP can't stand still for a reader who wants no motion: here the first question does. Each file has to stay below 512 KiB, so what a picture has in common with the first one and the one before it is left out, as far as that is a whole rectangle.
 - **Text fades here,** with its picture and in 0.4 seconds, and is as small as on the page: the exceptions to the rules above. The five words below the pictures stay, and only the dot goes on. In the second one the two leaves of the gate and its slider move, in the third the frame goes from week to week, in the fourth it gets dark, and in the fifth the dot goes along the tops of the bars. The frame and the dot come to rest on the recommended option. `show.mjs` draws the gate, the frame and the dot itself.
@@ -181,7 +181,17 @@ The README is for somebody who has never heard of keelboard: common words, short
 
 In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says. The addresses in the `<source>` are whole, because sites that copy the README mend the `src` of an `<img>` but not a `srcset`: so on a branch only the light wide picture is the branch's own, the other three are `main`'s.
 
-**`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in:
+### The README and its pictures of the directory's plugin
+
+Claude's plugin directory shows `directory-plugin/README.md` as the text of the listing. What [its checklist](https://claude.com/docs/plugins/pre-submission-checklist) wants of the pictures, tests hold:
+
+- **Each stands in `directory-plugin/assets/` and in Markdown's own way,** `![…](assets/logo.svg)`. So there is no `<picture>`, and one version for light and dark.
+- **Every file that is no PNG, JPEG, GIF, WebP or font stays below 256 KiB,** and an SVG is a text there. So its clip, `show.svg`, has three of the five questions, place, movement and colour, light and wide only, 16.5 seconds, and 256 colours for each picture. That makes 225 KiB. `show.mjs` draws it out of the shots for `show-light.svg`.
+- **Three are copies** out of `assets/`, made by `directory_plugin.py`: change them there.
+
+### The sign
+
+**`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in. `plugin/hooks/no-program.js` has it letter for letter, and a test compares them:
 
 ```sh
 rsvg-convert -w 64 assets/icon.svg -o src/mcp/icon.png                      # to MCP clients (ADR-0016)

@@ -184,7 +184,7 @@ claude plugin install keelboard@keelboard
 
 ### What waits, beside the chat
 
-In every session a pane "Board" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing. Below them the pane names the other sessions that wait in their chats. A dialog that is on the board has a short link to it, "On the board ↗". It stays there, and after your answer it leads into the archive. None of it takes tokens: Claude doesn't get to see it.
+In every session a pane "keelboard" opens by itself beside the chat: what waits for you in all projects, and who asks. A press on a question opens it on the board ([ADR-0030](decisions/0030-beside-the-chat.md)). While a question of this very session waits, a line above the message box says which one and leads to it. Both follow the board by themselves, also while Claude does nothing. Below them the pane names the other sessions that wait in their chats. A dialog that is on the board has a short link to it, "On the board ↗". It stays there, and after your answer it leads into the archive. None of it takes tokens: Claude doesn't get to see it.
 
 - **Closed, the pane stays closed** in that conversation. `/board` opens it again, also while Claude works. If a command or a skill of yours has that name already, it is `/keelboard-board`.
 - **To turn all of it off:** `keelboard board KEELBOARD_PANE=off` for all projects, `keelboard join KEELBOARD_PANE=off` in the folder of one, from the next start of Claude Code on.
@@ -233,7 +233,7 @@ The plugin holds no program. If there is none when you open Claude Code, it gets
 
 ### The plugin that downloads nothing
 
-`directory-plugin/` is the same plugin for Claude's own plugin directory, where it isn't yet ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). It gets no program. If there is none, or one that is too old, it says so once, with the line that installs it, and everything stays in the chat until then. [Its README](../directory-plugin/README.md) has that line, and all that the plugin does. In a clone: `claude --plugin-dir ./directory-plugin`.
+`directory-plugin/` is the same plugin for Claude's own plugin directory, where it isn't yet ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). It gets no program. If there is none, or one that is too old, it says so once in the chat, with the line that installs it, and in each session in the pane beside the chat, until you close that: then it doesn't come again by itself, and `/board` shows it. Everything stays in the chat until the program is there. [Its README](../directory-plugin/README.md) has that line, and all that the plugin does. In a clone: `claude --plugin-dir ./directory-plugin`.
 
 **With both** Claude Code runs only one of them, and nothing happens twice: one from a marketplace goes before one that was added on claude.ai. Of two from marketplaces it is the one that is loaded first.
 
