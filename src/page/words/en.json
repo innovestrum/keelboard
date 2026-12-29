@@ -76,6 +76,8 @@
   "list.countOthers": "{n} from other roles",
   "list.others": "From other roles",
   "list.later": "For later",
+  "list.laterRest": "Show {n} more",
+  "list.laterFewer": "Show fewer",
   "list.sent": "Answers sent",
   "list.ended": "Ended",
   "list.new": "New ask: {titles}",

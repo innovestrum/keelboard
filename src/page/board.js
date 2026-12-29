@@ -49,8 +49,8 @@ function openCard(card, byItself = false) {
   if (card) noteOpened(card, before);
   // It stayed only because the owner looked at it.
   if (before?.done) restList();
-  // It is in the list for as long as it is open.
-  if (onlyRole || isShared) count();
+  // It is in the list for as long as it is open, and not folded away with what was put off.
+  if (onlyRole || isShared || before?.postponed || card?.postponed) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
   if (!byItself || !isAtList()) showRow();
@@ -72,7 +72,7 @@ function noteOpened(card, before) {
   return isAnother;
 }
 
-const laterOnes = () => ordered().filter((card) => isListed(card) && card.postponed);
+const laterOnes = () => lastPutOffFirst(ordered().filter((card) => isListed(card) && card.postponed));
 
 /** Whether an ask waits for the owner, is put off, or was sent back and only waits for its agent. */
 const isAnyLeft = () => [...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
@@ -212,32 +212,43 @@ function focusElsewhere(these) {
 
 // ---- the rows ----
 
-const GROUPS = ["waiting", "others", "later", "sent", "ended"];
-const cardsIn = (group) => ordered().filter((card) => card.group === group && isListed(card));
+const GROUPS = ["waiting", "others", "sent", "ended", "later"];
+function cardsIn(group) {
+  const those = ordered().filter((card) => card.group === group && isListed(card));
+  return group === "later" ? lastPutOffFirst(those) : those;
+}
 
 /** Each row in its group. The open one stays where it is on the screen, whatever comes in before it. */
 function arrange() {
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
-  const { offsetHeight } = waits;
+  const wasInList = list.contains(opened?.item ?? null);
+  const height = lowerHeight();
   showWaits();
-  let moved = waits.offsetHeight !== offsetHeight;
+  let moved = false;
   if (isAtList()) {
     holdsEnded = true;
     restList();
   }
   for (const group of GROUPS) {
     const those = cardsIn(group);
-    for (const card of those) card.placedIn = group;
-    tie(those);
+    for (const card of those) {
+      card.placedIn = group;
+      card.part.title.title = group === "later" ? card.ask.title : "";
+    }
+    // What was put off has one line each, and none for a topic.
+    for (const together of group === "later" ? those.map((card) => [card]) : [those]) tie(together);
     const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
     if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
       shown.replaceChildren(...rows);
       moved = true;
     }
-    if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
+    if (group === "later") showLater(those);
+    else if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
+  fitLower();
+  moved ||= lowerHeight() !== height;
   if (asking && !asking.item.isConnected) asking.arm(false);
   if (!moved) return;
   if (focused !== document.activeElement) focused.focus({ preventScroll: true });
@@ -249,12 +260,14 @@ function arrange() {
   const now = opened.item.getBoundingClientRect();
   // The list shows another project now.
   if (!now.width) return;
-  list.scrollBy(now.left - at.left, now.top - at.top);
+  // In one column what was put off isn't in the strip.
+  if (wasInList && list.contains(opened.item)) list.scrollBy(now.left - at.left, now.top - at.top);
+  else showRow();
 }
 
 /** Brings the row of the open ask into sight, in the list only: the page stays where it is. */
 function showRow() {
-  if (!opened?.item.offsetParent) return;
+  if (!opened?.item.offsetParent || !list.contains(opened.item)) return;
   const row = opened.item.getBoundingClientRect();
   const box = list.getBoundingClientRect();
   const over = (from, to, start, end) => (from < start ? from - start - 12 : Math.max(0, to - end + 12));
@@ -377,9 +390,11 @@ function tidy() {
 const REST = 5_000;
 let resting;
 
+/** The lower part is one of its own in one column, and else it is in the list. */
+const LISTS = [list, waits, laterPart];
 /** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
 let isPointedAt = false;
-const isAtList = () => isPointedAt || list.contains(document.activeElement);
+const isAtList = () => isPointedAt || LISTS.some((part) => part.contains(document.activeElement));
 /** The owner is at the list or has just left it: an ended row keeps its place until the list has rested. */
 let holdsEnded = false;
 
@@ -513,18 +528,23 @@ async function watch() {
 }
 
 // Of a finger that swipes the browser says that its pointer has left. Its touch goes on.
-for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
-  list.addEventListener(sign, ({ pointerType }) => {
-    if (pointerType !== "touch") isPointedAt = isOn;
-  }, { passive: true });
-}
-for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
-  list.addEventListener(sign, () => {
-    holdsEnded = true;
-    restList();
-  }, { passive: true });
+for (const part of LISTS) {
+  const isInList = () => part !== list && list.contains(part);
+  for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
+    part.addEventListener(sign, ({ pointerType }) => {
+      if (pointerType !== "touch" && !isInList()) isPointedAt = isOn;
+    }, { passive: true });
+  }
+  for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
+    part.addEventListener(sign, () => {
+      if (isInList()) return;
+      holdsEnded = true;
+      restList();
+    }, { passive: true });
+  }
 }
 list.addEventListener("scroll", restList, { passive: true });
+new ResizeObserver(fitLower).observe(list);
 byId("nothing-later").addEventListener("click", () => {
   const [card] = laterOnes();
   if (card) goToCard(card);

@@ -16,7 +16,7 @@ const TABLE = { template: "table", data: { head: ["", "Weeks"], rows: [["Keep", 
 const [PREVIOUS, NEXT] = ["Alt+ArrowUp", "Alt+ArrowDown"];
 const SPOT = `<p id="spot" style="height: 90px">Here</p>`;
 
-export function keyChecks({ browser, board, push, openTab, fresh, settled, seconds }) {
+export function keyChecks({ browser, board, push, openTab, fresh, settled, seconds, size }) {
   const VIRTUAL = {
     Enter: [13, "\r"], Space: [32, " "], Escape: [27], Tab: [9], PageUp: [33], PageDown: [34], End: [35], Home: [36],
     Backspace: [8], ArrowLeft: [37], ArrowUp: [38], ArrowRight: [39], ArrowDown: [40], Equal: [187, "="],
@@ -51,8 +51,8 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
   const sent = (page) => page.requests.filter(({ url }) => /\/(answers|answer|remove)$/.test(url)).length;
 
   /** `made` gives the asks once the board is there, for one with files. */
-  async function boardOf(made, { templates, ...options } = {}) {
-    await fresh({ templates });
+  async function boardOf(made, { templates, language, ...options } = {}) {
+    await fresh({ templates, language });
     const asks = typeof made === "function" ? await made() : made;
     for (const [id, more] of asks) await push(id, more);
     const page = await openTab(options);
@@ -1049,12 +1049,12 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
     async "keys: the legend names those that do something here, and a question over the page takes them all"() {
       const page = await boardOf([["one"], ["two", { template: "mine", data: {}, options: [], recommended: null }]], { templates: mine("", SPOT) });
       const rows = `[...document.querySelectorAll("#keys dl div")].filter((row) => row.checkVisibility()).map((row) => row.querySelector("dd").textContent)`;
-      assert.deepEqual(await page.get(rows), ["previous, next", "choose", "send all", "next ask", "note", "later", "explain", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "next ask", "note", "explain", "choose", "later", "take back", "archive"]);
       await keys(page, NEXT);
-      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "next ask", "note", "later", "explain", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "next ask", "note", "explain", "later", "take back", "archive"]);
       // Where the button isn't there, its key isn't either.
       await page.get(`${cardOf("one")}.pick("a")`);
-      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "later", "explain", "take back", "archive"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "send all", "note", "explain", "later", "take back", "archive"]);
       await settled("three");
       await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
       await keys(page, "KeyA", NEXT, "Enter");
@@ -1063,6 +1063,37 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       const there = await page.get("location.hash");
       await keys(page, "KeyA", NEXT);
       assert.deepEqual(await page.get(`[location.hash, document.getElementById("question").open]`), [there, true]);
+      return page;
+    },
+
+    async "keys: the legend has two columns wherever no word in it is cut or wrapped, in every language"() {
+      let page;
+      // All that an ask with pictures and a session has.
+      const look = `(() => {
+        for (const row of legend.querySelectorAll("[data-for]")) row.hidden = ["ended", "play", "side"].includes(row.dataset.for);
+        const [first, second] = legend.querySelectorAll(".keys-halves > dl");
+        const widthOf = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().width; };
+        const isRoomy = legend.clientWidth >= 320;
+        const needs = (half, least) => Math.max(...[...half.querySelectorAll("div:not([hidden])")].map(({ children: [keys, words] }) => Math.max(least, widthOf(keys)) + 6 + widthOf(words)));
+        const spare = legend.clientWidth - 8 - needs(first, isRoomy ? 66 : 52) - needs(second, isRoomy ? 42 : 0);
+        const words = [...legend.querySelectorAll(".keys-halves dd")].filter((node) => node.checkVisibility());
+        const isCut = words.some((node) => node.getBoundingClientRect().right > legend.getBoundingClientRect().right + 0.5 || node.offsetHeight > 20);
+        return { rows: legend.querySelectorAll("dl > div:not([hidden])").length, isTwo: first.offsetTop === second.offsetTop, spare, isCut, height: legend.querySelector(".keys-halves").offsetHeight };
+      })()`;
+      for (const language of ["en", "uk", "ru"]) {
+        await page?.close();
+        page = await boardOf([["one"], ["two"]], { language });
+        for (const width of [500, 700, 760, 1000, 1150, 1279, 1280, 1440, 2250]) {
+          await size(page, width, 900);
+          const { rows, isTwo, spare, isCut, height } = await page.get(look);
+          const which = `${language}, ${width} px, ${spare} px to spare`;
+          assert.deepEqual([rows, isCut], [13, false], which);
+          if (Math.abs(spare) > 1) assert.equal(isTwo, spare > 0, which);
+          // Six rows in place of twelve.
+          assert(isTwo ? height < 6 * 28 : height > 12 * 20, `${which}: ${height} px high`);
+          if (![760, 1000, 1150, 1279].includes(width) || (language === "en" && width >= 1150)) assert(isTwo, `${which}: one column`);
+        }
+      }
       return page;
     },
 

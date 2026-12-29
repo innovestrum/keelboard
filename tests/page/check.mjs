@@ -18,6 +18,7 @@ import { languageChecks } from "./language.mjs";
 import { keyChecks } from "./keys.mjs";
 import { layoutChecks } from "./layout.mjs";
 import { loadingChecks } from "./loading.mjs";
+import { lowerChecks } from "./lower.mjs";
 import { mediaChecks } from "./media.mjs";
 import { pictureChecks } from "./pictures.mjs";
 import { projectChecks } from "./projects.mjs";
@@ -115,8 +116,8 @@ async function show(ids, options) {
 
 /** Expressions for one card, found by the title the owner sees. */
 const card = (id) => `[...document.querySelectorAll("#open > .card")].find((c) => c.querySelector("h2").textContent.includes("Title ${id}"))`;
-/** Its row in the list. */
-const listed = (id) => `[...document.querySelectorAll("#list .item")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
+/** Its row in the list. In one column that of one that was put off stands below the open ask. */
+const listed = (id) => `[...document.querySelectorAll(".item")].find((b) => b.querySelector(".title").textContent.includes("Title ${id}"))`;
 /** What the owner can read of it now: its row, and the rest only while it is the open one. */
 const text = (id) => `[${listed(id)}, ${card(id)}].filter((n) => n?.offsetParent).map((n) => n.innerText).join("\\n")`;
 const says = (id, what) => `${text(id)}.includes(${JSON.stringify(what)})`;
@@ -3607,7 +3608,7 @@ Object.assign(checks, drawnChecks({ push, openTab, fresh, settled, size, card, g
 
 Object.assign(checks, layoutChecks({ board, browser, push, openTab, fresh, show, size, settled, comeBack, visit, prepare, sendAll, sendAnswer, answerTo, seconds, press, SEND, NARROW }));
 
-Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds }));
+Object.assign(checks, keyChecks({ browser, board, push, openTab, fresh, settled, seconds, size }));
 
 Object.assign(checks, languageChecks({ browser, board, push, openTab, fresh, settled, sendAll, signIn, size }));
 
@@ -3632,6 +3633,8 @@ Object.assign(checks, homeChecks({ board, browser, push, fresh, card, text, thie
 Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sendAll, seconds, away, size, press, SEND, HEARD }));
 
 Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
+
+Object.assign(checks, lowerChecks({ board, push, openTab, fresh, seconds, size, pointAt, tapAt }));
 
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 

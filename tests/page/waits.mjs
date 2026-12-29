@@ -10,7 +10,7 @@ const ids = ["claude-0123456789abcde1-1", "claude-0123456789abcde2-1"];
 /** What the owner sees of each: its question, whose it is, where that leads, and whether it can go. */
 const SHOWN = `[...document.querySelectorAll("#waits .wait")].filter((row) => row.checkVisibility()).map((row) => {
   const of = (part) => row.querySelector("[data-part=" + part + "]");
-  return [of("question").innerText, of("whose").innerText, of("session")?.href ?? null, of("off").checkVisibility()];
+  return [of("question").innerText, of("whose").textContent, of("session")?.href ?? null, of("off").checkVisibility()];
 })`;
 const COUNT = `document.getElementById("count").innerText`;
 
@@ -44,7 +44,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       assert.equal(await page.get(COUNT), "1 ask waits for you");
       assert.equal(await page.get(`cards.size`), 1);
       assert.equal(await page.get(`document.querySelectorAll("#waits :is(input, textarea, img)").length`), 0);
-      const spoken = (await page.spoken()).filter(({ name, role }) => name === "Waits in the chat" && role === "list");
+      const spoken = (await page.spoken()).filter(({ name, role }) => name === "Waits in the chat · 2" && role === "list");
       assert.equal(spoken.length, 1);
       // It is among the asks, and still nothing for the keys that go through them.
       await page.get(`goAlong(1)`);
@@ -146,6 +146,10 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
         for (const width of widths) {
           await size(page, width, 1018);
           assert.deepEqual(await page.get(wrong), [], `${phone ? "a thumb" : "a mouse"}, ${width} px`);
+          // Where the list has little room each has one line, with only the arrow of the name.
+          await page.get(`list.classList.add("folds", "folds-all")`);
+          if (width >= 760) assert.deepEqual(await page.get(wrong), [], `${phone ? "a thumb" : "a mouse"}, ${width} px, in one line`);
+          await page.get(`list.classList.remove("folds", "folds-all")`);
         }
       }
       return page;

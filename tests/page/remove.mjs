@@ -293,16 +293,21 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
       let last;
       for (const [language, phone] of ["en", "uk", "ru"].flatMap((language) => [[language, false], [language, true]])) {
         // Of the café there is one ask that says no more than its title, and one that has an answer.
-        const page = await boardOf([["cafe:one", { title: "Tables" }], ["cafe:two"], ["one", { title: "A title that is long enough for a second line" }]], { language, name: "Guest shop", tab: { phone } });
+        const page = await boardOf([["cafe:one", { title: "Tables" }], ["cafe:two"], ["one", { title: "A title that is long enough for a second line" }], ["cafe:off", { title: "When to ask again" }]], { language, name: "Guest shop", tab: { phone } });
         await sendAnswer("cafe:two", { choice: "a" });
+        // It has one line, and on a phone it stands below the open ask.
+        await board("relay", { id: "cafe:off", given: { later: true, quote: "next week" } });
+        await page.until("it is put off", `${cardOf("cafe:off")}.postponed`);
         await page.until("the answer is there", `${cardOf("cafe:two")}.answered`);
-        const PLACES = `JSON.stringify([...document.querySelectorAll("#list li, #list .title")].map((n) => { const { x, y, width, height } = n.getBoundingClientRect(); return [x, y, width, height].map(Math.round); }))`;
+        const PLACES = `JSON.stringify([...document.querySelectorAll("#list li, #later li, .item .title")].map((n) => { const { x, y, width, height } = n.getBoundingClientRect(); return [x, y, width, height].map(Math.round); }))`;
         for (const width of [2000, 1440, 1200, 1199, 900, 760, 390, 320]) {
           await size(page, width, 900);
-          for (const [project, id] of [[null, "one"], [null, "cafe:two"], ["cafe", "cafe:one"]]) {
+          await page.until("the lower part has its place", `list.contains(laterPart) === wide.matches`);
+          for (const [project, id] of [[null, "one"], [null, "cafe:two"], [null, "cafe:off"], ["cafe", "cafe:one"], ["cafe", "cafe:off"]]) {
             await page.get(`goProject(${JSON.stringify(project)}); goToCard(${cardOf(id)})`);
             if (!phone) await pointAt(page, { x: width - 5, y: 890 });
             const what = `${language}, ${phone ? "a finger, " : ""}${width} px, ${id}`;
+            if (id === "cafe:off") await page.get(`${bin(id)}.scrollIntoView({ block: "nearest" })`);
             const before = await page.get(PLACES);
             const button = await middle(page, bin(id));
             await page.get(`${bin(id)}.click()`);
@@ -320,7 +325,7 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
                 inRow: words.left >= row.left && words.right <= row.right && button.left >= row.left && button.right <= row.right && button.bottom <= row.bottom,
                 whole: words.height <= seen + 2 && ${bin(id)}.scrollWidth <= ${bin(id)}.clientWidth,
                 // What the title begins with still says which ask it is.
-                named: ${phone && project === null} || button.top > first.top + 8 || button.left + rim > first.left + 24,
+                named: ${phone && (project === null || id === "cafe:off")} || ${project === null && id === "cafe:off" && width <= 1200} || button.top > first.top + 8 || button.left + rim > first.left + 24,
               };
             })()`);
             assert.deepEqual(found, { meets: true, inRow: true, whole: true, named: true }, what);
