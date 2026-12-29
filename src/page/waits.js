@@ -72,7 +72,12 @@ function rowOfWait(one, known) {
 
 function newWait({ id, createdAt }) {
   const row = copyOf("wait");
-  row.part.off.addEventListener("click", async () => {
+  const { off } = row.part;
+  // On a screen that is touched beside the mouse, the button comes under the finger only with its tap: that was for the row.
+  let wasThere = true;
+  row.root.addEventListener("pointerdown", () => (wasThere = off.offsetWidth > 0));
+  off.addEventListener("click", async ({ detail }) => {
+    if (detail && !wasThere) return;
     const path = `asks/${encodeURIComponent(id)}/remove`;
     const { saved, text } = await change(path, { for: createdAt }, isDone, t("answer.notRemoved"), t("answer.removeLost"));
     row.part.problem.textContent = saved ? "" : text;

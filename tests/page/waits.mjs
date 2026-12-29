@@ -2,7 +2,7 @@
 // and `tests/hook.rs`. `check.mjs` runs this with its own helpers. No link to the app is followed: see `session.mjs`.
 
 import assert from "node:assert/strict";
-import { cardOf, pressAt } from "./templates.mjs";
+import { cardOf, pressAt, tapAt } from "./templates.mjs";
 
 const IN_APP = "local_0a0f0c1e-0000-4000-8000-00000000000a";
 const HOSTILE = `<img src=x onerror=alert(1)> \u202eready?`;
@@ -167,6 +167,14 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         await pointAt(page, { x: 1, y: 1 });
         assert.deepEqual(await page.get(HOVERED), phone ? [44, 44] : [0, 0]);
       }
+      // A finger on a computer with a mouse: with the tap comes the hover, and the button under it.
+      const [row] = await boxes(1);
+      await page.get(`window.met = 0; addEventListener("click", ({ target }) => { if (target.closest("#waits .off")) met++; }, true); 0`);
+      await tapAt(page, { x: row.right - 36, y: middleOf(row).y });
+      await page.until("the tap has met the button that came with it", "met === 1");
+      await seconds(0.3);
+      assert.equal(await page.get(`${SHOWN}.length`), 2, "a tap on a button that nobody has seen takes the line off");
+      await pointAt(page, { x: 1, y: 1 });
       // By keyboard the same, and the button shows with the focus, also in a row that is no link.
       await page.get(`document.querySelector("#waits .lead").focus(); led = 0`);
       const press = async (key, code, text) => {
