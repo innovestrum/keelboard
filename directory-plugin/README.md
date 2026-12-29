@@ -10,15 +10,15 @@
 curl -fsSL https://github.com/innovestrum/keelboard/raw/main/install.sh|sh
 ```
 
-**2.** Open a new session in Claude Code. It says where your board is.
+**2.** Open a new session in Claude Code, in the folder of a project. It says where your board is.
 
 That's all. It works on a Mac and on Linux.
 
 ### What does this line do?
 
-- **It gets one program,** keelboard, 5 to 8 MB, from our page on GitHub.
+- **It gets one program,** keelboard, 5 to 8 MB, from our page on GitHub, with a small script that it runs at once.
 - **It checks the program.** If it isn't exactly the one that we released, it is refused.
-- **It puts it into your home folder,** in `~/.local/bin`, with a text file of licences beside it. It needs no password and changes nothing else.
+- **It puts it into your home folder,** in `~/.local/bin`, with a text file of licences beside it. It needs no password and changes nothing else. An older one there is replaced: if you have a board already, begin with `/keelboard:settings`.
 
 You can read the scripts first: [`install.sh`](https://github.com/innovestrum/keelboard/blob/main/install.sh), and what it uses, [`get.sh`](https://github.com/innovestrum/keelboard/blob/main/plugin/get.sh) and [`program.txt`](https://github.com/innovestrum/keelboard/blob/main/plugin/program.txt).
 
@@ -41,7 +41,7 @@ To change what Claude asks you about, type `/keelboard:settings` and say it in y
 ## Good to know
 
 - **It stays on your computer.** keelboard sends nothing to the internet, your answer goes to Claude as in the chat, and only this computer can open the board, until you let in your phone, with a key.
-- **Your answer can start work.** If you have closed a session and then answer its question, it goes on in the background with the permissions that it had, and uses tokens. The page tells you before. [How to turn that off](https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#your-answer-wakes-a-closed-session)
+- **Your answer can start work.** If you have closed a session and then answer its question, it goes on in the background in the permission mode that it had, and uses tokens. The page tells you before. [How to turn that off](https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#your-answer-wakes-a-closed-session)
 - **Whoever uses this computer can answer for you,** a program too.
 - **It is for Claude Code 2.1.335 or newer.** Nobody has tried it on Windows or in Cowork yet.
 
@@ -52,10 +52,10 @@ For those who want to know all of it.
 - **Starts:** the board, a page at `127.0.0.1` that stays on when you close Claude Code, and for each session a small helper (an MCP server) that lets Claude ask there.
 - **Runs** the program for a moment when a session or a subagent starts, when Claude asks or stops, and when you write. So a question gets to the board, and your answer back. While a question waits, one of these runs stays, for up to 72 hours.
 - **Tells Claude** at the start of a session to put on the board what is yours to decide, and what you want to be asked about, in your words. Also which answers are still to be read.
-- **Reads:** Claude's questions, your answers to them in the chat, Claude's last message, the end of the file with the conversation, your message in the chat to see that it is from you, and the session's name, folder and how it was started. To go on with a closed session the board asks Claude Code which sessions are open, looks for its conversation in Claude Code's folders and starts `claude` with it. If that gets stuck, it asks whether you are signed in. One of the desktop app it ends there after its turn, so that you can go on in the app.
-- **Writes:** only into `~/.keelboard`, where your questions, answers and backups are, and where Claude Code keeps things for the plugin. Nothing into your projects.
+- **Reads:** Claude's questions, your answers to them in the chat, Claude's last message, the end of the file with the conversation, your message in the chat to see that it is from you, and the session's name, folder and how it was started. To go on with a closed session the board asks Claude Code which sessions are open, looks for its conversation in Claude Code's folders and starts `claude` with it. If that gets stuck, it asks whether you are signed in. It ends such a run of a desktop app's session after its turn, so that you can go on in the app, and clears old ones away.
+- **Writes:** by itself only into `~/.keelboard`, where your questions, answers and backups are, and where Claude Code keeps things for the plugin. Nothing into your projects. Files that Claude names for a question it copies to the board, and saves files from there where Claude says.
 - **Fetches:** nothing. You install the program yourself, with the line above.
-- **Shows:** a list beside the chat of what waits for you. Until the program is there, it shows how to install that, and the chat says it once. If you close it, `/board` brings it back.
+- **Shows:** a list beside the chat of what waits for you, a line above the message box, and at a question in the chat where it is on the board. Until the program is there, it shows how to install that, with the line to copy, and the chat says it once. If you close it, `/board` brings it back.
 
 ## Remove it
 
