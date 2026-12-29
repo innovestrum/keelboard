@@ -92,7 +92,7 @@ It is on [#247](https://github.com/innovestrum/keelboard/issues/247), with the r
 - A concurrent or repeated call: the shell itself makes the note (`set -C`), which one of several can.
 - A hostile or malformed input: the path of an old program is text. Control characters are taken out and quotes escaped before it goes into the JSON.
 - A resource exhausted: if the note can't be written, nothing is said, or it would be in every session.
-- No network: the plugin needs none. The line fails with curl's own words, and nothing is changed.
+- No network: the plugin needs none. Of the line only curl's own words tell that it failed, and nothing is changed. Its exit code is 0 then, as `sh` had nothing to do: a program that installs keelboard with it has to look whether the program is there.
 - `install.sh` is killed, gets one of its two files only, or an empty one, or there is no `curl` for its second step: the program that is there stays, and its own folder goes. Only after a SIGKILL that folder is left, among the temporary files.
 
 ## Compliance

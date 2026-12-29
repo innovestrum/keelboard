@@ -388,6 +388,8 @@ class Install(Computer):
         gone = "https://127.0.0.1:1"
         done = self.sh("-c", self.line.replace(self.url, gone), text="")
         self.assertIn("curl: (7)", done.stderr)
+        # `sh` had nothing to do. ADR-0033 says so.
+        self.assertEqual(done.returncode, 0)
         self.assertEqual(self.program.read_bytes(), OLD)
         # It goes away after the script itself has come.
         self.assert_nothing_done(self.sh(text=self.script_text.replace(self.url, gone)), "get.sh did not download")
@@ -467,8 +469,12 @@ class Install(Computer):
                     self.assert_clean()
 
     def test_neither_script_reads_what_comes_after_it(self):
-        """In a pipe that is the rest of the script."""
+        """In a pipe that is the rest of the script. For install.sh also if curl or get.sh came to read it."""
         (self.root / "install.sh").write_text(self.script_text)
+        curl = self.root / "pretend/curl"
+        curl.write_text('#!/bin/sh\ncase "$*" in */get.sh | */program.txt) cat >/dev/null ;; esac\nexec /usr/bin/curl "$@"\n')
+        curl.chmod(0o755)
+        self.place.files["raw/plugin/get.sh"] = b"cat >/dev/null\n" + self.place.files["raw/plugin/get.sh"]
         for script in (self.root / "install.sh", self.script):
             with self.subTest(script.name):
                 read, write = os.pipe()
