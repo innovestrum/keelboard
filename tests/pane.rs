@@ -229,7 +229,7 @@ fn a_session_that_waits_for_a_permission_or_a_step_says_so_in_the_boards_languag
             .collect()
     };
     let line = |kind: &str, text: &str| (kind.to_owned(), text.to_owned());
-    let run = line("permission", "Виконати команду?");
+    let run = line("permission", "Дозволити команду");
     let rest = [
         line("question", "Схвалити план"),
         line("permission", "Потрібен ваш дозвіл"),

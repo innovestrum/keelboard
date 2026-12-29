@@ -276,10 +276,12 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         page = await open({ language });
         for (const [n, tool] of TOOLS.entries()) await permission(`claude-0123456789abcde${n + 3}-1`, `folder-${n}`, tool);
         await page.until("they come in", `${SHOWN}.length === ${TOOLS.length + 2}`);
-        await size(page, 1440, 1018);
-        const lines = await page.get(`[...document.querySelectorAll("#waits .asks")].slice(2).map((text) => [text.innerText, text.scrollWidth <= text.offsetWidth])`);
+        await size(page, 1280, 1018);
+        const lines = await page.get(`[...document.querySelectorAll("#waits .asks")].slice(2).map((text) => [text.innerText, text.scrollWidth <= text.offsetWidth, text.closest(".wait").querySelector("[data-part=kind]").textContent])`);
         assert.equal(new Set(lines.map(([text]) => text)).size, TOOLS.length);
         assert.deepEqual(lines.filter(([, isWhole]) => !isWhole), [], language);
+        // Without a kind the text is that word itself, and is heard once.
+        assert.deepEqual(lines.map(([, , sort]) => sort !== ""), [true, true, true, true, true, false], language);
       }
       return page;
     },
