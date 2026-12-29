@@ -15,6 +15,10 @@ const WAY = `(${HERE}.checkVisibility() ? ${HERE}.href : null)`;
 /**
  * An address like the app's that nobody has: Chrome does all that it does for the app's, and then finds none. Each press
  * goes there, whatever the page has made of the link by then. How often Chrome was about to leave the page is counted.
+ *
+ * One press or key on it for each page. On Linux something of Chrome's own then takes the focus within about a second,
+ * most likely its word that no app opens this. The next key or press only gives the focus back, and the page never hears
+ * of it (#309).
  */
 const NOBODY = `addEventListener("click", ({ target }) => {
   const link = target.closest?.("[data-part=session]");
@@ -50,6 +54,22 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
   const middle = (page, node) => page.get(`(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(${node}.getBoundingClientRect())`);
   /** How often such a link was followed. */
   const followed = (page) => page.get("timesFollowed");
+  /** With something half written: the link to `session` was followed so many `times`, and the browser asked nothing. */
+  async function hasLedTo(page, session, times = 1) {
+    await page.until("the link is followed", `timesFollowed >= ${times}`);
+    // A question would come after that.
+    await seconds(0.5);
+    assert.deepEqual([await followed(page), page.asked, await page.get("pressedLink")], [times, [], APP + session], "it asks whether the owner wants to leave");
+  }
+  /** Who really leaves is still asked. */
+  async function asksWhoLeaves(page) {
+    await page.get("ledToAppAt = -Infinity; 0");
+    await page.reload();
+    assert.deepEqual(page.asked, ["beforeunload"]);
+    page.problems = [];
+    page.requests = page.requests.filter(({ url }) => !url.startsWith("keelboard-nobody:"));
+    return page;
+  }
 
   return {
     async "session: an ask leads to its session in the app, also another one's and in the archive, and without one to none"() {
@@ -87,31 +107,29 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       const page = await open([["one"], ["two"]], { one: ONE });
       await page.get(`${part("one", "note")}.focus()`);
       await page.type("Half a sente");
-      // In the note the key belongs to the text.
-      await key(page, "KeyO");
-      assert.equal(await followed(page), 0);
       await pressAt(page, await middle(page, HERE));
-      await seconds(0.5);
-      assert.deepEqual([await followed(page), page.asked, await page.get("pressedLink")], [1, [], APP + ONE], "it asks whether the owner wants to leave");
+      await hasLedTo(page, ONE);
       await push("new");
       await page.until("a new ask comes in", `cards.size === 3 && connected`);
       assert.equal(await page.get(`${part("one", "note")}.value`), "Half a sente");
-
-      await page.get("document.activeElement.blur(); typedAt = -Infinity; 0");
-      await key(page, "KeyO");
-      await seconds(0.5);
-      assert.deepEqual([await followed(page), page.asked], [2, []]);
-      // Who really leaves is still asked.
-      await page.get("ledToAppAt = -Infinity; 0");
-      await page.reload();
-      assert.deepEqual(page.asked, ["beforeunload"]);
-      page.problems = [];
-      page.requests = page.requests.filter(({ url }) => !url.startsWith("keelboard-nobody:"));
-      return page;
+      // Once more, from the page itself: a second press may never get there, see `NOBODY`.
+      await page.get(`ledToAppAt = -Infinity; ${HERE}.click()`);
+      await hasLedTo(page, ONE, 2);
+      return asksWhoLeaves(page);
     },
 
-    // On a page of its own: in CI, on Linux, no press got into a frame any more once such an address was followed. Most
-    // likely Chrome asks about it there and waits for a word.
+    async "session: its key does the same as a press, and in the note it belongs to the text"() {
+      const page = await open([["one"], ["two"]], { one: ONE });
+      await page.get(`${part("one", "note")}.focus()`);
+      await page.type("Half a sente");
+      await key(page, "KeyO");
+      assert.equal(await followed(page), 0);
+      await page.get("document.activeElement.blur(); typedAt = -Infinity; 0");
+      await key(page, "KeyO");
+      await hasLedTo(page, ONE);
+      return asksWhoLeaves(page);
+    },
+
     async "session: out of a frame, where an agent's code can make the key up, it only leads to the button"() {
       const page = await open([["mine", { template: "mine", data: {} }]], { mine: TWO }, { templates: { mine: SPOT } });
       await page.until("the template runs", "opened.stage?.ready === true");
