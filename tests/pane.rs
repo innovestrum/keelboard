@@ -190,12 +190,67 @@ fn a_question_of_a_dialog_says_where_it_stands_and_a_session_that_waits_in_its_c
         (&asks[0]["asked"], &asks[1]["asked"]),
         (&since, &Value::Null)
     );
-    let cup = json!({ "question": "Which cup?", "who": "shop", "project": "cafe" });
+    let cup =
+        json!({ "kind": "question", "question": "Which cup?", "who": "shop", "project": "cafe" });
     assert_eq!(mine["inChat"], json!([cup]), "its own the owner sees there");
     let others = waiting(port, "", &[&from("s2")]).2;
     assert!(!others.to_string().contains("asked"), "{others}");
-    let logo = json!({ "question": "Which?", "who": "design", "project": "garden-shop" });
+    let logo = json!({ "kind": "question", "question": "Which?", "who": "design", "project": "garden-shop" });
     assert_eq!(others["inChat"], json!([logo, cup]));
+}
+
+/// The board says it, and not the hook that has put it up: that one doesn't know the owner's language.
+#[test]
+fn a_session_that_waits_for_a_permission_or_a_step_says_so_in_the_boards_language_and_in_front_of_its_question(
+) {
+    let home = Home::new();
+    let port = home.board();
+    home.well(&home.0, &["board", "KEELBOARD_LANGUAGE=uk"]);
+    let put_up = |id: &str, session: &str, about: &[(&str, &str)]| {
+        let mut refs = json!({ "session": session, "folder": "shop" });
+        for (name, value) in about {
+            refs[name] = (*value).into();
+        }
+        let ask = json!({ "title": "x", "question": "Which cup?", "refs": refs });
+        let push = json!({ "id": format!("claude-0123456789abcde{id}-1"), "ask": ask });
+        post(port, "/api/agent/push", &[OTHER, &from(session)], &push);
+    };
+    let permission = ("waits", "permission");
+    put_up("1", "s1", &[]);
+    put_up("2", "s1", &[permission, ("tool", "Bash")]);
+    put_up("3", "s2", &[permission, ("tool", "ExitPlanMode")]);
+    put_up("4", "s3", &[permission]);
+    put_up("5", "s4", &[("waits", "step")]);
+    let said = |of: &Value| -> Vec<(String, String)> {
+        let text = |line: &Value, name: &str| line[name].as_str().unwrap().to_owned();
+        let lines = of["inChat"].as_array().unwrap().iter();
+        lines
+            .map(|line| (text(line, "kind"), text(line, "question")))
+            .collect()
+    };
+    let line = |kind: &str, text: &str| (kind.to_owned(), text.to_owned());
+    let run = line("permission", "Дозволити команду");
+    let rest = [
+        line("question", "Схвалити план"),
+        line("permission", "Потрібен ваш дозвіл"),
+        line("step", "Which cup?"),
+    ];
+    let board = || reply(open(at(port), "GET /api/board", &[])).2;
+    let every = [vec![run], rest.to_vec()].concat();
+    for all in [board(), waiting(port, "", &[]).2] {
+        assert_eq!(said(&all), every, "one line for each session: {all}");
+    }
+    let own = waiting(port, "", &[&from("s1")]).2;
+    assert_eq!(said(&own), rest, "its own the owner sees there");
+    // It is answered, and the question still waits.
+    let withdraw = json!({ "id": "claude-0123456789abcde2-1", "version": 1, "reason": "over" });
+    post(
+        port,
+        "/api/agent/withdraw",
+        &[OTHER, &from("s1")],
+        &withdraw,
+    );
+    assert_eq!(said(&board())[0], line("question", "Which cup?"));
 }
 
 /// With a set role the board isn't told which session it is, but the line says it.
@@ -207,7 +262,7 @@ fn a_session_with_a_set_role_is_not_told_of_its_own_line_either() {
     let push = json!({ "id": "claude-0123456789abcdea-1", "ask": ask });
     post(port, "/api/agent/push", &[DESIGN], &push);
     assert_eq!(waiting(port, "", &[&from("s1")]).2["inChat"], json!([]));
-    let line = json!([{ "question": "Which cup?", "who": "design", "project": "garden-shop" }]);
+    let line = json!([{ "kind": "question", "question": "Which cup?", "who": "design", "project": "garden-shop" }]);
     assert_eq!(waiting(port, "", &[&from("s2")]).2["inChat"], line);
     assert_eq!(waiting(port, "", &[]).2["inChat"], line);
 }

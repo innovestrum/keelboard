@@ -30,6 +30,7 @@ pub mod server;
 mod session;
 pub mod store;
 mod templates;
+mod waits;
 mod wake;
 
 pub use access::{Access, AccessError, Holder, Secret, SignIns};

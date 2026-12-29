@@ -42,7 +42,7 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  */
 function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, slowStore = 0, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
-  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, titles: new Set<string>(), closed: 0, commands: [] as string[], slowProgram: 0, store: new Map(Object.entries(store)), clock }
+  const world = { board, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, told: told as object | null, toldBoard: [] as string[], prompts: [] as object[], slowBoard: 0, opened: 0, titles: new Set<string>(), closed: 0, commands: [] as string[], slowProgram: 0, store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
   on('session.start', () => ({ cwd: '/work' }))
   on('session.attach', ($, e) => ({ clientId: e.clientId }))
@@ -57,7 +57,17 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
     return { value }
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work' } }))
+  on('session.state', ($, e) => ({ status: e.status }))
+  on('session.end', ($, e) => ({ sessionId: e.sessionId }))
+  on('classic.Notification', () => ({}))
   on('process.run', async ($, e) => {
+    const about = /hook (permission-\w+)$/.exec(e.argv.join(' '))
+    if (about) {
+      world.toldBoard.push(about[1])
+      world.prompts.push(JSON.parse(e.init?.stdin ?? '{}'))
+      if (world.slowBoard) await clock.sleep(world.slowBoard)
+      return { value: { exitCode: 0, stdout: '', stderr: '' } }
+    }
     world.programs += 1
     expect(e.argv.slice(1).join(' ')).toMatch(/run\.sh hook pane$/)
     if (world.slowProgram) await clock.sleep(world.slowProgram)
@@ -280,6 +290,81 @@ test('after /resume the pane is as that conversation had it, closed or open', as
   // What was closed in one of them says nothing of the other.
   await $.classic.SessionStart({ source: 'clear', session_id: 's4' })
   expect([...world.store.keys()]).toEqual(['closed:s2'])
+})
+
+const PROMPT = { status: 'waiting', waitingFor: 'permission prompt' } as const
+const NOTIFIED = { notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash', session_id: 's1', cwd: '/work' }
+const [WAITS, OVER] = ['permission-waits', 'permission-over']
+
+test('a permission prompt is told to the board once it has waited, and its end at once', async ($, on) => {
+  // Whether there is anything to draw, or a pane at all, makes no difference.
+  const world = around(on, { surfaces: [], told: null })
+  await started($, world)
+  // Answered before Claude Code sends the notification: no program runs, and none after any call of a tool.
+  for (const status of [{ status: 'busy' }, PROMPT, { status: 'busy' }, { status: 'idle' }] as const) await $.session.state(status)
+  await $.classic.Notification({ ...NOTIFIED, notification_type: 'idle_prompt' })
+  await world.clock.advance(10_000)
+  expect(world.toldBoard).toEqual([])
+  for (let round = 0; round < 2; round += 1) {
+    await $.session.state(PROMPT)
+    await $.classic.Notification(NOTIFIED)
+    await world.clock.advance(5)
+    expect(world.toldBoard).toEqual([WAITS])
+    await $.session.state({ status: 'busy' })
+    await world.clock.advance(5)
+    await $.session.state({ status: 'idle' })
+    await world.clock.advance(5)
+    expect(world.toldBoard.splice(0)).toEqual([WAITS, OVER])
+  }
+  const about = { hook_event_name: 'Notification', session_id: 's1', cwd: '/work', message: NOTIFIED.message }
+  expect(world.prompts).toEqual([about, about, about, about])
+})
+
+test('two prompts at once are over with the last of them, and a dialog is none', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  await $.session.state(PROMPT)
+  await $.classic.Notification(NOTIFIED)
+  await $.classic.Notification(NOTIFIED)
+  await world.clock.advance(5)
+  // One of them is answered: Claude Code still says that it waits.
+  await $.session.state(PROMPT)
+  await world.clock.advance(5)
+  expect(world.toldBoard).toEqual([WAITS, WAITS])
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
+  await world.clock.advance(5)
+  expect(world.toldBoard.splice(0)).toEqual([WAITS, WAITS, OVER])
+  await $.classic.Notification({ ...NOTIFIED, message: 'Claude needs your permission to use AskUserQuestion' })
+  await world.clock.advance(5)
+  expect(world.toldBoard).toEqual([])
+})
+
+test('an answer that is quicker than the program on its way is told once more, and no prompt waits for it', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  world.slowBoard = 3_000
+  await $.session.state(PROMPT)
+  const before = await world.clock.now()
+  await $.classic.Notification(NOTIFIED)
+  await world.clock.advance(5)
+  await $.session.state({ status: 'busy' })
+  expect(await world.clock.now()).toBe(before + 5)
+  await world.clock.advance(5)
+  expect(world.toldBoard).toEqual([WAITS, OVER])
+  for (let n = 0; n < 4; n += 1) await world.clock.advance(3_000)
+  expect(world.toldBoard).toEqual([WAITS, OVER, OVER])
+})
+
+test('a session that ends takes its line along', async ($, on) => {
+  const world = around(on)
+  await started($, world)
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
+  expect(world.toldBoard).toEqual([])
+  await $.session.state(PROMPT)
+  await $.classic.Notification(NOTIFIED)
+  await world.clock.advance(5)
+  await $.session.end({ reason: 'other', sessionId: 's1', resume: { id: 's1' } })
+  expect(world.toldBoard).toEqual([WAITS, OVER])
 })
 
 test('the start and the app at one moment ask the program once', async ($, on) => {

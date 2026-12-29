@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File, TryLockError};
-use std::io;
+use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::parent_id;
 use std::path::{Path, PathBuf};
@@ -644,6 +644,39 @@ fn note_question(id: &str, ask: &str) -> io::Result<PathBuf> {
 pub(crate) fn asks_another(id: &str, ask: &str) -> bool {
     let last = folder().and_then(|folder| fs::read(folder.join(asked_by(id))).ok());
     last.is_some_and(|last| last != ask.as_bytes())
+}
+
+/// Notes that a permission prompt waits in the session, by the id of its ask, and returns the tools that all of those are
+/// about which nobody has answered yet.
+pub(crate) fn prompts_for(id: &str, ask: &str, tool: &str) -> io::Result<Vec<String>> {
+    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+    make(&folder)?;
+    let file = folder.join(prompted_by(id));
+    // In one write: two prompts can come at once.
+    let mut note = File::options().append(true).create(true).open(file)?;
+    note.write_all(format!("{ask} {tool}\n").as_bytes())?;
+    Ok(prompts(id).into_iter().map(|(_, tool)| tool).collect())
+}
+
+/// Those that wait, each as the id of its ask and the tool.
+pub(crate) fn prompts(id: &str) -> Vec<(String, String)> {
+    let noted = folder().and_then(|folder| fs::read_to_string(folder.join(prompted_by(id))).ok());
+    let noted = noted.unwrap_or_default();
+    let each = noted.lines().filter_map(|line| line.split_once(' '));
+    each.map(|(ask, tool)| (ask.into(), tool.into())).collect()
+}
+
+/// The owner has answered them.
+pub(crate) fn prompts_over(id: &str) -> io::Result<()> {
+    let note = folder().map(|folder| folder.join(prompted_by(id)));
+    match note.map(fs::remove_file) {
+        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn prompted_by(id: &str) -> String {
+    format!("prompts-{}", plain(id))
 }
 
 fn asked_by(id: &str) -> String {

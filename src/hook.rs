@@ -9,6 +9,8 @@
 //! What the owner puts off ends the wait too, see [`later`]. What Claude puts on the board itself has a hook that only
 //! waits for the answer, [`answers`] in [`pushed`].
 //!
+//! Of a permission prompt the board says that the session waits too, see [`permission`].
+//!
 //! One more is there for the board itself, [`start_board`] (ADR-0025), and one for the pane beside the chat, [`pane()`]
 //! (ADR-0030).
 
@@ -37,6 +39,7 @@ mod in_text;
 mod later;
 mod message;
 mod pane;
+mod permission;
 mod pushed;
 mod talk;
 
@@ -44,6 +47,7 @@ pub use in_text::question_in_text;
 use later::{is_left, put_off_by_owner, Open};
 pub(crate) use pane::is_pane_on;
 pub use pane::pane;
+pub use permission::{permission_over, permission_waits};
 pub use pushed::answers;
 
 const TOOL: &str = "AskUserQuestion";
@@ -120,6 +124,10 @@ pub enum Left {
     IsUp,
     #[error("the owner has written in the session since, or it has asked another question")]
     WentOn,
+    #[error("the owner has answered the prompt since, or the session has another one")]
+    PromptOver,
+    #[error("the prompt is no permission prompt, or one that has its ask")]
+    NoPrompt,
     #[error("nobody is at this session who could answer")]
     Unattended,
     #[error("no ask of this session waits for the owner")]
@@ -367,6 +375,10 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
     let client = call.client()?;
     let mine = client.mine()?;
     let client = client.within(CALL);
+    let mut done = Ok(());
+    if matches!(&*call.event, "Stop" | "Interrupt") {
+        done = permission::leave_none(&client, &mine, call);
+    }
     let left = mine["asks"].as_array().into_iter().flatten();
     let left = left
         .filter(|ask| call.has_left(ask))
@@ -374,7 +386,6 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
     let (said, closed): (Vec<_>, Vec<_>) =
         left.partition(|(id, _)| call.said_in_chat(id).is_some());
     let until = Instant::now() + ALL;
-    let mut done = Ok(());
     // These come first: once one is on the board, the hook that waits leaves the others alone.
     for said in said.iter().filter_map(|(id, _)| call.said_in_chat(id)) {
         if Instant::now() > until {
@@ -524,11 +535,13 @@ struct Call {
     session: String,
     /// It comes from an agent that the session has started.
     is_subagent: bool,
+    /// At the end of a turn: an agent still works in the background, and can stand at a prompt.
+    goes_on: bool,
     /// The title that somebody has given the session, or the name of the agent that it runs as.
     session_name: Option<String>,
     /// The name of the directory Claude works in: the owner may have several sessions.
     place: String,
-    /// Claude's last one, at the end of a turn.
+    /// Claude's last one, at the end of a turn, or that of a notification.
     message: String,
     /// What has just been sent to Claude, by the owner or by Claude Code.
     prompt: String,
@@ -570,6 +583,11 @@ impl Call {
         let is_own = take("agent_id").is_null();
         let agent = agent.filter(|_| is_own);
         let mode = serde_json::from_value(take("permission_mode")).ok();
+        let message = match &*event {
+            "Notification" => take("message"),
+            _ => take("last_assistant_message"),
+        };
+        let is_some = |list: Value| list.as_array().is_some_and(|all| !all.is_empty());
         let mut input = serde_json::from_value(take("tool_input")).unwrap_or_default();
         let mut response = take("tool_response");
         let mut was_marked = unmark(&mut input);
@@ -587,13 +605,21 @@ impl Call {
             was_marked,
             session,
             is_subagent: !is_own,
+            goes_on: take("background_tasks").as_array().is_some_and(|all| {
+                // Not a shell, which can run for days and asks for nothing.
+                let asks = |task: &Value| {
+                    matches!(
+                        task["type"].as_str(),
+                        Some("subagent" | "teammate" | "workflow")
+                    )
+                };
+                all.iter().any(asks)
+            }),
             session_name: title.or(agent),
             place,
-            message: text(take("last_assistant_message")),
+            message: text(message),
             prompt: text(take("prompt")),
-            has_attachment: take("attachments")
-                .as_array()
-                .is_some_and(|all| !all.is_empty()),
+            has_attachment: is_some(take("attachments")),
             prompt_id: text(take("prompt_id")),
             conversation: text(take("transcript_path")),
             mode: mode.filter(|_| is_own),
@@ -625,9 +651,7 @@ impl Call {
 
     /// The questions as asks, with random ids.
     fn asks(&self) -> Result<Vec<Asked>, Left> {
-        let mut random = [0; 8];
-        getrandom::fill(&mut random).map_err(|e| Left::Unfit(e.to_string()))?;
-        let random = hex(&random);
+        let random = random_hex()?;
         let numbered = self.questions().iter().zip(1..);
         let asks = numbered.map(|(question, n)| {
             let mut asked = Asked::new(format!("{PREFIX}{random}-{n}"), question)?;
@@ -755,6 +779,12 @@ fn short_hash<T: AsRef<str>>(texts: impl IntoIterator<Item = T>) -> String {
         all.update(text);
     }
     hex(&all.finalize()[..8])
+}
+
+fn random_hex() -> Result<String, Left> {
+    let mut random = [0; 8];
+    getrandom::fill(&mut random).map_err(|e| Left::Unfit(e.to_string()))?;
+    Ok(hex(&random))
 }
 
 fn hex(bytes: &[u8]) -> String {

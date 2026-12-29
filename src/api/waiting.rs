@@ -14,8 +14,10 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use super::{json_response, origin, project, Refused, Shared};
+use crate::language::Language;
 use crate::model::{is_of_hook, project_in, Versioned};
 use crate::store::Store;
+use crate::waits::{line_of, Line};
 
 /// The caller may say its session, as an agent does (`Keelboard-From`). Then the asks of that one have their question.
 pub(super) async fn read(
@@ -26,11 +28,12 @@ pub(super) async fn read(
     let known = since(query.as_deref())?;
     let session = origin(&headers)?.session;
     let until = Instant::now() + api.poll_wait;
+    let language = api.language;
     loop {
         let (own, session) = (project::own(&api), session.clone());
-        let look = move |store: &mut Store| waiting(store, &own, session.as_deref());
+        let look = move |store: &mut Store| waiting(store, &own, language, session.as_deref());
         let (cursor, mut shown) = board.call(look).await??;
-        shown["language"] = api.language.code().into();
+        shown["language"] = language.code().into();
         let version = version_of(&shown);
         let left = until.saturating_duration_since(Instant::now());
         if known != Some(&version) || !board.moved_from(cursor, left).await {
@@ -68,10 +71,10 @@ fn version_of(shown: &Value) -> String {
 fn waiting(
     store: &Store,
     own: &project::Own,
+    language: Language,
     session: Option<&str>,
 ) -> crate::Result<(i64, Value)> {
     let mut asks: HashMap<String, Vec<Value>> = HashMap::new();
-    let mut in_chat = Vec::new();
     for ask in store.list(None, Some("open"))? {
         // Read in the same store call, so it is there.
         let Some(whose) = store.whose(&ask.id)? else {
@@ -82,12 +85,6 @@ fn waiting(
         }
         let key = project_in(&ask.id).unwrap_or(&own.key).to_owned();
         if store.is_in_chat(&ask)? {
-            // Its own the owner has before their eyes.
-            if session.is_none() || whose.chat_of(&ask) != session {
-                let folder = || ask.doc["refs"]["folder"].as_str().map(Into::into);
-                let who = whose.who(&key).or_else(folder);
-                in_chat.push((key, who, ask.doc["question"].clone()));
-            }
             continue;
         }
         let is_own = session.is_some() && whose.session.as_deref() == session;
@@ -118,9 +115,22 @@ fn waiting(
             false => name.to_owned(),
         }
     };
-    let in_chat = in_chat.into_iter().map(|(key, who, question)| {
-        json!({ "question": question, "who": who, "project": name_of(&key) })
-    });
+    let mut in_chat = Vec::new();
+    for ask in store.in_chat()? {
+        let Some(whose) = store.whose(&ask.id)? else {
+            continue;
+        };
+        // Its own the owner has before their eyes.
+        if session.is_some() && whose.chat_of(&ask) == session {
+            continue;
+        }
+        let key = project_in(&ask.id).unwrap_or(&own.key);
+        let folder = || ask.doc["refs"]["folder"].as_str().map(Into::into);
+        let who = whose.who(key).or_else(folder);
+        let Line { kind, text } = line_of(&ask.doc, language);
+        in_chat
+            .push(json!({ "kind": kind, "question": text, "who": who, "project": name_of(key) }));
+    }
     let mut projects: Vec<_> = asks.into_iter().collect();
     // One without a place comes last, as on the page.
     projects.sort_by_key(|(key, _)| (known[key]["seen"].as_i64().unwrap_or(i64::MAX), key.clone()));
@@ -128,7 +138,7 @@ fn waiting(
     let projects = projects.map(|(key, asks)| json!({ "name": name_of(&key), "asks": asks }));
     let shown = json!({
         "projects": projects.collect::<Value>(),
-        "inChat": in_chat.collect::<Value>(),
+        "inChat": in_chat,
     });
     Ok((store.page_cursor()?, shown))
 }

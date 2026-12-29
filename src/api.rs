@@ -38,6 +38,7 @@ use crate::model::{
 };
 use crate::session;
 use crate::store::{Store, MAX_DOC_BYTES};
+use crate::waits::{line_of, Line};
 use crate::wake::{Asked, Given};
 
 mod agent;
@@ -342,8 +343,8 @@ async fn read_board(
     let beside = board.beside();
     let backups = board.backups();
     let agents = board.clone();
-    let (own, auto_send) = (project::own(&api), api.auto_send);
-    let read = board.call(move |store| view(store, &agents, &own));
+    let (own, auto_send, language) = (project::own(&api), api.auto_send, api.language);
+    let read = board.call(move |store| view(store, &agents, &own, language));
     let View {
         shown: mut view,
         asked,
@@ -447,7 +448,12 @@ struct View {
 /// by ask id. One store call, so the cursor is the one these asks and answers stand at. Beside them stands
 /// what is known of the agents they wait for, by project and role, and of each project. An ask of a session has
 /// that itself.
-fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View> {
+fn view(
+    store: &Store,
+    agents: &Board,
+    own: &project::Own,
+    language: Language,
+) -> crate::Result<View> {
     let (mut asks, mut answers) = (Vec::new(), Map::new());
     let mut listening = Map::new();
     let (mut asked, mut sessions) = (Vec::new(), Vec::new());
@@ -519,7 +525,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
         "now": store.now(),
         "cursor": store.page_cursor()?,
         "asks": asks,
-        "inChat": in_chat(store, own, &mut sessions)?,
+        "inChat": in_chat(store, own, language, &mut sessions)?,
         "answers": answers,
         "listening": listening,
     });
@@ -535,6 +541,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
 fn in_chat(
     store: &Store,
     own: &project::Own,
+    language: Language,
     sessions: &mut Vec<(String, String)>,
 ) -> crate::Result<Vec<Value>> {
     let mut in_chat = Vec::new();
@@ -549,10 +556,12 @@ fn in_chat(
         let Versioned { id, doc, .. } = line;
         let project = project_in(&id).unwrap_or(&own.key);
         let who = whose.who(project);
+        let Line { kind, text } = line_of(&doc, language);
         in_chat.push(json!({
             "project": project,
             "id": id,
-            "question": doc["question"],
+            "kind": kind,
+            "question": text,
             "who": who,
             "folder": doc["refs"]["folder"],
             "createdAt": doc["createdAt"],
