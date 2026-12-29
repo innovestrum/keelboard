@@ -539,16 +539,17 @@ fn in_chat(
 ) -> crate::Result<Vec<Value>> {
     let mut in_chat = Vec::new();
     for Versioned { id, doc, .. } in store.in_chat()? {
+        let project = project_in(&id).unwrap_or(&own.key);
         let whose = store.whose(&id)?;
-        let (session, name) = whose.map_or((None, None), |whose| (whose.session, whose.name));
-        if let Some(session) = session {
+        let who = whose.as_ref().and_then(|whose| whose.who(project));
+        if let Some(session) = whose.and_then(|whose| whose.session) {
             sessions.push((format!("/inChat/{}", in_chat.len()), session));
         }
         in_chat.push(json!({
-            "project": project_in(&id).unwrap_or(&own.key),
+            "project": project,
             "id": id,
             "question": doc["question"],
-            "who": name,
+            "who": who,
             "folder": doc["refs"]["folder"],
             "createdAt": doc["createdAt"],
         }));

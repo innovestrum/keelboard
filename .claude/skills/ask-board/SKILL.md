@@ -9,7 +9,7 @@ Callers name the operation (**push**, **wait**, **answers**, **prune**), never a
 
 ## Store
 
-keelboard's own board, role `engineering`, through the **command line**. `keelboard --help` has the commands, the ask's shape and the exit codes. Not the MCP tools, even if the session has them: their wait ends after 50 s, a command in the background waits for hours and wakes the session.
+keelboard's own board, through the **command line**, with `--role engineering` at every command below. Not by `KEELBOARD_ROLE_NAME`: the board doesn't know then which session asks, so an ask has no button that opens it, and no answer wakes it. `keelboard --help` has the commands, the ask's shape and the exit codes. Not the MCP tools, even if the session has them: their wait ends after 50 s, a command in the background waits for hours and wakes the session.
 
 - **State:** `keelboard mine`, never memory. It has every ask until 7 days after its end; an id is never free again.
 - **Only main calls it.** A subagent's shell has the same token.
@@ -28,7 +28,7 @@ Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows 
    - **Show the thing** (`AGENTS.md` §13.4): an output or a worked example in `context`. What can be seen goes up as screenshots in `files`, `path` absolute, `Before` and `After` in the same view where there are both, phone width included for the page. Take them from a demo board, never the owner's.
    - A merge ack, only where `update-issue-status` asks for one: [`merge-ack.json`](merge-ack.json) is a worked one. What changes for the owner, the rules they accept by merging, what was checked.
 2. **Pressure-test** with `ask-critic`: one foreground dispatch per push, with every file's path and issue. A simple decision skips this. Fix each `fix` item or note on the issue why it's wrong; a fix that changes the options or `recommended` gets one more pass. Never push another one unchecked, but for one that counts in the chat only (Store).
-3. `keelboard push <id> <file>`. `id_used` or `closed` → the next `n`. `version_required` → the id is taken: look at `mine <id>`, never just add `--version`. `long` in the reply → shorten those texts and correct the ask.
+3. `keelboard push <id> <file> --role engineering`. `id_used` or `closed` → the next `n`. `version_required` → the id is taken: look at `mine <id>`, never just add `--version`. `long` in the reply → shorten those texts and correct the ask.
 4. Chat, one line per ask: `#<issue> — <question> → <page from the reply>`. Then that they wait, and no question about them. On the issue: the `needs-user` label and a comment `Ask on the board (<id>): <question>`.
 5. **wait**, if none is running.
 
@@ -45,7 +45,7 @@ Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows 
 
 ## wait
 
-`keelboard inbox --wait 8h --since <cursor>` with `run_in_background: true`, `<cursor>` from the inbox you last worked through (**answers** at Start gives the first). Without it, a "later" or a reopening that came meanwhile is missed. **One per session**, from Start to the end of the session, also with no ask open. No polling; unsure after a compaction → look at the session's background tasks. When it ends:
+`keelboard inbox --role engineering --wait 8h --since <cursor>` with `run_in_background: true`, `<cursor>` from the inbox you last worked through (**answers** at Start gives the first). Without it, a "later" or a reopening that came meanwhile is missed. **One per session**, from Start to the end of the session, also with no ask open. No polling; unsure after a compaction → look at the session's background tasks. When it ends:
 
 | Exit code | Do |
 |---|---|
@@ -59,7 +59,7 @@ With `--since` it doesn't end for what was already in that inbox, so work throug
 
 ## answers
 
-When the wait ends, at Start, and when the owner says they have answered: `keelboard inbox`. Per entry, by `kind`:
+When the wait ends, at Start, and when the owner says they have answered: `keelboard inbox --role engineering`. Per entry, by `kind`:
 
 - **`choice`, `choices`, `choice_with_note`, `own_words`** (read the note first, it can limit the choice):
   1. **Record:** comment `Owner (board, <id>, <at>): <key> — <label>. <note> Next: <the step>` on the issue. It is public: leave private details out. A line with this id and `at` that you didn't post in this session → another run stopped here or is at it: post your own all the same, `… as above`, because the link in `record` says who won.

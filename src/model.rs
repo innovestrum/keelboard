@@ -244,8 +244,8 @@ impl Versioned {
         self.doc.get("status").and_then(Value::as_str) == Some("draft")
     }
 
-    /// The question at the end of a message in a session's chat, as the plugin's hook puts it up. What a dialog there
-    /// asks names its `call`, and a correction by an agent wouldn't have the hook's `session`.
+    /// The question at the end of a message in a session's chat, as the plugin's hook puts it up, also if an agent has
+    /// corrected it since and left its `refs`. What a dialog there asks names its `call`.
     pub(crate) fn is_from_message(&self) -> bool {
         let refs = &self.doc["refs"];
         is_of_hook(&self.id) && refs["session"].is_string() && refs["call"].is_null()

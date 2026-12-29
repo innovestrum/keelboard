@@ -37,7 +37,7 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 **The board says that a session waits, and about what.** The group "Waits in the chat" stands below the asks that wait, with one line for each session: the question, who asks, and [the button that opens the session](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there. It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
 
 - **No answer is taken for it,** nor a `relay`, and no other session can take it over: `409 in_chat`. No hook waits, and nothing wakes a session with it.
-- **In the store it is still an ask,** without a new field: one with an id of a hook, a session in `refs`, no `call`, and without an answer. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.
+- **In the store it is still an ask,** without a new field: one with an id of a hook, a session in `refs`, no `call`, and without an answer. An agent that corrects it and leaves its `refs` changes nothing of that. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.
 - **It isn't in the archive.** There is nothing to look up.
 
 | It goes | |
@@ -87,7 +87,7 @@ Unchanged: an ask of `push`, of a new template or of a rule has a hook that wait
 - **It changes nothing on the board,** but for an ask of a dialog that was left there: it locks the answer to that. The rest is Claude's, to settle or to withdraw. So neither the end of the session nor a signal takes it back, and nor does the owner's next message: if that was the answer, Claude says so with `relay`.
 - **Claude reads** the ask's title and id, the owner's words, up to 300 characters, and that `inbox` has it whole and how it was given. A removal by the owner wakes it too, with the words that it is no answer. An answer that a program gave (0020) waits until the owner confirms it.
 - **One wait for each session, and one wake for each answer.** The wait holds a lock in `~/.keelboard/_sessions`. The board keeps which answers a session has got; a hook says so with `inbox/told`. While the agent's own `inbox --wait` runs, the hook leaves the answer to it. That no wait is needed Claude reads in the reply to its `push`, `"wakes": true`.
-- **A session that was closed** when the answer came is woken (0029), or hears of it when it is opened again.
+- **A session that was closed** when the answer came is woken (0029), or hears of it when it is opened again. From then on the hook waits for the dialogs that the session had left too: their own hooks are gone, also after a kill or a power cut.
 - **No wait** where a role or a token is set, since the board doesn't know there which session has asked, nor in `claude -p`.
 
 ### Put off until later (#259)
@@ -106,7 +106,7 @@ Claude gives each ask that is up a line in the chat with its link, and then says
 
 - **An older plugin with this program:** its `hook question-in-text --wait 72h` does the new thing; `--wait` is read and not used. Its `hook say-where` at `Stop` says nothing.
 - **This plugin with an older program:** `hooks.json` still calls it with `--wait 72h` and `asyncRewake`, which that program needs, and so it goes on as in 0024 until it is updated. `TODO(#305)`: both go once the release after this one is out.
-- **Questions of 0024 that are on the board:** one without an answer becomes a line, and goes as a line does. One that the owner has answered or put off, or that another session has taken, stays the ask that it was. It can be answered, and the session hears of that from the hook `answers`. A hook of the older program that still waits finds its question gone or its session's next one there, and ends.
+- **Questions of 0024 that are on the board:** one without an answer becomes a line, and goes as a line does. One that the owner has answered, put off or removed, or that another session has taken, stays the ask that it was. It can be answered, and the session hears of that from the hook `answers`. A hook of the older program that still waits finds its question gone or its session's next one there, and ends.
 
 ### In this repository
 

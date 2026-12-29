@@ -161,6 +161,9 @@ fn a_question_of_a_dialog_says_where_it_stands_and_a_session_that_waits_in_its_c
     post(port, "/api/agent/push", &plain, &push);
 
     let board = reply(open(at(port), "GET /api/board", &[])).2;
+    // On the page too, also if nobody has said more than the role, as where that is set.
+    let who = [0, 1].map(|n| board["inChat"][n]["who"].clone());
+    assert_eq!(who, [json!("design"), Value::Null], "{board}");
     let mine = waiting(port, "", &own[1..]).2;
     let asks = &mine["projects"][0]["asks"];
     assert_eq!(asks.as_array().unwrap().len(), 2, "{mine}");

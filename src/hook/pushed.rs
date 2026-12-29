@@ -165,7 +165,7 @@ impl Waiting {
         let (cursor, own) = self.client.own_asks(since, limit)?;
         self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
-        own.retain(|ask| !is_of_hook(&ask.id) || ask.taken || self.is_left(ask));
+        self.keep_ours(&mut own)?;
         if own.is_empty() {
             return Err(Left::NothingOpen);
         }
@@ -204,14 +204,30 @@ impl Waiting {
         })
     }
 
-    /// Whether nobody else waits for this ask of a hook: its dialog has left it, or it is a question out of a message, for
-    /// which an older program has let the owner answer here.
-    fn is_left(&self, ask: &OwnAsk) -> bool {
-        let is_from_message = || {
-            let read = read_own(&self.client, &ask.id).ok().flatten();
-            read.is_some_and(|read| read["ask"]["refs"]["call"].is_null())
-        };
-        Stays::of(&self.session, &ask.id).is_some() || (is_decided(ask) && is_from_message())
+    /// Leaves out what a hook has put up that still waits for it.
+    fn keep_ours(&self, own: &mut Vec<OwnAsk>) -> Result<(), Left> {
+        for ask in std::mem::take(own) {
+            if self.is_opened && is_of_hook(&ask.id) {
+                if let Err(e) = Stays::Orphaned.note(&self.session, &ask.id) {
+                    eprintln!("keelboard: no later hook will wait for {}: {e}", ask.id);
+                }
+            }
+            if !is_of_hook(&ask.id) || ask.taken || self.is_opened || self.is_left(&ask)? {
+                own.push(ask);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether nobody else waits for this ask of a hook: its dialog has left it, or it is a question out of a message that
+    /// an older program let the owner answer or put off. One without either is among no session's own.
+    fn is_left(&self, ask: &OwnAsk) -> Result<bool, Left> {
+        let (session, id) = (&self.session, &ask.id);
+        if Stays::of(session, id).is_some() || Stays::Orphaned.is_noted(session, id) {
+            return Ok(true);
+        }
+        let read = read_own(&self.client, id)?;
+        Ok(read.is_some_and(|read| read["ask"]["refs"]["call"].is_null()))
     }
 
     /// What the owner has decided and the session hasn't got.

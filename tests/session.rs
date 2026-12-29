@@ -1464,6 +1464,59 @@ fn a_session_that_is_resumed_waits_again_and_hears_of_what_came_meanwhile() {
     assert_eq!(woken(hook), (true, has_answer(&["q2"])));
 }
 
+/// The computer went down with a dialog open, so its hook has taken nothing back.
+#[test]
+fn a_dialog_whose_hook_was_killed_brings_its_answer_once_the_session_is_opened_again() {
+    for ends_a_turn_first in [false, true] {
+        let shop = Shop::new();
+        let claude = Claude::new(&shop, "s").seen();
+        let (mut hook, ids) = claude.asks(&[COLOUR, "Which font?"]);
+        hook.kill().unwrap();
+        hook.wait().unwrap();
+        claude.killed();
+        let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
+        let mut waits = claude.waits("s", "SessionStart");
+        goes_on(&mut waits);
+        if ends_a_turn_first {
+            // Something else has woken it, and the owner answers during the turn.
+            claude.push("q", None);
+            waits.kill().unwrap();
+            waits.wait().unwrap();
+        }
+        shop.says(&ids[0], "", PAGE);
+        if ends_a_turn_first {
+            claude.hook("Stop", &over("s", "Stop"));
+            assert_eq!(shop.status(&ids[1]), "withdrawn", "nobody has answered it");
+            waits = claude.waits("s", "Stop");
+        }
+        assert_eq!(woken(waits), (true, has_answer(&[&ids[0]])));
+    }
+}
+
+/// A question at the end of a message, which its hook had put off or left when that program was replaced.
+#[test]
+fn an_older_question_of_the_chat_that_the_owner_answers_on_the_board_still_reaches_the_session() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = "claude-0123456789abcdef-1";
+    claude.push(id, None);
+    shop.puts_off(id, "");
+    let refs = json!({ "session": "s", "hookVersion": "2" });
+    let ask = json!({
+        "title": "T", "question": "Q?", "refs": refs, "options": [{ "key": "a", "label": "A" }],
+    });
+    let file = shop.home.0.join("older.json");
+    fs::write(&file, ask.to_string()).unwrap();
+    let (code, said) = claude.run(&["push", id, file.to_str().unwrap(), "--version", "1"]);
+    assert_eq!(code, 0, "{said}");
+    let (is_woken, said) = woken(claude.waits("s", "Stop"));
+    assert!(is_woken && said.contains("answers this later"), "{said}");
+    let mut waits = claude.waits("s", "Stop");
+    goes_on(&mut waits);
+    shop.says(id, "", PAGE);
+    assert_eq!(woken(waits), (true, answered_later("T", id, "A")));
+}
+
 /// Claude Code starts both hooks at once, and one of them has to start the board first.
 #[test]
 fn a_session_that_is_resumed_waits_for_a_board_that_is_just_starting() {

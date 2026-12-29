@@ -1765,19 +1765,36 @@ fn what_waits_in_the_chat_is_gone_at_once_if_the_owner_takes_it_off() {
     assert_eq!((&*last.kind, &*last.actor), ("ask.deleted", "owner"));
 }
 
+/// One that an older program had put off. The page has it as removed, and its session is to settle that.
+#[test]
+fn an_older_question_of_the_chat_that_the_owner_removes_is_removed_like_any_ask() {
+    let mut s = store();
+    let old = at(&ENG, "old", &["old"]);
+    s.push(&old, IN_CHAT, ask(&ENG, T1), None).unwrap();
+    s.answer_ask(IN_CHAT, answer(Some("later"), "", T1))
+        .unwrap();
+    s.push(&old, IN_CHAT, in_chat("old"), Some(1)).unwrap();
+    s.remove(IN_CHAT, None).unwrap();
+    // A second try, as after a lost reply.
+    let removed = s.remove(IN_CHAT, None).unwrap();
+    assert!(removed.doc["removedAt"].is_string());
+    assert_eq!(s.unsettled(&old).unwrap().len(), 1);
+    s.settle(&old, IN_CHAT, None, None).unwrap();
+}
+
 /// The days count from the last that anybody did to it. What the owner has put off or answered with an older program, and
-/// what an agent has asked or corrected itself, never goes so.
+/// what an agent has asked itself, never goes so. A correction only has the days begin anew.
 #[test]
 fn what_waits_in_the_chat_goes_after_three_days_and_no_ask_does() {
     let (mut s, set) = store_at(DAY_0);
     let id = |n: u8| format!("claude-0123456789abcd{n:02}-1");
-    let [untouched, options, later, answered, dialog, corrected] = [1, 2, 3, 4, 5, 6].map(id);
+    let [untouched, corrected, later, answered, dialog, bare] = [1, 2, 3, 4, 5, 6].map(id);
     let old = at(&ENG, "old", &[]);
-    for id in [&untouched, &options] {
+    for id in [&untouched, &corrected] {
         s.push(&old, id, in_chat("old"), None).unwrap();
     }
     // Without its session it is an ask, and takes a "later".
-    for id in [&later, &answered, &corrected] {
+    for id in [&later, &answered, &bare] {
         s.push(&old, id, ask(&ENG, T1), None).unwrap();
     }
     for id in [&later, &answered] {
@@ -1796,13 +1813,13 @@ fn what_waits_in_the_chat_goes_after_three_days_and_no_ask_does() {
     set("2026-12-02T10:00:00.000Z");
     let mut with_options = in_chat("old");
     with_options["refs"]["hookVersion"] = "2".into();
-    s.push(&old, &options, with_options, Some(1)).unwrap();
+    s.push(&old, &corrected, with_options, Some(1)).unwrap();
 
     for (now, gone) in [
         ("2026-12-04T09:59:59.999Z", &[][..]),
         ("2026-12-04T10:00:00.000Z", &[&untouched]),
-        ("2026-12-05T10:00:00.000Z", &[&untouched, &options]),
-        ("2026-12-10T10:00:00.000Z", &[&untouched, &options]),
+        ("2026-12-05T10:00:00.000Z", &[&untouched, &corrected]),
+        ("2026-12-10T10:00:00.000Z", &[&untouched, &corrected]),
     ] {
         set(now);
         s.give_up_old().unwrap();

@@ -558,13 +558,15 @@ pub(crate) fn wait_alone(id: &str) -> io::Result<Option<File>> {
     }
 }
 
-/// Why an ask of a hook stays on the board without that hook. Those that wait from then on wait for it too.
+/// Why an ask of a hook is on the board without that hook. Those that wait from then on wait for it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Stays {
     /// The owner has put it off, and the session needn't hear that again: a hook has told it, or it has said so itself.
     PutOff,
     /// Nobody had touched it when its dialog ended.
     Untouched,
+    /// The session was opened again, so its hook is gone. The end of the next turn takes it back if it has no answer.
+    Orphaned,
 }
 
 impl Stays {
@@ -573,6 +575,7 @@ impl Stays {
         let end = match self {
             Stays::PutOff => "off",
             Stays::Untouched => "open",
+            Stays::Orphaned => "orphaned",
         };
         let name = is_id(ask).then(|| format!("{}.{ask}.{end}", plain(id)))?;
         Some(folder()?.join(name))
@@ -585,7 +588,7 @@ impl Stays {
     }
 
     /// Each hook at the end of a turn asks this, so what still counts isn't cleared away as old.
-    fn is_noted(self, id: &str, ask: &str) -> bool {
+    pub fn is_noted(self, id: &str, ask: &str) -> bool {
         let file = self.file(id, ask);
         let file = file.and_then(|file| File::options().write(true).open(file).ok());
         file.is_some_and(|file| {
@@ -594,6 +597,7 @@ impl Stays {
         })
     }
 
+    /// Why it stays at the end of a turn too, if it does.
     pub fn of(id: &str, ask: &str) -> Option<Self> {
         let mut both = [Stays::PutOff, Stays::Untouched].into_iter();
         both.find(|stays| stays.is_noted(id, ask))

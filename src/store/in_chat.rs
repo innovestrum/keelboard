@@ -8,11 +8,13 @@ use super::{live_ask, read_answer, Store};
 use crate::error::{Error, Result};
 use crate::model::{is_of_hook, Versioned};
 
-/// One from before ADR-0032 that the owner has answered or put off, or that another session has taken over, stays an ask.
+/// One from before ADR-0032 that the owner has answered, put off or removed, or that another session has taken over,
+/// stays an ask.
 pub(super) fn is_in_chat(conn: &Connection, ask: &Versioned) -> Result<bool> {
     let is_ask =
         || Ok::<_, Error>(read_answer(conn, &ask.id)?.is_some() || was_taken(conn, &ask.id)?);
-    Ok(ask.is_from_message() && !is_ask()?)
+    let is_removed = ask.doc.get("removedAt").is_some();
+    Ok(ask.is_from_message() && !is_removed && !is_ask()?)
 }
 
 pub(super) fn refuse_in_chat(conn: &Connection, ask: &Versioned) -> Result<()> {

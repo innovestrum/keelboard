@@ -14,7 +14,6 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use super::{json_response, origin, project, Refused, Shared};
-use crate::asker::Whose;
 use crate::model::{is_of_hook, project_in, Versioned};
 use crate::store::Store;
 
@@ -87,13 +86,13 @@ fn waiting(
             // Its own the owner has before their eyes.
             if !is_own {
                 let folder = || ask.doc["refs"]["folder"].as_str().map(Into::into);
-                let who = who(&whose, &key).or_else(folder);
+                let who = whose.who(&key).or_else(folder);
                 in_chat.push((key, who, ask.doc["question"].clone()));
             }
             continue;
         }
         let mut shown = json!({ "id": ask.id, "title": ask.doc["title"] });
-        if let Some(who) = who(&whose, &key) {
+        if let Some(who) = whose.who(&key) {
             shown["who"] = who.into();
         }
         if is_own {
@@ -139,14 +138,4 @@ fn is_answered(store: &Store, ask: &Versioned) -> crate::Result<bool> {
     let answer = store.answer(&ask.id)?;
     let answer = answer.filter(|answer| answer.doc.get("for") == ask.doc.get("createdAt"));
     Ok(answer.is_some_and(|answer| answer.doc.get("reopened").is_none()))
-}
-
-/// As the agent has said it. A role that is only named after the project says nothing beside its name.
-fn who(whose: &Whose, project: &str) -> Option<String> {
-    let role = whose.role.as_str();
-    let is_plain = whose.no_role || role == project;
-    whose
-        .name
-        .clone()
-        .or_else(|| (!is_plain).then(|| role.to_owned()))
 }
