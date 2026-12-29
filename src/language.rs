@@ -9,6 +9,7 @@ const IN_FRAME: &str = "frame.";
 /// What the plugin says beside the chat (ADR-0030), and what it says as the page does.
 const IN_PANE: &str = "pane.";
 const ALSO_IN_PANE: [&str; 6] = [
+    // Only the plugin of 0.1.0 asks for this one. Without it that has no pane, and a program can be newer.
     "board.name",
     "chat.name",
     "list.empty",

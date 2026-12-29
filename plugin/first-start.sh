@@ -3,7 +3,10 @@
 #   first-start.sh        run.sh calls it when a session opens and no program here knows the hooks. It ends at once
 #                         and works on in the background, also after the end of the session
 #   first-start.sh say    before each message of the user: shows them what came of it, one time
+#   first-start.sh pane   nothing: the program comes by itself, so the pane beside the chat has no step to show
 set -u
+
+[ "${1:-}" != pane ] || exit 0
 
 # With nobody there to have read what the plugin does: the rule of `is_attended` in src/config/client.rs.
 case "${CLAUDE_CODE_SESSION_ATTENDED:-}:${CLAUDE_CODE_ENTRYPOINT:-}" in 0:* | :sdk*) exit 0 ;; esac

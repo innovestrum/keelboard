@@ -1,6 +1,7 @@
 // What waits on the board, beside the chat (ADR-0030): a pane with all of it, and a line above the message box while a
 // question of this very session is there. It only reads, by one request that the board holds until there is something
 // else to show, and Claude gets nothing of it. Where anything is in the way, nothing is drawn and nothing is said.
+import { SHOWS_IT, stepLeft } from './no-program.js'
 import { linkTo, plain, speaker, taken } from './waiting.js'
 
 const PANE = 'keelboard'
@@ -14,6 +15,8 @@ const MOST = 50
 const KEPT = 30 * 24 * 60 * 60 * 1_000
 /** In the plugin's own store, with the session behind it: the owner has closed the pane there. */
 const CLOSED = 'closed:'
+/** There too: the owner has closed it when it said how to get the program. For every session, and for good. */
+const NOT_AGAIN = 'no-program:closed'
 
 /** In the same way: where in the chat its dialogs stand, `{ at, links: [[<id of a call>, <id of an ask>]] }`. */
 const LINKS = 'links:'
@@ -23,6 +26,8 @@ const DIALOG = 'AskUserQuestion'
 
 /** What the program has said: `{ board, language, words }`. */
 let about = null
+/** In its place where there is no program, or one that is too old: what `stepLeft` needs to say so. */
+let missing = null
 let hasAsked = false
 let session = ''
 /** The last that is known of the board: `{ isUp, projects, inChat }`. */
@@ -56,7 +61,10 @@ const ownOnes = () => waits().filter(({ question }) => question)
 const isNeeded = () => isDue || isPaneDrawn || hasOwn || turns.size > 0
 const say = (name, values) => speaker(about.words, about.language)(name, values)
 
-/** The program finds the board as all other hooks of the plugin do. An older one, or none, says nothing. */
+/**
+ * The program finds the board as all other hooks of the plugin do. An older one says nothing. Where there is none it is
+ * the plugin's own first-start.sh that can answer, with `{ missing }`.
+ */
 async function askProgram($) {
   const env = await $.process.hookEnv()
   const program = ['sh', $.plugin.root + '/run.sh', 'hook', 'pane']
@@ -70,7 +78,20 @@ async function begin($) {
   if ((await $.session.surfaces()).length === 0 || hasAsked) return
   hasAsked = true
   session = await $.session.id()
-  about = await askProgram($)
+  await meet($)
+}
+
+async function meet($) {
+  const wasMissing = missing
+  const told = await askProgram($)
+  missing = told?.missing ?? null
+  about = missing ? null : told
+  if (missing && !wasMissing) return arrive($)
+  if (wasMissing && !missing) {
+    // The program has come. From here on all is as at a start.
+    isPaneDrawn = false
+    await $.ui.close({ id: PANE })
+  }
   if (!about) return
   watch($)
   await recall($)
@@ -127,11 +148,11 @@ async function withLink($, e, next) {
   })
 }
 
-/** When it is known for the first time that there is a board, on or off. */
+/** When it is known for the first time that there is a board, on or off, or that there is no program. */
 async function arrive($) {
-  isPaneClosed = Boolean(await $.store.get(CLOSED + session))
+  isPaneClosed = Boolean(await $.store.get(missing ? NOT_AGAIN : CLOSED + session))
   if (!isPaneClosed) await openPane($)
-  const spec = { description: say('pane.command'), immediate: true }
+  const spec = { description: missing ? SHOWS_IT : say('pane.command'), immediate: true }
   command = 'board'
   await $.command.register({ name: 'board', ...spec }).catch(() => {
     command = 'keelboard-board'
@@ -145,7 +166,7 @@ async function isHidden($) {
   return !(await $.ui.panes()).some(({ id, isShown }) => id === PANE && isShown)
 }
 
-const openPane = ($) => $.ui.open({ id: PANE, title: say('board.name'), columns: 42 })
+const openPane = ($) => $.ui.open({ id: PANE, title: PANE, columns: 42 })
 
 function show($, next) {
   if (JSON.stringify(next) === JSON.stringify(seen)) return
@@ -231,6 +252,8 @@ async function moveTo($, { session_id: id, source }) {
   session = id
   // A fork begins with all that was said before.
   if (source !== 'fork') links = new Map()
+  // The plugin starts the board now, if the program has come meanwhile.
+  if (missing) $.clock.after(1, () => meet($).catch(() => {}))
   if (!about) return
   if (source === 'fork' && links.size > 0) await keepLinks($)
   else await recall($)
@@ -263,6 +286,7 @@ async function keepClosed($) {
 async function prune($) {
   const now = await $.clock.now()
   for (const key of await $.store.keys()) {
+    if (key === NOT_AGAIN) continue
     const kept = await $.store.get(key)
     if (now - (kept?.at ?? kept) > KEPT) await $.store.delete(key)
   }
@@ -315,14 +339,20 @@ export function register(on) {
 
   on('command.run', { command: ['board', 'keelboard-board'] }, async ($, e, next) => {
     // Under the short name it can be somebody else's.
-    if (!about || e.command !== command) return next(e)
+    if (!(about || missing) || e.command !== command) return next(e)
     isPaneClosed = false
+    // What was closed for good opens now, and not by itself in the next session.
+    if (missing) {
+      await openPane($)
+      return {}
+    }
     await $.store.delete(CLOSED + session)
     await openPane($)
     if (!seen?.isUp) {
       // It may have moved to another port.
       $.clock.after(1, async () => {
-        about = (await askProgram($)) ?? about
+        const told = await askProgram($)
+        if (told?.board) about = told
       })
     }
     return {}
@@ -334,7 +364,7 @@ export function register(on) {
     rest()
     if (e.origin?.kind === 'person') {
       isPaneClosed = true
-      await keepClosed($)
+      await (missing ? $.store.set(NOT_AGAIN, true) : keepClosed($))
     }
     return closed
   })
@@ -370,10 +400,12 @@ export function register(on) {
 
   on('ui.render', { component: 'Pane' }, async ($, e, next) => {
     if (e.requestId !== PANE) return next(e)
+    // Read before anything is drawn: without it Claude Code keeps a drawing for good, also once the program has come.
+    await $.state.get(CHANGES)
+    if (missing) return stepLeft(missing, e, $.ui.resolve(e))
     isPaneDrawn = true
     isInTerminal = e.surface === 'terminal'
     watch($)
-    await $.state.get(CHANGES)
     const { Box, Text, Link } = $.ui.resolve(e)
     const line = (text, props = {}) => Text({ ...props, children: [text] })
 

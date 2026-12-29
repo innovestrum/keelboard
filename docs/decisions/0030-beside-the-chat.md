@@ -4,6 +4,7 @@
 - Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"; and on the link in the chat (2026-12-27), "We should leave a short link to the question on the board somewhere in the chat"
 - Builds on: [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0025](0025-one-board-for-all-projects.md), [0026](0026-roles-and-sessions.md)
 - Changed by [0032](0032-a-question-in-the-chat-is-answered-there.md) (owner, 2026-12-29, #305): a question at the end of a message is answered in the chat. So it has no line above the message box and no link at the message, only a dialog has one. The pane names the other sessions that wait so, below the asks
+- Changed on 2026-12-29 (#328): the pane is called "keelboard", and in the plugin of [0033](0033-a-plugin-that-downloads-nothing.md) it says [what is left to do without the program](#without-the-program). The owner there (voice calls, 2026-12-29), asked on a drawing whether to build it: "Only, the name here is just Board, and it has to be keelboard, so that a person understands which plugin it is about", and "if a picture is possible there, put our logo"
 - Changes: 0018 has only commands of ours in the plugin, and now it has a module too. Two routes beside those of [0009](0009-default-page-and-api.md)
 
 ## Context
@@ -12,7 +13,7 @@ A question that waits on the board shows in its own chat, folded away in the des
 
 ## Decision
 
-- **A pane, "Board",** opens by itself beside the chat, with all that waits, by project, and who asks. `/board` brings it back at no cost in tokens. In a terminal narrower than 144 columns Claude Code holds it back until `/board`.
+- **A pane, "keelboard",** in every language, opens by itself beside the chat, with all that waits, by project, and who asks. `/board` brings it back at no cost in tokens. In a terminal narrower than 144 columns Claude Code holds it back until `/board`.
 - **A line above the message box,** while a question of this very session waits: its text and a link to it, or how many there are and a link to the first. It is there with the pane closed too.
 - **A short link in the chat,** "On the board ↗", below each dialog of the chat that is on the board. It leads to the ask, and into the archive once that is answered, and it stays there with the pane closed and in the next process.
 - **It only reads.** No button answers: a program would answer for the owner ([0010](0010-tools-first.md), [0020](0020-trace-of-an-answer.md)). Claude gets nothing of it, and texts of asks are plain text without control characters or signs that turn the direction around.
@@ -23,6 +24,17 @@ The module asks the program once for each Claude Code: `keelboard hook pane`, th
 
 - **A board that takes a key** (`KEELBOARD_URL` with the port of an outside door) refuses the first request, and one on another computer is refused by the program. Then there is no pane: the plugin has no key of the owner's, and must not have one. An older board, which has no such route, is the same.
 - **A board that is off** has a pane that says so, and that comes back by itself.
+
+### Without the program
+
+`run.sh hook pane` asks the plugin's own `first-start.sh` then. The one of our marketplace's plugin says nothing, because there the program comes by itself, and nothing shows. The one of the directory's plugin gives the module `{ missing }`: the line that installs the program, the README's address, the path of a program that is too old, and whether a board here has data that `keelboard upgrade` would try the new one on. It says nothing in the places where `keelboard hook pane` doesn't either, as far as a script can know that: with nobody there, in the background, in the cloud, with `KEELBOARD_PANE=off` in the session. What is written in `~/.keelboard` it doesn't read.
+
+- **The pane then has** our sign, what is left to do, the line as code, how large the program is and where it goes, and a link to the README. A terminal draws no picture, so there the name stands alone. In a pane that is narrower than the line it says that the line is broken up, and that it is whole behind the link: what is copied out of a terminal can have the breaks in it.
+- **It opens once in each session until a person closes it, and then never again by itself,** in any session. That is one key in the module's store, and the only one that doesn't go after 30 days. `/board` shows the pane again and leaves the key: whoever wants to look once hasn't asked for it each time.
+- **The session in which the program comes** goes on saying "then open a new session", which is right. At `/clear`, `/resume` and a fork the plugin starts the board, so the module asks once more then, and the board takes the pane's place.
+- **The words are the module's own, in English:** all others come from the program, and the language is a setting of the board. `plugin/hooks/no-program.js` has them and the sign, and is the same in both plugins.
+- **No button.** One that installs would be a command that fetches, which the directory refuses.
+- **The program still sends the word "Board"** for the title. The plugin of 0.1.0 asks for it, and with a newer program that didn't have it there would be no pane.
 
 ### `GET /api/waiting`
 
@@ -53,7 +65,7 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 
 ### Closed, and off
 
-- **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that, and `/resume` goes by what was said of the conversation it leads to. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing.
+- **Closed by the owner, the pane stays closed** in that conversation, after `/clear` and in the next process too. `/board` ends that, and `/resume` goes by what was said of the conversation it leads to. It is in the module's own store in Claude Code, one key for each session, and what is older than 30 days goes at the next closing. Without the program there is [one for all](#without-the-program).
 - **`KEELBOARD_PANE=off`** behind `keelboard board` is for all projects, behind `keelboard join` for one, and what a project says goes first. It takes the line and the links away as well: whoever wants none of it says so once.
 
 ## Rejected
@@ -79,5 +91,5 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 ## Compliance
 
 - `tests/pane.rs`: what the route says and what not, the wait, the ways to the board, the switches, and that the words which the module asks for are there in each language. `tests/home.rs` and `tests/door.rs` send all their visitors to the route, and `tests/home.rs` has `/open`.
-- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not, and which dialog gets a link. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
+- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not, which dialog gets a link, and the pane without the program: once, closed for good, and gone when the program comes. `tests/directory_plugin.rs` and `tests/first_start.rs` have what the two `first-start.sh` say for it. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
 - **By hand after a change of the module:** that the pane opens by itself and what it looks like, in a terminal and in the app. The kit doesn't show either.

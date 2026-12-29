@@ -294,7 +294,9 @@ fn the_program_says_where_the_board_of_a_project_is_and_in_which_words() {
     // The module asks for no word that isn't there, in any language, and there is none too many.
     let module = fs::read_to_string(format!("{PLUGIN}/hooks/register.js")).unwrap();
     let used = module.split("say('").skip(1);
-    let used: BTreeSet<_> = used.map(|part| part.split('\'').next().unwrap()).collect();
+    let mut used: BTreeSet<_> = used.map(|part| part.split('\'').next().unwrap()).collect();
+    // The plugin of 0.1.0 gives its pane this name, and opens none without it.
+    used.insert("board.name");
     for language in ["en", "uk", "ru"] {
         let words = said["words"][language].as_object().unwrap();
         let words: BTreeSet<_> = words.keys().map(String::as_str).collect();

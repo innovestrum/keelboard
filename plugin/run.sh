@@ -3,7 +3,7 @@
 #   run.sh hook <name> [...]    run.sh mcp    run.sh doctor
 #
 # Every session of every project comes here, so without the program it shows no error, and only the start of a
-# session does something: what first-start.sh beside this has for it.
+# session and the pane beside the chat do something: what first-start.sh beside this has for them.
 
 export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 # The program can be newer than the plugin. This one has the hook `answers`, so an agent needs no wait of its own.
@@ -32,7 +32,10 @@ fi
 
 if [ "$1" = hook ]; then
     echo "keelboard: no program here that knows the hook $2" >&2
-    [ "$2" != start-board ] || sh "${0%/*}/first-start.sh"
+    case "$2" in
+    start-board) sh "${0%/*}/first-start.sh" ;;
+    pane) sh "${0%/*}/first-start.sh" pane ;;
+    esac
     exit 0
 fi
 

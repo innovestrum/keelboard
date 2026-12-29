@@ -18,7 +18,7 @@ The line runs a small script at once and doesn't show it to you. If you want to 
 
 Then open a new session of Claude Code. The board starts, and a line says where it is, mostly at http://127.0.0.1:8080.
 
-**Without the program** the plugin does nothing. It says once that the program is missing, with the line above, and all questions stay in the chat.
+**Without the program** the plugin has no board, and all questions stay in the chat. It says once in the chat that the program is missing, with the line above. A pane beside the chat shows the same in each session until you close it. Then it stays closed, and `/board` brings it back.
 
 ## Three examples
 
@@ -51,7 +51,7 @@ Claude puts your words on the board. After your yes there, each new session in t
 
 **It starts** two things. One is the board, a server for this computer only, at 127.0.0.1. It stays when you close Claude Code. The other is an MCP server for each session. It gives Claude the tools to ask on the board, and tells it to put there what you only have to decide.
 
-**It shows** a list beside the chat of what waits for you. Claude doesn't get to see that list.
+**It shows** a list beside the chat of what waits for you, or, without the program, how to install that. Claude doesn't get to see either.
 
 **It reads** what Claude Code hands to its hooks: Claude's questions, its last message, your message in the chat to see that it is from you, the session's id, name and folder, and how its Claude Code was started. When Claude stops, it also reads the end of the file in which Claude Code keeps the conversation.
 

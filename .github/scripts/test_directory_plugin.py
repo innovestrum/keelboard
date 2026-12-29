@@ -5,7 +5,7 @@ too. A script of ours that fetches, copied over; a command that downloads or ins
 skill, also one that a skill only tells Claude to run; another address than this computer's in something that runs; a file
 that nobody can read through; a file by which Claude Code itself installs packages. The one line that the user runs has to
 be in install.txt and the README, letter for letter, and nowhere else.
-Lets through: who hides it on purpose, such as a command put together from pieces; what the program itself does once the
+Lets through: the name that every SVG begins with, which has the form of an address and which nobody asks; who hides it on purpose, such as a command put together from pieces; what the program itself does once the
 user has installed it. Review holds the first, and the README says the second.
 Stdlib only.
 """
@@ -31,6 +31,8 @@ HERE = re.compile(r"(localhost|127\.0\.0\.1)([:/].*)?")
 READ_ONLY = ("README.md", d.MANIFEST)
 LINKS = re.compile(r"(github\.com/innovestrum|code\.claude\.com/docs)(/.*)?")
 PACKAGES = re.compile(r"(.*/)?(package(-lock)?\.json|npm-shrinkwrap\.json|bun\.lockb?|pyproject\.toml|uv\.lock|requirements.*\.txt)")
+# Not an address: the name of a language.
+SVG = 'xmlns="http://www.w3.org/2000/svg"'
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
@@ -44,6 +46,7 @@ def fetches(path, body, line):
         text = body.decode()
     except UnicodeDecodeError:
         return [f"{path} is no text"]
+    text = text.replace(SVG, "")
     if path in (LINE, "README.md"):
         text = text.replace(line, "", 1)
     # The README links to the scripts that the line runs, and says what they do.
@@ -96,6 +99,10 @@ class Made(unittest.TestCase):
             there = subprocess.run(["git", "ls-files", "-z"], cwd=folder, check=True, capture_output=True, text=True).stdout
             self.assertEqual(set(there.split("\0")[:-1]) - d.files(folder), set())
 
+    def test_the_sign_in_the_pane_is_that_of_the_page(self):
+        sign = (d.ROOT / "assets/icon.svg").read_text(encoding="utf-8").strip()
+        self.assertIn(f"`{sign}`", (d.OURS / "hooks/no-program.js").read_text(encoding="utf-8"))
+
     def test_what_is_the_same_says_nothing_of_a_download(self):
         """A text that was right in plugin/ only."""
         for path in ("run.sh", "skills/ask/SKILL.md"):
@@ -126,6 +133,7 @@ class FetchesNothing(unittest.TestCase):
                            ("new.sh", "ssh host cat x"), ("new.sh", "python3 -c 'import urllib.request'"), ("new.sh", "go get x"),
                            ("skills/ask/SKILL.md", "use WebFetch"), ("a/b.js", "await fetch(there)"),
                            ("a/b.js", "import('https://example.org/a.js')"), ("a/b.js", "$.http.stream('https://github.com/innovestrum/x')"),
+                           ("a/b.js", '<svg xmlns="http://www.w3.org/2000/svg"><image href="http://www.w3.org/2000/svg"/>'),
                            (".mcp.json", '"command": "npx"'), (d.HOOKS, "brew install keelboard"), ("skills/ask/SKILL.md", "run `cargo install keelboard`"),
                            (d.SETTINGS, f"run {self.line}"), ("README.md", f"{self.line}\n{self.line}"), ("README.md", "[more](https://example.org)"),
                            ("package.json", "{}")):

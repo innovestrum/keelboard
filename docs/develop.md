@@ -130,7 +130,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `src/asker.rs`, `src/store/whose.rs`, `src/session.rs`, `src/client/identity.rs` | Whose an ask is and who is told of its answer: the rule, the board's side of it, which sessions of Claude Code there are, and what a call says of itself ([ADR-0026](decisions/0026-roles-and-sessions.md)) |
 | `src/project.rs`, `src/project/` | Which project a folder is, which board it is on, and starting and stopping that ([ADR-0025](decisions/0025-one-board-for-all-projects.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)); `upgrade.rs` gives it a newer program ([ADR-0027](decisions/0027-upgrade-of-a-board-in-use.md)) |
 | `src/hook.rs`, `src/hook/`, `plugin/`, `.claude-plugin/` | Claude Code's own questions, through its hooks; the plugin that starts them, with the skill `/keelboard:settings`, and the marketplace that names the plugin ([ADR-0018](decisions/0018-claude-code-plugin.md), [ADR-0032](decisions/0032-a-question-in-the-chat-is-answered-there.md), [ADR-0022](decisions/0022-set-up-with-the-plugin.md)) |
-| `plugin/hooks/register.js`, `plugin/hooks/waiting.js`, `src/hook/pane.rs`, `src/api/waiting.rs` | What waits, beside the chat: the module that Claude Code runs and what can be tested without it, where the board is, and the route ([ADR-0030](decisions/0030-beside-the-chat.md)) |
+| `plugin/hooks/register.js`, `plugin/hooks/waiting.js`, `plugin/hooks/no-program.js`, `src/hook/pane.rs`, `src/api/waiting.rs` | What waits, beside the chat: the module that Claude Code runs and what can be tested without it, what it says without a program, where the board is, and the route ([ADR-0030](decisions/0030-beside-the-chat.md)) |
 | `src/wake.rs`, `src/wake/claude.rs`, `src/wake/copy.rs` | Has a closed session go on once the owner has answered: when, at most once, the calls of `claude`, and the end of one of the desktop app ([ADR-0029](decisions/0029-an-answer-wakes-a-closed-session.md)). A debug build takes `KEELBOARD_TEST_WAKE` from `tests/wake.rs`: shorter times, and a step at which it ends |
 | `tests/contract.rs` | What a client relies on. The other files in `tests/` are named after what they drive; `tests/page/` and `tests/try/` need a real Chrome; `tests/page/keys.mjs` has a check for each rule of the keyboard |
 | `examples/demo.rs` | A board with sample asks, to try the page. `examples/show.mjs` makes the README's pictures of it |
@@ -181,7 +181,7 @@ The README is for somebody who has never heard of keelboard: common words, short
 
 In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says. The addresses in the `<source>` are whole, because sites that copy the README mend the `src` of an `<img>` but not a `srcset`: so on a branch only the light wide picture is the branch's own, the other three are `main`'s.
 
-**`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in:
+**`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in. `plugin/hooks/no-program.js` has it letter for letter, and a test compares them:
 
 ```sh
 rsvg-convert -w 64 assets/icon.svg -o src/mcp/icon.png                      # to MCP clients (ADR-0016)
