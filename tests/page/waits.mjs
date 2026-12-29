@@ -17,7 +17,7 @@ const COUNT = `document.getElementById("count").innerText`;
 export function waitsChecks({ browser, board, push, fresh, seconds, size, pointAt }) {
   // A session each: of one the board shows one line.
   const wait = (id, question, folder, from, about) => push(id, { title: question, question, refs: { session: `s-${folder}`, folder, ...about }, options: undefined, recommended: undefined, from });
-  const permission = (id, folder, tool = "Bash") => wait(id, "x", folder, undefined, { waits: "permission", tool });
+  const permission = (id, folder, tool = "Bash") => wait(id, "x", folder, undefined, { waits: "permission", tool: tool ?? undefined });
 
   async function open({ asks = ["one"], phone = false, ...fields } = {}) {
     const base = await fresh({ home: "alone", ...fields });
@@ -269,7 +269,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
     },
 
     async "waits: at rest a line about a permission says for what kind of tool, in each language"() {
-      const TOOLS = ["Bash", "Edit", "Read", "WebFetch", "ExitPlanMode", undefined];
+      const TOOLS = ["Bash", "Edit", "Read", "WebFetch", "ExitPlanMode", null];
       let page;
       for (const language of ["en", "uk", "ru"]) {
         await page?.close();
