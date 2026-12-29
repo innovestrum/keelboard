@@ -30,11 +30,11 @@ function rowOfWait(one) {
   const { root, part } = chatRows.get(one.id);
   part.question.textContent = one.question;
   const project = projectOf(one);
-  const isOneProject = [...shownWaits(), ...[...cards.values()].filter(isListed).map(({ ask }) => ask)].every((other) => projectOf(other) === project);
+  const isMarked = isAllShown();
   // As in the row of an ask, the mark alone. Without a way there the folder helps to find it.
   const name = [...new Set([one.who, one.appSession ? "" : one.folder].filter(Boolean))].join(" · ");
-  nameSession(part.whose, one, name, isOneProject || [projectName(project), lettersOf(project)], (who) => {
-    const mark = isOneProject ? [] : [chip(project), el("span", { className: "unseen", textContent: `${projectName(project)} ` })];
+  nameSession(part.whose, one, name, isMarked && [projectName(project), lettersOf(project)], (who) => {
+    const mark = isMarked ? [chip(project), el("span", { className: "unseen", textContent: `${projectName(project)} ` })] : [];
     return [...mark, ...who];
   });
   part.whose.hidden = !part.whose.childNodes.length;

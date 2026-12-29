@@ -250,7 +250,7 @@ class Card {
     if (!isInView(this)) return "others";
     if (this.closed || this.gone) return (holdsEnded && this.placedIn) || "ended";
     if (this.postponed) return "later";
-    return this.answered ? "sent" : "waiting";
+    return this.waiting ? "waiting" : "sent";
   }
 
   get closed() {
@@ -293,12 +293,13 @@ class Card {
    */
   get needsOwner() {
     if (this.done) return false;
-    const isOpen = !this.postponed && (!this.answered || this.old.length > 0);
+    const isOpen = this.waiting || (!this.postponed && this.old.length > 0);
     return isOpen || this.isUnsent || this.told !== "" || this.isByProgram;
   }
 
+  /** For an answer, also where the agent has changed the question since: what was answered was another one. */
   get waiting() {
-    return !this.gone && !this.closed && (!this.answer || this.reopened);
+    return !this.gone && !this.closed && !this.postponed && (!this.answered || isOlder(this.answer, this.ask));
   }
 
   get postponed() {

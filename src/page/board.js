@@ -49,8 +49,8 @@ function openCard(card, byItself = false) {
   if (card) noteOpened(card, before);
   // It stayed only because the owner looked at it.
   if (before?.done) restList();
-  // It is in the list for as long as it is open, and not folded away with what was put off.
-  if (onlyRole || isShared || before?.postponed || card?.postponed) count();
+  // It is in the list for as long as it is open, and not folded away with what was put off or sent.
+  if (onlyRole || isShared || [before, card].some((one) => one?.postponed || one?.answered)) count();
   if (place().ask !== null) nameAsk(card);
   showNothing();
   if (!byItself || !isAtList()) showRow();
@@ -72,7 +72,7 @@ function noteOpened(card, before) {
   return isAnother;
 }
 
-const laterOnes = () => lastPutOffFirst(ordered().filter((card) => isListed(card) && card.postponed));
+const laterOnes = () => lastFirst(ordered().filter((card) => isListed(card) && card.postponed));
 
 /** Whether an ask waits for the owner, is put off, or was sent back and only waits for its agent. */
 const isAnyLeft = () => [...cards.values()].some((card) => card.needsOwner || (!card.done && (card.postponed || card.isSentBack)));
@@ -212,10 +212,11 @@ function focusElsewhere(these) {
 
 // ---- the rows ----
 
-const GROUPS = ["waiting", "others", "sent", "ended", "later"];
+/** In the order in which they stand. */
+const GROUPS = ["waiting", "others", "ended", "later", "sent"];
 function cardsIn(group) {
   const those = ordered().filter((card) => card.group === group && isListed(card));
-  return group === "later" ? lastPutOffFirst(those) : those;
+  return QUIET[group] ? lastFirst(those) : those;
 }
 
 /** Each row in its group. The open one stays where it is on the screen, whatever comes in before it. */
@@ -232,21 +233,23 @@ function arrange() {
   }
   for (const group of GROUPS) {
     const those = cardsIn(group);
+    const lines = QUIET[group];
     for (const card of those) {
       card.placedIn = group;
-      card.part.title.title = group === "later" ? card.ask.title : "";
+      card.part.title.title = lines?.titleOf(card) ?? "";
     }
-    // What was put off has one line each, and none for a topic.
-    for (const together of group === "later" ? those.map((card) => [card]) : [those]) tie(together);
+    // Where each has one line, there is none for a topic.
+    for (const together of lines ? those.map((card) => [card]) : [those]) tie(together);
+    lines?.show(those);
     const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
     if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
       shown.replaceChildren(...rows);
       moved = true;
     }
-    if (group === "later") showLater(those);
-    else if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
+    if (!lines && group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
+  showLaterRest();
   fitLower();
   moved ||= lowerHeight() !== height;
   if (asking && !asking.item.isConnected) asking.arm(false);
@@ -260,7 +263,7 @@ function arrange() {
   const now = opened.item.getBoundingClientRect();
   // The list shows another project now.
   if (!now.width) return;
-  // In one column what was put off isn't in the strip.
+  // In one column the lower part isn't in the strip.
   if (wasInList && list.contains(opened.item)) list.scrollBy(now.left - at.left, now.top - at.top);
   else showRow();
 }
@@ -391,7 +394,7 @@ const REST = 5_000;
 let resting;
 
 /** The lower part is one of its own in one column, and else it is in the list. */
-const LISTS = [list, waits, laterPart];
+const LISTS = [list, ...LOWER];
 /** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
 let isPointedAt = false;
 const isAtList = () => isPointedAt || LISTS.some((part) => part.contains(document.activeElement));

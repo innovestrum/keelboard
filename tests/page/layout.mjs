@@ -139,6 +139,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
 
       // Below that one under the other, and the page scrolls.
       await size(page, 759);
+      await page.until("what was sent stands below it", `!list.contains(QUIET.sent.part)`);
       const [list, question, answer] = [await at(page, "#rail"), await at(page, names.question), await at(page, names.answer)];
       const whole = await page.get("document.documentElement.clientWidth");
       assert(list.bottom <= question.top + 1 && question.bottom <= answer.top + 1 && [list, question, answer].every(({ width }) => width === whole), JSON.stringify({ list, question, answer }));

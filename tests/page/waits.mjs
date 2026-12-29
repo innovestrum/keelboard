@@ -1,4 +1,4 @@
-// The sessions that wait in their chats, below the asks (ADR-0032). What goes there and when is in `tests/contract.rs`
+// The sessions that wait in their chats, straight below the asks (ADR-0032). What goes there and when is in `tests/contract.rs`
 // and `tests/hook.rs`. `check.mjs` runs this with its own helpers. No link to the app is followed: see `session.mjs`.
 
 import assert from "node:assert/strict";
@@ -90,6 +90,15 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       await page.get(`goProject("garden-shop")`);
       await seconds(0.2);
       assert.deepEqual(await page.get(SHOWN), []);
+      // All that is left is of one project, and beside the others its rows still say whose they are: the line does too.
+      await page.get(`goProject(null)`);
+      for (const id of ["garden-shop:one", ...ids]) await board("withdraw", { id });
+      await page.until("only one is left", `${SHOWN}.length === 1 && cards.size === 1`, 15_000);
+      const marks = `[${cardOf("cafe:two")}.mark, document.querySelector("#waits .chip")].map((mark) => Boolean(mark?.checkVisibility()))`;
+      assert.deepEqual(await page.get(marks), [true, true]);
+      await page.get(`goProject("cafe")`);
+      await seconds(0.2);
+      assert.deepEqual(await page.get(marks), [false, false]);
       return page;
     },
 
