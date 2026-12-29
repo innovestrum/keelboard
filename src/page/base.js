@@ -27,6 +27,17 @@ function announce(text) {
   byId("announcer").textContent = text;
 }
 
+/** Gives back what the owner is told. Over plain HTTP there is no clipboard: then it is at least selected. */
+async function copyText(node) {
+  try {
+    await navigator.clipboard.writeText(node.textContent);
+    return t("copy.done");
+  } catch {
+    getSelection().selectAllChildren(node);
+    return t("copy.marked");
+  }
+}
+
 // ---- talking to the board ----
 
 /** The reply, whatever its status; a reply that isn't JSON has null data. Throws when none came. */

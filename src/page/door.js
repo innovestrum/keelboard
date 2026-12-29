@@ -318,14 +318,7 @@ function showLink(url) {
 async function copyLink() {
   const state = byId("device-state");
   state.textContent = "";
-  try {
-    await navigator.clipboard.writeText(handout.url);
-    state.textContent = t("device.copied");
-  } catch {
-    // Over plain HTTP a browser gives no clipboard.
-    getSelection().selectAllChildren(byId("device-link"));
-    state.textContent = t("device.marked");
-  }
+  state.textContent = await copyText(byId("device-link"));
 }
 
 /** Four light modules around it belong to a QR code. */

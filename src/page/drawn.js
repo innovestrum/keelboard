@@ -5,7 +5,7 @@
 // `*.rs`, `2 * 3 * 4`, a lone `|`, "3." at the start of a line.
 
 /** A piece of code in a text, as agents mark it. */
-const FENCED = /^( *)(`{3,}|~{3,}(?!~))[^`\n]*\n([\s\S]*?)\n?^(?:\1)? {0,3}\2\s*?$/gm;
+const FENCED = /^( *)(`{3,}|~{3,}(?!~))([^`\n]*)\n([\s\S]*?)\n?^(?:\1)? {0,3}\2\s*?$/gm;
 /** One that doesn't end: what is code there, and what isn't, can't be told. */
 const OPEN = /^ *(`{3,}|~{3,}(?!~))[^`\n]*$/m;
 const HEADING = /^ {0,3}#{1,6}\s+(\S.*)$/;
@@ -17,12 +17,19 @@ const RULE = /^:?-+:?$/;
 /** Code, or bold with code in it. Neither begins in a word, where "`" can be an apostrophe, and bold not at a path. */
 const PIECE = /(?<![\w\p{sc=Cyrillic}`])(`+)(?!`)(.*?[^`])\1(?!`)|(?<![\w\p{sc=Cyrillic}/\\*])\*\*(?![\s*/])((?:`[^`\n]+`|[^*`\n]|\*(?!\*))+)(?<![\s/])\*\*(?![\w*/])/gu;
 
+/** Code as a block: longer than a line of the narrowest column, or alone on its line. Any other is passed over. */
+const BLOCK = /(?<=^|[^\s*+-] )`([^`\n]{61,})`[.,;:]*(?=\s|$)|^[ \t]*`([^`\n]+)`[.,;:]?[ \t]*$|(?<!`)`[^`\n]+`/gm;
+/** After the fence these bring colours. */
+const KNOWN = /^\s*([cm]?[jt]sx?|\w*script|rust|rs|go|c|h|cpp|cs|java|kotlin|swift|json|py|python|\w*sh|shell|toml)(?![\w-])/i;
+/** What has no end matches too, so no input is read again and again. */
+const COLOURED = /(?<comment>(?<!\S)(?:\/\/.*|#\s.*|\/\*[^]*?(?:\*\/|$)))|(?<string>(?<quote>["`]|(?<![\p{L}\d_&<](?<!\b[bfr]))'(?!static|[a-z][^\w']))(?:\\[^]|(?!\k<quote>)[^\\])*(?<end>\k<quote>?))|(?<![\w$.-])(?<word>as|async|await|break|case|catch|class|const|continue|def|do|done|elif|else|enum|esac|export|false|False|fi|finally|fn|for|from|func|function|if|impl|import|in|interface|let|mut|new|nil|None|null|pub|raise|return|self|static|struct|switch|then|this|throw|true|True|try|var|while|with)(?![\w$-])|(?<![\w.$])(?<number>\d[\d_.]*)\b/gu;
+
 /** A text in its paragraphs and what stands between them. One without marks is one paragraph, as it is. */
 function drawBlocks(text, className = "") {
   const views = [];
   let end = 0;
-  for (const { 0: { length }, 3: code, index } of text.matchAll(FENCED)) {
-    views.push(...blocksOf(text.slice(end, index), className), el("pre", { textContent: code, className }));
+  for (const { 0: { length }, 3: name, 4: code, index } of text.matchAll(FENCED)) {
+    views.push(...blocksOf(text.slice(end, index), className), codeBlock(code, languageOf(name, code)));
     end = index + length;
   }
   const rest = text.slice(end);
@@ -32,8 +39,8 @@ function drawBlocks(text, className = "") {
 }
 
 /** Puts it where a line has begun already. */
-function drawInto(node, text) {
-  const [first, ...rest] = drawBlocks(text);
+function drawInto(node, text, views = drawBlocks(text)) {
+  const [first, ...rest] = views;
   node.replaceChildren(...(first.tagName === "P" ? first.childNodes : [first]), ...rest);
 }
 
@@ -43,8 +50,7 @@ function blocksOf(text, className) {
   const views = [];
   let plain = [];
   const endPlain = () => {
-    const words = plain.join("\n").trim();
-    if (words) views.push(holding("p", words, className));
+    views.push(...proseOf(plain.join("\n"), className));
     plain = [];
   };
   for (let at = 0; at < lines.length; ) {
@@ -57,6 +63,55 @@ function blocksOf(text, className) {
   }
   endPlain();
   return views;
+}
+
+/** Paragraphs and blocks of code. In an item of a list only long code is one. */
+function proseOf(text, className, isItem) {
+  const views = [];
+  let end = 0;
+  const drawTo = (to) => {
+    const words = text.slice(end, to).trim();
+    if (words) views.push(holding("p", words, className));
+  };
+  for (const { 0: { length }, 1: long, 2: alone, index } of text.matchAll(BLOCK)) {
+    const code = long ?? (!isItem && alone);
+    if (!code) continue;
+    drawTo(index);
+    views.push(codeBlock(code, "piece"));
+    end = index + length;
+  }
+  drawTo();
+  return views;
+}
+
+/** Without a name, two lines have to end as only code does. */
+const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && "rs");
+
+/** Without a language it may be a drawing, and scrolls. */
+function codeBlock(code, language) {
+  const pre = el("pre", { textContent: language ? "" : code });
+  if (language) colour(pre, code, language);
+  const button = el("button", { type: "button", ariaLabel: t("code.copy") }, icon("copy"));
+  button.addEventListener("click", async () => {
+    button.textContent = await copyText(pre);
+    announce(button.textContent);
+    setTimeout(() => button.replaceChildren(icon("copy")), 3_000);
+  });
+  return el("div", { className: language ? "code wraps" : "code" }, pre, button);
+}
+
+/** A wrong colour is worse than none: a piece of a text has one for strings, and with a ";" for words. */
+function colour(pre, code, language) {
+  // No comment in Python, no string in Rust.
+  const wrong = /^py|sh|toml/i.test(language) ? "/" : /^r/i.test(language) ? "'" : "\n";
+  let end = 0;
+  for (const { 0: piece, groups, index } of code.matchAll(COLOURED)) {
+    const className = Object.keys(groups).find((kind) => groups[kind]);
+    if (piece.startsWith(wrong) || !(groups.string ? groups.end : language !== "piece" || (groups.word && code.includes(";")))) continue;
+    pre.append(code.slice(end, index), el("span", { className, textContent: piece }));
+    end = index + piece.length;
+  }
+  pre.append(code.slice(end));
 }
 
 function headingAt(lines, at) {
@@ -109,7 +164,8 @@ function listOf(items) {
     }
     if (Boolean(items[0].number) !== Boolean(number)) break;
     const item = items.shift();
-    list.append(holding("li", item.text));
+    list.append(el("li"));
+    drawInto(list.lastChild, "", proseOf(item.text, "", true));
     if (number) list.lastChild.value = item.number;
   }
   return list;

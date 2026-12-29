@@ -580,10 +580,11 @@
     "other": "It works once, for {n} more minutes."
   },
   "device.onlyYou": "Whoever opens it first is signed in as you, so send it only to yourself.",
+  "code.copy": "Copy the code",
+  "copy.done": "Copied.",
+  "copy.marked": "Selected. Copy it from there.",
   "device.copy": "Copy link",
   "device.new": "Make a new link",
-  "device.copied": "Link copied.",
-  "device.marked": "The link is selected. Copy it from there.",
   "device.qr": "QR code with the link below",
   "device.notMade": "No link was made. {why}",
   "device.newer": "A newer link has replaced this one.",

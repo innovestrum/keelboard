@@ -6,6 +6,7 @@
   --m: 12px;
   --l: 16px;
   --xl: 24px;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --page: #f1f3f6;
   --rail: #e6eaf0;
   --card: #ffffff;
@@ -548,7 +549,7 @@ dialog .actions { justify-content: flex-end; }
 #door p, #door pre { margin: 0 0 var(--m); }
 #door #ended:empty, #door #copy-note:empty { display: none; }
 #door pre { padding: var(--s) var(--m); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
-code { font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+code { font: 13px/1.6 var(--mono); }
 #door form { display: flex; flex-direction: column; align-items: flex-start; }
 #door form label { margin-bottom: var(--xs); font-weight: 500; }
 #system-choice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xs) var(--s); margin-bottom: var(--m); }
@@ -639,13 +640,25 @@ body:has(textarea:focus) #news-bar { display: none; }
 
 .column p, .column blockquote { margin: 0 0 var(--m); }
 .column .question { margin-bottom: var(--m); }
-.column :is(.story, .option) pre { margin: 0 0 var(--m); padding: var(--s) var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .column [data-part="context"] > :last-child { margin-bottom: 0; }
 .column [data-part="context"] :is(p, li), .column bdi, blockquote { white-space: pre-line; }
 
 /* What is drawn in a text of an ask: drawn.js. */
 :is(.story, .option) {
-  code { padding: 1px var(--xs); border-radius: 4px; background: color-mix(in srgb, currentColor 9%, transparent); font-size: 0.87em; line-height: 1; }
+  code { padding: 1px 5px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 5px; background: color-mix(in srgb, currentColor 6%, transparent); font-size: 0.86em; line-height: 1; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .code { --ground: color-mix(in srgb, var(--card) 70%, var(--page)); position: relative; margin: var(--s) 0 var(--m); }
+  pre { margin: 0; padding: 10px 48px 10px var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--text); font: 12.5px/1.6 var(--mono); tab-size: 2; }
+  .wraps pre { white-space: pre-wrap; }
+  .comment { color: var(--muted); font-style: italic; }
+  .string { color: var(--success); }
+  .word { color: var(--accent); }
+  .number { color: var(--warning); }
+  .code button { position: absolute; top: 6px; right: 6px; min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; background: var(--ground); color: var(--muted); font-size: 13px; }
+  .code .icon { display: block; width: 15px; margin: auto; }
+  @media not ((hover: hover) and (pointer: fine)) {
+    pre { min-height: 46px; }
+    .code button { top: 1px; right: 1px; min-width: 44px; min-height: 44px; }
+  }
   strong { font-weight: 650; }
   h4 { margin: 0 0 var(--xs); font: inherit; font-weight: 650; break-after: avoid; }
   ul, ol { margin: 0 0 var(--m); padding-left: 22px; }
@@ -658,7 +671,7 @@ body:has(textarea:focus) #news-bar { display: none; }
   table { margin: 0; border: 0; background: none; font-size: 14px; line-height: 20px; }
   :is(th, td) { padding: var(--xs) var(--s); text-wrap: balance; }
   th { vertical-align: bottom; }
-  :is(ul, ol, .grid) { break-inside: avoid; }
+  :is(ul, ol, .grid, .code) { break-inside: avoid; }
 }
 .option .muted > :last-child { margin-bottom: 0; }
 a { color: var(--accent); }
@@ -672,7 +685,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 .failed { padding: var(--m); border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
 .failed:focus { outline: none; }
 .failed button { background: var(--card); }
-.raw pre { max-height: 40vh; margin: 0; padding: var(--s) var(--m); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.raw pre { max-height: 40vh; margin: 0; padding: var(--s) var(--m); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 var(--mono); white-space: pre-wrap; }
 .raw summary { font-size: 13px; }
 [data-part="data"]:not(:empty) { margin-bottom: var(--m); }
 
@@ -702,7 +715,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 .option:has(:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .option:has(:disabled) { cursor: default; }
 .option input { flex: none; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
-.option > span { min-width: 0; }
+.option > span { flex: 1; min-width: 0; }
 .many > p { margin: 0 0 var(--s); }
 .option.none { border-style: dashed; }
 .option .label, .option .muted { display: block; }
@@ -725,7 +738,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 
 /* ---- the keys, while they are on and there is a keyboard ---- */
 
-kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="next"]::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data-part="next"]::after, .keys [data-part="later"]::after, .keys [data-part="back"]::after, .keys [data-part="noteLabel"]::after, .keys #send-all::after, .keys .window-close::after { box-sizing: border-box; display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 var(--xs); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; color: var(--muted); font: 600 11px/1 var(--mono); white-space: nowrap; }
 /* After the slash is what a screen reader says: nothing, the legend has it in words. */
 .keys .window-close::after { content: "Esc" / ""; }
 .keys [data-part="noteLabel"]::after { margin: 1px 0 0 var(--xs); content: var(--KeyN, "N") / ""; }
@@ -956,7 +969,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #device { margin: var(--m) var(--side) 0; }
   #signed-in { flex-basis: 100%; }
 
-  .story.long:not(.all) { max-height: calc(var(--lines) * 1lh); overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 3lh), transparent); }
+  .story.long:not(.all, :has(:focus-visible)) { max-height: calc(var(--lines) * 1lh); overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 3lh), transparent); }
   .story:not(.long) + .more { display: none; }
 
   /* A zone of one row. The page ends above it, and what gets the focus is scrolled clear of it.

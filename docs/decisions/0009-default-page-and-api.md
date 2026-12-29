@@ -288,6 +288,16 @@ The hook copies a dialog's question from the chat as it is ([0018](0018-claude-c
 - **Only for the eye:** what is stored, and what an agent reads, is the text as it was written. Each piece goes into its element as text, never as HTML.
 - **A table isn't split over two columns, nor a list that fits into one.** A table that is wider than its place, or higher than the window, scrolls in itself.
 
+**Code (#326).** The owner found it hard to read, saw it drawn before and after in both themes, and took this with our own renderer. A library is a thought for later: none of those weighed (20 to 138 KB beside the page's 361) mended by itself what looked bad.
+
+- **A piece in single backticks is a block when it stands alone on its line or has more than 60 letters,** about a line of a column of 440 px. That goes by the text and is never measured. In an item of a list only a long one is; in a table, a heading and in bold none; nor one in brackets or before a "?", which it would tear apart. A "." or "," right behind a block isn't drawn, as it would begin a line.
+- **A button copies the block as it was written.** By the HTML standard a press on a button in an option's `<label>` chooses nothing, so options have it too. Over plain HTTP, at the outside door, a browser gives no clipboard: the code is selected, and the button says so. "Add a device" copies by the same function.
+- **Colours only where they are likely to be right, since a wrong one is worse than none.** One regular expression for all languages colours comments, strings, numbers and common words, in a block that names a language it knows, or without a name where two lines end as only code does (`;`, `{`, `}`). `text`, output, figures, `diff` and YAML, whose texts have no quotes, get none. A piece from a text has them for strings, and with a `;` for words.
+- **No input is read again and again:** a quotation or a comment without an end matches too, and a quotation then stays without a colour. A test holds that with 64 KiB of the worst.
+- **Code wraps.** What gets no colours may be a drawing or have columns, so it keeps its lines and scrolls in the block.
+
+**Known limits:** It is no parser. In a regular expression with a quote in it, or between two quotes of one kind in an f-string of Python, a colour can be wrong; the rest of a line behind `//` in Python and the shell has none.
+
 ### The place of the pictures (#123)
 
 By the rules of #118 the pictures of an ask with three of them took a tenth of the middle in the owner's window of 2250 px, and the room below them was empty. The first fix, one large picture beside the text, was turned down on an ask with only a title: its empty column took a third of the middle.
