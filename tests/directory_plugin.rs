@@ -141,12 +141,27 @@ fn a_program_that_is_too_old_is_named_once_and_left() {
         let told = new.opens(&shop).unwrap();
         let named = format!("keelboard: {} is too old for", new.at(path).display());
         assert!(told.starts_with(&named) && has_the_line(&told), "{told}");
+        assert!(!told.contains("/keelboard:settings"), "{told}");
         assert_eq!(new.opens(&shop), None, "a second time");
         assert_eq!(fs::read_to_string(new.at(path)).unwrap(), older);
         new.asked_nobody();
         drop(new);
         fs::remove_dir_all(parent).unwrap();
     }
+}
+
+/// The line would put the new program in the old one's place, untried on what that board has.
+#[test]
+fn where_there_is_a_board_an_old_program_leads_to_the_settings_first() {
+    let new = Fresh::new();
+    let shop = new.0.folder("shop");
+    new.write(".local/bin/keelboard", "#!/bin/sh\nexit 2\n");
+    fs::create_dir_all(new.at(".keelboard/_board")).unwrap();
+    let told = new.opens(&shop).unwrap();
+    assert!(
+        told.contains("/keelboard:settings") && has_the_line(&told),
+        "{told}"
+    );
 }
 
 /// Somebody who was told that there is none may have an old one later.

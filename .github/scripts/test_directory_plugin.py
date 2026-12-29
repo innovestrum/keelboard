@@ -21,8 +21,8 @@ import directory_plugin as d
 
 LINE = "install.txt"
 COMMAND = re.compile(
-    r"\b(curl|wget|fetch|aria2c|scp|sftp|rsync|git|gh|svn|npm|npx|pnpm|yarn|bunx?|deno|pip3?|pipx|uvx?|poetry|conda|gem|cargo"
-    r"|rustup|brew|port install|apt|apt-get|dnf|yum|apk|pacman|snap|nix|go install|docker (run|pull|build)|get\.sh"
+    r"(?i)\b(curl|wget|fetch|webfetch|aria2c|ssh|scp|sftp|rsync|telnet|nc|dev/tcp|s_client|urllib|requests|git|gh|svn|npm|npx|pnpm|yarn|bunx?|deno|pip3?|pipx|uvx?|poetry|conda|gem|cargo"
+    r"|rustup|brew|port install|apt|apt-get|dnf|yum|apk|zypper|pacman|snap|nix|xcode-select|go (get|install)|docker (run|pull|build|compose)|get\.sh"
     r"|claude plugin (install|update|marketplace)|eval|base64)\b")
 ADDRESS = re.compile(r"\b(?:https?|wss?|ftp|file)://([^\s\"'`)>\]]*)")
 HERE = re.compile(r"(localhost|127\.0\.0\.1)([:/].*)?")
@@ -110,7 +110,9 @@ class FetchesNothing(unittest.TestCase):
             self.assertTrue(fetches(path, (d.OURS / path).read_bytes(), self.line), path)
 
     def test_finds_the_usual_ways(self):
-        for path, text in (("run.sh", self.line), ("run.sh", 'sh "${0%/*}/get.sh"'), ("new.sh", "wget -q x"), ("a/b.js", "await fetch(there)"),
+        for path, text in (("run.sh", self.line), ("run.sh", 'sh "${0%/*}/get.sh"'), ("new.sh", "wget -q x"), ("new.sh", "docker compose pull"), ("new.sh", "exec 3<>/dev/tcp/host/80"),
+                           ("new.sh", "ssh host cat x"), ("new.sh", "python3 -c 'import urllib.request'"), ("new.sh", "go get x"),
+                           ("skills/ask/SKILL.md", "use WebFetch"), ("a/b.js", "await fetch(there)"),
                            ("a/b.js", "import('https://example.org/a.js')"), ("a/b.js", "$.http.stream('https://github.com/innovestrum/x')"),
                            (".mcp.json", '"command": "npx"'), (d.HOOKS, "brew install keelboard"), ("skills/ask/SKILL.md", "run `cargo install keelboard`"),
                            (d.SETTINGS, f"run {self.line}"), ("README.md", f"{self.line}\n{self.line}"), ("README.md", "[more](https://example.org)"),

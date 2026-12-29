@@ -63,7 +63,7 @@ Claude puts your words on the board. After your yes there, each new session in t
 
 ## Your answer can start work without you
 
-If you have closed a session of Claude Code and then answer its question on the board, **the session goes on by itself in the background, and uses tokens,** with nobody at the computer. For that the board asks Claude Code which sessions are open, and starts `claude` with this one. It has the permission mode that it had before. The page tells you before you answer.
+If you have closed a session of Claude Code and then answer its question on the board, **the session goes on by itself in the background, and uses tokens,** with nobody at the computer. For that the board asks Claude Code which sessions are open, looks through its folders of conversations for the file of this one, and starts `claude` with it. It has the permission mode that it had before. The page tells you before you answer.
 
 To turn that off for all projects:
 
@@ -80,14 +80,15 @@ To turn that off for all projects:
 - **All of it:** remove the plugin where you have added it, on claude.ai or with `/plugin` in Claude Code. The board and the program are still there then. To remove them with **all your questions and answers**:
 
 ```sh
-~/.local/bin/keelboard stop
+~/.local/bin/keelboard stop      # and once in the folder of each project that has a board of its own
 rm -r ~/.keelboard
 rm ~/.local/bin/keelboard ~/.local/bin/keelboard-LICENSES.txt
+rm -f ~/.local/bin/keelboard.before      # after an upgrade
 ```
 
 ## If you have keelboard's other plugin
 
-There is one that gets the program by itself, from keelboard's own marketplace. The two are the same otherwise, and have the same name. You need only one. If you have both, Claude Code uses the one from the marketplace, and leaves this one out.
+There is one that gets the program by itself, from keelboard's own marketplace. The two are the same otherwise, and have the same name. You need only one. If you have both, Claude Code runs only one of them, so no question comes twice. If you have added this one on claude.ai, it is the other one that runs, else the one that Claude Code loads first.
 
 ## Help
 

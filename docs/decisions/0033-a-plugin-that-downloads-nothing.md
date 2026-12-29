@@ -30,6 +30,7 @@ Claude's plugin directory says of a command that fetches code: "[Remove it. Ship
 - **One line says so when a session opens,** and below it stands what installs the program. It comes once for the computer, and once more if there is a program later that is too old or doesn't start. Two sessions at once: one has it. With nobody at the session, or in the cloud, there is none, and it isn't used up.
 - **It is said once and not again,** also if the user does nothing. `/keelboard:settings` and the README have it too.
 - **After the line** the next session starts the board.
+- **Where there is a board already,** the line for a program that is too old leads to `/keelboard:settings` first. The command would put the new program in the old one's place at once; there it goes into a folder of its own, and `keelboard upgrade` tries it on a copy of the data ([0027](0027-upgrade-of-a-board-in-use.md)). No released program is too old today: it is one that somebody built before 0.1.0, or a damaged one.
 - **`/keelboard:settings` shows the line and never runs it.** A skill that has Claude fetch something is a command that fetches.
 
 ### Nothing in it fetches
@@ -60,7 +61,7 @@ It has to work without the plugin's files, and get the one version with its chec
 Both are called `keelboard`, so that every text about `/keelboard:settings` is right. Claude Code loads one plugin of a name:
 
 - **One from a marketplace goes before one that comes from the directory,** which is `keelboard@synced` ([its rules](https://code.claude.com/docs/en/plugins/loading#name-conflicts)). `claude plugin list` shows the other one as not loaded. Tried with the plugin in `~/.claude/skills`, which stands behind a marketplace by the same rule. With one that is really synced nobody has tried it: that takes a listing.
-- **Both from marketplaces:** each hook ran once, from the one that was loaded first (tried).
+- **Both from marketplaces:** each hook ran once, from the one that was loaded first (tried). If that is this one, the program doesn't come by itself.
 
 ### What the directory follows
 

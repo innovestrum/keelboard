@@ -12,10 +12,13 @@ data="${CLAUDE_PLUGIN_DATA:-}"
 
 kind=none
 why="its program isn't on this computer yet"
+how="To install it, run this"
 for old in "$(command -v keelboard)" "$HOME/.local/bin/keelboard"; do
     if [ -e "$old" ] || [ -L "$old" ]; then
         kind=old
         why="$old is too old for this plugin, or doesn't start"
+        # It would take the old one's place at once, and nobody would have tried it on that board's data.
+        [ ! -d "$HOME/.keelboard" ] || how="You have a board already: /keelboard:settings tries a newer program on it first. Or run this"
         break
     fi
 done
@@ -30,5 +33,5 @@ mkdir -p "$data" 2>/dev/null
 safe() {
     printf '%s' "$1" | LC_ALL=C tr -d '[:cntrl:]' | LC_ALL=C sed 's/[\\"]/\\&/g'
 }
-printf '{"systemMessage":"keelboard: %s, so questions are in the chat only. To install it, run this in a terminal, then open a new session:\\n%s"}\n' \
-    "$(safe "$why")" "$(safe "$line")"
+printf '{"systemMessage":"keelboard: %s, so questions are in the chat only. %s in a terminal, then open a new session:\\n%s"}\n' \
+    "$(safe "$why")" "$how" "$(safe "$line")"

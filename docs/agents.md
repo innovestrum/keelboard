@@ -235,7 +235,7 @@ The plugin holds no program. If there is none when you open Claude Code, it gets
 
 `directory-plugin/` is the same plugin for Claude's own plugin directory, where it isn't yet ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). It gets no program. If there is none, or one that is too old, it says so once, with the line that installs it, and everything stays in the chat until then. [Its README](../directory-plugin/README.md) has that line, and all that the plugin does. In a clone: `claude --plugin-dir ./directory-plugin`.
 
-**With both** Claude Code uses only one of them, and nothing happens twice: the one from a marketplace goes before one from the directory.
+**With both** Claude Code runs only one of them, and nothing happens twice: one from a marketplace goes before one that was added on claude.ai. Of two from marketplaces it is the one that is loaded first.
 
 ### The hooks' commands
 
