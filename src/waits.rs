@@ -22,25 +22,27 @@ const SIGNS: [char; 2] = ['\u{2753}', '\u{2754}'];
 
 /// What is said behind the signs that `question` begins with, and whether one of them is that of a step.
 pub(crate) fn unsigned(question: &str) -> (&str, bool) {
-    // A sign can have a colour, and stand in bold letters.
-    let beside = |c: char| {
-        c.is_whitespace() || matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
-    };
-    let (mut said, mut is_step) = (question, false);
+    // How a sign is drawn, and its colour.
+    let is_of_sign = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}');
+    let is_bold = |c: char| matches!(c, '*' | '_');
+    let is_between = |c: char| c.is_whitespace() || is_bold(c);
+    let (mut said, mut is_step, mut bold) = (question, false, String::new());
     loop {
-        let next = said.trim_start_matches(|c| beside(c) || matches!(c, '*' | '_'));
+        let next = said.trim_start_matches(is_between);
         let Some(behind) = next.strip_prefix(|c| c == STEP_SIGN || SIGNS.contains(&c)) else {
             break;
         };
         is_step |= next.starts_with(STEP_SIGN);
-        let before = &said[..said.len() - next.len()];
-        let bold: String = before.chars().filter(|c| "*_".contains(*c)).collect();
-        // What comes next can be a word of the question, `*.log` say. Only the end of the sign's own letters goes.
-        said = behind.trim_start_matches(beside);
-        said = said.strip_prefix(&*bold).unwrap_or(said);
-        said = said.trim_start_matches(beside);
+        let before = said[..said.len() - next.len()].chars();
+        bold.extend(before.filter(|c| is_bold(*c)));
+        said = behind.trim_start_matches(is_of_sign);
     }
-    (said, is_step)
+    if said.len() == question.len() {
+        return (question, false);
+    }
+    // Where the bold letters of the signs end. Behind a space it is a word of the question, `*.log` say.
+    said = said.strip_prefix(&*bold).unwrap_or(said);
+    (said.trim_start(), is_step)
 }
 
 /// Whether the ask with these `refs` is about a permission prompt.
@@ -163,7 +165,10 @@ mod tests {
             ("❓ *.log files too?", "", "question", "*.log files too?"),
             ("**👉** Is it on?", STEP, STEP, "Is it on?"),
             ("❓ __👉__ Is it on?", STEP, STEP, "Is it on?"),
-            ("**👉 *.log files too?", STEP, STEP, "*.log files too?"),
+            ("**❓ 👉** Is it on?", STEP, STEP, "Is it on?"),
+            ("**❓** 👉🏽 Is it on?", STEP, STEP, "Is it on?"),
+            ("*👉 *.log files too?", STEP, STEP, "*.log files too?"),
+            ("__👉 __init__.py too?", STEP, STEP, "__init__.py too?"),
             ("👉 _headers uploaded?", STEP, STEP, "_headers uploaded?"),
             ("❓", "", "question", "❓"),
             ("❓ ❓", "", "question", "❓ ❓"),
