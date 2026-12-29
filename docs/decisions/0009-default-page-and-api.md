@@ -258,7 +258,7 @@ From the archive a small link led back, and from an ask that was sent or put off
 - **What was put off or sent still doesn't open by itself.** What the owner has begun to write stays where it is.
 - **`H` does the same,** and so it does out of the frame of a template: it opens an ask or moves the focus, and marks nothing.
 - **"Archive" stays what it is in the archive,** with its number, and leads from one ask to the table. "Back to the archive" stays on one ask, because it leads somewhere else than the house. The link above the table is gone.
-- **`A` is another way than `H`:** it goes back to whatever was open before the archive, also to a sent ask.
+- **`A` is another way than `H`:** it goes back to whatever was open before the archive, also to a sent ask. Out of the archive of another project it leads to an ask of that one, as before.
 
 ### One grid, and the middle of a wide window (#118)
 
@@ -392,7 +392,7 @@ The owner answers a sitting of asks without the mouse.
 | Alt (⌥) and E | ["Explain better"](#a-question-that-isnt-clear-219) | | |
 | Alt (⌥) and O, with a session of the desktop app | [to the session](0031-the-way-to-the-session.md) | the same, on one ask | |
 | Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
-| A | the archive | back to what was open before | |
+| A | the archive | back to what was open, in the same project | |
 | H, elsewhere than at home | [home](#the-way-home-317) | the same | |
 | P, with several projects | the list of projects | the same | |
 | Shift, Alt (⌥) and ↑ ↓, with several projects | previous and next project | the archive of that one | |
@@ -450,7 +450,7 @@ The owner comes here after each last answer (#244) and found one small grey line
 
 - **One of three drawings, by chance, but never the same twice in a row:** a question mark becomes the horizon, and its dot the sun that sets; the three cards of keelboard's sign become a boat; the lines of the questions become even around a stone, the answer. The browser remembers the last one, and without its storage only the tab does.
 - **It plays once, for 2.6 s, each time the open ask is done and none waits after it** (#263), because that is a reason to finish: after an answer, "Later", "Remove" or "Dismiss", when the ask is over [by itself](#an-open-ask-that-ends-by-itself-244), by an answer in the chat say, and on a new load with nothing open. What was put off doesn't count: the owner wants the same picture when only that is left.
-- **While sessions wait in their chats they have the place** (#317), because something still wants the owner: "Two sessions wait in the chat", and a line for each with the project's mark, the question and [the name](0032-a-question-in-the-chat-is-answered-there.md), which is the way there. Nothing is cut, unlike in the list. The drawing and its words don't show, and after the last answer one small line says "You have answered every ask". What wasn't played then plays once the last of them is gone. On a phone the group of the list gives way to these lines, which then have its ×.
+- **While sessions wait in their chats they have the place** (#317), because something still wants the owner: "Two sessions wait in the chat", and a line for each with the project's mark, the question and [the name](0032-a-question-in-the-chat-is-answered-there.md), which is the way there. Nothing is cut, unlike in the list. The drawing and its words don't show, and after the last answer one small line says "You have answered every ask". What wasn't played then plays once the last of them is gone, if the owner is still there. With one project chosen the place has its sessions only, and leads on to a project where another one waits. On a phone the group of the list gives way to these lines, which then have its ×.
 - **It stands still** after an update of the board, on the way back from the archive and in another project without asks. An ask that comes and ends while the owner is at another tab or in another project was never open here, so nothing plays for it. What was done with the open one meanwhile plays when they are back, from the archive too.
 - **What stands there afterwards is its last frame.** Nothing runs then. A new ask, which opens by itself (#244), or the archive ends it on the way, and a tab that goes to the background on the way has the last frame when it is back. One where it hasn't begun plays it then. With `prefers-reduced-motion` that is there at once.
 - **Two lines stay below it,** the first larger and in the colour of the text. They come in with the end of the picture, and a screen reader has them from the start. "You have answered everything" stands there only after an answer from this page, also if the ask ends before the page can go on from it, and while nothing waits, is put off or was sent back with "Explain better", in any project. Once the page has seen something come, it says so no more, also when that is withdrawn. Else the line says that no ask is open, or that none is in this project or from this role. Apart from the two stands the way to what was put off (#244), and it is there from the start.

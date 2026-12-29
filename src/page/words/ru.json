@@ -142,6 +142,7 @@
     "few": "Дальше: {name}, {n} вопроса",
     "many": "Дальше: {name}, {n} вопросов"
   },
+  "project.nextChat": "Дальше: {name}, в чате",
   "ask.from": "От {role}, {ago}",
   "ask.fromProject": "Проект {project}",
   "ask.why": "Почему сейчас:",

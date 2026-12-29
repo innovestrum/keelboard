@@ -131,6 +131,7 @@
     "one": "Next: {name}, {n} ask",
     "other": "Next: {name}, {n} asks"
   },
+  "project.nextChat": "Next: {name}, in the chat",
   "ask.from": "From {role}, {ago}",
   "ask.fromProject": "Project {project}",
   "ask.why": "Why now:",

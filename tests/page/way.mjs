@@ -33,7 +33,9 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
     for (const [id, question, folder] of chats) await wait(id, question, folder);
     const page = await openTab(options);
     await page.intercept(`${base}/api/board*`, async ({ url, headers }) => {
-      const reply = await (await fetch(url, { headers })).json();
+      // A tab of the board before this one may still ask.
+      const reply = await fetch(url, { headers }).then((got) => got.json(), () => null);
+      if (!reply) return "lost";
       if (reply.inChat?.[0]?.id === chats[0]?.[0]) Object.assign(reply.inChat[0] ?? {}, { appSession: IN_APP });
       return { body: JSON.stringify(reply) };
     });
@@ -189,8 +191,44 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
       await roles.until("it has ended", `opened?.ask.id !== "plan"`);
       await roles.get(`goToCard(${cardOf("gone")}); home.click()`);
       assert.deepEqual(await roles.get(`[${AT}, onlyRole]`), [[null, true], "design"], "it leads to another role");
+      // A link has opened one of another role, so home is elsewhere, and the house leads there.
+      await push("plan2", { role: "design" });
+      await roles.until("it opens", `opened?.ask.id === "plan2"`);
+      await roles.get(`goToCard(${cardOf("one")})`);
+      assert.deepEqual(await roles.get(AT), ["one", false]);
+      await roles.get("home.click()");
+      assert.deepEqual(await roles.get(AT), ["plan2", true]);
       await page.close();
       return roles;
+    },
+
+    async "way: an ask that is on its way is home until the board has it, and before the board was read the house loses no address"() {
+      const page = await boardOf({ asks: ["one", "two"] });
+      let release;
+      const base = await page.get("location.origin");
+      await page.intercept(`${base}/api/answers`, () => new Promise((done) => (release = () => done(null))));
+      await page.get(`goToCard(${cardOf("two")}); opened.pick("a"); goToCard(${cardOf("one")}); opened.pick("a"); 0`);
+      await page.get(`byId("send-all").click()`);
+      await page.until("it is on its way", `Boolean(opened?.sending)`);
+      assert.deepEqual(await page.get(AT), ["one", true]);
+      await page.get("home.click()");
+      assert.deepEqual(await page.get(AT), ["one", true]);
+      release();
+      await page.until("both have gone", `opened === null`);
+
+      await push("three");
+      await push("four");
+      const late = await browser.open(base, { beside: page });
+      late.url = `${base}/#four`;
+      let read;
+      await late.intercept(`${base}/api/board*`, () => (read ??= new Promise((done) => (release = () => done(null)))));
+      await late.load();
+      await late.get("home.click()");
+      assert.equal(await late.get("location.hash"), "#four");
+      release();
+      await late.until("it opens", `opened?.ask.id === "four"`);
+      await late.close();
+      return page;
     },
 
     async "way: with no ask open the place names the sessions that wait, and is the empty place again once the last is gone"() {
@@ -211,9 +249,7 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
       assert((await page.spoken()).some(({ role, name }) => role === "list" && name === "Two sessions wait in the chat"));
       // Nor twice in the list: the line with the count has no number.
       assert.equal(await page.get(`byId("count").innerText`), "No open asks now");
-      await page.get(`goProject("cafe")`);
-      assert.deepEqual(await page.get(HERE), ["One session waits in the chat", [null, ...LINES[1].slice(1)]]);
-      await page.get(`goProject(null); document.querySelector("#nothing-waits .way").focus()`);
+      await page.get(`document.querySelector("#nothing-waits .way").focus()`);
 
       await board("withdraw", { id: chats[1][0] });
       await page.until("one is left", `inChat.length === 1`);
@@ -230,6 +266,25 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
       await board("withdraw", { id: chat(3) });
       await page.until("it is gone", `inChat.length === 0`);
       assert.deepEqual(await page.get(`[played, calm.frame, getComputedStyle(byId("nothing-text")).opacity]`), [1, null, "1"]);
+      return page;
+    },
+
+    async "way: with one project chosen the place has its sessions, and leads on to those of another"() {
+      const chats = [[chat(1), "Is it on?", "shop"], [chat(2, "cafe:"), "Have you looked?", "prices"]];
+      const page = await boardOf({ sent: ["one", "cafe:one"], chats });
+      const [here, there] = [["One session waits in the chat", [null, "Is it on?", "engineering", `claude://claude.ai/epitaxy/${IN_APP}`]], ["One session waits in the chat", [null, "Have you looked?", "engineering · prices", null]]];
+      // The owner has left an ask that was sent open there.
+      await page.get(`goToCard(${cardOf("one")}); home.click(); goProject("cafe")`);
+      await page.until("it is in the empty place", "opened === null");
+      assert.deepEqual(await page.get(HERE), there);
+      const name = await page.get(`projectName("")`);
+      assert.equal(await page.get(`byId("nothing-next").innerText`), `Next: ${name}, in the chat`);
+      await board("withdraw", { id: chats[1][0] });
+      await page.until("its own is gone", "inChat.length === 1");
+      // Not that everything is answered, nor that nothing is open.
+      assert.deepEqual(await page.get(`[${HERE}, ${EMPTY}[1], byId("nothing-next").innerText]`), [null, "Nothing waits for you in this project right now", `Next: ${name}, in the chat`]);
+      await page.get(`byId("nothing-next").click()`);
+      assert.deepEqual(await page.get(`[${AT}, ${HERE}, ${shown("nothing-next")}]`), [[null, true], here, false]);
       return page;
     },
 

@@ -80,7 +80,7 @@ const isAnyLeft = () => [...cards.values()].some((card) => card.needsOwner || (!
 
 /**
  * Without an open ask its place names the sessions that wait in their chats, or else says that nothing does. It leads on
- * to a project where something waits, and names what was put off.
+ * to a project where an ask waits, or a session, and names what was put off.
  */
 function showNothing() {
   // For good: what comes and is withdrawn again wasn't answered.
@@ -103,17 +103,17 @@ function showNothing() {
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
   const empty = () => (!isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty"));
-  byId("nothing-text").textContent = hasAnswered ? t("list.answered") : isOne && !hasWaits() ? t("list.emptyProject") : empty();
+  byId("nothing-text").textContent = hasAnswered && !inChat.length ? t("list.answered") : isOne ? t("list.emptyProject") : empty();
   byId("nothing-more").textContent = t(hasSessions ? "list.answeredAsks" : hasAnswered || isOne ? "list.newAsk" : "list.newOne");
   byId("nothing-more").hidden = hasSessions && !hasAnswered;
   const later = laterOnes().length;
   byId("nothing-later").hidden = !later;
   byId("nothing-later").textContent = later ? t("list.countLater", { n: later }) : "";
-  const next = isOne ? projectKeys.find((key) => waitingIn(key)) : undefined;
+  const next = isOne ? (projectKeys.find((key) => waitingIn(key)) ?? inChat.map(projectOf).find((key) => key !== onlyProject)) : undefined;
   byId("nothing-next").hidden = next === undefined;
   if (next === undefined) return;
   byId("nothing-next").dataset.key = next;
-  byId("nothing-next").textContent = t("project.next", { name: projectName(next), n: waitingIn(next) });
+  byId("nothing-next").textContent = t(waitingIn(next) ? "project.next" : "project.nextChat", { name: projectName(next), n: waitingIn(next) });
 }
 
 /** The owner goes to this ask, and the keyboard and a screen reader go along: its question is next, then its answer. */
@@ -561,7 +561,11 @@ byId("nothing-later").addEventListener("click", () => {
   const [card] = laterOnes();
   if (card) goToCard(card);
 });
-byId("nothing-next").addEventListener("click", ({ currentTarget }) => goProject(currentTarget.dataset.key));
+byId("nothing-next").addEventListener("click", ({ currentTarget: { dataset: { key } } }) => {
+  goProject(key);
+  // To its sessions, and not to an ask that was sent and left open there.
+  if (!waitingIn(key)) goHome();
+});
 wide.addEventListener("change", () => {
   renderHead();
   renderSending();
