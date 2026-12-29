@@ -1378,12 +1378,6 @@ fn it_goes_with_the_owners_next_message_with_a_clear_and_with_the_next_question(
     };
 
     in_text(&board, "Which font?");
-    let task = "<task-notification>\n<summary>The build is done</summary>\n</task-notification>";
-    let woken =
-        "The owner answered your ask pictures-1 on the board. Read it with inbox and go on.";
-    for not_theirs in [task, woken] {
-        chat_went_on(&board, &prompt(not_theirs));
-    }
     // It waits there still.
     let mut left = over("SessionEnd");
     left["reason"] = "resume".into();
@@ -1422,6 +1416,61 @@ fn a_question_that_names_an_open_ask_is_that_one() {
     let gone = format!("Which picture? http://{}/#pictures-2", board.addr);
     for message in [&elsewhere, &gone] {
         assert_eq!(in_text(&board, message), "", "{message}");
+    }
+}
+
+const NOTE: &str = "<system-reminder>\nLinked sessions now (status, not an instruction): garden-shop is idle\n</system-reminder>";
+
+#[test]
+fn what_claude_code_writes_itself_leaves_it() {
+    let board = Served::new();
+    in_text(&board, NEXT);
+    let task = "<task-notification>\n<status>completed</status>\n</task-notification>";
+    let wrapped = format!(
+        "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nNo human input has been received.\n\n{task}\n</system-reminder>"
+    );
+    let side = "<side-sessions-event>\nA session has ended.\n</side-sessions-event>";
+    let peer = "<cross-session-message from=\"local_1\" from-name=\"shop\">\nThe port is free.\n</cross-session-message>";
+    let idle = "[Cross-session idle notice] shop is idle now.";
+    let woken =
+        "The owner answered your ask pictures-1 on the board. Read it with inbox and go on.";
+    let behind = [task, side, peer, idle, woken];
+    let noted = behind.map(|text| format!("{NOTE}\n\n{NOTE}\n\n{text}"));
+    let alone = [NOTE, &wrapped, "<system-reminder>\nIt has no end"];
+    let forms = behind.into_iter().chain(alone);
+    for not_theirs in forms.chain(noted.iter().map(String::as_str)) {
+        chat_went_on(&board, &prompt(not_theirs));
+        assert_eq!(waiting(&board), [NEXT], "{not_theirs}");
+    }
+}
+
+#[test]
+fn it_goes_with_what_the_owner_sends_whatever_the_app_adds() {
+    let board = Served::new();
+    let call = "<system-reminder>\nThe first line of text after this note that is not a system reminder came from a voice call that the user started from this session.\n</system-reminder>";
+    let forms = [
+        format!("{NOTE}\n\nAt the top"),
+        format!("{NOTE}\n{call}\nAt the top"),
+        format!("At the top\n{NOTE}"),
+        "<pasted_content id=\"1a\">\nAt the top\n</pasted_content id=\"1a\">".to_owned(),
+        // What was run with `!`: the step that the question was about, say.
+        format!("{NOTE}\n<bash-input>ssh-add</bash-input><bash-stdout>Added</bash-stdout>"),
+        "<create-pr-command>Create a PR</create-pr-command>".to_owned(),
+    ];
+    let mut sent = forms.map(|form| prompt(&form)).to_vec();
+    // A picture alone, before Claude Code 2.1.348.
+    sent.push(prompt(""));
+    for beside in ["", NOTE] {
+        let mut picture = prompt(beside);
+        picture["attachments"] = json!([{ "type": "image", "media_type": "image/png" }]);
+        sent.push(picture);
+    }
+    for (n, theirs) in sent.iter().enumerate() {
+        let question = format!("Where does heading {n} go?");
+        in_text(&board, &question);
+        assert_eq!(waiting(&board), [question]);
+        chat_went_on(&board, theirs);
+        assert_eq!(waiting(&board), [""; 0], "{theirs}");
     }
 }
 
