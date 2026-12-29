@@ -153,15 +153,21 @@ fn a_program_that_is_too_old_is_named_once_and_left() {
 /// The line would put the new program in the old one's place, untried on what that board has.
 #[test]
 fn where_there_is_a_board_an_old_program_leads_to_the_settings_first() {
-    // One in Docker has no data here, and `keelboard upgrade` would refuse, as with a program that is elsewhere.
+    // Without data here, as with a board in Docker from the start, `keelboard upgrade` would refuse. So it would with a
+    // program that is elsewhere or only a link.
     for (program, board, leads_there) in [
         (".local/bin/keelboard", ".keelboard/_board/data", true),
         (".local/bin/keelboard", ".keelboard/_board", false),
         ("bin/keelboard", ".keelboard/_board/data", false),
+        ("a link", ".keelboard/_board/data", false),
     ] {
         let new = Fresh::new();
         let shop = new.0.folder("shop");
         new.write(program, "#!/bin/sh\nexit 2\n");
+        if program == "a link" {
+            fs::create_dir_all(new.at(".local/bin")).unwrap();
+            symlink(new.at(program), new.at(".local/bin/keelboard")).unwrap();
+        }
         fs::create_dir_all(new.at(board)).unwrap();
         let told = new.opens(&shop).unwrap();
         assert!(has_the_line(&told), "{told}");
