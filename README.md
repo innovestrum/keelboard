@@ -37,9 +37,9 @@ list, if you want to look at one alone. The page calls a question an **ask**, an
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="assets/show-dark.svg">
-    <source media="(prefers-color-scheme: dark)" srcset="assets/show-phone-dark.svg">
-    <source media="(max-width: 600px)" srcset="assets/show-phone-light.svg">
+    <source media="(prefers-color-scheme: dark) and (min-width: 601px)" srcset="https://raw.githubusercontent.com/innovestrum/keelboard/HEAD/assets/show-dark.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/innovestrum/keelboard/HEAD/assets/show-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/innovestrum/keelboard/HEAD/assets/show-phone-light.svg">
     <img src="assets/show-light.svg" alt="The board with six asks from four projects, and five of them opened in turn, each with its own way to show what it is about. Place: a map with three places for a second shop, each with its rent and a circle as large as the number of people who pass; the green one is by far the largest. Movement: a gate from above that swings out and hits you, or slides and doesn’t. Time: a month in a calendar with three weeks to close for a new floor; two are red, as the spring fair or Easter falls in them, and the one between them is green. Colour: the front of a music school in green, yellow and light blue, side by side; when it gets dark, only the yellow one can still be seen well. Numbers: a chart of what a shop earns with free delivery from €20 to €70, with its top at €50. Beside each: the options or the value that you set, a field for your own answer, and a button to send." width="800">
   </picture>
 </p>
