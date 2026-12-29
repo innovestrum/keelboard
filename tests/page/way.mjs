@@ -271,12 +271,19 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
 
     async "way: with one project chosen the place has its sessions, and leads on to those of another"() {
       const chats = [[chat(1), "Is it on?", "shop"], [chat(2, "cafe:"), "Have you looked?", "prices"]];
-      const page = await boardOf({ sent: ["one", "cafe:one"], chats });
+      const page = await boardOf({ asks: ["cafe:two"], sent: ["one", "cafe:one", "bar:one"], chats });
       const [here, there] = [["One session waits in the chat", [null, "Is it on?", "engineering", `claude://claude.ai/epitaxy/${IN_APP}`]], ["One session waits in the chat", [null, "Have you looked?", "engineering · prices", null]]];
       // The owner has left an ask that was sent open there.
-      await page.get(`goToCard(${cardOf("one")}); home.click(); goProject("cafe")`);
+      await page.get(`window.played = 0; const { play } = calm; calm.play = function () { played++; play.call(this); }; goToCard(${cardOf("one")}); goProject("cafe")`);
+      await page.get(`opened.pick("a"); byId("send-all").click()`);
       await page.until("it is in the empty place", "opened === null");
       assert.deepEqual(await page.get(HERE), there);
+      // The picture is still to come, but not in a project where nothing was done, whatever the way there.
+      for (const go of [`goProject("bar")`, `goTo(archiveHome()); goProject("bar"); home.click()`]) {
+        await page.get(`goProject("cafe"); playsNext = true; ${go}`);
+        assert.deepEqual(await page.get(`[onlyProject, ${shown("nothing-picture")}, played]`), ["bar", true, 0], go);
+      }
+      await page.get(`goProject("cafe"); if (opened) home.click()`);
       const name = await page.get(`projectName("")`);
       assert.equal(await page.get(`byId("nothing-next").innerText`), `Next: ${name}, in the chat`);
       await board("withdraw", { id: chats[1][0] });

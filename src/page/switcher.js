@@ -39,8 +39,6 @@ function goProject(key) {
     return;
   }
   keepProject(key);
-  // What is still to be played was done where the owner was.
-  playsNext = false;
   const card = key === null && opened ? opened : firstOf(key);
   if (card) goToCard(card);
   else openNothing();
