@@ -21,7 +21,7 @@ const PIECE = /(?<![\w\p{sc=Cyrillic}`])(`+)(?!`)(.*?[^`])\1(?!`)|(?<![\w\p{sc=C
 const BLOCK = /\*\*.+?\*\*|\((?:`[^`\n]*`|[^()`\n])*\)|(?<=^|[^\s*+-] )(?<!^\d+[.)] )`([^`\n]{61,})`[.,;:]*(?=\s|$)|^[ \t]*`([^`\n]+)`[.,;:]?[ \t]*$|(?<!`)`[^`\n]+`/gm;
 /** After the fence these bring colours. */
 const KNOWN = /^\s*([cm]?[jt]sx?|\w*script|rust|rs|go|c|h|cpp|cs|java|kotlin|swift|json|py|python|\w*sh|shell|toml)(?![\w-])/i;
-/** What has no end matches too, so no input is read again and again. */
+/** What has no end matches too, so no input is read twice. */
 const COLOURED = /(?<comment>(?<!\S)(?:\/\/.*|#\s.*|\/\*[^]*?(?:\*\/|$)))|(?<string>(?<q>["`]|(?<![\p{L}\d_](?<!\b[bfr]))')(?:\\[^]|(?!\k<q>)[^\\])*(?<end>\k<q>?))|(?<![\w$.-])(?<word>as|async|await|break|case|catch|class|const|continue|def|do|done|elif|else|enum|esac|export|false|False|fi|finally|fn|for|from|func|function|if|impl|import|in|let|mut|new|nil|None|null|pub|raise|return|self|static|struct|switch|then|this|throw|true|True|try|var|while|with)(?![\w$.-])|(?<![\w.$])(?<number>\d[\d_.]*)\b/gu;
 
 /** A text in its paragraphs and what stands between them. One without marks is one paragraph, as it is. */
@@ -65,7 +65,7 @@ function blocksOf(text, className) {
   return views;
 }
 
-/** Paragraphs and blocks of code. In an item of a list only long code is one. */
+/** Paragraphs and blocks of code. In a list only long code is one. */
 function proseOf(text, className, isItem) {
   const views = [];
   let end = 0;
@@ -85,7 +85,7 @@ function proseOf(text, className, isItem) {
 }
 
 /** Without a name, two lines end as only code does. */
-const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && (/[<&]'\w/.test(code) ? "rs" : "js"));
+const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && (/[<&]'\w|'static|: loop/.test(code) ? "rs" : "js"));
 
 /** Without a language it may be a drawing, and scrolls. */
 function codeBlock(code, language) {
@@ -105,7 +105,7 @@ function colour(pre, code, language) {
   // No comment in Python, no string in Rust.
   const plain = /^py|sh|toml/i.test(language) ? /\//g : /^r/i.test(language) ? /'\\?.'|'/g : /$^/;
   let end = 0;
-  for (const { 0: { length }, groups, index } of code.replace(plain, (it) => "-".repeat(it.length)).matchAll(COLOURED)) {
+  for (const { 0: { length }, groups, index } of code.replace(plain, (it) => "$".repeat(it.length)).matchAll(COLOURED)) {
     const className = Object.keys(groups).find((kind) => groups[kind]);
     if (!(groups.string ? groups.end : language !== "piece" || (groups.word && code.includes(";")))) continue;
     pre.append(code.slice(end, index), el("span", { className, textContent: code.slice(index, (end = index + length)) }));
