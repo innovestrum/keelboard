@@ -10,6 +10,8 @@ const SOON = 1_000
 const LATER = 5_000
 /** What Claude has put up in the last moment of its turn is seen by then. */
 const AFTER_TURN = 2_000
+/** So long the button says that it has copied. */
+const COPIED = 2_000
 /** So many asks the pane lists. Past the limits of a drawing Claude Code would show none at all. */
 const MOST = 50
 /** As long as Claude Code keeps a conversation. */
@@ -29,6 +31,9 @@ const DIALOG = 'AskUserQuestion'
 let about = null
 /** In its place where there is no program, or one that is too old: what `stepLeft` needs to say so. */
 let missing = null
+/** The button at the command there: `offered`, `copied` for a moment, or `failed`, and then it is gone. */
+let copyState = 'offered'
+let presses = 0
 let hasAsked = false
 let session = ''
 /** The last that is known of the board: `{ isUp, projects, inChat }`. */
@@ -174,9 +179,34 @@ const openPane = ($) => $.ui.open({ id: PANE, title: PANE, columns: 42 })
 function show($, next) {
   if (JSON.stringify(next) === JSON.stringify(seen)) return
   seen = next
+  redraw($)
+}
+
+function redraw($) {
   changes += 1
   $.state.set(CHANGES, changes).catch(() => {})
 }
+
+/** Only what Claude Code says it has copied counts as copied. */
+async function copyLine($, text, surface) {
+  presses += 1
+  const mine = presses
+  let isCopied = false
+  try {
+    isCopied = (await $.ui.copy({ text, surface })).isCopied === true
+  } catch {}
+  if (mine !== presses) return
+  copyState = isCopied ? 'copied' : 'failed'
+  redraw($)
+  if (!isCopied) return
+  $.clock.after(COPIED, () => {
+    if (mine !== presses) return
+    copyState = 'offered'
+    redraw($)
+  })
+}
+
+const copyButton = ($, { line }) => ({ state: copyState, press: ({ surface }) => copyLine($, line, surface) })
 
 /** One question to the board. With a version it answers once there is something else to show, or after 25 s. */
 async function request($, mine) {
@@ -405,7 +435,7 @@ export function register(on) {
     if (e.requestId !== PANE) return next(e)
     // Read before anything is drawn: without it Claude Code keeps a drawing for good, also once the program has come.
     await $.state.get(CHANGES)
-    if (missing) return stepLeft(missing, e, $.ui.resolve(e))
+    if (missing) return stepLeft(missing, copyButton($, missing), e, $.ui.resolve(e))
     isPaneDrawn = true
     isInTerminal = e.surface === 'terminal'
     watch($)

@@ -474,18 +474,56 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     expect(await ui.find({ type: 'Text', text: 'One step is left: install the keelboard program. Run this in a terminal, then open a new session:' })).toBeDefined()
     expect(((await ui.find({ type: 'Code' })) as any).props.source).toBe(LINE)
     expect(hrefs(drawn)).toEqual([PAGE])
-    expect(await ui.find({ type: 'Button' })).toBeUndefined()
-    // A picture, and no gap where none can be drawn. There the command doesn't fit in a line, too.
-    const isInTerminal = surface === 'terminal'
-    expect([drawn.includes('"Svg"'), drawn.includes('broken up here')]).toEqual([!isInTerminal, isInTerminal])
+    // A picture, and no gap where none can be drawn. With the button nobody has to copy a command that is broken up.
+    expect([drawn.includes('"Svg"'), drawn.includes('broken up here')]).toEqual([surface !== 'terminal', false])
     await ui.unmount()
-    const wide = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 100, placement: 'inline' } })
-    expect((await tree(wide)).includes('broken up here')).toBe(false)
-    await wide.unmount()
     const small = await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, placement: 'widget' } })
     expect(await small.find({ type: 'Text', text: 'One step is left: install the keelboard program' })).toBeDefined()
     expect(await small.find({ type: 'Code' })).toBeUndefined()
   })
+}
+
+for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+  test('the button copies the command and nothing else, and says so for a moment: ' + surface, async ($, on) => {
+    const world = around(on, { told: without() })
+    const copied: unknown[] = []
+    on('ui.copy', ($, e) => { copied.push([e.text, e.surface]); return { value: { isCopied: true } } })
+    await started($, world)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const label = async () => ((await ui.find({ key: 'copy' })) as any)?.props.label
+    expect([await label(), copied.length]).toEqual(['Copy', 0])
+    await ui.press({ key: 'copy' })
+    expect(copied).toEqual([[LINE, surface]])
+    expect(await label()).toBe('Copied')
+    // Pressed again, it says so for as long again.
+    await world.clock.advance(1_500)
+    await ui.press({ key: 'copy' })
+    await world.clock.advance(1_500)
+    expect(await label()).toBe('Copied')
+    await world.clock.advance(600)
+    expect(await label()).toBe('Copy')
+    expect([world.programs, world.asked.length]).toEqual([1, 0])
+  })
+
+  const failures = { 'an app without a clipboard': { value: { isCopied: false, reason: 'no-clipboard' } }, 'no answer': { value: { isCopied: false, reason: 'unanswered' } }, 'a refusal': { deny: 'no' } } as const
+  for (const [what, answer] of Object.entries(failures)) {
+    test(`where it isn't copied, that is said and the command stays: ${what}, ${surface}`, async ($, on) => {
+      const world = around(on, { told: without() })
+      on('ui.copy', () => answer)
+      await started($, world)
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await ui.press({ key: 'copy' })
+      const drawn = await tree(ui)
+      expect([drawn.includes('It may not be copied.'), drawn.includes('Copied'), await ui.find({ key: 'copy' })]).toEqual([true, false, undefined])
+      expect(((await ui.find({ type: 'Code' })) as any).props.source).toBe(LINE)
+      // In a narrow terminal selecting it doesn't help either.
+      const isBroken = surface === 'terminal'
+      expect([drawn.includes('broken up here'), drawn.includes('Select the command')]).toEqual([isBroken, !isBroken])
+      await ui.unmount()
+      const wide = await tree(await $.ui.mount({ ...PANE, surface, props: { ...PANE.props, bodyColumns: 100, placement: 'inline' } }))
+      expect([wide.includes('broken up here'), wide.includes('Select the command')]).toEqual([false, true])
+    })
+  }
 }
 
 test('one that is too old is named, as plain text, and a board in use leads to the settings first', async ($, on) => {
@@ -497,8 +535,9 @@ test('one that is too old is named, as plain text, and a board in use leads to t
 })
 
 // The kit has no event for a pane that a person closes, so the hooks are called here as Claude Code would.
-test('closed by the owner, the step never comes back by itself, and /board shows it', async () => {
+test('closed by the owner, the step never comes back by itself, and /board shows it. Without a call that copies the button only goes', async () => {
   const hooks: Record<string, (...args: unknown[]) => Promise<unknown>> = {}
+  // Of several for one event the last, which for `ui.render` is that of the pane.
   register((name, ...rest) => { hooks[name] = rest.at(-1) })
   const store = new Map()
   const later: (() => Promise<void>)[] = []
@@ -509,12 +548,25 @@ test('closed by the owner, the step never comes back by itself, and /board shows
     plugin: { root: '' },
     process: { hookEnv: async () => ({}), run: async () => ({ stdout: JSON.stringify(without()) }) },
     store: { get: async (key) => store.get(key), set: async (key, value) => { store.set(key, value) }, delete: async (key) => { store.delete(key) } },
-    ui: { open: async () => { opened += 1 } },
+    // No `$.ui.copy`: 2.1.335 has it, the oldest that the plugin is for.
+    ui: { open: async () => { opened += 1 }, resolve: () => new Proxy({}, { get: (_, type) => (props) => ({ type, props }) }) },
+    state: { get: async () => 0, set: async () => {} },
     command: { register: async () => ({}) },
   }
   const next = async () => ({})
   await hooks['session.start']($, {}, next)
   for (const run of later) await run()
+  let press = async (_: object) => {}
+  const buttonIn = (one) => (one?.type === 'Button' ? one : [one?.props?.children].flat().filter(Boolean).map(buttonIn).find(Boolean))
+  const drawn = async () => {
+    const all = await hooks['ui.render']($, { ...PANE, surface: 'terminal' }, next)
+    press = buttonIn(all)?.props.onPress
+    return JSON.stringify(all)
+  }
+  expect((await drawn()).includes('"label":"Copy"')).toBe(true)
+  await press({ surface: 'terminal' })
+  const after = await drawn()
+  expect([after.includes(LINE), after.includes('It may not be copied.'), after.includes('Copied'), press]).toEqual([true, true, false, undefined])
   // The window has closed, or another plugin did it.
   await hooks['ui.close']($, { id: 'keelboard', origin: { kind: 'unload' } }, next)
   expect([opened, store.size]).toEqual([1, 0])
