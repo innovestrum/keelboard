@@ -13,6 +13,7 @@ Stdlib only.
 import json
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,6 +93,11 @@ class Made(unittest.TestCase):
             (folder / ".claude-plugin/types").mkdir(exist_ok=True)
             (folder / ".claude-plugin/types/tsconfig.json").write_text("{}")
         self.assertTrue(d.made(self.ours, self.theirs) == self.committed() == d.made())
+
+    def test_no_commit_has_a_file_that_the_script_and_these_tests_pass_over(self):
+        for folder in (d.OURS, d.THEIRS):
+            there = subprocess.run(["git", "ls-files", "-z"], cwd=folder, check=True, capture_output=True, text=True).stdout
+            self.assertEqual(set(there.split("\0")[:-1]) - d.files(folder), set())
 
     def test_what_is_the_same_says_nothing_of_a_download(self):
         """A text that was right in plugin/ only."""

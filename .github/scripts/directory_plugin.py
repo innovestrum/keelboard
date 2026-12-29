@@ -26,12 +26,13 @@ SETTINGS = "skills/settings/SKILL.md"
 # From here on the skill is about getting the program.
 PROGRAM = "\n## 3. Get the program\n"
 BUILDS = " Bash(command -v cargo)"
-# Claude Code writes these where a plugin is loaded with --plugin-dir, and a Mac the last one. Git ignores the first two.
+# Claude Code writes these where a plugin is loaded with --plugin-dir, and a Mac the last one. None is
+# ever in a commit: a test holds that.
 NOT_OURS = re.compile(r"tsconfig\.json|\.claude-plugin/types/.*|(.*/)?\.DS_Store")
 
 
 def files(folder):
-    """What a commit would have."""
+    """All but what is only on this computer."""
     found = {str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()}
     return {path for path in found if not NOT_OURS.fullmatch(path)}
 
