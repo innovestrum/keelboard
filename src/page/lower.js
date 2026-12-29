@@ -54,9 +54,11 @@ function nameLater() {
   const title = byId("title-later");
   const words = `${t("list.later")} · ${rows.length}`;
   const isButton = list.matches(".folds") && rows.some((row) => !row.matches(".kept"));
-  if (title.textContent === words && title.contains(laterFold) === isButton) return;
+  const wasButton = title.contains(laterFold);
+  if (title.textContent === words && wasButton === isButton) return;
   laterFold.firstChild.textContent = words;
-  title.replaceChildren(isButton ? laterFold : words);
+  // Put in once more it would lose the focus.
+  if (!isButton || !wasButton) title.replaceChildren(isButton ? laterFold : words);
 }
 
 function turnLater() {

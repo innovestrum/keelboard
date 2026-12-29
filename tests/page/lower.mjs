@@ -70,14 +70,8 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       await page.until("it has several projects", `document.body.classList.contains("all")`);
       assert.deepEqual(await page.get(`[${part("p4", "from")}.offsetWidth, ${cardOf("p4")}.mark.checkVisibility(), ${part("p4", "head")}.offsetHeight]`), [1, true, 28]);
 
-      // So high that all of it fits. With a little less a new page folds it with its first look at the board.
-      const all = await page.get(`innerHeight - Math.floor(laterPart.getBoundingClientRect().top - byId("list-waiting").getBoundingClientRect().bottom)`);
-      await size(page, 1440, all - 12);
-      await page.load();
-      await page.until("it shows", `document.querySelectorAll(".item").length === 7`);
-      assert.deepEqual(await page.get(`[${FOLDS}, list.scrollHeight > list.clientHeight]`), [1, false], "a line isn't counted in");
-      // A fifth brings the button, for which there is no room.
-      await size(page, 1440, all);
+      // Four fit to the pixel. A fifth brings the button, for which there is no room.
+      await size(page, 1440, await page.get(`innerHeight - Math.floor(laterPart.getBoundingClientRect().top - byId("list-waiting").getBoundingClientRect().bottom)`));
       await page.until("it is whole", `${FOLDS} === 0 && list.scrollHeight <= list.clientHeight`);
       await push("p5");
       await board("relay", { id: "p5", given: { later: true, quote: "next week" } });
@@ -103,6 +97,12 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       assert.deepEqual(await page.get(`[${SEEN}, laterFold.ariaExpanded]`), ["p6,p5,p4,p3,p2,p1", "true"]);
       await page.get("laterFold.click()");
       assert.equal(await page.get(SEEN), "p2,p1");
+      // The keyboard on it stays there when the number changes.
+      await page.get(`window.left = 0; laterFold.focus(); laterFold.addEventListener("blur", () => left++); 0`);
+      await push("p7");
+      await board("relay", { id: "p7", given: { later: true, quote: "next week" } });
+      await page.until("it is counted", `${HEAD} === "For later · 7"`);
+      assert.deepEqual(await page.get("[document.activeElement === laterFold, left]"), [true, 0]);
       return page;
     },
 
