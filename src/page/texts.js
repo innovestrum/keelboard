@@ -73,7 +73,7 @@ function foldLong({ story, more }) {
   unfold(false);
   more.addEventListener("click", () => unfold(!story.classList.contains("all")));
   // To a button in it.
-  story.addEventListener("focusin", ({ target }) => target.matches(".long :focus-visible") && unfold(true));
+  story.addEventListener("focusin", ({ target }) => target.matches(":focus-visible") && unfold(true));
   story.style.setProperty("--lines", FOLDED);
   // Its own height changes with that, what is in it doesn't.
   new ResizeObserver(() => {

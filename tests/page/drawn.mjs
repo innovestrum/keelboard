@@ -47,13 +47,17 @@ const RUST = `fn first<'a>(all: &'a str, more: 'static) {
   all.split('"').join('\\'') // the "first", it's
 }`;
 const PYTHON = `# don't
-half = n // 2 + f'{n}!' + x + 'b'
+half = n // 2/3 + f'{n}!' + x + 'b'
 """For
 all"""`;
 const SHELL = `git commit -m "fix: in
 
 for all" && ls src/**/*.rs /* https://example.org/ # end
 sed 's/a/b/' in.txt && echo 'a ' ; rm -r /tmp/x ; echo ' '`;
+/** Nobody says what it is. */
+const UNNAMED = `// it's for all
+const said = 'wait for it // 2';
+run(said, "step 3");`;
 const FIGURES = `EUR  50   free for "all"
 EUR  20   ${"wide ".repeat(40)}`;
 const fenced = (name, code) => `\`\`\`${name}\n${code}\n\`\`\``;
@@ -140,7 +144,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
 
     async "code: it is a block when it stands alone or is long, and has colours only where they are right"() {
       await fresh();
-      const text = `Run:\n\n\`${COMMAND}\`\n\nIt is in \`~/bin\`, and \`a b\` ends it.\n\n\`stop now\`.\n${[fenced("js", SCRIPT), fenced("Rust,ignore", RUST), fenced("python", PYTHON), fenced("sh", SHELL), fenced("", SCRIPT), fenced("", FIGURES), fenced("text", SCRIPT)].join("\n")}`;
+      const text = `Run:\n\n\`${COMMAND}\`\n\nIt is in \`~/bin\`, and \`a b\` ends it.\n\n\`stop now\`.\n${[fenced("js", SCRIPT), fenced("Rust,ignore", RUST), fenced("python", PYTHON), fenced("sh", SHELL), fenced("", SCRIPT), fenced("", FIGURES), fenced("text", SCRIPT), fenced("", UNNAMED), fenced("", RUST)].join("\n")}`;
       const words = "`for x in 1; do echo 'x'; done`\nThen \`".replaceAll("\\", "") + `${COMMAND}\`, and again.\n- \`a.rs\`\n- See \`${COMMAND}\`\n\n(run \`${COMMAND}\` once) \`fix: don't look for it\`\n**Never run \`${COMMAND}\` today**`;
       const ask = { context: [text], why: words, options: [{ key: "a", label: "Keep", detail: words }] };
       await push("one", ask);
@@ -150,8 +154,9 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
       await page.until("the ask shows", card("one"));
       const strings = [`s:"$(mktemp -d)"`, `s:"https://example.org/raw/main/tools/{get.sh,program.txt}"`];
       const script = ["c:// It's the last one", "w:async", "w:function", "w:const", "w:await", `s:"prices.json"`, "w:return", "n:1"];
-      const context = [strings, [], script, ["w:fn", `c:// the "first", it's`], ["c:# don't", "n:2", "s:'{n}!'", "s:'b'", `s:""`, `s:"For\nall"`, `s:""`],
-        [`s:"fix: in\n\nfor all"`, "c:# end", "s:'s/a/b/'", "s:'a '", "s:' '"], script, [], []];
+      const rust = ["w:fn", `c:// the "first", it's`];
+      const context = [strings, [], script, rust, ["c:# don't", "n:2", "n:3", "s:'{n}!'", "s:'b'", `s:""`, `s:"For\nall"`, `s:""`],
+        [`s:"fix: in\n\nfor all"`, "c:# end", "s:'s/a/b/'", "s:'a '", "s:' '"], script, [], [], ["c:// it's for all", "w:const", "s:'wait for it // 2'", `s:"step 3"`], rust];
       const short = [["w:for", "w:in", "w:do", "s:'x'", "w:done"], strings, strings];
       const entry = `document.getElementById("archive-entry")`;
       for (const root of [card("one"), entry]) {
@@ -160,7 +165,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
           await page.until("the old one shows", `${entry}?.querySelector(".option")`);
         }
         const at = (where) => `${root}.querySelector('${where}')`;
-        assert.deepEqual(await page.get(codes(at(CONTEXT))), [COMMAND, "stop now", SCRIPT, RUST, PYTHON, SHELL, SCRIPT, FIGURES, SCRIPT]);
+        assert.deepEqual(await page.get(codes(at(CONTEXT))), [COMMAND, "stop now", SCRIPT, RUST, PYTHON, SHELL, SCRIPT, FIGURES, SCRIPT, UNNAMED, RUST]);
         assert.deepEqual(await page.get(coloured(at(CONTEXT))), context);
         assert.deepEqual(await page.get(`[...${at(CONTEXT)}.children].filter((n) => n.tagName === "P").map((n) => n.textContent)`), ["Run:", "It is in ~/bin, and a b ends it."]);
         for (const where of ['[data-part="why"] bdi', ".option .muted"]) {

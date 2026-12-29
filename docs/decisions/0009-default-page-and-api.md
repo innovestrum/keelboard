@@ -296,7 +296,7 @@ The hook copies a dialog's question from the chat as it is ([0018](0018-claude-c
 - **No input is read again and again:** a quotation or a comment without an end matches too, and a quotation then stays without a colour. A test holds that with 64 KiB of the worst.
 - **Code wraps.** What gets no colours may be a drawing or have columns, so it keeps its lines and scrolls in the block.
 
-**Known limits:** It is no parser: behind a regular expression with a quote in it a colour can be wrong. A letter in Rust and `this` before a dot have none. The name that a screen reader reads for an option ends with that of the button, if its detail has a block.
+**Known limits:** It is no parser: behind a regular expression with a quote in it, or in an f-string of Python with quotes within its quotes, a colour can be wrong. A letter in Rust and a word before a dot, as in `this.x`, have none. Brackets in brackets don't hold a long piece back. The name that a screen reader reads for an option ends with that of the button, if its detail has a block.
 
 ### The place of the pictures (#123)
 

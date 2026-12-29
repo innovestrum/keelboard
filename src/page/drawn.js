@@ -84,8 +84,8 @@ function proseOf(text, className, isItem) {
   return views;
 }
 
-/** Without a name, two lines have to end as only code does. */
-const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && "rs");
+/** Without a name, two lines end as only code does. */
+const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && (/[<&]'\w/.test(code) ? "rs" : "js"));
 
 /** Without a language it may be a drawing, and scrolls. */
 function codeBlock(code, language) {
@@ -102,10 +102,10 @@ function codeBlock(code, language) {
 
 /** A wrong colour is worse than none: a piece of a text has one for strings, and with a ";" for words. */
 function colour(pre, code, language) {
-  // These begin no comment in Python, and no string in Rust.
-  const plain = /^p|sh|toml/i.test(language) ? /\//g : /^r/i.test(language) ? /'\\?.'|'/g : /$^/;
+  // No comment in Python, no string in Rust.
+  const plain = /^py|sh|toml/i.test(language) ? /\//g : /^r/i.test(language) ? /'\\?.'|'/g : /$^/;
   let end = 0;
-  for (const { 0: { length }, groups, index } of code.replace(plain, (it) => ".".repeat(it.length)).matchAll(COLOURED)) {
+  for (const { 0: { length }, groups, index } of code.replace(plain, (it) => "-".repeat(it.length)).matchAll(COLOURED)) {
     const className = Object.keys(groups).find((kind) => groups[kind]);
     if (!(groups.string ? groups.end : language !== "piece" || (groups.word && code.includes(";")))) continue;
     pre.append(code.slice(end, index), el("span", { className, textContent: code.slice(index, (end = index + length)) }));
