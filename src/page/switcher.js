@@ -15,6 +15,7 @@ const FEW = 7;
 const ICONS = {
   all: "M7 6a2 2 0 0 1 2-2h3l2 2h5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM3 9v9a2 2 0 0 0 2 2h12",
   archive: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
+  copy: "M9 9h11v11H9zM5 15V4h11",
 };
 
 const chooser = byId("chooser");
