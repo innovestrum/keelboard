@@ -1458,6 +1458,8 @@ fn it_goes_with_what_the_owner_sends_whatever_the_app_adds() {
         "<create-pr-command>Create a PR</create-pr-command>".to_owned(),
     ];
     let mut sent = forms.map(|form| prompt(&form)).to_vec();
+    // A picture alone, before Claude Code 2.1.348.
+    sent.push(prompt(""));
     for beside in ["", NOTE] {
         let mut picture = prompt(beside);
         picture["attachments"] = json!([{ "type": "image", "media_type": "image/png" }]);
