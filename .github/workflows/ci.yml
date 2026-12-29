@@ -164,6 +164,8 @@ jobs:
           echo "$RUNNER_TEMP/claude/node_modules/@anthropic-ai/claude-code-linux-x64" >> "$GITHUB_PATH"
       - run: claude plugin validate .
       - run: claude plugin validate ./plugin
+      # The one for Claude's plugin directory (ADR-0033), by those of the directory's rules that this command knows.
+      - run: claude plugin validate ./directory-plugin --profile directory --strict
       - run: claude plugin test
         working-directory: plugin
   container:

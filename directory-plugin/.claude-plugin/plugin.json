@@ -1,0 +1,19 @@
+{
+  "name": "keelboard",
+  "version": "0.2.0-dev",
+  "description": "What Claude needs you to decide is on a board of your own, for all your projects, and the board says which session waits for you in its chat. The plugin downloads nothing: its program, for a Mac or Linux, you install yourself with one line, which the README has",
+  "author": {
+    "name": "InnoVestrum",
+    "url": "https://github.com/innovestrum"
+  },
+  "homepage": "https://github.com/innovestrum/keelboard/tree/main/directory-plugin#readme",
+  "repository": "https://github.com/innovestrum/keelboard",
+  "license": "MIT",
+  "types": "./types/index.d.ts",
+  "network": {
+    "hosts": [
+      "127.0.0.1",
+      "localhost"
+    ]
+  }
+}

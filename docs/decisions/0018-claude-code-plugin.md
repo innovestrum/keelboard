@@ -13,6 +13,7 @@
 - Changed by #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)): "Later" ends the wait of a dialog, [below](#put-off-until-later-259)
 - Builds on: [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0016](0016-mcp-server.md), [0019](0019-two-doors.md), [0020](0020-trace-of-an-answer.md), [0021](0021-relayed-answer.md). Changes none of their refusals, nor the ask format
 - Changed by [0030](0030-beside-the-chat.md): a module stands beside the hooks and shows next to the chat what waits
+- [0033](0033-a-plugin-that-downloads-nothing.md) (proposed, #323): a second plugin, made out of this one, for Claude's plugin directory
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): [what a picture is for](#what-a-picture-is-for-266)
 
 ## Context

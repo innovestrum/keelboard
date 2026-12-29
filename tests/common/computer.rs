@@ -89,13 +89,18 @@ impl Home {
 
     /// The line of the plugin's hook on `event`, as Claude Code runs it for a session in `folder`.
     pub fn hook(&self, folder: &Path, event: &str) -> Command {
-        let hooks = fs::read_to_string(format!("{PLUGIN}/hooks/hooks.json")).unwrap();
+        self.hook_of(PLUGIN, folder, event)
+    }
+
+    /// The same of the plugin in the folder `plugin`.
+    pub fn hook_of(&self, plugin: &str, folder: &Path, event: &str) -> Command {
+        let hooks = fs::read_to_string(format!("{plugin}/hooks/hooks.json")).unwrap();
         let hooks: Value = serde_json::from_str(&hooks).unwrap();
         let line = hooks["hooks"][event][0]["hooks"][0]["command"].as_str();
         let mut shell = self.command(folder, "/bin/sh", &["-c", line.unwrap()]);
         shell
             .env("CLAUDE_PROJECT_DIR", folder)
-            .env("CLAUDE_PLUGIN_ROOT", PLUGIN);
+            .env("CLAUDE_PLUGIN_ROOT", plugin);
         shell
     }
 

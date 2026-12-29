@@ -162,6 +162,22 @@ class Get(unittest.TestCase):
         self.program.unlink()
         self.assertEqual(self.get("--if-none").returncode, 0)
 
+    def test_the_line_that_the_directory_plugin_shows(self):
+        """It needs no file of a plugin (ADR-0033). Here from this folder in place of GitHub."""
+        line = (ROOT / "directory-plugin/install.txt").read_text()
+        place = "https://github.com/innovestrum/keelboard/raw/main/plugin/"
+        self.assertEqual(line.count(place), 1)
+        env = {"HOME": str(self.root), "PATH": PATH, "KEELBOARD_DOWNLOAD_URL": self.url, "CURL_CA_BUNDLE": str(self.trusted),
+               "no_proxy": "*"}
+        def run(there):
+            return subprocess.run(["/bin/sh", "-c", line.replace(place, there.as_uri() + "/")], env=env, capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(run(self.root / "nowhere").returncode, 0)
+        self.assertFalse(self.program.exists())
+        done = run(self.script.parent)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.program.read_bytes(), self.new)
+        self.assert_nothing_else()
+
     def test_takes_another_folder(self):
         folder = self.root / "with a space"
         self.assertEqual(self.get(folder).returncode, 0)
