@@ -437,6 +437,8 @@ function openFirst() {
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
+  // What was drawn anew has given it on already: `nameSession`.
+  if (document.activeElement !== focused && owner.holds(document.activeElement)) return;
   // The ask itself has gone to the background with its focus.
   if (!owner.expanded) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];

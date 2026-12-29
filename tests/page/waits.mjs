@@ -7,10 +7,10 @@ import { cardOf } from "./templates.mjs";
 const IN_APP = "local_0a0f0c1e-0000-4000-8000-00000000000a";
 const HOSTILE = `<img src=x onerror=alert(1)> \u202eready?`;
 const ids = ["claude-0123456789abcde1-1", "claude-0123456789abcde2-1"];
-/** What the owner sees of each: its question, whose it is, where its button leads, and whether it can go. */
+/** What the owner sees of each: its question, whose it is, where that leads, and whether it can go. */
 const SHOWN = `[...document.querySelectorAll("#waits .wait")].filter((row) => row.checkVisibility()).map((row) => {
   const of = (part) => row.querySelector("[data-part=" + part + "]");
-  return [of("question").innerText, of("whose").innerText, of("session").checkVisibility() ? of("session").href : null, of("off").checkVisibility()];
+  return [of("question").innerText, of("whose").innerText, of("session")?.href ?? null, of("off").checkVisibility()];
 })`;
 const COUNT = `document.getElementById("count").innerText`;
 
@@ -38,7 +38,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
     async "waits: a session that waits in its chat is no ask, and has the way there or its name"() {
       const page = await open();
       assert.deepEqual(await page.get(SHOWN), [
-        [HOSTILE, "engineering", `claude://claude.ai/epitaxy/${IN_APP}`, true],
+        [HOSTILE, "engineering\u00a0\u2197\ufe0e", `claude://claude.ai/epitaxy/${IN_APP}`, true],
         ["Is the address typed in?", "engineering · prices", null, true],
       ]);
       assert.equal(await page.get(COUNT), "1 ask waits for you");
@@ -99,7 +99,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
         const [box, open] = ["waits", "open"].map((id) => document.getElementById(id).getBoundingClientRect());
         const isOut = [...document.querySelectorAll("#waits .wait > *")].some((node) => {
           const [own, row] = [node.getBoundingClientRect(), node.parentElement.getBoundingClientRect()];
-          return own.width > 0 && (own.left < row.left || own.right > row.right + 0.5 || own.bottom > row.bottom + 8);
+          return own.width > 0 && (own.left < row.left || own.right > row.right + 0.5 || own.bottom > row.bottom);
         });
         return { isBeside: box.right <= open.left, isBelow: box.top >= open.bottom - 1, isOut, isWide: document.documentElement.scrollWidth > innerWidth };
       })()`;

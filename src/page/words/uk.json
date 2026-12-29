@@ -173,6 +173,7 @@
   "chat.remove": "Прибрати з дошки",
   "chat.removed": "Прибрано з дошки.",
   "session.open": "Відкрити сесію",
+  "session.open.named": "{name}, відкрити сесію",
   "session.open.how": "У застосунку Claude. Браузер може спершу перепитати.",
   "answer.again": "Та сама відповідь",
   "answer.mine": "Це моя відповідь",

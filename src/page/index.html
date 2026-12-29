@@ -266,7 +266,6 @@
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
     <p class="muted" data-part="whose"></p>
-    <span data-slot="to-session"></span>
     <p class="problem" role="alert" data-part="problem"></p>
   </li>
 </template>
@@ -287,7 +286,6 @@
             <span data-part="explainWord"></span>
             <span class="caps" aria-hidden="true"><kbd></kbd><kbd></kbd></span>
           </button>
-          <span data-slot="to-session"></span>
         </div>
         <h2 class="heading" data-part="heading" tabindex="-1"></h2>
         <div data-slot="texts"></div>
@@ -356,14 +354,6 @@
   </article>
 </template>
 
-<template id="to-session">
-  <a class="little" data-part="session" title="{{session.open.how}}" hidden>
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 5H6.5A2.5 2.5 0 0 0 4 7.5v10A2.5 2.5 0 0 0 6.5 20h10a2.5 2.5 0 0 0 2.5-2.5V14M14 4h6v6M20 4l-9 9"/></svg>
-    <span>{{session.open}}</span>
-    <span class="caps" aria-hidden="true"><kbd></kbd><kbd></kbd></span>
-  </a>
-</template>
-
 <template id="texts">
   <p class="refs" data-part="refs" hidden></p>
   <div class="story" data-part="story">
@@ -395,7 +385,6 @@
   <div class="card">
     <div class="column thing">
       <div class="said">
-        <div class="asker"><span data-slot="to-session"></span></div>
         <div data-slot="texts"></div>
       </div>
       <div class="shown"><div data-slot="shown"></div></div>

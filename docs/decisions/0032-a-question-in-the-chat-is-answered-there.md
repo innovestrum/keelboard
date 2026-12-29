@@ -34,7 +34,7 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 
 ### On the board it is no ask
 
-**The board says that a session waits, and about what.** The group "Waits in the chat" stands below the asks that wait, with one line for each session: the question, who asks, and [the button that opens the session](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there. It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
+**The board says that a session waits, and about what.** The group "Waits in the chat" stands below the asks that wait, with one line for each session: the question, and the name of the session, which is [the way to it](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there as text. It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
 
 - **No answer is taken for it,** nor a `relay`, and no other session can take it over: `409 in_chat`. No hook waits, and nothing wakes a session with it.
 - **In the store it is still an ask,** without a new field: one with an id of a hook, a session in `refs`, no `call`, and without an answer. An agent that corrects it and leaves its `refs` changes nothing of that. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.
@@ -45,7 +45,7 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 | with the owner's next message in that session | whatever that says. A message that Claude Code writes itself, such as the end of a task in the background, and the board's own when it wakes the session, leave it |
 | when the session's next question comes | in one write, so the older one stays if that fails |
 | with `/clear` | |
-| after three days that nobody has touched it | in the board's hourly round, whether the session is open or closed. The button opens a closed one as well, so nothing else is looked at |
+| after three days that nobody has touched it | in the board's hourly round, whether the session is open or closed. The link opens a closed one as well, so nothing else is looked at |
 | when the owner takes it off with its × | at once, with no second press: the chat still has the question |
 
 ### The hooks
@@ -114,11 +114,11 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 
 ## Rejected
 
-- **A field "Answer here" beside the button.** The board can't know whether the chat, a terminal or another site is needed (owner).
+- **A field "Answer here" beside the link.** The board can't know whether the chat, a terminal or another site is needed (owner).
 - **To guess by the words what kind of question it is.** Nearly all of both kinds had buttons, and the form is the same.
 - **To send Claude back** (`decision: "block"`) so that it asks with `push`: a turn more, and the chat has the question twice.
 - **A model that judges the message:** tokens at the end of each turn.
-- **To take the line of a closed session off** by whether an answer would wake it, as in 0024: nothing wakes it now, and the button opens it.
+- **To take the line of a closed session off** by whether an answer would wake it, as in 0024: nothing wakes it now, and the link opens it.
 - **A kind of its own in the store.** An older program couldn't read that, and nothing needs it.
 - **"Ask in the chat" as the rule:** they end with "Tell me when it's done", and none of 20 left a line.
 

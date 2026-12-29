@@ -9,7 +9,7 @@ Callers name the operation (**push**, **wait**, **answers**, **prune**), never a
 
 ## Store
 
-keelboard's own board, through the **command line**, with `--role engineering` at every command below. Not by `KEELBOARD_ROLE_NAME`: the board doesn't know then which session asks, so an ask has no button that opens it, and no answer wakes it. `keelboard --help` has the commands, the ask's shape and the exit codes. Not the MCP tools, even if the session has them: their wait ends after 50 s, a command in the background waits for hours and wakes the session.
+keelboard's own board, through the **command line**, with `--role engineering` at every command below. Not by `KEELBOARD_ROLE_NAME`: the board doesn't know then which session asks, so an ask has no link that opens it, and no answer wakes it. `keelboard --help` has the commands, the ask's shape and the exit codes. Not the MCP tools, even if the session has them: their wait ends after 50 s, a command in the background waits for hours and wakes the session.
 
 - **State:** `keelboard mine`, never memory. It has every ask until 7 days after its end; an id is never free again.
 - **Only main calls it.** A subagent's shell has the same token.

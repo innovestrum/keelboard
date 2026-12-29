@@ -1,7 +1,7 @@
 "use strict";
 
-// The sessions that wait in their chats (ADR-0032), below the asks that wait. They are none: each has the way to its
-// session, or where the app doesn't show that, its name.
+// The sessions that wait in their chats (ADR-0032), below the asks that wait. They are none: each names its
+// session, which is the way there where the app shows it.
 
 const waits = byId("waits");
 /** What the board says of them, and the row of each by its id. */
@@ -38,12 +38,12 @@ function rowOfWait(one) {
   const project = projectOf(one);
   const isOneProject = [...shownWaits(), ...[...cards.values()].filter(isListed).map(({ ask }) => ask)].every((other) => projectOf(other) === project);
   // As in the row of an ask, the mark alone. Without a way there the folder helps to find it.
-  const mark = isOneProject ? [] : [chip(project), el("span", { className: "unseen", textContent: `${projectName(project)} ` })];
-  const names = new Set([one.who, one.appSession ? "" : one.folder].filter(Boolean));
-  const said = [...names].flatMap((name) => [" · ", quoted(name)]).slice(1);
-  part.whose.replaceChildren(...mark, ...said);
-  part.whose.hidden = !mark.length && !said.length;
-  showSession(part.session, one);
+  const name = [...new Set([one.who, one.appSession ? "" : one.folder].filter(Boolean))].join(" · ");
+  nameSession(part.whose, one, name, isOneProject || [projectName(project), lettersOf(project)], (who) => {
+    const mark = isOneProject ? [] : [chip(project), el("span", { className: "unseen", textContent: `${projectName(project)} ` })];
+    return [...mark, ...who];
+  });
+  part.whose.hidden = !part.whose.childNodes.length;
   part.off.ariaLabel = `${t("chat.remove")}: ${one.question}`;
   return root;
 }

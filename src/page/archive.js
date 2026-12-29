@@ -285,13 +285,26 @@ function renderTitle(text) {
   else heading.replaceChildren(icon("archive"), el("span", { textContent: `${t("archive.name")}:` }), " ", chip(key), quoted(projectName(key)));
 }
 
+/** Below the title: whose the ask is, or what the archive is. */
+function renderAbout(ask) {
+  const line = byId("archive-about");
+  if (!ask) {
+    line.drawn = null;
+    line.textContent = t(isShared ? "archive.aboutProject" : "archive.about");
+    return;
+  }
+  const [project, at] = [isShared && projectName(projectOf(ask)), dayAndTime(endTime(ask))];
+  nameSession(line, ask, roleIn(ask), [project, at], (who, ago) => {
+    const role = project ? [quoted(project), ...who.flatMap((one) => [" · ", one])] : who;
+    return tParts(project ? "archive.oneProject" : "archive.one", { role, ago, at });
+  }, ago(ask.createdAt));
+}
+
 function renderEntry(one) {
   const shown = one ? single : null;
   renderTitle(shown?.ask.title ?? (one && latest ? t("archive.notHere") : ""));
   byId("archive-about").hidden = one && !shown;
-  byId("archive-about").textContent = shown
-    ? t(isShared ? "archive.oneProject" : "archive.one", { role: whose(shown.ask), ago: ago(shown.ask.createdAt), at: dayAndTime(endTime(shown.ask)) })
-    : t(isShared ? "archive.aboutProject" : "archive.about");
+  renderAbout(shown?.ask);
   const entry = byId("archive-entry");
   const drawn = shown ? JSON.stringify([shown.ask, shown.answer, linksOf(shown.ask)]) : "";
   // Drawn once: a new reading of the board must not stop a sound or a video.
@@ -322,7 +335,6 @@ function marksIn({ ask, answer }) {
 function entryOf(row) {
   const { ask, answer } = row;
   const { root, part } = copyOf("entry");
-  showSession(part.session, ask);
   part.ending.textContent = endingOf(ask, answer);
   part.reason.hidden = !ask.withdrawReason || Boolean(saidInChat(ask));
   part.reasonText.textContent = ask.withdrawReason ?? "";

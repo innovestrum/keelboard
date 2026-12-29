@@ -866,7 +866,6 @@ class Card {
     part.back.hidden = frozen;
     part.back.disabled = !this.canTurnBack;
     part.back.textContent = t(this.isTakenBack ? "answer.putBack" : "answer.back");
-    showSession(part.session, this.ask);
     part.dismiss.hidden = !frozen;
     const emptied = Boolean(draft) && isBlank(draft) && this.answered;
     part.hint.textContent = (unchecked && t("answer.unchecked")) || (this.blocked && t("answer.blocked")) || (emptied && t("answer.empty")) || "";
@@ -912,13 +911,15 @@ class Card {
     const { part, ask } = this;
     const age = ago(ask.createdAt);
     if (!isShared) {
-      part.meta.textContent = t("ask.from", { role: roleIn(ask), ago: age });
+      nameSession(part.meta, ask, roleIn(ask), null, (role, ago) => tParts("ask.from", { role, ago }), age);
       return;
     }
     const key = projectOf(ask);
-    const project = el("bdi", { className: "project", textContent: projectName(key) });
-    const rest = [roleIn(ask), age].filter(Boolean).map((text) => ` · ${text}`);
-    part.meta.replaceChildren(chip(key), ...tParts("ask.fromProject", { project }), ...rest);
+    const name = projectName(key);
+    nameSession(part.meta, ask, roleIn(ask), [name, lettersOf(key)], (who, ago) => {
+      const project = el("bdi", { className: "project", textContent: name });
+      return [chip(key), ...tParts("ask.fromProject", { project }), ...[...who, ago].flatMap((one) => [" · ", one])];
+    }, age);
   }
 
   /** The mark of its project in the row, and the name for a screen reader. Both show beside the asks of others only. */

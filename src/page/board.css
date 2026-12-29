@@ -178,14 +178,14 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 .wait > p { max-width: 100%; overflow-wrap: anywhere; }
 .wait > .asks { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
 .wait .chip { margin-right: 6px; vertical-align: 1px; }
-.wait > .little { top: 0; margin: -6px 0 -8px; }
+/* Not under the button beside the question, which is over it for a thumb. */
+.wait > [data-part="whose"] { grid-column: 1; }
+.wait .way { padding-block: 11px 19px; }
 .wait > .off { position: relative; display: grid; align-self: start; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
 .wait > .off .icon { width: 14px; height: 14px; }
 /* A finger gets more of it than shows. */
 .wait > .off::before { position: absolute; inset: -9px -6px -13px -8px; content: ""; }
 .wait > .problem:empty { display: none; }
-#waits .little .caps { display: none; }
-@media (760px <= width < 1000px) { #waits .little .icon { display: none; } }
 
 /* ---- whose asks the list shows ---- */
 
@@ -320,17 +320,14 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 /* Where it seldom has room it never stands beside: the time gets longer, and would move the title with it. */
 @media (width < 760px) { .shared .asker > p { flex-basis: 100%; } }
 @media (width < 360px) { .asker > p { flex-basis: 100%; } }
-/* Two buttons stay together. If they don't fit in one line either, a thumb gets each of them whole. */
-@media (width < 760px), (pointer: coarse) { .asker:has(> [data-part="session"]:not([hidden])) > p { flex-basis: 100%; } }
-@media (pointer: coarse) {
-  .asker:has(> [data-part="session"]:not([hidden])) { row-gap: 24px; }
-  .asker:has(> [data-part="session"]:not([hidden])) > p { margin-bottom: -14px; }
-}
-.asker:not(:has(> :not([hidden]))) { display: none; }
-/* A thumb gets 44 px of it, and the line no more than without it. The surface is drawn behind what is seen. */
-.little { position: relative; z-index: 0; display: flex; flex: none; align-items: center; gap: 5px; min-height: 44px; margin: -12px 0; padding: 0 10px 0 8px; border: 0; background: none; font-size: 13px; line-height: 20px; white-space: nowrap; }
+/* The name of a session that is the way to it. A thumb gets 44 px of it, and the line gets no higher: what is around the
+   words is over the room above, and ends where the button below begins. */
+.way { margin: 0 -6px; padding: 22px 6px 8px; border-radius: 3px; text-decoration: none; }
+.way > bdi { text-decoration: underline; text-underline-offset: 3px; }
+/* A thumb gets 44 px of it, over the room below. The surface is drawn behind what is seen. */
+.little { position: relative; z-index: 0; display: flex; flex: none; align-items: center; gap: 5px; min-height: 44px; margin: -4px 0 -20px; padding: 0 10px 16px 8px; border: 0; background: none; font-size: 13px; line-height: 20px; white-space: nowrap; }
 .little:hover { background: none; }
-.little::before { position: absolute; z-index: -1; inset: 8px 0; border: 1px solid var(--field); border-radius: 7px; background: color-mix(in srgb, var(--text) var(--light, 11%), var(--page)); content: ""; }
+.little::before { position: absolute; z-index: -1; inset: 0 0 16px; border: 1px solid var(--field); border-radius: 7px; background: color-mix(in srgb, var(--text) var(--light, 11%), var(--page)); content: ""; }
 @media (hover: hover) { .little:not([aria-disabled="true"]):hover { --light: 20%; } }
 .little .icon { width: 16px; height: 16px; color: var(--accent); }
 /* Its key has two caps. The sign on the first is small in the font of the others. */
@@ -339,9 +336,6 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .little .caps kbd:first-child { font: 600 12px/1 system-ui, sans-serif; }
 .little .caps kbd:first-child::before { content: var(--Alt, ""); }
 .little .caps kbd:last-child::before { content: var(--KeyE, "E"); }
-.little[data-part="session"] .caps kbd:last-child::before { content: var(--KeyO, "O"); }
-/* The same look, though it leads out of the page and is a link to every browser. */
-a.little { color: inherit; text-decoration: none; }
 /* Nothing to press any more. */
 .little[aria-disabled="true"] { color: var(--muted); cursor: default; }
 .little[aria-disabled="true"]::before { border-color: var(--line); background: none; }
@@ -737,8 +731,9 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .tight button { font-size: 13px; }
 }
 @media (hover: hover) and (pointer: fine) {
-  .little { min-height: 28px; margin: -4px 0; }
-  .wait > .little { margin: 2px 0 0; }
+  .way, .wait .way { margin: 0; padding: 0; }
+  .wait > [data-part="whose"] { grid-column: 1 / -1; }
+  .little { min-height: 28px; margin: -4px 0; padding-bottom: 0; }
   .little::before { inset: 0; }
   .tight button { min-height: 36px; }
   .keys .tight :is([data-part="next"], [data-part="back"]) { line-height: 26px; }

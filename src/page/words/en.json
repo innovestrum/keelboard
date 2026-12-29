@@ -162,6 +162,7 @@
   "chat.remove": "Take off the board",
   "chat.removed": "Taken off the board.",
   "session.open": "Open the session",
+  "session.open.named": "{name}, open the session",
   "session.open.how": "In the Claude app. The browser may ask first.",
   "answer.again": "Same answer again",
   "answer.mine": "This is my answer",
