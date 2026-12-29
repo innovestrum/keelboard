@@ -25,24 +25,24 @@ pub(crate) fn unsigned(question: &str) -> (&str, bool) {
     // How a sign is drawn, and its colour.
     let is_of_sign = |c: char| matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}');
     let is_bold = |c: char| matches!(c, '*' | '_');
-    let is_between = |c: char| c.is_whitespace() || is_bold(c);
-    let (mut said, mut is_step, mut bold) = (question, false, String::new());
+    let (mut said, mut is_step) = (question, false);
     loop {
-        let next = said.trim_start_matches(is_between);
+        let next = said.trim_start_matches(|c: char| c.is_whitespace() || is_bold(c));
         let Some(behind) = next.strip_prefix(|c| c == STEP_SIGN || SIGNS.contains(&c)) else {
             break;
         };
         is_step |= next.starts_with(STEP_SIGN);
-        let before = said[..said.len() - next.len()].chars();
-        bold.extend(before.filter(|c| is_bold(*c)));
         said = behind.trim_start_matches(is_of_sign);
+        // Before a space the sign's own bold letters end. Else it is a word of the question, `*.log` say.
+        let after = said.trim_start_matches(is_bold);
+        if after.starts_with(char::is_whitespace) {
+            said = after;
+        }
     }
-    if said.len() == question.len() {
-        return (question, false);
+    match said.len() == question.len() {
+        true => (question, false),
+        false => (said.trim_start(), is_step),
     }
-    // Where the bold letters of the signs end. Behind a space it is a word of the question, `*.log` say.
-    said = said.strip_prefix(&*bold).unwrap_or(said);
-    (said.trim_start(), is_step)
 }
 
 /// Whether the ask with these `refs` is about a permission prompt.
@@ -167,6 +167,8 @@ mod tests {
             ("❓ __👉__ Is it on?", STEP, STEP, "Is it on?"),
             ("**❓ 👉** Is it on?", STEP, STEP, "Is it on?"),
             ("**❓** 👉🏽 Is it on?", STEP, STEP, "Is it on?"),
+            ("**❓** **👉** Is it on?", STEP, STEP, "Is it on?"),
+            ("_❓_ __👉__ *Is* it on?", STEP, STEP, "*Is* it on?"),
             ("*👉 *.log files too?", STEP, STEP, "*.log files too?"),
             ("__👉 __init__.py too?", STEP, STEP, "__init__.py too?"),
             ("👉 _headers uploaded?", STEP, STEP, "_headers uploaded?"),
