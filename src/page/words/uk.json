@@ -81,6 +81,8 @@
   "list.countOthers": "{n} від інших ролей",
   "list.others": "Від інших ролей",
   "list.later": "На потім",
+  "list.laterRest": "Показати ще {n}",
+  "list.laterFewer": "Показати менше",
   "list.sent": "Відповіді надіслано",
   "list.ended": "Завершені",
   "list.new": "Нове питання: {titles}",

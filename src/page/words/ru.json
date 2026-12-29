@@ -81,6 +81,8 @@
   "list.countOthers": "{n} от других ролей",
   "list.others": "От других ролей",
   "list.later": "На потом",
+  "list.laterRest": "Показать ещё {n}",
+  "list.laterFewer": "Показать меньше",
   "list.sent": "Ответы отправлены",
   "list.ended": "Завершённые",
   "list.new": "Новый вопрос: {titles}",

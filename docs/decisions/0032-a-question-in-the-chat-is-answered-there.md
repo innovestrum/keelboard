@@ -34,7 +34,7 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 
 ### On the board it is no ask
 
-**The board says that a session waits, and about what.** The group "Waits in the chat" stands below the asks that wait, with one line for each session: the question, and the name of the session, which is [the way to it](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there as text. It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
+**The board says that a session waits, and about what.** The group "Waits in the chat" stands below the asks that wait, in [the lower part of the list](0009-default-page-and-api.md#the-lower-part-of-the-list-312). Each session has two short lines there: the question, and its name, which is [the way to it](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there as text. It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
 
 - **No answer is taken for it,** nor a `relay`, and no other session can take it over: `409 in_chat`. No hook waits, and nothing wakes a session with it.
 - **In the store it is still an ask,** without a new field: one with an id of a hook, a session in `refs`, no `call`, and without an answer. An agent that corrects it and leaves its `refs` changes nothing of that. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.

@@ -1000,7 +1000,7 @@ class Card {
     if (!this.answer) return this.closed ? ["", t("tag.ended")] : ["waiting", t("tag.waiting")];
     if (this.reopened) return ["warning", t("tag.reopened")];
     if (this.isByProgram) return ["warning", t(this.postponed ? "tag.directLater" : "tag.direct")];
-    if (this.answer.choice === "later") return ["warning", t("tag.later")];
+    if (this.answer.choice === "later") return ["warning later", t("tag.later")];
     const choice = chosenIn(this.answer);
     const tone = this.closed ? "" : "success";
     if (choice === null) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];

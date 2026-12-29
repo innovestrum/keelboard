@@ -169,18 +169,76 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .bin.armed { --rim: 11px 5px 5px; right: 0; max-width: 100%; }
 }
 
-/* ---- the sessions that wait in their chats: no asks, so no rows to open ---- */
+/* ---- the lower part of the list (lower.js): the sessions that wait in their chats, and what was put off ---- */
 
-#waits > p { font-size: 12px; font-weight: 600; }
-#waits > ul { display: grid; gap: var(--s); margin: 0; padding: 0; list-style: none; }
-.wait { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: start; gap: 2px var(--xs); padding: var(--s); border: 1px solid var(--line); border-radius: 8px; line-height: 20px; }
-.wait > :not(.asks, .off) { grid-column: 1 / -1; }
-.wait > p { max-width: 100%; overflow-wrap: anywhere; }
-.wait > .asks { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
-.wait .chip { margin-right: 6px; vertical-align: 1px; }
-.wait > .off { position: relative; display: grid; align-self: start; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
+:is(#waits, #later) > p { font-size: 12px; font-weight: 600; }
+:is(#waits, #later) > ul { margin: 0; padding: 0; list-style: none; }
+
+/* No asks, so no rows to open. */
+.wait { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: var(--xs) var(--s); line-height: 20px; }
+.wait > .asks { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.wait > .off { position: relative; display: grid; flex: none; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
 .wait > .off .icon { width: 14px; height: 14px; }
+/* As far as the button above it, also for a finger. */
+.wait > [data-part="whose"] { display: flex; flex: 0 1 calc(100% - 28px); align-items: center; gap: 6px; min-width: 0; }
+.wait .way { display: flex; min-width: 0; }
+.wait [data-part="whose"] bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wait > .problem { flex-basis: 100%; }
 .wait > .problem:empty { display: none; }
+/* In one line only the arrow of the link is left, and the words for a screen reader. */
+.folds-all .wait {
+  > [data-part="whose"] { display: contents; }
+  bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .chip { order: -1; }
+  .way { flex: none; order: 1; }
+  > .off { order: 2; }
+  > .problem { order: 3; }
+}
+
+#list-later {
+  li { position: relative; }
+  .item { display: flex; align-items: center; min-height: 28px; padding-block: 2px; background: none; color: var(--muted); font-size: 13px; }
+  .item[aria-current="true"] { background: var(--card); color: var(--text); }
+  .title { display: block; flex: 1; min-width: 0; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+  /* The mark lies over the row, at its start. */
+  .sub { display: contents; }
+  .hold { position: absolute; }
+  .from { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .tag { flex: none; max-width: 50%; }
+  /* The heading says it. */
+  .later { display: none; }
+  .item:is([aria-current="true"], :has(~ .bin:is(.armed, :focus))):has(~ .bin:not([hidden])) { padding-right: 36px; }
+  /* So what the title begins with can still be read. */
+  .bin { --most: 144px; }
+  .bin.armed { max-width: var(--most); }
+  @media (width < 1200px) { .bin { --most: 108px; } }
+}
+.all #list-later {
+  .item { padding-left: 36px; }
+  .at-ask:not(.long:hover) { bottom: calc(50% - 8px); }
+  /* No further than its row, or the list would scroll for it. */
+  .at-ask::before { inset: -6px -8px; }
+  li:has(> .at-ask:hover) .title { opacity: 0; }
+}
+@media (hover: hover) and (pointer: fine) {
+  #list-later li:hover > .item:has(~ .bin:not([hidden])) { padding-right: 36px; }
+  #list-later .bin { bottom: 50%; }
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  #list-later .item { min-height: 36px; }
+  #list-later .bin { --rim: 6px 7px 6px 9px; }
+  #list-later .bin.armed { --rim: 3px 5px; max-width: calc(var(--most) + 10px); }
+}
+#later:not(.open) .rest, .fitting #later .rest { display: none; }
+:is(.folds #later:not(.open), .fitting.folds #later) li:not(.kept) { display: none; }
+.folds #later-rest, .fitting :is(#title-ended, #list-ended) { display: none; }
+#later :is(#later-rest, #later-fold) { min-height: 28px; padding: 0 var(--s); border: 0; border-radius: 4px; color: var(--muted); font-size: 13px; line-height: 20px; text-align: left; }
+#later :is(#later-rest, #later-fold):hover { background: none; color: var(--text); }
+#later #later-fold { position: relative; display: flex; align-items: center; min-height: 0; margin: 0 calc(-1 * var(--s)); font: inherit; }
+/* It has the height of the heading that it takes the place of, and answers to more. */
+#later-fold::before { position: absolute; inset: -6px 0 0; content: ""; }
+#later-fold .chevron { width: 14px; height: 14px; }
+#later-fold[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
 /* ---- whose asks the list shows ---- */
 
@@ -234,11 +292,13 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 .at-ask.long .full { display: -webkit-box; height: 0; line-height: 13px; opacity: 0; overflow-wrap: break-word; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .at-ask.long .full span { padding: 0; }
 /* The name comes over the rest of the row and moves nothing. */
-.item:focus-visible + .at-ask { grid-template-columns: 22px 1fr; }
-.item:focus-visible .sub > :not(.hold) { opacity: 0; }
-.item:focus-visible + .at-ask.long { bottom: 0; min-width: calc(100% - 16px); height: 27px; }
-.item:focus-visible + .at-ask.long .full { height: 27px; padding: 0 4px 0 2px; opacity: 1; }
-body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
+ul:not(#list-later) > li > .item:focus-visible {
+  + .at-ask { grid-template-columns: 22px 1fr; }
+  .sub > :not(.hold) { opacity: 0; }
+  + .at-ask.long { bottom: 0; min-width: calc(100% - 16px); height: 27px; }
+  + .at-ask.long .full { height: 27px; padding: 0 4px 0 2px; opacity: 1; }
+}
+body:not(.all) #list .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 .all li:not(:hover) > .item:focus-visible ~ .bin:not(.armed), li:has(> .at-ask:hover) > .bin:not(.armed) { opacity: 0; }
 
 #marks { position: relative; display: flex; align-items: center; gap: 3px; height: 20px; }
@@ -342,11 +402,14 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
   .asker:has(.way) > .little { margin: -4px 0 -20px; padding-bottom: 16px; }
   .asker:has(.way) > .little::before { inset: 0 0 16px; }
   :is(.wait, #archive-about) .way { padding-block: 11px 19px; }
+  .wait { padding-block: var(--s); }
+  .wait .way { margin-block: -11px -19px; }
+  .folds-all .wait { padding-block: var(--m); }
+  .folds-all .wait .way { margin-block: calc(-1 * var(--m)); padding-block: var(--m); }
   /* A finger gets more of it than shows, but not the end of a long name: that is above it. */
   .wait > .off::before { position: absolute; inset: -10px -8px -14px -12px; content: ""; }
+  .folds-all .wait > .off::before { inset: -12px -8px -12px -3px; }
   .wait .way { position: relative; }
-  /* Not under the button beside the question. */
-  .wait > [data-part="whose"] { grid-column: 1; }
   #archive-about:has(.way) { margin-block: 9px 17px; }
 }
 :is(.story, [data-part="context"]) > * { max-width: 72ch; }
@@ -658,7 +721,7 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
   .keys [data-part="back"]::after { min-width: 18px; font-size: 13px; content: "⌫" / ""; }
 }
 #keys .erase { font-size: 13px; }
-/* The same sign as on "Next ask", before the word. */
+/* The same sign as on "Next ask", before the word. In a narrow legend it makes room, and the button has it only in a wide window. */
 #keys .space { grid-auto-flow: column; gap: var(--xs); }
 #keys .space::before { width: 10px; height: 5px; margin-top: 3px; border: 1.5px solid; border-top: 0; content: ""; }
 
@@ -681,15 +744,25 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 .keys-top { display: flex; align-items: center; justify-content: space-between; }
 #keys h4 { margin: 0; font: inherit; font-weight: 600; }
 #keys button { min-height: 28px; padding-block: 2px; font-size: 13px; }
-/* One or two halves, in which all words start on one line, however wide the keys before them are. */
-#keys dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--xs) var(--s); margin: var(--xs) 0 0; }
-#keys dl div { display: grid; grid-column: span 2; grid-template-columns: subgrid; align-items: baseline; }
-#keys [data-for="asks"] { grid-column: 1 / -1; }
-#keys [data-for="asks"] dd { grid-column: 2 / -1; }
-#keys [data-for="asks"] kbd { min-width: 17px; padding: 0 2px; }
-#keys dt { display: flex; gap: 3px; }
+/* Two columns wherever no word in them has to be cut or wrapped, whatever the language and the font. */
+#keys { --key: 52px; container-type: inline-size; }
+#keys dl { display: grid; gap: var(--xs); margin: var(--xs) 0 0; }
+#keys dl > div { display: flex; align-items: baseline; gap: 6px; }
+#keys dt { display: flex; flex: none; gap: 2px; min-width: var(--key); }
+#keys [data-for="asks"] kbd { min-width: 16px; padding: 0 2px; }
+.keys-halves { display: flex; flex-wrap: wrap; column-gap: var(--s); }
+.keys-halves > dl { flex: 1 0 auto; align-content: start; }
+.keys-halves > dl:not(:has(> :not([hidden]))) { display: none; }
+.keys-halves dd { white-space: nowrap; }
+/* The words of the second begin right behind its keys. Below the first it has the whole width, and then they stand under
+   the words there. */
+#keys .keys-halves > dl + dl dt { min-width: clamp(0px, (100% - 90cqw) * 99, var(--key)); }
+@container (width >= 320px) {
+  #keys :is(dl, .keys-halves) { --key: 66px; }
+  #keys .keys-halves > dl + dl dt { min-width: max(42px, clamp(0px, (100% - 90cqw) * 99, var(--key))); }
+}
+@container (width < 320px) { #keys .space::before { display: none; } }
 #keys .pale { opacity: 0.45; }
-@media (width >= 1280px) { #keys dl { grid-template-columns: repeat(2, auto minmax(0, 1fr)); } }
 #keys dd { margin: 0; line-height: 1.3; }
 #keys.off { border-top: 0; }
 #keys.off dl, .keys-writing { display: none; }
@@ -828,8 +901,13 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .answer { border-top: 1px solid var(--line); background: var(--card); }
   .archive-head { padding: var(--m) var(--side) 0; }
   #archive-table, #archive-empty { margin-inline: var(--side); }
-  #waits { padding: var(--l) var(--side) 0; }
-  #waits > ul { margin-top: var(--xs); }
+  /* Below the open ask. A thumb gets 44 px of each. */
+  :is(#waits, #later) { padding: var(--l) var(--side) 0; }
+  :is(#waits, #later) > ul { margin: var(--xs) calc(-1 * var(--s)) 0; }
+  #list-later .item { min-height: 44px; font-size: 14px; }
+  #list-later .bin { --rim: 10px 7px 10px 9px; }
+  #list-later .bin.armed { left: auto; max-width: 100%; }
+  #later #later-rest { min-height: 44px; margin-inline: calc(-1 * var(--s)); }
   #archive-table { width: calc(100% - 2 * var(--side)); }
   #session { padding: var(--l) var(--side) 0; }
   #device { margin: var(--m) var(--side) 0; }
@@ -876,9 +954,9 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   body:not(.shut) > #rail > *, #list > * { width: calc(var(--list) - var(--start) - var(--m)); }
   body:not(.shut) > #rail > :is(#list, #roles) { width: var(--list); }
   #list, #rail, .column, #archive-view { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-  #list li + li { margin-top: var(--xs); }
+  #list ul:not(#list-later) > li + li { margin-top: var(--xs); }
   /* A row without a second line has the button at the end of its title. Only where that line is full it gets one more. */
-  .shared:not(.all) #list li:not(:has(> .item > .sub > .muted:not(:empty), > .item > .sub > .tag:not(.waiting))) {
+  .shared:not(.all) #list ul:not(#list-later) > li:not(:has(> .item > .sub > .muted:not(:empty), > .item > .sub > .tag:not(.waiting))) {
     .title::after { display: inline-block; width: 34px; height: 1px; content: ""; }
     /* So what the title begins with can still be read. */
     .bin { --most: 144px; }
@@ -892,7 +970,19 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     }
   }
   #list > p { margin: var(--m) 0 var(--xs); }
-  #waits > p { margin: var(--m) 0 var(--xs); padding-inline: var(--s); }
+  /* Under a line, at the bottom while there is room. */
+  #list { display: flex; flex-direction: column; }
+  #list > * { flex: none; }
+  :is(#waits, #later) { margin-top: auto; }
+  :is(#waits, #later)::before { display: block; margin: var(--m) var(--s) var(--s); border-top: 1px solid var(--line); content: ""; }
+  :is(#waits, #later) > p { margin: 0 0 2px; padding-inline: var(--s); }
+  #waits:not([hidden]) + #later { margin-top: var(--m); }
+  #waits:not([hidden]) + #later::before { display: none; }
+  /* With no decision above it the first one goes up into the free room, and the line stays with the other. */
+  #list-waiting:empty ~ #list-others:empty ~ #waits { margin-top: var(--s); }
+  #list-waiting:empty ~ #list-others:empty ~ #waits::before { display: none; }
+  #list-waiting:empty ~ #list-others:empty ~ #waits:not([hidden]) + #later { margin-top: auto; }
+  #list-waiting:empty ~ #list-others:empty ~ #waits:not([hidden]) + #later::before { display: block; }
   /* Four rows, and a cut one that says there are more: the asks need the room. */
   #roles { flex: none; max-height: 154px; margin: var(--xs) calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; scrollbar-width: none; }
   #roles button { padding-inline: calc(var(--s) - 1px); }

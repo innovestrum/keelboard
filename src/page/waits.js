@@ -1,6 +1,6 @@
 "use strict";
 
-// The sessions that wait in their chats (ADR-0032), below the asks that wait. They are none: each names its
+// The sessions that wait in their chats (ADR-0032), below the asks that wait: lower.js. They are none: each names its
 // session, which is the way there where the app shows it.
 
 const waits = byId("waits");
@@ -17,17 +17,11 @@ function takeWaits(board) {
   for (const id of chatRows.keys()) if (!ids.has(id)) chatRows.delete(id);
 }
 
-/** Beside the open ask in the list, and in one column below it. */
-function placeWaits() {
-  if (wide.matches) byId("title-later").before(waits);
-  else byId("archive-view").before(waits);
-}
-
 /** In the order in which they came. */
 function showWaits() {
   const shown = shownWaits();
-  // In one column the archive has the page for itself.
-  waits.hidden = !signIn || !shown.length || (!wide.matches && place().archive);
+  waits.hidden = !shown.length || !isLowerInSight();
+  byId("title-waits").textContent = `${t("chat.name")} · ${shown.length}`;
   inPlaceOf(byId("list-waits"), shown.map(rowOfWait));
 }
 
@@ -44,6 +38,8 @@ function rowOfWait(one) {
     return [...mark, ...who];
   });
   part.whose.hidden = !part.whose.childNodes.length;
+  // Each of the two can be cut.
+  part.question.title = [one.question, one.who, one.folder].filter(Boolean).join(" · ");
   part.off.ariaLabel = `${t("chat.remove")}: ${one.question}`;
   return root;
 }
@@ -59,9 +55,3 @@ function newWait({ id, createdAt }) {
   });
   return row;
 }
-
-wide.addEventListener("change", () => {
-  placeWaits();
-  showWaits();
-});
-placeWaits();
