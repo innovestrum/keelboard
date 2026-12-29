@@ -205,7 +205,7 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
       })()`;
       const heights = `((line, title) => [Math.round(line.height), Math.round(title.top - line.bottom)])(...[opened.part.meta, opened.part.heading].map((node) => node.getBoundingClientRect()))`;
       for (const language of ["en", "uk", "ru"]) {
-        for (const [phone, widths] of [[true, [320, 390]], [false, [640, 760, 1280, 1440, 2250]]]) {
+        for (const [phone, widths] of [[true, [320, 390, 800, 1280]], [false, [640, 760, 1280, 1440, 2250]]]) {
           await page?.close();
           const asks = ["one", "long", "plain", "cafe:other"].map((id) => [id, { from: { session: id, ...(id === "long" && { name: LONG }) } }]);
           page = await open(asks, { one: ONE, long: ONE, "cafe:other": TWO }, { language, phone });
@@ -215,6 +215,9 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
             await size(page, width, 1018);
             await go(page, "plain");
             const without = await page.get(heights);
+            // 1 px of it may be: beside the text it stands so much lower (board.css).
+            const over = await page.get(`opened.part.explain.getBoundingClientRect().bottom - opened.part.heading.getBoundingClientRect().top`);
+            assert(over <= 1.5, `${language}, ${width} px: "Explain better" lies ${over} px over the title without a link`);
             for (const address of ["one", "long", "archive/cafe:other"]) {
               await (address.startsWith("archive") ? page.get(`goTo("#${address}")`) : go(page, address));
               const which = `${language}, ${width} px, ${address}`;

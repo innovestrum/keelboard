@@ -180,8 +180,6 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 .wait .chip { margin-right: 6px; vertical-align: 1px; }
 .wait > .off { position: relative; display: grid; align-self: start; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
 .wait > .off .icon { width: 14px; height: 14px; }
-/* A finger gets more of it than shows. */
-.wait > .off::before { position: absolute; inset: -10px -8px -14px -12px; content: ""; }
 .wait > .problem:empty { display: none; }
 
 /* ---- whose asks the list shows ---- */
@@ -344,6 +342,9 @@ body:not(.all) .item:focus-visible .sub > :not(.hold) { opacity: 1; }
   .asker:has(.way) > .little { margin: -4px 0 -20px; padding-bottom: 16px; }
   .asker:has(.way) > .little::before { inset: 0 0 16px; }
   :is(.wait, #archive-about) .way { padding-block: 11px 19px; }
+  /* A finger gets more of it than shows, but not the end of a long name: that is above it. */
+  .wait > .off::before { position: absolute; inset: -10px -8px -14px -12px; content: ""; }
+  .wait .way { position: relative; }
   /* Not under the button beside the question. */
   .wait > [data-part="whose"] { grid-column: 1; }
   #archive-about:has(.way) { margin-block: 9px 17px; }

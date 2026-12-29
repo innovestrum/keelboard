@@ -101,16 +101,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
           const [own, row] = [node.getBoundingClientRect(), node.parentElement.getBoundingClientRect()];
           return own.width > 0 && (own.left < row.left || own.right > row.right + 0.5 || own.bottom > row.bottom);
         });
-        // What a thumb gets of the link, and of each button with what is around it (board.css).
-        const links = [...document.querySelectorAll("#waits .way")].flatMap((link) => [...link.getClientRects()]);
-        const offs = [...document.querySelectorAll("#waits .off")].map((off) => {
-          const [own, around] = [off.getBoundingClientRect(), getComputedStyle(off, "::before")];
-          return { left: own.left + parseFloat(around.left), right: own.right - parseFloat(around.right), top: own.top + parseFloat(around.top), bottom: own.bottom - parseFloat(around.bottom) };
-        });
-        const isOver = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1;
-        const isShared = links.some((link) => offs.some((off) => isOver(link, off)));
-        const isSmall = matchMedia("(pointer: coarse)").matches && [...links, ...offs.map(({ top, bottom }) => ({ height: bottom - top }))].some(({ height }) => height < 43.5);
-        return { isShared, isSmall, isBeside: box.right <= open.left, isBelow: box.top >= open.bottom - 1, isOut, isWide: document.documentElement.scrollWidth > innerWidth };
+        return { isBeside: box.right <= open.left, isBelow: box.top >= open.bottom - 1, isOut, isWide: document.documentElement.scrollWidth > innerWidth };
       })()`;
       for (const language of ["en", "uk", "ru"]) {
         for (const [phone, widths] of [[true, [320, 390]], [false, [760, 1000, 1440, 2250]]]) {
@@ -119,7 +110,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
           for (const width of widths) {
             await size(page, width, 1018);
             const which = `${language}, ${width} px`;
-            assert.deepEqual(await page.get(place), { isShared: false, isSmall: false, isBeside: !phone, isBelow: phone, isOut: false, isWide: false }, which);
+            assert.deepEqual(await page.get(place), { isBeside: !phone, isBelow: phone, isOut: false, isWide: false }, which);
           }
         }
       }
@@ -127,6 +118,36 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       await size(page, 390, 800);
       await page.get(`goTo("#archive")`);
       assert.deepEqual(await page.get(SHOWN), []);
+      return page;
+    },
+
+    async "waits: a press on the name, however long, is none on the button that takes the line off, nor the other way round"() {
+      let page;
+      const wrong = `(() => {
+        const row = document.querySelector("#waits .wait:has(.way)");
+        row.querySelector("[data-part=question]").textContent = "Is it on?";
+        const [link, off] = [row.querySelector(".way"), row.querySelector(".off")];
+        const isThumb = matchMedia("(pointer: coarse)").matches;
+        const isAt = (node, { left, right, top, bottom }) => node.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+        const found = [];
+        for (let long = 1; long <= 60; long++) {
+          link.querySelector("bdi").textContent = "n".repeat(long);
+          row.scrollIntoView({ block: "center" });
+          const arrow = link.lastChild.getBoundingClientRect();
+          if (!isAt(link, arrow) || !isAt(link, { ...arrow.toJSON(), left: arrow.right - 2 })) found.push(long + ": the arrow");
+          if (!isAt(off, off.querySelector(".icon").getBoundingClientRect())) found.push(long + ": the button");
+          if (isThumb && [...link.getClientRects()].some(({ height }) => height < 43.5)) found.push(long + ": less than a thumb");
+        }
+        return found;
+      })()`;
+      for (const [phone, widths] of [[true, [320, 390, 800, 1280]], [false, [640, 760, 1280, 1440, 2250]]]) {
+        await page?.close();
+        page = await open({ phone });
+        for (const width of widths) {
+          await size(page, width, 1018);
+          assert.deepEqual(await page.get(wrong), [], `${phone ? "a thumb" : "a mouse"}, ${width} px`);
+        }
+      }
       return page;
     },
   };
