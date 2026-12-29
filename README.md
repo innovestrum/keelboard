@@ -115,7 +115,7 @@ Code the plugin sets it up for you. [All the tools, and how to connect another c
   [turn that off](docs/agents.md#your-answer-wakes-a-closed-session).
 - **If a question isn't clear,** one press sends it back, and the agent explains it better.
 - **Only Claude Code has been tried so far.** Other agents with a terminal [can use it too](docs/agents.md).
-- **It is young.** This is version 0.1, and things still change.
+- **It is young.** Things still change.
 
 Once you use it: [start and stop](docs/run.md#by-hand) · [what your agents ask you](docs/agents.md#what-you-are-asked-about) ·
 [backups](docs/run.md#back-up-and-restore) · [upgrade](docs/run.md#upgrade) · [remove](docs/run.md#remove)
