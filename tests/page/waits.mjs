@@ -38,8 +38,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
     async "waits: a session that waits in its chat is no ask, and has the way there or its name"() {
       const page = await open();
       assert.deepEqual(await page.get(SHOWN), [
-        [HOSTILE, "", `claude://claude.ai/epitaxy/${IN_APP}`, true],
-        ["Is the address typed in?", "prices", null, true],
+        [HOSTILE, "engineering", `claude://claude.ai/epitaxy/${IN_APP}`, true],
+        ["Is the address typed in?", "engineering · prices", null, true],
       ]);
       assert.equal(await page.get(COUNT), "1 ask waits for you");
       assert.equal(await page.get(`cards.size`), 1);
@@ -86,7 +86,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       assert.match(await page.get(`${SHOWN}[2][1]`), /CA/);
       await page.get(`goProject("cafe")`);
       await seconds(0.2);
-      assert.deepEqual(await page.get(SHOWN), [["Is the oven on?", "cafe", null, true]]);
+      assert.deepEqual(await page.get(SHOWN), [["Is the oven on?", "engineering · cafe", null, true]]);
       await page.get(`goProject("garden-shop")`);
       await seconds(0.2);
       assert.deepEqual(await page.get(SHOWN), []);
