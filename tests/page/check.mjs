@@ -30,6 +30,7 @@ import { severalChecks } from "./several.mjs";
 import { sittingChecks } from "./sitting.mjs";
 import { cardOf, part, templateChecks } from "./templates.mjs";
 import { waitsChecks } from "./waits.mjs";
+import { wayChecks } from "./way.mjs";
 import { wakeChecks } from "./wake.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -3055,9 +3056,10 @@ const checks = {
     await press(page, "archive-back");
     await page.until("the link leads to the table", TITLES);
     assert.equal(await page.focused(), `Title ${odd}`, "the place in the table is lost");
-    await press(page, "archive-back");
-    await page.until("and on to the open asks", `document.getElementById("list").offsetParent !== null || !document.getElementById("list").hidden`);
-    assert.match(await page.focused(), /^Archive/);
+    assert.equal(await page.get(`document.getElementById("archive-back").checkVisibility()`), false, "it leads to where the owner is");
+    await press(page, "home");
+    await page.until("and the house on to the open asks", `!document.getElementById("archive-view").checkVisibility()`);
+    assert.match(await page.focused(), /There is no open ask/);
 
     await go(page, "#archive/two");
     await page.until("the ask shows", `${HEADING} === "Title two"`);
@@ -3644,6 +3646,8 @@ Object.assign(checks, lowerChecks({ board, push, openTab, fresh, sendAnswer, sec
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 
 Object.assign(checks, waitsChecks({ browser, board, push, fresh, seconds, size }));
+
+Object.assign(checks, wayChecks({ browser, board, push, openTab, fresh, settled, sendAnswer, seconds, size, tap }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

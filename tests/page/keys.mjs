@@ -1058,7 +1058,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
       await settled("three");
       await page.until("it has ended", `document.getElementById("archive-count").textContent === "1"`);
       await keys(page, "KeyA", NEXT, "Enter");
-      assert.deepEqual(await page.get(rows), ["previous, next", "open asks"]);
+      assert.deepEqual(await page.get(rows), ["previous, next", "home", "open asks"]);
       await page.get(`document.getElementById("archive-delete").click()`);
       const there = await page.get("location.hash");
       await keys(page, "KeyA", NEXT);
@@ -1068,7 +1068,7 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
 
     async "keys: the legend has two columns wherever no word in it is cut or wrapped, in every language"() {
       let page;
-      // All that an ask with pictures and a session has.
+      // All that an ask with pictures and a session has, once it is sent.
       const look = `(() => {
         for (const row of legend.querySelectorAll("[data-for]")) row.hidden = ["ended", "play", "side"].includes(row.dataset.for);
         const [first, second] = legend.querySelectorAll(".keys-halves > dl");
@@ -1087,10 +1087,10 @@ export function keyChecks({ browser, board, push, openTab, fresh, settled, secon
           await size(page, width, 900);
           const { rows, isTwo, spare, isCut, height } = await page.get(look);
           const which = `${language}, ${width} px, ${spare} px to spare`;
-          assert.deepEqual([rows, isCut], [13, false], which);
+          assert.deepEqual([rows, isCut], [14, false], which);
           if (Math.abs(spare) > 1) assert.equal(isTwo, spare > 0, which);
-          // Six rows in place of twelve.
-          assert(isTwo ? height < 6 * 28 : height > 12 * 20, `${which}: ${height} px high`);
+          // Seven rows in place of thirteen.
+          assert(isTwo ? height < 7 * 28 : height > 13 * 20, `${which}: ${height} px high`);
           if (![760, 1000, 1150, 1279].includes(width) || (language === "en" && width >= 1150)) assert(isTwo, `${which}: one column`);
         }
       }

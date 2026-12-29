@@ -13,7 +13,6 @@ const ROOMY = 260;
 const FEW = 7;
 /** The parts of the picture for each. */
 const ICONS = {
-  one: "M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
   all: "M7 6a2 2 0 0 1 2-2h3l2 2h5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM3 9v9a2 2 0 0 0 2 2h12",
   archive: "M3 5h18v4H3zM5 9v10h14V9M10 13h4",
 };
@@ -113,7 +112,6 @@ function resetHead() {
   closeChooser();
   for (const card of cards.values()) card.mark?.remove();
   if (byId("name").contains(switcher)) byId("name").textContent = pageName;
-  byId("archive-word").textContent = t("archive.name");
   byId("archive-whose").hidden = true;
   byId("archive-link").href = "#archive";
   byId("archive-link").title = "";
@@ -126,12 +124,11 @@ function renderSwitch() {
   const key = shownProject();
   const text = key === null ? t("project.all") : projectName(key);
   const isMark = !wide.matches && key !== null;
-  const drawn = JSON.stringify([text, place().archive, isMark && lettersOf(key)]);
+  const drawn = JSON.stringify([text, isMark && lettersOf(key)]);
   switcher.ariaExpanded = String(chooser.open);
   if (switcher.dataset.drawn !== drawn) {
     switcher.dataset.drawn = drawn;
-    const sign = isMark ? chip(key) : icon(place().archive ? "archive" : key === null ? "all" : "one");
-    switcher.replaceChildren(sign, el("bdi", { textContent: text }), byId("chevron").content.cloneNode(true));
+    switcher.replaceChildren(...(isMark ? [chip(key)] : []), el("bdi", { textContent: text }), byId("chevron").content.cloneNode(true));
     switcher.title = text;
   }
   if (!byId("name").contains(switcher)) byId("name").replaceChildren(switcher);
@@ -247,19 +244,17 @@ function countWords() {
   return [text, others ? t("list.elsewhere", { n: others }) : ""];
 }
 
-/** To the archive of the project at hand, which it names, and from there back. */
+/** To the archive of the project at hand, which it names. */
 function renderArchiveLink() {
-  const { archive } = place();
   const key = here();
   const link = byId("archive-link");
-  link.href = archive ? "#" : archiveHome(key);
-  byId("archive-word").textContent = archive ? t(wide.matches ? "archive.open" : "archive.openShort") : t("archive.name");
+  link.href = archiveHome(key);
   // The name stands above it already, where there is no room for it twice.
-  const isNamed = !archive && (wide.matches || onlyProject === null);
+  const isNamed = wide.matches || onlyProject === null;
   byId("archive-whose").hidden = !isNamed;
   byId("archive-whose").textContent = isNamed ? projectName(key) : "";
   link.title = isNamed ? `${t("archive.name")}: ${projectName(key)}` : "";
-  byId("archive-count").textContent = archive ? waitingIn(onlyProject === null ? null : key) : latest ? endedIn(key) : "";
+  byId("archive-count").textContent = latest ? endedIn(key) : "";
 }
 
 // ---- the list of all projects ----

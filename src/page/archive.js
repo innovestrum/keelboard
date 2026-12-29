@@ -84,10 +84,10 @@ function showPlace() {
   showLed();
   byId("archive-view").hidden = !signIn || !archive;
   byId("archive-view").classList.toggle("one", id !== null);
-  byId("archive-link").ariaCurrent = archive && !isShared ? "page" : null;
+  byId("archive-link").ariaCurrent = archive ? "page" : null;
   opened?.renderPlace();
-  byId("archive-back").textContent = id === null ? t("archive.toOpen") : t("archive.toArchive");
-  byId("archive-back").href = id === null ? "#" : archiveHome();
+  byId("archive-back").hidden = id === null;
+  byId("archive-back").href = archiveHome();
   refreshRows();
   renderArchive();
   renderFilter();

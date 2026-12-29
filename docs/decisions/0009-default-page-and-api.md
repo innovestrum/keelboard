@@ -30,6 +30,7 @@
 - Changed by [0031](0031-the-way-to-the-session.md) (#307): `appSession` in what the page reads at home, the name of a session as the link to it (#305), and the keys Alt (⌥) and O
 - Changed by #312, accepted (owner, 2026-12-29, [#312](https://github.com/innovestrum/keelboard/issues/312)): [the lower part of the list](#the-lower-part-of-the-list-312) has what needs no decision, the asks that wait have the room first, and the legend of [the keyboard](#the-keyboard-68) goes by its own width
 - Changed by #316, accepted (owner, 2026-12-29, [#316](https://github.com/innovestrum/keelboard/issues/316)): in [the list](#the-lower-part-of-the-list-312) "Waits in the chat" stands straight below the asks that wait, and "Answers sent" is folded at the bottom
+- Changed by #317, accepted (owner, 2026-12-29, [#317 decision](https://github.com/innovestrum/keelboard/issues/317#issuecomment-8172564716)): [the way home](#the-way-home-317), a house before the name and the key H, and [the place without an open ask](#the-picture-where-no-ask-is-open-252) names the sessions that wait in their chats
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 - Changed by [0030](0030-beside-the-chat.md): `GET /api/waiting`, a part of the board for the plugin, and `GET /open` at home
@@ -247,6 +248,18 @@ In the owner's list three asks put off took more room than the three that waited
 - **On a phone the strip has the asks that wait.** The three groups stand below the open ask, where "Waits in the chat" stood before, with 44 px for each line: above it they would take height from the question. There only "Answers sent" folds, because the page scrolls.
 - **The whole title** is there for a pointer that rests on it, and for a screen reader.
 
+### The way home (#317)
+
+From the archive a small link led back, and from an ask that was sent or put off nothing did.
+
+- **A house stands before the name** at the top of the list, where a folder or the sign of the archive stood, and is a button of its own. With one project it stands there too. It is in the same place wherever the owner is, and takes no height. At home it is quiet; elsewhere it has the colour of a link and a ground.
+- **It leads to the ask that was open last and still waits,** also if the page had opened it by itself, else to the first that waits, else to the empty place. If something is begun, refused or to be checked in another ask, that one comes before the empty place: it would [open there by itself](#the-end-of-a-sitting-244).
+- **A chosen project or role stays chosen.** With all projects shown it is all of them, also out of the archive of one.
+- **What was put off or sent still doesn't open by itself.** What the owner has begun to write stays where it is.
+- **`H` does the same,** and so it does out of the frame of a template: it opens an ask or moves the focus, and marks nothing.
+- **"Archive" stays what it is in the archive,** with its number, and leads from one ask to the table. "Back to the archive" stays on one ask, because it leads somewhere else than the house. The link above the table is gone.
+- **`A` is another way than `H`:** it goes back to whatever was open before the archive, also to a sent ask.
+
 ### One grid, and the middle of a wide window (#118)
 
 #67 was judged on pictures of a window 1440 px wide. The owner's has about 2000: the text took half of the middle, the other half was empty, and the pictures began below the screen.
@@ -379,7 +392,8 @@ The owner answers a sitting of asks without the mouse.
 | Alt (⌥) and E | ["Explain better"](#a-question-that-isnt-clear-219) | | |
 | Alt (⌥) and O, with a session of the desktop app | [to the session](0031-the-way-to-the-session.md) | the same, on one ask | |
 | Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
-| A | the archive | the open asks | |
+| A | the archive | back to what was open before | |
+| H, elsewhere than at home | [home](#the-way-home-317) | the same | |
 | P, with several projects | the list of projects | the same | |
 | Shift, Alt (⌥) and ↑ ↓, with several projects | previous and next project | the archive of that one | |
 | ← → | pictures | pictures | pictures, or move an enlarged one |
@@ -400,7 +414,7 @@ The owner answers a sitting of asks without the mouse.
 - **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.
 - **One press, one effect:** with the focus on an option ← → go through the pictures if there are any, and are the browser's own if not.
 - **"Turn off" in the legend** ends all of it, and this browser remembers that (WCAG 2.1.4). S on a comparison that has the focus, and the arrows, S, + − and 0 in the full window were there before and stay: they act only on what has the focus. The legend stands at the end of the answer and has only the keys that do something here.
-- **The legend has two columns where no word in them is cut or wrapped** (#312), whatever the window, the language and the font: then 13 keys take 7 lines. The two are side by side as long as both fit, so no width is written down. The short words stand in the second one, right behind their keys. Below 320 px of its own width "Space" has no sign before it. With the font of a Mac 260 px are then enough in all three languages.
+- **The legend has two columns where no word in them is cut or wrapped** (#312), whatever the window, the language and the font: then 14 keys take 8 lines. The two are side by side as long as both fit, so no width is written down. The short words stand in the second one, right behind their keys. Below 320 px of its own width "Space" has no sign before it. With the font of a Mac 260 px are then enough in all three languages.
 - **No numbers and no legend on a phone.** The page can't ask whether there is a keyboard: it goes by a mouse, or by the first of these keys that is pressed on the page. Once turned off, the legend stays there, so that they can be turned on again.
 - What a frame may tell of keys: [0017](0017-templates.md#keys-68).
 
@@ -436,6 +450,7 @@ The owner comes here after each last answer (#244) and found one small grey line
 
 - **One of three drawings, by chance, but never the same twice in a row:** a question mark becomes the horizon, and its dot the sun that sets; the three cards of keelboard's sign become a boat; the lines of the questions become even around a stone, the answer. The browser remembers the last one, and without its storage only the tab does.
 - **It plays once, for 2.6 s, each time the open ask is done and none waits after it** (#263), because that is a reason to finish: after an answer, "Later", "Remove" or "Dismiss", when the ask is over [by itself](#an-open-ask-that-ends-by-itself-244), by an answer in the chat say, and on a new load with nothing open. What was put off doesn't count: the owner wants the same picture when only that is left.
+- **While sessions wait in their chats they have the place** (#317), because something still wants the owner: "Two sessions wait in the chat", and a line for each with the project's mark, the question and [the name](0032-a-question-in-the-chat-is-answered-there.md), which is the way there. Nothing is cut, unlike in the list. The drawing and its words don't show, and after the last answer one small line says "You have answered every ask". What wasn't played then plays once the last of them is gone. On a phone the group of the list gives way to these lines, which then have its ×.
 - **It stands still** after an update of the board, on the way back from the archive and in another project without asks. An ask that comes and ends while the owner is at another tab or in another project was never open here, so nothing plays for it. What was done with the open one meanwhile plays when they are back, from the archive too.
 - **What stands there afterwards is its last frame.** Nothing runs then. A new ask, which opens by itself (#244), or the archive ends it on the way, and a tab that goes to the background on the way has the last frame when it is back. One where it hasn't begun plays it then. With `prefers-reduced-motion` that is there at once.
 - **Two lines stay below it,** the first larger and in the colour of the text. They come in with the end of the picture, and a screen reader has them from the start. "You have answered everything" stands there only after an answer from this page, also if the ask ends before the page can go on from it, and while nothing waits, is put off or was sent back with "Explain better", in any project. Once the page has seen something come, it says so no more, also when that is withdrawn. Else the line says that no ask is open, or that none is in this project or from this role. Apart from the two stands the way to what was put off (#244), and it is there from the start.
@@ -507,7 +522,7 @@ In their trial the owner answered on a board that no agent listened to, and the 
 
 The owner's trial had four ended asks take up half the page. A first version folded them together under the open ones, with "Reopen" and "Delete" on each card. The owner turned that down: deleting was glued to an element made for something else. So ended asks have a view of their own.
 
-- **`#archive` is a table:** the ask, the decision with its note, when, and where the agent wrote it down. Settled, withdrawn, replaced and removed asks are in it, the last one first. On a narrow screen each row is a block; its roles in the markup keep it a table for a screen reader. **`#archive/<id>`** is one ask with all its texts. Both are addresses, so back, reload and a link work. The open page has one entry with the number.
+- **`#archive` is a table:** the ask, the decision with its note, when, and where the agent wrote it down. Settled, withdrawn, replaced and removed asks are in it, the last one first. On a narrow screen each row is a block; its roles in the markup keep it a table for a screen reader. **`#archive/<id>`** is one ask with all its texts. Both are addresses, so back, reload and a link work. The open page has one entry with the number, and [the house](#the-way-home-317) leads back.
 - **Answered but not settled asks stay with the open ones:** the owner can still change the answer.
 - **An ask that ends while it is open on the screen gives way to the next one,** with a line that leads back ([when it stays](#an-open-ask-that-ends-by-itself-244)). One that stays says how it ended and links to the archive. Its row in the list, and those of others that end: [below](#an-ask-that-has-ended-leaves-the-list-153). The line that says what became of an answer always has room for two lines, for the same reason.
 - **One with text that wasn't sent stays there** until the owner dismisses it, or reopens the ask: then the text is in its field again.

@@ -14,7 +14,7 @@ const MARKS = `(document.getElementById("marks").offsetParent ? [...document.que
 const ROWS = `Object.fromEntries([...document.querySelectorAll("#list li")].filter((li) => li.offsetParent).map((li) => [li.querySelector(".title").textContent.replace("Title ", ""), [li.querySelector(".at-ask")?.checkVisibility() ? li.querySelector(".at-ask").firstElementChild.innerText : "", ...[...li.querySelectorAll(".sub > .muted, .sub > .tag")].filter((n) => n.checkVisibility() && n.innerText).map((n) => n.innerText)].filter(Boolean).join(" ")]))`;
 const META = (id) => `${part(id, "meta")}.innerText`;
 const NOTHING = `(document.getElementById("nothing").offsetParent ? document.getElementById("nothing").innerText.replace(/\\s+/g, " ") : "")`;
-/** The heading of the archive, its rows, and the button that leads into it or out of it. */
+/** The heading of the archive, its rows, and the button that leads into it. */
 const ARCHIVE = `(document.getElementById("archive-view").offsetParent ? [document.getElementById("archive-title").innerText.replace(/\\s+/g, " "), [...document.querySelectorAll("#archive-rows tr")].filter((row) => row.offsetParent).map((row) => row.querySelector(".title").innerText.replace("Title ", "")).join()] : null)`;
 const WAY = `document.getElementById("archive-link").innerText.replace(/\\s+/g, " ")`;
 /** The list of all projects: name, what stands beside it and the number of the archive. */
@@ -296,7 +296,7 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await go(page, "cafe:q1");
       assert.equal(await page.get(WAY), "Archive Café Linden 2", "it is that of the open ask");
       await key(page, "KeyA");
-      assert.deepEqual(await page.get(`[${ARCHIVE}, location.hash, ${NAME}, ${WAY}, ${COUNT}]`), [["Archive: CL Café Linden", "cafe:older,cafe:old"], "#archive/cafe:", "Café Linden", "Open asks 2", "Still open: 1 ask"]);
+      assert.deepEqual(await page.get(`[${ARCHIVE}, location.hash, ${NAME}, ${WAY}, ${COUNT}]`), [["Archive: CL Café Linden", "cafe:older,cafe:old"], "#archive/cafe:", "Café Linden", "Archive Café Linden 2", "Still open: 1 ask"]);
       assert.deepEqual(await page.get(LIST), { waiting: "cafe:q1" }, "beside it stands what is open in the same project");
       assert.equal(await page.get("document.title"), "Archive · Café Linden");
       await page.get(`document.getElementById("archive-all").click()`);
@@ -417,11 +417,11 @@ export function projectChecks({ board, push, openTab, fresh, settled, prepare, s
       await prepare(page, "cafe:q1", "a");
       await page.get(`document.getElementById("archive-link").click()`);
       await page.until("the archive shows", `${ARCHIVE}?.[0] === "Archive: CL Café Linden"`);
-      assert.deepEqual(await page.get(`[${COUNT}, ${WAY}, ${LIST}]`), ["Archive · 1 ask", "Open 2", {}]);
+      assert.deepEqual(await page.get(`[${COUNT}, ${WAY}, ${LIST}]`), ["Archive · 1 ask", "Archive 1", {}]);
       assert.equal(await page.get(`document.getElementById("sending").offsetParent`), null, "it sends what isn't shown");
       assert.equal(await page.get(`preparedCards().length`), 0);
       await fits();
-      await page.get(`document.getElementById("archive-link").click()`);
+      await page.get(`home.click()`);
       await page.until("it is back", `${SEND} === "Send 1 answer"`);
       return page;
     },

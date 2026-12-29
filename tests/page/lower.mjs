@@ -200,6 +200,8 @@ export function lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, 
     async "lower: what was sent folds into its heading, and has one line each with the answer for a pointer and a screen reader"() {
       const page = await boardOf(["one", "two", "three", "cafe:four"], ["p1"]);
       for (const id of ["one", "two", "three"]) await push(id, { refs: { topic: "Shelves" } });
+      // Or the page sends what was chosen for the text before.
+      await page.until("the page has read them", `["one", "two", "three"].every((id) => [...cards.values()].some(({ ask }) => ask.id === id && ask.refs?.topic))`);
       for (const id of ["one", "three", "two"]) await send(page, id, id === "three" ? "b" : "a");
       const FOLD = `QUIET.sent.fold`;
       assert.deepEqual(await page.get(`[${SENT}, ${HEAD_SENT}, ${FOLD}.ariaExpanded]`), ["", "Answers sent · 3", "false"]);
