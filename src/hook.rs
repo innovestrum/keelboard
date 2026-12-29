@@ -532,6 +532,8 @@ struct Call {
     message: String,
     /// What has just been sent to Claude, by the owner or by Claude Code.
     prompt: String,
+    /// A picture or a document came with it.
+    has_attachment: bool,
     prompt_id: String,
     /// The file that Claude Code keeps it in.
     conversation: String,
@@ -589,6 +591,9 @@ impl Call {
             place,
             message: text(take("last_assistant_message")),
             prompt: text(take("prompt")),
+            has_attachment: take("attachments")
+                .as_array()
+                .is_some_and(|all| !all.is_empty()),
             prompt_id: text(take("prompt_id")),
             conversation: text(take("transcript_path")),
             mode: mode.filter(|_| is_own),

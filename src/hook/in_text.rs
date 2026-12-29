@@ -20,6 +20,10 @@ use crate::wake;
 const MOST: usize = 300;
 /// The most of a text in an ask's `refs`.
 const MOST_IN_REFS: usize = 200;
+/// Tags with a hyphen for what the owner does: a command with `!`, and a button of the desktop app.
+const OF_THE_OWNER: [&str; 2] = ["bash-input", "create-pr-command"];
+/// It is idle, or has got a message. What it writes itself comes in a tag.
+const OF_ANOTHER_SESSION: &str = "[Cross-session ";
 /// To take it back. The owner's message waits for that.
 const TAKE_BACK: Duration = Duration::from_secs(2);
 
@@ -96,7 +100,7 @@ fn question_of(call: &Call) -> Result<Asks, Left> {
 
 /// The owner has written in the chat, so they have been there.
 pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
-    match is_from_claude_code(&call.prompt) || wake::is_prompt(&call.prompt) {
+    match is_from_claude_code(call) {
         true => Ok(()),
         false => take_back(call),
     }
@@ -116,11 +120,31 @@ pub(super) fn take_back(call: &Call) -> Result<(), Left> {
     Ok(())
 }
 
-/// Such as the end of a task in the background: `<task-notification>` and others of its kind.
-fn is_from_claude_code(prompt: &str) -> bool {
-    let tag = prompt.trim_start().strip_prefix('<');
+/// Such as the end of a task in the background: `<task-notification>` and others of its kind. Nothing but the text says
+/// so while the hook runs (ADR-0032).
+fn is_from_claude_code(call: &Call) -> bool {
+    let left = without_notes(&call.prompt);
+    if left.is_empty() {
+        // The owner can send a picture without a word.
+        return !call.prompt.is_empty() && !call.has_attachment;
+    }
+    let tag = left.strip_prefix('<');
     let name = tag.and_then(|tag| tag.split(['>', ' ']).next());
-    name.is_some_and(|name| name.contains('-'))
+    name.is_some_and(|name| name.contains('-') && !OF_THE_OWNER.contains(&name))
+        || left.starts_with(OF_ANOTHER_SESSION)
+        || wake::is_prompt(left)
+}
+
+/// The desktop app puts notes for Claude in front of what the owner writes.
+fn without_notes(prompt: &str) -> &str {
+    let mut left = prompt.trim_start();
+    while let Some((_, after)) = left
+        .strip_prefix("<system-reminder>")
+        .and_then(|note| note.split_once("</system-reminder>"))
+    {
+        left = after.trim_start();
+    }
+    left
 }
 
 /// What the session waits for in its chat. An older program let the owner answer such a question on the board or put it

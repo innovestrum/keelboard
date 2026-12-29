@@ -42,7 +42,7 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 
 | It goes | |
 |---|---|
-| with the owner's next message in that session | whatever that says. A message that Claude Code writes itself, such as the end of a task in the background, and the board's own when it wakes the session, leave it |
+| with the owner's next message in that session | whatever that says, also a picture alone or a command with `!`. A message that Claude Code writes itself, such as the end of a task in the background, one of another session, and the board's own when it wakes the session, [leave it](#who-has-written-313) |
 | when the session's next question comes | in one write, so the older one stays if that fails |
 | with `/clear` | |
 | after three days that nobody has touched it | in the board's hourly round, whether the session is open or closed. The link opens a closed one as well, so nothing else is looked at |
@@ -64,6 +64,14 @@ These words are in the instructions of the MCP server and in the skill `ask`, wi
 - **A board that is slow or starts again** is waited for, 20 seconds for each call. The session can go on meanwhile, so each hook notes its question in `~/.keelboard/_sessions` and looks there before and after it puts the line up: only the last question gets one, and none does if the owner has written since. If the note can't be written, a line can stay that nobody waits at, until the owner's next message.
 - **A board that is off** has no line, and the chat doesn't say so: nothing is lost there. The dialog of `AskUserQuestion` still says it.
 - **Without the plugin's hooks** another client has no line on the board, and the same rule on where to ask.
+
+### Who has written (#313)
+
+By the text of the message alone. The hook's input doesn't say who has sent it, and the conversation's file, which does, gets the message only once the hook has ended (tried with 2.1.358).
+
+- **Notes in `<system-reminder>` at the start don't count.** The desktop app puts them in front of the owner's words, and what is behind them decides. Nothing behind them, and no picture with them: it is Claude Code's.
+- **A tag with a hyphen is Claude Code's,** so that a kind nobody has seen yet leaves the line. Two such tags are the owner's: `<bash-input>`, a command with `!`, and `<create-pr-command>`, a button of the app.
+- **Another session's message** has such a tag, and its notices begin with `[Cross-session `.
 
 ### What is a question
 
