@@ -41,7 +41,7 @@ if [ "${1:-}" = pane ]; then
     [ -z "${CLAUDE_JOB_DIR:-}" ] && [ "${KEELBOARD_PANE:-}" != off ] || exit 0
     # The README, whose address is in the manifest already.
     page=$(sed -nE 's/.*"homepage": *"([^"#]*).*/\1/p' "${0%/*}/.claude-plugin/plugin.json")
-    printf '{"missing":{"line":"%s","page":"%s#install-the-program","old":"%s","hasBoard":%s}}\n' \
+    printf '{"missing":{"line":"%s","page":"%s#install","old":"%s","hasBoard":%s}}\n' \
         "$(safe "$line")" "$(safe "$page")" "$(safe "$old")" "$has_board"
     exit 0
 fi

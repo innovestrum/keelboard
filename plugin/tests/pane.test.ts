@@ -20,7 +20,7 @@ const WORDS = {
 }
 // What first-start.sh of the directory's plugin prints without a program.
 const LINE = 'x'.repeat(71) + '|sh'
-const PAGE = 'https://github.com/innovestrum/keelboard#install-the-program'
+const PAGE = 'https://github.com/innovestrum/keelboard#install'
 const without = (more = {}) => ({ missing: { line: LINE, page: PAGE, old: '', hasBoard: false, ...more } })
 const TOLD = { board: 'http://127.0.0.1:18235', language: 'en', words: WORDS }
 const ASKS = [

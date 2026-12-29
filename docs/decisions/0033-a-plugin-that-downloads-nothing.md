@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-29, on the board, q323-1, [recorded](https://github.com/innovestrum/keelboard/issues/323#issuecomment-8187525318))
 - Issue: #323, part of #247. The owner, asked whether to prepare a plugin for the directory that doesn't download the program, so that a person installs it with one command: "well, try it" (voice call, 2026-12-29)
 - Builds on: [0018](0018-claude-code-plugin.md), [0022](0022-set-up-with-the-plugin.md), [0023](0023-ready-made-programs.md). Changes nothing for whoever has the plugin of our marketplace
-- Changed on 2026-12-29 (#328, the owner's words are in [0030](0030-beside-the-chat.md)): the pane beside the chat says too that the program is missing, in each session until it is closed
+- Changed on 2026-12-29 (#328, the owner's words are in [0030](0030-beside-the-chat.md)): the pane beside the chat says too that the program is missing, in each session until it is closed. Its link leads to the README, which the owner has agreed to in simpler words ([recorded](https://github.com/innovestrum/keelboard/issues/328#issuecomment-8190400290)), with all that the plugin does under "What exactly it does"
 - Changes: in 0022 and 0023 that there is no `curl … | sh`, [for this plugin alone](#the-line)
 
 ## Context

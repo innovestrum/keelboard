@@ -6,7 +6,7 @@
     "name": "InnoVestrum",
     "url": "https://github.com/innovestrum"
   },
-  "homepage": "https://github.com/innovestrum/keelboard/tree/main/directory-plugin#readme",
+  "homepage": "https://github.com/innovestrum/keelboard/blob/main/directory-plugin/README.md",
   "repository": "https://github.com/innovestrum/keelboard",
   "license": "MIT",
   "types": "./types/index.d.ts",

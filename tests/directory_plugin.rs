@@ -201,13 +201,13 @@ fn the_pane_gets_the_line_and_where_it_is_explained() {
     let new = Fresh::new();
     let shop = new.0.folder("shop");
     let page =
-        "https://github.com/innovestrum/keelboard/tree/main/directory-plugin#install-the-program";
+        "https://github.com/innovestrum/keelboard/blob/main/directory-plugin/README.md#install";
     let all = json!({ "line": LINE.trim_end(), "page": page, "old": "", "hasBoard": false });
     assert_eq!(new.missing(&shop), all);
     assert!(new.opens(&shop).is_some());
     assert_eq!(new.missing(&shop), all);
     let readme = fs::read_to_string(format!("{PLUGIN}/README.md")).unwrap();
-    assert!(readme.contains("\n## Install the program\n"));
+    assert!(readme.contains("\n## Install\n"));
     new.asked_nobody();
 
     for (name, value) in [
