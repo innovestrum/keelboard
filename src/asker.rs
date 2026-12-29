@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::{Error, Result};
-use crate::model::{slug, Role};
+use crate::model::{slug, Role, Versioned};
 
 /// Carries an [`Origin`] as JSON in ASCII. An older board ignores it, and there each role has one inbox.
 pub(crate) const FROM: &str = "Keelboard-From";
@@ -59,6 +59,14 @@ impl Whose {
         self.name
             .clone()
             .or_else(|| (!is_plain).then(|| role.to_owned()))
+    }
+
+    /// The session in whose chat `line` waits (ADR-0032). Where a role or a token is set nobody has said who calls, but
+    /// the hook names the session in the line. That is only the caller's word: it leads there, and the session's own pane
+    /// leaves the line out, but it gives no right to the line or to any ask.
+    pub(crate) fn chat_of<'a>(&'a self, line: &'a Versioned) -> Option<&'a str> {
+        let named = || line.doc["refs"]["session"].as_str();
+        self.session.as_deref().or_else(named)
     }
 }
 

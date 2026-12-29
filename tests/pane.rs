@@ -198,6 +198,20 @@ fn a_question_of_a_dialog_says_where_it_stands_and_a_session_that_waits_in_its_c
     assert_eq!(others["inChat"], json!([logo, cup]));
 }
 
+/// With a set role the board isn't told which session it is, but the line says it.
+#[test]
+fn a_session_with_a_set_role_is_not_told_of_its_own_line_either() {
+    let home = Home::new();
+    let port = home.board();
+    let ask = json!({ "title": "x", "question": "Which cup?", "refs": { "session": "s1" } });
+    let push = json!({ "id": "claude-0123456789abcdea-1", "ask": ask });
+    post(port, "/api/agent/push", &[DESIGN], &push);
+    assert_eq!(waiting(port, "", &[&from("s1")]).2["inChat"], json!([]));
+    let line = json!([{ "question": "Which cup?", "who": "design", "project": "garden-shop" }]);
+    assert_eq!(waiting(port, "", &[&from("s2")]).2["inChat"], line);
+    assert_eq!(waiting(port, "", &[]).2["inChat"], line);
+}
+
 fn poll(port: u16, version: &Value) -> JoinHandle<Reply> {
     let query = format!("?since={}", version.as_str().unwrap());
     spawn(move || waiting(port, &query, &[&from("s1")]))

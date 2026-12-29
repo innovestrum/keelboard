@@ -81,16 +81,16 @@ fn waiting(
             continue;
         }
         let key = project_in(&ask.id).unwrap_or(&own.key).to_owned();
-        let is_own = session.is_some() && whose.session.as_deref() == session;
         if store.is_in_chat(&ask)? {
             // Its own the owner has before their eyes.
-            if !is_own {
+            if session.is_none() || whose.chat_of(&ask) != session {
                 let folder = || ask.doc["refs"]["folder"].as_str().map(Into::into);
                 let who = whose.who(&key).or_else(folder);
                 in_chat.push((key, who, ask.doc["question"].clone()));
             }
             continue;
         }
+        let is_own = session.is_some() && whose.session.as_deref() == session;
         let mut shown = json!({ "id": ask.id, "title": ask.doc["title"] });
         if let Some(who) = whose.who(&key) {
             shown["who"] = who.into();
