@@ -85,7 +85,7 @@ function proseOf(text, className, isItem) {
 }
 
 /** Without a name, two lines end as only code does. */
-const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && (/[<&]'\w|'static|: loop/.test(code) ? "rs" : "js"));
+const languageOf = (name, code) => (name.trim() ? KNOWN.exec(name)?.[1] : code.match(/[;{}]$/gm)?.length > 1 && (/[<&]'\w|'static[^']|'\w+: loop/.test(code) ? "rs" : "js"));
 
 /** Without a language it may be a drawing, and scrolls. */
 function codeBlock(code, language) {

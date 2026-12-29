@@ -58,7 +58,8 @@ const LOOP = `'outer: loop {
   break 'outer;
 }`;
 /** Nobody says what it is. */
-const UNNAMED = `// it's for all
+const UNNAMED = `// it's for all: loop
+style.position = 'static';
 const said = 'wait for it // 2';
 run(said, "step 3");`;
 const FIGURES = `EUR  50   free for "all"
@@ -159,7 +160,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
       const script = ["c:// It's the last one", "w:async", "w:function", "w:const", "w:await", `s:"prices.json"`, "w:return", "n:1"];
       const rust = ["w:fn", `c:// the "first", it's`];
       const context = [strings, [], script, rust, ["c:# don't", "n:2", "s:'{n}!'", "s:'b'", `s:""`, `s:"For\nall"`, `s:""`],
-        [`s:"fix: in\n\nfor all"`, "c:# end", "s:'s/a/b/'", "s:'a '", "s:' '"], script, [], [], ["c:// it's for all", "w:const", "s:'wait for it // 2'", `s:"step 3"`], rust, ["w:break"]];
+        [`s:"fix: in\n\nfor all"`, "c:# end", "s:'s/a/b/'", "s:'a '", "s:' '"], script, [], [], ["c:// it's for all: loop", "s:'static'", "w:const", "s:'wait for it // 2'", `s:"step 3"`], rust, ["w:break"]];
       const short = [["w:for", "w:in", "w:do", "s:'x'", "w:done"], strings, strings];
       const entry = `document.getElementById("archive-entry")`;
       for (const root of [card("one"), entry]) {
