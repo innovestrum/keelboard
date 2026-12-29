@@ -192,7 +192,8 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 #waits > p { margin: 0 0 2px; padding: 0 6px; line-height: 16px; }
 #waits > ul { margin: 0; }
 /* What is said, then the button, and at the end always the arrow's place, also where none stands: nobody who presses
-   there may meet the button, because what it takes off is gone. With a mouse it has no width until it is wanted. */
+   there may meet the button, because what it takes off is gone. With a mouse it has no width until it is wanted. On a
+   tablet it is the other way round, see below. */
 .wait { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) var(--off, 0px) var(--out, 0px); align-items: center; }
 .at-home .wait { --out: 24px; }
 .wait + .wait { margin-top: var(--xs); }
@@ -229,7 +230,7 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .wait > .off { align-self: stretch; height: auto; }
 }
 /* Beside the asks the list is narrow. The arrow is only a sign there, on the second line, and the button has the end, so
-   that the text has all the room up to it. */
+   that the text has all the room up to it. There the button always is, so nobody looks for an arrow in its place. */
 @media (width >= 760px) and (not ((hover: hover) and (pointer: fine))) {
   #waits .wait { grid-template-columns: 28px minmax(0, 1fr) var(--out, 0px) var(--off); }
   .at-home #waits .wait { --out: 16px; }
