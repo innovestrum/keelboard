@@ -166,8 +166,9 @@ What a key stops and what it doesn't: [ADR-0011](decisions/0011-keys-and-sign-in
 
 ## Answer with the keyboard
 
-Every option shows its number, and `1`–`9` chooses it. Then Space goes to the next ask that has no answer yet. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask, but not from those that wait to those you have put off, and with Shift too to another project. `P` opens the list of all projects. Enter goes to the button that sends all prepared answers, and a second Enter sends them. After the last one the page says that no ask is open; what you sent stays at the bottom of the list, folded under "Answers sent", and can be changed there. A new ask then opens by itself, and an open one that the agent takes back gives way to the next, with a line that says so.
+Every option shows its number, and `1`–`9` chooses it. Then Space goes to the next ask that has no answer yet. Alt (⌥ on a Mac) with ↑ or ↓ goes to another ask, but not from those that wait to those you have put off, and with Shift too to another project. `P` opens the list of all projects. Enter goes to the button that sends all prepared answers, and a second Enter sends them. After the last one the page says that no ask is open, or names the sessions that wait for you in their chats; what you sent stays at the bottom of the list, folded under "Answers sent", and can be changed there. A new ask then opens by itself, and an open one that the agent takes back gives way to the next, with a line that says so.
 
+- **The house before the name at the top, or `H`,** leads from the archive, and from an ask that you have sent or put off, back to the ask that you had open last and that still waits.
 - **The page lists the other keys** at the end of the answer, only those that do something there.
 - While you type, they do nothing. Escape leaves the note.
 - **"Turn off"** in that list ends them, and this browser remembers it.
@@ -177,7 +178,7 @@ What each key does, also in the archive and in the full window: [ADR-0009](decis
 
 ## Open the session that asks
 
-On the computer of the board an ask of a session in the Claude desktop app has a way there: press the name of the session, which has a small ↗ behind it, or Alt (⌥) with `O`. The app comes to the front with that session. An ask in the archive has it too, and so has each session under "Waits in the chat". Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
+On the computer of the board an ask of a session in the Claude desktop app has a way there: press the name of the session, which has a small ↗ behind it, or Alt (⌥) with `O`. The app comes to the front with that session. An ask in the archive has it too. Under "Waits in the chat" a press anywhere on the row of a session leads there, except on the × that takes it off the board. Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
 
 - **There is none** for a session in a terminal or an editor, for one on another computer, and on a board in Docker.
 - **A session that was open before you upgraded** gets it with your next message there, or once its turn ends.

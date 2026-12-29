@@ -71,6 +71,7 @@ function clearBoard() {
   clearArchive();
   leftAt.clear();
   closeChooser();
+  clearWaits();
   renderFilter();
   arrange();
   clearSending();

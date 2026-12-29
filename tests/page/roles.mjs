@@ -406,7 +406,7 @@ export function roleChecks({ board, browser, push, openTab, fresh, settled, come
       assert.equal(await page.get("history.length"), entries, "each ask takes a press on Back");
       await page.get(`location.hash = "#archive"`);
       await page.until("the archive shows", `${ARCHIVED} === "Archive"`);
-      await page.get(`document.getElementById("archive-back").click()`);
+      await page.get(`document.getElementById("home").click()`);
       await page.until("the ask is back, with its address", `${ARCHIVED} === null && ${HASH} === "#d2"`);
 
       // Loaded again while a picture had the full window: the address goes on with the owner all the same.

@@ -34,6 +34,8 @@ function storedProject() {
 }
 
 function keepProject(key) {
+  // What is still to be played was done where the owner was: board.js.
+  if (key !== onlyProject) playsNext = false;
   onlyProject = key;
   try {
     if (key === null) sessionStorage.removeItem(ONLY_PROJECT);

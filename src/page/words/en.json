@@ -65,6 +65,7 @@
   "refused.unknown.next": "Reload the page and try again.",
   "noReply": "No reply from the board. Once it is back, this page shows whether it was done.",
   "tryAgain": "Try again.",
+  "home": "Home",
   "list.name": "Asks",
   "list.loading": "Loading…",
   "list.waiting": {
@@ -84,6 +85,7 @@
   "list.notShown": "{title} (from {role}, not in the list now)",
   "list.notShownProject": "{title} (project {role}, not in the list now)",
   "list.answered": "You have answered everything",
+  "list.answeredAsks": "You have answered every ask",
   "list.empty": "There is no open ask",
   "list.emptyRole": "There is no open ask from {role}",
   "list.newOne": "A new one comes in here by itself",
@@ -129,6 +131,7 @@
     "one": "Next: {name}, {n} ask",
     "other": "Next: {name}, {n} asks"
   },
+  "project.nextChat": "Next: {name}, in the chat",
   "ask.from": "From {role}, {ago}",
   "ask.fromProject": "Project {project}",
   "ask.why": "Why now:",
@@ -161,6 +164,11 @@
   "explain.asked.how": "The agent that asked is to explain it again.",
   "explain.words": "Explain it better, I don't understand the question.",
   "chat.name": "Waits in the chat",
+  "chat.waiting": {
+    "one": "{count} session waits in the chat",
+    "other": "{count} sessions wait in the chat"
+  },
+  "chat.counts": "One Two Three Four Five Six Seven Eight Nine",
   "chat.remove": "Take off the board",
   "chat.removed": "Taken off the board.",
   "session.open": "Open the session",
@@ -396,6 +404,7 @@
   "keys.back": "take back",
   "keys.archive": "archive",
   "keys.open": "open asks",
+  "keys.home": "home",
   "window.right": "Right click",
   "window.rightButton": "Right mouse button",
   "keys.step": "pictures",
@@ -409,7 +418,6 @@
   "keys.otherArchive": "with {shift} another archive",
   "archive.name": "Archive",
   "archive.about": "Asks that have ended. Each one leaves the board by itself after 7 days; one that you removed, 7 days after an agent has seen that. If the agent has taken your answer on, you can reopen the ask.",
-  "archive.toOpen": "Back to the open asks",
   "archive.toArchive": "Back to the archive",
   "archive.actions": "What to do with it",
   "archive.selectAll": "Select all",
@@ -460,8 +468,6 @@
   "archive.replacedShut": "The agent has replaced this ask with a newer one, so it can't be reopened.",
   "archive.withdrawnShut": "The agent has withdrawn this ask, so it can't be reopened.",
   "archive.andMore": " and {n} more",
-  "archive.open": "Open asks",
-  "archive.openShort": "Open",
   "archive.count": {
     "one": "Archive · {n} ask",
     "other": "Archive · {n} asks"

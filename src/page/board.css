@@ -82,6 +82,18 @@ h1, h2, h3, p, blockquote { margin: 0; font: inherit; }
 .icon { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
+/* The name, and before it the way home, which takes none of the line's height. Away from home it has a ground. */
+#head { display: flex; align-items: flex-start; min-width: 0; }
+#name { flex: 1; min-width: 0; }
+#home { --rim: 0px; position: relative; z-index: 1; display: grid; flex: none; place-items: center; width: 34px; height: 28px; min-height: 0; margin: -2px var(--gap, 4px) -2px calc(-1 * var(--s)); padding: var(--rim); border: 0; border-radius: 7px; background: none; color: var(--accent); }
+#home::before { position: absolute; z-index: -1; inset: var(--rim); border-radius: 7px; background: color-mix(in srgb, var(--accent) var(--tint, 16%), var(--rail)); content: ""; }
+#home[aria-current] { color: var(--muted); }
+#home[aria-current]::before { background: none; }
+@media (hover: hover) {
+  #home:hover { --tint: 26%; }
+  #home[aria-current]:hover { color: var(--text); }
+}
+
 #name, .column .question { font-size: 17px; font-weight: 650; line-height: 24px; }
 #link { display: flex; align-items: center; gap: var(--xs); }
 #link .icon { width: 14px; height: 14px; }
@@ -174,25 +186,45 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 .lower > p { font-size: 12px; font-weight: 600; }
 .lower > ul { margin: 0; padding: 0; list-style: none; }
 
-/* No asks, so no rows to open. */
-.wait { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: var(--xs) var(--s); line-height: 20px; }
-.wait > .asks { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-.wait > .off { position: relative; display: grid; flex: none; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
+/* No asks: one quiet block, and each row in it is the way to its session. */
+#waits { padding: 7px var(--xs); border-radius: 8px; background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#waits > p { margin: 0 0 2px; padding: 0 6px; line-height: 16px; }
+#waits > ul { margin: 0; }
+/* What is said, then the button, and at the end always the arrow's place, also where none stands: nobody who presses
+   there may meet the button, because what it takes off is gone. With a mouse it has no width until it is wanted. */
+.wait { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--off, 0px) var(--out, 0px); align-items: center; }
+.at-home .wait { --out: 24px; }
+.wait + .wait { margin-top: var(--xs); }
+.wait > .lead { display: grid; grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; align-content: center; row-gap: 2px; min-width: 0; padding: 3px 0 3px 6px; border-radius: 6px; color: inherit; text-decoration: none; }
+.wait > :focus-visible { outline-offset: -2px; }
+.wait :is(.asks, [data-part="whose"]) { grid-column: 1; overflow: hidden; font-size: 13px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.wait [data-part="whose"] { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.wait bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wait .arrow { grid-area: 1 / 3 / 3 / 4; place-self: center; color: var(--muted); font-size: 13px; line-height: 16px; }
+.wait > .lead:not([href]) .arrow { display: none; }
+.wait > .off { display: grid; grid-area: 1 / 2; place-items: center; min-width: 0; height: 24px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 4px; color: var(--muted); }
+.wait > .off:hover { background: none; color: var(--text); }
 .wait > .off .icon { width: 14px; height: 14px; }
-/* As far as the button above it, also for a finger. */
-.wait > [data-part="whose"] { display: flex; flex: 0 1 calc(100% - 28px); align-items: center; gap: 6px; min-width: 0; }
-.wait .way { display: flex; min-width: 0; }
-.wait [data-part="whose"] bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wait > .problem { flex-basis: 100%; }
+.wait > .problem { grid-column: 1 / -1; padding: 0 6px; }
 .wait > .problem:empty { display: none; }
-/* In one line only the arrow of the link is left, and the words for a screen reader. */
+@media (hover: hover) and (pointer: fine) {
+  .wait:is(:hover, :has(:focus-visible)) { --off: 24px; }
+  .wait:is(:hover, :has(:focus-visible)) > .lead { background: color-mix(in srgb, var(--accent) 8%, var(--card)); }
+  .wait:is(:hover, :has(:focus-visible)) .arrow { color: var(--accent); }
+}
+@media not ((hover: hover) and (pointer: fine)) {
+  .wait { --off: 44px; }
+  .at-home .wait { --out: 44px; }
+  .wait > .lead { min-height: 44px; }
+  .wait > .off { align-self: stretch; height: auto; }
+}
+/* In one line the names are left to a screen reader. */
 .folds-all .wait {
-  > [data-part="whose"] { display: contents; }
+  [data-part="whose"] { grid-area: 1 / 1; justify-self: start; }
   bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-  .chip { order: -1; }
-  .way { flex: none; order: 1; }
-  > .off { order: 2; }
-  > .problem { order: 3; }
+  .asks { grid-row: 1; }
+  .arrow { grid-row: 1; }
+  .asks:has(+ * > .chip) { margin-left: 28px; }
 }
 
 /* One line for each ask. */
@@ -400,18 +432,12 @@ body:not(.all) #list .item:focus-visible .sub > :not(.hold) { opacity: 1; }
    button or a title begins. So the button below has its own over the room below, and the title there goes down 9 px. */
 @media not ((hover: hover) and (pointer: fine)) {
   .way { margin: 0 -6px; padding: 22px 6px 8px; }
+  /* Its 44 px lie over the room beside it and above it, or in one column more of them over the count. */
+  #home { --above: var(--over, 14px); --rim: var(--above) var(--gap, 4px) calc(16px - var(--above)) calc(10px - var(--gap, 4px)); width: 44px; height: 44px; margin: calc(-2px - var(--above)) 0 calc(var(--above) - 18px) calc(-1 * var(--s) - 10px + var(--gap, 4px)); }
   .asker:has(.way) { margin-bottom: 21px; }
   .asker:has(.way) > .little { margin: -4px 0 -20px; padding-bottom: 16px; }
   .asker:has(.way) > .little::before { inset: 0 0 16px; }
-  :is(.wait, #archive-about) .way { padding-block: 11px 19px; }
-  .wait { padding-block: var(--s); }
-  .wait .way { margin-block: -11px -19px; }
-  .folds-all .wait { padding-block: var(--m); }
-  .folds-all .wait .way { margin-block: calc(-1 * var(--m)); padding-block: var(--m); }
-  /* A finger gets more of it than shows, but not the end of a long name: that is above it. */
-  .wait > .off::before { position: absolute; inset: -10px -8px -14px -12px; content: ""; }
-  .folds-all .wait > .off::before { inset: -12px -8px -12px -3px; }
-  .wait .way { position: relative; }
+  #archive-about .way { padding-block: 11px 19px; }
   #archive-about:has(.way) { margin-block: 9px 17px; }
 }
 :is(.story, [data-part="context"]) > * { max-width: 72ch; }
@@ -430,13 +456,23 @@ body:not(.all) #list .item:focus-visible .sub > :not(.hold) { opacity: 1; }
 
 /* ---- where no ask is open: a picture (calm.js), and two lines below it ---- */
 
-#nothing { display: grid; grid-template-rows: auto auto; justify-items: center; padding: var(--m) var(--side); text-align: center; }
+#nothing { display: grid; grid-template: auto auto / minmax(0, 1fr); justify-items: center; padding: var(--m) var(--side); text-align: center; }
 #nothing:focus { outline: none; }
 #nothing-whose { justify-self: start; text-align: start; }
 #nothing-picture { width: min(280px, 72vw); margin: 60px 0 20px; }
 #nothing-text { color: var(--text); font-size: 20px; font-weight: 600; line-height: 28px; text-wrap: balance; }
 #nothing-more { margin-top: var(--xs); line-height: 22px; }
 #nothing-next { margin-top: var(--xl); color: var(--text); }
+/* The sessions that wait in their chats, a line for each. Unlike in the list nothing is cut here. */
+#nothing-waits { max-width: min(680px, 100%); }
+#nothing-waits h2 { margin-bottom: var(--m); color: var(--text); font-size: 20px; font-weight: 600; line-height: 28px; text-wrap: balance; }
+#nothing-waits ul { margin: 0; padding: 0; color: var(--text); list-style: none; text-align: start; }
+#nothing-waits .wait :is(.asks, bdi) { white-space: normal; }
+#nothing-waits .wait .asks { font-size: 15px; line-height: 20px; }
+#nothing-waits .wait [data-part="whose"] { align-items: baseline; font-size: 13px; line-height: 20px; }
+#nothing-waits [href] :is(bdi, .arrow) { color: var(--accent); }
+#nothing-waits [href] bdi { text-decoration: underline; text-underline-offset: 3px; }
+#nothing-waits + #nothing-text[hidden] + #nothing-more { margin-top: var(--m); }
 #nothing-later { display: block; min-height: 44px; margin-top: var(--m); padding: 0 var(--m); border: 0; background: none; color: var(--accent); font-size: 13px; }
 #nothing-later:hover { text-decoration: underline; }
 #nothing-picture path { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -754,7 +790,7 @@ kbd, .keys .option::before, .keys :is(#archive-link, #marks)::after, .keys [data
 #keys [data-for="asks"] kbd { min-width: 16px; padding: 0 2px; }
 .keys-halves { display: flex; flex-wrap: wrap; column-gap: var(--s); }
 .keys-halves > dl { flex: 1 0 auto; align-content: start; }
-.keys-halves > dl:not(:has(> :not([hidden]))) { display: none; }
+#keys .keys-halves > dl:not(:has(> :not([hidden]))) { display: none; }
 .keys-halves dd { white-space: nowrap; }
 /* The words of the second begin right behind its keys. Below the first it has the whole width, and then they stand under
    the words there. */
@@ -858,10 +894,10 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   body:not(.shared) #count span { display: none; }
   #link { order: 2; flex-basis: 100%; }
   .shared #rail { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--m); }
-  .shared #name { align-self: end; }
-  .shared #count { align-self: start; grid-row: 2; padding-left: 24px; line-height: 18px; }
-  /* The mark stands where the picture does, and is wider. */
-  .shared #rail:has(#switch > .chip) #count { padding-left: 31px; }
+  #home { --gap: 6px; --over: 6px; }
+  .shared #head { align-self: end; }
+  /* It begins where the name does. */
+  .shared #count { align-self: start; grid-row: 2; padding-left: 32px; line-height: 18px; }
   .shared #archive-link { grid-area: 1 / 2 / 3 / 3; max-width: 150px; }
   .shared #archive-words { display: grid; gap: 0; line-height: 17px; }
   #archive-whose { font-size: 11px; line-height: 14px; }
@@ -903,9 +939,14 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .answer { border-top: 1px solid var(--line); background: var(--card); }
   .archive-head { padding: var(--m) var(--side) 0; }
   #archive-table, #archive-empty { margin-inline: var(--side); }
+  /* The same lines stand in the empty place, right above it. */
+  #nothing:not([hidden]) ~ #waits { display: none; }
+  #nothing-waits { width: 100%; margin-top: var(--xl); }
+  #nothing-waits ul { margin-inline: -6px; }
   /* Below the open ask. A thumb gets 44 px of each. */
-  .lower { padding: var(--l) var(--side) 0; }
-  .lower > ul { margin: var(--xs) calc(-1 * var(--s)) 0; }
+  .lower:not(#waits) { padding: var(--l) var(--side) 0; }
+  .lower:not(#waits) > ul { margin: var(--xs) calc(-1 * var(--s)) 0; }
+  #waits { margin: 28px var(--side) 0; }
   :is(#list-later, #list-sent) .item { min-height: 44px; font-size: 14px; }
   :is(#list-later, #list-sent) .bin { --rim: 10px 7px 10px 9px; }
   :is(#list-later, #list-sent) .bin.armed { left: auto; max-width: 100%; }
@@ -948,9 +989,9 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .first::before { font-size: 17px; line-height: 24px; content: "\200b" / ""; }
   /* That line has its words 1 px below the middle. */
   .little { top: 1px; }
-  body:not(.shut) :is(#name, #link, #count, #list > p) { padding-inline: var(--s); }
+  body:not(.shut) :is(#head, #link, #count, #list > p) { padding-inline: var(--s); }
   .shared #count { flex: none; height: 20px; }
-  .shared #name { flex: none; }
+  .shared #head { flex: none; }
   #count { margin-top: var(--xs); font-size: 12px; font-weight: 600; }
   #list { flex: 1 1 0; min-height: 120px; margin: 0 calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; }
   body:not(.shut) > #rail > *, #list > * { width: calc(var(--list) - var(--start) - var(--m)); }
@@ -974,8 +1015,10 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #list > p { margin: var(--m) 0 var(--xs); }
   #list { display: flex; flex-direction: column; }
   #list > * { flex: none; }
-  .lower > p { margin: 0 0 2px; padding-inline: var(--s); }
-  #waits { margin-top: var(--l); }
+  .lower:not(#waits) > p { margin: 0 0 2px; padding-inline: var(--s); }
+  /* More than between two asks, while there is room. */
+  #waits { margin-top: 28px; }
+  .folds > #waits { margin-top: var(--l); }
   /* What doesn't wait stands at the bottom while there is room, and the first group of it under a line. */
   :is(#later, #answered) { margin-top: auto; }
   :is(#later, #answered)::before { display: block; margin: var(--m) var(--s) var(--s); border-top: 1px solid var(--line); content: ""; }
@@ -1023,6 +1066,15 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #nothing { position: relative; grid-area: 2 / 1 / 4 / 3; grid-template-rows: auto; align-content: safe center; min-height: 0; padding: var(--l) var(--edge) max(12vh, 80px); overflow: hidden auto; }
   #nothing-whose { position: absolute; top: var(--l); left: var(--edge); }
   #nothing-picture { margin-top: 0; }
+  #nothing-waits {
+    .lead { display: flex; align-items: baseline; gap: var(--s); padding-inline: var(--s); }
+    .asks { flex: 0 1 auto; }
+    [data-part="whose"] { display: contents; }
+    .chip { order: -1; }
+    bdi { flex: none; max-width: 45%; }
+    .arrow { align-self: baseline; }
+    .off { display: none; }
+  }
 
   #archive-view { grid-area: 2 / 1 / 4 / 3; min-height: 0; padding: var(--l) var(--rim) var(--l) var(--edge); overflow: hidden auto; }
   .back { height: 44px; margin-top: calc((1lh - 44px) / 2); }

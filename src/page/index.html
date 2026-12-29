@@ -23,6 +23,7 @@
 <script src="/projects.js" defer></script>
 <script src="/roles.js" defer></script>
 <script src="/switcher.js" defer></script>
+<script src="/home.js" defer></script>
 <script src="/waits.js" defer></script>
 <script src="/lower.js" defer></script>
 <script src="/question.js" defer></script>
@@ -35,7 +36,12 @@
 <body>
 <button type="button" id="news-bar" hidden>{{news.bar}} <u>{{news.show}}</u></button>
 <header id="rail">
-  <h1 id="name" tabindex="-1">{{board.name}}</h1>
+  <div id="head">
+    <button type="button" id="home" aria-label="{{home}}" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-6h4v6"/></svg>
+    </button>
+    <h1 id="name" tabindex="-1">{{board.name}}</h1>
+  </div>
   <p id="link" class="muted">
     <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
     <span id="link-text" role="status">{{link.live}}</span>
@@ -129,6 +135,11 @@
   <div id="nothing" class="muted" tabindex="-1" hidden>
     <p id="nothing-whose" class="muted first" hidden></p>
     <svg id="nothing-picture" viewBox="0 0 280 150" aria-hidden="true"></svg>
+    <!-- In place of the picture and its words while sessions wait in their chats: waits.js. -->
+    <div id="nothing-waits" hidden>
+      <h2 id="nothing-waits-title"></h2>
+      <ul id="nothing-waits-list" role="list" aria-labelledby="nothing-waits-title"></ul>
+    </div>
     <p id="nothing-text"></p>
     <p id="nothing-more"></p>
     <button type="button" id="nothing-next" hidden></button>
@@ -137,7 +148,7 @@
   </div>
   <section id="archive-view" aria-labelledby="archive-title" hidden>
     <div class="archive-head">
-      <a id="archive-back" class="back first"></a>
+      <a id="archive-back" class="back first" hidden>{{archive.toArchive}}</a>
       <div class="archive-top">
         <h2 id="archive-title" tabindex="-1"></h2>
         <button type="button" id="archive-more" hidden></button>
@@ -224,6 +235,7 @@
       <div data-for="answer"><dt><kbd data-code="KeyL">L</kbd></dt><dd>{{keys.later}}</dd></div>
       <div data-for="answer"><dt><kbd class="erase">⌫</kbd></dt><dd>{{keys.back}}</dd></div>
       <div data-for="open"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.archive}}</dd></div>
+      <div data-for="home"><dt><kbd data-code="KeyH">H</kbd></dt><dd>{{keys.home}}</dd></div>
       <div data-for="ended"><dt><kbd data-code="KeyA">A</kbd></dt><dd>{{keys.open}}</dd></div>
       <div data-for="full"><dt><kbd data-code="KeyF">F</kbd></dt><dd>{{keys.full}}</dd></div>
       <div data-for="side"><dt><kbd data-code="KeyS">S</kbd></dt><dd>{{keys.side}}</dd></div>
@@ -274,12 +286,16 @@
 </template>
 
 <template id="wait">
+  <!-- The way covers the row, and is only text without an address. The button lies over it: one in a link is no HTML. -->
   <li role="listitem" class="wait">
-    <p class="asks" dir="auto" data-part="question"></p>
+    <a class="lead" data-part="session">
+      <p class="asks" dir="auto" data-part="question"></p>
+      <p class="muted" data-part="whose"></p>
+      <span class="arrow" aria-hidden="true">&#x2197;&#xfe0e;</span>
+    </a>
     <button type="button" class="off" data-part="off" title="{{chat.remove}}">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
-    <p class="muted" data-part="whose"></p>
     <p class="problem" role="alert" data-part="problem"></p>
   </li>
 </template>

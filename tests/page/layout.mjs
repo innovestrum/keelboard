@@ -87,7 +87,7 @@ export function layoutChecks({ board, browser, push, openTab, fresh, show, size,
     return {
       "the first lines": [...line("#name"), ...line(card + " [data-part=meta]"), ...line(card + " .question")],
       "the lines above the ends": [...box("#session"), ...box("#sending")].map(({ top }) => top),
-      "the texts of the list": text("#name, #count, .topic, .item .title, .item [data-part=from], #roles button:first-child, #archive-link, #signed-in, #add-device"),
+      "the texts of the list": [...left("#home .icon"), ...text("#count, .topic, .item .title, .item [data-part=from], #roles button:first-child, #archive-link, #signed-in, #add-device")],
       "the boxes of the list, left": left(".item, #roles button:first-child, #archive-link"),
       "the boxes of the list, right": right(".item, #archive-link"),
       "the question, left": [...left(card + " :is(.heading, .refs, .story)"), ...text(card + " :is([data-part=meta], .refs)")],

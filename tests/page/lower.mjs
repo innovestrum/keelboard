@@ -130,7 +130,7 @@ export function lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, 
         assert(!seen.size || folds >= [...seen.keys()].at(-1), `${height} px: with less room more shows`);
         if (!seen.has(folds)) seen.set(folds, await page.get(`[${SEEN}, document.querySelector(".wait").offsetHeight, ${HEAD}]`));
       }
-      assert.deepEqual([...seen], [[0, ["p6,p5,p4,p3", 48, "For later · 6"]], [1, ["", 48, "For later · 6"]], [2, ["", 28, "For later · 6"]]]);
+      assert.deepEqual([...seen], [[0, ["p6,p5,p4,p3", 40, "For later · 6"]], [1, ["", 40, "For later · 6"]], [2, ["", 24, "For later · 6"]]]);
       // One line each, and what the owner does with it is still at hand.
       assert.deepEqual(await page.get(`[...document.querySelectorAll(".wait .off")].map((off) => off.checkVisibility())`), [true, true]);
       await size(page, 1440, 900);
@@ -200,6 +200,8 @@ export function lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, 
     async "lower: what was sent folds into its heading, and has one line each with the answer for a pointer and a screen reader"() {
       const page = await boardOf(["one", "two", "three", "cafe:four"], ["p1"]);
       for (const id of ["one", "two", "three"]) await push(id, { refs: { topic: "Shelves" } });
+      // Or the page sends what was chosen for the text before.
+      await page.until("the page has read them", `["one", "two", "three"].every((id) => [...cards.values()].some(({ ask }) => ask.id === id && ask.refs?.topic))`);
       for (const id of ["one", "three", "two"]) await send(page, id, id === "three" ? "b" : "a");
       const FOLD = `QUIET.sent.fold`;
       assert.deepEqual(await page.get(`[${SENT}, ${HEAD_SENT}, ${FOLD}.ariaExpanded]`), ["", "Answers sent · 3", "false"]);

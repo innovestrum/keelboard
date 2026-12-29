@@ -188,7 +188,7 @@ function turnBack({ timeStamp }) {
   card.turnBack();
 }
 
-const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)], ["KeyA", toArchiveAndBack]];
+const MOVES = [[ASK_KEYS[0], () => goAlong(-1)], [ASK_KEYS[1], () => goAlong(1)], ["KeyA", toArchiveAndBack], ["KeyH", goHome]];
 /** With one project there is nowhere to go. */
 const PROJECT_MOVES = new Map([[ASK_KEYS[2], () => stepProject(-1)], [ASK_KEYS[3], () => stepProject(1)], ["KeyP", openChooser]]);
 const IN_ARCHIVE = new Map(MOVES);
@@ -412,6 +412,7 @@ function placeOfLegend() {
 
 /** The legend has the keys that do something here, and no others. */
 function renderKeys() {
+  renderHome();
   if (opened !== openedLast) [openedLast, openedAt] = [opened, performance.now()];
   document.body.classList.toggle("keys", showsKeys());
   const column = placeOfLegend();
@@ -425,7 +426,7 @@ function renderKeys() {
   byId("keys-project").replaceChildren(...(isShared ? ["; ", ...tParts(place().archive ? "keys.otherArchive" : "keys.otherProject", { shift })] : []));
   const numbers = askInHand()?.ask.options?.length ?? 0;
   byId("keys-numbers").textContent = (numbers > 1 ? `1–${numbers}` : "1") + (askInHand()?.ask.several ? ", 0" : "");
-  const here = new Set(["asks", place().archive ? "ended" : "open", ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...(sessionLink() ? ["session"] : []), ...(askInHand() && nextAfter(askInHand()) ? ["next"] : []), ...stagesShown().flatMap(({ can }) => can)]);
+  const here = new Set(["asks", place().archive ? "ended" : "open", ...(isAtHome() ? [] : ["home"]), ...(askInHand() ? ["answer"] : []), ...(numbers ? ["options"] : []), ...(sessionLink() ? ["session"] : []), ...(askInHand() && nextAfter(askInHand()) ? ["next"] : []), ...stagesShown().flatMap(({ can }) => can)]);
   // Of two uses of Space the one that it has now. The other stays in its place, pale, or each choice would move the rest.
   const leads = Boolean(withNextOut());
   const isPale = { next: !leads, flip: leads, play: leads };
@@ -442,6 +443,9 @@ function windowKeys({ can }) {
   return uses.filter(([use]) => can.includes(use)).map(([, key, does]) => el("span", {}, el("kbd", { textContent: key }), ` ${t(`keys.${does}`)}`));
 }
 
+/** What is printed on the key at this place, as far as the page knows. */
+const letterOf = (code) => legend.querySelector(`[data-code=${code}]`).textContent;
+
 /** What is printed on the keys at these places. Only Chrome says it, and there also for a Cyrillic layout. */
 async function readLayout() {
   const layout = await navigator.keyboard?.getLayoutMap?.().catch(() => null);
@@ -451,6 +455,7 @@ async function readLayout() {
     node.textContent = letter;
     document.body.style.setProperty(`--${node.dataset.code}`, `"${letter}"`);
   }
+  nameHome();
 }
 
 const isApple = /Mac|iP/.test(navigator.platform);
