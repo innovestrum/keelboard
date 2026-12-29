@@ -1004,8 +1004,8 @@ class Card {
     if (this.answer.choice === "later") return ["warning later", t("tag.later")];
     const choice = chosenIn(this.answer);
     const tone = this.closed ? "" : "success";
-    if (choice === null) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
     if (isOlder(this.answer, this.ask)) return [this.closed ? "" : "warning", t("tag.answeredBefore")];
+    if (choice === null) return [tone, t(this.answer.note ? "tag.answeredWords" : "tag.answeredTemplate")];
     return [tone, ...tParts("tag.answered", { option: chosenText(this.ask, choice) })];
   }
 

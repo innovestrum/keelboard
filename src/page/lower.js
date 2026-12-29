@@ -24,11 +24,11 @@ class Lines {
 
   /**
    * Those that are kept take the place of the last ones, so the part stays as high while the owner goes through it. It
-   * is asked before the rows come in.
+   * is asked before the rows come in. Nor may the keyboard, which was at `focused`, lose its row.
    */
-  show(those) {
+  show(those, focused) {
     const before = those.filter(({ item }) => item.parentNode === this.list && item.matches(".kept"));
-    const kept = new Set(those.filter(isKept));
+    const kept = new Set(those.filter((card) => isKept(card) || card.item.contains(focused)));
     // Under the owner's hand as many stay as there were, or the lines above would move.
     if (holdsEnded) for (const card of before) if (kept.size < before.length) kept.add(card);
     let room = this.most - kept.size;

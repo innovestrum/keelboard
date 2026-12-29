@@ -3639,7 +3639,7 @@ Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sen
 
 Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
 
-Object.assign(checks, lowerChecks({ board, push, openTab, fresh, seconds, size, pointAt, tapAt }));
+Object.assign(checks, lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, size, pointAt, tapAt }));
 
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 

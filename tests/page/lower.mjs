@@ -16,7 +16,7 @@ const top = (id) => `Math.round(${part(id, "head")}.getBoundingClientRect().top)
 /** How much of the part is folded: 0 is nothing, 1 "For later", 2 the sessions too. */
 const FOLDS = `["folds", "folds-all"].filter((name) => list.classList.contains(name)).length`;
 
-export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointAt, tapAt }) {
+export function lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, size, pointAt, tapAt }) {
   /** `waits` ask, and all of `later` were put off, the last one last. */
   async function boardOf(waits, later = NAMES, { chats = 0, ...options } = {}) {
     await fresh({ language: options.language });
@@ -232,7 +232,7 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
     },
 
     async "lower: an answer that has to be seen isn't folded away, and one to an older question waits again"() {
-      const page = await boardOf(["one", "two", "three", "four"], []);
+      const page = await boardOf(["one", "two", "three", "four", "five"], []);
       for (const id of ["one", "two", "three"]) await send(page, id);
       assert.deepEqual(await page.get(`[${SENT}, ${HEAD_SENT}]`), ["", "Answers sent · 3"]);
       // Open, it can be changed.
@@ -255,13 +255,21 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       await page.get(`goToCard(${cardOf("four")})`);
       assert.equal(await page.get(SENT), "");
 
+      // Answered on another device, a row keeps the keyboard that is on it, and goes with that.
+      await page.get(`goToCard(${cardOf("four")}); ${part("five", "head")}.focus()`);
+      await sendAnswer("five", { choice: "a" });
+      await page.until("the answer is there", `${HEAD_SENT} === "Answers sent · 4"`);
+      assert.deepEqual(await page.get(`[${SENT}, document.activeElement === ${part("five", "head")}]`), ["five", true]);
+      await page.get(`${part("four", "note")}.focus()`);
+      await page.until("it is folded away", `${SENT} === ""`, 15_000);
+
       // Its agent changes what was asked: the answer was to something else.
       await push("two", { question: "Question two, said better?" });
-      await page.until("it waits again", `cardsIn("waiting").map(({ ask }) => ask.id).join() === "two,four" && ${HEAD_SENT} === "Answers sent · 2"`);
+      await page.until("it waits again", `cardsIn("waiting").map(({ ask }) => ask.id).join() === "two,four" && ${HEAD_SENT} === "Answers sent · 3"`);
       assert.deepEqual(await page.get(`[byId("count").innerText, ${part("two", "tag")}.innerText]`), ["2 asks wait for you", "Answered before the question changed"]);
       await page.get(`goToCard(${cardOf("two")}); ${part("two", "keep")}.click()`);
       await sendAll(page);
-      await page.until("it is sent once more", `${HEAD_SENT} === "Answers sent · 3"`);
+      await page.until("it is sent once more", `${HEAD_SENT} === "Answers sent · 4"`);
       return page;
     },
 

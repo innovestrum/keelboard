@@ -240,7 +240,7 @@ function arrange() {
     }
     // Where each has one line, there is none for a topic.
     for (const together of lines ? those.map((card) => [card]) : [those]) tie(together);
-    lines?.show(those);
+    lines?.show(those, focused);
     const rows = those.map(({ item }) => item);
     const shown = byId(`list-${group}`);
     if (rows.length !== shown.children.length || rows.some((row, i) => row !== shown.children[i])) {
