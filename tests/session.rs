@@ -2517,8 +2517,7 @@ fn a_dialog_that_another_session_has_taken_is_no_longer_the_chats() {
         let session = &as_session(session, &[])[1];
         reply(open(shop.addr(), "GET /api/waiting", &[session])).2
     };
-    let in_chat =
-        json!([{ "question": "Which place?", "who": "Engineering", "project": "Garden Shop" }]);
+    let in_chat = json!([{ "kind": "question", "question": "Which place?", "who": "Engineering", "project": "Garden Shop" }]);
     assert_eq!(waiting("new")["inChat"], in_chat);
     assert_eq!(waiting("s")["inChat"], json!([]), "the owner sees it there");
 

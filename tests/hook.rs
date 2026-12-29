@@ -1780,8 +1780,12 @@ fn a_line_about_a_permission_that_is_left_over_goes_with_the_turn_and_the_next_m
         chat_went_on(&board, &end);
         assert_eq!(waiting(&board), [""; 0], "{end}");
     }
-    // A subagent goes on behind the end of the turn, and it is its prompt.
     let mut behind = over("Stop");
+    behind["background_tasks"] = json!([{ "id": "b1", "type": "shell", "status": "running" }]);
+    prompt_waits(&board, &for_tool("Bash"));
+    chat_went_on(&board, &behind);
+    assert_eq!(waiting(&board), [""; 0], "a shell has no prompt");
+    // A subagent goes on behind the end of the turn, and it is its prompt.
     behind["background_tasks"] = json!([{ "id": "a1", "type": "subagent", "status": "running" }]);
     prompt_waits(&board, &for_tool("Bash"));
     chat_went_on(&board, &behind);

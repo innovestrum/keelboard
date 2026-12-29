@@ -535,7 +535,7 @@ struct Call {
     session: String,
     /// It comes from an agent that the session has started.
     is_subagent: bool,
-    /// At the end of a turn: a subagent, say, still works in the background.
+    /// At the end of a turn: an agent still works in the background, and can stand at a prompt.
     goes_on: bool,
     /// The title that somebody has given the session, or the name of the agent that it runs as.
     session_name: Option<String>,
@@ -605,7 +605,16 @@ impl Call {
             was_marked,
             session,
             is_subagent: !is_own,
-            goes_on: is_some(take("background_tasks")),
+            goes_on: take("background_tasks").as_array().is_some_and(|all| {
+                // Not a shell, which can run for days and asks for nothing.
+                let asks = |task: &Value| {
+                    matches!(
+                        task["type"].as_str(),
+                        Some("subagent" | "teammate" | "workflow")
+                    )
+                };
+                all.iter().any(asks)
+            }),
             session_name: title.or(agent),
             place,
             message: text(message),

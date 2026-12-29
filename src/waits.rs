@@ -22,22 +22,21 @@ const SIGNS: [char; 2] = ['\u{2753}', '\u{2754}'];
 
 /// What is said behind the signs that `question` begins with, and whether one of them is that of a step.
 pub(crate) fn unsigned(question: &str) -> (&str, bool) {
-    // A sign can have a colour, and be in bold letters.
+    // A sign can have a colour, and stand in bold letters.
     let beside = |c: char| {
-        c.is_whitespace()
-            || matches!(
-                c,
-                '*' | '_' | '\u{fe0e}' | '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}'
-            )
+        c.is_whitespace() || matches!(c, '\u{fe0e}' | '\u{fe0f}' | '\u{1f3fb}'..='\u{1f3ff}')
     };
-    let is_sign = |c: char| c == STEP_SIGN || SIGNS.contains(&c);
-    let first = question.trim_start_matches(beside);
-    if !first.starts_with(is_sign) {
-        return (question, false);
+    let (mut said, mut is_step) = (question, false);
+    loop {
+        let next = said.trim_start_matches(|c| beside(c) || matches!(c, '*' | '_'));
+        let Some(behind) = next.strip_prefix(|c| c == STEP_SIGN || SIGNS.contains(&c)) else {
+            break;
+        };
+        is_step |= next.starts_with(STEP_SIGN);
+        // What comes next can be a word of the question, `*.log` say, and stays as it is.
+        said = behind.trim_start_matches(beside);
     }
-    let said = first.trim_start_matches(|c| is_sign(c) || beside(c));
-    let signs = &first[..first.len() - said.len()];
-    (said, signs.contains(STEP_SIGN))
+    (said, is_step)
 }
 
 /// Whether the ask with these `refs` is about a permission prompt.
@@ -157,6 +156,8 @@ mod tests {
             ("❔\u{fe0f}❓Is it on?", "", "question", "Is it on?"),
             ("Is ❓ it 👉 on?", "", "question", "Is ❓ it 👉 on?"),
             ("*Is* it on?", "", "question", "*Is* it on?"),
+            ("❓ *.log files too?", "", "question", "*.log files too?"),
+            ("👉 _headers uploaded?", STEP, STEP, "_headers uploaded?"),
             ("❓", "", "question", "❓"),
             ("❓ ❓", "", "question", "❓ ❓"),
         ] {

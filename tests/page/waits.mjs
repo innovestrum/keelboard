@@ -228,7 +228,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
             const { least, room, between, lines } = await page.get(LOOK);
             assert(least >= 4.5, `${theme}, ${phone}, ${isAt}: ${least}`);
             assert(room === 28 && between < 14, `${room} px, and ${between} between two asks`);
-            assert.deepEqual(lines, [18, 18]);
+            // On a phone the text is whole, and how many lines it takes is a matter of the font.
+            assert.deepEqual(phone ? lines.map((height) => height % 18) : lines, phone ? [0, 0] : [18, 18]);
           }
         }
       }
