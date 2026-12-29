@@ -17,11 +17,14 @@ for old in "$(command -v keelboard)" "$HOME/.local/bin/keelboard"; do
     if [ -e "$old" ] || [ -L "$old" ]; then
         kind=old
         why="$old is too old for this plugin, or doesn't start"
-        # It would take the old one's place at once, and nobody would have tried it on that board's data.
-        [ ! -d "$HOME/.keelboard" ] || how="You have a board already: /keelboard:settings tries a newer program on it first. Or run this"
         break
     fi
 done
+# The line would replace the program of a board that runs here, and nobody would have tried the new one on its data.
+own="$HOME/.local/bin/keelboard"
+if [ -d "$HOME/.keelboard/_board/data" ] && [ -f "$own" ] && [ ! -L "$own" ]; then
+    how="You have a board already: /keelboard:settings tries a newer program on it first. Without that trial, run this"
+fi
 # Only shown. It stands in a file of its own, so that no script has it.
 line=$(cat "${0%/*}/install.txt") || exit 0
 
