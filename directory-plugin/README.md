@@ -51,7 +51,7 @@ Claude puts your words on the board. After your yes there, each new session in t
 
 **It starts** two things. One is the board, a server for this computer only, at 127.0.0.1. It stays when you close Claude Code. The other is an MCP server for each session. It gives Claude the tools to ask on the board, and tells it to put there what you only have to decide.
 
-**It shows** a list beside the chat of what waits for you, or, without the program, how to install that, with a button that copies the line above and does nothing else. Claude doesn't get to see either.
+**It shows** a list beside the chat of what waits for you, or, without the program, how to install that. There you can copy the line above with a press, which does nothing else. Claude doesn't get to see either.
 
 **It reads** what Claude Code hands to its hooks: Claude's questions, its last message, your message in the chat to see that it is from you, the session's id, name and folder, and how its Claude Code was started. When Claude stops, it also reads the end of the file in which Claude Code keeps the conversation.
 

@@ -45,7 +45,7 @@ export function stepLeft({ line, page, old, hasBoard }, copy, { surface, props }
   const canCopy = copy.state !== 'failed'
   // What is selected there can have the breaks in it. Without the button only the README surely has it whole.
   const isBroken = isInTerminal && !canCopy && props.bodyColumns < line.length
-  const below = canCopy
+  const button = canCopy
     ? Box({ flexDirection: 'row', children: [Button({ key: 'copy', label: copy.state === 'copied' ? 'Copied' : 'Copy', onPress: copy.press })] })
     : // "May", as an app that doesn't answer can have copied it all the same.
       text(`It may not be copied.${isBroken ? '' : ' Select the command instead.'}`, small)
@@ -57,7 +57,8 @@ export function stepLeft({ line, page, old, hasBoard }, copy, { surface, props }
       // A terminal draws no picture, and would have a gap there.
       isInTerminal ? name : Box({ flexDirection: 'row', alignItems: 'center', columnGap: 1, children: [Svg({ source: SIGN, alt: 'keelboard', width: 40, height: 40 }), name] }),
       text(`One step is left: ${left}.${why} ${how}`),
-      Box({ flexDirection: 'column', rowGap: 'xs', children: [Code({ source: line, language: 'sh' }), below] }),
+      // The desktop app draws a copy icon of its own at the code.
+      Box({ flexDirection: 'column', rowGap: 'xs', children: [Code({ source: line, language: 'sh' }), ...(surface === 'desktop' ? [] : [button])] }),
       text('5 to 8 MB, into ~/.local/bin. Until then Claude asks in the chat only.', small),
       ...(isBroken ? [text('The command is broken up here. Behind this link it is whole:', small)] : []),
       Text({ children: [Link({ href: page, label: 'What it installs ↗' })] }),

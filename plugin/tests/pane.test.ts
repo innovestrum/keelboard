@@ -483,7 +483,20 @@ for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
   })
 }
 
-for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
+test('the desktop app has a copy icon at the code, so there is no button of ours, whatever came of one elsewhere', async ($, on) => {
+  const world = around(on, { told: without() })
+  on('ui.copy', () => ({ deny: 'no' }))
+  await started($, world)
+  const terminal = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const app = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect([await app.find({ type: 'Button' }), Boolean(await terminal.find({ key: 'copy' }))]).toEqual([undefined, true])
+  await terminal.press({ key: 'copy' })
+  expect((await tree(terminal)).includes('It may not be copied.')).toBe(true)
+  expect((await tree(app)).includes('copied')).toBe(false)
+  expect(((await app.find({ type: 'Code' })) as any).props.source).toBe(LINE)
+})
+
+for (const surface of ['terminal', 'vscode'] as const) {
   test('the button copies the command and nothing else, and says so for a moment: ' + surface, async ($, on) => {
     const world = around(on, { told: without() })
     const copied: unknown[] = []
