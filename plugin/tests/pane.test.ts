@@ -42,7 +42,7 @@ const BAND = { ...AT, component: 'AbovePrompt', requestId: 'above-prompt', props
  */
 function around(on, { told = TOLD as object | null, board = reply() as unknown, surfaces = ['terminal'], isShown = true, slow = 0, slowStore = 0, store = {}, taken = false } = {}) {
   const clock = mock.clock(on)
-  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, titles: new Set<string>(), closed: 0, commands: [] as string[], store: new Map(Object.entries(store)), clock }
+  const world = { board, told, id: 's1', asked: [] as { url: string, from: string }[], programs: 0, opened: 0, titles: new Set<string>(), closed: 0, commands: [] as string[], slowProgram: 0, store: new Map(Object.entries(store)), clock }
   const held: (() => void)[] = []
   on('session.start', () => ({ cwd: '/work' }))
   on('session.attach', ($, e) => ({ clientId: e.clientId }))
@@ -57,9 +57,10 @@ function around(on, { told = TOLD as object | null, board = reply() as unknown, 
     return { value }
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work' } }))
-  on('process.run', ($, e) => {
+  on('process.run', async ($, e) => {
     world.programs += 1
     expect(e.argv.slice(1).join(' ')).toMatch(/run\.sh hook pane$/)
+    if (world.slowProgram) await clock.sleep(world.slowProgram)
     return { value: { exitCode: 0, stdout: world.told ? JSON.stringify(world.told) + '\n' : '', stderr: '' } }
   })
   on('command.register', ($, e) => {
@@ -557,6 +558,18 @@ test('once the program has come, the next start in the same window has the board
   expect(world.asked[0]).toEqual({ url: 'GET http://127.0.0.1:18235/api/waiting', from: '{"session":"s3"}' })
   expect(await ui.find({ type: 'Text', text: '3 питання чекають' })).toBeDefined()
   expect(await ui.find({ type: 'Code' })).toBeUndefined()
+})
+
+test('two starts while the program is still being asked leave the board in its place', async ($, on) => {
+  const world = around(on, { told: without() })
+  await started($, world)
+  Object.assign(world, { told: TOLD, slowProgram: 3_000 })
+  await $.classic.SessionStart({ source: 'clear', session_id: 's2' })
+  // The second answer comes once the first has the board drawn.
+  for (let n = 0; n < 4; n += 1) await world.clock.advance(500)
+  await $.classic.SessionStart({ source: 'clear', session_id: 's3' })
+  for (let n = 0; n < 10; n += 1) await world.clock.advance(500)
+  expect([world.programs, world.opened, world.closed]).toEqual([3, 2, 1])
 })
 
 test('a program that goes away while its board is off leaves the pane as it is', async ($, on) => {

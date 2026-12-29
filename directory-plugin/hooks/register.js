@@ -1,6 +1,7 @@
 // What waits on the board, beside the chat (ADR-0030): a pane with all of it, and a line above the message box while a
 // question of this very session is there. It only reads, by one request that the board holds until there is something
-// else to show, and Claude gets nothing of it. Where anything is in the way, nothing is drawn and nothing is said.
+// else to show, and Claude gets nothing of it. Where anything is in the way, nothing is drawn and nothing is said,
+// but for one thing: that there is no program yet (no-program.js), in the plugin that doesn't get it by itself.
 import { SHOWS_IT, stepLeft } from './no-program.js'
 import { linkTo, plain, speaker, taken } from './waiting.js'
 
@@ -82,8 +83,10 @@ async function begin($) {
 }
 
 async function meet($) {
-  const wasMissing = missing
   const told = await askProgram($)
+  // Of two starts at one moment the other was quicker.
+  if (about) return
+  const wasMissing = missing
   missing = told?.missing ?? null
   about = missing ? null : told
   if (missing && !wasMissing) return arrive($)
