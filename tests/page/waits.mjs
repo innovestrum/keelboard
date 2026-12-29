@@ -145,24 +145,27 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         return ["", ".arrow", ".off", ".asks", "[data-part=whose]"].map((part) => (part ? row.querySelector(part) : row).getBoundingClientRect().toJSON());
       })()`);
       const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
-      for (const [phone, widths] of [[true, [320, 390, 800, 1280]], [false, [640, 760, 1280, 1440, 2250]]]) {
+      for (const [phone, widths] of [[true, [320, 390, 800, 1024, 1280]], [false, [640, 760, 1280, 1440, 2250]]]) {
         await page?.close();
         page = await open({ phone });
         await page.get(count);
         for (const width of widths) for (const folds of width >= 760 ? [false, true] : [false]) {
           await size(page, width, 1018);
           await page.get(`list.classList.toggle("folds", ${folds}); list.classList.toggle("folds-all", ${folds}); led = 0`);
+          const isTablet = phone && width >= 760;
           const which = `${phone ? "a thumb" : "a mouse"}, ${width} px${folds ? ", in one line" : ""}`;
           for (const n of [0, 1]) {
             // The pointer was elsewhere, and is there with the press.
             await pointAt(page, { x: 1, y: 1 });
             const [row, arrow] = await boxes(n);
             await pressAt(page, middleOf(arrow));
-            await pressAt(page, { x: row.right - 1, y: middleOf(row).y });
+            // On a tablet the button has the end, and the arrow stands before it.
+            await pressAt(page, isTablet ? { x: arrow.right, y: middleOf(arrow).y } : { x: row.right - 1, y: middleOf(row).y });
             const [, after, off, question] = await boxes(n);
             assert.equal(after.x, arrow.x, `${which}: the arrow moves`);
-            assert(off.right <= row.right - (phone ? 44 : 24) + 0.5 && off.width >= (phone ? 44 : 24) - 0.5 && off.height >= (phone ? 43.5 : 24), `${which}: the button is ${JSON.stringify(off)}`);
-            assert((question.right <= off.left + 0.5 || question.bottom <= off.top + 0.5) && question.width > (!phone ? 60 : width < 760 ? 90 : 20), `${which}: the question has ${question.width} px`);
+            const end = isTablet ? row.right : row.right - (phone ? 44 : 24);
+            assert(off.right <= end + 0.5 && (n || !isTablet || arrow.right <= off.left) && off.width >= (phone ? 44 : 24) - 0.5 && off.height >= (phone ? 43.5 : 24), `${which}: the button is ${JSON.stringify(off)}`);
+            assert((question.right <= off.left + 0.5 || question.bottom <= off.top + 0.5) && question.width > (!phone || width === 800 ? 60 : isTablet ? 80 : 90), `${which}: the question has ${question.width} px`);
             await pressAt(page, middleOf(question));
           }
           assert.deepEqual(await page.get(`[led, ${SHOWN}.length]`), [3, 2], which);

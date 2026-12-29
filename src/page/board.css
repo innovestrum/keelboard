@@ -228,6 +228,15 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .wait > .lead { min-height: 44px; }
   .wait > .off { align-self: stretch; height: auto; }
 }
+/* Beside the asks the list is narrow. The arrow is only a sign there, on the second line, and the button has the end, so
+   that the text has all the room up to it. */
+@media (width >= 760px) and (not ((hover: hover) and (pointer: fine))) {
+  #waits .wait { grid-template-columns: 28px minmax(0, 1fr) var(--out, 0px) var(--off); }
+  .at-home #waits .wait { --out: 16px; }
+  #waits :is(.asks, .lead:not([href]) [data-part="whose"]) { grid-column: 2 / 4; }
+  #waits .arrow { grid-area: 2 / 3; }
+  #waits .off { grid-column: 4; }
+}
 /* On a phone nothing rests on it that could unfold it, and the page scrolls. */
 @media (width < 760px) and (not ((hover: hover) and (pointer: fine))) {
   .wait .asks { white-space: normal; }
