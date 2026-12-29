@@ -168,7 +168,7 @@ The README is for somebody who has never heard of keelboard: common words, short
 - **All of it is invented.** A real map would bring the licence of its data.
 - **The window is 1000 × 640 px,** or 390 × 860 with touch in place of a mouse, or the options have numbers there too. Any wider, and the forms are too small in the README.
 
-In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says.
+In the README a `<source>` for the dark wide picture comes before the one for a dark phone. For a reader who has set GitHub itself to dark, GitHub takes the first source with `dark` in it, whatever else its condition says. The addresses in the `<source>` are whole, because sites that copy the README mend the `src` of an `<img>` but not a `srcset`: so on a branch only the light wide picture is the branch's own, the other three are `main`'s.
 
 **`assets/icon.svg` is the sign alone,** for 16 px and up. Two files are made from it, by hand after a change. Look at 16 and 32 px on a light and a dark ground before it goes in:
 
