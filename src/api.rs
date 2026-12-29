@@ -538,13 +538,17 @@ fn in_chat(
     sessions: &mut Vec<(String, String)>,
 ) -> crate::Result<Vec<Value>> {
     let mut in_chat = Vec::new();
-    for Versioned { id, doc, .. } in store.in_chat()? {
-        let project = project_in(&id).unwrap_or(&own.key);
-        let whose = store.whose(&id)?;
-        let who = whose.as_ref().and_then(|whose| whose.who(project));
-        if let Some(session) = whose.and_then(|whose| whose.session) {
-            sessions.push((format!("/inChat/{}", in_chat.len()), session));
+    for line in store.in_chat()? {
+        // Read in the same store call, so it is there.
+        let Some(whose) = store.whose(&line.id)? else {
+            continue;
+        };
+        if let Some(session) = whose.chat_of(&line) {
+            sessions.push((format!("/inChat/{}", in_chat.len()), session.to_owned()));
         }
+        let Versioned { id, doc, .. } = line;
+        let project = project_in(&id).unwrap_or(&own.key);
+        let who = whose.who(project);
         in_chat.push(json!({
             "project": project,
             "id": id,

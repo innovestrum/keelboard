@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use keelboard::{Access, Role};
 use serde_json::{json, Value};
 
 #[path = "common/client.rs"]
@@ -2101,6 +2102,82 @@ fn the_way_leads_to_the_session_that_has_the_ask_now_and_stays_once_that_is_answ
     let asks = page["asks"].as_array().unwrap();
     assert!(asks.iter().any(|ask| ask["status"] == "settled"), "{page}");
     assert_eq!(way_to(&page, "q").as_deref(), Some(ELSEWHERE));
+}
+
+/// The board doesn't know whose the calls of such a session are (ADR-0026), and the line is about it all the same.
+#[test]
+fn a_line_leads_to_its_session_also_where_a_role_or_a_token_is_set_and_an_ask_does_not() {
+    let computer = Computer::new();
+    let mut access = Access::open(&computer.home.0.join("data")).unwrap();
+    let token = access.new_role_token(&Role::new("engineering").unwrap());
+    let token = token.unwrap();
+    // Beside a token an address has to stand.
+    let url = format!("http://127.0.0.1:{}", computer.port);
+    let app = |host| [APP[0], (HOST, host)];
+    let named = [&app(IN_APP)[..], &[("KEELBOARD_ROLE_NAME", "engineering")]].concat();
+    let by_token = [("KEELBOARD_TOKEN", token.reveal()), ("KEELBOARD_URL", &url)];
+    let by_token = [&app(ELSEWHERE)[..], &by_token].concat();
+    let named = computer.session_with("Garden Shop", ONE, &named).opens();
+    named.ends_with("Have you signed in?");
+    let by_token = computer.session_with("Garden Shop", TWO, &by_token);
+    by_token.opens().ends_with("Have you typed it in?");
+    named.push("pushed");
+    let (mut dialog, asked) = named.asks_in_a_dialog();
+
+    let page = computer.page();
+    let line = |n: usize| {
+        (
+            &page["inChat"][n]["question"],
+            &page["inChat"][n]["appSession"],
+        )
+    };
+    assert_eq!(
+        line(0),
+        (&json!("Have you signed in?"), &json!(IN_APP)),
+        "{page}"
+    );
+    let typed = (&json!("Have you typed it in?"), &json!(ELSEWHERE));
+    assert_eq!(line(1), typed, "{page}");
+    // These are the role's, which other sessions share, also if the hook has named the session in one.
+    for id in ["pushed", &asked] {
+        assert_eq!(way_to(&page, id), None, "{id}");
+    }
+    dialog.kill().unwrap();
+    dialog.wait().unwrap();
+}
+
+#[test]
+fn a_line_that_names_no_session_of_the_app_has_no_way_and_the_board_is_shown() {
+    let computer = Computer::new();
+    let _known = computer.session_with("Garden Shop", ONE, &[APP[0], (HOST, IN_APP)]);
+    let terminal = [("CLAUDE_CODE_ENTRYPOINT", "cli"), (HOST, ELSEWHERE)];
+    let _terminal = computer.session_with("Garden Shop", TWO, &terminal);
+    let nobody = ONE.replace("0001", "0009");
+    let long = "x".repeat(200);
+    let named = [
+        ONE,
+        TWO,
+        &nobody,
+        IN_APP,
+        " ",
+        "../_sessions",
+        "javascript:alert(1)",
+        &long,
+    ];
+    for (n, session) in named.into_iter().enumerate() {
+        let ask = json!({ "title": "T", "question": "Q?", "refs": { "session": session } });
+        let body = json!({ "id": format!("claude-{n:016x}-1"), "ask": ask });
+        let role = ["Authorization: Role engineering"];
+        let said = computer.post("/api/agent/push", &body, &role);
+        assert_eq!(said["version"], 1, "{session}: {said}");
+    }
+    let page = computer.page();
+    let lines = page["inChat"].as_array().unwrap();
+    let ways = lines.iter().map(|line| line["appSession"].as_str());
+    let ways: Vec<_> = ways.collect();
+    let mut expected = [None; 8];
+    expected[0] = Some(IN_APP);
+    assert_eq!(ways, expected, "{page}");
 }
 
 /// One that was open before the program knew of this, and one that the owner has gone on with in a terminal.
