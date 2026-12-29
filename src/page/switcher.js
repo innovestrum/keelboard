@@ -236,7 +236,7 @@ function countWords() {
   const waiting = waitingIn(onlyProject);
   const fresh = onlyProject === null ? undefined : [...cards.values()].find((card) => card.isNew && !isOfShown(card));
   const isRoomy = wide.matches && (onlyProject === null || (!fresh && byId("list").getBoundingClientRect().width >= ROOMY));
-  const text = waiting ? t(isRoomy ? "list.waitingAll" : "list.waitingShort", { n: waiting }) : t("list.nothingShort");
+  const text = waiting ? t(isRoomy ? "list.waitingAll" : "list.waitingShort", { n: waiting }) : t(hasWaits() ? "project.idle" : "list.nothingShort");
   if (onlyProject === null) return [text, ""];
   if (fresh) return [text, t("list.newIn", { name: projectName(projectOf(fresh.ask)) }), fresh];
   // With nothing here the page leads on by itself: `showNothing`.

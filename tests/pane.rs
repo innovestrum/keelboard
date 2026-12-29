@@ -108,7 +108,8 @@ fn the_route_says_what_waits_and_nothing_more_and_a_question_only_to_its_own_ses
     let (status, head, all) = waiting(port, "", &[]);
     assert_eq!((status, &all["projects"]), (200, &shown(&logo, &colour)));
     let fields: Vec<_> = all.as_object().unwrap().keys().collect();
-    assert_eq!(fields, ["language", "projects", "version"]);
+    assert_eq!(fields, ["inChat", "language", "projects", "version"]);
+    assert_eq!(all["inChat"], json!([]));
     assert!(
         head.to_ascii_lowercase()
             .contains("cache-control: no-store"),
@@ -139,40 +140,41 @@ fn the_route_says_what_waits_and_nothing_more_and_a_question_only_to_its_own_ses
 }
 
 #[test]
-fn a_question_of_the_chat_says_where_it_stands_there_and_a_pushed_one_does_not() {
+fn a_question_of_a_dialog_says_where_it_stands_and_a_session_that_waits_in_its_chat_is_no_ask() {
     let home = Home::new();
     let port = home.board();
     let own = [DESIGN, &*from("s1")];
-    let asks = [
-        ("claude-0a-1", json!({}), json!("message")),
-        ("claude-0b-1", json!({ "call": "0c" }), json!("dialog")),
-        ("logo", json!({ "call": "0c" }), Value::Null),
-    ];
-    for (id, refs, _) in &asks {
-        let ask = json!({
-            "title": id, "question": "Which?", "refs": refs, "options": [{ "key": "a", "label": "Yes" }],
-        });
-        post(
-            port,
-            "/api/agent/push",
-            &own,
-            &json!({ "id": id, "ask": ask }),
-        );
+    let in_chat = json!({ "session": "s1", "folder": "shop" });
+    for (id, refs) in [
+        ("claude-0123456789abcdea-1", in_chat.clone()),
+        ("claude-0123456789abcdeb-1", json!({ "call": "0c" })),
+        ("logo", json!({ "call": "0c" })),
+    ] {
+        let ask = json!({ "title": id, "question": "Which?", "refs": refs });
+        let push = json!({ "id": id, "ask": ask });
+        post(port, "/api/agent/push", &own, &push);
     }
+    // The role that nobody has said is only called after the project.
+    let plain = ["Authorization: Role cafe:cafe", &*from("s3")];
+    let ask = json!({ "title": "x", "question": "Which cup?", "refs": in_chat });
+    let push = json!({ "id": "claude-0123456789abcdec-1", "ask": ask });
+    post(port, "/api/agent/push", &plain, &push);
+
     let board = reply(open(at(port), "GET /api/board", &[])).2;
     let mine = waiting(port, "", &own[1..]).2;
-    for (n, (id, _, place)) in asks.iter().enumerate() {
-        let shown = &mine["projects"][0]["asks"][n];
-        assert_eq!(
-            (&shown["title"], &shown["asked"]["in"]),
-            (&json!(id), place)
-        );
-        if !place.is_null() {
-            assert_eq!(shown["asked"]["at"], board["asks"][n]["createdAt"], "{id}");
-        }
-    }
+    let asks = &mine["projects"][0]["asks"];
+    assert_eq!(asks.as_array().unwrap().len(), 2, "{mine}");
+    let since = json!({ "in": "dialog", "at": board["asks"][0]["createdAt"] });
+    assert_eq!(
+        (&asks[0]["asked"], &asks[1]["asked"]),
+        (&since, &Value::Null)
+    );
+    let cup = json!({ "question": "Which cup?", "who": "shop", "project": "cafe" });
+    assert_eq!(mine["inChat"], json!([cup]), "its own the owner sees there");
     let others = waiting(port, "", &[&from("s2")]).2;
     assert!(!others.to_string().contains("asked"), "{others}");
+    let logo = json!({ "question": "Which?", "who": "design", "project": "garden-shop" });
+    assert_eq!(others["inChat"], json!([logo, cup]));
 }
 
 fn poll(port: u16, version: &Value) -> JoinHandle<Reply> {

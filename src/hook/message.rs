@@ -5,7 +5,7 @@
 //! last words, with its options under it, or with one short sentence after it. What it lets through on
 //! purpose: a question further up, one without a question mark, and one in quotation marks or brackets, which
 //! is mostly not the agent's own. What it takes by mistake: a rhetorical question as the last words, and "How
-//! can I help you?". ADR-0024 has the rates on real messages.
+//! can I help you?". ADR-0032 has the rates on real messages.
 
 use std::iter::repeat_n;
 use std::ops::Range;
@@ -15,8 +15,6 @@ use std::ops::Range;
 pub(super) struct Asks {
     /// The last question, or several in a row, on one line.
     pub question: String,
-    /// The paragraphs of the message without it.
-    pub rest: Vec<String>,
     /// Its paragraph from there on, the links that stand alone below, and one that ends the paragraph above.
     pub beside: String,
 }
@@ -34,7 +32,7 @@ const MOST_AFTER: usize = 200;
 
 /// The question at the end of `message`, if there is one.
 pub(super) fn asks(message: &str) -> Option<Asks> {
-    let mut blocks = blocks(message);
+    let blocks = blocks(message);
     let last = blocks.iter().rposition(|block| block.is_said)?;
     let found = question_in(&blocks[last].text).map(|question| (last, question));
     let found = found.or_else(|| {
@@ -56,31 +54,15 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
         beside += "\n";
         beside += text;
     }
-    let block = &mut blocks[at].text;
-    let asked = &block[question.clone()];
+    let asked = &blocks[at].text[question];
     let mark = match asked.lines().skip(1).any(is_item) {
         true => 0,
         false => item_mark(asked),
     };
-    let asked = on_one_line(&asked[mark..]);
-    block.replace_range(question, "");
     Some(Asks {
-        question: asked,
-        rest: texts(blocks),
+        question: on_one_line(&asked[mark..]),
         beside,
     })
-}
-
-/// The paragraphs of a message.
-pub(super) fn paragraphs(message: &str) -> Vec<String> {
-    texts(blocks(message))
-}
-
-fn texts(blocks: Vec<Block>) -> Vec<String> {
-    let texts = blocks.into_iter().map(|block| block.text.trim().to_owned());
-    texts
-        .filter(|text| text.chars().any(char::is_alphanumeric))
-        .collect()
 }
 
 /// A paragraph, a list, or a piece of code.
@@ -334,19 +316,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_rest_of_the_message_stays_in_its_order() {
-        let message = "# Report\n\nOne.\nTwo.\n\n~~~\na\n\n  b\n~~~\nThree. Is it right? Or I undo it.\n\n---\n";
-        let asks = asks(message).unwrap();
-        assert_eq!(asks.question, "Is it right?");
-        let rest = [
-            "# Report",
-            "One.\nTwo.",
-            "~~~\na\n\n  b\n~~~",
-            "Three.  Or I undo it.",
-        ];
-        assert_eq!(asks.rest, rest);
-    }
     #[test]
     fn a_link_beside_the_question_is_told_from_the_others() {
         // One with a label below is the end of the message, and then there is no question.

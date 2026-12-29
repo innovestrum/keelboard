@@ -169,6 +169,24 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .bin.armed { --rim: 11px 5px 5px; right: 0; max-width: 100%; }
 }
 
+/* ---- the sessions that wait in their chats: no asks, so no rows to open ---- */
+
+#waits > p { font-size: 12px; font-weight: 600; }
+#waits > ul { display: grid; gap: var(--s); margin: 0; padding: 0; list-style: none; }
+.wait { display: grid; grid-template-columns: minmax(0, 1fr) auto; justify-items: start; gap: 2px var(--xs); padding: var(--s); border: 1px solid var(--line); border-radius: 8px; line-height: 20px; }
+.wait > :not(.asks, .off) { grid-column: 1 / -1; }
+.wait > p { max-width: 100%; overflow-wrap: anywhere; }
+.wait > .asks { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.wait .chip { margin-right: 6px; vertical-align: 1px; }
+.wait > .little { top: 0; margin: -6px 0 -8px; }
+.wait > .off { position: relative; display: grid; align-self: start; place-items: center; width: 24px; min-height: 20px; margin: 0 -2px 0 0; padding: 0; border: 0; border-radius: 4px; color: var(--muted); }
+.wait > .off .icon { width: 14px; height: 14px; }
+/* A finger gets more of it than shows. */
+.wait > .off::before { position: absolute; inset: -9px -6px -13px -8px; content: ""; }
+.wait > .problem:empty { display: none; }
+#waits .little .caps { display: none; }
+@media (760px <= width < 1000px) { #waits .little .icon { display: none; } }
+
 /* ---- whose asks the list shows ---- */
 
 #roles { display: flex; flex-wrap: wrap; gap: var(--xs); }
@@ -720,6 +738,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
 }
 @media (hover: hover) and (pointer: fine) {
   .little { min-height: 28px; margin: -4px 0; }
+  .wait > .little { margin: 2px 0 0; }
   .little::before { inset: 0; }
   .tight button { min-height: 36px; }
   .keys .tight :is([data-part="next"], [data-part="back"]) { line-height: 26px; }
@@ -807,6 +826,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   .answer { border-top: 1px solid var(--line); background: var(--card); }
   .archive-head { padding: var(--m) var(--side) 0; }
   #archive-table, #archive-empty { margin-inline: var(--side); }
+  #waits { padding: var(--l) var(--side) 0; }
+  #waits > ul { margin-top: var(--xs); }
   #archive-table { width: calc(100% - 2 * var(--side)); }
   #session { padding: var(--l) var(--side) 0; }
   #device { margin: var(--m) var(--side) 0; }
@@ -869,6 +890,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     }
   }
   #list > p { margin: var(--m) 0 var(--xs); }
+  #waits > p { margin: var(--m) 0 var(--xs); padding-inline: var(--s); }
   /* Four rows, and a cut one that says there are more: the asks need the room. */
   #roles { flex: none; max-height: 154px; margin: var(--xs) calc(-1 * var(--m)) 0 calc(-1 * var(--start)); padding: 1px var(--m) 1px var(--start); overflow: hidden auto; scrollbar-width: none; }
   #roles button { padding-inline: calc(var(--s) - 1px); }

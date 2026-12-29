@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use rusqlite::{params, Transaction};
 use serde_json::{json, Value};
 
+use super::in_chat::refuse_in_chat;
 use super::{
     append, check_open, is_id, is_sensitive, is_several, name_auth, option_keys, proposals,
     pushed_version, read_answer, shown_ask, stored_json, str_field, templates, Store,
@@ -125,6 +126,7 @@ fn name_way(doc: &mut Value, input: &AnswerIn) -> Result<()> {
 /// The ask takes an answer, and is the one the owner saw. Returns the version of its last push.
 fn check_seen(tx: &Transaction, live: &Versioned, input: &AnswerIn) -> Result<i64> {
     check_open(live)?;
+    refuse_in_chat(tx, live)?;
     // None can be pushed; one could still come in an archive.
     if is_sensitive(&live.doc) {
         return Err(Error::NeedsPasskey(live.id.clone()));

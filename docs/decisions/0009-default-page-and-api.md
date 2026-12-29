@@ -162,6 +162,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
 | 409 | `stale` | The id now holds another ask than the one in `for` |
 | 409 | `ask_corrected` | The agent has corrected the ask since the version in `askVersion`. `version` has the one of now. It comes before `invalid`: an option that is gone is a sign of the same |
+| 409 | `in_chat` | It waits in the chat of its session, and takes no answer here ([0032](0032-a-question-in-the-chat-is-answered-there.md)) |
 | 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
 | 413 | `too_big` | The body is over its limit, or the answer as stored over 64 KiB, or its `data` over 16 KiB |
@@ -244,7 +245,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 
 ### The marks of a chat (#205)
 
-The hook copies a question from the chat as it is ([0024](0024-every-question-on-the-board.md)), and the board showed its marks: `**Place**`, and a table as lines of `|`.
+The hook copies a dialog's question from the chat as it is ([0018](0018-claude-code-plugin.md)), and the board showed its marks: `**Place**`, and a table as lines of `|`.
 
 - **Drawn in `why`, `context` and an option's `detail`,** on the card and in the archive: `**bold**`, `` `code` ``, headings with `#`, lists with `-`, `*` or numbers, also one in another, and tables. Between two lines of ` ``` ` stands code, as before.
 - **All else stays text:** `*italics*`, quotations, links, pictures, HTML, and the marks in a title, a question, `blocks` and a label. No address in a text becomes a link.
@@ -324,7 +325,7 @@ The owner had typed "explain it better" by hand, and asked for a button that eve
 - **"Explain better" always stands above the title, on the line that says who asks:** so it is where one reads what isn't clear, and says who is to explain it. "The agent that asked explains it again, more simply." is its description, for a pointer and a screen reader. A thumb gets 44 px. Without room beside the text it stands below that: with several projects on a phone, and on a computer where a title with a picture has the text beside it. The column is as wide as the title there, and the time, which gets longer, must not widen it.
 - **Small, 28 px high, but plainly a button:** a grey surface, the frame of "Next ask", and a speech bubble with a question mark in blue. With a faint frame and no surface the owner didn't take it for one. All in blue it would look chosen. After the press, when there is nothing more to press, the surface goes.
 - **For Tab it comes before the title,** as for the eye. Where the page puts the focus on an ask it is on the title, and Tab leads on from there to the options as before. On a page that has just loaded the focus is on no ask: who goes by Tab through the list then comes to the button before the options, and sees the focus on it.
-- **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook an answer as from the chat (0024). There is no kind or field for it.
+- **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook of a dialog an answer as from the chat (0018). There is no kind or field for it.
 - **It goes at once, without "Send":** the owner can't go on with this ask before the agent has. The next ask opens, as after "Later".
 - **What was chosen doesn't go and isn't marked any more.** The agent would take it for the decision, and the next sending would replace the request with it. Words from a template go along if they belong to no option. Else they stay, with the way back to their option. So do a note and words that were made for an older text of the ask.
 - **Pressed by mistake** it can be changed like any answer, until the agent takes it on. The sentence isn't in the note then: with whatever the owner answers, an agent must not read that the question isn't clear.

@@ -16,7 +16,6 @@ const TAIL: u64 = 1 << 20;
 pub(super) struct Line {
     #[serde(rename = "type")]
     kind: String,
-    pub uuid: String,
     /// Of what was said to Claude, and of what its tools gave it: the same for all of a turn.
     #[serde(default, rename = "promptId")]
     prompt: Value,
@@ -30,10 +29,6 @@ pub(super) struct Line {
 }
 
 impl Line {
-    pub fn is_claudes(&self) -> bool {
-        self.kind == "assistant"
-    }
-
     /// Something that somebody said to Claude, and not what a tool gave.
     pub fn is_told(&self) -> bool {
         let is_result = |block: &Value| block["type"] == "tool_result";

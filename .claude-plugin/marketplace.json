@@ -11,7 +11,7 @@
         "path": "plugin",
         "ref": "v0.1.0"
       },
-      "description": "Claude's questions are in the chat and on your keelboard board, and the first answer counts. When Claude Code opens, it downloads its program, 5 to 8 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer"
+      "description": "What Claude needs you to decide is on your keelboard board, which also says which session waits for you in its chat. When Claude Code opens, it downloads its program, 5 to 8 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer"
     }
   ]
 }

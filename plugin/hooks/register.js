@@ -6,8 +6,8 @@ import { linkTo, plain, speaker, taken } from './waiting.js'
 const PANE = 'keelboard'
 const SOON = 1_000
 const LATER = 5_000
-/** The hook that puts a question of the chat on the board begins when the turn is over. */
-const AFTER_TURN = 20_000
+/** What Claude has put up in the last moment of its turn is seen by then. */
+const AFTER_TURN = 2_000
 /** So many asks the pane lists. Past the limits of a drawing Claude Code would show none at all. */
 const MOST = 50
 /** As long as Claude Code keeps a conversation. */
@@ -15,7 +15,7 @@ const KEPT = 30 * 24 * 60 * 60 * 1_000
 /** In the plugin's own store, with the session behind it: the owner has closed the pane there. */
 const CLOSED = 'closed:'
 
-/** In the same way: where in the chat its questions stand, `{ at, links: [[<id of a message or call>, <id of an ask>]] }`. */
+/** In the same way: where in the chat its dialogs stand, `{ at, links: [[<id of a call>, <id of an ask>]] }`. */
 const LINKS = 'links:'
 /** So many of them for each conversation, the newest. */
 const MOST_LINKS = 100
@@ -25,7 +25,7 @@ const DIALOG = 'AskUserQuestion'
 let about = null
 let hasAsked = false
 let session = ''
-/** The last that is known of the board: `{ isUp, projects }`. */
+/** The last that is known of the board: `{ isUp, projects, inChat }`. */
 let seen = null
 let version = null
 let failures = 0
@@ -40,17 +40,8 @@ let isPaneClosed = false
 let hasOwn = false
 /** The turns that run or have just ended, those of subagents too: they ask in the session's name. */
 const turns = new Set()
-/** What has a question on the board, by the id under which Claude Code draws it. It is the same in the next process. */
+/** The dialogs that are on the board, by the id under which Claude Code draws them. It is the same in the next process. */
 let links = new Map()
-/** The main conversation's last turn, once it is over: when, and what Claude has answered. */
-const turn = { over: 0, answer: null }
-/** The messages with which the last turns ended, `{ id, text, over, isLinked }`, the newest first. */
-let ends = []
-/** So many: the hook that puts a question up can be later than the beginning of the next turn. */
-const MOST_ENDS = 3
-/** The message of this turn that was drawn last for the first time, `{ id, text }`, and the ids of all. */
-let last = null
-const drawn = new Set()
 /** The calls that ask in a dialog: the id of each, with its questions. A hook adds to them that they are on the board. */
 const dialogs = new Map()
 /** `/board`, or the longer one if another plugin or a skill of the owner's has that. */
@@ -95,49 +86,17 @@ async function recall($) {
   if (links.size > 0) $.ui.invalidate('ui.render')
 }
 
-/** When the turn is over and its last message is drawn, whichever comes first. */
-function noteEnd() {
-  if (!last?.text || !turn.answer?.endsWith(last.text)) return
-  // It is drawn often. But one turn can also end twice with the same message, and with another box of the app.
-  if (ends[0]?.id === last.id && ends[0].over === turn.over) return
-  const others = ends.filter(({ id }) => id !== last.id)
-  ends = [{ ...last, over: turn.over }, ...others].slice(0, MOST_ENDS)
-}
-
-/** The id under which this question is drawn, if that is known by now. */
-function placeOf({ question, asked }) {
-  if (asked.in === 'dialog') {
-    return [...dialogs].findLast(([, texts]) => texts.some((text) => text.startsWith(question)))?.[0]
-  }
-  const said = ends.find(({ text }) => text.includes(question))
-  if (said) return said.id
-  // Its words stand only in the app's box, or with marks between them. The hook has put it up after the end of its
-  // turn, so an older one is of an earlier turn.
-  const [end] = ends
-  return end?.over === turn.over && asked.at >= end.over && !end.isLinked ? end.id : undefined
-}
-
-/** Puts the link at each question that has come to the board from this chat. */
+/** Puts the link at each dialog that has come to the board from this chat. */
 async function link($) {
-  const found = new Map()
-  for (const ask of ownOnes().filter(({ asked }) => asked)) {
-    const place = placeOf(ask)
-    const other = found.get(place)
-    // Of several in one dialog the first. At a message the newest: it has taken the place of the one before.
-    if (place && (!other || (ask.asked.in === 'message' && ask.asked.at > other.asked.at))) found.set(place, ask)
+  const before = links.size
+  for (const { id, question, asked } of ownOnes()) {
+    // One that waits in the chat is no ask, and an older board says so of some.
+    if (asked?.in !== 'dialog') continue
+    const place = [...dialogs].findLast(([, texts]) => texts.some((text) => text.startsWith(question)))?.[0]
+    // Of several in one dialog the first.
+    if (place && !links.has(place)) links.set(place, id)
   }
-  const isNew = ([place, { id, asked }]) => {
-    if (!links.has(place)) return true
-    const end = ends.find((one) => one.id === place)
-    return links.get(place) !== id && asked.in === 'message' && asked.at >= end?.over
-  }
-  const added = [...found].filter(isNew)
-  if (added.length === 0) return
-  for (const [place, { id }] of added) {
-    links.set(place, id)
-    const end = ends.find((one) => one.id === place)
-    if (end) end.isLinked = true
-  }
+  if (links.size === before) return
   $.ui.invalidate('ui.render')
   await keepLinks($)
 }
@@ -147,14 +106,6 @@ async function keepLinks($) {
   const [key, mine] = [LINKS + session, links]
   const at = await prune($)
   await $.store.set(key, { at, links: [...mine].slice(-MOST_LINKS) })
-}
-
-/** How far the words above the link stand in, in cells. */
-function insetOf({ surface, component }) {
-  // Behind a bullet.
-  if (surface === 'terminal') return 2
-  // TODO(#255): the app's 4 px, `--cds-assistant-message-text-inset`, for its paragraphs only. Goes when it changes that.
-  return surface === 'desktop' && component === 'AssistantMessage' ? 0.5 : 0
 }
 
 /** Claude Code's own drawing with the link below, or without one as it is. */
@@ -168,7 +119,8 @@ async function withLink($, e, next) {
     children: [
       theirs,
       Box({
-        paddingLeft: insetOf(e),
+        // The words above it stand behind a bullet there.
+        paddingLeft: e.surface === 'terminal' ? 2 : 0,
         children: [Text({ dimColor: true, children: [Link({ href: linkTo(about.board, ask), label: say('pane.link') })] })],
       }),
     ],
@@ -246,13 +198,13 @@ async function look($, mine) {
       return
     }
     if (reply.refused) throw new Error('the board says ' + reply.refused)
-    const projects = taken(reply)
+    const waiting = taken(reply)
     failures = 0
     version = reply.version
     isDue = false
     // A board that is started elsewhere can speak another one than the program knows of.
     about.language = reply.language
-    show($, { isUp: true, projects })
+    show($, { isUp: true, ...waiting })
     hasOwn = ownOnes().length > 0
     await link($).catch(() => {})
   } catch {
@@ -277,9 +229,6 @@ async function look($, mine) {
 /** The process is at another conversation now. */
 async function moveTo($, { session_id: id, source }) {
   session = id
-  turn.answer = null
-  last = null
-  ends = []
   // A fork begins with all that was said before.
   if (source !== 'fork') links = new Map()
   if (!about) return
@@ -320,6 +269,18 @@ async function prune($) {
   return now
 }
 
+/** The other sessions that wait in their chats. There is nothing to do about that on the board but to go there. */
+function inChat(those, { Box, Text, line }) {
+  if (those.length === 0) return []
+  const rows = those.map(({ question, who, project }) =>
+    Box({
+      flexDirection: 'column',
+      children: [Text({ maxLines: 3, children: [question] }), line([project, who].filter(Boolean).join(' · '), { dimColor: true, size: 'caption' })],
+    }),
+  )
+  return [Box({ flexDirection: 'column', rowGap: 'xs', children: [line(say('chat.name'), { dimColor: true, size: 'caption' }), ...rows] })]
+}
+
 export function register(on) {
   on('session.start', ($, e, next) => {
     // Beside the start, which waits for nothing of it.
@@ -340,20 +301,7 @@ export function register(on) {
   // While Claude works, something can go up at any moment. Else nothing is asked with the pane closed.
   on('turn.start', ($, e, next) => {
     turns.add(e.turnId)
-    if (!e.agentId) {
-      turn.answer = null
-      last = null
-    }
     watch($)
-    return next(e)
-  })
-
-  // Before the hook that puts the question up, which gets the same message.
-  on('classic.Stop', async ($, e, next) => {
-    turn.over = await $.clock.now()
-    turn.answer = plain(e.last_assistant_message)
-    noteEnd()
-    $.clock.after(1, () => link($).catch(() => {}))
     return next(e)
   })
 
@@ -389,19 +337,6 @@ export function register(on) {
       await keepClosed($)
     }
     return closed
-  })
-
-  on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
-    const { requestId: id } = e
-    if (!drawn.has(id) || id === last?.id) {
-      const isNew = !drawn.has(id)
-      drawn.add(id)
-      last = { id, text: plain(e.props.text) }
-      noteEnd()
-      // The question can be on the board by now.
-      if (isNew && turn.answer) $.clock.after(1, () => link($).catch(() => {}))
-    }
-    return withLink($, e, next)
   })
 
   // The dialog itself says where it is, too. What stays of it in the chat is the answer.
@@ -447,7 +382,7 @@ export function register(on) {
     const all = waits()
     const count = all.length
     const drawn = new Set(all.slice(0, MOST))
-    const summary = count ? say('list.waitingAll', { n: count }) : say('list.nothingShort')
+    const summary = count ? say('list.waitingAll', { n: count }) : seen.inChat.length ? say('list.empty') : say('list.nothingShort')
     if (e.props.placement === 'widget') return line(summary)
 
     return Box({
@@ -483,6 +418,7 @@ export function register(on) {
             ],
           }),
         ),
+        ...inChat(seen.inChat.slice(0, MOST - drawn.size), { Box, Text, line }),
         ...(count > MOST ? [line(say('pane.more', { n: count - MOST }), { dimColor: true })] : []),
       ],
     })

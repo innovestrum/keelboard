@@ -1,4 +1,4 @@
-//! The answers to what Claude has put on the board itself (ADR-0024): with `push`, as a template or as a rule. The
+//! The answers to what Claude has put on the board itself (ADR-0032): with `push`, as a template or as a rule. The
 //! ask stays Claude's, to settle or to withdraw. A hook only waits in the background and wakes the session once the
 //! owner has done something, so that Claude doesn't have to think of waiting.
 
@@ -12,11 +12,12 @@ use serde_json::{json, Value};
 
 use super::{
     cut, is_from_the_page, is_starting, joined, later, once_it_runs, put_off_by_owner, read_own,
-    record_of, with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, PREFIX, START,
+    record_of, with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, START,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
-use crate::session::{self, leave, left, wait_alone, Claude, Stays};
+use crate::model::is_of_hook;
+use crate::session::{wait_alone, Claude, Stays};
 use crate::wake;
 
 /// The hook of the turn before may be about to end.
@@ -54,7 +55,6 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
         unnoted: Vec::new(),
         is_opened: call.event == "SessionStart",
         found: Vec::new(),
-        left: (call.event != "SessionStart").then(|| left(&call.session)),
         session: call.session.clone(),
     };
     let mut cursor = None;
@@ -65,7 +65,7 @@ pub fn answers(input: impl Read, wait: Duration) -> Result<String, Left> {
             return Err(Left::TimeOver);
         }
         // It would only lie in the queue there, and be gone with the session.
-        if waiting.left.is_some() && waiting.is_untouched() {
+        if !waiting.is_opened && waiting.is_untouched() {
             thread::sleep(PAUSE.min(left));
             // What has come meanwhile, or was there before, is all new then.
             cursor = None;
@@ -146,9 +146,6 @@ struct Waiting {
     /// What the board was told that Claude gets. Without a reply to that Claude hasn't got it.
     sent: Vec<OwnAsk>,
     session: String,
-    /// The questions of the chat that were on the board when the session was opened again, by their ids: the hooks that
-    /// had put them up are gone. Known from the first reply of the board, before there can be another one.
-    left: Option<Vec<String>>,
     /// Put off, and that couldn't be noted. Told, it would be told again at the end of each turn.
     unnoted: Vec<String>,
     /// The session has just been opened again, and the board not yet asked.
@@ -168,21 +165,7 @@ impl Waiting {
         let (cursor, own) = self.client.own_asks(since, limit)?;
         self.is_reached = true;
         let mut own = own.ok_or(Left::Older)?;
-        let left = self.left.get_or_insert_with(|| {
-            let ids = own.iter().map(|ask| ask.id.clone());
-            let left: Vec<_> = ids.filter(|id| has_its_own_hook(id)).collect();
-            if let Err(e) = leave(&self.session, &left) {
-                eprintln!("keelboard: the hooks after this one won't wait for {left:?}: {e}");
-            }
-            left
-        });
-        let session = &self.session;
-        // Also what a hook has left since this one began.
-        let left_since = session::left(session);
-        let is_left = |id: &String| left.contains(id) || left_since.contains(id);
-        let is_ours = |id: &String| is_left(id) || Stays::of(session, id).is_some();
-        // The hook of one that was taken over waited for another session.
-        own.retain(|ask| !has_its_own_hook(&ask.id) || ask.taken || is_ours(&ask.id));
+        own.retain(|ask| !is_of_hook(&ask.id) || ask.taken || self.is_left(ask));
         if own.is_empty() {
             return Err(Left::NothingOpen);
         }
@@ -219,6 +202,16 @@ impl Waiting {
             true => Seen::Nothing(cursor),
             false => Seen::News(texts.join(" ")),
         })
+    }
+
+    /// Whether nobody else waits for this ask of a hook: its dialog has left it, or it is a question out of a message, for
+    /// which an older program has let the owner answer here.
+    fn is_left(&self, ask: &OwnAsk) -> bool {
+        let is_from_message = || {
+            let read = read_own(&self.client, &ask.id).ok().flatten();
+            read.is_some_and(|read| read["ask"]["refs"]["call"].is_null())
+        };
+        Stays::of(&self.session, &ask.id).is_some() || (is_decided(ask) && is_from_message())
     }
 
     /// What the owner has decided and the session hasn't got.
@@ -264,7 +257,7 @@ impl Waiting {
     fn is_to_lock(&self, ask: &OwnAsk) -> bool {
         let is_left = || Stays::of(&self.session, &ask.id).is_some();
         let was_there = self.found.iter().any(|found| is_same(found, ask));
-        !was_there && !ask.taken && has_its_own_hook(&ask.id) && is_left()
+        !was_there && !ask.taken && is_of_hook(&ask.id) && is_left()
     }
 
     /// Locks what the owner has said to a question of the chat that they had put off, as its own hook would have: Claude
@@ -331,19 +324,6 @@ fn is_decided(ask: &OwnAsk) -> bool {
 /// With the same answer, or removed.
 fn is_same(one: &OwnAsk, other: &OwnAsk) -> bool {
     (&one.id, one.answer_version) == (&other.id, other.answer_version)
-}
-
-/// Whether the id is one that the hooks for Claude's questions in the chat give: `claude-`, 16 hex digits and a number.
-pub(super) fn has_its_own_hook(id: &str) -> bool {
-    let rest = id
-        .strip_prefix(PREFIX)
-        .and_then(|rest| rest.split_once('-'));
-    rest.is_some_and(|(hash, n)| {
-        hash.len() == 16
-            && hash.bytes().all(|b| b.is_ascii_hexdigit())
-            && !n.is_empty()
-            && n.bytes().all(|b| b.is_ascii_digit())
-    })
 }
 
 /// What Claude reads about one ask. `None` if the answer isn't known to be the owner's until they confirm it on the

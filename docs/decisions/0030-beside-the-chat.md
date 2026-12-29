@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-27, [after the trial in their app](https://github.com/innovestrum/keelboard/issues/235#issuecomment-8130588351))
 - Issue: #235. The owner there (voice calls, 2026-12-27): on a prototype in their app, "Let's test it for real at once. Well, it is useful, it is needed"; and on the line above the message box, "Yes, add such a band. Because now one can't see at all where the question leads"; and on the link in the chat (2026-12-27), "We should leave a short link to the question on the board somewhere in the chat"
 - Builds on: [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0025](0025-one-board-for-all-projects.md), [0026](0026-roles-and-sessions.md)
+- Changed by [0032](0032-a-question-in-the-chat-is-answered-there.md) (owner, 2026-12-29, #305): a question at the end of a message is answered in the chat. So it has no line above the message box and no link at the message, only a dialog has one. The pane names the other sessions that wait so, below the asks
 - Changes: 0018 has only commands of ours in the plugin, and now it has a module too. Two routes beside those of [0009](0009-default-page-and-api.md)
 
 ## Context
@@ -13,7 +14,7 @@ A question that waits on the board shows in its own chat, folded away in the des
 
 - **A pane, "Board",** opens by itself beside the chat, with all that waits, by project, and who asks. `/board` brings it back at no cost in tokens. In a terminal narrower than 144 columns Claude Code holds it back until `/board`.
 - **A line above the message box,** while a question of this very session waits: its text and a link to it, or how many there are and a link to the first. It is there with the pane closed too.
-- **A short link in the chat,** "On the board ↗", below each question of the chat that is on the board. It leads to the ask, and into the archive once that is answered, and it stays there with the pane closed and in the next process.
+- **A short link in the chat,** "On the board ↗", below each dialog of the chat that is on the board. It leads to the ask, and into the archive once that is answered, and it stays there with the pane closed and in the next process.
 - **It only reads.** No button answers: a program would answer for the owner ([0010](0010-tools-first.md), [0020](0020-trace-of-an-answer.md)). Claude gets nothing of it, and texts of asks are plain text without control characters or signs that turn the direction around.
 
 ### Where the board is
@@ -33,20 +34,18 @@ What the pane shows and nothing else: the board's language, and for each project
 
 ### When it asks
 
-One request is held for both the pane and the line. With the pane closed, or in a terminal behind the tab of another one, there is one only while Claude or a subagent works, for 20 s after that, because the hook that puts a question up begins when the turn is over, and as long as a question of the session waits, also while the board is off. Otherwise nothing is asked. Whether the pane is behind another in the desktop app, Claude Code's documentation doesn't say, so there it goes on asking.
+One request is held for both the pane and the line. With the pane closed, or in a terminal behind the tab of another one, there is one only while Claude or a subagent works, for 2 s after that, and as long as a question of the session waits, also while the board is off. Otherwise nothing is asked. Whether the pane is behind another in the desktop app, Claude Code's documentation doesn't say, so there it goes on asking.
 
 A session that has a set role or a token (`KEELBOARD_ROLE_NAME`, `KEELBOARD_TOKEN_FILE`) isn't known to the board ([0026](0026-roles-and-sessions.md)), so it has the pane and never the line.
 
 ### The link in the chat
 
-Claude Code asks a module how to draw each message, and lets it put something of its own below Claude Code's drawing. So the message keeps its look, its Markdown and what is copied of it, and Claude gets nothing of the link.
+Claude Code asks a module how to draw each message, and lets it put something of its own below Claude Code's drawing. So what it draws keeps its look, and Claude gets nothing of the link. TODO(#255): the owner's look in the real app, below a dialog's answer, is still to come. This goes when they have looked.
 
-In the app the link below a message stands in by half a cell, for the app gives its own paragraphs 4 px: -0.1 to +0.8 px off the text in a replica in Chrome (app 20.5529.0). TODO(#255): the owner's look in the real app, also below a dialog's answer, which has no inset of ours, is still to come. This goes when they have looked.
-
-- **Which question is on the board** the route says: an ask of the caller's own session that a hook has put up has `asked`, with `in`, `message` or `dialog`, and `at`, when. One that Claude has pushed has none, for Claude names it with its link itself.
-- **Which message it is** the module finds out: of those with which the last three turns ended, the one with the question's words. If they stand only in the app's box, it is the message of the turn that has just ended, if this end has given it no link yet and the ask is newer than that end. That takes the board's clock for the same as Claude Code's: with one in Docker whose clock lags, such a question has no link. For a dialog it is the call with these questions, and the link stands below its answer; of several questions the first has it. In doubt there is no link.
-- **What it has found it keeps** in its store, for each conversation the newest 100, for as long as "closed" below. The id of a message is the same in the next process.
-- **The hook's line "Also on the board: …" stays:** the hook can't know whether anything is drawn, and there is no link in an older Claude Code, with the switch off or in `claude -p`.
+- **Which question is on the board** the route says: an ask of the caller's own session that a hook has put up has `asked`, with `in`, `dialog`, and `at`, when. One that Claude has pushed has none, for Claude names it with its link itself.
+- **Which dialog it is** the module finds out: the call with these questions. The link stands below its answer; of several questions the first has it. In doubt there is no link.
+- **What it has found it keeps** in its store, for each conversation the newest 100, for as long as "closed" below. The id of a call is the same in the next process.
+- **The hook's line in the dialog, "Also on the board: …", stays:** the hook can't know whether anything is drawn, and there is no link in an older Claude Code, with the switch off or in `claude -p`.
 
 ### `GET /open`
 
@@ -80,5 +79,5 @@ The desktop app draws a link only to `https` and to `http://localhost`. To a bro
 ## Compliance
 
 - `tests/pane.rs`: what the route says and what not, the wait, the ways to the board, the switches, and that the words which the module asks for are there in each language. `tests/home.rs` and `tests/door.rs` send all their visitors to the route, and `tests/home.rs` has `/open`.
-- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not, and which message gets a link and which none. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
+- `plugin/tests/` drives the module with Claude Code's test kit, in the job `plugin`, without a sign-in: each app's drawing, hostile texts, when it asks and when not, and which dialog gets a link. A review refuses in it any other request than this one, and any text of an ask outside `plain`.
 - **By hand after a change of the module:** that the pane opens by itself and what it looks like, in a terminal and in the app. The kit doesn't show either.

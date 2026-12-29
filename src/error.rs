@@ -146,6 +146,9 @@ pub enum Error {
         name: String,
         known: Vec<String>,
     },
+    /// The owner may have to do something first, elsewhere, and only that session knows (ADR-0032).
+    #[error("{0} waits in the chat of its session, and is answered there. What the owner is to decide here is an ask of its own")]
+    InChat(String),
     /// Such an ask changes the project's set of templates, and nobody's word for the owner's is enough for that.
     #[error("{0} changes the project's templates: only the owner's own answer on the board's page counts")]
     OnlyOnPage(String),
@@ -218,6 +221,7 @@ impl Error {
         | Error::ReplacesChanged(id)
         | Error::UnknownFile { id, .. }
         | Error::OnlyOnPage(id)
+        | Error::InChat(id)
         | Error::UnknownTemplate { id, .. } = &mut self
         {
             *id = short_id(id).to_owned();

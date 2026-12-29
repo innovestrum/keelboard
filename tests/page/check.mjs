@@ -28,6 +28,7 @@ import { sessionChecks } from "./session.mjs";
 import { severalChecks } from "./several.mjs";
 import { sittingChecks } from "./sitting.mjs";
 import { cardOf, part, templateChecks } from "./templates.mjs";
+import { waitsChecks } from "./waits.mjs";
 import { wakeChecks } from "./wake.mjs";
 
 const replies = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
@@ -3633,6 +3634,8 @@ Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sen
 Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
 
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
+
+Object.assign(checks, waitsChecks({ browser, board, push, fresh, seconds, size }));
 
 Object.assign(checks, wakeChecks({ browser, push, fresh, sendAll, seconds, size }));
 

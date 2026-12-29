@@ -1702,32 +1702,116 @@ fn an_ended_ask_stays_seven_days_and_everything_else_as_long_as_it_takes() {
     assert_eq!(left, ["removed", "answered", "waiting"]);
 }
 
-/// What nobody would hear an answer to. The owner may have said something in the moment before, and that counts.
+/// As the plugin's hook puts it up for a message that ends with a question.
+fn in_chat(session: &str) -> Value {
+    let mut asked = ask(&ENG, T1);
+    asked["refs"] = json!({ "session": session });
+    asked
+}
+
+const IN_CHAT: &str = "claude-0123456789abcdef-1";
+
+/// It may take a step elsewhere first, and only its session knows. So nobody's word is an answer to it here.
 #[test]
-fn the_board_takes_a_question_back_only_while_the_owner_has_said_nothing() {
-    let (mut s, _) = store_at(DAY_0);
-    for id in ["untouched", "later", "answered", "corrected"] {
-        s.push(&ENG, id, ask(&ENG, T1), None).unwrap();
-    }
-    s.answer_ask("later", answer(Some("later"), "", T1))
+fn what_waits_in_the_chat_of_its_session_is_neither_answered_nor_taken_here() {
+    let mut s = store();
+    let there = ["old", "new"];
+    let (old, new) = (at(&ENG, "old", &there), at(&ENG, "new", &there));
+    s.push(&old, IN_CHAT, in_chat("old"), None).unwrap();
+    let mut dialog = in_chat("old");
+    dialog["refs"]["call"] = "0123".into();
+    s.push(&old, "claude-0123456789abcdee-1", dialog, None)
         .unwrap();
-    s.answer_ask("answered", answer(Some("a"), "", T1)).unwrap();
-    let mut other = ask(&ENG, T1);
-    other["title"] = "Another".into();
-    s.push(&ENG, "corrected", other, Some(1)).unwrap();
-    for id in ["later", "answered"] {
-        let refused = s.give_up(id, 1, "gone").unwrap_err();
-        assert!(matches!(refused, Error::Answered { .. }), "{id}: {refused}");
+    let later = Relayed {
+        later: true,
+        ..relayed(IN_CHAT, None, "Tomorrow")
+    };
+    let given = |s: &mut Store, choice| s.answer_ask(IN_CHAT, answer(choice, "Blue", T1));
+    for refused in [
+        given(&mut s, Some("a")).map(drop),
+        given(&mut s, Some("later")).map(drop),
+        given(&mut s, None).map(drop),
+        s.relay(&old, relayed(IN_CHAT, Some("a"), "Yes")).map(drop),
+        s.relay(&old, later.clone()).map(drop),
+        s.take(&new, Some(IN_CHAT)).map(drop),
+    ] {
+        assert!(matches!(refused, Err(Error::InChat(_))), "{refused:?}");
     }
-    assert!(s.give_up("corrected", 1, "gone").is_err());
-    s.give_up("untouched", 1, "gone").unwrap();
+    let all = s
+        .answer_all(vec![(IN_CHAT.into(), answer(Some("a"), "", T1))])
+        .unwrap();
+    assert!(matches!(all[0].1, Err(Error::InChat(_))));
+    assert!(s.answer(IN_CHAT).unwrap().is_none());
+    let taken = s.take(&new, None).unwrap();
+    assert_eq!(taken.len(), 1, "what a dialog asks is an ask");
+    assert_eq!(s.whose(IN_CHAT).unwrap().unwrap().session.unwrap(), "old");
+    // Nor does it come back with a "later" once it was taken off.
+    s.withdraw(&old, IN_CHAT, 1, "over").unwrap();
+    let back = s.relay(&old, later).unwrap_err();
+    assert!(matches!(back, Error::InChat(_)), "{back}");
+}
+
+#[test]
+fn what_waits_in_the_chat_is_gone_at_once_if_the_owner_takes_it_off() {
+    let mut s = store();
+    let old = at(&ENG, "old", &["old"]);
+    s.push(&old, IN_CHAT, in_chat("old"), None).unwrap();
+    let cursor = s.owner_cursor(&old).unwrap();
+    s.remove(IN_CHAT, None).unwrap();
+    assert!(s.ask(IN_CHAT).unwrap().is_none());
+    assert!(s.unsettled(&old).unwrap().is_empty());
+    assert_eq!(s.owner_cursor(&old).unwrap(), cursor, "no news for anybody");
+    let last = s.events_since(0, 100).unwrap().pop().unwrap();
+    assert_eq!((&*last.kind, &*last.actor), ("ask.deleted", "owner"));
+}
+
+/// The days count from the last that anybody did to it. What the owner has put off or answered with an older program, and
+/// what an agent has asked or corrected itself, never goes so.
+#[test]
+fn what_waits_in_the_chat_goes_after_three_days_and_no_ask_does() {
+    let (mut s, set) = store_at(DAY_0);
+    let id = |n: u8| format!("claude-0123456789abcd{n:02}-1");
+    let [untouched, options, later, answered, dialog, corrected] = [1, 2, 3, 4, 5, 6].map(id);
+    let old = at(&ENG, "old", &[]);
+    for id in [&untouched, &options] {
+        s.push(&old, id, in_chat("old"), None).unwrap();
+    }
+    // Without its session it is an ask, and takes a "later".
+    for id in [&later, &answered, &corrected] {
+        s.push(&old, id, ask(&ENG, T1), None).unwrap();
+    }
+    for id in [&later, &answered] {
+        s.answer_ask(id, answer(Some("later"), "Hm", T1)).unwrap();
+        s.push(&old, id, in_chat("old"), Some(1)).unwrap();
+    }
+    let input = AnswerIn {
+        ask_version: 2,
+        ..answer(Some("a"), "", T1)
+    };
+    s.answer_ask(&answered, input).unwrap();
+    let mut asked = in_chat("old");
+    asked["refs"]["call"] = "0123".into();
+    s.push(&old, &dialog, asked, None).unwrap();
+    s.push(&old, "own", in_chat("old"), None).unwrap();
+    set("2026-12-02T10:00:00.000Z");
+    let mut with_options = in_chat("old");
+    with_options["refs"]["hookVersion"] = "2".into();
+    s.push(&old, &options, with_options, Some(1)).unwrap();
+
+    for (now, gone) in [
+        ("2026-12-04T09:59:59.999Z", &[][..]),
+        ("2026-12-04T10:00:00.000Z", &[&untouched]),
+        ("2026-12-05T10:00:00.000Z", &[&untouched, &options]),
+        ("2026-12-10T10:00:00.000Z", &[&untouched, &options]),
+    ] {
+        set(now);
+        s.give_up_old().unwrap();
+        let withdrawn = s.list(None, Some("withdrawn")).unwrap();
+        let ids: Vec<_> = withdrawn.iter().map(|ask| &ask.id).collect();
+        assert_eq!(ids, gone, "{now}");
+    }
     let last = s.events_since(0, 100).unwrap().pop().unwrap();
     assert_eq!((&*last.kind, &*last.actor), ("ask.withdrawn", "@board"));
-    let status = |id: &str| s.ask(id).unwrap().unwrap().doc["status"].clone();
-    assert_eq!(status("untouched"), "withdrawn");
-    for id in ["later", "answered", "corrected"] {
-        assert_eq!(status(id), "open", "{id}");
-    }
 }
 
 #[test]
@@ -5550,7 +5634,7 @@ fn a_question_that_was_taken_is_out_of_reach_for_the_chat_it_was_asked_in() {
     let there = ["old", "new"];
     let (old, new) = (at(&ENG, "old", &there), at(&ENG, "new", &there));
     let mut asked = ask(&ENG, T1);
-    asked["refs"] = json!({ "session": "old" });
+    asked["refs"] = json!({ "session": "old", "call": "0123" });
     let id = "claude-0123456789abcdef-1";
     s.push(&old, id, asked, None).unwrap();
     s.push(&old, "pushed", ask(&ENG, T1), None).unwrap();

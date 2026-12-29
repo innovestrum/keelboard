@@ -1,5 +1,5 @@
 {
-  "description": "Starts the board of this computer, and has Claude's own questions of every project there as well as in the chat, where the first answer counts. The module shows beside the chat what waits on the board",
+  "description": "Starts the board of this computer, and has Claude's dialogs of every project there as well as in the chat, where the first answer counts, and which sessions wait in their chats. The module shows beside the chat what waits on the board",
   "modules": ["./register.js"],
   "hooks": {
     "SessionStart": [
@@ -97,11 +97,6 @@
             "type": "command",
             "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook chat-went-on",
             "timeout": 40
-          },
-          {
-            "type": "command",
-            "command": "exec sh \"${CLAUDE_PLUGIN_ROOT}/run.sh\" hook say-where",
-            "timeout": 20
           },
           {
             "type": "command",

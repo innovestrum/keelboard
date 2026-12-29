@@ -27,6 +27,7 @@ mod answers;
 mod drafts;
 mod ending;
 mod files;
+mod in_chat;
 mod lengths;
 mod marks;
 mod problems;
@@ -39,7 +40,6 @@ mod whose;
 
 pub use crate::templates::file::MAX_TEMPLATE_BYTES;
 pub use answers::{MAX_ANSWER_DATA_BYTES, MAX_WORDS_CHARS};
-pub(crate) use ending::Passing;
 pub use ending::{MAX_REMARK_CHARS, MEMORY_DAYS};
 use files::NewFile;
 pub use rules::MAX_RULE_CHARS;
@@ -792,6 +792,12 @@ impl Store {
     /// The owner takes an open ask off the board. `removedAt` is the record, and stays when its role
     /// acknowledges it. The answer goes; a removal is never handed to an agent as an answer.
     pub fn remove(&mut self, id: &str, auth: Option<OwnerAuth>) -> Result<Versioned> {
+        let live = shown_ask(&self.conn, id)?;
+        if self.is_in_chat(&live)? {
+            check_open(&live)?;
+            // Its session has nothing to settle, and no use for the news.
+            return self.dismiss(live);
+        }
         let now = self.now();
         let tx = self.conn.transaction()?;
         let live = shown_ask(&tx, id)?;

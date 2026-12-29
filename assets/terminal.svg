@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 662" width="460" height="662" role="img" aria-labelledby="t d">
   <title id="t">You answer on the board, and the chat goes on</title>
-  <desc id="d">1: Claude Code in a terminal. In the chat the agent asks, do we keep guest orders? Below it is a link, on the board. A pane at the right shows the two asks that wait, from two projects, and a line above the message box says that this one waits on the board. 2: You press the link, and on the board you write, keep them. 3: The line is gone, one ask waits, and the agent goes on: good, I keep them and repair them.</desc>
+  <desc id="d">1: Claude Code in a terminal. The agent has put an ask on the board and says so in the chat: do we keep guest orders? Below it is the link, on the board. A pane at the right shows the two asks that wait, from two projects, and a line above the message box says that this one waits on the board. 2: You press the link, and on the board you choose, keep them. 3: The line is gone, one ask waits, and the agent goes on: good, I keep them and repair them.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
       <stop offset="0" stop-color="#1d2e51"/>
@@ -81,7 +81,7 @@
   <path d="M222,338 L230,346 L238,338" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
   <path class="s2" d="M222,338 L230,346 L238,338" fill="none" stroke="#f0bd68" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- ===== 2: the board. Without the app's buttons the question has no options there, so the answer is in words ===== -->
+  <!-- ===== 2: the board, with the option that you choose ===== -->
   <rect x="10" y="352" width="440" height="94" rx="14" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
   <rect class="s2" x="10" y="352" width="440" height="94" rx="14" fill="#f0bd68" fill-opacity=".1" stroke="#f0bd68" stroke-width="3"/>
   <circle cx="32" cy="375" r="12" fill="#f0bd68"/>
@@ -89,7 +89,9 @@
   <text x="52" y="381" font-size="18" class="b owner">You answer on the board</text>
   <rect x="24" y="396" width="318" height="38" rx="9" fill="#263963" stroke="#4d6592" stroke-width="2"/>
   <rect class="pick" x="24" y="396" width="318" height="38" rx="9" fill="#f0bd68" fill-opacity=".16" stroke="#f0bd68" stroke-width="2"/>
-  <text x="38" y="421" font-size="17">Keep them</text>
+  <circle cx="44" cy="415" r="8" fill="none" stroke="#b9c8e2" stroke-width="2"/>
+  <circle class="pick" cx="44" cy="415" r="4.500" fill="#f0bd68"/>
+  <text x="62" y="421" font-size="17">Keep them</text>
   <rect x="354" y="396" width="82" height="38" rx="19" fill="#f0bd68"/>
   <text x="395" y="421" font-size="17" text-anchor="middle" class="b ink">Send</text>
 

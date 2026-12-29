@@ -65,6 +65,21 @@ pub(crate) fn slug(name: &str) -> String {
     name[..name.len().min(32)].trim_end_matches('-').to_owned()
 }
 
+/// Every ask that a hook of the plugin puts up has an id that begins with it.
+pub(crate) const HOOK_PREFIX: &str = "claude-";
+
+/// Whether the id is one that the hooks for Claude's questions in the chat give: `claude-`, 16 hex digits and a number.
+pub(crate) fn is_of_hook(id: &str) -> bool {
+    let rest = short_id(id).strip_prefix(HOOK_PREFIX);
+    let rest = rest.and_then(|rest| rest.split_once('-'));
+    rest.is_some_and(|(hash, n)| {
+        hash.len() == 16
+            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            && !n.is_empty()
+            && n.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
 /// The ask's id as its own project writes it.
 pub(crate) fn short_id(id: &str) -> &str {
     id.split_once(OF).map_or(id, |(_, short)| short)
@@ -227,6 +242,13 @@ impl Versioned {
     /// Its role is still working on it: agents may read it, for the owner it doesn't exist.
     pub fn is_draft(&self) -> bool {
         self.doc.get("status").and_then(Value::as_str) == Some("draft")
+    }
+
+    /// The question at the end of a message in a session's chat, as the plugin's hook puts it up. What a dialog there
+    /// asks names its `call`, and a correction by an agent wouldn't have the hook's `session`.
+    pub(crate) fn is_from_message(&self) -> bool {
+        let refs = &self.doc["refs"];
+        is_of_hook(&self.id) && refs["session"].is_string() && refs["call"].is_null()
     }
 }
 

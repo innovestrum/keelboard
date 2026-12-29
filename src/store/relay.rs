@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::answers::{check_chosen, put_answer, put_choices, MAX_WORDS_CHARS};
 use super::ending::{change, log, refuse_answered, refuse_settled, remark, MAX_REMARK_CHARS};
+use super::in_chat::refuse_in_chat;
 use super::whose::{own_ask, take_on, whose};
 use super::{check_open, check_version, is_sensitive, proposals, read_answer, str_field, Store};
 use crate::asker::{Asker, Whose};
@@ -49,6 +50,7 @@ impl Store {
             refuse_settled(&live, before.as_ref())?;
         }
         check_open(&live)?;
+        refuse_in_chat(&tx, &live)?;
         proposals::refuse_elsewhere(&tx, &live.id)?;
         refuse_answered(&tx, &live)?;
         refuse_reopened(&tx, before.as_ref(), &live.id)?;
@@ -176,6 +178,7 @@ fn check_put_off(
     if !is_back {
         check_open(live)?;
     }
+    refuse_in_chat(tx, live)?;
     if is_sensitive(&live.doc) {
         return Err(Error::NeedsPasskey(live.id.clone()));
     }

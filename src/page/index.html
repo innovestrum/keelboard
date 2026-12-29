@@ -23,6 +23,7 @@
 <script src="/projects.js" defer></script>
 <script src="/roles.js" defer></script>
 <script src="/switcher.js" defer></script>
+<script src="/waits.js" defer></script>
 <script src="/question.js" defer></script>
 <script src="/calm.js" defer></script>
 <script src="/archive.js" defer></script>
@@ -46,6 +47,10 @@
     <ul id="list-waiting" role="list" aria-labelledby="count"></ul>
     <p id="title-others" class="muted">{{list.others}}</p>
     <ul id="list-others" role="list" aria-labelledby="title-others"></ul>
+    <section id="waits" aria-labelledby="title-waits" hidden>
+      <p id="title-waits" class="muted">{{chat.name}}</p>
+      <ul id="list-waits" role="list" aria-labelledby="title-waits"></ul>
+    </section>
     <p id="title-later" class="muted">{{list.later}}</p>
     <ul id="list-later" role="list" aria-labelledby="title-later"></ul>
     <p id="title-sent" class="muted">{{list.sent}}</p>
@@ -251,6 +256,18 @@
       <span data-part="removeWord"></span>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>
     </button>
+  </li>
+</template>
+
+<template id="wait">
+  <li role="listitem" class="wait">
+    <p class="asks" dir="auto" data-part="question"></p>
+    <button type="button" class="off" data-part="off" title="{{chat.remove}}">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <p class="muted" data-part="whose"></p>
+    <span data-slot="to-session"></span>
+    <p class="problem" role="alert" data-part="problem"></p>
   </li>
 </template>
 

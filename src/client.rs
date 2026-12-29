@@ -377,12 +377,6 @@ impl Client {
         Ok((cursor, own))
     }
 
-    /// Whether the owner's answer has the calling session go on once it is closed (ADR-0029). Not known to do so is no.
-    pub(crate) fn wakes_closed(&self) -> bool {
-        let reply = self.call(&get("wakes".into()));
-        reply.is_ok_and(|reply| reply["wakes"] == true)
-    }
-
     /// Says that the session is handed what the owner did to `asks`, and returns the ids of those that it didn't
     /// have yet.
     pub(crate) fn tell(&self, asks: &[OwnAsk]) -> Result<Vec<String>> {

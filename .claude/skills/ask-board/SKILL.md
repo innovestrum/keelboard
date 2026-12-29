@@ -3,7 +3,7 @@ name: ask-board
 description: Main only. Activate whenever an owner question is about to go to chat (a new `needs-user` item, an unresumed `ESCALATE`, a merge ack), when the background `keelboard inbox --wait` ends, and when the owner says they have answered.
 ---
 
-A simple question goes to the chat and not through here (`AGENTS.md` §10): no ask file, no critic. The plugin's hook has it on the board.
+A step of the owner's is a question in the chat and doesn't come through here (`AGENTS.md` §10). A simple decision, with nothing to weigh, goes up from here without the critic (**push** 2): `question`, options, what it is about.
 
 Callers name the operation (**push**, **wait**, **answers**, **prune**), never a command.
 
@@ -23,13 +23,13 @@ keelboard's own board, role `engineering`, through the **command line**. `keelbo
 Push set = `needs-user` issues + unresumed `ESCALATE`s, minus what `mine` shows as `open`, `later` or `reopened`, minus what the owner removed (`Owner (board, <id>): removed` on the issue). A question that `mine` shows as `settled` → leftovers (**answers**), not asked twice; a new question on the same issue goes up under the next `n`. `answered` or `removed` in `mine` → **answers** first.
 
 1. **Write** `<scratch>/<issue>/ask-<id>.json`, id `q<issue>-<n>`, `n` one above the highest in `mine` and on the issue. The id stays out of the file; the board fills in `role`, `status` and `createdAt`.
-   - Plain words in the owner's chat language, short enough for a phone ([lengths](../../../docs/decisions/0008-ask-format.md#lengths)). `question` one line; `why` who gains and why now; `blocks` what waits; `context` what the owner needs to decide; each option's `detail` its consequence. `recommended` set. An ask of ours has options, also one that counts in the chat only; just an owner step that isn't a decision needs neither: a word in the field is enough.
+   - Plain words in the owner's chat language, short enough for a phone ([lengths](../../../docs/decisions/0008-ask-format.md#lengths)). `question` one line; `why` who gains and why now; `blocks` what waits; `context` what the owner needs to decide; each option's `detail` its consequence. `recommended` set. An ask of ours has options, also one that counts in the chat only.
    - `refs`: `{"issue": "4"}`, texts only; `pr` for a merge ack; `resume` with the agent's id for an `ESCALATE`.
    - **Show the thing** (`AGENTS.md` §13.4): an output or a worked example in `context`. What can be seen goes up as screenshots in `files`, `path` absolute, `Before` and `After` in the same view where there are both, phone width included for the page. Take them from a demo board, never the owner's.
    - A merge ack, only where `update-issue-status` asks for one: [`merge-ack.json`](merge-ack.json) is a worked one. What changes for the owner, the rules they accept by merging, what was checked.
-2. **Pressure-test** with `ask-critic`: one foreground dispatch per push, with every file's path and issue. Fix each `fix` item or note on the issue why it's wrong; a fix that changes the options or `recommended` gets one more pass. Never push an unchecked ask, but for one that counts in the chat only (Store).
+2. **Pressure-test** with `ask-critic`: one foreground dispatch per push, with every file's path and issue. A simple decision skips this. Fix each `fix` item or note on the issue why it's wrong; a fix that changes the options or `recommended` gets one more pass. Never push another one unchecked, but for one that counts in the chat only (Store).
 3. `keelboard push <id> <file>`. `id_used` or `closed` → the next `n`. `version_required` → the id is taken: look at `mine <id>`, never just add `--version`. `long` in the reply → shorten those texts and correct the ask.
-4. Chat, one line per ask: `#<issue> — <question> → <page from the reply>`. With that link the plugin's hook knows that it is up. On the issue: the `needs-user` label and a comment `Ask on the board (<id>): <question>`.
+4. Chat, one line per ask: `#<issue> — <question> → <page from the reply>`. Then that they wait, and no question about them. On the issue: the `needs-user` label and a comment `Ask on the board (<id>): <question>`.
 5. **wait**, if none is running.
 
 **An ask that is up already:**
