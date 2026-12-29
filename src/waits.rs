@@ -33,8 +33,12 @@ pub(crate) fn unsigned(question: &str) -> (&str, bool) {
             break;
         };
         is_step |= next.starts_with(STEP_SIGN);
-        // What comes next can be a word of the question, `*.log` say, and stays as it is.
+        let before = &said[..said.len() - next.len()];
+        let bold: String = before.chars().filter(|c| "*_".contains(*c)).collect();
+        // What comes next can be a word of the question, `*.log` say. Only the end of the sign's own letters goes.
         said = behind.trim_start_matches(beside);
+        said = said.strip_prefix(&*bold).unwrap_or(said);
+        said = said.trim_start_matches(beside);
     }
     (said, is_step)
 }
@@ -157,6 +161,9 @@ mod tests {
             ("Is ❓ it 👉 on?", "", "question", "Is ❓ it 👉 on?"),
             ("*Is* it on?", "", "question", "*Is* it on?"),
             ("❓ *.log files too?", "", "question", "*.log files too?"),
+            ("**👉** Is it on?", STEP, STEP, "Is it on?"),
+            ("❓ __👉__ Is it on?", STEP, STEP, "Is it on?"),
+            ("**👉 *.log files too?", STEP, STEP, "*.log files too?"),
             ("👉 _headers uploaded?", STEP, STEP, "_headers uploaded?"),
             ("❓", "", "question", "❓"),
             ("❓ ❓", "", "question", "❓ ❓"),

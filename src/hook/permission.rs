@@ -104,11 +104,12 @@ fn of_prompts<'a>(mine: &'a Value, call: &'a Call) -> impl Iterator<Item = &'a V
 /// What the tool is called with can be private, and isn't in the message today. This is for a Claude Code that says more.
 /// A name is one word, `Bash` or `mcp__calendar__list_events`, or several that don't begin with a small letter, "Start
 /// Session". So a command with an argument, a path and an address aren't taken, not even in part. What gets through is a
-/// single word, such as a command without anything behind it, and a text with a capital letter at each word.
+/// single word, such as a command without anything behind it, and a text with a capital letter at each word, such as
+/// `Remove-Item Secrets`.
 fn tool_in(message: &str) -> Option<&str> {
     let name = message.strip_prefix(TO_USE)?.trim();
     let is_word = |word: &str| {
-        let is_of_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | ':');
+        let is_of_word = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-');
         word.starts_with(char::is_alphabetic) && word.chars().all(is_of_word)
     };
     let begins_small = |word: &str| word.starts_with(char::is_lowercase);
@@ -142,6 +143,7 @@ mod tests {
                 None,
             ),
             ("Claude needs your permission to use shop.example", None),
+            ("Claude needs your permission to use localhost:8080", None),
             (
                 "Claude needs your permission to use git push --force main",
                 None,

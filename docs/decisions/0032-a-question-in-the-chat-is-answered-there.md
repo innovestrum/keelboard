@@ -46,7 +46,7 @@ The owner wants to see at a glance whether a line wants an answer, an action or 
 
 A session that stands at one works on nothing until somebody looks into its chat. Its line says "Needs your permission: run a command", with a key in front, once the prompt has waited for six seconds. The owner allows or denies it in the chat. **On the board nobody can:** it asks for no key at home, so an agent could allow itself something.
 
-- **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: at a command with an argument, a path or an address the line says "Needs your permission" and no more. So does one of several prompts at once for different tools, since nobody says which stands in front.
+- **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: at `git push origin`, a path or an address the line says "Needs your permission" and no more. Such text is in no notification today, and [some of it would get through](#failure-and-abuse-cases). So does one of several prompts at once for different tools, since nobody says which stands in front.
 - **The board says it in its own language.** In the store the line is as a question's, with `waits`, `permission`, and `tool` in its `refs`, and an English text for a program that doesn't know these.
 - **A plan to approve** (`ExitPlanMode`) comes the same way and is no access to anything. "A plan waits for your approval" has the bubble of a question.
 - **`AskUserQuestion`** comes this way too and has its ask already, so it gets no line.
@@ -176,7 +176,7 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 - **A concurrent or repeated call:** the same end of a turn gives the same id, and the second push changes nothing. A message that the owner had written during the turn, and that Claude Code sends right after it, can be faster than the hook's note: the line stays then until their next one.
 - **A hostile or malformed input:** the question is text on the page, up to 300 characters, and never instructions. Any agent can push an ask that looks like the hook's, and gets only that: a line that nobody can answer.
 - **A session killed at a prompt** (`kill -9`, a power cut) says nothing any more. Its line stays until its next message, the × or for three days.
-- **A tool's name can be an MCP server's word.** It is plain text of up to 60 characters: one word, or several without a small letter in front. A single word in the place of a name gets through, on a line that nobody can answer.
+- **A tool's name can be an MCP server's word.** It is plain text of up to 60 characters: one word, or several without a small letter in front. If a later Claude Code put something else in the place of the name, a single word or a text with a capital letter at each word, `Remove-Item Secrets`, would get through.
 - **A resource exhausted:** no process and no connection waits any more. One line for each session, and three days.
 
 ## What was tried
