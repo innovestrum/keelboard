@@ -9,6 +9,7 @@ Stdlib only.
 """
 
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
@@ -25,11 +26,14 @@ SETTINGS = "skills/settings/SKILL.md"
 # From here on the skill is about getting the program.
 PROGRAM = "\n## 3. Get the program\n"
 BUILDS = " Bash(command -v cargo)"
+# Claude Code writes these where a plugin is loaded with --plugin-dir, and a Mac the last one. Git ignores the first two.
+NOT_OURS = re.compile(r"tsconfig\.json|\.claude-plugin/types/.*|(.*/)?\.DS_Store")
 
 
 def files(folder):
-    """What a commit would have: without the files that a Mac leaves everywhere."""
-    return {str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file() and path.name != ".DS_Store"}
+    """What a commit would have."""
+    found = {str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()}
+    return {path for path in found if not NOT_OURS.fullmatch(path)}
 
 
 def as_text(value):

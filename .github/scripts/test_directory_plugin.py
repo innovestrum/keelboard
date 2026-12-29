@@ -86,6 +86,13 @@ class Made(unittest.TestCase):
                     file.unlink() if before is None else file.write_bytes(before)
         self.assertTrue(d.made(self.ours, self.theirs) == self.committed())
 
+    def test_what_claude_code_writes_there_does_not_go_over(self):
+        for folder in (self.ours, self.theirs):
+            (folder / "tsconfig.json").write_text("{}")
+            (folder / ".claude-plugin/types").mkdir(exist_ok=True)
+            (folder / ".claude-plugin/types/tsconfig.json").write_text("{}")
+        self.assertTrue(d.made(self.ours, self.theirs) == self.committed() == d.made())
+
     def test_what_is_the_same_says_nothing_of_a_download(self):
         """A text that was right in plugin/ only."""
         for path in ("run.sh", "skills/ask/SKILL.md"):
