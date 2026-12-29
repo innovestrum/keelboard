@@ -44,15 +44,16 @@ async function last(shop) {
   return all.slice(-1);
 }`;
 const RUST = `fn first<'a>(all: &'a str, more: 'static) {
-  all.split(',') // the "first"
+  all.split('"').join('\\'') // the "first", it's
 }`;
 const PYTHON = `# don't
-half = n // 2 + f'{n}!' + x
+half = n // 2 + f'{n}!' + x + 'b'
 """For
 all"""`;
 const SHELL = `git commit -m "fix: in
 
-for all" && ls src/**/*.rs https://example.org/ # end`;
+for all" && ls src/**/*.rs /* https://example.org/ # end
+sed 's/a/b/' in.txt && echo 'a ' ; rm -r /tmp/x ; echo ' '`;
 const FIGURES = `EUR  50   free for "all"
 EUR  20   ${"wide ".repeat(40)}`;
 const fenced = (name, code) => `\`\`\`${name}\n${code}\n\`\`\``;
@@ -140,7 +141,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
     async "code: it is a block when it stands alone or is long, and has colours only where they are right"() {
       await fresh();
       const text = `Run:\n\n\`${COMMAND}\`\n\nIt is in \`~/bin\`, and \`a b\` ends it.\n\n\`stop now\`.\n${[fenced("js", SCRIPT), fenced("Rust,ignore", RUST), fenced("python", PYTHON), fenced("sh", SHELL), fenced("", SCRIPT), fenced("", FIGURES), fenced("text", SCRIPT)].join("\n")}`;
-      const words = "`for x in 1; do echo 'x'; done`\nThen \`".replaceAll("\\", "") + `${COMMAND}\`, and again.\n- \`a.rs\`\n- See \`${COMMAND}\`\n\n(\`${COMMAND}\`) \`fix: don't look for it\``;
+      const words = "`for x in 1; do echo 'x'; done`\nThen \`".replaceAll("\\", "") + `${COMMAND}\`, and again.\n- \`a.rs\`\n- See \`${COMMAND}\`\n\n(run \`${COMMAND}\` once) \`fix: don't look for it\`\n**Never run \`${COMMAND}\` today**`;
       const ask = { context: [text], why: words, options: [{ key: "a", label: "Keep", detail: words }] };
       await push("one", ask);
       await settled("old", ask);
@@ -149,8 +150,8 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
       await page.until("the ask shows", card("one"));
       const strings = [`s:"$(mktemp -d)"`, `s:"https://example.org/raw/main/tools/{get.sh,program.txt}"`];
       const script = ["c:// It's the last one", "w:async", "w:function", "w:const", "w:await", `s:"prices.json"`, "w:return", "n:1"];
-      const context = [strings, [], script, ["w:fn", "w:static", `c:// the "first"`], ["c:# don't", `s:""`, `s:"For\nall"`, `s:""`],
-        [`s:"fix: in\n\nfor all"`, "c:# end"], script, [], []];
+      const context = [strings, [], script, ["w:fn", `c:// the "first", it's`], ["c:# don't", "n:2", "s:'{n}!'", "s:'b'", `s:""`, `s:"For\nall"`, `s:""`],
+        [`s:"fix: in\n\nfor all"`, "c:# end", "s:'s/a/b/'", "s:'a '", "s:' '"], script, [], []];
       const short = [["w:for", "w:in", "w:do", "s:'x'", "w:done"], strings, strings];
       const entry = `document.getElementById("archive-entry")`;
       for (const root of [card("one"), entry]) {
@@ -166,7 +167,8 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
           assert.deepEqual(await page.get(codes(at(where))), ["for x in 1; do echo 'x'; done", COMMAND, COMMAND], where);
           assert.deepEqual(await page.get(coloured(at(where))), short, where);
           assert.equal(await page.get(`${at(where)}.querySelector("ul").children[0].innerHTML`), "<code>a.rs</code>");
-          assert.deepEqual(await page.get(`[...${at(where)}.querySelectorAll(":not(li) > code")].map((n) => n.textContent)`), [COMMAND, "fix: don't look for it"], "beside other words it stays there");
+          assert.deepEqual(await page.get(`[...${at(where)}.querySelectorAll(":not(li) > code")].map((n) => n.textContent)`), [COMMAND, "fix: don't look for it", COMMAND], "beside other words it stays there");
+          assert.equal(await page.get(`${at(where)}.querySelector("strong").textContent`), `Never run ${COMMAND} today`);
         }
       }
       return page;
@@ -235,7 +237,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
       assert.equal(await page.get(`${card("one")}.querySelectorAll(":is(.story, .option) :is(img, script, a)").length + window.ran`), 0);
       assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "the page scrolls sideways");
 
-      const parts = ['"', '"\\', " '", "'a ", "`\\", " /*", "/*", "//", " # ", "for ", "1.", "1_", " ", "\"'`/*\\", '"\n', "`", "`a", "` ", "``a ", "`a\n", `\`${"b".repeat(61)} `, "`a`.", "`a` ", "{\n", ";\t", "\n"];
+      const parts = ['"', '"\\', " '", "'a ", "`\\", " /*", "/*", "//", " # ", "for ", "1.", "1_", " ", "\"'`/*\\", '"\n', "`", "`a", "` ", "``a ", "`a\n", `\`${"b".repeat(61)} `, "`a`.", "`a` ", "**", "**a ", "(", "(`a`", "(`(`a", "1. ", "{\n", ";\t", "\n"];
       const slow = await page.get(`${JSON.stringify(parts)}.map((part) => {
         const text = part.repeat(65536 / part.length);
         const from = performance.now();
@@ -306,6 +308,7 @@ export function drawnChecks({ push, openTab, fresh, settled, size, card, go, tap
       // One that scrolls is a stop of its own.
       await page.press("Tab", "Tab", "Tab", "Tab");
       await page.until("the last one is reached and seen", `document.activeElement === ${last} && ${isSeen}`);
+      assert.equal(await page.get(`${card("one")}.querySelector(".more").ariaExpanded`), "true", "the page says that it is folded");
       return page;
     },
 

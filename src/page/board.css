@@ -548,7 +548,8 @@ dialog .actions { justify-content: flex-end; }
 #door h2 { margin-bottom: var(--s); font-size: 16px; font-weight: 600; }
 #door p, #door pre { margin: 0 0 var(--m); }
 #door #ended:empty, #door #copy-note:empty { display: none; }
-#door pre { padding: var(--s) var(--m); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
+#door pre { padding: var(--s) var(--m); background: var(--page); white-space: pre-wrap; }
+pre { border: 1px solid var(--line); border-radius: 8px; }
 code { font: 13px/1.6 var(--mono); }
 #door form { display: flex; flex-direction: column; align-items: flex-start; }
 #door form label { margin-bottom: var(--xs); font-weight: 500; }
@@ -581,7 +582,7 @@ body:has(textarea:focus) #news-bar { display: none; }
 #device h2 { margin-bottom: var(--s); font-size: 16px; font-weight: 600; }
 #device p, #device pre { margin: 0 0 var(--m); }
 #device #device-state:empty, #device .problem:empty, .news .problem:empty, #offer .problem:empty { display: none; }
-#device pre { padding: var(--s) var(--m); border: 1px solid var(--line); border-radius: 8px; background: var(--page); white-space: pre-wrap; }
+#device pre { padding: var(--s) var(--m); background: var(--page); white-space: pre-wrap; }
 /* White also on a dark page: many readers can't read light on dark. */
 #device-qr svg { display: block; width: 260px; max-width: 100%; margin: 0 0 var(--m); border-radius: 8px; }
 
@@ -647,7 +648,7 @@ body:has(textarea:focus) #news-bar { display: none; }
 :is(.story, .option) {
   code { padding: 1px 5px; border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 5px; background: color-mix(in srgb, currentColor 6%, transparent); font-size: 0.86em; line-height: 1; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
   .code { --ground: color-mix(in srgb, var(--card) 70%, var(--page)); position: relative; margin: var(--s) 0 var(--m); }
-  pre { margin: 0; padding: 10px 48px 10px var(--m); overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--ground); color: var(--text); font: 12.5px/1.6 var(--mono); tab-size: 2; }
+  pre { margin: 0; padding: 10px 48px 10px var(--m); overflow-x: auto; background: var(--ground); color: var(--text); font: 12.5px/1.6 var(--mono); tab-size: 2; }
   .wraps pre { white-space: pre-wrap; }
   .comment { color: var(--muted); font-style: italic; }
   .string { color: var(--success); }
@@ -655,7 +656,7 @@ body:has(textarea:focus) #news-bar { display: none; }
   .number { color: var(--warning); }
   .code button { position: absolute; top: 6px; right: 6px; min-width: 28px; min-height: 28px; padding: 0 6px; border: 0; background: var(--ground); color: var(--muted); font-size: 13px; }
   .code .icon { display: block; width: 15px; margin: auto; }
-  @media not ((hover: hover) and (pointer: fine)) {
+  @media (pointer: coarse) {
     pre { min-height: 46px; }
     .code button { top: 1px; right: 1px; min-width: 44px; min-height: 44px; }
   }
@@ -685,7 +686,7 @@ blockquote { padding: var(--s) var(--m); border-left: 3px solid var(--field); }
 .failed { padding: var(--m); border: 1px solid var(--warning); border-radius: 8px; background: var(--warning-soft); }
 .failed:focus { outline: none; }
 .failed button { background: var(--card); }
-.raw pre { max-height: 40vh; margin: 0; padding: var(--s) var(--m); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+.raw pre { max-height: 40vh; margin: 0; padding: var(--s) var(--m); overflow: auto; background: var(--card); font: 12px/1.5 var(--mono); white-space: pre-wrap; }
 .raw summary { font-size: 13px; }
 [data-part="data"]:not(:empty) { margin-bottom: var(--m); }
 
@@ -969,7 +970,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
   #device { margin: var(--m) var(--side) 0; }
   #signed-in { flex-basis: 100%; }
 
-  .story.long:not(.all, :has(:focus-visible)) { max-height: calc(var(--lines) * 1lh); overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 3lh), transparent); }
+  .story.long:not(.all) { max-height: calc(var(--lines) * 1lh); overflow: hidden; mask-image: linear-gradient(#000 calc(100% - 3lh), transparent); }
   .story:not(.long) + .more { display: none; }
 
   /* A zone of one row. The page ends above it, and what gets the focus is scrolled clear of it.

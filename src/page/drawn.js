@@ -18,11 +18,11 @@ const RULE = /^:?-+:?$/;
 const PIECE = /(?<![\w\p{sc=Cyrillic}`])(`+)(?!`)(.*?[^`])\1(?!`)|(?<![\w\p{sc=Cyrillic}/\\*])\*\*(?![\s*/])((?:`[^`\n]+`|[^*`\n]|\*(?!\*))+)(?<![\s/])\*\*(?![\w*/])/gu;
 
 /** Code as a block: longer than a line of the narrowest column, or alone on its line. Any other is passed over. */
-const BLOCK = /(?<=^|[^\s*+-] )`([^`\n]{61,})`[.,;:]*(?=\s|$)|^[ \t]*`([^`\n]+)`[.,;:]?[ \t]*$|(?<!`)`[^`\n]+`/gm;
+const BLOCK = /\*\*.+?\*\*|\((?:`[^`\n]*`|[^()`\n])*\)|(?<=^|[^\s*+-] )(?<!^\d+[.)] )`([^`\n]{61,})`[.,;:]*(?=\s|$)|^[ \t]*`([^`\n]+)`[.,;:]?[ \t]*$|(?<!`)`[^`\n]+`/gm;
 /** After the fence these bring colours. */
 const KNOWN = /^\s*([cm]?[jt]sx?|\w*script|rust|rs|go|c|h|cpp|cs|java|kotlin|swift|json|py|python|\w*sh|shell|toml)(?![\w-])/i;
 /** What has no end matches too, so no input is read again and again. */
-const COLOURED = /(?<comment>(?<!\S)(?:\/\/.*|#\s.*|\/\*[^]*?(?:\*\/|$)))|(?<string>(?<quote>["`]|(?<![\p{L}\d_&<](?<!\b[bfr]))'(?!static|[a-z][^\w']))(?:\\[^]|(?!\k<quote>)[^\\])*(?<end>\k<quote>?))|(?<![\w$.-])(?<word>as|async|await|break|case|catch|class|const|continue|def|do|done|elif|else|enum|esac|export|false|False|fi|finally|fn|for|from|func|function|if|impl|import|in|interface|let|mut|new|nil|None|null|pub|raise|return|self|static|struct|switch|then|this|throw|true|True|try|var|while|with)(?![\w$-])|(?<![\w.$])(?<number>\d[\d_.]*)\b/gu;
+const COLOURED = /(?<comment>(?<!\S)(?:\/\/.*|#\s.*|\/\*[^]*?(?:\*\/|$)))|(?<string>(?<q>["`]|(?<![\p{L}\d_](?<!\b[bfr]))')(?:\\[^]|(?!\k<q>)[^\\])*(?<end>\k<q>?))|(?<![\w$.-])(?<word>as|async|await|break|case|catch|class|const|continue|def|do|done|elif|else|enum|esac|export|false|False|fi|finally|fn|for|from|func|function|if|impl|import|in|let|mut|new|nil|None|null|pub|raise|return|self|static|struct|switch|then|this|throw|true|True|try|var|while|with)(?![\w$.-])|(?<![\w.$])(?<number>\d[\d_.]*)\b/gu;
 
 /** A text in its paragraphs and what stands between them. One without marks is one paragraph, as it is. */
 function drawBlocks(text, className = "") {
@@ -102,14 +102,13 @@ function codeBlock(code, language) {
 
 /** A wrong colour is worse than none: a piece of a text has one for strings, and with a ";" for words. */
 function colour(pre, code, language) {
-  // No comment in Python, no string in Rust.
-  const wrong = /^py|sh|toml/i.test(language) ? "/" : /^r/i.test(language) ? "'" : "\n";
+  // These begin no comment in Python, and no string in Rust.
+  const plain = /^p|sh|toml/i.test(language) ? /\//g : /^r/i.test(language) ? /'\\?.'|'/g : /$^/;
   let end = 0;
-  for (const { 0: piece, groups, index } of code.matchAll(COLOURED)) {
+  for (const { 0: { length }, groups, index } of code.replace(plain, (it) => ".".repeat(it.length)).matchAll(COLOURED)) {
     const className = Object.keys(groups).find((kind) => groups[kind]);
-    if (piece.startsWith(wrong) || !(groups.string ? groups.end : language !== "piece" || (groups.word && code.includes(";")))) continue;
-    pre.append(code.slice(end, index), el("span", { className, textContent: piece }));
-    end = index + piece.length;
+    if (!(groups.string ? groups.end : language !== "piece" || (groups.word && code.includes(";")))) continue;
+    pre.append(code.slice(end, index), el("span", { className, textContent: code.slice(index, (end = index + length)) }));
   }
   pre.append(code.slice(end));
 }
