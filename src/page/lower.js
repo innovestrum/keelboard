@@ -83,6 +83,8 @@ function isHandHere() {
 /** Whole, or "For later" as its heading, or the sessions as one line each too: the first that fits. */
 function fitLower() {
   clearTimeout(fitsAgain);
+  // Its line is counted in.
+  nameLater();
   const shown = JSON.stringify([shownProject(), onlyRole, innerWidth, innerHeight, Boolean(list.querySelector("li"))]);
   if (shown === fittedFor && isHandHere()) {
     fitsAgain = setTimeout(arrange, REST);
@@ -99,6 +101,7 @@ function fitLower() {
   }
   list.classList.remove("fitting");
   list.scrollTop = scrollTop;
+  nameLater();
 }
 
 for (const button of [laterRest, laterFold]) button.addEventListener("click", turnLater);

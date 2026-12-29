@@ -248,7 +248,6 @@ function arrange() {
     else if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
   fitLower();
-  nameLater();
   moved ||= lowerHeight() !== height;
   if (asking && !asking.item.isConnected) asking.arm(false);
   if (!moved) return;
@@ -545,10 +544,7 @@ for (const part of LISTS) {
   }
 }
 list.addEventListener("scroll", restList, { passive: true });
-new ResizeObserver(() => {
-  fitLower();
-  nameLater();
-}).observe(list);
+new ResizeObserver(fitLower).observe(list);
 byId("nothing-later").addEventListener("click", () => {
   const [card] = laterOnes();
   if (card) goToCard(card);

@@ -49,7 +49,7 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       const height = await page.get("laterPart.offsetHeight");
       assert.equal(await page.get("Math.round(list.getBoundingClientRect().bottom - laterPart.getBoundingClientRect().bottom) <= 1"), true);
       const tops = await page.get(`[${top("p6")}, ${top("p5")}, ${top("p4")}]`);
-      await page.get(`byId("nothing-later"); goToCard(laterOnes()[0])`);
+      await page.get(`goToCard(laterOnes()[0])`);
       const seen = [];
       for (const _ of NAMES) {
         seen.push(await page.get(`[opened.ask.id, ${SEEN}].join(" ")`));
@@ -70,8 +70,14 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       await page.until("it has several projects", `document.body.classList.contains("all")`);
       assert.deepEqual(await page.get(`[${part("p4", "from")}.offsetWidth, ${cardOf("p4")}.mark.checkVisibility(), ${part("p4", "head")}.offsetHeight]`), [1, true, 28]);
 
-      // Four fit to the pixel. A fifth brings the button, for which there is no room.
-      await size(page, 1440, await page.get(`innerHeight - Math.floor(laterPart.getBoundingClientRect().top - byId("list-waiting").getBoundingClientRect().bottom)`));
+      // So high that all of it fits. With a little less a new page folds it with its first look at the board.
+      const all = await page.get(`innerHeight - Math.floor(laterPart.getBoundingClientRect().top - byId("list-waiting").getBoundingClientRect().bottom)`);
+      await size(page, 1440, all - 12);
+      await page.load();
+      await page.until("it shows", `document.querySelectorAll(".item").length === 7`);
+      assert.deepEqual(await page.get(`[${FOLDS}, list.scrollHeight > list.clientHeight]`), [1, false], "a line isn't counted in");
+      // A fifth brings the button, for which there is no room.
+      await size(page, 1440, all);
       await page.until("it is whole", `${FOLDS} === 0 && list.scrollHeight <= list.clientHeight`);
       await push("p5");
       await board("relay", { id: "p5", given: { later: true, quote: "next week" } });
@@ -174,6 +180,8 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       // One that ends under a finger keeps its place, as in the strip.
       await page.get(`${part("p5", "head")}.scrollIntoView({ block: "center" })`);
       await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await page.get(`(({ x, y, height }) => ({ x: x + 60, y: y + height / 2 }))(${part("p5", "head")}.getBoundingClientRect())`)] });
+      // Not only because the tap before was a moment ago.
+      await page.get("holdsEnded = false");
       await board("withdraw", { id: "p6" });
       await page.until("it has ended", `${cardOf("p6")}.closed`);
       assert.equal(await page.get(SEEN), "p6,p5,p4,p3", "the rows move under the finger");
