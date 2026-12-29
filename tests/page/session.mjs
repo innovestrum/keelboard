@@ -186,6 +186,8 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
         const [link, line, thing] = [${HERE}, ${HERE}.parentElement, ${HERE}.closest(".thing, .archive-head")];
         const boxes = [...link.getClientRects()].map(({ left, right, top, bottom }) => ({ left, right, top, bottom }));
         const explain = place().archive ? null : opened.part.explain.getBoundingClientRect();
+        const title = (place().archive ? byId("archive-title") : opened.part.heading).getBoundingClientRect();
+        const others = [title, ...(explain ? [explain] : [...document.querySelectorAll("#archive-actions button")].filter((node) => node.checkVisibility()).map((node) => node.getBoundingClientRect()))];
         const isOver = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
         const arrow = link.lastChild.getBoundingClientRect();
         const word = document.createRange();
@@ -194,7 +196,8 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
         word.setEnd(text, text.length);
         return {
           isParted: Math.abs(word.getBoundingClientRect().top - arrow.top) > 4,
-          isShared: Boolean(explain) && boxes.some((box) => isOver(box, explain)),
+          // What a thumb gets of each lies over nothing else that can be pressed or read.
+          isShared: boxes.some((box) => others.some((other) => isOver(box, other))) || (Boolean(explain) && isOver(explain, title)),
           isOut: boxes.some((box) => box.right > thing.getBoundingClientRect().right) || document.documentElement.scrollWidth > innerWidth,
           isSmall: matchMedia("(pointer: coarse)").matches && !(boxes.every((box) => box.bottom - box.top > 43.5) && boxes.some((box) => box.right - box.left > 43.5)),
           isHit: link.contains(document.elementFromPoint(arrow.left + 1, (arrow.top + arrow.bottom) / 2)),
@@ -220,7 +223,9 @@ export function sessionChecks({ browser, board, push, fresh, seconds, size }) {
               // Where the line is just full, the arrow takes the last word into the next one.
               const [high, below] = await page.get(heights);
               assert(high === without[0] || (width < 1280 && high === without[0] + 20), `${which}: ${high} px and not ${without[0]}`);
-              assert(Math.abs(below - without[1]) <= (high === without[0] ? 0 : 40), `${which}: ${below} and not ${without[1]} px to the title`);
+              // For a thumb the button has its room below there.
+              const more = phone ? 9 : 0;
+              assert(high === without[0] ? below === without[1] + more : below <= without[1] + more + 40, `${which}: ${below} and not ${without[1] + more} px to the title`);
             }
             await page.get(`goTo("")`);
           }

@@ -101,7 +101,16 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
           const [own, row] = [node.getBoundingClientRect(), node.parentElement.getBoundingClientRect()];
           return own.width > 0 && (own.left < row.left || own.right > row.right + 0.5 || own.bottom > row.bottom);
         });
-        return { isBeside: box.right <= open.left, isBelow: box.top >= open.bottom - 1, isOut, isWide: document.documentElement.scrollWidth > innerWidth };
+        // What a thumb gets of the link, and of each button with what is around it (board.css).
+        const links = [...document.querySelectorAll("#waits .way")].flatMap((link) => [...link.getClientRects()]);
+        const offs = [...document.querySelectorAll("#waits .off")].map((off) => {
+          const [own, around] = [off.getBoundingClientRect(), getComputedStyle(off, "::before")];
+          return { left: own.left + parseFloat(around.left), right: own.right - parseFloat(around.right), top: own.top + parseFloat(around.top), bottom: own.bottom - parseFloat(around.bottom) };
+        });
+        const isOver = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        const isShared = links.some((link) => offs.some((off) => isOver(link, off)));
+        const isSmall = matchMedia("(pointer: coarse)").matches && [...links, ...offs.map(({ top, bottom }) => ({ height: bottom - top }))].some(({ height }) => height < 43.5);
+        return { isShared, isSmall, isBeside: box.right <= open.left, isBelow: box.top >= open.bottom - 1, isOut, isWide: document.documentElement.scrollWidth > innerWidth };
       })()`;
       for (const language of ["en", "uk", "ru"]) {
         for (const [phone, widths] of [[true, [320, 390]], [false, [760, 1000, 1440, 2250]]]) {
@@ -110,7 +119,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
           for (const width of widths) {
             await size(page, width, 1018);
             const which = `${language}, ${width} px`;
-            assert.deepEqual(await page.get(place), { isBeside: !phone, isBelow: phone, isOut: false, isWide: false }, which);
+            assert.deepEqual(await page.get(place), { isShared: false, isSmall: false, isBeside: !phone, isBelow: phone, isOut: false, isWide: false }, which);
           }
         }
       }
