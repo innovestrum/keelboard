@@ -9,7 +9,7 @@
         "source": "git-subdir",
         "url": "https://github.com/innovestrum/keelboard.git",
         "path": "plugin",
-        "ref": "v0.1.0"
+        "ref": "v0.2.0"
       },
       "description": "What Claude needs you to decide is on your keelboard board, which also says which session waits for you in its chat. When Claude Code opens, it downloads its program, 5 to 8 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer"
     }

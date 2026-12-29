@@ -1,6 +1,6 @@
 {
   "name": "keelboard",
-  "version": "0.2.0",
+  "version": "0.3.0-dev",
   "description": "What Claude needs you to decide is on a board of your own, for all your projects, and the board says which session waits for you in its chat. When Claude Code opens, it downloads its program, 5 to 8 MB, from github.com/innovestrum/keelboard into ~/.local/bin and starts the board on this computer",
   "author": { "name": "InnoVestrum", "url": "https://github.com/innovestrum" },
   "homepage": "https://github.com/innovestrum/keelboard/blob/main/docs/agents.md#claude-code-plugin",

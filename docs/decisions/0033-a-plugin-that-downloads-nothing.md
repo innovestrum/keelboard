@@ -75,7 +75,7 @@ Both are called `keelboard`, so that every text about `/keelboard:settings` is r
 
 ### What the directory follows
 
-The tag of a release, as our marketplace does (0023): "[If the submission follows a tag, release a new version by changing the tag](https://claude.com/docs/plugins/submit#update-a-published-plugin)". On `main` the plugin can know a hook that no released program has. `v0.1.0` hasn't got the folder, so the first tag that can be sent is the next release's. Nothing is sent before the owner's word.
+The tag of a release, as our marketplace does (0023): "[If the submission follows a tag, release a new version by changing the tag](https://claude.com/docs/plugins/submit#update-a-published-plugin)". On `main` the plugin can know a hook that no released program has. `v0.1.0` hasn't got the folder, so the first tag that can be sent is `v0.2.0`. Nothing is sent before the owner's word.
 
 ### What a reviewer will still look at
 
