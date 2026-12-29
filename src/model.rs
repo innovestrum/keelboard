@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::Error;
+use crate::waits;
 
 /// Stands between a project and what is in it: `garden-shop:q1`. No name and no id can have it.
 const OF: char = ':';
@@ -244,11 +245,17 @@ impl Versioned {
         self.doc.get("status").and_then(Value::as_str) == Some("draft")
     }
 
-    /// The question at the end of a message in a session's chat, as the plugin's hook puts it up, also if an agent has
+    /// What waits in a session's chat, a question at the end of a message or a permission prompt, as the plugin's hook
+    /// puts it up, also if an agent has
     /// corrected it since and left its `refs`. What a dialog there asks names its `call`.
     pub(crate) fn is_from_message(&self) -> bool {
         let refs = &self.doc["refs"];
         is_of_hook(&self.id) && refs["session"].is_string() && refs["call"].is_null()
+    }
+
+    /// Of these, one about a permission prompt.
+    pub(crate) fn is_from_prompt(&self) -> bool {
+        self.is_from_message() && waits::is_for_permission(&self.doc["refs"])
     }
 }
 

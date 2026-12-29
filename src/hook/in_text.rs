@@ -13,7 +13,8 @@ use super::{
     Left, PREFIX, PUSHED, START,
 };
 use crate::config::{is_attended, is_in_app};
-use crate::session::{asks_another, asks_nothing, asks_this};
+use crate::session::{asks_another, asks_nothing, asks_this, prompts_over};
+use crate::waits::{is_for_permission, STEP, WAITS};
 use crate::wake;
 
 /// Of the question, in characters. The chat has all of it.
@@ -31,7 +32,11 @@ const TAKE_BACK: Duration = Duration::from_secs(2);
 /// place of the session's one before it.
 pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     let call = Call::read(input)?;
-    let Asks { question, beside } = question_of(&call)?;
+    let Asks {
+        question,
+        is_step,
+        beside,
+    } = question_of(&call)?;
     let client = call.client();
     if client.as_ref().is_err_and(|e| !is_starting(e)) {
         return client.map(drop);
@@ -48,30 +53,60 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     if open(&mine).any(is_up) {
         return Err(Left::IsUp);
     }
-    let question = cut(question, MOST);
-    let folder = cut(call.place.clone(), MOST_IN_REFS);
-    let mut ask = json!({
-        "title": question,
-        "question": question,
-        "refs": { "session": call.session, "folder": folder },
-    });
-    if let Some(older) = in_chat(&mine, &call).last() {
-        // In one write: without the new one the board keeps the older one.
-        ask["replaces"] = older["id"].clone();
+    let line = Line {
+        text: cut(question, MOST),
+        about: match is_step {
+            true => json!({ WAITS: STEP }),
+            false => json!({}),
+        },
+        older: in_chat(&mine, &call).rfind(|ask| !is_for_permission(&ask["refs"])),
+    };
+    let is_over = || asks_another(&call.session, &id);
+    match line.goes_up(&client, &call, &id, is_over)? {
+        true => Ok(()),
+        false => Err(Left::WentOn),
     }
-    if asks_another(&call.session, &id) {
-        return Err(Left::WentOn);
-    }
-    let version = put_up(&client, &id, ask)?["version"].as_i64();
-    // Or the owner's message has found nothing yet that it could take back.
-    if asks_another(&call.session, &id) {
-        client.withdraw(&id, version.unwrap_or(PUSHED), WENT_ON)?;
-        return Err(Left::WentOn);
-    }
-    Ok(())
 }
 
 const WENT_ON: &str = "You went on in the chat.";
+
+/// What the board is to say of the session.
+pub(super) struct Line<'a> {
+    pub text: String,
+    /// More for its `refs`.
+    pub about: Value,
+    /// The one whose place it takes.
+    pub older: Option<&'a Value>,
+}
+
+impl Line<'_> {
+    /// Under this id, unless it `is_over` by then: that is looked at before and after, because whoever ends it may have
+    /// found nothing on the board yet. Returns whether it is there.
+    pub fn goes_up(
+        self,
+        client: &Client,
+        call: &Call,
+        id: &str,
+        is_over: impl Fn() -> bool,
+    ) -> Result<bool, ClientError> {
+        let mut ask = json!({ "title": self.text, "question": self.text, "refs": self.about });
+        ask["refs"]["session"] = call.session.as_str().into();
+        ask["refs"]["folder"] = cut(call.place.clone(), MOST_IN_REFS).into();
+        if let Some(older) = self.older {
+            // In one write: without the new one the board keeps the older one.
+            ask["replaces"] = older["id"].clone();
+        }
+        if is_over() {
+            return Ok(false);
+        }
+        let version = put_up(client, id, ask)?["version"].as_i64();
+        if is_over() {
+            client.withdraw(id, version.unwrap_or(PUSHED), WENT_ON)?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+}
 
 fn put_up(client: &Client, id: &str, ask: Value) -> Result<Value, ClientError> {
     let mut fields = ask.as_object().cloned().unwrap_or_default();
@@ -109,15 +144,20 @@ pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
 /// The session no longer waits. A hook that is still at its question finds that out by itself.
 pub(super) fn take_back(call: &Call) -> Result<(), Left> {
     let _ = asks_nothing(&call.session);
+    let _ = prompts_over(&call.session);
     let client = call.client()?;
     let mine = client.mine()?;
     let client = client.within(TAKE_BACK);
     for ask in in_chat(&mine, call) {
-        let id = ask["id"].as_str().unwrap_or_default();
-        let version = ask["version"].as_i64().unwrap_or_default();
-        ignore_refusal(client.withdraw(id, version, WENT_ON))?;
+        take_off(&client, ask)?;
     }
     Ok(())
+}
+
+pub(super) fn take_off(client: &Client, line: &Value) -> Result<(), ClientError> {
+    let id = line["id"].as_str().unwrap_or_default();
+    let version = line["version"].as_i64().unwrap_or_default();
+    ignore_refusal(client.withdraw(id, version, WENT_ON))
 }
 
 /// Such as the end of a task in the background: `<task-notification>` and others of its kind. Nothing but the text says
@@ -149,12 +189,16 @@ fn without_notes(prompt: &str) -> &str {
 
 /// What the session waits for in its chat. An older program let the owner answer such a question on the board or put it
 /// off there: one with an answer stays an ask.
-fn in_chat<'a>(mine: &'a Value, call: &'a Call) -> impl Iterator<Item = &'a Value> {
+pub(super) fn in_chat<'a>(
+    mine: &'a Value,
+    call: &'a Call,
+) -> impl DoubleEndedIterator<Item = &'a Value> {
     open(mine).filter(|ask| call.has_put_up(ask) && ask["refs"]["call"].is_null())
 }
 
-fn open(mine: &Value) -> impl Iterator<Item = &Value> {
-    let asks = mine["asks"].as_array().into_iter().flatten();
+fn open(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
+    let asks = mine["asks"].as_array().map(Vec::as_slice);
+    let asks = asks.unwrap_or_default().iter();
     asks.filter(|ask| ask["state"] == "open")
 }
 

@@ -15,7 +15,9 @@ const SHOWN = `[...document.querySelectorAll("#waits .wait")].filter((row) => ro
 const COUNT = `document.getElementById("count").innerText`;
 
 export function waitsChecks({ browser, board, push, fresh, seconds, size, pointAt }) {
-  const wait = (id, question, folder, from) => push(id, { title: question, question, refs: { session: "s", folder }, options: undefined, recommended: undefined, from });
+  // A session each: of one the board shows one line.
+  const wait = (id, question, folder, from, about) => push(id, { title: question, question, refs: { session: `s-${folder}`, folder, ...about }, options: undefined, recommended: undefined, from });
+  const permission = (id, folder, tool = "Bash") => wait(id, "x", folder, undefined, { waits: "permission", tool });
 
   async function open({ asks = ["one"], phone = false, ...fields } = {}) {
     const base = await fresh({ home: "alone", ...fields });
@@ -47,7 +49,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
       const spoken = (await page.spoken()).filter(({ name, role }) => name === "Waits in the chat · 2" && role === "list");
       assert.equal(spoken.length, 1);
       const links = (await page.spoken()).filter(({ role, name }) => role === "link" && name.includes("ready?")).map(({ name }) => name);
-      assert.deepEqual(links, [`${HOSTILE}, engineering, open the session`]);
+      assert.deepEqual(links, [`Question, ${HOSTILE}, engineering, open the session`]);
       // It is among the asks, and still nothing for the keys that go through them.
       await page.get(`goAlong(1)`);
       assert.equal(await page.get("opened.ask.id"), "one");
@@ -159,7 +161,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
             const [, after, off, question] = await boxes(n);
             assert.equal(after.x, arrow.x, `${which}: the arrow moves`);
             assert(off.right <= row.right - (phone ? 44 : 24) + 0.5 && off.width >= (phone ? 44 : 24) - 0.5 && off.height >= (phone ? 43.5 : 24), `${which}: the button is ${JSON.stringify(off)}`);
-            assert(question.right <= off.left + 0.5 && question.width > 30, `${which}: the question has ${question.width} px`);
+            assert((question.right <= off.left + 0.5 || question.bottom <= off.top + 0.5) && question.width > (phone ? 90 : 60), `${which}: the question has ${question.width} px`);
             await pressAt(page, middleOf(question));
           }
           assert.deepEqual(await page.get(`[led, ${SHOWN}.length]`), [3, 2], which);
@@ -186,6 +188,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
       await press("Tab", 9);
       assert.deepEqual(await page.get(HOVERED), [24, 0]);
       await press("Tab", 9);
+      // The first one folds a moment later.
+      await seconds(0.6);
       assert.deepEqual(await page.get(HOVERED), [0, 24]);
       assert.equal(await page.get(`document.activeElement.matches("#waits .wait:last-child .off")`), true);
       return page;
@@ -224,27 +228,129 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
             const { least, room, between, lines } = await page.get(LOOK);
             assert(least >= 4.5, `${theme}, ${phone}, ${isAt}: ${least}`);
             assert(room === 28 && between < 14, `${room} px, and ${between} between two asks`);
-            assert.deepEqual(lines, [16, 16]);
+            assert.deepEqual(lines, [18, 18]);
           }
         }
       }
       return page;
     },
 
-    async "waits: the sign that a question begins with is for the chat, and isn't shown here"() {
+    async "waits: each line has the sign of what it is, and only the key has a colour of its own"() {
       const page = await open();
-      const signed = { "\u2753 Is it on?": "Is it on?", "\u2754\ufe0f\u2753Is it on?": "Is it on?", "\u2753": "\u2753", "Is \u2753 it on?": "Is \u2753 it on?", "\u2753 \u2753": "\u2753 \u2753" };
-      for (const [asked, seen] of Object.entries(signed)) {
-        const said = await page.get(`(() => {
-          inChat[0].question = ${JSON.stringify(asked)};
-          return [chatRows, chatRowsHere].flatMap((rows) => {
-            rowOfWait(inChat[0], rows);
-            const { part } = rows.get(inChat[0].id);
-            return [part.question.textContent, part.question.title, part.session.ariaLabel, part.off.ariaLabel];
-          });
-        })()`);
-        const each = [seen, `${seen} · engineering · shop`, `${seen}, engineering, open the session`, `Take off the board: ${seen}`];
-        assert.deepEqual(said, [...each, ...each]);
+      await permission("claude-0123456789abcde3-1", "bakery");
+      await permission("claude-0123456789abcde4-1", "atelier", "ExitPlanMode");
+      await wait("claude-0123456789abcde5-1", "❓ 👉 Have you signed in?", "studio", undefined, { waits: "step" });
+      await page.until("they come in", `${SHOWN}.length === 5`);
+      const seen = `[...document.querySelectorAll("#waits .wait")].map((row) => {
+        const sign = row.querySelector("[data-part=sign]");
+        const colour = getComputedStyle(sign).color;
+        const { width, x, y, height } = sign.getBoundingClientRect();
+        const text = row.querySelector(".asks").getBoundingClientRect();
+        return [Object.keys(SIGNS).find((name) => SIGNS[name] === sign.firstElementChild.getAttribute("d")), colour === getComputedStyle(byId("title-waits")).color, width, x + width < text.x && Math.abs(y + height / 2 - text.y - 9) < 1, row.querySelector(".asks").innerText, row.querySelector("[data-part=kind]").textContent];
+      })`;
+      for (const theme of ["light", "dark"]) {
+        await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+        assert.deepEqual(await page.get(seen), [
+          ["question", true, 15, true, HOSTILE, "Question"],
+          ["question", true, 15, true, "Is the address typed in?", "Question"],
+          // What it is the text says itself.
+          ["permission", false, 15, true, "Needs your permission: run a command", ""],
+          ["question", true, 15, true, "A plan waits for your approval", "Question"],
+          // The signs are for the chat.
+          ["step", true, 15, true, "Have you signed in?", "A step for you"],
+        ], theme);
+      }
+      // One that only a newer board knows is a question.
+      assert.deepEqual(await page.get(`(() => {
+        const { dataset } = rowOfWait({ ...inChat[0], id: "other", kind: "tide" }, new Map());
+        return dataset.kind;
+      })()`), "question");
+      return page;
+    },
+
+    async "waits: a line's text unfolds where the mouse rests, and nothing gets away from under it"() {
+      const LONG = "Have you typed the new address into the page of the domain, and does the shop open there by now, also on your phone?";
+      const page = await open({ asks: ["one", "two"] });
+      await wait("claude-0123456789abcde3-1", LONG, "bakery");
+      await wait("claude-0123456789abcde4-1", LONG, "atelier");
+      await wait("claude-0123456789abcde5-1", "Is it on?", "studio");
+      await page.until("they come in", `${SHOWN}.length === 5`);
+      await size(page, 1150, 1018);
+      const boxes = () => page.get(`[...document.querySelectorAll("#waits .wait")].map((row) => ({ ...row.getBoundingClientRect().toJSON(), isWhole: row.querySelector(".asks").scrollWidth <= row.querySelector(".asks").offsetWidth && row.offsetHeight > 60 }))`);
+      const under = ({ x, y }) => page.get(`[...document.querySelectorAll("#waits .wait")].indexOf(document.elementFromPoint(${x}, ${y})?.closest(".wait"))`);
+      const whole = async () => (await boxes()).map(({ isWhole }) => isWhole);
+      const NONE = [false, false, false, false, false];
+      const middle = ({ x, y, height }) => ({ x: x + 60, y: y + height / 2 });
+      const before = await boxes();
+      // On its way over all of them.
+      for (const box of before) {
+        await pointAt(page, middle(box));
+        await seconds(0.05);
+      }
+      await pointAt(page, { x: 900, y: 500 });
+      await seconds(0.7);
+      assert.deepEqual(await whole(), NONE, "a quick pass opens one");
+      await pointAt(page, middle(before[2]));
+      await seconds(0.7);
+      const first = await boxes();
+      assert.deepEqual(first.map(({ isWhole }) => isWhole), [false, false, true, false, false]);
+      assert.deepEqual(first.slice(0, 3).map(({ y }) => y), before.slice(0, 3).map(({ y }) => y), "it leaves its place");
+      // At the button of a line nothing unfolds: it would get away.
+      const [button] = await page.get(`[...document.querySelectorAll("#waits .wait")].slice(4).map((row) => row.getBoundingClientRect().toJSON())`);
+      await pointAt(page, { x: button.right - 12, y: button.y + button.height / 2 });
+      await seconds(0.05);
+      const at = await page.get(`document.querySelectorAll("#waits .off")[4].getBoundingClientRect().toJSON()`);
+      await pointAt(page, { x: at.x + at.width / 2, y: at.y + at.height / 2 });
+      await seconds(0.7);
+      assert.deepEqual(await page.get(`document.querySelectorAll("#waits .off")[4].getBoundingClientRect().toJSON()`), at);
+      // Up to the one before it, which is also long. The first stays as it is, or the second would come up and away.
+      await pointAt(page, middle(first[3]));
+      await seconds(0.7);
+      assert.equal(await under(middle(first[3])), 3);
+      assert.deepEqual(await whole(), [false, false, true, true, false]);
+      assert.equal((await boxes())[3].y, first[3].y);
+      // One above goes meanwhile. It keeps its place, and can't be pressed.
+      await board("withdraw", { id: "claude-0123456789abcde3-1" });
+      await page.until("it has gone", `inChat.length === 4 && document.querySelectorAll("#waits .wait[inert]").length === 1`);
+      assert.equal((await boxes())[3].y, first[3].y);
+      assert.match(await page.get(`document.getElementById("title-waits").textContent`), /· 4$/);
+      await pointAt(page, { x: 900, y: 500 });
+      await seconds(0.7);
+      assert.deepEqual(await whole(), NONE, "it folds once the mouse has left");
+      await page.until("its place closes", `document.querySelectorAll("#waits .wait").length === 4`, 8_000);
+      return page;
+    },
+
+    async "waits: by keyboard the text unfolds at once, and on a phone it is whole"() {
+      const LONG = "Have you typed the new address into the page of the domain, and does the shop open there by now, also on your phone?";
+      let page = await open();
+      await wait("claude-0123456789abcde3-1", LONG, "bakery");
+      await page.until("it comes in", `${SHOWN}.length === 3`);
+      await size(page, 1150, 1018);
+      const isCut = `(({ scrollWidth, offsetWidth, scrollHeight, offsetHeight }) => scrollWidth > offsetWidth || scrollHeight > offsetHeight)(document.querySelector("#waits .wait:last-child .asks"))`;
+      assert.equal(await page.get(isCut), true);
+      const tab = async () => {
+        await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+        await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      };
+      await page.get(`document.querySelector("#waits .wait:nth-child(2) .off").focus()`);
+      await tab();
+      assert.equal(await page.get(`document.activeElement === document.querySelector("#waits .wait:last-child .off") || document.activeElement === document.querySelector("#waits .wait:last-child .lead")`), true);
+      assert.equal(await page.get(isCut), false);
+      // Measured anew, the room is what it is without that: else the list would fold under the owner's hand.
+      const fits = await page.get(`[list.className, (fitLower(), list.className)]`);
+      assert.equal(fits[0], fits[1]);
+      assert.equal(await page.get(isCut), false);
+      await page.get(`document.activeElement.blur()`);
+      await seconds(0.7);
+      assert.equal(await page.get(isCut), true);
+      await page.close();
+      page = await open({ phone: true });
+      await wait("claude-0123456789abcde3-1", LONG, "bakery");
+      await page.until("it comes in", `${SHOWN}.length === 3`);
+      for (const width of [320, 390, 800]) {
+        await size(page, width, 844);
+        assert.equal(await page.get(isCut), false, `${width} px`);
       }
       return page;
     },

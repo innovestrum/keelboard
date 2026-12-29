@@ -2,6 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-29, [#305](https://github.com/innovestrum/keelboard/issues/305))
 - Issue: #305. The owner there: such a question is more a need for their attention than an ask; the hook has to become much simpler too; and no field to answer it on the board, since "not everything can be done on the board"
+- Changed by #220, accepted (owner, voice calls and chat, 2026-12-29, [#220](https://github.com/innovestrum/keelboard/issues/220)): [a line for a permission prompt](#a-permission-prompt-220), and [a sign for a step](#a-step-has-a-sign-220)
 - Supersedes: [0024](0024-every-question-on-the-board.md). What still holds of it is here, so nobody has to read both. What was tried for it and the reasons of then stay there
 - Builds on: [0018](0018-claude-code-plugin.md), [0026](0026-roles-and-sessions.md), [0029](0029-an-answer-wakes-a-closed-session.md), [0031](0031-the-way-to-the-session.md)
 
@@ -28,16 +29,50 @@ By its form no hook can tell a question that needs the owner somewhere from a de
 
 ### Claude decides where a question belongs
 
-> The owner only has to decide: `push` it, with options. They have to do something first: end your message in the chat with a question.
+> They only have to decide: `push` it, with options. They have to do something first: end your message in the chat with a question, 👉 before it.
 
-These words are in the instructions of the MCP server and in the skill `ask`, with no list of cases (owner: simple and abstract). The skill has one example, "Have you signed in?", not "Write when you have": a message without a question mark leaves no line on the board.
+Words like these are in the instructions of the MCP server and in the skill `ask`, with no list of cases (owner: simple and abstract). The skill has an example, "👉 Have you signed in?", not "Write when you have": a message without a question mark leaves no line on the board.
+
+### A step has a sign (#220)
+
+The owner wants to see at a glance whether a line wants an answer, an action or a permission. By its form no hook can tell a step from a question, so Claude says it: 👉 before the question.
+
+- **Only before the last question,** or at the beginning of its line, "👉 Sign in there. Did it work?", also beside another sign such as ❓, for which the owner may have a rule. Further up, in the middle of a sentence and in a list it means nothing. The app's box is read the same way.
+- **The sign shows in the chat,** and the board takes it off and has a pointing hand in its place. The line's `refs` have `waits`, `step`.
+- **Without the sign it is a question.** So is every line of another client or an older plugin.
+- **"No 👉 where words alone answer"** is what keeps it off plain questions: without that sentence 14 of 16 had it, [below](#what-was-tried).
+
+### A permission prompt (#220)
+
+A session that stands at one works on nothing until somebody looks into its chat. Its line says "Needs your permission: run a command", with a key in front, once the prompt has waited for six seconds. The owner allows or denies it in the chat. **On the board nobody can:** it asks for no key at home, so an agent could allow itself something.
+
+- **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: with a slash, a dot or a bracket in it the line says "Needs your permission" and no more. So does one of several prompts at once for different tools, since nobody says which stands in front.
+- **The board says it in its own language.** In the store the line is as a question's, with `waits`, `permission`, and `tool` in its `refs`, and an English text for a program that doesn't know these.
+- **A plan to approve** (`ExitPlanMode`) comes the same way and is no access to anything. "A plan waits for your approval" has the bubble of a question.
+- **`AskUserQuestion`** comes this way too and has its ask already, so it gets no line.
+- **A subagent's prompt** is one of its session, also of one in the background: the owner finds it in that chat.
+- **One line for each session.** A question of the same session gives way to the prompt, which stands in front of it in the chat too, and is there again after it.
+
+**The module hears it,** the one of [the pane](0030-beside-the-chat.md), since Claude Code says only there when a prompt is over:
+
+| Claude Code's event | Then |
+|---|---|
+| `classic.Notification` with `permission_prompt`: a prompt has waited for six seconds | `hook permission-waits` puts the line up |
+| `session.state` is no longer `waiting`: the owner has allowed or denied, or stopped the turn. Of several prompts at once, the last one is over | `hook permission-over` takes it off |
+| `session.end`: a closed session has no prompt | the same, for up to a second |
+
+- **Nothing of ours runs after a call of a tool.** Both events come to a module that is loaded anyway, and only a line starts a program. A turn of 60 calls took 13.2 ms for each before and 13.6 after, the median of 8, each time between 12.9 and 14.7: no difference that can be measured. A hook on `PostToolUse` that only looks for a file, the other way there was, took 17.2.
+- **It goes the moment it is answered,** also while the command that was allowed runs on for minutes. `PostToolUse` comes only after that.
+- **No prompt waits for it, and none is ever allowed or denied by it.** The module only observes, returns what Claude Code gave it, and starts the program beside that. The program prints nothing.
+- **An answer that comes as the line goes up** leaves none. Each prompt is noted in `~/.keelboard/_sessions` before the board is asked, and the program looks there before and after it puts the line up. Without the note there is no line. If the answer comes even before the note, the module tells the end a second time.
+- **What is left over all the same,** because the board was away, goes at the end of the turn, when it is interrupted, with the owner's next message and with `/clear`. At the end of a turn behind which a subagent goes on, that one's line stays.
 
 ### On the board it is no ask
 
-**The board says that a session waits, and about what.** The group "Waits in the chat" stands straight below the asks that wait ([0009](0009-default-page-and-api.md#the-lower-part-of-the-list-312), #316). Each session has two short lines there, the question and its name, and the whole row is [the way to it](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there as text. With no ask open [the middle of the page names them too](0009-default-page-and-api.md#the-picture-where-no-ask-is-open-252) (#317). It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
+**The board says that a session waits, and about what.** The group "Waits in the chat" stands straight below the asks that wait ([0009](0009-default-page-and-api.md#the-lower-part-of-the-list-312), #316). Each session has two short lines there, the question and its name, with [a sign of what it is](0009-default-page-and-api.md#the-lower-part-of-the-list-312), and the whole row is [the way to it](0031-the-way-to-the-session.md). Where the app doesn't show the session, as with one of a terminal, its name and folder stand there as text. With no ask open [the middle of the page names them too](0009-default-page-and-api.md#the-picture-where-no-ask-is-open-252) (#317). It isn't counted, and has no options, no field, no "Later". The pane beside the chat has the same group ([0030](0030-beside-the-chat.md)).
 
 - **No answer is taken for it,** nor a `relay`, and no other session can take it over: `409 in_chat`. No hook waits, and nothing wakes a session with it.
-- **In the store it is still an ask,** without a new field: one with an id of a hook, a session in `refs`, no `call`, and without an answer. An agent that corrects it and leaves its `refs` changes nothing of that. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.
+- **In the store it is still an ask,** without a new field of the schema: one with an id of a hook, a session in `refs`, no `call`, and without an answer. An agent that corrects it and leaves its `refs` changes nothing of that. So an older program can read the store. For the page it is in a list of its own, `inChat`, and a page of before that is still open shows nothing of it.
 - **It isn't in the archive.** There is nothing to look up.
 
 | It goes | |
@@ -115,6 +150,7 @@ Claude gives each ask that is up a line in the chat with its link, and then says
 
 - **An older plugin with this program:** its `hook question-in-text --wait 72h` does the new thing; `--wait` is read and not used. Its `hook say-where` at `Stop` says nothing.
 - **This plugin with an older program:** `hooks.json` still calls it with `--wait 72h` and `asyncRewake`, which that program needs, and so it goes on as in 0024 until it is updated. `TODO(#305)`: both go once the release after this one is out.
+- **Lines about a permission** (#220) need both. A new plugin with an older program calls a hook that this doesn't know: it ends without an error, and there is no line. An older plugin never calls it. Both tried with a 0.2.0-dev. An older program that finds such a line shows its English text.
 - **Questions of 0024 that are on the board:** one without an answer becomes a line, and goes as a line does. One that the owner has answered, put off or removed, or that another session has taken, stays the ask that it was. It can be answered, but for a removed one, which only its session has to settle, and the session hears of each from the hook `answers`. A hook of the older program that still waits finds its question gone or its session's next one there, and ends.
 
 ### In this repository
@@ -124,7 +160,10 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 ## Rejected
 
 - **A field "Answer here" beside the link.** The board can't know whether the chat, a terminal or another site is needed (owner).
-- **To guess by the words what kind of question it is.** Nearly all of both kinds had buttons, and the form is the same.
+- **To guess by the words what kind of question it is.** Nearly all of both kinds had buttons, and the form is the same. So Claude marks a step itself (#220).
+- **To answer a permission prompt on the board** (#220): an agent on this computer could.
+- **The hook `PermissionRequest` for the tool's name** (#220): it gets what the tool is called with as well, and the notification has the name.
+- **The hook `PostToolUse` for the end of a prompt** (#220): a process after each call of any tool, late after a long command, and too early with two prompts at once.
 - **To send Claude back** (`decision: "block"`) so that it asks with `push`: a turn more, and the chat has the question twice.
 - **A model that judges the message:** tokens at the end of each turn.
 - **To take the line of a closed session off** by whether an answer would wake it, as in 0024: nothing wakes it now, and the link opens it.
@@ -136,6 +175,8 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 - **A crash or kill mid-operation:** the push is one write. A hook that is killed before it leaves no line, and one that is killed after it a right one. If the board is off when the owner writes in the chat, the line is there again with the board, until their next message or for three days.
 - **A concurrent or repeated call:** the same end of a turn gives the same id, and the second push changes nothing. A message that the owner had written during the turn, and that Claude Code sends right after it, can be faster than the hook's note: the line stays then until their next one.
 - **A hostile or malformed input:** the question is text on the page, up to 300 characters, and never instructions. Any agent can push an ask that looks like the hook's, and gets only that: a line that nobody can answer.
+- **A session killed at a prompt** (`kill -9`, a power cut) says nothing any more. Its line stays until its next message, the × or for three days.
+- **A tool's name can be an MCP server's word.** It is plain text of up to 60 letters, digits and spaces. Plain words that stand in the place of a name get through, on a line that nobody can answer.
 - **A resource exhausted:** no process and no connection waits any more. One line for each session, and three days.
 
 ## What was tried
@@ -158,6 +199,21 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 
 Not tried: the desktop app with this version, and three real days.
 
+**The sign for a step** (#220), 2026-12-29, the same way and in the same shop, with four tasks more that want a plain answer in the chat: the same change elsewhere, the opening hours, one of two headlines, do you like it.
+
+| Words | A step has 👉 | A plain question has it | The same with a rule of the owner's to begin each question with ❓: step, plain |
+|---|---|---|---|
+| "… a question that begins with 👉" | 20 of 20 | 14 of 16 | 1 of 20, 7 of 16 |
+| "… and put 👉 before it, also beside another sign. No 👉 where words alone answer it", and examples of both in the skill | 10 of 10 | 0 of 8 | 10 of 10, 0 of 8 |
+| the same in the final texts, which are shorter elsewhere | 10 of 10 | 0 of 8 | 10 of 10, 0 of 8 |
+
+- **With the final texts all 16 decisions were pushed,** none with the sign. With the owner's ❓ rule 6 of 8 messages about one still closed with the question, which their rule asks for: a line too many unless the ask's link stands right beside it.
+- Not tried: a long session, and other clients.
+
+**The line for a permission,** the same day, Claude Code 2.1.358 and 2.1.335 with a stand-in for the API and a host that gets the requests as the desktop app does. The line was there 6 to 7 seconds after the prompt and gone within 0.1 after the answer: allowed, denied, interrupted, two in a row, two at once, a subagent's in the background, an MCP tool's, a plan, one that the host closed and one ended with `SIGTERM`. Seven answers between 6.00 and 6.30 seconds left none, one within three seconds never had one, and a dialog had none.
+
+Not tried: the desktop app itself, and a terminal.
+
 ## Compliance
 
-`tests/contract.rs` holds that such a question takes no answer, is given to nobody and goes after three days. `tests/hook.rs` drives when it comes and goes, with a board that is off, slow or starting. `tests/session.rs` and `tests/wake.rs` have the wait for Claude's own asks, what is put off, a closed session, and a question of 0024 with an answer. `tests/page/waits.mjs` and `way.mjs` have the page, `plugin/tests/pane.test.ts` the pane, and the tests in `src/hook/message.rs` what a question is. A review refuses an answer to a question of the chat by any other way than the chat, and a list of cases beside the rule.
+`tests/contract.rs` holds that such a question takes no answer, is given to nobody and goes after three days. `tests/hook.rs` drives when it comes and goes, with a board that is off, slow or starting. `tests/session.rs` and `tests/wake.rs` have the wait for Claude's own asks, what is put off, a closed session, and a question of 0024 with an answer. `tests/page/waits.mjs` and `way.mjs` have the page, `plugin/tests/pane.test.ts` the pane and when the module tells of a permission prompt, and the tests in `src/hook/message.rs` what a question is and which has the sign of a step. A review refuses an answer to a question of the chat by any other way than the chat, and a list of cases beside the rule.

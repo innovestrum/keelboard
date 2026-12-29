@@ -146,7 +146,7 @@ InnoVestrum's standards, the floor for every change. keelboard's own rules follo
 
 In their chat language and in plain words. What they only have to decide goes on the board, keelboard's own one on their computer; what they have to do something for is asked in the chat ([ADR-0032](docs/decisions/0032-a-question-in-the-chat-is-answered-there.md)). Only main asks.
 
-- **A step of the owner's** → a question at the end of the message, "Have you signed in?", with what it is about. The plugin's hook has the board lead them there: never push it too.
+- **A step of the owner's** → a question at the end of the message with 👉 before it, "👉 Have you signed in?", with what it is about. One that words alone answer has no 👉. The plugin's hook has the board lead them there: never push it too.
 - **A simple decision** (nothing to weigh, and none of the four at the end of this section) → `keelboard push` with options, without a file for the critic.
 - **A decision with something to weigh** (consequences, a recommendation, something to look at) → [`ask-board`](.claude/skills/ask-board/SKILL.md), through its command line. If the board can't be used, the ask goes to chat, and main says so.
 

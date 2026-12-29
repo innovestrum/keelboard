@@ -1636,6 +1636,265 @@ fn a_question_that_does_not_get_up_leaves_the_one_before_it_and_one_that_is_just
     assert_eq!(waiting(&board), [NEXT]);
 }
 
+/// Without the sign, and by an older program, it is a question.
+#[test]
+fn a_step_that_claude_has_marked_is_told_from_a_question() {
+    let board = Served::new();
+    let marks = |board: &Served| {
+        let mut asks = asks(board).into_iter().map(|(_, ask)| ask);
+        let ask = asks.find(|ask| ask["status"] == "open").unwrap();
+        (ask["refs"]["waits"].clone(), ask["question"].clone())
+    };
+    for sign in ["👉", "❓ 👉"] {
+        let question = format!("{sign} Have you signed in?");
+        in_text(&board, &format!("The shop is ready.\n\n{question}"));
+        assert_eq!(marks(&board), (json!("step"), json!(question)));
+    }
+    in_text(&board, "👉 Look at the page.\n\n❓ Which colour?");
+    assert_eq!(marks(&board), (Value::Null, json!("❓ Which colour?")));
+}
+
+/// As the plugin's module hands it on.
+fn prompted(message: &str) -> Value {
+    let mut notified = over("Notification");
+    notified["message"] = message.into();
+    notified
+}
+
+fn for_tool(name: &str) -> Value {
+    prompted(&format!("Claude needs your permission to use {name}"))
+}
+
+fn permission(board: &Served, name: &str, addr: SocketAddr) -> Command {
+    let mut command = board.command("engineering", &["hook", name]);
+    command
+        .env("KEELBOARD_URL", format!("http://{addr}"))
+        .env("HOME", &board.dir);
+    command
+}
+
+fn prompt_waits(board: &Served, input: &Value) -> String {
+    let command = permission(board, "permission-waits", board.addr);
+    quiet(given(command, &input.to_string()))
+}
+
+fn prompt_over(board: &Served) -> String {
+    let command = permission(board, "permission-over", board.addr);
+    quiet(given(command, &prompted("").to_string()))
+}
+
+const TO_RUN: &str = "Needs your permission: run a command";
+
+#[test]
+fn a_permission_prompt_has_a_line_until_it_is_answered_and_nothing_of_what_the_tool_gets() {
+    let board = Served::new();
+    let mut input = for_tool("Bash");
+    // No hook gets it today. If one did, it would go no further.
+    input["tool_input"] = json!({ "command": "rm tax-2025.pdf" });
+    assert_eq!(prompt_waits(&board, &input), "");
+    let id = up(&board, 1).remove(0);
+    let ask = ask_of(&board, &id);
+    let refs =
+        json!({ "session": "5e55", "folder": "shop", "waits": "permission", "tool": "Bash" });
+    assert_eq!(ask["refs"], refs);
+    assert_eq!(
+        (&ask["title"], &ask["question"]),
+        (&json!(TO_RUN), &json!(TO_RUN))
+    );
+    assert!(!ask.to_string().contains("tax"), "{ask}");
+    assert_eq!(prompt_over(&board), "");
+    assert_eq!(waiting(&board), [""; 0]);
+    // The next one in the same turn, for the same tool.
+    prompt_waits(&board, &for_tool("Bash"));
+    assert_eq!(waiting(&board), [TO_RUN]);
+    prompt_over(&board);
+
+    // One that Claude Code says more in than a name, and one without any.
+    for message in [
+        "Claude needs your permission to use Bash(rm tax-2025.pdf)",
+        "Claude needs your permission",
+        "Allow a connection to tax.example?",
+    ] {
+        prompt_waits(&board, &prompted(message));
+        assert_eq!(waiting(&board), ["Needs your permission"], "{message}");
+        assert!(!format!("{:?}", asks(&board)).contains("tax"), "{message}");
+        prompt_over(&board);
+    }
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+#[test]
+fn a_dialog_or_a_session_without_anybody_has_no_line_about_a_permission() {
+    let board = Served::new();
+    let dialog = prompt_waits(&board, &for_tool("AskUserQuestion"));
+    assert!(dialog.contains("has its ask"), "{dialog}");
+    let mut alone = permission(&board, "permission-waits", board.addr);
+    alone.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
+    let err = quiet(given(alone, &for_tool("Bash").to_string()));
+    assert!(err.contains("nobody is at"), "{err}");
+    // Something else than a prompt in its place.
+    for input in [over("Stop"), json!("Bash"), json!({})] {
+        prompt_waits(&board, &input);
+    }
+    assert_eq!(asks(&board).len(), 0);
+}
+
+#[test]
+fn two_prompts_have_one_line_and_a_question_of_the_same_session_stays() {
+    let board = Served::new();
+    in_text(&board, REPORT);
+    prompt_waits(&board, &for_tool("Bash"));
+    prompt_waits(&board, &for_tool("Bash"));
+    let both = || {
+        let mut up = waiting(&board);
+        up.sort_unstable();
+        up
+    };
+    assert_eq!(both(), [TO_RUN, ASKED]);
+    // Of two tools it can't be said which one stands in front.
+    prompt_waits(&board, &for_tool("Write"));
+    assert_eq!(both(), ["Needs your permission", ASKED]);
+    prompt_over(&board);
+    assert_eq!(waiting(&board), [ASKED]);
+    // A new question takes the place of the older one, and not of the prompt.
+    prompt_waits(&board, &for_tool("Bash"));
+    in_text(&board, NEXT);
+    assert_eq!(both(), [NEXT, TO_RUN]);
+    // Another session has nothing to do with it.
+    let mut elsewhere = prompted("");
+    elsewhere["session_id"] = "0ther".into();
+    let command = permission(&board, "permission-over", board.addr);
+    quiet(given(command, &elsewhere.to_string()));
+    assert_eq!(both(), [NEXT, TO_RUN]);
+}
+
+/// The module tells of the end. If the board was away then, or the module, these are left.
+#[test]
+fn a_line_about_a_permission_that_is_left_over_goes_with_the_turn_and_the_next_message() {
+    let board = Served::new();
+    let mut cleared = over("SessionEnd");
+    cleared["reason"] = "clear".into();
+    for end in [over("Stop"), over("Interrupt"), prompt("Go on"), cleared] {
+        prompt_waits(&board, &for_tool("Bash"));
+        assert_eq!(waiting(&board), [TO_RUN]);
+        chat_went_on(&board, &end);
+        assert_eq!(waiting(&board), [""; 0], "{end}");
+    }
+    // A subagent goes on behind the end of the turn, and it is its prompt.
+    let mut behind = over("Stop");
+    behind["background_tasks"] = json!([{ "id": "a1", "type": "subagent", "status": "running" }]);
+    prompt_waits(&board, &for_tool("Bash"));
+    chat_went_on(&board, &behind);
+    assert_eq!(waiting(&board), [TO_RUN]);
+    // What Claude Code writes itself is no word of the owner's.
+    chat_went_on(
+        &board,
+        &prompt("<task-notification>\nDone\n</task-notification>"),
+    );
+    assert_eq!(waiting(&board), [TO_RUN]);
+    // The prompt is over, and the board didn't hear it.
+    let nowhere = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut lost = permission(&board, "permission-over", nowhere.local_addr().unwrap());
+    lost.stderr(Stdio::null());
+    let mut lost = given(lost, &prompted("").to_string());
+    until(|| (!noted(&board)).then_some(()));
+    lost.kill().unwrap();
+    lost.wait().unwrap();
+    assert_eq!(waiting(&board), [TO_RUN]);
+    chat_went_on(&board, &behind);
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+/// Whether a hook has written down that a prompt waits.
+fn noted(board: &Served) -> bool {
+    let notes = board.dir.join(".keelboard/_sessions/prompts-5e55");
+    std::fs::read(notes).is_ok_and(|note| !note.is_empty())
+}
+
+/// Whichever comes first at the board.
+#[test]
+fn an_owner_who_answers_the_prompt_while_its_line_is_on_its_way_leaves_none() {
+    for held in ["GET /api/agent/mine", "POST /api/agent/push"] {
+        let board = Served::new();
+        let (come, sent) = channel();
+        let (done, answered) = channel::<()>();
+        let proxy = Proxy::new(board.addr, move |_, request| {
+            if request.starts_with(held) {
+                come.send(()).unwrap();
+                answered.recv_timeout(SOON).unwrap();
+            }
+            Act::Pass
+        });
+        let command = permission(&board, "permission-waits", proxy.addr);
+        let hook = given(command, &for_tool("Bash").to_string());
+        sent.recv_timeout(SOON).unwrap();
+        assert_eq!(prompt_over(&board), "");
+        done.send(()).unwrap();
+        let err = quiet(hook);
+        assert!(err.contains("has answered the prompt since"), "{err}");
+        assert_eq!(waiting(&board), [""; 0], "{held}");
+    }
+}
+
+/// The end of the first one waits for the board, and the second prompt is there by then.
+#[test]
+fn the_end_of_one_prompt_leaves_the_line_of_the_next() {
+    let board = Served::new();
+    prompt_waits(&board, &for_tool("Write"));
+    let (come, sent) = channel();
+    let (done, prompted_again) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |n, _| {
+        if n == 0 {
+            come.send(()).unwrap();
+            prompted_again.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let command = permission(&board, "permission-over", proxy.addr);
+    let slow = given(command, &prompted("").to_string());
+    sent.recv_timeout(SOON).unwrap();
+    prompt_waits(&board, &for_tool("Bash"));
+    done.send(()).unwrap();
+    assert_eq!(quiet(slow), "");
+    assert_eq!(waiting(&board), [TO_RUN]);
+}
+
+#[test]
+fn of_two_prompts_at_the_same_moment_one_line_is_left_and_then_none() {
+    let board = Served::new();
+    let hooks: Vec<_> = (0..4)
+        .map(|_| {
+            let command = permission(&board, "permission-waits", board.addr);
+            given(command, &for_tool("WebFetch").to_string())
+        })
+        .collect();
+    for hook in hooks {
+        quiet(hook);
+    }
+    assert_eq!(waiting(&board), ["Needs your permission: open a page"]);
+    prompt_over(&board);
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+#[test]
+fn a_line_about_a_permission_waits_for_a_board_that_starts_again_and_so_does_its_end() {
+    let mut board = Served::new();
+    board.stop();
+    let command = permission(&board, "permission-waits", board.addr);
+    let hook = given(command, &for_tool("Bash").to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    assert_eq!(quiet(hook), "");
+    assert_eq!(waiting(&board), [TO_RUN]);
+    board.stop();
+    let command = permission(&board, "permission-over", board.addr);
+    let hook = given(command, &prompted("").to_string());
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    assert_eq!(quiet(hook), "");
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
 /// The end of a turn that Claude closes with the tool of its desktop app, and then says `message`. `between` stands in
 /// front of that.
 fn closed_with(calls: &[(Value, &str)], between: &[Value], message: &str) -> Vec<Value> {

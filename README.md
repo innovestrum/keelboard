@@ -27,7 +27,7 @@ your projects (in a narrow terminal, after `/board`):
 
 <p align="center">
   <img src="assets/terminal.svg" alt="Answer on the board, here from the terminal. 1. The agent has put an ask on the board and says so in the chat: “Do we keep guest orders?” Below it is the link, at the right a list of the two asks that wait, and above the message box a line that says that this one waits. 2. On the board you choose “Keep them”. 3. The line is gone, one ask waits, and the agent goes on." width="400">
-  <img src="assets/desktop.svg" alt="Or do it, and say so in the chat, here in the desktop app. 1. The agent asks in the chat: “Have you signed in to the bank?” 2. On the board the question stands under “Waits in the chat”, with the name of the session, “Payments”, and an arrow: the whole row is the link to it. You press it. 3. In the chat you answer “Yes”. The agent goes on, and the question has left the board." width="400">
+  <img src="assets/desktop.svg" alt="Or do it, and say so in the chat, here in the desktop app. 1. The agent asks in the chat: “👉 Have you signed in to the bank?” 2. On the board the question stands under “Waits in the chat”, with the name of the session, “Payments”, and an arrow: the whole row is the link to it. You press it. 3. In the chat you answer “Yes”. The agent goes on, and the question has left the board." width="400">
 </p>
 
 This is the real page: a small garden shop and three invented neighbours, all on one board. Each

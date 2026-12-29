@@ -552,6 +552,7 @@ for (const part of LISTS) {
       if (isInList()) return;
       holdsEnded = true;
       restList();
+      foldWaits();
     }, { passive: true });
   }
 }

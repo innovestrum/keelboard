@@ -272,11 +272,13 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
             "{asked}"
         );
         let instructions = about["instructions"].as_str().unwrap();
-        assert!(instructions.contains("then act"));
-        assert!(instructions.contains("a line on what it is about, with its link"));
+        assert!(instructions.contains("into the project, `settle`, act"));
+        assert!(instructions.contains("a line: its topic, its link"));
         // In these words agents keep to it (ADR-0032).
-        assert!(instructions.contains("only has to decide: `push` it, with options"));
-        assert!(instructions.contains("end your message in the chat with a question"));
+        assert!(instructions.contains("only have to decide: `push` it, with options"));
+        let step = "end your message in the chat with a question, 👉 before it";
+        assert!(instructions.contains(step));
+        assert!(instructions.contains("No 👉 where words alone answer."));
         client.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
         assert_eq!(client.request("ping", json!({}))["result"], json!({}));
         let tools = client.request("tools/list", json!({}));

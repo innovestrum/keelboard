@@ -14,6 +14,7 @@
 - Changed by #245: the instructions say how asks that are up stand in the chat, and [that no question about them closes the message](0024-every-question-on-the-board.md#several-asks-in-one-message-245). Two other sentences are shorter for it
 - Changed by #305 (owner, 2026-12-29): the instructions say [where a question belongs](0032-a-question-in-the-chat-is-answered-there.md#claude-decides-where-a-question-belongs), in the place of what #245 forbade
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): `push` says [what a picture is for](0018-claude-code-plugin.md#what-a-picture-is-for-266), and the limit of the tools' texts goes from 5,600 to 5,900 bytes for it
+- Changed by #220 (owner, 2026-12-29): a step has [👉 before its question](0032-a-question-in-the-chat-is-answered-there.md#a-step-has-a-sign-220). Other texts of the instructions are shorter for it
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)

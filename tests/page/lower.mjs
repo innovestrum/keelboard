@@ -130,7 +130,7 @@ export function lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, 
         assert(!seen.size || folds >= [...seen.keys()].at(-1), `${height} px: with less room more shows`);
         if (!seen.has(folds)) seen.set(folds, await page.get(`[${SEEN}, document.querySelector(".wait").offsetHeight, ${HEAD}]`));
       }
-      assert.deepEqual([...seen], [[0, ["p6,p5,p4,p3", 40, "For later · 6"]], [1, ["", 40, "For later · 6"]], [2, ["", 24, "For later · 6"]]]);
+      assert.deepEqual([...seen], [[0, ["p6,p5,p4,p3", 42, "For later · 6"]], [1, ["", 42, "For later · 6"]], [2, ["", 24, "For later · 6"]]]);
       // One line each, and what the owner does with it is still at hand.
       assert.deepEqual(await page.get(`[...document.querySelectorAll(".wait .off")].map((off) => off.checkVisibility())`), [true, true]);
       await size(page, 1440, 900);

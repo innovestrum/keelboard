@@ -193,17 +193,23 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 #waits > ul { margin: 0; }
 /* What is said, then the button, and at the end always the arrow's place, also where none stands: nobody who presses
    there may meet the button, because what it takes off is gone. With a mouse it has no width until it is wanted. */
-.wait { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--off, 0px) var(--out, 0px); align-items: center; }
+.wait { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) var(--off, 0px) var(--out, 0px); align-items: center; }
 .at-home .wait { --out: 24px; }
 .wait + .wait { margin-top: var(--xs); }
 .wait > .lead { display: grid; grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; align-content: center; row-gap: 2px; min-width: 0; padding: 3px 0 3px 6px; border-radius: 6px; color: inherit; text-decoration: none; }
 .wait > :focus-visible { outline-offset: -2px; }
-.wait :is(.asks, [data-part="whose"]) { grid-column: 1; overflow: hidden; font-size: 13px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.wait :is(.asks, [data-part="whose"]) { grid-column: 2; overflow: hidden; font-size: 13px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.wait .asks { line-height: 18px; overflow-wrap: anywhere; }
+/* On the middle of the first line. */
+.wait .lead > .icon { grid-area: 1 / 1; align-self: start; width: 15px; height: 15px; margin-top: 1.5px; color: var(--muted); }
+.wait[data-kind="permission"] .lead > .icon { color: var(--warning); }
+/* One that has gone, while the mouse is at the list. */
+.wait[inert] { opacity: 0.45; }
 .wait [data-part="whose"] { display: flex; align-items: center; gap: 6px; font-size: 12px; }
 .wait bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.wait .arrow { grid-area: 1 / 3 / 3 / 4; place-self: center; color: var(--muted); font-size: 13px; line-height: 16px; }
+.wait .arrow { grid-area: 1 / 4 / 3 / 5; place-self: center; color: var(--muted); font-size: 13px; line-height: 16px; }
 .wait > .lead:not([href]) .arrow { display: none; }
-.wait > .off { display: grid; grid-area: 1 / 2; place-items: center; min-width: 0; height: 24px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 4px; color: var(--muted); }
+.wait > .off { display: grid; grid-area: 1 / 3; place-items: center; min-width: 0; height: 24px; min-height: 0; padding: 0; overflow: hidden; border: 0; border-radius: 4px; color: var(--muted); }
 .wait > .off:hover { background: none; color: var(--text); }
 .wait > .off .icon { width: 14px; height: 14px; }
 .wait > .problem { grid-column: 1 / -1; padding: 0 6px; }
@@ -218,14 +224,34 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .at-home .wait { --out: 44px; }
   .wait > .lead { min-height: 44px; }
   .wait > .off { align-self: stretch; height: auto; }
+  /* Nothing rests on it there that could unfold it. */
+  .wait .asks { white-space: normal; }
 }
-/* In one line the names are left to a screen reader. */
-.folds-all .wait {
-  [data-part="whose"] { grid-area: 1 / 1; justify-self: start; }
-  bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-  .asks { grid-row: 1; }
-  .arrow { grid-row: 1; }
-  .asks:has(+ * > .chip) { margin-left: 28px; }
+/* Beside the asks a thumb's two buttons would leave no room for words, so they stand below them. */
+@media (width >= 760px) and (not ((hover: hover) and (pointer: fine))) {
+  #waits .lead { grid-template-rows: auto minmax(44px, auto); padding-bottom: 0; }
+  #waits .asks { grid-column: 2 / -1; padding-right: 6px; }
+  #waits .arrow { grid-row: 2; }
+  #waits .off { align-self: end; height: 44px; }
+}
+@media (hover: hover) and (pointer: fine) {
+  /* Unfolded, but not while it is measured what has room: the list would fold under the owner's hand. The text has the
+     whole width, and the button stays without the mouse too, or the lines would break anew. */
+  :not(.fitting) > #waits .whole {
+    --off: 24px;
+    :is(.asks, bdi) { overflow: visible; white-space: normal; }
+    .asks { grid-column: 2 / -1; padding-right: 6px; }
+    .arrow { grid-row: 2; align-self: end; margin-bottom: 1px; }
+    .off { align-self: end; }
+  }
+  /* In one line the names are left to a screen reader. */
+  :is(.folds-all .wait:not(.whole), .folds-all.fitting .wait) {
+    [data-part="whose"] { grid-area: 1 / 2; justify-self: start; }
+    bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    .asks { grid-row: 1; }
+    .arrow { grid-row: 1; }
+    .asks:has(+ * > .chip) { margin-left: 28px; }
+  }
 }
 
 /* One line for each ask. */
@@ -1085,6 +1111,7 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     .asks { flex: 0 1 auto; }
     [data-part="whose"] { display: contents; }
     .chip { order: -1; }
+    .lead > .icon { order: -2; align-self: start; width: 17px; height: 17px; margin-top: 4.5px; }
     bdi { flex: none; max-width: 45%; }
     .arrow { align-self: baseline; }
     .off { display: none; }

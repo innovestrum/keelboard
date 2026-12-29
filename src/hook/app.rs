@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::message::Asks;
 use super::talk::turn_of;
 use super::Call;
+use crate::waits::unsigned;
 
 const WRAP_UP: &str = "mcp__ccd_turn__wrap_up";
 /// So its result begins if the app shows a box.
@@ -39,6 +40,7 @@ pub(super) fn question_in_box(call: &Call) -> Option<Asks> {
                     let is_shown = text_of(&result["content"]).starts_with(SHOWN);
                     let question = on_one_line(block["input"]["ask"].as_str()?);
                     return (is_shown && !question.is_empty()).then(|| Asks {
+                        is_step: unsigned(&question).1,
                         question,
                         beside: end_of(&call.message),
                     });

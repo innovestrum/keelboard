@@ -14,8 +14,8 @@ use super::agent::{note, say, Arguments};
 use super::{Command, UsageError};
 use crate::client::text::plain;
 use crate::hook::{
-    answers, ask_user_question, chat_went_on, pane, question_in_text, say_where, start_board,
-    tell_rule, Begun, Left,
+    answers, ask_user_question, chat_went_on, pane, permission_over, permission_waits,
+    question_in_text, say_where, start_board, tell_rule, Begun, Left,
 };
 
 pub(super) const HELP: &str = "\
@@ -25,6 +25,8 @@ usage: keelboard hook start-board
        keelboard hook ask-user-question --wait <time>
        keelboard hook chat-went-on
        keelboard hook question-in-text
+       keelboard hook permission-waits
+       keelboard hook permission-over
        keelboard hook answers --wait <time>
        keelboard hook pane
 
@@ -45,10 +47,14 @@ time to take the asks back.
 
 chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
 turn it takes back what is left. What the owner has put off stays. After a dialog that ended so, it tells Claude.
-Once the owner writes in the chat, and after /clear, it takes off what question-in-text has put there.
+Once the owner writes in the chat, and after /clear, it takes off what question-in-text and permission-waits
+have put there.
 
 question-in-text has the board say that this session waits in the chat, if a message of Claude's ends with a
 question. It is answered there, so nothing waits for it.
+
+permission-waits has the board say that this session waits for a permission, and for what kind of tool, never
+with what that is called with. permission-over takes that off. Neither allows or denies anything.
 
 answers waits, in the background, for what the owner says to the asks that this session has put on the board
 itself, and to questions of a dialog that they have put off. It says so on standard error and ends with exit
@@ -70,6 +76,8 @@ pub enum HookCommand {
     AskUserQuestion { wait: Duration },
     ChatWentOn,
     QuestionInText,
+    PermissionWaits,
+    PermissionOver,
     Answers { wait: Duration },
     Pane,
 }
@@ -92,6 +100,8 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Usa
         ("tell-rule", None) => Ok(HookCommand::TellRule),
         ("say-where", None) => Ok(HookCommand::SayWhere),
         ("chat-went-on", None) => Ok(HookCommand::ChatWentOn),
+        ("permission-waits", None) => Ok(HookCommand::PermissionWaits),
+        ("permission-over", None) => Ok(HookCommand::PermissionOver),
         ("pane", None) => Ok(HookCommand::Pane),
         _ => Err(UsageError::Hook),
     }
@@ -131,6 +141,16 @@ impl HookCommand {
                 )),
             },
             HookCommand::QuestionInText => question_in_text(input)?,
+            HookCommand::PermissionWaits => {
+                if let Err(e) = permission_waits(input) {
+                    note(&format!("no line about a permission: {e}"));
+                }
+            }
+            HookCommand::PermissionOver => {
+                if let Err(e) = permission_over(input) {
+                    note(&format!("a line about a permission may be left: {e}"));
+                }
+            }
             HookCommand::Answers { wait } => match answers(input, wait) {
                 Ok(told) => {
                     eprintln!("{}", plain(&told));

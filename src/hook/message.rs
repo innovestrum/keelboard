@@ -6,15 +6,21 @@
 //! purpose: a question further up, one without a question mark, and one in quotation marks or brackets, which
 //! is mostly not the agent's own. What it takes by mistake: a rhetorical question as the last words, and "How
 //! can I help you?". ADR-0032 has the rates on real messages.
+//!
+//! What the form can't say, whether the owner has to do something first, Claude says with a sign before the question.
 
 use std::iter::repeat_n;
 use std::ops::Range;
+
+use crate::waits::unsigned;
 
 /// A message that ends with a question.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Asks {
     /// The last question, or several in a row, on one line.
     pub question: String,
+    /// Claude has marked it as a step that the owner takes somewhere else, before they answer.
+    pub is_step: bool,
     /// Its paragraph from there on, the links that stand alone below, and one that ends the paragraph above.
     pub beside: String,
 }
@@ -42,7 +48,15 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
         let above = above.filter(|_| is_list)?;
         Some((above, question_in(&blocks[above].text)?))
     });
-    let (at, question) = found?;
+    let (at, mut question) = found?;
+    // "\u{1f449} Sign in there. Did it work?" is one.
+    let line = blocks[at].text[..question.start].rfind('\n');
+    let line = line.map_or(0, |end| end + 1);
+    let is_step = [line, question.start].into_iter().find(|start| {
+        let said = blocks[at].text[*start..].trim_start();
+        item_mark(said) == 0 && unsigned(said).1
+    });
+    question.start = is_step.unwrap_or(question.start);
     let mut beside = blocks[at].text[question.start..].to_owned();
     let below = blocks[at + 1..].iter().map(|block| &*block.text);
     // Links in the options, or under another heading, are about something else.
@@ -61,6 +75,7 @@ pub(super) fn asks(message: &str) -> Option<Asks> {
     };
     Some(Asks {
         question: on_one_line(&asked[mark..]),
+        is_step: is_step.is_some(),
         beside,
     })
 }
@@ -288,6 +303,73 @@ mod tests {
             ("Do we take it? https://example.org/a?b=c", "Do we take it?"),
         ] {
             assert_eq!(asked(message).as_deref(), Some(question), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_sign_of_a_step_is_seen_before_the_last_question_only() {
+        for (message, is_step, question) in [
+            (
+                "It is ready.\n\n👉 Have you signed in?",
+                true,
+                "Have you signed in?",
+            ),
+            (
+                "It is ready.\n\n❓ 👉 Have you signed in?",
+                true,
+                "Have you signed in?",
+            ),
+            (
+                "👉❓\u{fe0f} Have you signed in?",
+                true,
+                "Have you signed in?",
+            ),
+            ("👉🏽 **Have you signed in?**", true, "Have you signed in?"),
+            ("**👉 Have you signed in?**", true, "Have you signed in?"),
+            (
+                "It is ready. 👉 Have you signed in?",
+                true,
+                "Have you signed in?",
+            ),
+            // As Claude has written it in a trial.
+            (
+                "It is ready.\n\n❓ 👉 Please sign in and turn it on. Did it work?",
+                true,
+                "Please sign in and turn it on. Did it work?",
+            ),
+            (
+                "👉 Which plan have you chosen?\n\n- Small\n- Large",
+                true,
+                "Which plan have you chosen?",
+            ),
+            ("❓ Which colour?", false, "Which colour?"),
+            ("👉 Sign in there.\n\nWhich colour?", false, "Which colour?"),
+            (
+                "👉 The page is here.\nWhich colour?",
+                false,
+                "Which colour?",
+            ),
+            ("It is 👉 this one. Which colour?", false, "Which colour?"),
+            (
+                "- 👉 the name\n- 👉 a place, or is any fine?",
+                false,
+                "a place, or is any fine?",
+            ),
+            (
+                "Which one?\n\n- 👉 The old one\n- The new one",
+                false,
+                "Which one?",
+            ),
+        ] {
+            let asks = asks(message).unwrap();
+            assert_eq!(
+                (asks.is_step, unsigned(&asks.question).0),
+                (is_step, question),
+                "{message}"
+            );
+        }
+        for alone in ["👉", "❓ ❓", "👉 Sign in there."] {
+            assert_eq!(asked(alone), None, "{alone}");
         }
     }
 

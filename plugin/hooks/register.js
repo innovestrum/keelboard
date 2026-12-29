@@ -2,6 +2,9 @@
 // question of this very session is there. It only reads, by one request that the board holds until there is something
 // else to show, and Claude gets nothing of it. Where anything is in the way, nothing is drawn and nothing is said,
 // but for one thing: that there is no program yet (no-program.js), in the plugin that doesn't get it by itself.
+//
+// Beside that it hears when this chat waits for a permission, and when no longer, and has the program say so on the board
+// (ADR-0032). It is here because Claude Code tells only a module of that end, and tells it at no cost for all other calls.
 import { SHOWS_IT, stepLeft } from './no-program.js'
 import { linkTo, plain, speaker, taken } from './waiting.js'
 
@@ -55,6 +58,11 @@ const turns = new Set()
 let links = new Map()
 /** The calls that ask in a dialog: the id of each, with its questions. A hook adds to them that they are on the board. */
 const dialogs = new Map()
+/** A permission prompt is open in this chat, or in front of a subagent of it. */
+let isPrompting = false
+/** The notification of it, if one has waited for six seconds: from then on the board can have a line about it. */
+let prompt = null
+
 /** `/board`, or the longer one if another plugin or a skill of the owner's has that. */
 let command = null
 
@@ -76,6 +84,29 @@ async function askProgram($) {
   const program = ['sh', $.plugin.root + '/run.sh', 'hook', 'pane']
   const { stdout } = await $.process.run(program, { env, timeoutMs: 15_000 })
   return stdout.trim() ? JSON.parse(stdout) : null
+}
+
+/** Has the program put the line on the board or take it off. Claude Code waits for neither, and hears of neither. */
+async function tellBoard($, hook, { session_id, cwd, message }, timeoutMs = 60_000) {
+  const env = await $.process.hookEnv()
+  const program = ['sh', $.plugin.root + '/run.sh', 'hook', hook]
+  const stdin = JSON.stringify({ hook_event_name: 'Notification', session_id, cwd, message })
+  await $.process.run(program, { env, stdin, timeoutMs }).catch(() => {})
+}
+
+async function promptWaits($, e) {
+  // Without word of its end the line would stay.
+  if (!isPrompting) return
+  prompt = e
+  await tellBoard($, 'permission-waits', e)
+  // Answered so soon that the program had nothing to take off yet.
+  if (!prompt) await tellBoard($, 'permission-over', e)
+}
+
+async function promptOver($, timeoutMs) {
+  const over = prompt
+  prompt = null
+  if (over) await tellBoard($, 'permission-over', over, timeoutMs)
 }
 
 /** Once, and only where something can be drawn: not in `claude -p`. The app comes a moment after the start. */
@@ -352,6 +383,24 @@ export function register(on) {
 
   on('classic.SessionStart', { source: ['clear', 'resume', 'fork'] }, async ($, e, next) => {
     await moveTo($, e).catch(() => {})
+    return next(e)
+  })
+
+  on('session.state', ($, e, next) => {
+    // A dialog has its ask on the board.
+    isPrompting = e.status === 'waiting' && e.waitingFor !== 'input needed'
+    if (!isPrompting && prompt) $.clock.after(1, () => promptOver($).catch(() => {}))
+    return next(e)
+  })
+
+  on('classic.Notification', { notification_type: 'permission_prompt' }, ($, e, next) => {
+    $.clock.after(1, () => promptWaits($, e).catch(() => {}))
+    return next(e)
+  })
+
+  // A closed session has no prompt. All that ends with it has 1.5 s together.
+  on('session.end', async ($, e, next) => {
+    if (prompt) await promptOver($, 1_000).catch(() => {})
     return next(e)
   })
 

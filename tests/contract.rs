@@ -1751,6 +1751,27 @@ fn what_waits_in_the_chat_of_its_session_is_neither_answered_nor_taken_here() {
     assert!(matches!(back, Error::InChat(_)), "{back}");
 }
 
+/// Else an agent could allow itself something here: the board asks for no key at home.
+#[test]
+fn a_permission_prompt_of_a_chat_is_neither_allowed_nor_denied_here_and_goes_after_three_days() {
+    let (mut s, set) = store_at(DAY_0);
+    let (old, new) = (at(&ENG, "old", &[]), at(&ENG, "new", &[]));
+    let mut prompt = in_chat("old");
+    prompt["refs"]["waits"] = "permission".into();
+    prompt["refs"]["tool"] = "Bash".into();
+    s.push(&old, IN_CHAT, prompt, None).unwrap();
+    for refused in [
+        s.answer_ask(IN_CHAT, answer(Some("a"), "", T1)).map(drop),
+        s.relay(&old, relayed(IN_CHAT, Some("a"), "Yes")).map(drop),
+        s.take(&new, Some(IN_CHAT)).map(drop),
+    ] {
+        assert!(matches!(refused, Err(Error::InChat(_))), "{refused:?}");
+    }
+    set("2026-12-04T10:00:00.000Z");
+    s.give_up_old().unwrap();
+    assert_eq!(s.list(None, Some("withdrawn")).unwrap().len(), 1);
+}
+
 #[test]
 fn what_waits_in_the_chat_is_gone_at_once_if_the_owner_takes_it_off() {
     let mut s = store();
