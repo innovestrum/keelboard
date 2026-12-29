@@ -109,9 +109,8 @@ function rowOfWait(one, known) {
   part.question.textContent = question;
   part.sign.firstElementChild.setAttribute("d", SIGNS[kind]);
   root.dataset.kind = kind;
-  // A line about a permission says so itself.
-  const sort = { step: () => t("chat.step"), question: () => t("chat.question") }[kind]?.() ?? "";
-  part.kind.textContent = sort;
+  const sort = t({ permission: "chat.permission.any", step: "chat.step", question: "chat.question" }[kind]);
+  part.kind.textContent = sort === question ? "" : sort;
   const project = projectOf(one);
   const isMarked = isAllShown();
   // As in the row of an ask, the mark alone. Without a way there the folder helps to find it.
@@ -122,7 +121,7 @@ function rowOfWait(one, known) {
     return [...mark, ...who];
   });
   part.whose.hidden = !part.whose.childNodes.length;
-  leadTo(part.session, one.appSession, [sort, question, isMarked && projectName(project), name].filter(Boolean).join(", "));
+  leadTo(part.session, one.appSession, [part.kind.textContent, question, isMarked && projectName(project), name].filter(Boolean).join(", "));
   part.whose.title = [one.who, one.folder].filter(Boolean).join(" · ");
   part.off.ariaLabel = `${t("chat.remove")}: ${question}`;
   return root;

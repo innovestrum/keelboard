@@ -123,22 +123,18 @@ mod tests {
     #[test]
     fn it_is_said_by_the_kind_of_tool() {
         for (tool, kind, text) in [
-            ("Bash", PERMISSION, "Needs your permission: run a command"),
-            ("Edit", PERMISSION, "Needs your permission: change a file"),
-            ("Read", PERMISSION, "Needs your permission: read a file"),
-            ("WebFetch", PERMISSION, "Needs your permission: open a page"),
-            ("WebSearch", PERMISSION, "Needs your permission: Web Search"),
-            (
-                "Start Session",
-                PERMISSION,
-                "Needs your permission: Start Session",
-            ),
+            ("Bash", PERMISSION, "Allow: run a command"),
+            ("Edit", PERMISSION, "Allow: change a file"),
+            ("Read", PERMISSION, "Allow: read a file"),
+            ("WebFetch", PERMISSION, "Allow: open a page"),
+            ("WebSearch", PERMISSION, "Allow: Web Search"),
+            ("Start Session", PERMISSION, "Allow: Start Session"),
             (
                 "mcp__my-files__list_all-files",
                 PERMISSION,
-                "Needs your permission: list all files",
+                "Allow: list all files",
             ),
-            (PLAN, "question", "A plan waits for your approval"),
+            (PLAN, "question", "Approve the plan"),
         ] {
             let ask = json!({ "question": "x", "refs": { WAITS: PERMISSION, TOOL: tool } });
             let line = line_of(&ask, Language::English);

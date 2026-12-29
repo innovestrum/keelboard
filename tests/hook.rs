@@ -1683,7 +1683,7 @@ fn prompt_over(board: &Served) -> String {
     quiet(given(command, &prompted("").to_string()))
 }
 
-const TO_RUN: &str = "Needs your permission: run a command";
+const TO_RUN: &str = "Allow: run a command";
 
 #[test]
 fn a_permission_prompt_has_a_line_until_it_is_answered_and_nothing_of_what_the_tool_gets() {
@@ -1759,13 +1759,13 @@ fn two_prompts_have_one_line_and_a_question_of_the_same_session_stays() {
     // A new question takes the place of the older one, and not of the prompt.
     prompt_waits(&board, &for_tool("Bash"));
     in_text(&board, NEXT);
-    assert_eq!(both(), [NEXT, TO_RUN]);
+    assert_eq!(both(), [TO_RUN, NEXT]);
     // Another session has nothing to do with it.
     let mut elsewhere = prompted("");
     elsewhere["session_id"] = "0ther".into();
     let command = permission(&board, "permission-over", board.addr);
     quiet(given(command, &elsewhere.to_string()));
-    assert_eq!(both(), [NEXT, TO_RUN]);
+    assert_eq!(both(), [TO_RUN, NEXT]);
 }
 
 /// The module tells of the end. If the board was away then, or the module, these are left.
@@ -1875,7 +1875,7 @@ fn of_two_prompts_at_the_same_moment_one_line_is_left_and_then_none() {
     for hook in hooks {
         quiet(hook);
     }
-    assert_eq!(waiting(&board), ["Needs your permission: open a page"]);
+    assert_eq!(waiting(&board), ["Allow: open a page"]);
     prompt_over(&board);
     assert_eq!(waiting(&board), [""; 0]);
 }

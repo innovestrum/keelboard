@@ -44,11 +44,12 @@ The owner wants to see at a glance whether a line wants an answer, an action or 
 
 ### A permission prompt (#220)
 
-A session that stands at one works on nothing until somebody looks into its chat. Its line says "Needs your permission: run a command", with a key in front, once the prompt has waited for six seconds. The owner allows or denies it in the chat. **On the board nobody can:** it asks for no key at home, so an agent could allow itself something.
+A session that stands at one works on nothing until somebody looks into its chat. Its line says "Allow: run a command", with a key in front, once the prompt has waited for six seconds. The owner allows or denies it in the chat. **On the board nobody can:** it asks for no key at home, so an agent could allow itself something.
 
 - **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: at `git push origin`, a path or an address the line says "Needs your permission" and no more. Such text is in no notification today, and [some of it would get through](#failure-and-abuse-cases). So does one of several prompts at once for different tools, since nobody says which stands in front.
+- **The words are short,** so that the kind of tool is read in the list as it is, 240 px wide in a window of 1280. Where "Allow:" would push it out of sight it stands alone, as in Ukrainian and Russian: "Виконати команду?" The key says the rest, and to a screen reader the words "Needs your permission" do.
 - **The board says it in its own language.** In the store the line is as a question's, with `waits`, `permission`, and `tool` in its `refs`, and an English text for a program that doesn't know these.
-- **A plan to approve** (`ExitPlanMode`) comes the same way and is no access to anything. "A plan waits for your approval" has the bubble of a question.
+- **A plan to approve** (`ExitPlanMode`) comes the same way and is no access to anything. "Approve the plan" has the bubble of a question.
 - **`AskUserQuestion`** comes this way too and has its ask already, so it gets no line.
 - **A subagent's prompt** is one of its session, also of one in the background: the owner finds it in that chat.
 - **One line for each session.** A question of the same session gives way to the prompt, which stands in front of it in the chat too, and is there again after it.

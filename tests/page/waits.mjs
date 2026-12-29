@@ -254,9 +254,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         assert.deepEqual(await page.get(seen), [
           ["question", true, 15, true, HOSTILE, "Question"],
           ["question", true, 15, true, "Is the address typed in?", "Question"],
-          // What it is the text says itself.
-          ["permission", false, 15, true, "Needs your permission: run a command", ""],
-          ["question", true, 15, true, "A plan waits for your approval", "Question"],
+          ["permission", false, 15, true, "Allow: run a command", "Needs your permission"],
+          ["question", true, 15, true, "Approve the plan", "Question"],
           // The signs are for the chat.
           ["step", true, 15, true, "Have you signed in?", "A step for you"],
         ], theme);
@@ -266,6 +265,22 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         const { dataset } = rowOfWait({ ...inChat[0], id: "other", kind: "tide" }, new Map());
         return dataset.kind;
       })()`), "question");
+      return page;
+    },
+
+    async "waits: at rest a line about a permission says for what kind of tool, in each language"() {
+      const TOOLS = ["Bash", "Edit", "Read", "WebFetch", "ExitPlanMode", undefined];
+      let page;
+      for (const language of ["en", "uk", "ru"]) {
+        await page?.close();
+        page = await open({ language });
+        for (const [n, tool] of TOOLS.entries()) await permission(`claude-0123456789abcde${n + 3}-1`, `folder-${n}`, tool);
+        await page.until("they come in", `${SHOWN}.length === ${TOOLS.length + 2}`);
+        await size(page, 1440, 1018);
+        const lines = await page.get(`[...document.querySelectorAll("#waits .asks")].slice(2).map((text) => [text.innerText, text.scrollWidth <= text.offsetWidth])`);
+        assert.equal(new Set(lines.map(([text]) => text)).size, TOOLS.length);
+        assert.deepEqual(lines.filter(([, isWhole]) => !isWhole), [], language);
+      }
       return page;
     },
 
