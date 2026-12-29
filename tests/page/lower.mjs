@@ -60,6 +60,26 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       return page;
     },
 
+    async "lower: a line has the mark and the title, whoever asks, and the button for the rest is counted in for the room"() {
+      const page = await boardOf(["one"], NAMES.slice(0, 4));
+      // With two roles each row above says whose it is.
+      await push("two", { role: "design" });
+      await page.until("it is there", `document.body.classList.contains("roles") && ${part("two", "from")}.textContent && ${part("p4", "from")}.textContent === "engineering"`);
+      assert.deepEqual(await page.get(`[${part("two", "from")}, ${part("p4", "from")}].map((node) => node.offsetWidth > 1)`), [true, false]);
+      await push("cafe:three");
+      await page.until("it has several projects", `document.body.classList.contains("all")`);
+      assert.deepEqual(await page.get(`[${part("p4", "from")}.offsetWidth, ${cardOf("p4")}.mark.checkVisibility(), ${part("p4", "head")}.offsetHeight]`), [1, true, 28]);
+
+      // Four fit to the pixel. A fifth brings the button, for which there is no room.
+      await size(page, 1440, await page.get(`innerHeight - Math.floor(laterPart.getBoundingClientRect().top - byId("list-waiting").getBoundingClientRect().bottom)`));
+      await page.until("it is whole", `${FOLDS} === 0 && list.scrollHeight <= list.clientHeight`);
+      await push("p5");
+      await board("relay", { id: "p5", given: { later: true, quote: "next week" } });
+      await page.until("it is folded at once", `${HEAD} === "For later · 5"`);
+      assert.deepEqual(await page.get(`[${FOLDS}, list.scrollHeight > list.clientHeight]`), [1, false]);
+      return page;
+    },
+
     async "lower: what the owner has to see is not among those that are folded away"() {
       const page = await boardOf(["one"]);
       // Changed by its agent.
@@ -151,6 +171,13 @@ export function lowerChecks({ board, push, openTab, fresh, seconds, size, pointA
       await page.get(`${part("p5", "head")}.scrollIntoView({ block: "center" })`);
       await tapAt(page, await page.get(middle));
       await page.until("it is open, and in sight", `opened.ask.id === "p5" && Math.abs(opened.root.getBoundingClientRect().top) < innerHeight / 2`);
+      // One that ends under a finger keeps its place, as in the strip.
+      await page.get(`${part("p5", "head")}.scrollIntoView({ block: "center" })`);
+      await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await page.get(`(({ x, y, height }) => ({ x: x + 60, y: y + height / 2 }))(${part("p5", "head")}.getBoundingClientRect())`)] });
+      await board("withdraw", { id: "p6" });
+      await page.until("it has ended", `${cardOf("p6")}.closed`);
+      assert.equal(await page.get(SEEN), "p6,p5,p4,p3", "the rows move under the finger");
+      await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       await page.get(`goTo("#archive")`);
       assert.deepEqual(await page.get(`[waits.checkVisibility(), laterPart.checkVisibility()]`), [false, false], "the archive hasn't the page for itself");
       return page;

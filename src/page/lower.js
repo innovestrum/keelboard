@@ -40,17 +40,17 @@ function showLater(those) {
     card.item.classList.toggle("kept", kept);
     card.item.classList.toggle("rest", !kept && room-- <= 0);
   }
+  const rest = those.filter(({ item }) => item.matches(".rest")).length;
   laterPart.hidden = !those.length || !isLowerInSight();
-}
-
-/** The heading is the button while nothing but it shows. */
-function renderLater() {
-  const rows = [...byId("list-later").children];
-  const rest = rows.filter((row) => row.matches(".rest")).length;
   laterPart.classList.toggle("open", isLaterOpen);
   laterRest.hidden = !rest;
   laterRest.textContent = t(isLaterOpen ? "list.laterFewer" : "list.laterRest", { n: rest });
   laterRest.ariaExpanded = laterFold.ariaExpanded = String(isLaterOpen);
+}
+
+/** The heading of "For later". It is the button while nothing but it shows. */
+function nameLater() {
+  const rows = [...byId("list-later").children];
   const title = byId("title-later");
   const words = `${t("list.later")} · ${rows.length}`;
   const isButton = list.matches(".folds") && rows.some((row) => !row.matches(".kept"));

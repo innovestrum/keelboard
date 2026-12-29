@@ -302,6 +302,7 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
         const PLACES = `JSON.stringify([...document.querySelectorAll("#list li, #later li, .item .title")].map((n) => { const { x, y, width, height } = n.getBoundingClientRect(); return [x, y, width, height].map(Math.round); }))`;
         for (const width of [2000, 1440, 1200, 1199, 900, 760, 390, 320]) {
           await size(page, width, 900);
+          await page.until("the lower part has its place", `list.contains(laterPart) === wide.matches`);
           for (const [project, id] of [[null, "one"], [null, "cafe:two"], [null, "cafe:off"], ["cafe", "cafe:one"], ["cafe", "cafe:off"]]) {
             await page.get(`goProject(${JSON.stringify(project)}); goToCard(${cardOf(id)})`);
             if (!phone) await pointAt(page, { x: width - 5, y: 890 });
@@ -324,7 +325,7 @@ export function removeChecks({ board, push, openTab, fresh, settled, sendAnswer,
                 inRow: words.left >= row.left && words.right <= row.right && button.left >= row.left && button.right <= row.right && button.bottom <= row.bottom,
                 whole: words.height <= seen + 2 && ${bin(id)}.scrollWidth <= ${bin(id)}.clientWidth,
                 // What the title begins with still says which ask it is.
-                named: ${phone && (project === null || id === "cafe:off")} || ${project === null && id === "cafe:off"} || button.top > first.top + 8 || button.left + rim > first.left + 24,
+                named: ${phone && (project === null || id === "cafe:off")} || ${project === null && id === "cafe:off" && width <= 1200} || button.top > first.top + 8 || button.left + rim > first.left + 24,
               };
             })()`);
             assert.deepEqual(found, { meets: true, inRow: true, whole: true, named: true }, what);

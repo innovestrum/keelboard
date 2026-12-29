@@ -248,7 +248,7 @@ function arrange() {
     else if (group !== "waiting") byId(`title-${group}`).hidden = !rows.length;
   }
   fitLower();
-  renderLater();
+  nameLater();
   moved ||= lowerHeight() !== height;
   if (asking && !asking.item.isConnected) asking.arm(false);
   if (!moved) return;
@@ -391,9 +391,11 @@ function tidy() {
 const REST = 5_000;
 let resting;
 
+/** The lower part is one of its own in one column, and else it is in the list. */
+const LISTS = [list, waits, laterPart];
 /** A mouse over it, or a finger on it. Not `:hover`: that stays where a finger was last. */
 let isPointedAt = false;
-const isAtList = () => isPointedAt || list.contains(document.activeElement);
+const isAtList = () => isPointedAt || LISTS.some((part) => part.contains(document.activeElement));
 /** The owner is at the list or has just left it: an ended row keeps its place until the list has rested. */
 let holdsEnded = false;
 
@@ -527,21 +529,25 @@ async function watch() {
 }
 
 // Of a finger that swipes the browser says that its pointer has left. Its touch goes on.
-for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
-  list.addEventListener(sign, ({ pointerType }) => {
-    if (pointerType !== "touch") isPointedAt = isOn;
-  }, { passive: true });
-}
-for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
-  list.addEventListener(sign, () => {
-    holdsEnded = true;
-    restList();
-  }, { passive: true });
+for (const part of LISTS) {
+  const isInList = () => part !== list && list.contains(part);
+  for (const [sign, isOn] of [["pointerenter", true], ["pointerleave", false], ["touchstart", true], ["touchend", false], ["touchcancel", false]]) {
+    part.addEventListener(sign, ({ pointerType }) => {
+      if (pointerType !== "touch" && !isInList()) isPointedAt = isOn;
+    }, { passive: true });
+  }
+  for (const sign of ["pointerleave", "touchend", "touchcancel", "focusout"]) {
+    part.addEventListener(sign, () => {
+      if (isInList()) return;
+      holdsEnded = true;
+      restList();
+    }, { passive: true });
+  }
 }
 list.addEventListener("scroll", restList, { passive: true });
 new ResizeObserver(() => {
   fitLower();
-  renderLater();
+  nameLater();
 }).observe(list);
 byId("nothing-later").addEventListener("click", () => {
   const [card] = laterOnes();

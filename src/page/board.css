@@ -203,7 +203,7 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   /* The mark lies over the row, at its start. */
   .sub { display: contents; }
   .hold { position: absolute; }
-  .from { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .sub > [data-part="from"] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
   .tag { flex: none; max-width: 50%; }
   /* The heading says it. */
   .later { display: none; }
