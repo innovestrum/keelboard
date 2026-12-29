@@ -248,9 +248,10 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
     bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
     .asks { grid-row: 1; }
     .arrow { grid-row: 1; }
-    .lead > .icon { --top: -2px; }
     .asks:has(+ * > .chip) { margin-left: 28px; }
   }
+  /* Also in the one that is unfolded, or it would go down there. */
+  .folds-all .wait .lead > .icon { --top: -2px; }
 }
 
 /* One line for each ask. */
@@ -1110,7 +1111,8 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     .asks { flex: 0 1 auto; }
     [data-part="whose"] { display: contents; }
     .chip { order: -1; }
-    .lead > .icon { order: -2; align-self: center; margin: -4px 0; }
+    /* The name stands beside the text here, so it is on the first line. */
+    .lead > .icon { --top: 0px; order: -2; }
     /* Short rows make the block narrow, and a name would break for that. */
     bdi { flex: none; max-width: max(45%, 240px); }
     .arrow { align-self: baseline; }

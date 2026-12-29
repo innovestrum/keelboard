@@ -32,7 +32,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
       return { body: JSON.stringify(reply) };
     });
     await page.load();
-    await page.until("they show", `${SHOWN}.length === 2`);
+    // A phone without an ask shows them only in the middle.
+    await page.until("they show", phone && !asks.length ? `document.querySelectorAll("#nothing-waits .wait").length === 2` : `${SHOWN}.length === 2`);
     return page;
   }
 
@@ -296,10 +297,33 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
       assert.deepEqual(await measure({ asks: ["one", "two"] }, [1280, 330], true), [24, 24]);
       assert.deepEqual(await measure({ phone: true }, [390, 844]), [44, 44]);
       assert.deepEqual(await measure({ phone: true }, [1024, 1018]), [44, 44]);
-      const both = await measure({ asks: [] }, [1280, 1018]);
-      // In the list and in the middle. There the font has a say.
-      assert.equal(both.length, 4);
-      assert.equal(new Set(both.slice(2)).size, 1);
+      for (const phone of [false, true]) {
+        const both = await measure({ asks: [], phone }, [1280, 1018]);
+        // In the list and in the middle. There the font has a say.
+        assert.equal(both.length, 4);
+        assert.equal(new Set(both.slice(2)).size, 1);
+        await page.get("document.head.lastElementChild.remove()");
+        const off = await page.get(`[...document.querySelectorAll("#nothing-waits .wait")].map((row) => {
+          const [sign, text] = ["[data-part=sign]", ".asks"].map((part) => row.querySelector(part).getBoundingClientRect());
+          return Math.abs(sign.y + 10 - text.y - 10);
+        })`);
+        assert(off.every((by) => by < 2), `beside its line: ${off}`);
+      }
+      return page;
+    },
+
+    async "waits: the sign stays where it is when the text unfolds, also in a list with one line for each"() {
+      const page = await open({ asks: ["one", "two"] });
+      const at = `document.querySelector("#waits [data-part=sign]").getBoundingClientRect().y - document.querySelector("#waits .asks").getBoundingClientRect().y`;
+      for (const [height, isOneLine] of [[1018, false], [330, true]]) {
+        await size(page, 1280, height);
+        await page.until("the list is measured", `list.classList.contains("folds-all") === ${isOneLine}`);
+        const before = await page.get(at);
+        await page.get(`unfold(document.querySelector("#waits .wait")); 0`);
+        assert.equal(await page.get(`document.querySelector("#waits .whole") !== null && list.classList.contains("folds-all") === ${isOneLine}`), true);
+        assert.equal(await page.get(at), before, `${height} px`);
+        await page.get(`document.querySelector("#waits .whole").classList.remove("whole")`);
+      }
       return page;
     },
 
