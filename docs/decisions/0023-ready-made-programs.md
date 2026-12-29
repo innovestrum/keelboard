@@ -7,6 +7,7 @@
 - Changed by #248 (accepted, owner, 2026-12-28, [#248 decision](https://github.com/innovestrum/keelboard/issues/248#issuecomment-8134085394)): CI makes a release up to a draft, a person publishes it ([who does what](#a-release)); the plugin has the program's number, and users get the plugin of a release ([which plugin a user gets](#which-plugin-a-user-gets))
 - Changed by #288 (accepted, owner, chat, 2026-12-28, [#288](https://github.com/innovestrum/keelboard/issues/288)): each release has an entry in the official MCP registry ([what it says](#the-entry-in-the-mcp-registry))
 - Changed by #287, accepted (owner, chat, 2026-12-28, [recorded](https://github.com/innovestrum/keelboard/issues/287#issuecomment-8154788291)): the plugin names one version of the program and the checksums of its files, and takes no other ([what that is worth](#what-a-checksum-is-worth)). The tag of a release is therefore one commit after the built one ([the commit with the checksums](#the-commit-with-the-checksums)). What the owner does at a release stays the same
+- Changed by [0033](0033-a-plugin-that-downloads-nothing.md#the-line), accepted (owner, 2026-12-29, [#323 decision](https://github.com/innovestrum/keelboard/issues/323#issuecomment-8187525318)): for the directory's plugin alone there is a `curl … | sh`, `install.sh`, which brings `get.sh` and `program.txt`. For the one of our marketplace the refusal below stays
 - Builds on: [0002](0002-alpine-runtime-image.md), [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md)
 
 ## Context
@@ -209,7 +210,7 @@ The workflow [`registry`](../../.github/workflows/registry.yml) puts [`server.js
 - **At the first start: the MCP server waits for the program** and announces its tools later. That is a program of its own in shell, for one session on each computer.
 - **At the first start: ask first.** It is the set-up again, and a question in the chat for the plugin's sake. The owner wants none.
 - **At the first start: replace an older program.** It is in the same folder as one that the user built with cargo, and nothing tells the two apart.
-- **Only `curl … | sh`:** 0022 has the reasons against it. Since #287 it doesn't work either: the checksums lie beside the script.
+- **Only `curl … | sh`:** 0022 has the reasons against it. Since #287 it doesn't work either: the checksums lie beside the script. For the directory's plugin alone 0033 lifts this, with an `install.sh` that brings both.
 - **The checksums in `get.sh` itself:** the job that may write would change a program, not a list.
 
 ## Failure and abuse cases

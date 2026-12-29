@@ -6,10 +6,10 @@ on:
   workflow_call:
   push:
     branches: [main]
-    paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+    paths: [src/**, schema/**, Cargo.toml, Cargo.lock, Dockerfile, install.sh, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
   # Not for each change to the sources: `main` notices a build that one of them breaks.
   pull_request:
-    paths: [Cargo.toml, Cargo.lock, Dockerfile, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
+    paths: [Cargo.toml, Cargo.lock, Dockerfile, install.sh, plugin/get.sh, .github/licences/**, .github/scripts/licences.py, .github/scripts/program_try.sh, .github/scripts/test_get.py, .github/workflows/programs.yml]
 permissions:
   contents: read
 concurrency:

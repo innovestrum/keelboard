@@ -38,6 +38,15 @@ The module of the plugin has tests of its own, for which Claude Code brings the 
 claude --plugin-dir ./plugin          # with the installed keelboard plugin off, and the new program first in the PATH
 ```
 
+**After each change in `plugin/`** make the plugin for Claude's plugin directory anew ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). `pr-check` is red without it. Its README, `first-start.sh`, `install.txt`, the description and the last part of its `/keelboard:settings` are written by hand, in `directory-plugin/`:
+
+```sh
+python3 .github/scripts/directory_plugin.py
+python3 -m unittest discover -s .github/scripts -p test_directory_plugin.py      # is it the same, and does nothing in it fetch?
+claude plugin validate ./directory-plugin --profile directory --strict
+cargo test --test directory_plugin                                               # without the program, and with an old one
+```
+
 ## What CI runs
 
 The jobs are in [`AGENTS.md`](../AGENTS.md) §6. A push of code to a PR starts 12 of them with `pr-check`, a push of documents alone 3; GitHub runs 20 at once for all of the organisation.
@@ -68,7 +77,7 @@ The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
 gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
 .github/scripts/program_try.sh target/release/keelboard "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"      # what each of them goes through
-python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
+python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh and install.sh against a place of their own
 cargo test --test first_start                     # what the plugin does with it where there is no program
 ```
 
@@ -86,7 +95,8 @@ RUSTUP_TOOLCHAIN=$rust python3 .github/scripts/licences.py /tmp/LICENSES.txt
 
 ```sh
 # 1. The PR of the release: the number without -dev in Cargo.toml, Cargo.lock and plugin/.claude-plugin/plugin.json, and the
-#    text in .github/releases/<number>.md. Merged, and `ci` is green on main:
+#    text in .github/releases/<number>.md. Then .github/scripts/directory_plugin.py, here and in step 5: it takes the
+#    number over. Merged, and `ci` is green on main:
 gh workflow run release -f number=<number>
 gh run rerun <run> --failed              # no Mac was free, or `ci` wasn't through: as often as it takes
 gh release view v<number>                # 2. the draft: text and six files. Only who may write sees it
@@ -126,6 +136,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `examples/demo.rs` | A board with sample asks, to try the page. `examples/show.mjs` makes the README's pictures of it |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs, the releases and their texts |
 | `plugin/get.sh`, `plugin/program.txt`, `plugin/first-start.sh` | Fetches the ready-made program, the one version and the checksums that it takes, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
+| `directory-plugin/`, `.github/scripts/directory_plugin.py`, `install.sh` | The plugin for Claude's plugin directory, which downloads nothing, what makes it out of `plugin/`, and the script behind the line that it shows. **That line leads to `install.sh` on `main`: a user's next install has what is merged** ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 

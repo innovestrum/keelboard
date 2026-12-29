@@ -5,6 +5,7 @@
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): one board for all projects. The plugin puts each project on it by itself, and `connect` is for one that is to have a board of its own
 - Changed by #177 (accepted by the owner, 2026-12-27, [#177](https://github.com/innovestrum/keelboard/issues/177#issuecomment-8106191273)): the start hook gets a missing program by itself ([0023](0023-ready-made-programs.md#the-first-start)), so `/keelboard:setup` isn't needed for it once there is a release
 - Changed by #176 (that there is one command, `/keelboard:settings`, and what it is for: the owner, 2026-12-26, [#142 decision](https://github.com/innovestrum/keelboard/issues/142#issuecomment-8099082377); how it is done: accepted, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): [the settings](#keelboardsettings-176) take the place of the set-up
+- Changed by [0033](0033-a-plugin-that-downloads-nothing.md#the-line), accepted (owner, 2026-12-29, [#323 decision](https://github.com/innovestrum/keelboard/issues/323#issuecomment-8187525318)): the plugin for Claude's directory names a `curl … | sh`. For the one of our marketplace the refusal below stays
 - Builds on: [0015](0015-command-line-for-agents.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0023](0023-ready-made-programs.md)
 - Changes: in 0018 the hooks and the MCP server answered wherever the plugin is on, now only in a connected project. Of 0002, the container is the second way to run a board
 
@@ -104,7 +105,7 @@ It looks at four things and says for each what to do. Exit code 1 if one is wron
 - **Docker as the first way.** It has to be installed, and to run. On the owner's Mac it restarted by itself one night, and the board stayed off.
 - **An address for stopping the board** in place of the process id: one more call that anybody at the home door could make.
 - **A page that the user's agent reads,** the first form of this record: it needs an address in the first sentence, and mixes what a person reads with what an agent does.
-- **An install script,** `curl … | sh`. It asks for trust in what nobody reads. An agent can say what it will do and ask first, and `get.sh` lies in the plugin, to be read.
+- **An install script,** `curl … | sh` (lifted for the directory's plugin alone, 0033). It asks for trust in what nobody reads. An agent can say what it will do and ask first, and `get.sh` lies in the plugin, to be read.
 - **JSON from `doctor` and `connect`,** as from the agents' commands. A person runs them too.
 
 ## Failure and abuse cases

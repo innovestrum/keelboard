@@ -231,6 +231,12 @@ The plugin holds no program. If there is none when you open Claude Code, it gets
 - **An older program that you have** stays as it is, and one line names it. `/keelboard:settings` brings a newer one.
 - **`claude -p`, CI and cloud sessions** download nothing.
 
+### The plugin that downloads nothing
+
+`directory-plugin/` is the same plugin for Claude's own plugin directory, where it isn't yet ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)). It gets no program. If there is none, or one that is too old, it says so once, with the line that installs it, and everything stays in the chat until then. [Its README](../directory-plugin/README.md) has that line, and all that the plugin does. In a clone: `claude --plugin-dir ./directory-plugin`.
+
+**With both** Claude Code runs only one of them, and nothing happens twice: one from a marketplace goes before one that was added on claude.ai. Of two from marketplaces it is the one that is loaded first.
+
 ### The hooks' commands
 
 `keelboard hook start-board`, `hook tell-rule`, `hook say-where`, `hook ask-user-question --wait 8h`, `hook question-in-text`, `hook answers --wait 72h` and `hook chat-went-on` are for the plugin's [hooks](https://code.claude.com/docs/en/hooks), and [`hooks.json`](../plugin/hooks/hooks.json) shows which is for what event. Unlike the other commands they end with exit code 0, and say on standard error what was in the way. Only `answers` ends with 2, once the owner has answered or put the ask off: that wakes Claude. `question-in-text` takes a `--wait` and does nothing with it, because the plugin still gives one for older programs. `answers` needs to know the session, so it does nothing where `KEELBOARD_ROLE_NAME` or a token is set: there the agent waits itself, as [below](#mcp-server). An agent sees which it is in the reply to its `push`: with `"wakes": true` it needs no wait. [`run.sh`](../plugin/run.sh) finds the program for them, and if there is none, only the start of a session [does something](#the-first-start). It hands on in `KEELBOARD_PLUGIN_WAITS` that this plugin has the hook `answers`, and the project's folder in `KEELBOARD_PROJECT_DIR`. With that set, only `~/.keelboard` says which project it is, and no variable that a repository brings along can name another one.

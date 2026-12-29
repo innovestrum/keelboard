@@ -3,13 +3,13 @@
 #   run.sh hook <name> [...]    run.sh mcp    run.sh doctor
 #
 # Every session of every project comes here, so without the program it shows no error, and only the start of a
-# session does something: it gets it.
+# session does something: what first-start.sh beside this has for it.
 
 export KEELBOARD_PROJECT_DIR="$CLAUDE_PROJECT_DIR"
 # The program can be newer than the plugin. This one has the hook `answers`, so an agent needs no wait of its own.
 export KEELBOARD_PLUGIN_WAITS=1
 
-# The one on the PATH, or where get.sh puts it, which a desktop app may not know. An older one is passed over:
+# The one on the PATH, or where it is installed, which a desktop app may not know. An older one is passed over:
 # it doesn't know which board a project is on, and would ask on whatever board it finds.
 for program in keelboard "$HOME/.local/bin/keelboard"; do
     case "$("$program" hook --help 2>/dev/null)" in
