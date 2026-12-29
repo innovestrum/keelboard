@@ -1,5 +1,6 @@
-// Makes the README's show, assets/show*.svg, out of screenshots of a board that is set up for it. How that is done, and
-// what the show has to keep to: docs/develop.md, "The README and its pictures". Needs Chrome, ffmpeg and cwebp.
+// Makes the README's show, assets/show*.svg, and a shorter one for the directory's plugin, out of screenshots of a board
+// that is set up for it. How that is done, and what the show has to keep to: docs/develop.md, "The README and its
+// pictures". Needs Chrome, ffmpeg and cwebp.
 //   node examples/show.mjs http://127.0.0.1:8099
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -7,8 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Browser, until } from "../tests/page/browser.mjs";
 
-const SCENES = [["map", "Place"], ["gate", "Movement"], ["days", "Time"], ["colour", "Colour"], ["price", "Numbers"]];
-const SECONDS = 27.5, FADE = 1.5, SHARE = 100 / SCENES.length;
+const SCENES = [
+  ["map", "Place", "places on a map"], ["gate", "Movement", "a gate that opens"], ["days", "Time", "the weeks of a calendar"],
+  ["colour", "Colour", "the front of a house in three colours as it gets dark"], ["price", "Numbers", "a chart of what each price brings"],
+];
+/** Seconds for each scene. */
+const EACH = 5.5;
 const LOOKS = {
   light: { card: "#ffffff", text: "#1a1f2a", line: "#ccd2dc", accent: "#2459b5" },
   dark: { card: "#1c2028", text: "#e9ebf0", line: "#3a4150", accent: "#8db5fb" },
@@ -18,6 +23,8 @@ const VERSIONS = [
   { file: "show", theme: "light", width: 1000, height: 640, scale: 1.6 }, { file: "show", theme: "dark", width: 1000, height: 640, scale: 1.6 },
   { file: "show-phone", theme: "light", width: 390, height: 860, scale: 2 }, { file: "show-phone", theme: "dark", width: 390, height: 860, scale: 2 },
 ];
+// In Claude's plugin directory an SVG has to stay below 256 KiB, which takes fewer scenes and fewer colours.
+const FOR_THE_PLUGIN = { scenes: SCENES.filter(([name]) => ["map", "gate", "colour"].includes(name)), colours: 256 };
 const board = process.argv[2];
 const scratch = mkdtempSync(join(tmpdir(), "keelboard-show-"));
 /** What a program makes of `input`. Through a file: now and then one that reads a pipe from here waits for its end for ever. */
@@ -126,9 +133,12 @@ async function shoot({ theme, width, height, scale }) {
   return { shots, gate, week, amount };
 }
 
-function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, unit, hinge, panels }, week, amount }) {
+function draw({ theme, width, height, scale, scenes = SCENES, colours }, { shots, gate: { slider, leaves, unit, hinge, panels }, week, amount }) {
   const look = LOOKS[theme], isPhone = width < 500, strip = isPhone ? 40 : 52, letters = isPhone ? 14 : 23;
   const columns = width * scale, rows = height * scale;
+  // In percent of the whole, as keyframes want it. The numbers below are for five scenes, and `stretch` fits them to fewer.
+  const share = 100 / scenes.length, stretch = 5 / scenes.length, fade = 1.5 * stretch, percent = (n) => Math.round(n * 100) / 100;
+  const turnOf = (name) => scenes.findIndex(([own]) => own === name);
   const pixels = (name) => { const raw = convert(shots[name], "ffmpeg", "-loglevel", "error", "-i", "INPUT", "-f", "rawvideo", "-pix_fmt", "rgba", "-"); return new Uint32Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length)); };
 
   /** A part of a screenshot as an <image>. Never with holes for what two pictures share: drawn smaller, Firefox gives each hole a white edge. */
@@ -136,7 +146,8 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
     const part = new Uint32Array(w * h);
     for (let row = 0; row < h; row++) part.set(from.subarray((row + y) * columns + x, (row + y) * columns + x + w), row * w);
     const pam = Buffer.concat([Buffer.from(`P7\nWIDTH ${w}\nHEIGHT ${h}\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n`), Buffer.from(part.buffer)]);
-    const webp = convert(pam, "cwebp", "-quiet", "-lossless", "-z", "9", "INPUT", "-o", "-");
+    const drawn = colours ? convert(pam, "ffmpeg", "-loglevel", "error", "-f", "pam_pipe", "-i", "INPUT", "-vf", `split[a][b];[a]palettegen=max_colors=${colours}:reserve_transparent=0[p];[b][p]paletteuse=dither=none`, "-f", "image2pipe", "-c:v", "png", "-") : pam;
+    const webp = convert(drawn, "cwebp", "-quiet", "-lossless", "-z", "9", "INPUT", "-o", "-");
     return `<image x="${x / scale}" y="${y / scale}" width="${w / scale}" height="${h / scale}" href="data:image/webp;base64,${webp.toString("base64")}"/>`;
   }
   /** In each column of the page the box around the pixels that differ, and a little more: the edge of a picture lets some of what is below through. */
@@ -156,10 +167,10 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
 
   const first = pixels("map"), evening = pixels("colour-evening"), shut = pixels("gate");
   let before = [first];
-  const layers = SCENES.map(([name], at) => {
-    const own = at === 1 ? shut : pixels(name), under = before;
+  const layers = scenes.map(([name], at) => {
+    const own = name === "gate" ? shut : pixels(name), under = before;
     // A leaf may stand anywhere in its panel while the next picture comes.
-    const moved = at === 2 ? inside([slider, ...panels]) : () => false;
+    const moved = at && at === turnOf("gate") + 1 ? inside([slider, ...panels]) : () => false;
     const drawn = at ? difference(own, (place) => moved(place) || under.some((one) => one[place] !== own[place])) : image(own);
     before = name === "colour" ? [first, own, evening] : [first, own];
     const evenings = () => `<g class="evening">${difference(evening, (place) => evening[place] !== own[place])}</g>`;
@@ -187,22 +198,23 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
   const box = ([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`;
   const you = `<ellipse cx="${leaves[0].x + 62 * unit}" cy="${leaves[0].y + 60 * unit}" rx="${29 * unit}" ry="${18 * unit}"/>`;
 
-  const on = (name, from, to, fade = FADE) => `@keyframes ${name} { 0%, ${from}% { opacity: 0; } ${from + fade}%, ${to}% { opacity: 1; } ${to + 0.01}%, 100% { opacity: 0; } }`;
-  const frames = SCENES.map((_, at) => {
-    const from = at * SHARE, to = from + SHARE, last = at === SCENES.length - 1;
-    if (!at) return `@keyframes mark0 { 0%, ${to}% { opacity: 1; } ${to + FADE}%, ${100 - FADE}% { opacity: 0; } 100% { opacity: 1; } }`;
-    const goes = last ? `${100 - FADE}% { opacity: 1; } 100% { opacity: 0; }` : `${to}% { opacity: 1; } ${to + FADE}%, 100% { opacity: 0; }`;
-    const mark = `@keyframes mark${at} { 0%, ${from}% { opacity: 0; } ${from + FADE}%, ${goes} }`;
+  const on = (name, from, to, takes = fade) => `@keyframes ${name} { 0%, ${percent(from)}% { opacity: 0; } ${percent(from + takes)}%, ${to < 100 ? `${percent(to)}% { opacity: 1; } ${percent(to + 0.01)}%, 100% { opacity: 0; }` : "100% { opacity: 1; }"} }`;
+  const frames = scenes.map((_, at) => {
+    const from = at * share, to = from + share, last = at === scenes.length - 1;
+    if (!at) return `@keyframes mark0 { 0%, ${percent(to)}% { opacity: 1; } ${percent(to + fade)}%, ${percent(100 - fade)}% { opacity: 0; } 100% { opacity: 1; } }`;
+    const goes = last ? `${percent(100 - fade)}% { opacity: 1; } 100% { opacity: 0; }` : `${percent(to)}% { opacity: 1; } ${percent(to + fade)}%, 100% { opacity: 0; }`;
+    const mark = `@keyframes mark${at} { 0%, ${percent(from)}% { opacity: 0; } ${percent(from + fade)}%, ${goes} }`;
     // A picture stays until the next one has covered it, so that nothing shines through; the last one gives way to the first.
-    return `${mark}\n${last ? mark.replace("mark", "scene") : on(`scene${at}`, from, to + FADE)}`;
+    return `${mark}\n${last ? mark.replace("mark", "scene") : on(`scene${at}`, from, to + fade)}`;
   }).join("\n");
-  const [starts, opened, shuts] = [SHARE + 2.5, SHARE + 11, 2 * SHARE];
+  const opens = turnOf("gate") * share, darkens = turnOf("colour") * share;
+  const [starts, opened, shuts] = [opens + 2.5 * stretch, opens + 11 * stretch, opens + share].map(percent);
   const swing = (name, start, end) => `@keyframes ${name} { 0%, ${starts}% { transform: ${start}; animation-timing-function: ease-in-out; } ${opened}% { transform: ${end}; animation-timing-function: ease-in-out; } ${shuts}%, 100% { transform: ${start}; } }`;
   /** From stop to stop while its scene is seen, and to rest where it belongs. */
   function visits(name, scene, stops, first, step, stay) {
     const moves = [...stops, [0, 0]].map(([x, y], at) => {
-      const from = scene * SHARE + (at ? first + at * step : 0);
-      return `${from}%, ${scene * SHARE + first + at * step + stay}% { transform: translate(${x}px, ${y}px); animation-timing-function: ease-in-out; }`;
+      const from = turnOf(scene) * share + (at ? first + at * step : 0);
+      return `${from}%, ${turnOf(scene) * share + first + at * step + stay}% { transform: translate(${x}px, ${y}px); animation-timing-function: ease-in-out; }`;
     });
     return `@keyframes ${name} { 0% { transform: translate(${stops[0].join("px, ")}px); } ${moves.join(" ")} 100% { transform: none; } }`;
   }
@@ -212,33 +224,34 @@ function draw({ theme, width, height, scale }, { shots, gate: { slider, leaves, 
 
   // By guess, as an SVG can't measure: the dot and its word, with the same room between all of them.
   const long = ([, word]) => (word.length * 0.51 + 0.9) * letters, line = height + strip / 2;
-  const room = (width - SCENES.reduce((sum, scene) => sum + long(scene), 0)) / (SCENES.length + 1);
-  const marks = SCENES.map(([, word], at) => {
-    const r = letters * 0.26, left = room * (at + 1) + SCENES.slice(0, at).reduce((sum, scene) => sum + long(scene), r);
+  const room = (width - scenes.reduce((sum, scene) => sum + long(scene), 0)) / (scenes.length + 1);
+  const marks = scenes.map(([, word], at) => {
+    const r = letters * 0.26, left = room * (at + 1) + scenes.slice(0, at).reduce((sum, scene) => sum + long(scene), r);
     return `<circle cx="${left}" cy="${line}" r="${r}" fill="none" stroke="${look.accent}" stroke-width="1.5"/><circle class="mark m${at}" cx="${left}" cy="${line}" r="${r}" fill="${look.accent}"/><text x="${left + letters * 0.6}" y="${line + letters * 0.35}">${word}</text>`;
   }).join("\n");
+  const seen = scenes.map(([, , what]) => what);
+  // What moves, by its class and its keyframes.
+  const moving = ["evening", "slid", "out", "along", ...(turnOf("days") < 0 ? [] : ["week"]), ...(turnOf("price") < 0 ? [] : ["amount"])];
 
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height + strip}" width="${width}" height="${height + strip}" role="img" aria-labelledby="t d">
-<title id="t">Five questions on the board, each shown in its own way</title>
-<desc id="d">Screenshots of the real page, one after the other: places on a map, a gate that opens, the weeks of a calendar, the front of a house in three colours as it gets dark, and a chart of what each price brings.</desc>
+<title id="t">${{ 3: "Three", 5: "Five" }[scenes.length]} questions on the board, each shown in its own way</title>
+<desc id="d">Screenshots of the real page, one after the other: ${seen.slice(0, -1).join(", ")}, and ${seen.at(-1)}.</desc>
 <!-- Made by examples/show.mjs. Without motion the first picture stands still, and the words never move. -->
 <style>
 text { font: ${letters}px 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: ${look.text}; }
 .scene, .evening, .mark { opacity: 0; } .s0, .m0 { opacity: 1; }
 .slid { transform: translateX(${thumb - slider[2]}px); }
 @media (prefers-reduced-motion: no-preference) {
-.scene, .evening, .mark, .slid, .out, .along, .week, .amount { animation: ${SECONDS}s linear infinite; }
-${SCENES.map((_, at) => `${at ? `.s${at} { animation-name: scene${at}; } ` : ""}.m${at} { animation-name: mark${at}; }`).join("\n")}
+.scene, .evening, .mark, ${moving.slice(1).map((one) => `.${one}`).join(", ")} { animation: ${EACH * scenes.length}s linear infinite; }
+${scenes.map((_, at) => `${at ? `.s${at} { animation-name: scene${at}; } ` : ""}.m${at} { animation-name: mark${at}; }`).join("\n")}
 .s0 { animation: none; }
-.evening { animation-name: evening; } .slid { animation-name: slid; } .out { animation-name: out; } .along { animation-name: along; } .week { animation-name: week; } .amount { animation-name: amount; }
+${moving.map((one) => `.${one} { animation-name: ${one}; }`).join(" ")}
 }
 ${frames}
-${on("evening", 3 * SHARE + 5, 4 * SHARE + FADE, 4)}
+${on("evening", darkens + 5 * stretch, darkens + share + fade, 4 * stretch)}
 ${swing("slid", `translateX(${thumb - slider[2]}px)`, "translateX(0)")}
 ${swing("out", "rotate(0deg)", "rotate(90deg)")}
-${swing("along", "translateX(0)", "translateX(-100px)")}
-${visits("week", 2, week.stops.filter((stop) => stop).map((stop) => [0, stop]), 0, 5, 3)}
-${visits("amount", 4, amount.stops, 1, 1.5, 0.4)}
+${swing("along", "translateX(0)", "translateX(-100px)")}${moving.includes("week") ? `\n${visits("week", "days", week.stops.filter((stop) => stop).map((stop) => [0, stop]), 0, 5, 3)}` : ""}${moving.includes("amount") ? `\n${visits("amount", "price", amount.stops, 1, 1.5, 0.4)}` : ""}
 </style>
 <defs><clipPath id="card"><rect width="${width}" height="${height + strip}" rx="14"/></clipPath><clipPath id="track">${track}</clipPath><clipPath id="wall">${box(panels[1])}</clipPath><clipPath id="you">${you}</clipPath></defs>
 <g clip-path="url(#card)">
@@ -255,4 +268,5 @@ ${marks}
 const shown = [];
 for (const version of VERSIONS) shown.push([version, await shoot(version)]);
 for (const [version, shots] of shown) writeFileSync(new URL(`../assets/${version.file}-${version.theme}.svg`, import.meta.url), draw(version, shots));
+writeFileSync(new URL("../directory-plugin/assets/show.svg", import.meta.url), draw({ ...shown[0][0], ...FOR_THE_PLUGIN }, shown[0][1]));
 rmSync(scratch, { recursive: true });

@@ -12,7 +12,7 @@ Claude's plugin directory says of a command that fetches code: "[Remove it. Ship
 
 ## Decision
 
-**`directory-plugin/`, a second folder,** because a submission is a folder in a repository. It differs from `plugin/` in how the program gets to the computer, and in nothing else.
+**`directory-plugin/`, a second folder,** because a submission is a folder in a repository. It differs from `plugin/` in how the program gets to the computer, and in nothing else but the README, which has pictures of its own.
 
 ### One source
 
@@ -20,10 +20,13 @@ Claude's plugin directory says of a command that fetches code: "[Remove it. Ship
 
 | | |
 |---|---|
-| The same, byte for byte | `run.sh`, the module, the skill `ask`, the types, the icon |
+| The same, byte for byte | `run.sh`, the module, the skill `ask`, the types, the icon, and three pictures of our main README |
 | Made of ours, with one thing less | `hooks.json` without the line that says what came of the download; `.mcp.json` without the project's folder, which Claude Code gives a server anyway (tried with 2.1.358); `plugin.json` with this computer as the only host |
 | Written by hand there | the README, `first-start.sh`, `install.txt`, the description and the address in `plugin.json`, and section 3 of `/keelboard:settings` |
+| Made by [`show.mjs`](../../examples/show.mjs) | the clip in the README |
 | Not there | `get.sh`, `program.txt`, the tests |
+
+**The listing has pictures** (owner, 2026-12-29, [recorded on #328](https://github.com/innovestrum/keelboard/issues/328)), since the directory shows the README there. The clip has three of the main README's five questions: all five are 353 KiB with 256 colours for each picture, and the directory holds every SVG of 256 KiB or more for a reviewer.
 
 ### Without the program
 
