@@ -199,10 +199,13 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
 .wait > .lead { display: grid; grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; align-content: center; row-gap: 2px; min-width: 0; padding: 3px 0 3px 6px; border-radius: 6px; color: inherit; text-decoration: none; }
 .wait > :focus-visible { outline-offset: -2px; }
 .wait :is(.asks, [data-part="whose"]) { grid-column: 2; overflow: hidden; font-size: 13px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
-.wait .asks { line-height: 18px; overflow-wrap: anywhere; }
-/* On the middle of the first line. */
-.wait .lead > .icon { grid-area: 1 / 1; align-self: start; width: 15px; height: 15px; margin-top: 1.5px; color: var(--muted); }
-.wait[data-kind="permission"] .lead > .icon { color: var(--warning); }
+.wait .asks { overflow-wrap: anywhere; }
+/* On the middle of the two lines, and there it stays when the text unfolds. The margins take its height away: a row is
+   as high as its words. */
+.wait .lead > .icon { --top: 7px; grid-area: 1 / 1; align-self: start; width: 20px; height: 20px; margin: var(--top) 0 calc(-20px - var(--top)) -2px; stroke-width: 1.9; }
+.wait .lead:has(> [data-part="whose"][hidden]) > .icon { --top: -2px; }
+.wait .mark { stroke: var(--accent); }
+.wait[data-kind="question"] .mark { fill: var(--accent); stroke: none; }
 /* One that has gone, while the mouse is at the list. */
 .wait[inert] { opacity: 0.45; }
 .wait [data-part="whose"] { display: flex; align-items: center; gap: 6px; font-size: 12px; }
@@ -224,15 +227,10 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
   .at-home .wait { --out: 44px; }
   .wait > .lead { min-height: 44px; }
   .wait > .off { align-self: stretch; height: auto; }
-  /* Nothing rests on it there that could unfold it. */
-  .wait .asks { white-space: normal; }
 }
-/* Beside the asks a thumb's two buttons would leave no room for words, so they stand below them. */
-@media (width >= 760px) and (not ((hover: hover) and (pointer: fine))) {
-  #waits .lead { grid-template-rows: auto minmax(44px, auto); padding-bottom: 0; }
-  #waits .asks { grid-column: 2 / -1; padding-right: 6px; }
-  #waits .arrow { grid-row: 2; }
-  #waits .off { align-self: end; height: 44px; }
+/* On a phone nothing rests on it that could unfold it, and the page scrolls. */
+@media (width < 760px) and (not ((hover: hover) and (pointer: fine))) {
+  .wait .asks { white-space: normal; }
 }
 @media (hover: hover) and (pointer: fine) {
   /* Unfolded, but not while it is measured what has room: the list would fold under the owner's hand. The text has the
@@ -250,6 +248,7 @@ li:has(> .bin.armed) .sub > :not(.hold) { visibility: hidden; }
     bdi { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
     .asks { grid-row: 1; }
     .arrow { grid-row: 1; }
+    .lead > .icon { --top: -2px; }
     .asks:has(+ * > .chip) { margin-left: 28px; }
   }
 }
@@ -1111,8 +1110,9 @@ textarea { min-height: 68px; resize: vertical; field-sizing: content; }
     .asks { flex: 0 1 auto; }
     [data-part="whose"] { display: contents; }
     .chip { order: -1; }
-    .lead > .icon { order: -2; align-self: start; width: 17px; height: 17px; margin-top: 4.5px; }
-    bdi { flex: none; max-width: 45%; }
+    .lead > .icon { order: -2; align-self: center; margin: -4px 0; }
+    /* Short rows make the block narrow, and a name would break for that. */
+    bdi { flex: none; max-width: max(45%, 240px); }
     .arrow { align-self: baseline; }
     .off { display: none; }
   }

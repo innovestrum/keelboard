@@ -161,7 +161,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
             const [, after, off, question] = await boxes(n);
             assert.equal(after.x, arrow.x, `${which}: the arrow moves`);
             assert(off.right <= row.right - (phone ? 44 : 24) + 0.5 && off.width >= (phone ? 44 : 24) - 0.5 && off.height >= (phone ? 43.5 : 24), `${which}: the button is ${JSON.stringify(off)}`);
-            assert((question.right <= off.left + 0.5 || question.bottom <= off.top + 0.5) && question.width > (phone ? 90 : 60), `${which}: the question has ${question.width} px`);
+            assert((question.right <= off.left + 0.5 || question.bottom <= off.top + 0.5) && question.width > (!phone ? 60 : width < 760 ? 90 : 20), `${which}: the question has ${question.width} px`);
             await pressAt(page, middleOf(question));
           }
           assert.deepEqual(await page.get(`[led, ${SHOWN}.length]`), [3, 2], which);
@@ -229,35 +229,42 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
             assert(least >= 4.5, `${theme}, ${phone}, ${isAt}: ${least}`);
             assert(room === 28 && between < 14, `${room} px, and ${between} between two asks`);
             // On a phone the text is whole, and how many lines it takes is a matter of the font.
-            assert.deepEqual(phone ? lines.map((height) => height % 18) : lines, phone ? [0, 0] : [18, 18]);
+            assert.deepEqual(phone ? lines.map((height) => height % 16) : lines, phone ? [0, 0] : [16, 16]);
           }
         }
       }
       return page;
     },
 
-    async "waits: each line has the sign of what it is, and only the key has a colour of its own"() {
+    async "waits: each line has the sign of what it is, in the colours of the text and the accent"() {
       const page = await open();
       await permission("claude-0123456789abcde3-1", "bakery");
       await permission("claude-0123456789abcde4-1", "atelier", "ExitPlanMode");
       await wait("claude-0123456789abcde5-1", "❓ 👉 Have you signed in?", "studio", undefined, { waits: "step" });
       await page.until("they come in", `${SHOWN}.length === 5`);
+      await page.get(`window.accent = document.body.appendChild(el("i", { style: "color: var(--accent)" })); 0`);
       const seen = `[...document.querySelectorAll("#waits .wait")].map((row) => {
         const sign = row.querySelector("[data-part=sign]");
-        const colour = getComputedStyle(sign).color;
+        const [line, mark] = [...sign.querySelectorAll("path")];
+        const name = Object.keys(SIGNS).find((one) => SIGNS[one][0] === line.getAttribute("d") && SIGNS[one][1] === mark.getAttribute("d"));
+        const [ofLine, ofMark, ofText, ofAccent] = [line, mark, row.querySelector(".asks"), accent].map((node) => getComputedStyle(node));
+        const areColours = ofLine.stroke === ofText.color && ofLine.fill === "none" && (name === "question" ? ofMark.fill : ofMark.stroke) === ofAccent.color;
         const { width, x, y, height } = sign.getBoundingClientRect();
-        const text = row.querySelector(".asks").getBoundingClientRect();
-        return [Object.keys(SIGNS).find((name) => SIGNS[name] === sign.firstElementChild.getAttribute("d")), colour === getComputedStyle(byId("title-waits")).color, width, x + width < text.x && Math.abs(y + height / 2 - text.y - 9) < 1, row.querySelector(".asks").innerText, row.querySelector("[data-part=kind]").textContent];
+        const [text, whose] = [".asks", "[data-part=whose]"].map((part) => row.querySelector(part).getBoundingClientRect());
+        const isInPlace = x + width < text.x && Math.abs(y + height / 2 - (text.top + whose.bottom) / 2) < 1;
+        // What it means, under the mouse.
+        const isSaid = document.elementFromPoint(x + width / 2, y + height / 2).closest("svg") === sign && sign.querySelector("title").textContent === row.querySelector("[data-part=kind]").textContent;
+        return [name, areColours, width, isInPlace && isSaid, row.querySelector(".asks").innerText, row.querySelector("[data-part=kind]").textContent];
       })`;
       for (const theme of ["light", "dark"]) {
         await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
         assert.deepEqual(await page.get(seen), [
-          ["question", true, 15, true, HOSTILE, "Question"],
-          ["question", true, 15, true, "Is the address typed in?", "Question"],
-          ["permission", false, 15, true, "Allow: run a command", "Needs your permission"],
-          ["question", true, 15, true, "Approve the plan", "Question"],
+          ["question", true, 20, true, HOSTILE, "Question"],
+          ["question", true, 20, true, "Is the address typed in?", "Question"],
+          ["permission", true, 20, true, "Allow: run a command", "Needs your permission"],
+          ["question", true, 20, true, "Approve the plan", "Question"],
           // The signs are for the chat.
-          ["step", true, 15, true, "Have you signed in?", "A step for you"],
+          ["step", true, 20, true, "Have you signed in?", "A step for you"],
         ], theme);
       }
       // One that only a newer board knows is a question.
@@ -265,6 +272,34 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         const { dataset } = rowOfWait({ ...inChat[0], id: "other", kind: "tide" }, new Map());
         return dataset.kind;
       })()`), "question");
+      return page;
+    },
+
+    async "waits: the signs cost no height, in the list, on a phone and where no ask is open"() {
+      const HEIGHTS = `[...document.querySelectorAll(".wait[data-kind=permission]")].filter((row) => row.checkVisibility()).map((row) => row.getBoundingClientRect().height)`;
+      let page;
+      const measure = async (options, [width, height], isOneLine = false) => {
+        await page?.close();
+        page = await open(options);
+        await permission("claude-0123456789abcde3-1", "bakery");
+        await permission("claude-0123456789abcde4-1", "atelier", null);
+        await page.until("they come in", `${HEIGHTS}.length >= 2`);
+        await size(page, width, height);
+        await page.until("the list is measured", `list.classList.contains("folds-all") === ${isOneLine}`);
+        const heights = await page.get(HEIGHTS);
+        await page.get(`document.head.append(el("style", { textContent: ".wait .lead > [data-part=sign] { display: none !important; }" }))`);
+        assert.deepEqual(await page.get(HEIGHTS), heights, `${width} px`);
+        return heights;
+      };
+      // As high as before there were signs.
+      assert.deepEqual(await measure({}, [1280, 1018]), [40, 40]);
+      assert.deepEqual(await measure({ asks: ["one", "two"] }, [1280, 330], true), [24, 24]);
+      assert.deepEqual(await measure({ phone: true }, [390, 844]), [44, 44]);
+      assert.deepEqual(await measure({ phone: true }, [1024, 1018]), [44, 44]);
+      const both = await measure({ asks: [] }, [1280, 1018]);
+      // In the list and in the middle. There the font has a say.
+      assert.equal(both.length, 4);
+      assert.equal(new Set(both.slice(2)).size, 1);
       return page;
     },
 
@@ -366,7 +401,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
       page = await open({ phone: true });
       await wait("claude-0123456789abcde3-1", LONG, "bakery");
       await page.until("it comes in", `${SHOWN}.length === 3`);
-      for (const width of [320, 390, 800]) {
+      for (const width of [320, 390]) {
         await size(page, width, 844);
         assert.equal(await page.get(isCut), false, `${width} px`);
       }

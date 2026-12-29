@@ -5,9 +5,9 @@
 
 /** What a line is, by the board's word for it. One of which this page knows nothing is a question. */
 const SIGNS = {
-  permission: "M12 15.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0M10.7 12.3 20 3M16 7l3.5 3.5",
-  step: "M13.5 10H20a1.75 1.75 0 0 0 0-3.5H9.5L6 9H3v9h3c1.2 1.4 2.6 2 4.5 2h3a1.7 1.7 0 0 0 1.6-2.2 1.7 1.7 0 0 0 .7-2.8 1.7 1.7 0 0 0 0-2.7A1.7 1.7 0 0 0 14.5 10",
-  question: "M5 3.5h14a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5h-6.5L7 21.5v-4H5A2.5 2.5 0 0 1 2.5 15V6A2.5 2.5 0 0 1 5 3.5z",
+  permission: ["M4 14.5V12a8 8 0 0 1 16 0v2.5M8 18v-6a4 4 0 0 1 8 0v4", "M12 12v8"],
+  step: ["M9 9l11.5 4.3-5 2.2-2.2 5z", "M9 2.8v2.4M2.8 9h2.4M4.4 4.4l1.7 1.7"],
+  question: ["M3 12.5c3.5-7 14.5-7 18 0", "M9 14.5a3 3 0 1 0 6 0 3 3 0 1 0-6 0"],
 };
 /** So long a mouse rests on a line before its text unfolds, and is away from the list before it folds. */
 const UNFOLDS = 400;
@@ -107,10 +107,11 @@ function rowOfWait(one, known) {
   const { question } = one;
   const kind = Object.hasOwn(SIGNS, one.kind) ? one.kind : "question";
   part.question.textContent = question;
-  part.sign.firstElementChild.setAttribute("d", SIGNS[kind]);
+  for (const [at, path] of [...part.sign.querySelectorAll("path")].entries()) path.setAttribute("d", SIGNS[kind][at]);
   root.dataset.kind = kind;
   const sort = t({ permission: "chat.permission.any", step: "chat.step", question: "chat.question" }[kind]);
   part.kind.textContent = sort === question ? "" : sort;
+  part.sign.querySelector("title").textContent = sort;
   const project = projectOf(one);
   const isMarked = isAllShown();
   // As in the row of an ask, the mark alone. Without a way there the folder helps to find it.
