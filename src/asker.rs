@@ -62,7 +62,8 @@ impl Whose {
     }
 
     /// The session in whose chat `line` waits (ADR-0032). Where a role or a token is set nobody has said who calls, but
-    /// the hook names the session in the line. That is the caller's word, so it only leads there and gives no right.
+    /// the hook names the session in the line. That is only the caller's word: it leads there, and the session's own pane
+    /// leaves the line out, but it gives no right to the line or to any ask.
     pub(crate) fn chat_of<'a>(&'a self, line: &'a Versioned) -> Option<&'a str> {
         let named = || line.doc["refs"]["session"].as_str();
         self.session.as_deref().or_else(named)
