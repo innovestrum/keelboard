@@ -1,1 +1,1 @@
-(cd "$(mktemp -d)" && curl -fsSLO "https://github.com/innovestrum/keelboard/raw/main/plugin/{get.sh,program.txt}" && sh get.sh)
+curl -fsSL https://github.com/innovestrum/keelboard/raw/main/install.sh|sh

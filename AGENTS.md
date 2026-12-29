@@ -37,7 +37,7 @@ A PR that changes any of these updates its doc in the same PR; review enforces i
 | Anything in `plugin/` | `directory-plugin/`, with `python3 .github/scripts/directory_plugin.py`; its README is written by hand and says all that the plugin runs, reads, writes and starts |
 | A CLI command for the board, an env var, running it, the container | `docs/run.md` |
 | Building, testing, the layout | `docs/develop.md` |
-| An install step | the skill `plugin/skills/settings/`, `docs/run.md` (By hand) and `README.md`, which has the two steps and nothing else |
+| An install step | for the directory's plugin `install.sh`, `directory-plugin/install.txt` and its README; for ours the skill `plugin/skills/settings/`, `docs/run.md` (By hand) and `README.md`, which has the two steps and nothing else |
 | What the page looks like in a picture | `README.md`, `assets/` |
 | A gate, threshold or CI job | §6 here and `.github/workflows/` |
 | A step's scope or exit | `docs/roadmap.md` |

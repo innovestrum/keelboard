@@ -1,4 +1,4 @@
-"""plugin/get.sh (ADR-0023) against a download place of its own: HTTPS on 127.0.0.1, with a certificate that
+"""plugin/get.sh (ADR-0023) and install.sh (ADR-0033) against a download place of its own: HTTPS on 127.0.0.1, with a certificate that
 only curl in this test trusts, with checksums of its own beside the script. PROGRAM names a built program to serve in
 place of the small stand-in.
 """
@@ -8,10 +8,12 @@ import http.server
 import os
 import platform
 import shutil
+import signal
 import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,6 +22,7 @@ ROOT = Path(__file__).parents[2]
 FILE = f"keelboard-{platform.system()}-{platform.machine()}"
 STAND_IN = b"#!/bin/sh\necho keelboard 9.9.9\n"
 TEXTS = "LICENSES.txt"
+REPOSITORY = "https://github.com/innovestrum/keelboard/raw/main"
 OLD = b"#!/bin/sh\necho an older one\n"
 OLD_TEXTS = b"older licences"
 # Without the folder of a keelboard that this computer may have.
@@ -67,7 +70,9 @@ def sums(files):
     return "".join(f"{hashlib.sha256(body).hexdigest()}  {name}\n" for name, body in files.items())
 
 
-class Get(unittest.TestCase):
+class Computer(unittest.TestCase):
+    """One with the place's files and none of keelboard's."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -139,6 +144,8 @@ class Get(unittest.TestCase):
     def assert_nothing_else(self):
         self.assertEqual({p.name for p in self.program.parent.iterdir()}, {self.program.name, self.texts.name})
 
+
+class Get(Computer):
     def test_puts_the_program_in_place(self):
         done = self.get()
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -161,22 +168,6 @@ class Get(unittest.TestCase):
         self.assertEqual(self.program.read_bytes(), b"built")
         self.program.unlink()
         self.assertEqual(self.get("--if-none").returncode, 0)
-
-    def test_the_line_that_the_directory_plugin_shows(self):
-        """It needs no file of a plugin (ADR-0033). Here from this folder in place of GitHub."""
-        line = (ROOT / "directory-plugin/install.txt").read_text()
-        place = "https://github.com/innovestrum/keelboard/raw/main/plugin/"
-        self.assertEqual(line.count(place), 1)
-        env = {"HOME": str(self.root), "PATH": PATH, "KEELBOARD_DOWNLOAD_URL": self.url, "CURL_CA_BUNDLE": str(self.trusted),
-               "no_proxy": "*"}
-        def run(there):
-            return subprocess.run(["/bin/sh", "-c", line.replace(place, there.as_uri() + "/")], env=env, capture_output=True, text=True, timeout=60)
-        self.assertNotEqual(run(self.root / "nowhere").returncode, 0)
-        self.assertFalse(self.program.exists())
-        done = run(self.script.parent)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(self.program.read_bytes(), self.new)
-        self.assert_nothing_else()
 
     def test_takes_another_folder(self):
         folder = self.root / "with a space"
@@ -337,6 +328,156 @@ class Get(unittest.TestCase):
         self.names(self.place.files, version="9.9.9")
         path = self.pretend(uname='[ "$1" = -s ] && echo Darwin || echo x86_64', sysctl="echo 1")
         self.assertEqual(self.get(path=path).returncode, 0)
+
+
+class Install(Computer):
+    """install.sh, and the line of the directory plugin that runs it (ADR-0033): the files of this commit from the test's own
+    place, so nothing here says that GitHub hands them out under that address."""
+
+    def setUp(self):
+        super().setUp()
+        self.older()
+        (self.root / "tmp").mkdir()
+        # A Mac's own doesn't go by TMPDIR.
+        self.path = self.pretend(mktemp='[ $# != 1 ] || set -- -d "$HOME/tmp/keelboard.XXXXXX"\nexec /usr/bin/mktemp "$@"')
+        self.script_text = self.at_ours((ROOT / "install.sh").read_text(), self.url)
+        self.line = self.at_ours((ROOT / "directory-plugin/install.txt").read_text().strip(), self.url)
+        self.serve()
+
+    def at_ours(self, text, url):
+        found = [line for line in text.splitlines() if REPOSITORY in line and not line.startswith("#")]
+        self.assertEqual(len(found), 1, text)
+        return text.replace(REPOSITORY, f"{url}/raw")
+
+    def serve(self):
+        self.place.files |= {"raw/install.sh": self.script_text.encode(),
+                             "raw/plugin/get.sh": (ROOT / "plugin/get.sh").read_bytes(),
+                             "raw/plugin/program.txt": (self.script.parent / "program.txt").read_bytes()}
+
+    def env(self, path=None, **more):
+        return {"HOME": str(self.root), "PATH": self.path + PATH if path is None else path, "KEELBOARD_DOWNLOAD_URL": self.url,
+                "CURL_CA_BUNDLE": str(self.trusted), "no_proxy": "*", **more}
+
+    def sh(self, *args, **more):
+        text = more.pop("text", self.script_text)
+        return subprocess.run(["/bin/sh", *args], input=text, env=self.env(**more), capture_output=True, text=True, timeout=60)
+
+    def assert_clean(self):
+        self.assertEqual(list((self.root / "tmp").iterdir()), [])
+
+    def assert_nothing_done(self, done, *words):
+        self.assert_refused(done, *words)
+        self.assert_clean()
+
+    def test_the_line_puts_the_program_in_place(self):
+        done = self.sh("-c", self.line, text="")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.program.read_bytes(), self.texts.read_bytes()), (self.new, b"licences"))
+        self.assert_nothing_else()
+        self.assert_clean()
+
+    def test_the_line_with_a_folder_leaves_the_program_in_use_alone(self):
+        folder = self.root / "with a space"
+        done = self.sh("-c", f"{self.line} -s -- '{folder}'", text="")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((folder / "keelboard").read_bytes(), self.new)
+        self.assertEqual(self.program.read_bytes(), OLD)
+        self.assert_clean()
+
+    def test_no_network(self):
+        gone = "https://127.0.0.1:1"
+        done = self.sh("-c", self.line.replace(self.url, gone), text="")
+        self.assertIn("curl: (7)", done.stderr)
+        self.assertEqual(self.program.read_bytes(), OLD)
+        # It goes away after the script itself has come.
+        self.assert_nothing_done(self.sh(text=self.script_text.replace(self.url, gone)), "get.sh did not download")
+
+    def test_one_of_the_two_files_is_missing_or_empty(self):
+        for name in ("get.sh", "program.txt"):
+            for body in (None, b""):
+                with self.subTest(name, body=body):
+                    self.serve()
+                    self.place.asked.clear()
+                    self.place.files[f"raw/plugin/{name}"] = body
+                    self.assert_nothing_done(self.sh(), f"{name} did not download")
+                    self.assertNotIn(f"/{FILE}", self.place.asked)
+
+    def test_a_file_with_another_checksum(self):
+        for name in (FILE, TEXTS):
+            with self.subTest(name):
+                self.offer(self.new)
+                self.serve()
+                self.place.files[name] += b"\n"
+                self.assert_nothing_done(self.sh(), f"{name} from {self.url} is not the one of keelboard {self.version}")
+
+    def test_no_curl_for_the_second_step(self):
+        """The script itself came with something else."""
+        self.assert_nothing_done(self.sh(path=self.path[:-1]), "needs curl")
+
+    def test_http_and_a_redirect_to_it(self):
+        plain, place = serve(self)
+        place.files = self.place.files
+        self.assert_nothing_done(self.sh(text=self.script_text.replace(self.url, plain)), "get.sh did not download")
+        self.place.redirect = plain
+        self.assert_nothing_done(self.sh(), "get.sh did not download")
+        self.assertEqual(place.asked, [])
+
+    def test_the_exit_code_is_the_one_of_get_sh(self):
+        del self.place.files[FILE]
+        done = self.sh()
+        self.assert_nothing_done(done, "cargo install --git")
+        self.assertEqual(done.returncode, 3)
+
+    def test_half_of_it_does_nothing(self):
+        """Not even without its folder: that would put the program in the place of the one in use."""
+        text = self.script_text.rstrip()
+        self.assertTrue(text.endswith('{ main "$@"; }'))
+        ends = {i for i, sign in enumerate(text) if sign == "\n"} | set(range(len(text) - 20, len(text)))
+        for end in ends:
+            self.sh("-s", "--", str(self.root / "new"), text=text[:end])
+            self.assertEqual(self.place.asked, [], text[:end][-60:])
+        self.assert_clean()
+        self.assertEqual(self.sh("-s", "--", str(self.root / "new"), text=text).returncode, 0)
+
+    def test_killed_halfway(self):
+        """While it gets get.sh, and while that gets the program."""
+        held = self.root / "held"
+        curl = self.root / "pretend/curl"
+        for name in ("get.sh", FILE):
+            curl.write_text(f'#!/bin/sh\ncase "$*" in */{name}) : >"$HOME/held"; exec sleep 60 ;; esac\nexec /usr/bin/curl "$@"\n')
+            curl.chmod(0o755)
+            for sign in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                with self.subTest(name, sign=sign):
+                    run = subprocess.Popen(["/bin/sh"], env=self.env(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, start_new_session=True)
+                    run.stdin.write(self.script_text)
+                    run.stdin.close()
+                    end = time.monotonic() + 20
+                    while not held.exists() and time.monotonic() < end:
+                        time.sleep(0.02)
+                    self.assertTrue(held.exists())
+                    # All of it, as Ctrl-C and a closed window do.
+                    os.killpg(run.pid, sign)
+                    self.assertNotEqual(run.wait(20), 0)
+                    run.stdout.close()
+                    run.stderr.close()
+                    held.unlink()
+                    self.assertEqual((self.program.read_bytes(), self.texts.read_bytes()), (OLD, OLD_TEXTS))
+                    self.assert_nothing_else()
+                    self.assert_clean()
+
+    def test_neither_script_reads_what_comes_after_it(self):
+        """In a pipe that is the rest of the script."""
+        (self.root / "install.sh").write_text(self.script_text)
+        for script in (self.root / "install.sh", self.script):
+            with self.subTest(script.name):
+                read, write = os.pipe()
+                os.write(write, b"the rest\n")
+                os.close(write)
+                with open(read, "rb") as rest:
+                    done = subprocess.run(["/bin/sh", script], stdin=rest, env=self.env(), capture_output=True, text=True, timeout=60)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual(rest.read(), b"the rest\n")
 
 
 if __name__ == "__main__":

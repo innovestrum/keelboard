@@ -11,10 +11,10 @@ It is for Claude Code on a Mac or on Linux, 2.1.335 or newer. Nobody has tried i
 The plugin is a few small text files, and **it downloads nothing**. The board itself is a program of 5 to 8 MB, and you install it yourself, with one line in a terminal:
 
 ```sh
-(cd "$(mktemp -d)" && curl -fsSLO "https://github.com/innovestrum/keelboard/raw/main/plugin/{get.sh,program.txt}" && sh get.sh)
+curl -fsSL https://github.com/innovestrum/keelboard/raw/main/install.sh|sh
 ```
 
-It fetches two small files, which you can read first: [`get.sh`](https://github.com/innovestrum/keelboard/blob/main/plugin/get.sh) and [`program.txt`](https://github.com/innovestrum/keelboard/blob/main/plugin/program.txt). `program.txt` names one version and its checksums. `get.sh` gets that version from [keelboard's releases](https://github.com/innovestrum/keelboard/releases), refuses any file with another checksum, and puts the program into `~/.local/bin`, with the licences of what is in it beside it. It needs no administrator. Where there is no ready-made program, it says how to build one.
+The line runs a small script at once and doesn't show it to you. If you want to read first what it does: [`install.sh`](https://github.com/innovestrum/keelboard/blob/main/install.sh) fetches two more files, [`get.sh`](https://github.com/innovestrum/keelboard/blob/main/plugin/get.sh) and [`program.txt`](https://github.com/innovestrum/keelboard/blob/main/plugin/program.txt), and starts the first. `program.txt` names one version and its checksums. `get.sh` gets that version from [keelboard's releases](https://github.com/innovestrum/keelboard/releases), refuses any file with another checksum, and puts the program into `~/.local/bin`, with the licences of what is in it beside it. It needs no administrator. Where there is no ready-made program, it says how to build one.
 
 Then open a new session of Claude Code. The board starts, and a line says where it is, mostly at http://127.0.0.1:8080.
 

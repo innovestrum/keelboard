@@ -77,7 +77,7 @@ The workflow [`programs`](../.github/workflows/programs.yml) builds them for Mac
 gh workflow run programs                          # by hand; --ref <branch> for another one than main
 gh run download <run> -n keelboard-programs       # the four, LICENSES.txt and SHA256SUMS. chmod +x: the download loses it
 .github/scripts/program_try.sh target/release/keelboard "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)"      # what each of them goes through
-python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh against a place of its own
+python3 -m unittest discover -s .github/scripts -p test_get.py         # plugin/get.sh and install.sh against a place of their own
 cargo test --test first_start                     # what the plugin does with it where there is no program
 ```
 
@@ -136,7 +136,7 @@ Nearly every source and test file says in its first lines what it is for, and ma
 | `examples/demo.rs` | A board with sample asks, to try the page. `examples/show.mjs` makes the README's pictures of it |
 | `Dockerfile`, `.github/` | The image, the CI jobs and their scripts, the ready-made programs, the releases and their texts |
 | `plugin/get.sh`, `plugin/program.txt`, `plugin/first-start.sh` | Fetches the ready-made program, the one version and the checksums that it takes, and does so by itself where there is none ([ADR-0023](decisions/0023-ready-made-programs.md)) |
-| `directory-plugin/`, `.github/scripts/directory_plugin.py` | The plugin for Claude's plugin directory, which downloads nothing, and what makes it out of `plugin/` ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)) |
+| `directory-plugin/`, `.github/scripts/directory_plugin.py`, `install.sh` | The plugin for Claude's plugin directory, which downloads nothing, what makes it out of `plugin/`, and the script behind the line that it shows. **That line leads to `install.sh` on `main`: a user's next install has what is merged** ([ADR-0033](decisions/0033-a-plugin-that-downloads-nothing.md)) |
 | `docs/decisions/` | Why things are the way they are |
 | `.claude/`, `AGENTS.md` | The agent harness ([ADR-0003](decisions/0003-harness-ported-from-cruiso.md)) |
 

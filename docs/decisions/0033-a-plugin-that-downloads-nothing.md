@@ -1,9 +1,9 @@
 # 0033: A plugin for Claude's directory that downloads nothing
 
-- Status: Proposed
+- Status: Accepted (owner, 2026-12-29, on the board, q323-1, [recorded](https://github.com/innovestrum/keelboard/issues/323#issuecomment-8187525318))
 - Issue: #323, part of #247. The owner, asked whether to prepare a plugin for the directory that doesn't download the program, so that a person installs it with one command: "well, try it" (voice call, 2026-12-29)
 - Builds on: [0018](0018-claude-code-plugin.md), [0022](0022-set-up-with-the-plugin.md), [0023](0023-ready-made-programs.md). Changes nothing for whoever has the plugin of our marketplace
-- Open: [which line installs the program](#the-line)
+- Changes: in 0022 and 0023 that there is no `curl … | sh`, [for this plugin alone](#the-line)
 
 ## Context
 
@@ -39,22 +39,27 @@ Claude's plugin directory says of a command that fetches code: "[Remove it. Ship
 
 ### The line
 
-It has to work without the plugin's files, and get the one version with its checksums (0023). Today, with no new file and no release:
+It has to work without the plugin's files, and get the one version with its checksums (0023). The owner chose the short one:
 
 ```sh
-(cd "$(mktemp -d)" && curl -fsSLO "https://github.com/innovestrum/keelboard/raw/main/plugin/{get.sh,program.txt}" && sh get.sh)
+curl -fsSL https://github.com/innovestrum/keelboard/raw/main/install.sh|sh
 ```
 
-- **It gets `get.sh` and `program.txt` as they are on `main`,** so the version is the last release, and `get.sh` refuses any other file. Tried on macOS 27 in zsh, bash and sh.
+- **[`install.sh`](../../install.sh)** gets `get.sh` and `program.txt` as they are on `main`, starts `get.sh`, and takes its own folder away again. So the version is the last release, and `get.sh` refuses any other file. HTTPS only.
+- **It is the `curl … | sh` that 0022 and 0023 turned down,** because nobody reads it before it runs. That is lifted for this plugin alone. Here the plugin may not bring `get.sh` along, and every other line that a person can copy fetches and runs at once too: the longer one below hides it better and does the same. The README says so, and links the scripts for whoever wants to read them first. **Our marketplace's plugin stays as it is,** with `get.sh` in it, to be read.
 - **It rests on this repository,** as our marketplace does, which is read from `main` too. The checksums help against a file that was changed in the release or on the way, not against somebody who can write here.
-- **It is long, 127 characters.** Claude Code breaks a line by itself where the window ends, and what is copied out of a terminal has these breaks in it. In a window under 132 columns the copied line doesn't work. The README's can be copied anywhere.
+- **It is 74 characters, so that it stays whole in a window of 80 columns.** Claude Code puts five spaces before it and breaks by itself what is longer, and what is copied out of a terminal has these breaks in it. Measured with 2.1.358: whole at 79, 80 and 81 columns, broken at 78. A test holds it at 75 or less.
+- **If only a part of it arrives, nothing runs:** its last line stands in braces. Without them a cut right before `"$@"` would lose the folder, and put the new program in the place of the one in use.
+- **Behind a board in use** it ends in `|sh -s -- <folder>`, and `keelboard upgrade` does the rest, [as above](#without-the-program).
 
-| Instead | Characters | What it needs |
+| Instead | Characters | Why not |
 |---|---|---|
-| `curl -fsSL https://github.com/innovestrum/keelboard/raw/main/install.sh \| sh` | 76 | one small file in this repository, which gets the same two and starts `get.sh`. It is the `curl … \| sh` that 0022 and 0023 turned down, because nobody reads it before it runs. The line above is no better in that: it fetches and runs at once too |
-| the same out of a release, `…/releases/latest/download/install.sh` | 92 | a seventh file in each release, from the next one on |
+| `(cd "$(mktemp -d)" && curl -fsSLO "…/raw/main/plugin/{get.sh,program.txt}" && sh get.sh)` | 127 | needs nothing new, but breaks in a window under 132 columns |
+| `install.sh` out of a release, `…/releases/latest/download/install.sh` | 92 | a seventh file in each release, from the next one on, and longer |
 | `brew install innovestrum/tap/keelboard` | 38 | a second repository that each release changes, and Homebrew at the user's. The program is then where Homebrew has it, and `keelboard upgrade` puts the next one elsewhere |
 | `cargo install --git …` | 98 | Rust, a C compiler and some minutes |
+
+**Others there do the same** ([looked at on 2026-12-29](https://github.com/innovestrum/keelboard/issues/247#issuecomment-8186620293)): Anthropic's own plugins for languages and `altimate-code` start a program that the user has installed apart, and the one of SonarQube shows a `curl … | bash`. That is no promise that ours gets in.
 
 ### Both plugins on one computer
 
@@ -88,7 +93,8 @@ It is on [#247](https://github.com/innovestrum/keelboard/issues/247), with the r
 - A hostile or malformed input: the path of an old program is text. Control characters are taken out and quotes escaped before it goes into the JSON.
 - A resource exhausted: if the note can't be written, nothing is said, or it would be in every session.
 - No network: the plugin needs none. The line fails with curl's own words, and nothing is changed.
+- `install.sh` is killed, gets one of its two files only, or an empty one, or there is no `curl` for its second step: the program that is there stays, and its own folder goes. Only after a SIGKILL that folder is left, among the temporary files.
 
 ## Compliance
 
-`test_directory_plugin.py` and the job `plugin` as above. `tests/directory_plugin.rs` runs the plugin's own lines: without a program, with an old one, eight sessions at once, nobody there, a folder that can't be written, and commands that would note any use of the network. `test_get.py` runs the line of `install.txt` with the files of this commit. A review refuses a second difference between the two plugins without a change here, and a README that leaves out something the plugin runs, reads, writes or starts.
+`test_directory_plugin.py` and the job `plugin` as above. `tests/directory_plugin.rs` runs the plugin's own lines: without a program, with an old one, eight sessions at once, nobody there, a folder that can't be written, and commands that would note any use of the network. `test_get.py` runs the line of `install.txt` and `install.sh` with the files of the commit, from a place of its own, and drives each failure above. That GitHub hands `install.sh` out under that address can only be seen once it is on `main`. A review refuses a second difference between the two plugins without a change here, and a README that leaves out something the plugin runs, reads, writes or starts.

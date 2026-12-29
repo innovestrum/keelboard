@@ -23,7 +23,7 @@ import directory_plugin as d
 LINE = "install.txt"
 COMMAND = re.compile(
     r"(?i)\b(curl|wget|fetch|webfetch|aria2c|ssh|scp|sftp|rsync|telnet|nc|dev/tcp|s_client|urllib|requests|git|gh|svn|npm|npx|pnpm|yarn|bunx?|deno|pip3?|pipx|uvx?|poetry|conda|gem|cargo"
-    r"|rustup|brew|port install|apt|apt-get|dnf|yum|apk|zypper|pacman|snap|nix|xcode-select|go (get|install)|docker (run|pull|build|compose)|get\.sh"
+    r"|rustup|brew|port install|apt|apt-get|dnf|yum|apk|zypper|pacman|snap|nix|xcode-select|go (get|install)|docker (run|pull|build|compose)|get\.sh|install\.sh"
     r"|claude plugin (install|update|marketplace)|eval|base64)\b")
 ADDRESS = re.compile(r"\b(?:https?|wss?|ftp|file)://([^\s\"'`)>\]]*)")
 HERE = re.compile(r"(localhost|127\.0\.0\.1)([:/].*)?")
@@ -46,11 +46,8 @@ def fetches(path, body, line):
         return [f"{path} is no text"]
     if path in (LINE, "README.md"):
         text = text.replace(line, "", 1)
-    # The README links to the two files that the line fetches, and says what they do.
-    commands = re.sub(r"`get\.sh`|\]\([^)]*\)", "", text) if path == "README.md" else text
-    if path == d.SETTINGS:
-        # The user's own line again, with a folder behind it.
-        commands = re.sub(r"`sh get\.sh( ~/keelboard-new)?`", "", commands)
+    # The README links to the scripts that the line runs, and says what they do.
+    commands = re.sub(r"`(get|install)\.sh`|\]\([^)]*\)", "", text) if path == "README.md" else text
     found = [match[0] for match in COMMAND.finditer(commands)]
     links = path in READ_ONLY or path.endswith("/SKILL.md")
     return found + [address for address in ADDRESS.findall(text)
@@ -116,6 +113,8 @@ class FetchesNothing(unittest.TestCase):
     def test_the_line_is_one_and_the_readme_has_the_same(self):
         self.assertNotIn("\n", self.line)
         self.assertEqual((d.THEIRS / LINE).read_text(encoding="utf-8"), self.line + "\n")
+        # Whole in a window of 80 columns: Claude Code puts five spaces before it and breaks what is longer.
+        self.assertLessEqual(len(self.line), 75)
         self.assertIn(f"\n```sh\n{self.line}\n```\n", (d.THEIRS / "README.md").read_text(encoding="utf-8"))
 
     def test_finds_what_ours_fetches_with(self):
