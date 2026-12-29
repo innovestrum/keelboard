@@ -27,7 +27,7 @@
 - Changed by #153, accepted (owner, 2026-12-25, [#153 decision](https://github.com/innovestrum/keelboard/issues/153#issuecomment-8073722205)): [an ask that has ended leaves the list by itself](#an-ask-that-has-ended-leaves-the-list-153), and the open one has "Dismiss"
 - Changed by [0025](0025-one-board-for-all-projects.md) (accepted, #174): `projects` in place of `name` and `refLinks`. With several projects the page has a mark for each, shows and sends those of one alone, and gives each its archive; there "Updates by itself" makes room for the marks
 - Changed by [0021](0021-relayed-answer.md) (#145): an answer that an agent has relayed, in the archive and on an ask that ends with one
-- Changed by [0031](0031-the-way-to-the-session.md) (#307): `appSession` in what the page reads at home, the button "Open the session", and the keys Alt (⌥) and O
+- Changed by [0031](0031-the-way-to-the-session.md) (#307): `appSession` in what the page reads at home, the name of a session as the link to it (#305), and the keys Alt (⌥) and O
 - The agents' calls beside these routes, and their refusals: [0014](0014-agent-calls.md)
 - Builds on: [0004](0004-axum-tokio-http-server.md), [0007](0007-universal-board.md), [0008](0008-ask-format.md)
 - Changed by [0030](0030-beside-the-chat.md): `GET /api/waiting`, a part of the board for the plugin, and `GET /open` at home
@@ -162,6 +162,7 @@ Each saved answer is an `ask.answered` event with the ask's id and role, in the 
 | 409 | `closed` | The agent has settled or withdrawn the ask ([0012](0012-how-an-ask-ends.md)) |
 | 409 | `stale` | The id now holds another ask than the one in `for` |
 | 409 | `ask_corrected` | The agent has corrected the ask since the version in `askVersion`. `version` has the one of now. It comes before `invalid`: an option that is gone is a sign of the same |
+| 409 | `in_chat` | It waits in the chat of its session, and takes no answer here ([0032](0032-a-question-in-the-chat-is-answered-there.md)) |
 | 409 | `end_moved` | On `reopen`: the ask was reopened and settled once more since |
 | 410 | `removed` | The owner has removed the ask |
 | 413 | `too_big` | The body is over its limit, or the answer as stored over 64 KiB, or its `data` over 16 KiB |
@@ -244,7 +245,7 @@ The page was one narrow column of cards, also on a wide screen: a picture was sm
 
 ### The marks of a chat (#205)
 
-The hook copies a question from the chat as it is ([0024](0024-every-question-on-the-board.md)), and the board showed its marks: `**Place**`, and a table as lines of `|`.
+The hook copies a dialog's question from the chat as it is ([0018](0018-claude-code-plugin.md)), and the board showed its marks: `**Place**`, and a table as lines of `|`.
 
 - **Drawn in `why`, `context` and an option's `detail`,** on the card and in the archive: `**bold**`, `` `code` ``, headings with `#`, lists with `-`, `*` or numbers, also one in another, and tables. Between two lines of ` ``` ` stands code, as before.
 - **All else stays text:** `*italics*`, quotations, links, pictures, HTML, and the marks in a title, a question, `blocks` and a label. No address in a text becomes a link.
@@ -324,7 +325,7 @@ The owner had typed "explain it better" by hand, and asked for a button that eve
 - **"Explain better" always stands above the title, on the line that says who asks:** so it is where one reads what isn't clear, and says who is to explain it. "The agent that asked explains it again, more simply." is its description, for a pointer and a screen reader. A thumb gets 44 px. Without room beside the text it stands below that: with several projects on a phone, and on a computer where a title with a picture has the text beside it. The column is as wide as the title there, and the time, which gets longer, must not widen it.
 - **Small, 28 px high, but plainly a button:** a grey surface, the frame of "Next ask", and a speech bubble with a question mark in blue. With a faint frame and no surface the owner didn't take it for one. All in blue it would look chosen. After the press, when there is nothing more to press, the surface goes.
 - **For Tab it comes before the title,** as for the eye. Where the page puts the focus on an ask it is on the title, and Tab leads on from there to the options as before. On a page that has just loaded the focus is on no ask: who goes by Tab through the list then comes to the button before the options, and sees the focus on it.
-- **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook an answer as from the chat (0024). There is no kind or field for it.
+- **One press sends an answer in own words,** "Explain it better, I don't understand the question." in the language of the page, with the note behind it. To an agent it is `own_words` like any other (0014), and to the hook of a dialog an answer as from the chat (0018). There is no kind or field for it.
 - **It goes at once, without "Send":** the owner can't go on with this ask before the agent has. The next ask opens, as after "Later".
 - **What was chosen doesn't go and isn't marked any more.** The agent would take it for the decision, and the next sending would replace the request with it. Words from a template go along if they belong to no option. Else they stay, with the way back to their option. So do a note and words that were made for an older text of the ask.
 - **Pressed by mistake** it can be changed like any answer, until the agent takes it on. The sentence isn't in the note then: with whatever the owner answers, an agent must not read that the question isn't clear.
@@ -357,7 +358,7 @@ The owner answers a sitting of asks without the mouse.
 | N, and Escape out of it | the note | | closes it, to the note |
 | L | later | | |
 | Alt (⌥) and E | ["Explain better"](#a-question-that-isnt-clear-219) | | |
-| Alt (⌥) and O, with a session of the desktop app | ["Open the session"](0031-the-way-to-the-session.md) | the same, on one ask | |
+| Alt (⌥) and O, with a session of the desktop app | [to the session](0031-the-way-to-the-session.md) | the same, on one ask | |
 | Backspace (⌫) | "Take back", and again "Put it back" | | the same, or to that button |
 | A | the archive | the open asks | |
 | P, with several projects | the list of projects | the same | |
@@ -374,7 +375,7 @@ The owner answers a sitting of asks without the mouse.
 - **By place, not by letter** (`event.code`), so they are the same in a Ukrainian or Russian layout. The legend shows what is printed there, in Chrome also on a keyboard that isn't QWERTY.
 - **One Enter never sends.** It goes to the button, and the next one presses it. Space presses it only where the owner went by Tab, or where no picture has a use for Space: the legend says "flip" there. Each other key that leads on or marks something takes the focus off the button again, and a held Enter doesn't press it. "Later" and "Explain better" act at once, as their buttons do, but not on an ask that has been open for less than half a second: a second L was meant for the one before. The same holds for Space on "Next ask".
 - **Silent while the owner types,** while an input method puts a letter together, in a question over the page, and with Cmd, Ctrl or Shift. Three have a modifier. One is to another ask, with exactly Alt, or to another project, with Shift too: the arrows alone scroll, and go through the options after a click on one. In a text field a Mac moves the cursor with it, so there it is silent too.
-- **"Explain better" takes Alt with E, not E alone** (owner, #219): who starts to write and isn't in the note yet would send the question back with the first letter. "Open the session" takes it with O for the same reason: it leads out of the browser (#307). In a text field it is the browser's own: a Mac begins an accent with it. Elsewhere Chrome on Windows and Linux would open its menu, but it isn't among the keys that Chrome keeps from a page, so the page takes it.
+- **"Explain better" takes Alt with E, not E alone** (owner, #219): who starts to write and isn't in the note yet would send the question back with the first letter. The link to the session takes it with O for the same reason: it leads out of the browser (#307). In a text field it is the browser's own: a Mac begins an accent with it. Elsewhere Chrome on Windows and Linux would open its menu, but it isn't among the keys that Chrome keeps from a page, so the page takes it.
 - **A held key does nothing more,** except that it goes on moving an enlarged picture.
 - **Half a sentence answers no ask.** If the field that the owner types in goes, or a template loses the focus, every key of the page waits until none was pressed for 1 s. Only the way to another ask is open at once, because it marks nothing.
 - **A number chooses only what is on the screen.** Where the options stand in a template, their numbers do too. If the template shows none, the first press opens the page's own list, and the second one chooses.

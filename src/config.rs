@@ -343,13 +343,6 @@ pub(crate) fn home_folder() -> Option<PathBuf> {
     home.filter(|home| home.is_absolute())
 }
 
-/// Where Claude's desktop app keeps a file for each of its sessions, on macOS. Nobody has looked yet where that is on
-/// Linux and Windows, and without such a folder there is nothing to read.
-pub(crate) fn app_sessions() -> Option<PathBuf> {
-    let folder = "Library/Application Support/Claude/claude-code-sessions";
-    Some(home_folder()?.join(folder))
-}
-
 /// The `KEELBOARD_*` variables of this process.
 fn variables() -> Result<HashMap<String, String>, ConfigError> {
     let mut vars = HashMap::new();

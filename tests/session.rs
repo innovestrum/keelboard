@@ -1384,7 +1384,7 @@ fn an_agent_that_waits_itself_or_has_read_the_answer_is_not_woken_for_it_again()
 fn each_of_several_answers_comes_and_to_the_session_that_asked() {
     let shop = Shop::new();
     let (one, two) = (
-        Claude::new(&shop, "1").seen(),
+        Claude::new(&shop, "s").seen(),
         Claude::new(&shop, "2").seen(),
     );
     for id in ["a1", "a2", "a3", "a4"] {
@@ -1392,29 +1392,30 @@ fn each_of_several_answers_comes_and_to_the_session_that_asked() {
     }
     two.push("b", None);
     // Another hook waits for this one.
-    one.push("claude-0123456789abcdef-1", None);
+    let (dialog, ids) = one.asks(&[COLOUR]);
     let mut other = two.waits("2", "Stop");
-    let hook = one.waits("1", "Stop");
-    shop.says("claude-0123456789abcdef-1", "", PAGE);
+    let hook = one.waits("s", "Stop");
+    shop.says(&ids[0], "", PAGE);
+    assert_eq!(ended_with(dialog)[COLOUR], "A");
     shop.says("a1", "", PAGE);
     assert_eq!(woken(hook), (true, has_answer(&["a1"])));
     // During the turn that this has begun.
     shop.says("a2", "", PAGE);
     shop.says("a3", "", PAGE);
     assert_eq!(
-        woken(one.waits("1", "Stop")),
+        woken(one.waits("s", "Stop")),
         (true, has_answer(&["a2", "a3"]))
     );
     // The owner has undone what was settled, and then has no wish to decide it.
     shop.says("a4", "", PAGE);
     settle(&one, "a4", &["--answer", "1"]);
     shop.store(|s| drop(s.reopen("garden-shop:a4").unwrap()));
-    let mut hook = one.waits("1", "Stop");
+    let mut hook = one.waits("s", "Stop");
     goes_on(&mut hook);
     shop.store(|s| drop(s.remove("garden-shop:a4", None).unwrap()));
     let said = r#"The owner has taken your ask "T" (a4) off the board, which is no answer. `inbox` has it whole, and how it was given."#;
     assert_eq!(woken(hook), (true, said.into()));
-    goes_on(&mut one.waits("1", "Stop"));
+    goes_on(&mut one.waits("s", "Stop"));
     goes_on(&mut other);
     shop.says("b", "", PAGE);
     assert_eq!(woken(other), (true, has_answer(&["b"])));
@@ -1461,6 +1462,59 @@ fn a_session_that_is_resumed_waits_again_and_hears_of_what_came_meanwhile() {
     goes_on(&mut hook);
     shop.says("q2", "", PAGE);
     assert_eq!(woken(hook), (true, has_answer(&["q2"])));
+}
+
+/// The computer went down with a dialog open, so its hook has taken nothing back.
+#[test]
+fn a_dialog_whose_hook_was_killed_brings_its_answer_once_the_session_is_opened_again() {
+    for ends_a_turn_first in [false, true] {
+        let shop = Shop::new();
+        let claude = Claude::new(&shop, "s").seen();
+        let (mut hook, ids) = claude.asks(&[COLOUR, "Which font?"]);
+        hook.kill().unwrap();
+        hook.wait().unwrap();
+        claude.killed();
+        let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
+        let mut waits = claude.waits("s", "SessionStart");
+        goes_on(&mut waits);
+        if ends_a_turn_first {
+            // Something else has woken it, and the owner answers during the turn.
+            claude.push("q", None);
+            waits.kill().unwrap();
+            waits.wait().unwrap();
+        }
+        shop.says(&ids[0], "", PAGE);
+        if ends_a_turn_first {
+            claude.hook("Stop", &over("s", "Stop"));
+            assert_eq!(shop.status(&ids[1]), "withdrawn", "nobody has answered it");
+            waits = claude.waits("s", "Stop");
+        }
+        assert_eq!(woken(waits), (true, has_answer(&[&ids[0]])));
+    }
+}
+
+/// A question at the end of a message, which its hook had put off or left when that program was replaced.
+#[test]
+fn an_older_question_of_the_chat_that_the_owner_answers_on_the_board_still_reaches_the_session() {
+    let shop = Shop::new();
+    let claude = Claude::new(&shop, "s").seen();
+    let id = "claude-0123456789abcdef-1";
+    claude.push(id, None);
+    shop.puts_off(id, "");
+    let refs = json!({ "session": "s", "hookVersion": "2" });
+    let ask = json!({
+        "title": "T", "question": "Q?", "refs": refs, "options": [{ "key": "a", "label": "A" }],
+    });
+    let file = shop.home.0.join("older.json");
+    fs::write(&file, ask.to_string()).unwrap();
+    let (code, said) = claude.run(&["push", id, file.to_str().unwrap(), "--version", "1"]);
+    assert_eq!(code, 0, "{said}");
+    let (is_woken, said) = woken(claude.waits("s", "Stop"));
+    assert!(is_woken && said.contains("answers this later"), "{said}");
+    let mut waits = claude.waits("s", "Stop");
+    goes_on(&mut waits);
+    shop.says(id, "", PAGE);
+    assert_eq!(woken(waits), (true, answered_later("T", id, "A")));
 }
 
 /// Claude Code starts both hooks at once, and one of them has to start the board first.
@@ -1709,23 +1763,21 @@ impl Claude<'_> {
         (hook, ids.collect())
     }
 
-    /// Ends its turn with this message, and returns the hook that has its question on the board.
-    fn ends_with(&self, message: &str) -> Child {
-        send(self.at_the_end(" question-in-text "), &turn_with(message))
+    /// The ask of a dialog that the owner has put off. The session has heard of that.
+    fn left_later(&self) -> String {
+        let (hook, ids) = self.asks(&[COLOUR]);
+        self.shop.puts_off(&ids[0], "");
+        assert_eq!(ended_with(hook), json!({}));
+        let [id] = ids.try_into().unwrap();
+        id
     }
 
-    /// The same with something between the hook and the board.
-    fn ends_through(&self, proxy: &Proxy, message: &str) -> Child {
-        let mut hook = self.at_the_end(" question-in-text ");
-        hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
-        send(hook, &turn_with(message))
-    }
-
-    /// The hook at the end of a turn that has `name` in its line.
-    fn at_the_end(&self, name: &str) -> Command {
-        let mut hook = line_with(name, &self.shop.home, &self.folder, "Stop");
+    /// Ends its turn with this message.
+    fn ends_with(&self, message: &str) {
+        let mut hook = line_with(" question-in-text ", &self.shop.home, &self.folder, "Stop");
         hook.env("CLAUDE_PID", self.process.id().to_string());
-        hook
+        let (is_woken, said) = woken(send(hook, &turn_with(message)));
+        assert!(!is_woken && said.is_empty(), "{said}");
     }
 
     /// What the hook after the tool says, for Claude and in the chat.
@@ -1932,40 +1984,6 @@ fn a_dialog_whose_hook_is_killed_after_later_is_left_to_the_chat() {
 }
 
 #[test]
-fn a_question_in_a_text_that_is_put_off_wakes_the_session_once_and_stays_until_it_is_answered() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    let ask = format!(r#""{COLOUR}" ({id})"#);
-    assert_eq!(woken(hook), (true, put_off("this", "it", &ask)));
-
-    let mut wrote: Value = serde_json::from_str(&over("s", "UserPromptSubmit")).unwrap();
-    wrote["prompt"] = "Something else".into();
-    claude.hook("UserPromptSubmit", &wrote.to_string());
-    claude.hook("SessionEnd", &over("s", "SessionEnd"));
-    let (_, said) = woken(claude.ends_with(&format!("Still open: {COLOUR}")));
-    assert!(said.contains("on the board already"), "{said}");
-    let next = claude.ends_with(PLACE);
-    let other = shop.up(PLACE);
-    assert_eq!([&id, &other].map(|id| shop.status(id)), ["open"; 2]);
-
-    let mut hook = claude.waits("s", "Stop");
-    goes_on(&mut hook);
-    shop.takes(None, &id, "Blue", PAGE);
-    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
-    assert_eq!(shop.status(&id), "settled");
-    // The same question is a new one then.
-    let again = claude.ends_with(&format!("The old one is gone. {COLOUR}"));
-    assert_ne!(shop.up(COLOUR), id);
-    kill("-TERM", again.id());
-    again.wait_with_output().unwrap();
-    kill("-TERM", next.id());
-    next.wait_with_output().unwrap();
-}
-
-#[test]
 fn an_ask_of_its_own_that_is_put_off_is_told_once_and_not_if_a_program_did_it() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
@@ -2073,10 +2091,7 @@ fn holds(
 fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    assert!(woken(hook).0);
+    let id = claude.left_later();
     shop.takes(None, &id, "Blue", PAGE);
     let (_proxy, mut hook) = locks(&claude, || shop.puts_off(&id, ""));
     goes_on(&mut hook);
@@ -2086,7 +2101,7 @@ fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was
 
     shop.takes(None, &id, "Green", PAGE);
     let (_proxy, hook) = locks(&claude, || shop.takes(None, &id, "Red", PAGE));
-    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
+    assert_eq!(woken(hook), (true, answered_later("T", &id, "Red")));
     assert_eq!(shop.status(&id), "settled");
 }
 
@@ -2094,10 +2109,7 @@ fn a_late_answer_that_the_owner_changes_or_takes_back_is_not_handed_on_as_it_was
 fn a_late_answer_whose_ask_the_owner_removes_is_none() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    assert!(woken(hook).0);
+    let id = claude.left_later();
     shop.takes(None, &id, "Blue", PAGE);
     let (_proxy, hook) = locks(&claude, || {
         let id = format!("garden-shop:{id}");
@@ -2112,10 +2124,7 @@ fn a_late_answer_whose_ask_the_owner_removes_is_none() {
 fn a_question_that_was_put_off_and_is_removed_leaves_nothing_to_settle() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    assert!(woken(hook).0);
+    let id = claude.left_later();
     // Also where it was put off before the session was opened again.
     let mut hook = claude.waits("s", "SessionStart");
     goes_on(&mut hook);
@@ -2131,10 +2140,7 @@ fn a_question_that_was_put_off_and_is_removed_leaves_nothing_to_settle() {
 fn a_late_answer_whose_lock_got_no_reply_still_wakes_the_session() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    assert!(woken(hook).0);
+    let id = claude.left_later();
     shop.takes(None, &id, "Blue", PAGE);
     let once = AtomicBool::new(false);
     let cuts = Proxy::new(shop.addr(), move |_, request| {
@@ -2145,7 +2151,7 @@ fn a_late_answer_whose_lock_got_no_reply_still_wakes_the_session() {
         }
     });
     let hook = claude.through(&cuts);
-    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
+    assert_eq!(woken(hook), (true, answered_later("T", &id, "Blue")));
     assert_eq!(shop.status(&id), "settled");
 }
 
@@ -2154,10 +2160,7 @@ fn a_late_answer_whose_lock_got_no_reply_still_wakes_the_session() {
 fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    assert!(woken(hook).0);
+    let id = claude.left_later();
     claude.killed();
     shop.takes(None, &id, "Blue", PAGE);
     let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
@@ -2169,162 +2172,8 @@ fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     let mut hook = claude.waits("s", "SessionStart");
     goes_on(&mut hook);
     shop.takes(None, &id, "Red", PAGE);
-    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Red")));
+    assert_eq!(woken(hook), (true, answered_later("T", &id, "Red")));
 }
-
-// ---- an answer that wasn't enough (#292) ----
-
-const AGAIN: &str = "That names no colour. Which colour?";
-
-/// A question of the chat with this answer. Its hook is gone, so nobody has locked that.
-fn answered(claude: &Claude, words: &str) -> String {
-    let mut hook = claude.ends_with(COLOUR);
-    let id = claude.shop.up(COLOUR);
-    hook.kill().unwrap();
-    hook.wait().unwrap();
-    claude.shop.takes(None, &id, words, PAGE);
-    id
-}
-
-/// Ends its turn with the question once more, and nothing goes up.
-fn is_up(claude: &Claude) {
-    let (is_woken, said) = woken(claude.ends_with(AGAIN));
-    assert!(!is_woken && said.contains("on the board already"), "{said}");
-}
-
-/// The question of `hook` is a new one, in the place of `id`, and its answer wakes Claude. Returns it as it was.
-fn goes_up(claude: &Claude, id: &str, hook: Child) -> Value {
-    let shop = claude.shop;
-    // The older one is locked first, so only the new one can be open.
-    let until = Instant::now() + Duration::from_secs(10);
-    while shop.status(id) != "settled" {
-        assert!(Instant::now() < until, "the older one stays");
-        sleep(Duration::from_millis(10));
-    }
-    let new = shop.up(COLOUR);
-    assert_ne!(new, id);
-    let shown = shop.shown(&format!("garden-shop:{new}"));
-    shop.takes(None, &new, "Blue", PAGE);
-    let (is_woken, said) = woken(hook);
-    assert!(is_woken && said.contains(r#""Blue""#), "{said}");
-    assert_eq!(shop.status(&new), "settled");
-    shown
-}
-
-#[test]
-fn a_question_goes_up_again_once_the_session_has_the_answer_that_was_not_enough() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let id = answered(&claude, "Whatever you like");
-    // On its way.
-    is_up(&claude);
-    assert_eq!(shop.status(&id), "open");
-    assert_eq!(claude.inbox(&[]), [&*id]);
-    let line = given(claude.at_the_end(" say-where"), &turn_with(AGAIN)).0;
-    let also = format!("Also on the board: http://{}", shop.addr());
-    assert_eq!(line["systemMessage"], also);
-    assert_eq!(shop.status(&id), "open", "the line changes nothing");
-    // It may still have something to settle there.
-    let other = claude.ends_with(PLACE);
-    let place = shop.up(PLACE);
-    assert_eq!(shop.status(&id), "open");
-    goes_up(&claude, &id, claude.ends_with(AGAIN));
-    assert!(!woken(other).0);
-    assert_eq!(shop.status(&place), "withdrawn");
-    assert!(claude.inbox(&[]).is_empty());
-    // What the owner has said is kept.
-    let kept = format!("garden-shop:{id}");
-    let kept = shop.store(move |s| s.answer(&kept).unwrap().unwrap().doc);
-    assert_eq!(kept["note"], "Whatever you like");
-}
-
-/// Both hooks at the end of a turn look at the older one, and only the other one locks it.
-#[test]
-fn the_line_in_the_chat_comes_also_if_the_older_question_goes_while_its_hook_looks() {
-    for looks in ["GET /api/agent/inbox/peek", "GET /api/agent/mine?id="] {
-        let shop = Shop::new();
-        let claude = Claude::new(&shop, "s").seen();
-        let id = answered(&claude, "Whatever you like");
-        let begins = |proxy: &Proxy| {
-            let mut hook = claude.at_the_end(" say-where");
-            hook.env("KEELBOARD_URL", format!("http://{}", proxy.addr));
-            send(hook, &turn_with(AGAIN))
-        };
-        let (proxy, hook) = holds(&claude, looks, begins, || {
-            let id = format!("garden-shop:{id}");
-            shop.store(move |s| drop(s.remove(&id, None).unwrap()));
-        });
-        let said = String::from_utf8(hook.wait_with_output().unwrap().stdout).unwrap();
-        let also = format!("Also on the board: http://{}", proxy.addr);
-        assert!(said.contains(&also), "{looks}: {said}");
-    }
-}
-
-/// In the desktop app, where Claude names other buttons this time.
-#[test]
-fn a_question_that_comes_again_with_buttons_takes_the_place_of_the_one_with_the_answer() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let id = answered(&claude, "Whatever you like");
-    assert_eq!(claude.inbox(&[]), [&*id]);
-    let block = |kind: &str, block: Value| {
-        let line = json!({ "type": kind, "uuid": "u", "promptId": "p1", "message": { "content": [block] } });
-        format!("{line}\n")
-    };
-    let input = json!({ "ask": COLOUR, "actions": [{ "label": "Green" }, { "label": "Blue" }] });
-    let name = "mcp__ccd_turn__wrap_up";
-    let call = json!({ "type": "tool_use", "id": "t", "name": name, "input": input });
-    let shown = json!([{ "type": "text", "text": "Shown in the next-step box." }]);
-    let result = json!({ "type": "tool_result", "tool_use_id": "t", "content": shown });
-    let conversation = [
-        block("user", json!({ "type": "text", "text": "Go on" })),
-        block("assistant", call),
-        block("user", result),
-        block("assistant", json!({ "type": "text", "text": AGAIN })),
-    ];
-    let file = shop.home.0.join("s.jsonl");
-    fs::write(&file, conversation.concat()).unwrap();
-    let mut turn: Value = serde_json::from_str(&turn_with(AGAIN)).unwrap();
-    turn["transcript_path"] = file.to_str().into();
-    turn["prompt_id"] = "p1".into();
-    let mut hook = claude.at_the_end(" question-in-text ");
-    hook.env("CLAUDE_CODE_ENTRYPOINT", "claude-desktop");
-    let new = goes_up(&claude, &id, send(hook, &turn.to_string()));
-    assert_eq!(new["options"][1]["label"], "Blue", "{new}");
-}
-
-#[test]
-fn an_answer_that_changes_before_the_question_comes_again_still_reaches_the_session() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let id = answered(&claude, "Whatever you like");
-    let has = |words: &str| {
-        let (_, inbox) = claude.run(&["inbox"]);
-        assert_eq!(inbox["asks"][0]["note"], words, "{inbox}");
-    };
-    has("Whatever you like");
-    shop.takes(None, &id, "Red", PAGE);
-    is_up(&claude);
-    has("Red");
-
-    // Between the hook's look and its lock.
-    let begins = |proxy: &Proxy| claude.ends_through(proxy, AGAIN);
-    let (_proxy, hook) = holds(&claude, "POST /api/agent/settle ", begins, || {
-        shop.takes(None, &id, "Green", PAGE);
-    });
-    let (is_woken, said) = woken(hook);
-    assert!(!is_woken && said.contains("on the board already"), "{said}");
-    assert_eq!(shop.status(&id), "open");
-    has("Green");
-
-    // A program's word isn't theirs before they confirm it, and the older question asks them to.
-    shop.takes(None, &id, "Pink", Via::Direct);
-    has("Pink");
-    is_up(&claude);
-    assert_eq!(shop.status(&id), "open");
-}
-
-// ---- a board that keeps the question waiting (#282) ----
 
 /// The plugin's own board has no address before it runs.
 #[test]
@@ -2343,96 +2192,10 @@ fn a_question_waits_for_a_board_that_is_just_starting() {
     let hook = send(at(hook), &turn_with(COLOUR));
     sleep(Duration::from_millis(1500));
     given(at(home.hook(&folder, "SessionStart")), &starts);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    let until = Instant::now() + Duration::from_secs(10);
-    loop {
-        let (_, _, page) = reply(open(addr, "GET /api/board", &[]));
-        if page["asks"][0]["question"] == COLOUR {
-            break;
-        }
-        assert!(Instant::now() < until, "it isn't there: {page}");
-        sleep(Duration::from_millis(50));
-    }
-    kill("-TERM", hook.id());
     assert!(!woken(hook).0);
-}
-
-#[test]
-fn a_question_that_had_to_wait_for_the_board_comes_neither_after_a_later_one_nor_after_the_session()
-{
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let begins = |proxy: &Proxy| claude.ends_through(proxy, COLOUR);
-    let late = |hook: Child| {
-        let said = gives_up(hook);
-        assert!(said.contains("another question since"), "{said}");
-        let is_there = |s: &mut Store| {
-            let asks = s.list(None, None).unwrap();
-            asks.iter().any(|ask| ask.doc["question"] == COLOUR)
-        };
-        assert!(!shop.store(is_there));
-    };
-    let looks = "GET /api/agent/inbox/peek";
-    let mut later = None;
-    let (_proxy, hook) = holds(&claude, looks, begins, || {
-        later = Some(claude.ends_with(PLACE));
-        sleep(Duration::from_secs(1));
-    });
-    late(hook);
-    shop.takes(None, &shop.up(PLACE), "At the top", PAGE);
-    assert!(woken(later.unwrap()).0);
-
-    let (_proxy, hook) = holds(&claude, looks, begins, || claude.clear("t"));
-    late(hook);
-}
-
-/// The first one has looked at the board, and hasn't put its question up yet.
-#[test]
-fn of_two_questions_that_go_up_at_once_the_later_one_stays() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let begins = |proxy: &Proxy| claude.ends_through(proxy, COLOUR);
-    let mut later = None;
-    let (_proxy, first) = holds(&claude, "POST /api/agent/push", begins, || {
-        later = Some(claude.ends_with(PLACE));
-        sleep(Duration::from_secs(1));
-    });
-    gives_up(first);
-    let place = shop.up(PLACE);
-    let colour = shop.store(|s| {
-        let mut asks = s.list(None, None).unwrap().into_iter();
-        asks.find(|ask| ask.doc["question"] == COLOUR).unwrap().doc
-    });
-    assert_eq!(colour["status"], "withdrawn");
-    shop.takes(None, &place, "At the top", PAGE);
-    assert!(woken(later.unwrap()).0);
-}
-
-#[test]
-fn a_question_comes_again_while_the_board_is_away_and_no_answer_is_lost() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let id = answered(&claude, "Whatever you like");
-    assert_eq!(claude.inbox(&[]), [&*id]);
-    shop.restart(|| {
-        let (is_woken, said) = woken(claude.ends_with(AGAIN));
-        assert!(!is_woken && !said.contains("already"), "{said}");
-    });
-    // It no longer knows who has got what, so the answer counts as on its way.
-    is_up(&claude);
-    assert_eq!(claude.inbox(&[]), [&*id]);
-
-    // The lock is done, and its reply is lost.
-    let once = AtomicBool::new(false);
-    let cuts = Proxy::new(shop.addr(), move |_, request| {
-        let is_lock = request.starts_with("POST /api/agent/settle ");
-        match is_lock && !once.swap(true, Ordering::Relaxed) {
-            true => Act::Cut(20),
-            false => Act::Pass,
-        }
-    });
-    let hook = claude.ends_through(&cuts, AGAIN);
-    goes_up(&claude, &id, hook);
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let (_, _, page) = reply(open(addr, "GET /api/board", &[]));
+    assert_eq!(page["inChat"][0]["question"], COLOUR, "{page}");
 }
 
 /// The owner writes this in the chat of the session `s`: what Claude hears with it.
@@ -2451,65 +2214,7 @@ impl Claude<'_> {
     }
 }
 
-/// Another hook has it from now on, so this one ends and wakes nobody. Returns what it says.
-fn gives_up(mut hook: Child) -> String {
-    let until = Instant::now() + Duration::from_secs(20);
-    while hook.try_wait().unwrap().is_none() {
-        if Instant::now() > until {
-            hook.kill().unwrap();
-            panic!("it goes on");
-        }
-        sleep(Duration::from_millis(20));
-    }
-    let (is_woken, said) = woken(hook);
-    assert!(!is_woken, "it is told what it has said itself");
-    said
-}
-
 const TOMORROW: [&str; 2] = ["--quote", "Tomorrow"];
-
-#[test]
-fn a_question_that_the_owner_puts_off_in_the_chat_goes_back_so_and_wakes_nobody_until_they_answer()
-{
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    let told = writes(&claude, "Tomorrow");
-    let names = format!("id {id}, version 2.");
-    assert!(told.as_str().unwrap().ends_with(&names), "{told}");
-    assert_eq!(shop.status(&id), "withdrawn");
-    gives_up(hook);
-    let other = Claude::new(&shop, "0ther").seen();
-    let (code, refused) = other.puts_off(&id, "2", TOMORROW);
-    assert_eq!((code, &refused["code"]), (3, &json!("wrong_role")));
-
-    // As it stands in the link to the page.
-    let linked = format!("garden-shop:{id}");
-    let (code, said) = claude.puts_off(&linked, "2", TOMORROW);
-    let is_so = (code, &said["state"], &said["version"], &said["wakes"]);
-    assert_eq!(is_so, (0, &json!("later"), &json!(3), &json!(true)));
-    assert_eq!(shop.status(&id), "open");
-    let (_, _, waits) = reply(open(shop.addr(), "GET /api/waiting", &[]));
-    assert_eq!(waits["projects"], json!([]));
-    let mut waits = claude.waits("s", "Stop");
-    goes_on(&mut waits);
-    // The owner says it once more, on the page.
-    shop.puts_off(&id, "On Friday");
-    goes_on(&mut waits);
-    // It stays, whatever comes next, and isn't put up beside itself.
-    assert_eq!(writes(&claude, "Something else"), Value::Null);
-    let (_, said) = woken(claude.ends_with(&format!("Still open: {COLOUR}")));
-    assert!(said.contains("on the board already"), "{said}");
-    let next = claude.ends_with(PLACE);
-    shop.up(PLACE);
-    assert_eq!(shop.status(&id), "open");
-    shop.takes(None, &id, "Blue", PAGE);
-    assert_eq!(woken(waits), (true, answered_later(COLOUR, &id, "Blue")));
-    assert_eq!(shop.status(&id), "settled");
-    kill("-TERM", next.id());
-    next.wait_with_output().unwrap();
-}
 
 #[test]
 fn an_ask_of_its_own_that_the_session_puts_off_for_the_owner_wakes_it_with_the_answer_only() {
@@ -2526,23 +2231,6 @@ fn an_ask_of_its_own_that_the_session_puts_off_for_the_owner_wakes_it_with_the_a
     goes_on(&mut hook);
     shop.says("q", "", PAGE);
     assert_eq!(woken(hook), (true, has_answer(&["q"])));
-}
-
-/// The hook that has put it up still waits then, as when the board was too slow to take the question off.
-#[test]
-fn a_question_that_is_still_up_is_left_to_one_hook_when_the_session_puts_it_off() {
-    let shop = Shop::new();
-    let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    let (code, said) = claude.puts_off(&id, "1", ["--link", "the chat"]);
-    assert_eq!((code, &said["version"]), (0, &json!(1)));
-    gives_up(hook);
-    assert_eq!(shop.status(&id), "open");
-    let mut hook = claude.waits("s", "Stop");
-    goes_on(&mut hook);
-    shop.takes(None, &id, "Blue", PAGE);
-    assert_eq!(woken(hook), (true, answered_later(COLOUR, &id, "Blue")));
 }
 
 /// The owner presses Esc in the dialog and then writes why.
@@ -2570,21 +2258,18 @@ fn a_later_that_cannot_be_noted_promises_no_wake() {
     use std::os::unix::fs::PermissionsExt;
     let shop = Shop::new();
     let claude = Claude::new(&shop, "s").seen();
-    let hook = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
+    claude.push("q", None);
     let sessions = shop.home.0.join(".keelboard/_sessions");
     let may = |mode| fs::set_permissions(&sessions, fs::Permissions::from_mode(mode)).unwrap();
     may(0o500);
-    let (code, said) = claude.puts_off(&id, "1", ["--link", "the chat"]);
+    let (code, said) = claude.puts_off("q", "1", ["--link", "the chat"]);
     assert_eq!(
         (code, &said["state"], said.get("wakes")),
         (0, &json!("later"), None)
     );
-    gives_up(hook);
     may(0o700);
-    assert_eq!(shop.status(&id), "open");
-    shop.takes(None, &id, "Blue", PAGE);
-    assert_eq!(claude.inbox(&[]), [&*id]);
+    shop.says("q", "", PAGE);
+    assert_eq!(claude.inbox(&[]), ["q"]);
 }
 
 /// Or each end of a turn would begin the next one.
@@ -2595,20 +2280,14 @@ fn what_cannot_be_noted_is_not_told_and_the_answer_still_wakes() {
     let claude = Claude::new(&shop, "s").seen();
     claude.push("q", None);
     let mut own = claude.waits("s", "Stop");
-    let mut text = claude.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
     goes_on(&mut own);
     let sessions = shop.home.0.join(".keelboard/_sessions");
     let may = |mode| fs::set_permissions(&sessions, fs::Permissions::from_mode(mode)).unwrap();
     may(0o500);
     shop.puts_off("q", "");
-    shop.puts_off(&id, "");
     goes_on(&mut own);
-    goes_on(&mut text);
     shop.says("q", "", PAGE);
-    shop.takes(None, &id, "Blue", PAGE);
     assert_eq!(woken(own), (true, has_answer(&["q"])));
-    assert!(woken(text).1.contains("has an answer"));
     may(0o700);
 }
 
@@ -2811,10 +2490,7 @@ fn a_wait_that_began_before_the_new_session_came_does_not_end_with_its_answer() 
 fn a_question_of_the_chat_that_was_put_off_and_taken_is_the_new_sessions_to_settle() {
     let shop = Shop::new();
     let old = Claude::new(&shop, "s").seen();
-    let hook = old.ends_with(COLOUR);
-    let id = shop.up(COLOUR);
-    shop.puts_off(&id, "");
-    woken(hook);
+    let id = old.left_later();
     let new = Claude::new(&shop, "new").seen();
     let (_, took) = new.run(&["take"]);
     assert_eq!(took["yours"][0]["state"], "later", "{took}");
@@ -2827,50 +2503,26 @@ fn a_question_of_the_chat_that_was_put_off_and_taken_is_the_new_sessions_to_sett
     settle(&new, &id, &["--answer", "2"]);
 }
 
-/// Its hook knows it by its id, and is still there. So is the one that ends what the chat has left.
+/// What it asks at the end of a message is said there, in the old one's chat, and is nothing to take.
 #[test]
-fn a_question_of_the_chat_that_another_session_has_taken_is_no_longer_the_chats() {
+fn a_dialog_that_another_session_has_taken_is_no_longer_the_chats() {
     let shop = Shop::new();
     let old = Claude::new(&shop, "s").seen();
     old.run(&["inbox", "--role", "engineering"]);
     let new = Claude::new(&shop, "new").seen();
-    let taken = |id: &str| {
-        let (_, took) = new.run(&["take", "--role", "engineering"]);
-        assert!(yours(&took).contains(&id.to_owned()), "{took}");
-    };
-    let hook = old.ends_with(COLOUR);
-    let colour = shop.up(COLOUR);
-    taken(&colour);
-    // The pane of the new session has its text, and no place in that chat for it.
+    old.ends_with("Which place?");
+    let (_, took) = new.run(&["take", "--role", "engineering"]);
+    assert!(yours(&took).is_empty(), "{took}");
     let waiting = |session: &str| {
         let session = &as_session(session, &[])[1];
-        reply(open(shop.addr(), "GET /api/waiting", &[session])).2["projects"][0]["asks"][0].clone()
+        reply(open(shop.addr(), "GET /api/waiting", &[session])).2
     };
-    assert_eq!(waiting("new")["question"], COLOUR);
-    assert_eq!(waiting("new")["asked"], Value::Null);
-    assert_eq!(waiting("s")["question"], Value::Null);
+    let in_chat =
+        json!([{ "question": "Which place?", "who": "Engineering", "project": "Garden Shop" }]);
+    assert_eq!(waiting("new")["inChat"], in_chat);
+    assert_eq!(waiting("s")["inChat"], json!([]), "the owner sees it there");
 
-    let mut waits = new.waits("new", "Stop");
-    goes_on(&mut waits);
-    assert_eq!(writes(&old, "Something else"), Value::Null);
-    let next = old.ends_with(PLACE);
-    shop.up(PLACE);
-    assert_eq!(shop.status(&colour), "open");
-    shop.takes(None, &colour, "Blue", PAGE);
-    let (is_woken, said) = woken(waits);
-    assert!(
-        is_woken && said.contains(&colour) && said.contains("Blue"),
-        "{said}"
-    );
-    gives_up(hook);
-    assert_eq!(
-        shop.status(&colour),
-        "open",
-        "it is the new one's to settle"
-    );
-    settle(&new, &colour, &["--answer", "1"]);
-
-    // The same for a dialog, which is answered in the old chat now. One of its questions brings the other along.
+    // It is answered in the old chat now. One of its questions brings the other along.
     let (hook, ids) = old.asks(&["Which font?", "Which size?"]);
     let (_, took) = new.run(&["take", &ids[1]]);
     assert_eq!(yours(&took), ids);
@@ -2889,19 +2541,8 @@ fn a_question_of_the_chat_that_another_session_has_taken_is_no_longer_the_chats(
         assert_eq!(shop.status(id), "open");
     }
 
-    // Also when the new one is gone, so that the old chat hears of it again, and when that ends itself.
-    kill("-TERM", next.id());
-    next.wait_with_output().unwrap();
-    let hook = old.ends_with("Which one is the last?");
-    let last = shop.up("Which one is the last?");
-    taken(&last);
-    kill("-TERM", hook.id());
-    hook.wait_with_output().unwrap();
-    drop(new);
-    assert_eq!(writes(&old, "Something else"), Value::Null);
-    let more = old.ends_with("And after that?");
-    shop.up("And after that?");
-    kill("-TERM", more.id());
-    more.wait_with_output().unwrap();
-    assert_eq!(shop.status(&last), "open");
+    // The pane of the new session has its text, and no place in that chat for it.
+    let shown = waiting("new")["projects"][0]["asks"][0].clone();
+    assert_eq!(shown["question"], "Which font?");
+    assert_eq!(shown["asked"], Value::Null);
 }

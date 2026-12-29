@@ -155,7 +155,8 @@ function sendBack({ timeStamp }) {
 
 /** The link to the session of the ask that shows, also of one that has ended. */
 function sessionLink() {
-  const link = place().archive ? byId("archive-entry").querySelector("[data-part=session]") : opened?.part.session;
+  const line = place().archive ? byId("archive-about") : opened?.part.meta;
+  const link = line && sessionIn(line);
   return link?.checkVisibility() ? link : null;
 }
 

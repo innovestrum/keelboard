@@ -6,7 +6,8 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection, Transaction};
 use serde_json::{json, Value};
 
-use super::whose::{known, take_on, was_taken};
+use super::in_chat::waiting;
+use super::whose::take_on;
 use super::{
     append, check_open, check_version, is_decision, live_ask, merge, problems, read_answer,
     read_ask, refs_of, shown_ask, str_field, templates, write_ask, Store, ENDED_AT,
@@ -18,19 +19,10 @@ use crate::model::{Actor, Exchange, Versioned};
 
 /// How long a settled or withdrawn ask stays readable, its files included.
 pub const MEMORY_DAYS: u32 = 7;
-/// How long a question of a chat stays without an answer. The hook that waits for one gives up after as long.
-const PASSING_DAYS: u32 = 3;
+/// How long the board says that a session waits in its chat.
+const WAITING_DAYS: u32 = 3;
 /// The longest link to a record, or reason for a withdrawal.
 pub const MAX_REMARK_CHARS: usize = 500;
-
-/// A question that an agent has asked in passing, in its chat, and that nobody has answered or put off.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Passing {
-    pub id: String,
-    pub version: i64,
-    /// Whose it is, if that is known.
-    pub session: Option<String>,
-}
 
 impl Store {
     /// Locks the answer `by` has read and recorded, or, with no `answer`, acknowledges that the
@@ -104,61 +96,24 @@ impl Store {
         Ok(taken)
     }
 
-    /// The questions of chats, by the word of `is_one`: how they look is a matter of the hook that puts them up. One
-    /// that another session has taken over stays until that settles or withdraws it, like any ask of an agent's.
-    pub(crate) fn passing(&self, is_one: fn(&Versioned) -> bool) -> Result<Vec<Passing>> {
-        let mut passing = Vec::new();
-        for known in known(&self.conn)? {
-            if known.status != "open"
-                || read_answer(&self.conn, &known.id)?.is_some()
-                || was_taken(&self.conn, &known.id)?
-            {
-                continue;
-            }
-            if let Some(ask) = read_ask(&self.conn, &known.id)?.filter(is_one) {
-                passing.push(Passing {
-                    id: ask.id,
-                    version: ask.version,
-                    session: known.whose.session,
-                });
-            }
-        }
-        Ok(passing)
-    }
-
-    /// The board takes back a question of a chat, because an answer to it would reach nobody. Refused like
-    /// [`Store::withdraw`], and also if the owner has put it off: they may have done either a moment ago.
-    pub fn give_up(&mut self, id: &str, version: i64, reason: &str) -> Result<()> {
+    /// The board no longer says that a session waits in its chat once nobody has touched that for [`WAITING_DAYS`]: the
+    /// owner may never go back to it.
+    pub fn give_up_old(&mut self) -> Result<()> {
         let now = self.now();
         let tx = self.conn.transaction()?;
-        let live = live_ask(&tx, id)?;
-        if let Some(answer) = read_answer(&tx, id)? {
-            return Err(Error::Answered {
-                id: live.id,
-                answer: Box::new(answer),
-            });
-        }
-        take_back(&tx, &now, Actor::Board, live, version, reason)?;
-        tx.commit()?;
-        Ok(())
-    }
-
-    /// The same for those that have stood untouched for [`PASSING_DAYS`].
-    pub fn give_up_old(&mut self, is_one: fn(&Versioned) -> bool) -> Result<()> {
-        let now = self.now();
         let sql = format!(
             "select max(at) <= {} from events where subject = ?2",
-            days_before(PASSING_DAYS)
+            days_before(WAITING_DAYS)
         );
-        for ask in self.passing(is_one)? {
-            let is_old = self
-                .conn
-                .query_row(&sql, [&now, &ask.id], |r| r.get::<_, Option<bool>>(0))?;
+        for ask in waiting(&tx)? {
+            let is_old = tx.query_row(&sql, [&now, &ask.id], |r| r.get::<_, Option<bool>>(0))?;
             if is_old == Some(true) {
-                let why = format!("Nobody answered it for {PASSING_DAYS} days.");
-                self.give_up(&ask.id, ask.version, &why)?;
+                let why = format!("Nobody has answered it for {WAITING_DAYS} days.");
+                let version = ask.version;
+                take_back(&tx, &now, Actor::Board, ask, version, &why)?;
             }
         }
+        tx.commit()?;
         Ok(())
     }
 
@@ -257,6 +212,13 @@ impl Store {
         self.take_off(Actor::Board, "expired", |tx, now| {
             Ok((overdue(tx, now)?, files_before(tx, now)?))
         })
+    }
+
+    pub(super) fn dismiss(&mut self, ask: Versioned) -> Result<Versioned> {
+        let gone = ask.clone();
+        let gone = move |_: &Connection, _: &str| Ok((vec![gone], HashSet::new()));
+        self.take_off(Actor::Owner, "deleted", gone)?;
+        Ok(ask)
     }
 
     /// [`clear`]s what `pick` names, as one write, and returns the ids of the asks.

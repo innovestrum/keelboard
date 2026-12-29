@@ -18,7 +18,6 @@ use crate::api::{Api, Door};
 use crate::backup::{BackupError, Backups, State};
 use crate::config::{Config, ConfigError};
 use crate::data_dir::{self, BoardLock, DirLock, BOARD_FILE};
-use crate::hook::is_in_message;
 use crate::http::{self, Board, HostPolicy};
 use crate::model::ProjectKey;
 use crate::store::Store;
@@ -331,7 +330,7 @@ async fn rounds(board: Board, backups: Arc<Mutex<Backups>>, pace: Pace) {
     loop {
         let clear = |store: &mut Store| {
             store.expire()?;
-            store.give_up_old(is_in_message)
+            store.give_up_old()
         };
         match board.call(clear).await {
             Ok(Ok(())) => {}
@@ -422,6 +421,10 @@ mod tests {
         let role = Role::new("ops").unwrap();
         store.push(&role, "q", ask(), None).unwrap();
         store.withdraw(&role, "q", 1, "moot").unwrap();
+        let mut in_chat = ask();
+        in_chat["refs"] = serde_json::json!({ "session": "5e55" });
+        let id = "claude-0123456789abcdef-1";
+        store.push(&role, id, in_chat, None).unwrap();
         let cursor = store.cursor().unwrap();
         let board = Board::new(store);
         let nowhere = Config {
@@ -439,72 +442,8 @@ mod tests {
         board.moved_from(cursor, Duration::from_secs(10)).await;
         assert!(waited.elapsed() < Duration::from_secs(5), "no poll woke");
         assert!(!board.call_once(there).await.unwrap());
-        sweeper.abort();
-    }
-
-    /// The third day counts from the last that anybody did to it, and an ask of an agent's own never goes by itself.
-    #[tokio::test]
-    async fn a_question_of_a_chat_goes_after_three_days_without_an_answer() {
-        const QUESTION: &str = "claude-0123456789abcdef-1";
-        const OPTIONS: &str = "claude-0123456789abcdee-1";
-        const TAKEN_ON: &str = "claude-0123456789abcdea-1";
-        const LATER: &str = "claude-0123456789abcded-1";
-        const ANSWERED: &str = "claude-0123456789abcdec-1";
-        const DIALOG: &str = "claude-0123456789abcdeb-1";
-        let clock = Arc::new(Mutex::new("2026-12-01T10:00:00.000Z"));
-        let read = Arc::clone(&clock);
-        let store = Store::open_in_memory().unwrap();
-        let mut store = store.with_clock(move || read.lock().unwrap().to_string());
-        let role = Role::new("ops").unwrap();
-        for id in [QUESTION, OPTIONS, TAKEN_ON, LATER, ANSWERED, "own"] {
-            store.push(&role, id, ask(), None).unwrap();
-        }
-        let with = |refs: serde_json::Value| {
-            let mut ask = ask();
-            ask["refs"] = refs;
-            ask
-        };
-        let dialog = with(json!({ "call": "0123" }));
-        store.push(&role, DIALOG, dialog, None).unwrap();
-        for (id, choice) in [(LATER, Some("later")), (ANSWERED, None)] {
-            let answer = crate::AnswerIn {
-                choice: choice.map(Into::into),
-                note: "Hm".into(),
-                for_created_at: "2026-12-01T09:00:00Z".into(),
-                ask_version: 1,
-                ..crate::AnswerIn::default()
-            };
-            store.answer_ask(id, answer).unwrap();
-        }
-        *clock.lock().unwrap() = "2026-12-02T10:00:00.000Z";
-        let options = with(json!({ "hookVersion": "2" }));
-        store.push(&role, OPTIONS, options, Some(1)).unwrap();
-        let other = with(json!({ "topic": "x" }));
-        store.push(&role, TAKEN_ON, other, Some(1)).unwrap();
-
-        let board = Board::new(store);
-        let nowhere = Config {
-            data_dir: PathBuf::from("no-such-board"),
-            ..Config::default()
-        };
-        let backups = Arc::new(tokio::sync::Mutex::new(Backups::new(&nowhere)));
-        let sweeper = tokio::spawn(rounds(board.clone(), backups, QUICK));
-        for (now, gone) in [
-            ("2026-12-04T09:59:59.999Z", &[][..]),
-            ("2026-12-04T10:00:00.000Z", &[QUESTION]),
-            ("2026-12-05T10:00:00.000Z", &[QUESTION, OPTIONS]),
-            ("2026-12-10T10:00:00.000Z", &[QUESTION, OPTIONS]),
-        ] {
-            *clock.lock().unwrap() = now;
-            tokio::time::sleep(30 * QUICK.every).await;
-            let withdrawn = |s: &mut Store| s.list(None, Some("withdrawn")).unwrap();
-            let withdrawn = board.call_once(withdrawn).await.unwrap();
-            let ids: Vec<_> = withdrawn.iter().map(|ask| &*ask.id).collect();
-            assert_eq!(ids, gone, "{now}");
-        }
-        let last = |s: &mut Store| s.events_since(0, 100).unwrap().pop().unwrap();
-        let last = board.call_once(last).await.unwrap();
-        assert_eq!((&*last.kind, &*last.actor), ("ask.withdrawn", "@board"));
+        let status = move |s: &mut Store| s.ask(id).unwrap().unwrap().doc["status"].clone();
+        assert_eq!(board.call_once(status).await.unwrap(), "withdrawn");
         sweeper.abort();
     }
 

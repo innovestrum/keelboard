@@ -2,7 +2,7 @@
 
 - Status: Accepted (owner, 2026-12-27, [#24 decision](https://github.com/innovestrum/keelboard/issues/24#issuecomment-8118776449))
 - Issue: #24, step 3c. The owner has said yes to waking closed sessions, and to it being on from the start ([#24](https://github.com/innovestrum/keelboard/issues/24)).
-- Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210) what becomes of an answer to one
+- Changes: in [0026](0026-roles-and-sessions.md) that no closed session is woken, and that a session's record is kept for a week; in [0032](0032-a-question-in-the-chat-is-answered-there.md#what-claude-puts-up-itself-210) (then 0024) what becomes of an answer to one
 - Changed by #216, accepted (owner, 2026-12-27, [#216 decision](https://github.com/innovestrum/keelboard/issues/216#issuecomment-8119312079)): [a closed session of the desktop app is woken too](#sessions-of-the-desktop-app-216), and the board ends it in the background once its turn is over. Tried in the owner's app before the merge, a woken session had more rights than before, so [the board now gives it its mode](#what-a-woken-session-may-do)
 - #259, accepted (owner, 2026-12-28, [#259](https://github.com/innovestrum/keelboard/issues/259)), tells an open session of "Later". A closed one still isn't woken by it
 - Changed by #226, accepted (owner, 2026-12-28, on the board, q226-1, [recorded](https://github.com/innovestrum/keelboard/issues/226#issuecomment-8148030446)): a woken session of the desktop app [edits in the project's folder](#where-a-session-of-the-app-edits-226), and not in a worktree
@@ -91,7 +91,7 @@ The board looks after 5, 20 and 60 seconds, and then once a minute for an hour, 
 
 A session in the background counts as attended, although Claude Code says that nobody is there: it stays after its turn, its hooks wait for the next answer, and once Claude Code has stopped it, after about an hour, the board wakes it again.
 
-A question at the end of a message stays on the board when its session is closed, [for up to three days](0024-every-question-on-the-board.md#the-session-is-closed-217) (#217). It goes when its session is woken with another answer: its hook has ended, and nobody would hear of an answer. An answered one stays.
+A question at the end of a message is answered in the chat, and wakes nobody. That its session waits stays on the board when it is closed, [for up to three days](0032-a-question-in-the-chat-is-answered-there.md#on-the-board-it-is-no-ask).
 
 ### Sessions of the desktop app (#216)
 
@@ -113,7 +113,7 @@ The last two are files of Claude Code's own, which it can change in any version.
 
 **The stop fails, or the board ends before it.** The board tries again after 3 s, or the next board does: the session was written down before it was started. Until then the app says that the session runs in the background, and `claude stop <id>` ends it by hand. If no board comes, Claude Code ends it after its hour. The same holds if there is no `claude` any more for a minute: then the board gives the session up, says so in its log, and what is due goes on without it.
 
-**What it has asked stays on the board** when it ends, also a question at the end of its message or one of `AskUserQuestion`, which else goes with its session (0024). An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
+**What it has asked stays on the board** when it ends, also a dialog of `AskUserQuestion`, which else goes with its session. An answer wakes the session once more. If that doesn't work, the hooks of the session bring it once the owner has opened it: the hook that had put the question up is gone.
 
 **Its place in `claude agents` stays.** `claude rm` would take it away, and with it the worktree that Claude Code has made for the session, if nothing in it is left to commit or push. The app goes on in that worktree.
 

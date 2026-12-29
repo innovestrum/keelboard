@@ -1,7 +1,7 @@
 //! `keelboard hook`, which Claude Code's plugin starts (ADR-0018). Exit code 2 would make Claude Code refuse
 //! the question, and any other but 0 shows an error. So this ends with 0, a wrong command included: without a
-//! decision on standard output the chat's answer counts. Only the hook in the background has the 2, by which
-//! it wakes Claude with the owner's answer (ADR-0024).
+//! decision on standard output the chat's answer counts. Only the hook that waits in the background has the 2, by
+//! which it wakes Claude with the owner's answer (ADR-0032).
 
 use std::ffi::OsString;
 use std::io;
@@ -24,7 +24,7 @@ usage: keelboard hook start-board
        keelboard hook say-where
        keelboard hook ask-user-question --wait <time>
        keelboard hook chat-went-on
-       keelboard hook question-in-text --wait <time>
+       keelboard hook question-in-text
        keelboard hook answers --wait <time>
        keelboard hook pane
 
@@ -44,20 +44,17 @@ it prints nothing, and the chat's answer counts. Keep --wait below the hook's ow
 time to take the asks back.
 
 chat-went-on puts the owner's answers from the chat on the board, which ends the asks there. At the end of a
-turn it takes back what is left. A question in a text it takes back once the owner writes in the chat, and
-tells Claude its id, which can put it off if that is what they wrote; or after /clear, and after /resume where
-no answer can wake the session. What the owner has put off stays. After a dialog that ended so, it tells Claude.
+turn it takes back what is left. What the owner has put off stays. After a dialog that ended so, it tells Claude.
+Once the owner writes in the chat, and after /clear, it takes off what question-in-text has put there.
 
-question-in-text puts a question that ends a message of Claude's on the board and waits, in the background. If
-the owner answers there, or puts it off, it says so on standard error and ends with exit code 2, which wakes
-Claude. In any other case the exit code is 0. If the session is closed, the question stays on the board as long
-as an answer can wake the session, for three days at the most.
+question-in-text has the board say that this session waits in the chat, if a message of Claude's ends with a
+question. It is answered there, so nothing waits for it.
 
-answers waits, in the background too, for what the owner says to the asks that this session has put on the
-board itself, and to questions of the chat that they have put off, and wakes Claude with it in the same way.
-It changes only the latter: it locks their answer first. That one is put off it says once. One waits for each
-session, and it ends once none of its asks is open. While the agent waits with `inbox --wait`, it leaves the
-answers to that.
+answers waits, in the background, for what the owner says to the asks that this session has put on the board
+itself, and to questions of a dialog that they have put off. It says so on standard error and ends with exit
+code 2, which wakes Claude. It changes only the latter: it locks their answer first. That one is put off it
+says once. One waits for each session, and it ends once none of its asks is open. While the agent waits with
+`inbox --wait`, it leaves the answers to that.
 
 pane reads nothing. It prints where the board is and the words for the pane beside the chat, or nothing if there
 is to be none.
@@ -72,7 +69,7 @@ pub enum HookCommand {
     SayWhere,
     AskUserQuestion { wait: Duration },
     ChatWentOn,
-    QuestionInText { wait: Duration },
+    QuestionInText,
     Answers { wait: Duration },
     Pane,
 }
@@ -87,7 +84,9 @@ pub(super) fn parse(args: impl Iterator<Item = OsString>) -> Result<Command, Usa
     let [name] = args.words("").map_err(wrong)?;
     match (&*name, wait) {
         ("ask-user-question", Some(wait)) => Ok(HookCommand::AskUserQuestion { wait }),
-        ("question-in-text", Some(wait)) => Ok(HookCommand::QuestionInText { wait }),
+        // TODO(#305): the plugin says `--wait 72h` for a program from before 0032, which needs it. Goes from here and from
+        // hooks.json once the plugin asks for a newer one.
+        ("question-in-text", _) => Ok(HookCommand::QuestionInText),
         ("answers", Some(wait)) => Ok(HookCommand::Answers { wait }),
         ("start-board", None) => Ok(HookCommand::StartBoard),
         ("tell-rule", None) => Ok(HookCommand::TellRule),
@@ -131,10 +130,7 @@ impl HookCommand {
                     "the subagent begins without the project's rule: {e}"
                 )),
             },
-            HookCommand::QuestionInText { wait } => {
-                eprintln!("{}", plain(&question_in_text(input, wait)?));
-                return Ok(ExitCode::from(WAKES));
-            }
+            HookCommand::QuestionInText => question_in_text(input)?,
             HookCommand::Answers { wait } => match answers(input, wait) {
                 Ok(told) => {
                     eprintln!("{}", plain(&told));

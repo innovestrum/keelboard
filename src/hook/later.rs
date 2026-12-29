@@ -1,4 +1,4 @@
-//! What the owner puts off on the board (ADR-0024). Claude hears of it once for each ask, so that its work goes on, and
+//! What the owner puts off on the board (ADR-0032). Claude hears of it once for each ask, so that its work goes on, and
 //! that this is no answer. No hook takes such an ask off the board. The one that has put it up is gone then, and
 //! [`super::answers`] waits for the answer.
 

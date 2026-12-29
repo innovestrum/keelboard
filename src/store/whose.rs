@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::ending::{log, refuse_settled};
+use super::in_chat::{refuse_in_chat, waiting};
 use super::{is_decision, live_ask, read_answer, read_ask, str_field, Store};
 use crate::asker::{Asker, Whose};
 use crate::error::{Error, Result};
@@ -68,6 +69,14 @@ pub(super) fn known(conn: &Connection) -> Result<Vec<Known>> {
     let mut stmt = conn.prepare(&format!("select {COLUMNS} from asks order by rowid"))?;
     let rows = stmt.query_map([], known_row)?;
     rows.map(|row| Known::read(row?)).collect()
+}
+
+/// The same without what only waits in the chat of its session.
+fn asks(conn: &Connection) -> Result<Vec<Known>> {
+    let in_chat: BTreeSet<_> = waiting(conn)?.into_iter().map(|ask| ask.id).collect();
+    let mut asks = known(conn)?;
+    asks.retain(|ask| !in_chat.contains(&ask.id));
+    Ok(asks)
 }
 
 pub(super) fn whose(conn: &Connection, id: &str) -> Result<Option<Whose>> {
@@ -144,10 +153,14 @@ impl Store {
         let now = self.now();
         let tx = self.conn.transaction()?;
         let wanted = match id {
-            Some(id) => with_its_dialog(&tx, &by, unsettled_ask(&tx, &by, id)?)?,
+            Some(id) => {
+                let ask = unsettled_ask(&tx, &by, id)?;
+                refuse_in_chat(&tx, &live_ask(&tx, &ask.id)?)?;
+                with_its_dialog(&tx, &by, ask)?
+            }
             None => {
                 let of_role = |ask: &Known| ask.is_open() && ask.whose.role == by.role;
-                known(&tx)?.into_iter().filter(of_role).collect()
+                asks(&tx)?.into_iter().filter(of_role).collect()
             }
         };
         let mut taken = Vec::new();
@@ -173,7 +186,7 @@ impl Store {
             let is_of_project = role.project() == by.role.project();
             ask.is_open() && is_of_project && *role != by.role && !by.has_asked(&ask.whose)
         };
-        let others = known(&self.conn)?.into_iter().filter(is_beside);
+        let others = asks(&self.conn)?.into_iter().filter(is_beside);
         let others = others.map(|Known { id, whose, .. }| {
             let said = || whose.name.unwrap_or_else(|| whose.role.to_string());
             (id, (!whose.no_role).then(said))
@@ -232,7 +245,7 @@ impl Store {
     /// arrived. None for a caller without a session.
     pub(crate) fn asked_by(&self, by: &Asker) -> Result<Vec<Exchange>> {
         let mut out = Vec::new();
-        for ask in known(&self.conn)? {
+        for ask in asks(&self.conn)? {
             if ask.is_open() && by.has_asked(&ask.whose) && by.owns(&ask.whose) {
                 // As in [`Store::unsettled`]: with a removal no answer counts.
                 let answer = match &*ask.status {
@@ -297,8 +310,8 @@ impl Store {
 
     /// The open asks of the role of `by` that it isn't told of, because another session that is there waits for them.
     pub(crate) fn with_another(&self, by: &Asker) -> Result<Vec<String>> {
-        let known = known(&self.conn)?.into_iter();
-        let others = known.filter(|ask| {
+        let asks = asks(&self.conn)?.into_iter();
+        let others = asks.filter(|ask| {
             ask.status == "open" && ask.whose.role == by.role && !by.sees(&ask.whose)
         });
         Ok(others.map(|ask| ask.id).collect())

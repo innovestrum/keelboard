@@ -21,10 +21,11 @@ use super::{is_json, json_response, not_json, parsed, since, Refused, Shared};
 use crate::asker::Asker;
 use crate::blobs::BlobId;
 use crate::error::Error;
-use crate::hook::PREFIX;
 use crate::http::{blob_response, Board, Listener};
 use crate::listening::{Fetched, ToldProblems};
-use crate::model::{is_name_byte, project_in, short_id, Exchange, Problems, Relayed, Versioned};
+use crate::model::{
+    is_name_byte, is_of_hook, project_in, short_id, Exchange, Problems, Relayed, Versioned,
+};
 use crate::store::templates::{as_pushed, named_in};
 use crate::store::Store;
 
@@ -47,7 +48,6 @@ pub(super) fn routes() -> Router<Shared> {
         .route("/agent/inbox/peek", get(peek).fallback(unknown_call))
         .route("/agent/inbox/left", get(left).fallback(unknown_call))
         .route("/agent/inbox/told", post(told).fallback(unknown_call))
-        .route("/agent/wakes", get(wakes).fallback(unknown_call))
         .route("/agent/settle", post(settle).fallback(unknown_call))
         .route("/agent/relay", post(relay).fallback(unknown_call))
         .route("/agent/withdraw", post(withdraw).fallback(unknown_call))
@@ -405,21 +405,6 @@ async fn left(
     Ok(json_response(&json!({ "left": left })))
 }
 
-/// Whether the owner's answer has the caller's session go on once it is closed. Its hook asks this before it leaves
-/// something on the board.
-async fn wakes(
-    State(Shared { board, .. }): State<Shared>,
-    Extension(by): Extension<Asker>,
-) -> Result<Response, Refused> {
-    let mut wakes = false;
-    if let (Some(waker), Some(session)) = (board.shared_waker(), by.from.session) {
-        // It reads files.
-        let look = tokio::task::spawn_blocking(move || waker.wakes_closed(&session));
-        wakes = look.await.map_err(|e| Refused::internal(&e))?;
-    }
-    Ok(json_response(&json!({ "wakes": wakes })))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ToldBody {
@@ -617,7 +602,7 @@ async fn settle(
     State(Shared { board, .. }): State<Shared>,
     Call(by, body): Call<SettleBody>,
 ) -> Result<Response, Refused> {
-    if short_id(&body.id).starts_with(PREFIX) {
+    if is_of_hook(&body.id) {
         not_while_it_ends(&board, &by)?;
     }
     let settle = move |s: &mut Store| {

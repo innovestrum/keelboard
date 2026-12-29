@@ -372,12 +372,13 @@ async fn read_board(
 
 /// Says of each ask by which id the desktop app opens its session (ADR-0031), if it is one of the app's: for the page
 /// on this computer, where the app is.
-async fn name_in_app(view: &mut Value, sessions: Vec<(usize, String)>) {
+async fn name_in_app(view: &mut Value, sessions: Vec<(String, String)>) {
     let known = tokio::task::spawn_blocking(session::known).await;
     let known = known.unwrap_or_default();
     for (at, session) in sessions {
-        if let Some(id) = known.get(&session).and_then(|known| known.in_app()) {
-            view["asks"][at]["appSession"] = id.into();
+        let id = known.get(&session).and_then(|known| known.in_app());
+        if let Some((ask, id)) = view.pointer_mut(&at).zip(id) {
+            ask["appSession"] = id.into();
         }
     }
 }
@@ -438,8 +439,8 @@ struct View {
     shown: Value,
     /// The open asks of sessions, for what there is to say of those.
     asked: Vec<Asked>,
-    /// Of each ask that has one, by its place.
-    sessions: Vec<(usize, String)>,
+    /// Of each ask that has one, by its place in `shown`, as a JSON pointer.
+    sessions: Vec<(String, String)>,
 }
 
 /// The board as the page shows it: open and ended asks in the order they arrived, and the answers
@@ -451,7 +452,8 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
     let mut listening = Map::new();
     let (mut asked, mut sessions) = (Vec::new(), Vec::new());
     for ask in store.list(None, None)? {
-        if ask.is_draft() {
+        // What waited in a chat and no longer does isn't in the archive: there is nothing to look up.
+        if ask.is_draft() || store.is_in_chat(&ask)? {
             continue;
         }
         let version = store.pushed_version(&ask)?;
@@ -479,7 +481,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
             }
         }
         if let Some(session) = &whose.session {
-            sessions.push((asks.len(), session.clone()));
+            sessions.push((format!("/asks/{}", asks.len()), session.clone()));
         }
         let mut ask = doc;
         if ask["status"] == "open" {
@@ -517,6 +519,7 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
         "now": store.now(),
         "cursor": store.page_cursor()?,
         "asks": asks,
+        "inChat": in_chat(store, own, &mut sessions)?,
         "answers": answers,
         "listening": listening,
     });
@@ -525,6 +528,33 @@ fn view(store: &Store, agents: &Board, own: &project::Own) -> crate::Result<View
         asked,
         sessions,
     })
+}
+
+/// The sessions that wait in their chats (ADR-0032). They are no asks, so an older page that is still open doesn't show
+/// them as such.
+fn in_chat(
+    store: &Store,
+    own: &project::Own,
+    sessions: &mut Vec<(String, String)>,
+) -> crate::Result<Vec<Value>> {
+    let mut in_chat = Vec::new();
+    for Versioned { id, doc, .. } in store.in_chat()? {
+        let project = project_in(&id).unwrap_or(&own.key);
+        let whose = store.whose(&id)?;
+        let who = whose.as_ref().and_then(|whose| whose.who(project));
+        if let Some(session) = whose.and_then(|whose| whose.session) {
+            sessions.push((format!("/inChat/{}", in_chat.len()), session));
+        }
+        in_chat.push(json!({
+            "project": project,
+            "id": id,
+            "question": doc["question"],
+            "who": who,
+            "folder": doc["refs"]["folder"],
+            "createdAt": doc["createdAt"],
+        }));
+    }
+    Ok(in_chat)
 }
 
 /// A decision that wakes the session (ADR-0029): given on the page, and neither put off nor taken back.

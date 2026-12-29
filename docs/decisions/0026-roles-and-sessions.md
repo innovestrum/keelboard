@@ -6,7 +6,7 @@
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): the owner's answer wakes a closed session of Claude Code, the hooks also write down what that takes, and a session's record is kept for 30 days
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
 - Changed by #299, accepted (owner, 2026-12-28, #299): [a session can take over what another one has asked](#a-session-that-goes-on-in-the-place-of-another-one-299)
-- Builds on: [0018](0018-claude-code-plugin.md), [0024](0024-every-question-on-the-board.md), [0025](0025-one-board-for-all-projects.md)
+- Builds on: [0018](0018-claude-code-plugin.md), [0032](0032-a-question-in-the-chat-is-answered-there.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context
 
@@ -64,7 +64,7 @@ The owner replaces a long session by a fresh one. What the old one had asked sta
 - **The reply is the same if it is sent again,** and names all that the session has now, also what it had before. Of two sessions the last one has the ask, and either can take it back.
 - **A caller without a session is refused,** `no_session`. It has all of its role already, and would take the ask away from the one that is woken with the answer. The other way round nothing can be taken away from it, or from a session with a set role: it goes on having all of its role, and its hooks still answer and end the questions of its chat.
 - **Where nobody says a role, all of the project's sessions have one,** as with `inbox`. Then `take` without an id has the asks of all of them, also of one that is open and at work. The board can't tell which of them is replaced; the reply names all, and the others can take theirs back.
-- **A question of the chat leaves that chat (0024).** Its hooks have run for days perhaps, with an older program, and know it by its id and its version. So it is the board that refuses it to the session of that chat, with `taken`, in the same write in which the hook would lock the answer or take the question off. Neither the next question there, nor the owner's next word, nor the end of that session ends it. Those of one dialog go together, because its hook hands over all of their answers or none. In the new session it is an ask as one that was pushed: the hook wakes it with the answer, it settles that, and the board doesn't take it back.
+- **A dialog leaves its chat.** A question at the end of a message can't be taken: it is answered there ([0032](0032-a-question-in-the-chat-is-answered-there.md)). Its hooks have run for days perhaps, with an older program, and know it by its id and its version. So it is the board that refuses it to the session of that chat, with `taken`, in the same write in which the hook would lock the answer or take the question off. Neither the next question there, nor the owner's next word, nor the end of that session ends it. Those of one dialog go together, because its hook hands over all of their answers or none. In the new session it is an ask as one that was pushed: the hook wakes it with the answer, it settles that, and the board doesn't take it back.
 - **A wait that began before the new session was there** names only the sessions of that moment. The board adds whoever has taken an ask since, or it would tell the old one of the answer.
 - **Two hints lead there:** the line that a new session hears, and one beside `withAnotherSession`.
 
@@ -100,7 +100,7 @@ An older board ignores the header. There a role works, and each role has one inb
 
 - **Any session can say any role,** and name any session as gone: one level of trust, as in 0025. It is an order and not a wall.
 - **Without the plugin's hooks or its MCP server** a session isn't known, or counts as gone: then its role has all of its answers, as before.
-- **It wakes no closed session.** That is step 3c. A new one finds the answer when it reads `inbox`. One that is resumed is told by a hook ([0024](0024-every-question-on-the-board.md#what-claude-puts-up-itself-210)).
+- **It wakes no closed session.** That is step 3c. A new one finds the answer when it reads `inbox`. One that is resumed is told by a hook ([0032](0032-a-question-in-the-chat-is-answered-there.md#what-claude-puts-up-itself-210)).
 - **Sessions on other computers** come with a token, and so without a session.
 
 ## Rejected

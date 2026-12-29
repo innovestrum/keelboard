@@ -8,8 +8,10 @@ const ENGLISH: &str = include_str!("page/words/en.json");
 const IN_FRAME: &str = "frame.";
 /// What the plugin says beside the chat (ADR-0030), and what it says as the page does.
 const IN_PANE: &str = "pane.";
-const ALSO_IN_PANE: [&str; 4] = [
+const ALSO_IN_PANE: [&str; 6] = [
     "board.name",
+    "chat.name",
+    "list.empty",
     "list.nothingShort",
     "list.waitingAll",
     "project.none",

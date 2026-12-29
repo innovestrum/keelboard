@@ -45,22 +45,22 @@ fn hook_at((event, n): (&str, usize)) -> Value {
 }
 
 /// Each hook but those that wait, by its place.
-const SHORT: [((&str, usize), &str); 9] = [
+const SHORT: [((&str, usize), &str); 8] = [
     (("SessionStart", 0), "start-board"),
     (("SubagentStart", 0), "tell-rule"),
     (("UserPromptSubmit", 0), "chat-went-on"),
     (("PreToolUse", 0), "say-where"),
     (("PostToolUse", 0), "chat-went-on"),
     (("Stop", 0), "chat-went-on"),
-    (("Stop", 1), "say-where"),
     (("Interrupt", 0), "chat-went-on"),
     (("SessionEnd", 0), "chat-went-on"),
 ];
-/// They wait for the owner, so they have to notice the end of Claude Code.
+/// They wait for the owner, so they have to notice the end of Claude Code. `question-in-text` does so only with a program
+/// from before 0032.
 const LONG: [((&str, usize), &str); 4] = [
     (("PermissionRequest", 0), "ask-user-question"),
-    (("Stop", 2), "question-in-text"),
-    (("Stop", 3), "answers"),
+    (("Stop", 1), "question-in-text"),
+    (("Stop", 2), "answers"),
     (("SessionStart", 1), "answers"),
 ];
 
@@ -195,8 +195,6 @@ fn the_hooks_that_wait_notice_the_end_of_the_session_and_have_time_to_take_the_a
         assert!(hours * 3600 + 60 <= timeout, "{name}");
         // More milliseconds than this end a timer of JavaScript at once.
         assert!(timeout * 1000 < 1 << 31, "{name}");
-        let skill = text("plugin/skills/ask/SKILL.md");
-        assert!(skill.contains(&format!("{hours} hours")), "{name}");
     }
 }
 

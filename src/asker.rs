@@ -51,6 +51,17 @@ pub struct Whose {
     pub name: Option<String>,
 }
 
+impl Whose {
+    /// As the agent has said it. A role that is only named after the project says nothing beside its name.
+    pub(crate) fn who(&self, project: &str) -> Option<String> {
+        let role = self.role.as_str();
+        let is_plain = self.no_role || role == project;
+        self.name
+            .clone()
+            .or_else(|| (!is_plain).then(|| role.to_owned()))
+    }
+}
+
 impl From<&Role> for Asker {
     fn from(role: &Role) -> Self {
         Asker {

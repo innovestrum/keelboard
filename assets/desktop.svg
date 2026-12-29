@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 662" width="460" height="662" role="img" aria-labelledby="t d">
-  <title id="t">You answer in the chat, and the question leaves the board</title>
-  <desc id="d">1: Claude Code in the desktop app. In the chat the agent asks, do we keep guest orders? Below it is a link, on the board, and the app’s box with two buttons. A pane at the right shows the two asks that wait, from two projects, and a line above the message box says that this one waits on the board. 2: You press the button, keep them. That is your message in the chat, and the agent goes on: good, I keep them and repair them. The line is gone, and one ask waits. 3: On the board the question is struck out, and the other one still waits.</desc>
+  <title id="t">What you have to do yourself is asked in the chat, and the board leads you there</title>
+  <desc id="d">1: Claude Code in the desktop app. The agent asks in the chat: have you signed in to the bank? 2: The board has one ask that waits. Below it, under waits in the chat, stands the same question of the garden shop, with the name of the session, payments, which is the link to it. You press it. 3: You are back in the chat, and answer: yes. The agent goes on: good, I add the payment. The question has left the board.</desc>
   <defs>
     <linearGradient id="sea" x1="0" y1="0" x2="0.65" y2="1">
       <stop offset="0" stop-color="#1d2e51"/>
@@ -8,125 +8,92 @@
     </linearGradient>
   </defs>
   <style>
-    /* One of the two ways of an answer; terminal.svg has the other. Text never moves or hides. Base styles are the final
-       frame; every animation shares one 16s loop, the same as there: step 1 at 0.6s with its three places until 3.4s, the press at 5s, step 2 at 6s, step 3 at 9.3s,
-       then the finished picture for 5s. Made to be shown 400 wide, two side by side. */
+    /* What needs the owner elsewhere; terminal.svg has what they decide on the board. Text never moves or hides. Base styles are the final
+       frame; every animation shares one 16s loop, the same as there: step 1 at 0.6s, step 2 at 4s, the press at 7.5s, step 3 at 9.3s,
+       then the finished picture for 4s. Made to be shown 400 wide, two side by side. */
     text { font-family: 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif; fill: #f3f7fc; }
     text.soft { fill: #b9c8e2; } text.owner { fill: #f0bd68; } text.agent { fill: #a9c4f5; } text.ok { fill: #8ee0bb; } text.ink { fill: #241a0b; }
-    .b { font-weight: 700; }
+    .b { font-weight: 700; } .u { text-decoration: underline; }
     .s1 { animation: s1 16s linear infinite; }
     @keyframes s1 { 0%, 4% { opacity: 0; } 7%, 96% { opacity: 1; } 100% { opacity: 0; } }
-    .p2 { animation: p2 16s linear infinite; }
-    @keyframes p2 { 0%, 11% { opacity: 0; } 14%, 96% { opacity: 1; } 100% { opacity: 0; } }
-    .p3 { animation: p3 16s linear infinite; }
-    @keyframes p3 { 0%, 18% { opacity: 0; } 21%, 96% { opacity: 1; } 100% { opacity: 0; } }
-    .hand { animation: hand 16s ease-in-out infinite; }
-    @keyframes hand { 0%, 23% { transform: translate(70px, 90px); opacity: 0; } 25% { transform: translate(70px, 90px); opacity: 1; } 30%, 96% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
-    .press { animation: press 16s linear infinite; }
-    @keyframes press { 0%, 31% { opacity: 0; } 32.5%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .lit { stroke-dasharray: 100 100; }
     .l1 { animation: l1 16s linear infinite; }
-    @keyframes l1 { 0%, 33% { stroke-dashoffset: 100; opacity: 1; } 37%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    @keyframes l1 { 0%, 21% { stroke-dashoffset: 100; opacity: 1; } 25%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
     .s2 { animation: s2 16s linear infinite; }
-    @keyframes s2 { 0%, 37% { opacity: 0; } 40%, 96% { opacity: 1; } 100% { opacity: 0; } }
-    .pick { animation: pick 16s linear infinite; }
-    @keyframes pick { 0%, 46% { opacity: 0; } 49%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    @keyframes s2 { 0%, 25% { opacity: 0; } 28%, 96% { opacity: 1; } 100% { opacity: 0; } }
+    .hand { animation: hand 16s ease-in-out infinite; }
+    @keyframes hand { 0%, 36% { transform: translate(70px, 60px); opacity: 0; } 38% { transform: translate(70px, 60px); opacity: 1; } 45%, 96% { transform: none; opacity: 1; } 100% { transform: none; opacity: 0; } }
+    .press { animation: press 16s linear infinite; }
+    @keyframes press { 0%, 46% { opacity: 0; } 48%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .l2 { animation: l2 16s linear infinite; }
     @keyframes l2 { 0%, 54% { stroke-dashoffset: 100; opacity: 1; } 58%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
-    .on { animation: on 16s linear infinite; }
-    @keyframes on { 0%, 50% { opacity: 0; } 53%, 96% { opacity: 1; } 100% { opacity: 0; } }
     .s3 { animation: s3 16s linear infinite; }
     @keyframes s3 { 0%, 58% { opacity: 0; } 61%, 96% { opacity: 1; } 100% { opacity: 0; } }
-    .out { stroke-dasharray: 100 100; animation: out 16s linear infinite; }
-    @keyframes out { 0%, 60% { stroke-dashoffset: 100; opacity: 1; } 64%, 96% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    .on { animation: on 16s linear infinite; }
+    @keyframes on { 0%, 67% { opacity: 0; } 70%, 96% { opacity: 1; } 100% { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
   </style>
   <rect x="1" y="1" width="458" height="660" rx="22" fill="url(#sea)" stroke="#3a527f"/>
-  <text x="20" y="42" font-size="22" class="b">Or answer in the chat</text>
+  <text x="20" y="42" font-size="22" class="b">Or do it, and say so in the chat</text>
 
-  <!-- ===== 1: the window while the question waits ===== -->
-  <rect x="10" y="60" width="440" height="260" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
+  <!-- ===== 1: the session waits ===== -->
+  <rect x="10" y="60" width="440" height="142" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
   <path d="M11,94 V76 a15,15 0 0 1 15,-15 H434 a15,15 0 0 1 15,15 V94 Z" fill="#263963"/>
-  <rect class="s1" x="10" y="60" width="440" height="260" rx="16" fill="none" stroke="#a9c4f5" stroke-width="3"/>
+  <rect class="s1" x="10" y="60" width="440" height="142" rx="16" fill="none" stroke="#a9c4f5" stroke-width="3"/>
   <circle cx="32" cy="77" r="12" fill="#a9c4f5"/>
   <text x="32" y="83" font-size="16" text-anchor="middle" class="b ink">1</text>
-  <text x="52" y="83" font-size="18" class="b agent">The agent asks</text>
+  <text x="52" y="83" font-size="18" class="b agent">The agent needs you</text>
   <text x="434" y="83" font-size="15" text-anchor="end" class="soft">Desktop app</text>
-  <path d="M316,95 V318" stroke="#4d6592" stroke-width="2"/>
-  <rect x="148" y="101" width="158" height="28" rx="10" fill="#263963"/>
-  <!-- the app's box: what stands in it, and its buttons -->
-  <rect x="20" y="193" width="286" height="50" rx="10" fill="none" stroke="#4d6592" stroke-width="2"/>
-  <rect x="30" y="203" width="102" height="30" rx="8" fill="#dfe9fd"/>
-  <rect x="140" y="203" width="122" height="30" rx="8" fill="#3a4f7d"/>
-  <rect x="20" y="277" width="286" height="33" rx="13" fill="#263963" stroke="#4d6592" stroke-width="2"/>
-  <path d="M37,287 v13 M30.500,293.500 h13" stroke="#b9c8e2" stroke-width="2.500" stroke-linecap="round"/>
-  <g fill="#a9c4f5" fill-opacity=".16" stroke="#a9c4f5" stroke-width="2">
-    <rect class="s1" x="20" y="134" width="286" height="28" rx="6"/>
-    <rect class="p2" x="321" y="217" width="125" height="45" rx="6"/>
-    <rect class="p3" x="16" y="248" width="294" height="25" rx="6"/>
-  </g>
-  <rect class="press" x="27" y="200" width="108" height="36" rx="10" fill="none" stroke="#f0bd68" stroke-width="3"/>
-  <g font-size="15">
-    <text x="227" y="120" text-anchor="middle">Tidy up the checkout</text>
-    <text x="27" y="153" font-size="16">Do we keep guest orders?</text>
-    <text x="27" y="182" class="agent" textLength="88">On the board</text>
-    <text x="81" y="223" text-anchor="middle" class="ink">Keep them</text>
-    <text x="201" y="223" text-anchor="middle">Remove them</text>
-    <text x="21" y="265" font-size="14" class="soft">Waits on the board: “Do we keep… · <tspan fill="#a9c4f5">Open</tspan></text>
-    <text x="327" y="116" class="b">2 asks wait</text>
-    <text x="327" y="136" class="agent">Whole board</text>
-    <text x="327" y="164" class="soft">Café Linden</text>
-    <text x="327" y="183" class="agent">Window tables</text>
-    <text x="327" y="211" class="soft">Garden shop</text>
-    <text x="327" y="234" class="agent">Do we keep</text>
-    <text x="327" y="253" class="agent">guest orders?</text>
-  </g>
-  <path d="M121,181 l9,-9 M123,172 h7 v7" fill="none" stroke="#a9c4f5" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="hand" d="M123,213 v24 l6,-5 l5,10 l5,-2.500 l-5,-10 l8,-1 Z" fill="#f0bd68" stroke="#101a2e" stroke-width="1.500" stroke-linejoin="round"/>
+  <rect x="268" y="102" width="168" height="28" rx="10" fill="#263963"/>
+  <text x="352" y="121" font-size="15" text-anchor="middle">Add card payments</text>
+  <rect class="s1" x="20" y="131" width="302" height="28" rx="6" fill="#a9c4f5" fill-opacity=".16" stroke="#a9c4f5" stroke-width="2"/>
+  <text x="28" y="151" font-size="17">Have you signed in to the bank?</text>
+  <rect x="20" y="166" width="418" height="28" rx="12" fill="#263963" stroke="#4d6592" stroke-width="2"/>
+  <path d="M37,173.500 v13 M30.500,180 h13" stroke="#b9c8e2" stroke-width="2.500" stroke-linecap="round"/>
 
-  <path d="M230,321 V344" stroke="#4d6592" stroke-width="3"/>
-  <path class="l1 lit" pathLength="100" d="M230,321 V344" stroke="#f0bd68" stroke-width="4"/>
-  <path d="M222,338 L230,346 L238,338" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="s2" d="M222,338 L230,346 L238,338" fill="none" stroke="#f0bd68" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M230,203 V226" stroke="#4d6592" stroke-width="3"/>
+  <path class="l1 lit" pathLength="100" d="M230,203 V226" stroke="#a9c4f5" stroke-width="4"/>
+  <path d="M222,220 L230,228 L238,220" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s2" d="M222,220 L230,228 L238,220" fill="none" stroke="#a9c4f5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- ===== 2: the same window afterwards: the answer is a message of yours, and the line is gone ===== -->
-  <rect x="10" y="352" width="440" height="166" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
-  <path d="M11,386 V368 a15,15 0 0 1 15,-15 H434 a15,15 0 0 1 15,15 V386 Z" fill="#263963"/>
-  <rect class="s2" x="10" y="352" width="440" height="166" rx="16" fill="none" stroke="#f0bd68" stroke-width="3"/>
-  <circle cx="32" cy="369" r="12" fill="#f0bd68"/>
-  <text x="32" y="375" font-size="16" text-anchor="middle" class="b ink">2</text>
-  <text x="52" y="375" font-size="18" class="b owner">You answer in the chat</text>
-  <text x="434" y="375" font-size="15" text-anchor="end" class="soft">Desktop app</text>
-  <path d="M316,387 V516" stroke="#4d6592" stroke-width="2"/>
-  <rect x="206" y="393" width="100" height="28" rx="10" fill="#263963"/>
-  <rect class="pick" x="206" y="393" width="100" height="28" rx="10" fill="#f0bd68" fill-opacity=".16" stroke="#f0bd68" stroke-width="2"/>
-  <rect class="on" x="20" y="427" width="286" height="45" rx="6" fill="#8ee0bb" fill-opacity=".14" stroke="#8ee0bb" stroke-width="2"/>
-  <rect x="20" y="477" width="286" height="33" rx="13" fill="#263963" stroke="#4d6592" stroke-width="2"/>
-  <path d="M37,487 v13 M30.500,493.500 h13" stroke="#b9c8e2" stroke-width="2.500" stroke-linecap="round"/>
-  <text x="27" y="445" font-size="16">Good, I keep them</text>
-  <text x="27" y="464" font-size="16">and repair them.</text>
-  <g font-size="15">
-    <text x="256" y="412" text-anchor="middle">Keep them</text>
-    <text x="327" y="409" class="b">1 ask waits</text>
-    <text x="327" y="429" class="agent">Whole board</text>
-    <text x="327" y="458" class="soft">Café Linden</text>
-    <text x="327" y="477" class="agent">Window tables</text>
-  </g>
+  <!-- ===== 2: the board, with the words of the page ===== -->
+  <rect x="10" y="234" width="440" height="224" rx="14" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
+  <rect class="s2" x="10" y="234" width="440" height="224" rx="14" fill="none" stroke="#f0bd68" stroke-width="3"/>
+  <circle cx="32" cy="257" r="12" fill="#f0bd68"/>
+  <text x="32" y="263" font-size="16" text-anchor="middle" class="b ink">2</text>
+  <text x="52" y="263" font-size="18" class="b owner">The board leads you there</text>
+  <text x="26" y="294" font-size="15" class="soft b">1 ask waits</text>
+  <rect x="24" y="302" width="412" height="34" rx="9" fill="#263963" stroke="#4d6592" stroke-width="2"/>
+  <text x="38" y="325" font-size="17">Window tables</text>
+  <text x="26" y="358" font-size="15" class="soft b">Waits in the chat</text>
+  <rect x="24" y="366" width="412" height="80" rx="9" fill="none" stroke="#4d6592" stroke-width="2"/>
+  <rect class="s2" x="24" y="366" width="412" height="80" rx="9" fill="#f0bd68" fill-opacity=".1" stroke="#f0bd68" stroke-width="2"/>
+  <text x="38" y="389" font-size="17">Have you signed in to the bank?</text>
+  <rect x="38" y="409" width="32" height="22" rx="5" fill="#3563a8"/>
+  <text x="54" y="425.500" font-size="15" text-anchor="middle" class="b">GS</text>
+  <text x="80" y="426" font-size="17" class="agent u">Payments</text>
+  <path d="M163,425 l9,-9 M165,416 h7 v7" fill="none" stroke="#a9c4f5" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect class="press" x="73" y="403" width="108" height="33" rx="9" fill="none" stroke="#f0bd68" stroke-width="3"/>
+  <path class="hand" d="M176,426 v24 l6,-5 l5,10 l5,-2.500 l-5,-10 l8,-1 Z" fill="#f0bd68" stroke="#101a2e" stroke-width="1.500" stroke-linejoin="round"/>
 
-  <path d="M230,519 V542" stroke="#4d6592" stroke-width="3"/>
-  <path class="l2 lit" pathLength="100" d="M230,519 V542" stroke="#f0bd68" stroke-width="4"/>
-  <path d="M222,536 L230,544 L238,536" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-  <path class="s3" d="M222,536 L230,544 L238,536" fill="none" stroke="#f0bd68" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M230,459 V482" stroke="#4d6592" stroke-width="3"/>
+  <path class="l2 lit" pathLength="100" d="M230,459 V482" stroke="#f0bd68" stroke-width="4"/>
+  <path d="M222,476 L230,484 L238,476" fill="none" stroke="#4d6592" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path class="s3" d="M222,476 L230,484 L238,476" fill="none" stroke="#f0bd68" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 
-  <!-- ===== 3: the board. The page takes the question off its list; here it is struck out, because text doesn't hide ===== -->
-  <rect x="10" y="550" width="440" height="94" rx="14" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
-  <rect class="s3" x="10" y="550" width="440" height="94" rx="14" fill="#8ee0bb" fill-opacity=".08" stroke="#8ee0bb" stroke-width="3"/>
-  <circle cx="32" cy="573" r="12" fill="#8ee0bb"/>
-  <text x="32" y="579" font-size="16" text-anchor="middle" class="b ink">3</text>
-  <text x="52" y="579" font-size="18" class="b ok">The question leaves the board</text>
-  <rect x="24" y="594" width="222" height="38" rx="9" fill="none" stroke="#4d6592" stroke-width="2" stroke-dasharray="6 5"/>
-  <rect x="256" y="594" width="180" height="38" rx="9" fill="#263963" stroke="#4d6592" stroke-width="2"/>
-  <text x="135" y="619" font-size="17" text-anchor="middle">Do we keep guest orders?</text>
-  <text x="346" y="619" font-size="17" text-anchor="middle">Window tables</text>
-  <path class="out" pathLength="100" d="M32,613.500 H238" stroke="#8ee0bb" stroke-width="1.800"/>
+  <!-- ===== 3: the same window as in 1, after the owner's word ===== -->
+  <rect x="10" y="490" width="440" height="154" rx="16" fill="#16243f" stroke="#4d6592" stroke-width="2"/>
+  <path d="M11,524 V506 a15,15 0 0 1 15,-15 H434 a15,15 0 0 1 15,15 V524 Z" fill="#263963"/>
+  <rect class="s3" x="10" y="490" width="440" height="154" rx="16" fill="none" stroke="#8ee0bb" stroke-width="3"/>
+  <circle cx="32" cy="507" r="12" fill="#8ee0bb"/>
+  <text x="32" y="513" font-size="16" text-anchor="middle" class="b ink">3</text>
+  <text x="52" y="513" font-size="18" class="b ok">You answer in the chat</text>
+  <text x="434" y="513" font-size="15" text-anchor="end" class="soft">Desktop app</text>
+  <rect x="372" y="532" width="64" height="28" rx="10" fill="#263963"/>
+  <rect class="s3" x="372" y="532" width="64" height="28" rx="10" fill="#f0bd68" fill-opacity=".16" stroke="#f0bd68" stroke-width="2"/>
+  <text x="404" y="552" font-size="17" text-anchor="middle">Yes</text>
+  <rect class="on" x="20" y="565" width="252" height="30" rx="6" fill="#8ee0bb" fill-opacity=".14" stroke="#8ee0bb" stroke-width="2"/>
+  <text x="28" y="586" font-size="17">Good, I add the payment.</text>
+  <rect x="20" y="604" width="418" height="31" rx="12" fill="#263963" stroke="#4d6592" stroke-width="2"/>
+  <path d="M37,613 v13 M30.500,619.500 h13" stroke="#b9c8e2" stroke-width="2.500" stroke-linecap="round"/>
 </svg>

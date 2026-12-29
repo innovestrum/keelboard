@@ -14,9 +14,7 @@ use sha2::{Digest, Sha256};
 use tokio::time::Instant;
 
 use super::{json_response, origin, project, Refused, Shared};
-use crate::asker::Whose;
-use crate::hook;
-use crate::model::{project_in, Versioned};
+use crate::model::{is_of_hook, project_in, Versioned};
 use crate::store::Store;
 
 /// The caller may say its session, as an agent does (`Keelboard-From`). Then the asks of that one have their question.
@@ -31,8 +29,8 @@ pub(super) async fn read(
     loop {
         let (own, session) = (project::own(&api), session.clone());
         let look = move |store: &mut Store| waiting(store, &own, session.as_deref());
-        let (cursor, projects) = board.call(look).await??;
-        let mut shown = json!({ "language": api.language.code(), "projects": projects });
+        let (cursor, mut shown) = board.call(look).await??;
+        shown["language"] = api.language.code().into();
         let version = version_of(&shown);
         let left = until.saturating_duration_since(Instant::now());
         if known != Some(&version) || !board.moved_from(cursor, left).await {
@@ -65,14 +63,15 @@ fn version_of(shown: &Value) -> String {
     hash[..8].iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The projects with an ask that waits, in the order of the page, each with the longest waiting first, and the page's
-/// cursor that this stands at.
+/// The projects with an ask that waits, in the order of the page, each with the longest waiting first, then the other
+/// sessions that wait in their chats, and the page's cursor that this stands at.
 fn waiting(
     store: &Store,
     own: &project::Own,
     session: Option<&str>,
-) -> crate::Result<(i64, Vec<Value>)> {
+) -> crate::Result<(i64, Value)> {
     let mut asks: HashMap<String, Vec<Value>> = HashMap::new();
+    let mut in_chat = Vec::new();
     for ask in store.list(None, Some("open"))? {
         // Read in the same store call, so it is there.
         let Some(whose) = store.whose(&ask.id)? else {
@@ -82,48 +81,56 @@ fn waiting(
             continue;
         }
         let key = project_in(&ask.id).unwrap_or(&own.key).to_owned();
+        let is_own = session.is_some() && whose.session.as_deref() == session;
+        if store.is_in_chat(&ask)? {
+            // Its own the owner has before their eyes.
+            if !is_own {
+                let folder = || ask.doc["refs"]["folder"].as_str().map(Into::into);
+                let who = whose.who(&key).or_else(folder);
+                in_chat.push((key, who, ask.doc["question"].clone()));
+            }
+            continue;
+        }
         let mut shown = json!({ "id": ask.id, "title": ask.doc["title"] });
-        if let Some(who) = who(&whose, &key) {
+        if let Some(who) = whose.who(&key) {
             shown["who"] = who.into();
         }
-        if session.is_some() && whose.session.as_deref() == session {
+        if is_own {
             shown["question"] = ask.doc["question"].clone();
             // In the chat of the session that it was taken from, not here.
             let asked_in = ask.doc["refs"]["session"].as_str();
             let is_here = asked_in.is_none_or(|asked_in| Some(asked_in) == session);
-            if let Some(place) = place_in_chat(&ask).filter(|_| is_here) {
-                shown["asked"] = json!({ "in": place, "at": ask.doc["createdAt"] });
+            // One that the agent has pushed stands nowhere but where the agent names it.
+            if is_here && is_of_hook(&ask.id) && ask.doc["refs"]["call"].is_string() {
+                shown["asked"] = json!({ "in": "dialog", "at": ask.doc["createdAt"] });
             }
         }
         asks.entry(key).or_default().push(shown);
     }
     let known = project::shown(store, own)?;
-    let name_of = |key: &str| known[key]["name"].as_str();
+    // Of two with one name each has its key behind it.
+    let name_of = |key: &str| {
+        let name = known[key]["name"].as_str().unwrap_or(key);
+        let of_all = known.as_object().into_iter().flatten();
+        let twins = of_all.filter(|(_, about)| about["name"] == name).count();
+        match twins > 1 {
+            true => format!("{name} ({key})"),
+            false => name.to_owned(),
+        }
+    };
+    let in_chat = in_chat.into_iter().map(|(key, who, question)| {
+        json!({ "question": question, "who": who, "project": name_of(&key) })
+    });
     let mut projects: Vec<_> = asks.into_iter().collect();
     // One without a place comes last, as on the page.
     projects.sort_by_key(|(key, _)| (known[key]["seen"].as_i64().unwrap_or(i64::MAX), key.clone()));
-    let projects = projects.into_iter().map(|(key, asks)| {
-        let name = name_of(&key).unwrap_or(&key);
-        let of_all = known.as_object().into_iter().flatten();
-        let twins = of_all.filter(|(_, about)| about["name"] == name).count();
-        let name = match twins > 1 {
-            true => format!("{name} ({key})"),
-            false => name.to_owned(),
-        };
-        json!({ "name": name, "asks": asks })
+    let projects = projects.into_iter();
+    let projects = projects.map(|(key, asks)| json!({ "name": name_of(&key), "asks": asks }));
+    let shown = json!({
+        "projects": projects.collect::<Value>(),
+        "inChat": in_chat.collect::<Value>(),
     });
-    Ok((store.page_cursor()?, projects.collect()))
-}
-
-/// Where in the chat a question stands that a hook of the plugin has put up. One that the agent has pushed stands
-/// nowhere but where the agent names it.
-fn place_in_chat(ask: &Versioned) -> Option<&'static str> {
-    let id = ask.id.rsplit(':').next()?;
-    id.starts_with(hook::PREFIX)
-        .then(|| match ask.doc["refs"]["call"].is_string() {
-            true => "dialog",
-            false => "message",
-        })
+    Ok((store.page_cursor()?, shown))
 }
 
 /// Also one that the owner has put off: it doesn't wait until they come back to it.
@@ -131,14 +138,4 @@ fn is_answered(store: &Store, ask: &Versioned) -> crate::Result<bool> {
     let answer = store.answer(&ask.id)?;
     let answer = answer.filter(|answer| answer.doc.get("for") == ask.doc.get("createdAt"));
     Ok(answer.is_some_and(|answer| answer.doc.get("reopened").is_none()))
-}
-
-/// As the agent has said it. A role that is only named after the project says nothing beside its name.
-fn who(whose: &Whose, project: &str) -> Option<String> {
-    let role = whose.role.as_str();
-    let is_plain = whose.no_role || role == project;
-    whose
-        .name
-        .clone()
-        .or_else(|| (!is_plain).then(|| role.to_owned()))
 }

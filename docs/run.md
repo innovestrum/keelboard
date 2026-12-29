@@ -177,11 +177,11 @@ What each key does, also in the archive and in the full window: [ADR-0009](decis
 
 ## Open the session that asks
 
-On the computer of the board an ask of a session in the Claude desktop app has a button, "Open the session", or Alt (⌥) with `O`: the app comes to the front with that session. An ask in the archive has it too. Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
+On the computer of the board an ask of a session in the Claude desktop app has a way there: press the name of the session, which has a small ↗ behind it, or Alt (⌥) with `O`. The app comes to the front with that session. An ask in the archive has it too, and so has each session under "Waits in the chat". Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
 
 - **There is none** for a session in a terminal or an editor, for one on another computer, and on a board in Docker.
 - **A session that was open before you upgraded** gets it with your next message there, or once its turn ends.
-- The link goes by an id that is private to the app. If an update of the app changes that, the button is gone or leads nowhere, and all else goes on ([ADR-0031](decisions/0031-the-way-to-the-session.md)).
+- The link goes by an id that is private to the app. If an update of the app changes that, the link is gone or leads nowhere, and all else goes on ([ADR-0031](decisions/0031-the-way-to-the-session.md)).
 
 ## Configure
 
@@ -207,7 +207,7 @@ Each is a variable with a value. They go behind `keelboard board`, or `keelboard
 | `KEELBOARD_PROJECT_NAME` | none | Behind `join`: what the page calls this project; without it the name of its folder. For a board: the project whose asks have nothing in front of their id, those from before there were several on a board among them. It is the project with the folder of that name. **Don't change it later:** these asks would go to the other name. A project that has asks on the board already can't become it. |
 | `KEELBOARD_LANGUAGE` | `en` | What the owner's page speaks: `en`, `uk` or `ru`. The texts of asks, and all that agents read, stay as they are. |
 | `KEELBOARD_WAKE` | `on` | Whether your answer [wakes the closed session](agents.md#your-answer-wakes-a-closed-session) that has asked. It then works, and uses tokens, with nobody at the computer. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. A board in a container wakes none. |
-| `KEELBOARD_PANE` | `on` | Whether Claude Code shows [beside the chat](agents.md#what-waits-beside-the-chat) what waits, above the message box what the session itself has asked, and at a question in the chat the link to it. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. It counts from the next start of Claude Code on. |
+| `KEELBOARD_PANE` | `on` | Whether Claude Code shows [beside the chat](agents.md#what-waits-beside-the-chat) what waits, above the message box what the session itself has asked, and at a dialog in the chat the link to it. `off` behind `board` is for all projects, behind `join` for one, and what a project says goes first. It counts from the next start of Claude Code on. |
 | `KEELBOARD_REF_LINKS` | none | Where the `refs` of an ask lead, by their name: `issue=https://tracker.example/issues/{}` turns `"refs": {"issue": "118"}` into a link on the owner's page. `http` or `https`, with one `{}` behind the host; a space between two links. A ref that is a web address itself needs none. Behind `join` for one project; those of a board are for the project it is named after. |
 
 Every request passes a Host and Origin check first: a `Host` that the door doesn't answer to gets `421`, a browser `Origin` whose host is another one gets `403`. Clients that send no `Origin` (CLI, `wget`, MCP) pass.

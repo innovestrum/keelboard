@@ -95,7 +95,7 @@ function showNothing() {
   byId("nothing-whose").hidden = !isOne;
   byId("nothing-whose").replaceChildren(...(isOne ? [chip(onlyProject), ...tParts("ask.fromProject", { project: el("bdi", { className: "project", textContent: projectName(onlyProject) }) })] : []));
   const empty = () => (!isShared && onlyRole ? t("list.emptyRole", { role: roleLabel(onlyRole) }) : t("list.empty"));
-  byId("nothing-text").textContent = hasAnswered ? t("list.answered") : isOne ? t("list.emptyProject") : empty();
+  byId("nothing-text").textContent = hasAnswered ? t("list.answered") : isOne && !hasWaits() ? t("list.emptyProject") : empty();
   byId("nothing-more").textContent = hasAnswered || isOne ? t("list.newAsk") : t("list.newOne");
   const later = laterOnes().length;
   byId("nothing-later").hidden = !later;
@@ -219,7 +219,9 @@ const cardsIn = (group) => ordered().filter((card) => card.group === group && is
 function arrange() {
   const focused = document.activeElement;
   const at = opened?.item.getBoundingClientRect();
-  let moved = false;
+  const { offsetHeight } = waits;
+  showWaits();
+  let moved = waits.offsetHeight !== offsetHeight;
   if (isAtList()) {
     holdsEnded = true;
     restList();
@@ -276,7 +278,7 @@ function countRoles(all) {
   const waiting = all.filter((card) => card.waiting && isInView(card)).length;
   const later = all.filter((card) => card.postponed && isInView(card)).length;
   const others = all.filter((card) => card.waiting && !isInView(card)).length;
-  const text = waiting ? t("list.waiting", { n: waiting }) : t("list.nothing");
+  const text = waiting ? t("list.waiting", { n: waiting }) : t(hasWaits() ? "list.empty" : "list.nothing");
   const more = others ? [el("span", { textContent: ` · ${t("list.countOthers", { n: others })}` })] : [];
   const box = byId("count");
   box.classList.remove("lost");
@@ -289,6 +291,7 @@ function showBoard(board) {
   const owner = [...cards.values()].find((card) => card.holds(focused));
   takeNames(board);
   takeProjects(board);
+  takeWaits(board);
   pageName = boardName(board.asks);
   if (!isShared) byId("name").textContent = pageName;
   clockAhead = Date.parse(board.now) - Date.now();
@@ -434,6 +437,8 @@ function openFirst() {
 function keepFocus(focused, owner) {
   if (!owner?.root.isConnected) return;
   if (document.activeElement === focused && !focused.closest("[hidden]") && !focused.disabled) return;
+  // What was drawn anew has given it on already: `nameSession`.
+  if (document.activeElement !== focused && owner.holds(document.activeElement)) return;
   // The ask itself has gone to the background with its focus.
   if (!owner.expanded) return;
   const options = [...owner.part.options.querySelectorAll("input:enabled")];
