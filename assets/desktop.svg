@@ -65,7 +65,6 @@
   <text x="26" y="294" font-size="15" class="soft b">1 ask waits</text>
   <rect x="24" y="302" width="412" height="34" rx="9" fill="#263963" stroke="#4d6592" stroke-width="2"/>
   <text x="38" y="325" font-size="17">Window tables</text>
-  <path d="M26,350 H434" stroke="#4d6592" stroke-width="2"/>
   <text x="26" y="369" font-size="15" class="soft b">Waits in the chat · 1</text>
   <rect class="s2" x="24" y="377" width="412" height="69" rx="9" fill="#f0bd68" fill-opacity=".1" stroke="#f0bd68" stroke-width="2"/>
   <text x="38" y="396" font-size="17">Have you signed in to the bank?</text>

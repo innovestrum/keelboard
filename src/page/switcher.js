@@ -87,9 +87,12 @@ function leaveArchive() {
 
 // ---- the top of the list ----
 
+/** The list has several projects beside each other: then each row has the mark of its own. */
+const isAllShown = () => isShared && shownProject() === null;
+
 /** With several projects: the one that shows, or all, and what stands below that. */
 function renderHead() {
-  document.body.classList.toggle("all", isShared && shownProject() === null);
+  document.body.classList.toggle("all", isAllShown());
   byId("marks").hidden = !signIn || !isShared;
   if (!signIn) return;
   if (!isShared) {

@@ -132,6 +132,24 @@ fn the_route_says_what_waits_and_nothing_more_and_a_question_only_to_its_own_ses
     post(port, path, &["Keelboard-Page: 1"], &reopen);
     let again = waiting(port, "", &[]).2;
     assert_eq!(again["projects"][0]["asks"][2]["id"], "garden-shop:said");
+    // So does one that its agent has changed since the answer, but not one that was put off.
+    push(port, &[DESIGN, &from("s1")], "changed");
+    answer(port, "garden-shop:changed", "a");
+    let ids = || {
+        let all = waiting(port, "", &[]).2;
+        let asks = all["projects"][0]["asks"].as_array().unwrap().clone();
+        asks.into_iter().map(|ask| ask["id"].clone()).collect()
+    };
+    let before: Vec<Value> = ids();
+    assert!(!before.contains(&json!("garden-shop:changed")));
+    for id in ["changed", "later"] {
+        let ask = json!({ "title": "T", "question": "Another one?", "options": [{ "key": "a", "label": "A" }] });
+        let body = json!({ "id": id, "ask": ask, "version": 1 });
+        post(port, "/api/agent/push", &[DESIGN, &from("s1")], &body);
+    }
+    let now: Vec<Value> = ids();
+    assert_eq!(now[..3], before);
+    assert_eq!(now[3..], ["garden-shop:changed"]);
     // As on the page, two projects of one name are told apart.
     name(port, OTHER, "Garden Shop");
     let names = waiting(port, "", &[]).2;

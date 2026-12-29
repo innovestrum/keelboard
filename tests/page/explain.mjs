@@ -87,6 +87,7 @@ export function explainChecks({ board, push, openTab, fresh, answerTo, sendAll, 
       await push("many", { several: true, question: "Which pages?" });
       await page.until("it can be pressed", `${says("many")} === "${DO}"`);
       assert.equal(await page.get(`${cardOf("many")}.old.length`), 0, "the sentence asks for a check");
+      assert.deepEqual(await page.get(`[${cardOf("many")}.group, ${cardOf("many")}.needsOwner, ${part("many", "tag")}.innerText]`), ["waiting", true, "Answered before the question changed"]);
       await page.get(`${explain("many")}.click()`);
       await page.until("it has gone", `${says("many")} === "${ASKED}"`);
       assert.deepEqual([(await answerTo("many")).note, (await answerTo("many")).askVersion], [SENTENCE, 2]);

@@ -133,9 +133,14 @@ fn waiting(
     Ok((store.page_cursor()?, shown))
 }
 
-/// Also one that the owner has put off: it doesn't wait until they come back to it.
+/// As on the page. Also one that the owner has put off: it doesn't wait until they come back to it. An answer to a text
+/// that the agent has changed since is one to another question.
 fn is_answered(store: &Store, ask: &Versioned) -> crate::Result<bool> {
     let answer = store.answer(&ask.id)?;
     let answer = answer.filter(|answer| answer.doc.get("for") == ask.doc.get("createdAt"));
-    Ok(answer.is_some_and(|answer| answer.doc.get("reopened").is_none()))
+    Ok(answer.is_some_and(|Versioned { doc, .. }| {
+        let version = doc["askVersion"].as_i64();
+        let is_older = version.is_some_and(|version| version < ask.version);
+        doc.get("reopened").is_none() && (doc["choice"] == "later" || !is_older)
+    }))
 }

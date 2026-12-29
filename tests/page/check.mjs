@@ -128,7 +128,10 @@ const note = (id) => `${card(id)}.querySelector("textarea").value`;
 const click = (page, id, name) => page.get(`${button(id, name)}.click()`);
 
 async function open(page, id) {
-  if (!(await page.get(expanded(id)))) await click(page, id, "Title");
+  if (await page.get(expanded(id))) return;
+  // What was sent is folded away until the owner opens it.
+  await page.get(`${listed(id)}.offsetParent || QUIET.sent.turn()`);
+  await click(page, id, "Title");
 }
 
 /** Chooses, writes and sends, as with a mouse. What else is prepared goes along. */
@@ -500,8 +503,8 @@ const checks = {
     const page = await openTab({ phone: true });
     assert.deepEqual(await whatRan(page), []);
     assert.deepEqual(thief.got, [], "the sign-in left the page");
-    assert.equal(await page.get(`document.querySelector("#list .tag").textContent`), `Answered: ${payload("label")}`);
-    await page.get(`document.querySelector("#list .item").click()`);
+    assert.equal(await page.get(`document.querySelector("#list-sent .tag").textContent`), `Answered: ${payload("label")}`);
+    await page.get(`document.querySelector("#list-sent .item").click()`);
     const frame = await browser.frameIn(page);
     await frame.until("the picture loads", "document.images[0]?.naturalWidth === 1");
     assert.equal(await frame.get(`document.images.length + document.querySelectorAll("b").length`), 1, "only the picture itself");
@@ -1405,6 +1408,8 @@ const checks = {
     assert.equal(await page.get(`document.getElementById("count").textContent`), "1 ask waits for you · 1 for later");
 
     await page.get("document.getElementById('name').focus()");
+    await page.tabTo("Answers sent · 1");
+    await page.press("Enter");
     await page.tabTo("Title one");
     await page.press("Enter");
     await page.tabTo("Clear choice");
@@ -1556,7 +1561,7 @@ const checks = {
       await until("the words are the answer", async () => (await answerTo("one"))?.note === "I did it");
       assert.equal((await answerTo("one")).choice, null);
       await page.until("it was the last one", "opened === null");
-      await click(page, "one", "Title");
+      await open(page, "one");
       assert.equal(await page.get(hint), "", "an answered ask still says who waits for an answer");
 
       // With options there is no such button either. "Next ask" stays while it leads somewhere.
@@ -3583,9 +3588,9 @@ const checks = {
       await push("two", { options: [{ key: "a", label: long }] });
       await sendAnswer("two", { choice: "a" });
       await page.until("the whole option shows", tagged("two", `Answered: ${long}`));
-      // The list has a line for it, and the ask itself all of it.
-      assert.equal(await page.get(`${listed("two")}.offsetHeight`), await page.get(`${listed("one")}.offsetHeight`), "the answer makes the row higher");
+      // Below the open ask it has a line, and the ask itself has all of it.
       await open(page, "two");
+      assert.equal(await page.get(`${listed("two")}.offsetHeight`), 44, "the answer makes the row higher");
       const cut = `[...${card("two")}.querySelectorAll("h2, .option, .option *")].some((n) => n.scrollWidth > n.clientWidth && n.clientWidth)`;
       assert.equal(await page.get(cut), false, "text is cut");
       assert.equal(await page.get("document.documentElement.scrollWidth"), 375, "scrolls sideways");
@@ -3634,7 +3639,7 @@ Object.assign(checks, explainChecks({ board, push, openTab, fresh, answerTo, sen
 
 Object.assign(checks, removeChecks({ board, push, openTab, fresh, settled, sendAnswer, size, seconds, pointAt, HEARD }));
 
-Object.assign(checks, lowerChecks({ board, push, openTab, fresh, seconds, size, pointAt, tapAt }));
+Object.assign(checks, lowerChecks({ board, push, openTab, fresh, sendAnswer, seconds, size, pointAt, tapAt }));
 
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 

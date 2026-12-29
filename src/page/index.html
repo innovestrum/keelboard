@@ -48,19 +48,21 @@
     <ul id="list-waiting" role="list" aria-labelledby="count"></ul>
     <p id="title-others" class="muted">{{list.others}}</p>
     <ul id="list-others" role="list" aria-labelledby="title-others"></ul>
-    <p id="title-sent" class="muted">{{list.sent}}</p>
-    <ul id="list-sent" role="list" aria-labelledby="title-sent"></ul>
     <p id="title-ended" class="muted">{{list.ended}}</p>
     <ul id="list-ended" role="list" aria-labelledby="title-ended"></ul>
-    <!-- These two stand apart from the asks that wait: lower.js. -->
-    <section id="waits" aria-labelledby="title-waits" hidden>
+    <!-- These stand apart from the asks that wait: lower.js. -->
+    <section id="waits" class="lower" aria-labelledby="title-waits" hidden>
       <p id="title-waits" class="muted"></p>
       <ul id="list-waits" role="list" aria-labelledby="title-waits"></ul>
     </section>
-    <section id="later" aria-labelledby="title-later" hidden>
+    <section id="later" class="lower" aria-labelledby="title-later" hidden>
       <p id="title-later" class="muted"></p>
       <ul id="list-later" role="list" aria-labelledby="title-later"></ul>
       <button type="button" id="later-rest" aria-controls="list-later" hidden></button>
+    </section>
+    <section id="answered" class="lower" aria-labelledby="title-sent" hidden>
+      <p id="title-sent" class="muted"></p>
+      <ul id="list-sent" role="list" aria-labelledby="title-sent"></ul>
     </section>
   </nav>
   <a id="archive-link" href="#archive" hidden><span id="archive-words"><span id="archive-word">{{archive.name}}</span> <span id="archive-whose" class="muted" hidden></span></span> <span id="archive-count" class="tag count"></span></a>

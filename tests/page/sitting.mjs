@@ -111,7 +111,8 @@ export function sittingChecks({ board, browser, push, openTab, fresh, prepare, s
         await page.load();
         await atEnd(page);
 
-        // It is in the list, opens there, and goes once more.
+        // It is at the bottom of the list, opens there, and goes once more.
+        await click("QUIET.sent.fold");
         await click(part("two", "head"));
         await page.until("it is open", `${OPENED} === "two"`);
         assert.deepEqual(await page.get(`[${NOTHING}, ${cardOf("two")}.held.choice]`), ["", "a"]);
