@@ -178,7 +178,7 @@ What each key does, also in the archive and in the full window: [ADR-0009](decis
 
 ## Open the session that asks
 
-On the computer of the board an ask of a session in the Claude desktop app has a way there: press the name of the session, which has a small ↗ behind it, or Alt (⌥) with `O`. The app comes to the front with that session. An ask in the archive has it too, and so has each session under "Waits in the chat". Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
+On the computer of the board an ask of a session in the Claude desktop app has a way there: press the name of the session, which has a small ↗ behind it, or Alt (⌥) with `O`. The app comes to the front with that session. An ask in the archive has it too. Under "Waits in the chat" a press anywhere on the row of a session leads there, except on the × that takes it off the board. Chrome asks "Open Claude?" first. What you have begun to write stays on the page.
 
 - **There is none** for a session in a terminal or an editor, for one on another computer, and on a board in Docker.
 - **A session that was open before you upgraded** gets it with your next message there, or once its turn ends.

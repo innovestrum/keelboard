@@ -1,13 +1,16 @@
 "use strict";
 
-// The sessions that wait in their chats (ADR-0032), below the asks that wait: lower.js. They are none: each names its
-// session, which is the way there where the app shows it. Where no ask is open they have that place too.
+// The sessions that wait in their chats (ADR-0032), below the asks that wait: lower.js. They are none: a press
+// on one leads to its session where the app shows it. Where no ask is open they have that place too.
 
 const waits = byId("waits");
 /** What the board says of them. */
 let inChat = [];
 /** The row of each by its id: in the list, and where no ask is open. */
 const [chatRows, chatRowsHere] = [new Map(), new Map()];
+
+// Only there a row can have a way, now or in a moment. Its place at the end is kept, so that the button never comes there.
+document.body.classList.toggle("at-home", AT_HOME);
 
 const shownWaits = () => inChat.filter((one) => !isShared || isOfShown({ ask: one }));
 const hasWaits = () => shownWaits().length > 0;
@@ -42,22 +45,28 @@ function showWaitsHere() {
   return shown.length > 0;
 }
 
+/** Without the sign for the chat that it begins with, if anything else is said. */
+const unsigned = (question) => question.replace(/^(\s*[\u2753\u2754][\ufe0e\ufe0f]?)+\s*/, "") || question;
+
 function rowOfWait(one, known) {
   if (!known.has(one.id)) known.set(one.id, newWait(one));
   const { root, part } = known.get(one.id);
-  part.question.textContent = one.question;
+  const question = unsigned(one.question);
+  part.question.textContent = question;
   const project = projectOf(one);
   const isMarked = isAllShown();
   // As in the row of an ask, the mark alone. Without a way there the folder helps to find it.
   const name = [...new Set([one.who, one.appSession ? "" : one.folder].filter(Boolean))].join(" · ");
-  nameSession(part.whose, one, name, isMarked && [projectName(project), lettersOf(project)], (who) => {
+  // The row is the link, so here the name is none.
+  nameSession(part.whose, {}, name, isMarked && [projectName(project), lettersOf(project)], (who) => {
     const mark = isMarked ? [chip(project), el("span", { className: "unseen", textContent: `${projectName(project)} ` })] : [];
     return [...mark, ...who];
   });
   part.whose.hidden = !part.whose.childNodes.length;
+  leadTo(part.session, one.appSession, [question, isMarked && projectName(project), name].filter(Boolean).join(", "));
   // Each of the two can be cut.
-  part.question.title = [one.question, one.who, one.folder].filter(Boolean).join(" · ");
-  part.off.ariaLabel = `${t("chat.remove")}: ${one.question}`;
+  part.question.title = [question, one.who, one.folder].filter(Boolean).join(" · ");
+  part.off.ariaLabel = `${t("chat.remove")}: ${question}`;
   return root;
 }
 

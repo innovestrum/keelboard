@@ -286,12 +286,16 @@
 </template>
 
 <template id="wait">
+  <!-- The way covers the row, and is only text without an address. The button lies over it: one in a link is no HTML. -->
   <li role="listitem" class="wait">
-    <p class="asks" dir="auto" data-part="question"></p>
+    <a class="lead" data-part="session">
+      <p class="asks" dir="auto" data-part="question"></p>
+      <p class="muted" data-part="whose"></p>
+      <span class="arrow" aria-hidden="true">&#x2197;&#xfe0e;</span>
+    </a>
     <button type="button" class="off" data-part="off" title="{{chat.remove}}">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
     </button>
-    <p class="muted" data-part="whose"></p>
     <p class="problem" role="alert" data-part="problem"></p>
   </li>
 </template>

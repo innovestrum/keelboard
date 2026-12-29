@@ -3645,7 +3645,7 @@ Object.assign(checks, lowerChecks({ board, push, openTab, fresh, sendAnswer, sec
 
 Object.assign(checks, sessionChecks({ browser, board, push, fresh, seconds, size }));
 
-Object.assign(checks, waitsChecks({ browser, board, push, fresh, seconds, size }));
+Object.assign(checks, waitsChecks({ browser, board, push, fresh, seconds, size, pointAt }));
 
 Object.assign(checks, wayChecks({ browser, board, push, openTab, fresh, settled, sendAnswer, seconds, size, tap }));
 

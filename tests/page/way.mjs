@@ -9,7 +9,7 @@ const chat = (n, project = "") => `${project}claude-0123456789abcde${n}-1`;
 /** The open ask, or in the archive its address, and whether the house shows that the owner is at home. */
 const AT = `[place().archive ? location.hash : (opened?.ask.id ?? null), home.ariaCurrent === "page"]`;
 /** What the empty place says of the sessions: its heading, and of each line the mark, the question, the name and where that leads. */
-const HERE = `(byId("nothing-waits").checkVisibility() ? [byId("nothing-waits-title").innerText, ...[...document.querySelectorAll("#nothing-waits .wait")].map((row) => [".chip", ".asks", "bdi", ".way"].map((part) => row.querySelector(part)).map((node) => node?.href ?? node?.innerText ?? null))] : null)`;
+const HERE = `(byId("nothing-waits").checkVisibility() ? [byId("nothing-waits-title").innerText, ...[...document.querySelectorAll("#nothing-waits .wait")].map((row) => [...[".chip", ".asks", "bdi"].map((part) => row.querySelector(part)?.innerText ?? null), row.querySelector(".lead").getAttribute("href")])] : null)`;
 const shown = (id) => `byId("${id}").checkVisibility()`;
 const EMPTY = `[${shown("nothing-picture")}, ${shown("nothing-text")} && byId("nothing-text").innerText, ${shown("nothing-more")} && byId("nothing-more").innerText]`;
 
@@ -249,12 +249,12 @@ export function wayChecks({ browser, board, push, openTab, fresh, settled, sendA
       assert((await page.spoken()).some(({ role, name }) => role === "list" && name === "Two sessions wait in the chat"));
       // Nor twice in the list: the line with the count has no number.
       assert.equal(await page.get(`byId("count").innerText`), "No open asks now");
-      await page.get(`document.querySelector("#nothing-waits .way").focus()`);
+      await page.get(`document.querySelector("#nothing-waits .lead").focus()`);
 
       await board("withdraw", { id: chats[1][0] });
       await page.until("one is left", `inChat.length === 1`);
       assert.deepEqual(await page.get(HERE), ["One session waits in the chat", LINES[0]]);
-      assert.equal(await page.get(`document.activeElement.matches("#nothing-waits .way")`), true, "the keyboard is lost");
+      assert.equal(await page.get(`document.activeElement.matches("#nothing-waits .lead")`), true, "the keyboard is lost");
       await board("withdraw", { id: chats[0][0] });
       await page.until("none is left", `inChat.length === 0`);
       assert.equal(await page.get(HERE), null);

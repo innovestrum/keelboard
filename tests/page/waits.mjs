@@ -2,19 +2,19 @@
 // and `tests/hook.rs`. `check.mjs` runs this with its own helpers. No link to the app is followed: see `session.mjs`.
 
 import assert from "node:assert/strict";
-import { cardOf } from "./templates.mjs";
+import { cardOf, pressAt } from "./templates.mjs";
 
 const IN_APP = "local_0a0f0c1e-0000-4000-8000-00000000000a";
 const HOSTILE = `<img src=x onerror=alert(1)> \u202eready?`;
 const ids = ["claude-0123456789abcde1-1", "claude-0123456789abcde2-1"];
-/** What the owner sees of each: its question, whose it is, where that leads, and whether it can go. */
+/** What the owner sees of each, and a screen reader hears of the way: its question, whose it is, where that leads, and whether it can go. */
 const SHOWN = `[...document.querySelectorAll("#waits .wait")].filter((row) => row.checkVisibility()).map((row) => {
   const of = (part) => row.querySelector("[data-part=" + part + "]");
-  return [of("question").innerText, of("whose").textContent, of("session")?.href ?? null, of("off").checkVisibility()];
+  return [of("question").innerText, of("whose").textContent, of("session").getAttribute("href"), of("off").checkVisibility()];
 })`;
 const COUNT = `document.getElementById("count").innerText`;
 
-export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
+export function waitsChecks({ browser, board, push, fresh, seconds, size, pointAt }) {
   const wait = (id, question, folder, from) => push(id, { title: question, question, refs: { session: "s", folder }, options: undefined, recommended: undefined, from });
 
   async function open({ asks = ["one"], phone = false, ...fields } = {}) {
@@ -38,7 +38,7 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
     async "waits: a session that waits in its chat is no ask, and has the way there or its name"() {
       const page = await open();
       assert.deepEqual(await page.get(SHOWN), [
-        [HOSTILE, "engineering\u00a0\u2197\ufe0e", `claude://claude.ai/epitaxy/${IN_APP}`, true],
+        [HOSTILE, "engineering", `claude://claude.ai/epitaxy/${IN_APP}`, true],
         ["Is the address typed in?", "engineering · prices", null, true],
       ]);
       assert.equal(await page.get(COUNT), "1 ask waits for you");
@@ -46,6 +46,8 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       assert.equal(await page.get(`document.querySelectorAll("#waits :is(input, textarea, img)").length`), 0);
       const spoken = (await page.spoken()).filter(({ name, role }) => name === "Waits in the chat · 2" && role === "list");
       assert.equal(spoken.length, 1);
+      const links = (await page.spoken()).filter(({ role, name }) => role === "link" && name.includes("ready?")).map(({ name }) => name);
+      assert.deepEqual(links, [`${HOSTILE}, engineering, open the session`]);
       // It is among the asks, and still nothing for the keys that go through them.
       await page.get(`goAlong(1)`);
       assert.equal(await page.get("opened.ask.id"), "one");
@@ -130,36 +132,111 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size }) {
       return page;
     },
 
-    async "waits: a press on the name, however long, is none on the button that takes the line off, nor the other way round"() {
+    async "waits: the row is the way, and where its arrow stands no press ever takes the line off"() {
       let page;
-      const wrong = `(() => {
-        const row = document.querySelector("#waits .wait:has(.way)");
-        row.querySelector("[data-part=question]").textContent = "Is it on?";
-        const [link, off] = [row.querySelector(".way"), row.querySelector(".off")];
-        const isThumb = matchMedia("(pointer: coarse)").matches;
-        const isAt = (node, { left, right, top, bottom }) => node.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
-        const found = [];
-        for (let long = 1; long <= 60; long++) {
-          link.querySelector("bdi").textContent = "n".repeat(long);
-          row.scrollIntoView({ block: "center" });
-          const arrow = link.lastChild.getBoundingClientRect();
-          if (!isAt(link, arrow) || !isAt(link, { ...arrow.toJSON(), left: arrow.right - 2 })) found.push(long + ": the arrow");
-          if (!isAt(off, off.querySelector(".icon").getBoundingClientRect())) found.push(long + ": the button");
-          if (isThumb && [...link.getClientRects()].some(({ height }) => height < 43.5)) found.push(long + ": less than a thumb");
-        }
-        return found;
-      })()`;
+      const count = `window.led = 0; addEventListener("click", (event) => { if (event.target.closest(".lead[href]")) { led++; event.preventDefault(); } }, true); 0`;
+      const HOVERED = `[...document.querySelectorAll("#waits .wait")].map((row) => row.querySelector(".off").offsetWidth)`;
+      const boxes = (n) => page.get(`(() => {
+        const row = document.querySelectorAll("#waits .wait")[${n}];
+        row.scrollIntoView({ block: "center" });
+        return ["", ".arrow", ".off", ".asks", "[data-part=whose]"].map((part) => (part ? row.querySelector(part) : row).getBoundingClientRect().toJSON());
+      })()`);
+      const middleOf = ({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 });
       for (const [phone, widths] of [[true, [320, 390, 800, 1280]], [false, [640, 760, 1280, 1440, 2250]]]) {
         await page?.close();
         page = await open({ phone });
-        for (const width of widths) {
+        await page.get(count);
+        for (const width of widths) for (const folds of width >= 760 ? [false, true] : [false]) {
           await size(page, width, 1018);
-          assert.deepEqual(await page.get(wrong), [], `${phone ? "a thumb" : "a mouse"}, ${width} px`);
-          // Where the list has little room each has one line, with only the arrow of the name.
-          await page.get(`list.classList.add("folds", "folds-all")`);
-          if (width >= 760) assert.deepEqual(await page.get(wrong), [], `${phone ? "a thumb" : "a mouse"}, ${width} px, in one line`);
-          await page.get(`list.classList.remove("folds", "folds-all")`);
+          await page.get(`list.classList.toggle("folds", ${folds}); list.classList.toggle("folds-all", ${folds}); led = 0`);
+          const which = `${phone ? "a thumb" : "a mouse"}, ${width} px${folds ? ", in one line" : ""}`;
+          for (const n of [0, 1]) {
+            // The pointer was elsewhere, and is there with the press.
+            await pointAt(page, { x: 1, y: 1 });
+            const [row, arrow] = await boxes(n);
+            await pressAt(page, middleOf(arrow));
+            await pressAt(page, { x: row.right - 1, y: middleOf(row).y });
+            const [, after, off, question] = await boxes(n);
+            assert.equal(after.x, arrow.x, `${which}: the arrow moves`);
+            assert(off.right <= row.right - (phone ? 44 : 24) + 0.5 && off.width >= (phone ? 44 : 24) - 0.5 && off.height >= (phone ? 43.5 : 24), `${which}: the button is ${JSON.stringify(off)}`);
+            assert(question.right <= off.left + 0.5 && question.width > 30, `${which}: the question has ${question.width} px`);
+            await pressAt(page, middleOf(question));
+          }
+          assert.deepEqual(await page.get(`[led, ${SHOWN}.length]`), [3, 2], which);
         }
+        await pointAt(page, { x: 1, y: 1 });
+        assert.deepEqual(await page.get(HOVERED), phone ? [44, 44] : [0, 0]);
+      }
+      // By keyboard the same, and the button shows with the focus, also in a row that is no link.
+      await page.get(`document.querySelector("#waits .lead").focus(); led = 0`);
+      const press = async (key, code, text) => {
+        await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, text });
+        await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code });
+      };
+      await press("Enter", 13, "\r");
+      assert.equal(await page.get("led"), 1);
+      await press("Tab", 9);
+      assert.deepEqual(await page.get(HOVERED), [24, 0]);
+      await press("Tab", 9);
+      assert.deepEqual(await page.get(HOVERED), [0, 24]);
+      assert.equal(await page.get(`document.activeElement.matches("#waits .wait:last-child .off")`), true);
+      return page;
+    },
+
+    async "waits: the block stands apart, with one line for each question and words that can be read"() {
+      let page;
+      const LOOK = `(() => {
+        const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const light = (...colours) => {
+          for (const colour of colours) { context.fillStyle = colour; context.fillRect(0, 0, 1, 1); }
+          const [r, g, b] = [...context.getImageData(0, 0, 1, 1).data].map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const of = (node, what) => getComputedStyle(node)[what];
+        const ground = [of(document.body, "backgroundColor"), ...(innerWidth < 760 ? [] : [of(byId("rail"), "backgroundColor")]), of(waits, "backgroundColor")];
+        const contrasts = [...waits.querySelectorAll("#title-waits, .asks, bdi, .arrow")].map((node) => {
+          const at = node.closest(".lead") ? [...ground, of(node.closest(".lead"), "backgroundColor")] : ground;
+          const [a, b] = [light(...at), light(...at, of(node, "color"))].sort((one, other) => other - one);
+          return (a + 0.05) / (b + 0.05);
+        });
+        const [one, two] = cardsIn("waiting").map(({ item }) => item.getBoundingClientRect());
+        const above = innerWidth < 760 ? byId("open").getBoundingClientRect() : two;
+        return { least: Math.min(...contrasts), room: Math.round(waits.getBoundingClientRect().top - above.bottom), between: innerWidth < 760 ? 0 : Math.round(two.top - one.bottom),
+          lines: [...waits.querySelectorAll(".asks")].map((node) => node.offsetHeight) };
+      })()`;
+      for (const phone of [false, true]) {
+        await page?.close();
+        page = await open({ asks: ["one", "two"], phone });
+        await size(page, phone ? 390 : 1150, 1018);
+        for (const theme of ["light", "dark"]) {
+          await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+          for (const isAt of [false, true]) {
+            const row = await page.get(`document.querySelector("#waits .wait").getBoundingClientRect().toJSON()`);
+            await pointAt(page, isAt ? { x: row.x + 20, y: row.y + 10 } : { x: 1, y: 1 });
+            const { least, room, between, lines } = await page.get(LOOK);
+            assert(least >= 4.5, `${theme}, ${phone}, ${isAt}: ${least}`);
+            assert(room === 28 && between < 14, `${room} px, and ${between} between two asks`);
+            assert.deepEqual(lines, [16, 16]);
+          }
+        }
+      }
+      return page;
+    },
+
+    async "waits: the sign that a question begins with is for the chat, and isn't shown here"() {
+      const page = await open();
+      const signed = { "\u2753 Is it on?": "Is it on?", "\u2754\ufe0f\u2753Is it on?": "Is it on?", "\u2753": "\u2753", "Is \u2753 it on?": "Is \u2753 it on?", "\u2753 \u2753": "\u2753 \u2753" };
+      for (const [asked, seen] of Object.entries(signed)) {
+        const said = await page.get(`(() => {
+          inChat[0].question = ${JSON.stringify(asked)};
+          return [chatRows, chatRowsHere].flatMap((rows) => {
+            rowOfWait(inChat[0], rows);
+            const { part } = rows.get(inChat[0].id);
+            return [part.question.textContent, part.question.title, part.session.ariaLabel, part.off.ariaLabel];
+          });
+        })()`);
+        const each = [seen, `${seen} · engineering · shop`, `${seen}, engineering, open the session`, `Take off the board: ${seen}`];
+        assert.deepEqual(said, [...each, ...each]);
       }
       return page;
     },
