@@ -117,7 +117,7 @@ Claude Code often shows an agent only the names first, and loads a description o
 - **Both limits stay.** Pointers from one tool to another went where the names now say it, and some sentences are shorter.
 - **Tried with the descriptions too** (2026-12-30): Haiku chose the right tool with the right arguments in 63 of 63 situations, and did all of relaying, correcting, withdrawing, putting off and taking over in 6 of 7 sessions. Under #340 it was 62 of 63 and 7 of 8. Sonnet had 63 of 63 and 3 of 3, before 62 of 63 and 3 of 3, with a draft in which a few words were others. A draft that said of a "later" only what the texts of #340 did had 3 of 8, so `relay_owner_words` begins that sentence with "Also", which has to stay, and the instructions name it behind the "later".
 
-- **After #357** (2026-12-30), in the same live sessions side by side: Haiku did all of relaying, correcting, withdrawing, putting off and taking over in 8 of 8 with the new texts and in 4 of 8 with those of #346, where it left an ask up that nobody needed (3) or a "later" off the board (1). Getting an answer, writing it down, settling and acting: 3 of 4 with either.
+- **After #357** (2026-12-30), in the same live sessions side by side: Haiku did all of relaying, correcting, withdrawing, putting off and taking over in 8 of 8 with the new texts and in 4 of 8 with those of #346, where it relayed "nobody needs it any more" as the answer to an ask that it should have withdrawn (3), or left a "later" off the board (1). Getting an answer, writing it down, settling and acting: 3 of 4 with either.
 
 ### What comes next with an answer (#343)
 
