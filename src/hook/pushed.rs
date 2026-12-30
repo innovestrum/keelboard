@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{
     cut, is_from_the_page, is_starting, joined, later, once_it_runs, put_off_by_owner, read_own,
-    record_of, with_note, Call, Left, Open, CALL, PARENT_CHECK, PAUSE, POLL, START,
+    record_of, with_note, Call, Left, Open, CALL, CHECK, PAUSE, POLL, START,
 };
 use crate::client::{Class, Client, ClientError, OwnAsk, Settles};
 use crate::config::is_attended;
@@ -389,7 +389,7 @@ pub(super) fn words_of(answer: &Value) -> String {
 fn end_with_the_session(claude: Option<Claude>, session: String) {
     let parent = parent_id();
     thread::spawn(move || loop {
-        thread::sleep(PARENT_CHECK);
+        thread::sleep(CHECK);
         let now = claude.and_then(Claude::session);
         if parent_id() != parent || now.is_some_and(|now| now.id != session) {
             std::process::exit(0);

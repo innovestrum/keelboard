@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File, TryLockError};
 use std::io::{self, Write};
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::process::parent_id;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +26,8 @@ use crate::store::is_id;
 
 /// No key of a project has a `_`.
 const FOLDER: &str = "_sessions";
+/// The ending of the note that a dialog is open.
+const DIALOG: &str = "dialog";
 /// In what Claude Code starts for a hook or its shell. Its MCP servers have it only from another Claude Code that
 /// theirs was started in, so they must not go by it.
 const CLAUDE: &str = "CLAUDE_PID";
@@ -646,6 +648,88 @@ pub(crate) fn asks_another(id: &str, ask: &str) -> bool {
     last.is_some_and(|last| last != ask.as_bytes())
 }
 
+/// A dialog in the chat, by a note that is there as long as the dialog is. The hook that has its questions on the board
+/// goes by it: nothing else tells it that the chat has the answers.
+pub(crate) struct Dialog {
+    note: File,
+    path: PathBuf,
+}
+
+impl Dialog {
+    /// Two with the same questions at once have one note, as an end of either ends the asks of both.
+    pub fn opens(id: &str, call: &str) -> io::Result<Self> {
+        let path = Self::path(id, call)?;
+        path.parent().map_or(Ok(()), make)?;
+        let note = File::options().append(true).create(true).open(&path)?;
+        Ok(Dialog { note, path })
+    }
+
+    /// The one that an earlier hook has noted. `None` if it is over by now.
+    pub fn noted(id: &str, call: &str) -> io::Result<Option<Self>> {
+        let path = Self::path(id, call)?;
+        match File::open(&path) {
+            Ok(note) => Ok(Some(Dialog { note, path })),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                // Unless nothing can be noted here: then this fails as well.
+                Self::opens(id, call)?;
+                fs::remove_file(path).map(|()| None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Also once the same questions are asked again.
+    pub fn is_over(&self) -> bool {
+        match (fs::metadata(&self.path), self.note.metadata()) {
+            (Ok(there), Ok(own)) => (there.dev(), there.ino()) != (own.dev(), own.ino()),
+            (Err(e), _) => e.kind() == io::ErrorKind::NotFound,
+            _ => false,
+        }
+    }
+
+    /// Once it is over: waits until the hook that has ended it is through, or gone.
+    pub fn after_its_end(&self) {
+        let _ = self.note.lock().and_then(|()| self.note.unlock());
+    }
+
+    fn path(id: &str, call: &str) -> io::Result<PathBuf> {
+        let folder = folder().ok_or(io::ErrorKind::NotFound)?;
+        Ok(folder.join(dialog_by(id, call)))
+    }
+}
+
+/// Whether no dialog of this call is noted. Where nothing can be, that isn't known.
+pub(crate) fn is_over(id: &str, call: &str) -> bool {
+    Dialog::path(id, call).is_ok_and(|note| !note.exists())
+}
+
+/// The dialog of this call is over, or each one of the session. Whoever waits [for the end](Dialog::after_its_end) goes on
+/// once the files are dropped.
+pub(crate) fn dialogs_over(id: &str, call: Option<&str>) -> Vec<File> {
+    let Some(folder) = folder() else {
+        return Vec::new();
+    };
+    let names = match call {
+        Some(call) => vec![dialog_by(id, call)],
+        None => {
+            let files = fs::read_dir(&folder).into_iter().flatten().flatten();
+            let names = files.filter_map(|file| file.file_name().into_string().ok());
+            let (start, end) = (format!("{}.", plain(id)), format!(".{DIALOG}"));
+            let is_one = |name: &String| name.starts_with(&start) && name.ends_with(&end);
+            names.filter(is_one).collect()
+        }
+    };
+    let ended = names.iter().filter_map(|name| {
+        let path = folder.join(name);
+        let note = File::open(&path).ok();
+        // Held before anybody can see that it is over.
+        let _ = note.as_ref().map(File::try_lock);
+        let _ = fs::remove_file(path);
+        note
+    });
+    ended.collect()
+}
+
 /// Notes that a permission prompt waits in the session, by the id of its ask, and returns the tools that all of those are
 /// about which nobody has answered yet.
 pub(crate) fn prompts_for(id: &str, ask: &str, tool: &str) -> io::Result<Vec<String>> {
@@ -681,6 +765,10 @@ fn prompted_by(id: &str) -> String {
 
 fn asked_by(id: &str) -> String {
     format!("asks-{}", plain(id))
+}
+
+fn dialog_by(id: &str, call: &str) -> String {
+    format!("{}.{}.{DIALOG}", plain(id), plain(call))
 }
 
 fn handed_by(id: &str, call: &str) -> String {

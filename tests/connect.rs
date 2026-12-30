@@ -215,6 +215,31 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
     );
 }
 
+/// As after a restart of the computer: there is no address yet.
+#[test]
+fn a_dialog_waits_for_a_board_that_is_just_starting() {
+    let home = Home::new();
+    let shop = home.folder("Garden Shop");
+    home.connect(&shop);
+    home.well(&shop, &["stop"]);
+    let mut asked: Value = serde_json::from_str(&question("PreToolUse")).unwrap();
+    let (said, _) = given(home.hook(&shop, "PreToolUse"), &asked.to_string());
+    assert!(said.to_string().contains("(Not on the board"), "{said}");
+    asked["hook_event_name"] = "PermissionRequest".into();
+    asked["tool_input"] = said["hookSpecificOutput"]["updatedInput"].clone();
+    let waits = send(home.hook(&shop, "PermissionRequest"), &asked.to_string());
+    sleep(Duration::from_secs(2));
+    home.well(&shop, &["start"]);
+    let started = Instant::now();
+    while home.asks(&shop).is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(10), "it never came");
+        sleep(Duration::from_millis(100));
+    }
+    given(home.hook(&shop, "Stop"), &question("Stop"));
+    assert!(waits.wait_with_output().unwrap().stdout.is_empty());
+    assert_eq!(home.asks(&shop)[0]["state"], "withdrawn");
+}
+
 #[test]
 fn a_question_goes_to_the_board_of_its_project_from_a_subfolder_and_a_worktree_too() {
     let home = Home::new();

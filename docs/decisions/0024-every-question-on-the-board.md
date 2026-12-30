@@ -211,7 +211,7 @@ The hook that puts the question up gave the board half a second for each look, l
 - **Only the session's last question goes up,** whichever hook gets to the board first. Each notes its question in `~/.keelboard/_sessions` before it waits, and looks there before it puts it up. One hook of a session at a time looks and puts up, so the next one finds what the one before has done. If the note can't be written, the board can have an older question in the place of the last one, or both.
 - **A session that has ended meanwhile** gets no question on the board any more, also where one that was up already [would stay](#the-session-is-closed-217).
 - **An answer in the chat in those seconds** doesn't stop the question. It goes up and stays until the owner's next message, as with a board that is off.
-- **The dialog of `AskUserQuestion` keeps its half second** until [#295](https://github.com/innovestrum/keelboard/issues/295) decides. Up later, it could ask on the board what the chat has just answered, and until the end of the turn an answer there would reach nobody.
+- **The dialog of `AskUserQuestion` kept its half second** until #295. It has the 20 seconds too now, and a note that holds its question back once the chat has the answer: [0018](0018-claude-code-plugin.md#the-board-is-slow-or-starts-again-295).
 
 ### Previews
 
