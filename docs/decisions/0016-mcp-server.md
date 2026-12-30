@@ -112,9 +112,9 @@ Claude Code often shows an agent only the names first, and loads a description o
 - **Only the tools have them.** On the command line and over HTTP a person or a program writes the name, and has the help or the document beside it.
 - **No old name beside a new one.** A client calls only what is in the list, so nobody would reach it. A call by one is refused as that of any unknown tool, `-32602`.
 - **A rule in a client that allows, forbids or asks about a tool by its name** has to be made once more. Hardly anybody used the tools yet, so now was the time.
-- **A text that only a session with the tools reads** has the new names: theirs, the instructions, the hooks' lines, the skill `ask`. **One that the command line prints too,** such as the guide for templates or a refusal of the board, names neither.
+- **A text for a session with the tools** has the new names: theirs, the instructions, the hooks' lines, the skill `ask`, which sends a subagent without them to the commands in `keelboard --help`. **One that the command line prints too,** such as the guide for templates or a refusal of the board, names neither.
 - **Both limits stay.** Pointers from one tool to another went where the names now say it, and some sentences are shorter.
-- **Tried with the descriptions too** (2026-12-30): Haiku chose the right tool with the right arguments in 63 of 63 situations, and did all of relaying, correcting, withdrawing, putting off and taking over in 6 of 7 sessions. Under #340 it was 62 of 63 and 7 of 8. A draft that said of a "later" only what the texts of #340 did had 3 of 8, so `relay_owner_words` now begins that sentence with "Also", and the instructions name it behind the "later".
+- **Tried with the descriptions too** (2026-12-30): Haiku chose the right tool with the right arguments in 63 of 63 situations, and did all of relaying, correcting, withdrawing, putting off and taking over in 6 of 7 sessions. Under #340 it was 62 of 63 and 7 of 8. Sonnet had 63 of 63 and 3 of 3, before 62 of 63 and 3 of 3, with a draft in which a few words were others. A draft that said of a "later" only what the texts of #340 did had 3 of 8, so `relay_owner_words` now begins that sentence with "Also", and the instructions name it behind the "later".
 
 ### What comes next with an answer (#343)
 

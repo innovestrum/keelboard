@@ -3,7 +3,7 @@ name: ask
 description: Ask the owner on their keelboard board, and show there what is hard to put into words. For a decision that is theirs, or when a keelboard call fails.
 ---
 
-The owner, a person, decides on a page for all their projects. **No keelboard tools here?** A subagent has the same calls, and an ask's form, in `keelboard --help` (or `~/.local/bin/keelboard`). Else ask in the chat and leave it at that: this project is left out, or there is no program yet, which `/keelboard:settings` looks after.
+The owner, a person, decides on a page for all their projects. **No keelboard tools here?** A subagent has them as commands, `push` first, and an ask's form, in `keelboard --help` (or `~/.local/bin/keelboard`). Else ask in the chat: this project is left out, or there is no program yet, which `/keelboard:settings` looks after.
 
 **The owner only has to decide:** `create_or_update_ask`, with what each option leads to and the one you recommend. What is hard to put into words show at once, as they grasp it best (`manage_templates`), not on your own page. In the chat give each a line with its `page`, then say they wait. With `wakes` in the reply, never wait: the answer wakes you. Then `read_answers`; write the decision into the project, `settle_answer`, act.
 
