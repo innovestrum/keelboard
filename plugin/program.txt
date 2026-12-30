@@ -1,8 +1,8 @@
 # The one release that get.sh takes the program from, and the SHA-256 of its files (ADR-0023). Never by hand:
 # release.py writes it into each release, and `git checkout v<number> -- plugin/program.txt` brings it to main.
-0.2.0  version
-283ad11069eb38fa2bf28bfcbf48d000a3f663bac526a10807622e21353a9042  LICENSES.txt
-452bc33e6c6537538e9453d039c4201bcbb41d640e1a369446e9d90443663ed6  keelboard-Darwin-arm64
-b66843186aca54fe6fc21f2d06b85d299ef8c0bc606dd6feee9daa1e16b6c47b  keelboard-Darwin-x86_64
-95f0ddf85bbb8cb9d7f8b0382dde9019d27ba0e49270d540789aa999d692c466  keelboard-Linux-aarch64
-538a19ea0dafcd0ab83b2293cd59c8b2ffa6d925deceef6134b345dc41d269ed  keelboard-Linux-x86_64
+0.3.0  version
+6105b815f0a530e319117768850a70253c2a56d75d836098ec64129b248a14e0  LICENSES.txt
+52bc923ece56ea995d967bb99f04e7b5c11ebc3e7f9964339bbc223b6741fde7  keelboard-Darwin-arm64
+af3e5042b5cb8fa1bdb854d1c150534f5f62170cc5e1c55d612d5328646a69e8  keelboard-Darwin-x86_64
+730ab3189fce1ea6b5dbad1fbcaa45dd99f95c025cecc9eff89d6f27ea735001  keelboard-Linux-aarch64
+dc043227957dab8f79be3ca2b2550172c58545d2d74ad08832c7a5571ef6e01a  keelboard-Linux-x86_64
