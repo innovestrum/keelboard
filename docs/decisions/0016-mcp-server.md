@@ -16,7 +16,7 @@
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): `push` says [what a picture is for](0018-claude-code-plugin.md#what-a-picture-is-for-266), and the limit of the tools' texts goes from 5,600 to 5,900 bytes for it
 - Changed by #220 (owner, 2026-12-29): a step has [👉 before its question](0032-a-question-in-the-chat-is-answered-there.md#a-step-has-a-sign-220). Other texts of the instructions are shorter for it
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
-- Changed by #340 (owner, 2026-12-30): each tool says in a plain sentence what it does, those that were mixed up name each other, and `version` and `answerVersion` say where they come from. Together they take no more bytes than before, because `push` has the picture's purpose in one sentence
+- Changed by #340 (owner, 2026-12-30): each tool says in a plain sentence what it does, so that `relay` and `settle`, `mine` and `inbox`, `take` and `mine` can be told apart, and `answerVersion`, and `version` in `relay` and `withdraw`, say where they come from. Together they take no more bytes than before, because `push` has the picture's purpose in one sentence
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
