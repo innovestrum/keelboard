@@ -2614,6 +2614,22 @@ fn a_wait_that_began_before_the_new_session_came_does_not_end_with_its_answer() 
     }
 }
 
+/// Neither the owner's answer nor a draft from before the wait says that a session is there.
+#[test]
+fn a_wait_ends_with_the_answer_to_what_a_session_that_is_gone_has_left() {
+    let shop = Shop::new();
+    let gone = as_session("gone", &["gone"]);
+    pushes(&shop, &gone, None, "Q?");
+    let draft = json!({ "title": "T", "question": "Q?", "status": "draft" });
+    posts(&shop, &gone, "push", &json!({ "id": "d", "ask": draft }));
+    let wait = gets(&shop, &as_session("old", &["old"]), "inbox?since=0");
+    sleep(Duration::from_millis(200));
+    shop.answer("q");
+    let (_, _, inbox) = reply(wait);
+    assert_eq!(ids(&inbox), ["q"], "{inbox}");
+    assert_eq!(inbox["asks"][0]["askedBy"], "an earlier session");
+}
+
 /// Nor does the end of the wait have the board forget what the new one has got, or it would be woken for that again.
 #[test]
 fn a_wait_that_ends_leaves_a_session_that_has_come_since_what_it_has() {
