@@ -47,7 +47,7 @@ The owner wants to see at a glance whether a line wants an answer, an action or 
 
 A session that stands at one works on nothing until somebody looks into its chat. Its line says "Allow: run a command", with a fingerprint in front, once the prompt has waited for six seconds. The owner allows or denies it in the chat. **On the board nobody can:** it asks for no key at home, so an agent could allow itself something.
 
-- **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: at `git push origin`, a path or an address the line says "Needs your permission" and no more. Such text is in no notification today, and [some of it would get through](#failure-and-abuse-cases). So does one of several prompts at once for different tools, since nobody says which stands in front.
+- **It is said by the kind of tool:** run a command, change a file, read a file, open a page, else the tool's name in readable words. In a terminal Claude Code doesn't name it, and the line says "Needs your permission". **Never with what the tool is called with,** which can be private. The name is taken from Claude Code's notification, "Claude needs your permission to use Bash", and only if it looks like one: at `git push origin`, a path or an address the line says "Needs your permission" and no more. Such text is in no notification today, and [some of it would get through](#failure-and-abuse-cases). So does one of several prompts at once for different tools, since nobody says which stands in front.
 - **The words are short,** so that the kind of tool is read in the list as it is, 240 px wide in a window of 1280. Ukrainian and Russian say it shorter still: "Дозволити команду". The text itself says that it is about a permission, since the pane beside the chat has no signs.
 - **The board says it in its own language.** In the store the line is as a question's, with `waits`, `permission`, and `tool` in its `refs`, and an English text for a program that doesn't know these.
 - **A plan to approve** (`ExitPlanMode`) comes the same way and is no access to anything. "Approve the plan" has the eye of a question: words are enough for it.
@@ -215,7 +215,7 @@ Not tried: the desktop app with this version, and three real days.
 
 **The line for a permission,** the same day, Claude Code 2.1.358 and 2.1.335 with a stand-in for the API and a host that gets the requests as the desktop app does. The line was there 6 to 7 seconds after the prompt and gone within 0.1 after the answer: allowed, denied, interrupted, two in a row, two at once, a subagent's in the background, an MCP tool's, a plan, one that the host closed and one ended with `SIGTERM`. Seven answers between 6.00 and 6.30 seconds left none, one within three seconds never had one, and a dialog had none.
 
-Not tried: the desktop app itself, and a terminal.
+Tried later: the desktop app (#220) and a terminal (#347).
 
 ## Compliance
 
