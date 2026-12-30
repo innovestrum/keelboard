@@ -212,6 +212,14 @@ impl Board {
         });
     }
 
+    /// An agent asks for its answers, and has just said which sessions there are.
+    pub(crate) fn has_called(&self, by: &Asker) {
+        self.listeners(|listening| {
+            listening.forget_gone(by);
+            false
+        });
+    }
+
     /// Counts the caller among the listeners until what it gets is dropped.
     pub(crate) fn listen(&self, by: &Asker) -> Listener {
         self.listeners(|listening| {
@@ -358,6 +366,17 @@ impl Listener {
     /// The listener calls again at once: nothing new came, or it only peeked.
     pub fn end_quietly(mut self) {
         self.how = End::Quiet;
+    }
+
+    /// The board has learned of sessions that came during the wait.
+    pub fn goes_on_as(&mut self, by: Asker) {
+        if self.by != by {
+            self.board.listeners(|listening| {
+                listening.knows(&by);
+                true
+            });
+            self.by = by;
+        }
     }
 }
 

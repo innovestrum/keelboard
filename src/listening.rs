@@ -64,7 +64,7 @@ fn who(by: &Asker) -> Who {
 
 #[derive(Debug)]
 struct Ear {
-    /// As it has called last: which other sessions there are can be another matter each time.
+    /// As it has waited last: which other sessions there are can be another matter each time.
     by: Asker,
     waiting: usize,
     /// When the last wait ended whose listener calls again, unless another one has ended for good since.
@@ -108,16 +108,25 @@ impl Listening {
         }
     }
 
-    fn ear(&mut self, by: &Asker) -> &mut Ear {
+    /// What a session that is gone had fetched and not settled, nobody has any more. Only for a call that has just come:
+    /// at the end of a wait the caller doesn't know of a session that has begun since.
+    pub fn forget_gone(&mut self, by: &Asker) {
         if by.from.session.is_some() {
-            // What a session that is gone had fetched and not settled, nobody has any more.
             self.ears.retain(|(_, session), ear| {
                 let is_there =
                     |id| by.from.there.contains(id) || by.from.session.as_ref() == Some(id);
                 ear.waiting > 0 || session.as_ref().is_none_or(is_there)
             });
         }
-        let ear = self.ears.entry(who(by)).or_insert_with(|| Ear {
+    }
+
+    /// Of a caller that waits, which sessions there are by now.
+    pub fn knows(&mut self, by: &Asker) {
+        self.ear(by).by.clone_from(by);
+    }
+
+    fn ear(&mut self, by: &Asker) -> &mut Ear {
+        self.ears.entry(who(by)).or_insert_with(|| Ear {
             by: by.clone(),
             waiting: 0,
             quiet_since: None,
@@ -125,12 +134,11 @@ impl Listening {
             problems: Vec::new(),
             left: Vec::new(),
             told: None,
-        });
-        ear.by.clone_from(by);
-        ear
+        })
     }
 
     pub fn begin(&mut self, by: &Asker) {
+        self.knows(by);
         self.ear(by).waiting += 1;
     }
 
@@ -429,7 +437,9 @@ mod tests {
         listening.fetched(&one, vec![got]);
         assert_eq!(listening.fetched_at("q", 1), Some("09:00"));
         // The next wait of the second one finds the first one gone, and with it what it had fetched.
-        listening.begin(&at("engineering", "two", &["two"]));
+        let alone = at("engineering", "two", &["two"]);
+        listening.forget_gone(&alone);
+        listening.begin(&alone);
         assert_eq!(listening.heard(&ask_of(&one), now), Heard::Yes);
         assert_eq!(listening.fetched_at("q", 1), None);
         assert_eq!(listening.ears.len(), 1);
@@ -437,5 +447,24 @@ mod tests {
         listening.end(&two, End::Gone, now);
         listening.begin(&role("engineering"));
         assert_eq!(listening.heard(&ask_of(&one), now), Heard::Yes);
+    }
+
+    #[test]
+    fn a_wait_does_not_take_a_session_that_has_begun_since_for_one_that_is_gone() {
+        let (mut listening, now) = long_up();
+        let old = at("engineering", "old", &["old"]);
+        let new = at("engineering", "new", &["old", "new"]);
+        listening.begin(&old);
+        let got = Fetched {
+            ask: "q".into(),
+            version: 1,
+            at: "09:00".into(),
+        };
+        listening.fetched(&new, vec![got]);
+        listening.knows(&at("engineering", "old", &["old", "new"]));
+        assert_eq!(listening.heard(&ask_of(&new), now), Heard::No);
+        listening.end(&old, End::Quiet, now);
+        assert_eq!(listening.heard(&ask_of(&new), now), Heard::No);
+        assert!(listening.has_fetched(&new, "q", 1));
     }
 }

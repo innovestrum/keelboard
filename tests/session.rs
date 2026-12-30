@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::fs::{self, File, TryLockError};
 use std::io::{BufRead, BufReader, Write};
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -2506,43 +2506,163 @@ fn a_session_with_a_role_that_was_set_has_nothing_to_take() {
     assert_eq!(ids(&old.run(&["list-asks"]).1), ["q"]);
 }
 
-/// The call to the board that waits can't name a session that has come since, and that one isn't gone.
+/// An agent's call `POST /api/agent/<call>`.
+fn posts(shop: &Shop, [role, from]: &[String; 2], call: &str, body: &Value) -> Value {
+    let body = body.to_string();
+    let length = format!("Content-Length: {}", body.len());
+    let headers = [role, from, "Content-Type: application/json", &length];
+    let mut stream = open(shop.addr(), &format!("POST /api/agent/{call}"), &headers);
+    stream.write_all(body.as_bytes()).unwrap();
+    let (status, _, said) = reply(stream);
+    assert_eq!(status, 200, "{said}");
+    said
+}
+
+/// The ask `q`, or a correction of its `version`.
+fn pushes(shop: &Shop, by: &[String; 2], version: Option<i64>, question: &str) {
+    let options = [json!({ "key": "a", "label": "A" })];
+    let ask = json!({ "title": "T", "question": question, "options": options });
+    let mut body = json!({ "id": "q", "ask": ask });
+    if let Some(version) = version {
+        body["version"] = version.into();
+    }
+    posts(shop, by, "push", &body);
+}
+
+/// `GET /api/agent/<call>`, which can take a while.
+fn gets(shop: &Shop, [role, from]: &[String; 2], call: &str) -> TcpStream {
+    open(
+        shop.addr(),
+        &format!("GET /api/agent/{call}"),
+        &[role, from],
+    )
+}
+
+/// The call to the board that waits can't name a session that has come since, and that one isn't gone: it has whatever it
+/// has put up, taken or changed.
 #[test]
 fn a_wait_that_began_before_the_new_session_came_does_not_end_with_its_answer() {
+    type Does = fn(&Shop, &[String; 2]);
+    let ways: [(&str, Does, Does); 5] = [
+        (
+            "a push",
+            |_, _| {},
+            |shop, new| {
+                pushes(shop, new, None, "Q?");
+                shop.answer("q");
+            },
+        ),
+        (
+            "a take-over",
+            |shop, old| pushes(shop, old, None, "Q?"),
+            |shop, new| {
+                let took = posts(shop, new, "take", &json!({}));
+                assert_eq!(yours(&took), ["q"]);
+                shop.answer("q");
+            },
+        ),
+        (
+            "a correction",
+            |shop, old| pushes(shop, old, None, "Q?"),
+            |shop, new| {
+                pushes(shop, new, Some(1), "Which?");
+                shop.answer("q");
+            },
+        ),
+        (
+            "a later",
+            |shop, [role, _]| {
+                let nobody = "Keelboard-From: {}".into();
+                pushes(shop, &[role.clone(), nobody], None, "Q?");
+            },
+            |shop, new| {
+                let later = json!({ "id": "q", "version": 1, "later": true, "quote": "Tomorrow" });
+                posts(shop, new, "relay", &later);
+                shop.answer("q");
+            },
+        ),
+        (
+            "a settling that the owner takes back",
+            |shop, old| {
+                pushes(shop, old, None, "Q?");
+                shop.answer("q");
+            },
+            |shop, new| {
+                let answer = json!({ "id": "q", "answerVersion": 1 });
+                posts(shop, new, "settle", &answer);
+                shop.store(|s| s.reopen("garden-shop:q").unwrap());
+            },
+        ),
+    ];
+    for (way, before, during) in ways {
+        let shop = Shop::new();
+        let old = as_session("old", &["old"]);
+        before(&shop, &old);
+        let since = reply(gets(&shop, &old, "inbox")).2["cursor"].clone();
+        let waits = ["inbox", "inbox/peek"];
+        let waits = waits.map(|call| gets(&shop, &old, &format!("{call}?since={since}")));
+        sleep(Duration::from_millis(200));
+        during(&shop, &as_session("new", &["old", "new"]));
+        let [inbox, peeked] = waits.map(|wait| reply(wait).2);
+        assert_eq!(inbox, json!({ "cursor": since, "asks": [] }), "{way}");
+        let nothing = json!({ "cursor": since, "toSettle": 0, "own": [] });
+        assert_eq!(peeked, nothing, "{way}");
+        // The next call doesn't name the new one any more.
+        let (_, _, inbox) = reply(gets(&shop, &old, "inbox"));
+        assert_eq!(ids(&inbox), ["q"], "{way}");
+        assert_eq!(inbox["asks"][0]["askedBy"], "an earlier session", "{way}");
+    }
+}
+
+/// Neither the owner's answer nor a draft from before the wait says that a session is there.
+#[test]
+fn a_wait_ends_with_the_answer_to_what_a_session_that_is_gone_has_left() {
     let shop = Shop::new();
-    let post = |path: &str, session: &[String; 2], body: &Value| {
-        let body = body.to_string();
-        let length = format!("Content-Length: {}", body.len());
-        let headers = [
-            &session[0],
-            &session[1],
-            "Content-Type: application/json",
-            &length,
-        ];
-        let mut stream = open(shop.addr(), &format!("POST {path}"), &headers);
-        stream.write_all(body.as_bytes()).unwrap();
-        let (status, _, said) = reply(stream);
-        assert_eq!(status, 200, "{said}");
-        said
-    };
-    let old = as_session("old", &["old"]);
-    let ask = json!({ "title": "T", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
-    post("/api/agent/push", &old, &json!({ "id": "q", "ask": ask }));
-    let wait = open(
-        shop.addr(),
-        "GET /api/agent/inbox?since=0",
-        &[&old[0], &old[1]],
-    );
+    let gone = as_session("gone", &["gone"]);
+    pushes(&shop, &gone, None, "Q?");
+    let draft = json!({ "title": "T", "question": "Q?", "status": "draft" });
+    posts(&shop, &gone, "push", &json!({ "id": "d", "ask": draft }));
+    let wait = gets(&shop, &as_session("old", &["old"]), "inbox?since=0");
     sleep(Duration::from_millis(200));
-    let took = post(
-        "/api/agent/take",
-        &as_session("new", &["old", "new"]),
-        &json!({}),
-    );
-    assert_eq!(yours(&took), ["q"]);
     shop.answer("q");
     let (_, _, inbox) = reply(wait);
+    assert_eq!(ids(&inbox), ["q"], "{inbox}");
+    assert_eq!(inbox["asks"][0]["askedBy"], "an earlier session");
+}
+
+/// Nor does the end of the wait have the board forget what the new one has got, or it would be woken for that again.
+#[test]
+fn a_wait_that_ends_leaves_a_session_that_has_come_since_what_it_has() {
+    let shop = Shop::new();
+    let old = as_session("old", &["old"]);
+    let wait = gets(&shop, &old, "inbox?since=0");
+    sleep(Duration::from_millis(200));
+    let [_, from] = as_session("new", &["old", "new"]);
+    // In another role than the old one's, which would be told that somebody has left an answer.
+    let new = ["Authorization: Role garden-shop:design".into(), from];
+    pushes(&shop, &new, None, "Q?");
+    shop.answer("q");
+    assert_eq!(ids(&reply(gets(&shop, &new, "inbox")).2), ["q"]);
+    let (_, _, inbox) = reply(wait);
     assert_eq!(inbox, json!({ "cursor": 0, "asks": [] }));
+    let (_, _, peeked) = reply(gets(&shop, &new, "inbox/peek"));
+    assert_eq!(peeked["own"][0]["fetched"], true, "{peeked}");
+}
+
+/// The page says so of the one that would be told.
+#[test]
+fn a_wait_does_not_listen_for_the_answer_to_a_session_that_has_come_since() {
+    let shop = Shop::new();
+    let wait = gets(&shop, &as_session("old", &["old"]), "inbox?since=0");
+    sleep(Duration::from_millis(200));
+    let new = as_session("new", &["old", "new"]);
+    pushes(&shop, &new, None, "Q?");
+    reply(wait);
+    assert_ne!(shop.shown("garden-shop:q")["listening"], "yes");
+    let wait = gets(&shop, &new, "inbox?since=0");
+    sleep(Duration::from_millis(200));
+    assert_eq!(shop.shown("garden-shop:q")["listening"], "yes");
+    reply(wait);
 }
 
 /// Of one that is put off the old session's own hook would have locked the answer, for that has nothing to settle.
