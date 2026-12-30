@@ -6,6 +6,7 @@
 - Changed by [0029](0029-an-answer-wakes-a-closed-session.md): the owner's answer wakes a closed session of Claude Code, the hooks also write down what that takes, and a session's record is kept for 30 days
 - Changed by #230, accepted (owner, 2026-12-27, [#19 decision](https://github.com/innovestrum/keelboard/issues/19#issuecomment-8122766499)): [what a new session hears](#what-a-new-session-hears-230), and `withAnotherSession`
 - Changed by #299, accepted (owner, 2026-12-28, #299): [a session can take over what another one has asked](#a-session-that-goes-on-in-the-place-of-another-one-299)
+- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. The line for a new session names `read_answers` and `take_over_asks`
 - Builds on: [0018](0018-claude-code-plugin.md), [0032](0032-a-question-in-the-chat-is-answered-there.md), [0025](0025-one-board-for-all-projects.md)
 
 ## Context

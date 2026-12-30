@@ -983,7 +983,7 @@ pub(crate) fn opened_with<T: AsRef<str>>(asks: &[T]) -> String {
         [one] => format!("your ask {} on the board. Read it", one.as_ref()),
         _ => format!("{} of your asks on the board. Read them", asks.len()),
     };
-    format!("{PROMPT}{answered} with inbox and go on.")
+    format!("{PROMPT}{answered} with read_answers and go on.")
 }
 
 /// Wakes whoever has an answer, for as long as the board runs.

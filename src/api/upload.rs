@@ -143,7 +143,7 @@ async fn read<T: Brings>(incoming: &mut Incoming, shared: &Shared) -> Result<(T,
         Refused::new(
             StatusCode::SERVICE_UNAVAILABLE,
             "busy",
-            "the board is taking in the files of other pushes: not saved, try again",
+            "the board is taking in the files of other calls: not saved, try again",
         )
     })?;
     let place = place.map_err(|e| Refused::internal(&e))?;
@@ -161,7 +161,7 @@ fn check(files: &[Announced], max: u64) -> Result<(), Refused> {
         Refused::new(StatusCode::PAYLOAD_TOO_LARGE, "uploads_too_big", message).with("limit", limit)
     };
     if files.len() > MAX_FILES {
-        let message = format!("{} files, a push takes at most {MAX_FILES}", files.len());
+        let message = format!("{} files, one call takes at most {MAX_FILES}", files.len());
         return Err(too_big(message, MAX_FILES as u64));
     }
     if let Some(n) = files.iter().position(|file| file.size == 0) {
@@ -169,7 +169,7 @@ fn check(files: &[Announced], max: u64) -> Result<(), Refused> {
     }
     let size = files.iter().fold(0_u64, |n, f| n.saturating_add(f.size));
     if size > max {
-        let message = format!("the files take {size} bytes, a push takes at most {max}");
+        let message = format!("the files take {size} bytes, one call takes at most {max}");
         return Err(too_big(message, max));
     }
     Ok(())

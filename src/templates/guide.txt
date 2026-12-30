@@ -8,7 +8,7 @@ It must have:
   <title>What it is for</title>
   <script type="application/json" id="example">{"rows": [{"name": "A", "photo?": {"path": "a.png"}}]}</script>
     an example of `data`; a name with ? may be left out. Others see only these two, so the title names
-    what it needs in the options. `push` and `try` say in dataLacks what `data` lacks
+    what it needs in the options. dataLacks in a reply is what `data` lacks
 
 The ask that uses it (an option's key is one letter):
   {"title": "Checkout", "question": "Which one goes live?",
@@ -33,7 +33,7 @@ The answer:
 - ask.current.askVersion below ask.version: the ask was corrected after the marks. Words and data stay; choice is null if its option is gone. Show the marks whose items still exist. Nothing is sent, new marks too, before the owner confirms on the page. `try` plays it with a list of two asks in ask.json.
 - answer() returns {ok: true} or {ok: false, problem}. Other names are refused. Over a limit nothing goes: use maxlength.
 - It counts only while the owner clicks, drags or types in it, not from onchange.
-- `inbox` has choice, note (the owner's own text), words, data. Data over 2 KB comes as dataBytes, whole in `mine <id>`. The owner can send an option alone: show what is missing.
+- You read choice, note (the owner's own text), words, data. Data over 2 KB comes as dataBytes: read that ask by its id. The owner can send an option alone: show what is missing.
 
 Ready elements:
   <kb-media src="…" caption="…">  a picture with full window and magnifier, video or sound
@@ -52,4 +52,4 @@ Also:
 - An ask: 64 KB at most. More is a file: "rows": {"path": "rows.json"}, then await (await fetch(ask.data.rows)).json().
 - Nothing comes from the internet: a library goes into the file, up to 1 MiB. No localStorage, alert, links or downloads: for that a clip goes into `files` too.
 - Texts in data: textContent, not innerHTML.
-- If it throws or hangs, `inbox` has `problems` with the line (not in Safari).
+- If it throws or hangs, `problems` with the line comes with the answers (not in Safari).

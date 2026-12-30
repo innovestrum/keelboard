@@ -1,4 +1,4 @@
-//! The answers to what Claude has put on the board itself (ADR-0032): with `push`, as a template or as a rule. The
+//! The answers to what Claude has put on the board itself (ADR-0032): with an ask, as a template or as a rule. The
 //! ask stays Claude's, to settle or to withdraw. A hook only waits in the background and wakes the session once the
 //! owner has done something, so that Claude doesn't have to think of waiting.
 
@@ -22,7 +22,7 @@ use crate::wake;
 
 /// The hook of the turn before may be about to end.
 const TURN: Duration = Duration::from_secs(2);
-/// Of each answer, in characters. `inbox` has all of it.
+/// Of each answer, in characters. `read_answers` has all of it.
 const WORDS: usize = 300;
 
 /// Waits up to `wait` until the owner has done something to an ask that this session has put up itself, and returns
@@ -256,19 +256,19 @@ impl Waiting {
         let (in_chat, own): (Vec<_>, Vec<_>) = news.partition(|(ask, _)| self.is_to_lock(ask));
         let mut texts: Vec<_> = own.into_iter().map(|(_, text)| text).collect();
         if !texts.is_empty() {
-            texts.push("`inbox` has it whole, and how it was given.".into());
+            texts.push("`read_answers` has it whole, and how it was given.".into());
         }
         let in_chat = in_chat.into_iter().filter(|(ask, _)| self.lock(ask));
         let in_chat: Vec<_> = in_chat.map(|(_, text)| text).collect();
         if !in_chat.is_empty() {
             texts.extend(in_chat);
-            texts.push("`mine` with the id has it whole, and how it was given.".into());
+            texts.push("`list_asks` with the id has it whole, and how it was given.".into());
         }
         self.sent.clear();
         Ok(texts)
     }
 
-    /// Not what was there when the session was opened again: it can have begun with the words that `inbox` has it. Nor
+    /// Not what was there when the session was opened again: it can have begun with the words that `read_answers` has it. Nor
     /// what it has taken from another chat, which it settles itself.
     fn is_to_lock(&self, ask: &OwnAsk) -> bool {
         let is_left = || Stays::of(&self.session, &ask.id).is_some();

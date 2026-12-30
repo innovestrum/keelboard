@@ -44,7 +44,7 @@ pub(super) fn told(later: &[Open], untouched: &[Open], is_waited_for: bool) -> S
     };
     let comes = match is_waited_for {
         true => "theirs wakes you",
-        false => "`inbox` has theirs once it is there",
+        false => "`read_answers` has theirs once it is there",
     };
     format!(
         "The owner answers {this} later: {}.{beside} That is no answer, and you needn't ask again: {comes}. \

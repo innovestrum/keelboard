@@ -69,7 +69,7 @@ project says, still does.";
 /// Around the ids of asks.
 const LEFT: [&str; 2] = [
     "keelboard, for your information: sessions that have ended left these asks with an answer, or the owner has reopened them: ",
-    ". `inbox`, with your `role` if you have one, has those that are yours. If you go on in the place of such a session: `take`.",
+    ". `read_answers`, with your `role` if you have one, has those that are yours. If you go on in the place of such a session: `take_over_asks`.",
 ];
 /// So many of them are named.
 const MOST_LEFT: usize = 5;

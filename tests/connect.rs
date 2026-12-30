@@ -95,7 +95,7 @@ fn a_tool_whose_board_is_off_says_how_to_start_it() {
     let run = format!("{PLUGIN}/run.sh");
     let mut server = home.command(&shop, "/bin/sh", &[&run, "mcp"]);
     server.env("CLAUDE_PROJECT_DIR", &shop);
-    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "mine", "arguments": {} } });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_asks", "arguments": {} } });
     let output = send(server, &format!("{call}\n")).wait_with_output();
     let said: Value = serde_json::from_slice(&output.unwrap().stdout).unwrap();
     let told = said["result"]["content"][0]["text"].as_str().unwrap();
