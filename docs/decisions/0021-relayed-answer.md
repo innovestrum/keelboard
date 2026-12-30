@@ -3,6 +3,7 @@
 - Status: Accepted (owner, 2026-12-25, [#145 decision](https://github.com/innovestrum/keelboard/issues/145#issuecomment-8076442303))
 - Issue: #145. What the owner decided is there: an agent confirms nothing without them, but it may put up an answer they have given in another chat or channel, with evidence
 - Changed by #256 (owner, 2026-12-28, [#256](https://github.com/innovestrum/keelboard/issues/256): an agent may put an ask off when they say so in the chat): [`later`](#put-off-elsewhere-256)
+- Changed by #343 (owner, 2026-12-30, [#343](https://github.com/innovestrum/keelboard/issues/343)): the tool and the command line leave out a `record` that comes with `later`, [the same section](#put-off-elsewhere-256)
 - Changed by #302 (owner, 2026-12-28, [#302](https://github.com/innovestrum/keelboard/issues/302#issuecomment-8164429898): the board is for what is current): `later` is for an answer that comes within days, [the same section](#put-off-elsewhere-256)
 - Builds on: [0012](0012-how-an-ask-ends.md), [0014](0014-agent-calls.md), [0020](0020-trace-of-an-answer.md). What it changes in them: [below](#what-this-moves)
 
@@ -45,7 +46,7 @@ POST /api/agent/relay     {"id":"guest-orders","version":1,"later":true,"quote":
 
 - **It is for an answer that comes within days,** a week at most (#302). What the owner puts off for long is planned work: they have decided, and it goes into the project's own records and not on the board. So "For later" stays a list of what they have to answer. The agent judges that by their words; the program sets no limit of time, and nothing leaves the list by itself.
 - **It is no answer, so nothing is settled.** The ask is open under "For later", as if the owner had pressed that on the page, and they answer when they like. It wakes nobody, no session and no agent that waits. The answer does, as always.
-- **It takes a quote, a link or both,** like an answer, and neither an option nor a `record`. `"choice": "later"` stays refused.
+- **It takes a quote, a link or both,** like an answer, and neither an option nor a `record`. `"choice": "later"` stays refused. The tool and the command line take a `record` and don't send it on (#343): agents gave one, and with nothing decided it says nothing.
 - **An ask that its agent has taken back comes back with it,** in one write, so that it never stands open in between. Its version goes up by one, and it needs the version that it had as withdrawn. That was for a question of the chat, which a hook had taken off the board, and holds for any ask but such a question ([0032](0032-a-question-in-the-chat-is-answered-there.md)). With an answer it doesn't work, nor for an ask that another one has replaced. A file of it may have made room for others meanwhile (0005): the page says so in its place.
 - **What the owner has put off on the page stays as they wrote it,** and the call succeeds. So does the same call again, and nothing is written. With other words the agent's own is replaced.
 - **Refused like an answer:** once there is one (`answered`, `already_settled`), after a reopening for good, after a removal, for a proposal of a template or a rule (`only_on_page`). And for an ask that another session has put up, also one that has ended, and from a caller that names no session: `wrong_role`. That session goes by what is said to its asks.

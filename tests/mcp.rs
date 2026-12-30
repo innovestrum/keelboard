@@ -646,6 +646,68 @@ fn an_inbox_that_does_not_wait_has_everything_whatever_the_cursor() {
     }
 }
 
+#[test]
+fn an_inbox_says_what_comes_next_only_with_answers_that_can_be_settled_at_once() {
+    let board = Served::new();
+    let mut client = Session::of(&board, "engineering");
+    for id in ["gone", "again", "sure", "unsure"] {
+        client.done("push", json!({ "id": id, "ask": ask() }));
+    }
+    let by_the_owner = |id: &'static str| {
+        board.store(move |s| s.answer_ask(id, from_page(s, id, "a")).unwrap());
+    };
+    by_the_owner("again");
+    client.done("settle", json!({ "id": "again", "answerVersion": 1 }));
+    board.store(|s| {
+        s.reopen("again").unwrap();
+        s.remove("gone", None).unwrap();
+    });
+    let nothing_to_do = client.done("inbox", json!({}));
+    let kinds = nothing_to_do["asks"].as_array().unwrap().iter();
+    let mut kinds: Vec<_> = kinds.map(|ask| ask["kind"].clone()).collect();
+    kinds.sort_by_key(Value::to_string);
+    assert_eq!(kinds, ["removed", "reopened"]);
+    assert_eq!(nothing_to_do.get("next"), None);
+
+    by_the_owner("sure");
+    for call in [json!({}), json!({ "waitSeconds": 1 })] {
+        let next = client.done("inbox", call)["next"].clone();
+        let next = next.as_str().unwrap();
+        assert!(
+            next.contains("each `answerVersion`") && next.contains("`settle`"),
+            "{next}"
+        );
+    }
+    // Nobody knows who sent this one: its own `next` says to ask first, and nothing may say to settle.
+    board.answer("unsure", "a", "");
+    let inbox = client.done("inbox", json!({}));
+    let mut asks = inbox["asks"].as_array().unwrap().iter();
+    let unsure = asks.find(|ask| ask["id"] == "unsure").unwrap();
+    assert!(unsure["next"]
+        .as_str()
+        .unwrap()
+        .contains("before you settle"));
+    assert_eq!(inbox.get("next"), None);
+}
+
+/// Agents send a `record` with it, and nothing is recorded yet.
+#[test]
+fn a_later_takes_a_record_and_still_needs_the_owners_words() {
+    let board = Served::new();
+    let mut client = Session::of(&board, "engineering");
+    client.done("push", json!({ "id": "q", "ask": ask() }));
+    let mut later = json!({ "id": "q", "version": 1, "later": true, "record": "decisions.md" });
+    client.refused("relay", later.clone(), "no_evidence", "mend");
+    later["quote"] = "On Monday".into();
+    let mut chosen = later.clone();
+    chosen["choice"] = "a".into();
+    client.refused("relay", chosen, "invalid", "mend");
+    let put_off = client.done("relay", later);
+    assert_eq!(put_off["state"], "later");
+    assert_eq!(put_off["answer"]["note"], "On Monday");
+    assert_eq!(put_off["answer"].get("record"), None);
+}
+
 // ---- refusals ----
 
 #[test]

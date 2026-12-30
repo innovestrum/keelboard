@@ -10,7 +10,13 @@ impl Client {
     /// `already_settled`; only a `record` tells the caller then that the first one was its own.
     pub fn relay(&self, relayed: &Relayed) -> Result<Value> {
         let id = self.checked(&relayed.id)?;
-        let call = serde_json::to_value(relayed).expect("texts and a number are JSON");
+        // With a "later" nothing is decided yet, and the board refuses a record. Some agents send one all the same.
+        let record = relayed.record.clone().filter(|_| !relayed.later);
+        let call = Relayed {
+            record,
+            ..relayed.clone()
+        };
+        let call = serde_json::to_value(call).expect("texts and a number are JSON");
         let mut reply = self.post("relay", &call)?;
         if relayed.later {
             // The session has just said so itself, and a hook is to wait for the answer from now on.
