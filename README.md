@@ -104,7 +104,7 @@ Code the plugin sets it up for you. [All the tools, and how to connect another c
 
 You can look at its tools on Glama, a directory of MCP servers:
 
-[![keelboard on Glama: its licence, tools and upkeep, each with a grade](https://glama.ai/mcp/servers/innovestrum/keelboard/badges/score.svg)](https://glama.ai/mcp/servers/innovestrum/keelboard)
+[![keelboard's score on Glama](https://glama.ai/mcp/servers/innovestrum/keelboard/badges/score.svg)](https://glama.ai/mcp/servers/innovestrum/keelboard)
 
 ## Good to know
 
