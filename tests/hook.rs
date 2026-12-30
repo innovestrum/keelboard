@@ -1505,7 +1505,8 @@ fn a_dialog_that_ended_unheard_is_off_the_board_before_the_boards_wait_is_over()
 /// The hook of the dialog sees that it is over while the other one is still at the board. Killed, that one leaves the ask.
 #[test]
 fn the_chats_answer_is_on_the_board_before_the_dialogs_hook_takes_the_rest_back() {
-    for is_killed in [false, true] {
+    // What the owner puts off while the two are at it stays.
+    for (is_killed, is_put_off) in [(false, false), (true, false), (true, true)] {
         let board = Served::new();
         let asked = [question(COLOUR)];
         let waits = dialog(&board, board.addr, &asked);
@@ -1528,11 +1529,17 @@ fn the_chats_answer_is_on_the_board_before_the_dialogs_hook_takes_the_rest_back(
         let said = told(&asked, &json!({ "answers": { COLOUR: "Blue" } }));
         let mut ends = given(ends, &said.to_string());
         sent.recv_timeout(SOON).unwrap();
+        if is_put_off {
+            // The hook that waits has seen the end by then, and read the ask.
+            std::thread::sleep(Duration::from_secs(2));
+            says(&board, &id, Some("later"), "On Friday.");
+        }
         if is_killed {
             ends.kill().unwrap();
             ends.wait().unwrap();
             assert_eq!(ended(waits).0, Value::Null);
-            assert_eq!(statuses(&board), ["withdrawn"]);
+            let left = if is_put_off { "open" } else { "withdrawn" };
+            assert_eq!(statuses(&board), [left]);
         } else {
             assert_eq!(ended(ends).1, "");
             assert_eq!(relayed(&board, &id).0, "b");

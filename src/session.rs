@@ -671,8 +671,11 @@ impl Dialog {
             Ok(note) => Ok(Some(Dialog { note, path })),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 // Unless nothing can be noted here: then this fails as well.
-                Self::opens(id, call)?;
-                fs::remove_file(path).map(|()| None)
+                path.parent().map_or(Ok(()), make)?;
+                let tried = path.with_extension("tried");
+                File::create(&tried)?;
+                let _ = fs::remove_file(tried);
+                Ok(None)
             }
             Err(e) => Err(e),
         }
