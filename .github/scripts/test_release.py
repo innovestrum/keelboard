@@ -220,21 +220,18 @@ class Fits(unittest.TestCase):
         self.right = release.named("1.2.3", self.digests)
         self.file.write_text(self.right)
         self.in_tag = self.right.replace("Never by hand", "In other words")
-        self.marketplace = self.root / ".claude-plugin/marketplace.json"
-        self.marketplace.parent.mkdir()
-        self.hands_out("v1.2.3")
+        marketplace = self.root / ".claude-plugin/marketplace.json"
+        marketplace.parent.mkdir()
+        marketplace.write_text(json.dumps({"plugins": [{"source": {"ref": "v1.2.3"}}]}))
         for patch in (mock.patch.object(release, "ROOT", self.root), mock.patch.object(release, "gh", self.gh),
                       mock.patch.dict(os.environ, ENV)):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def hands_out(self, tag):
-        self.marketplace.write_text(json.dumps({"plugins": [{"source": {"ref": tag}}]}))
-
     def gh(self, *args):
         if args == ("api", "repos/some/where/contents/plugin/program.txt?ref=v1.2.3"):
             return json.dumps({"content": base64.encodebytes(self.in_tag.encode()).decode()})
-        self.assertIn(args, [("api", f"repos/some/where/releases/tags/{tag}") for tag in ("v1.2.3", "v0.1.0")])
+        self.assertEqual(args, ("api", "repos/some/where/releases/tags/v1.2.3"))
         return json.dumps({"assets": [{"name": name, "digest": f"sha256:{digest}"} for name, digest in self.digests.items()]})
 
     def test_takes_the_files_of_the_release_and_no_others(self):
@@ -248,11 +245,6 @@ class Fits(unittest.TestCase):
                     self.in_tag = in_tag
                     with self.assertRaisesRegex(release.Refused, f"program.txt {where} isn't right"):
                         release.fits()
-
-    def test_the_plugin_of_0_1_0_has_no_checksums(self):
-        self.hands_out("v0.1.0")
-        self.file.write_text(release.named("0.1.0", self.digests))
-        self.assertIn("names the programs of v0.1.0", release.fits())
 
 
 class Released(unittest.TestCase):

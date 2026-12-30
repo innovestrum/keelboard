@@ -157,11 +157,8 @@ def fits():
     tag = marketplace["plugins"][0]["source"]["ref"]
     assets = api(f"releases/tags/{tag}")["assets"]
     expected = named(tag.removeprefix("v"), {asset["name"]: asset["digest"].removeprefix("sha256:") for asset in assets})
-    texts = {"here": (ROOT / NAMED).read_text(encoding="utf-8")}
-    # TODO(#287): the condition goes with the second release after 0.1.0, whose plugin has no such file: until then the
-    # marketplace may have to go back to it.
-    if tag != "v0.1.0":
-        texts[f"in the tag {tag}"] = base64.b64decode(api(f"contents/{NAMED}?ref={tag}")["content"]).decode()
+    in_tag = base64.b64decode(api(f"contents/{NAMED}?ref={tag}")["content"]).decode()
+    texts = {"here": (ROOT / NAMED).read_text(encoding="utf-8"), f"in the tag {tag}": in_tag}
     for where, text in texts.items():
         if without_comments(text) != without_comments(expected):
             raise Refused(f"{NAMED} {where} isn't right for {tag}, which the marketplace hands out. It would be:\n{expected}")
