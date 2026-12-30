@@ -698,11 +698,6 @@ impl Dialog {
     }
 }
 
-/// Whether no dialog of this call is noted. Where nothing can be, that isn't known.
-pub(crate) fn is_over(id: &str, call: &str) -> bool {
-    Dialog::path(id, call).is_ok_and(|note| !note.exists())
-}
-
 /// The dialog of this call is over, or each one of the session. Whoever waits [for the end](Dialog::after_its_end) goes on
 /// once the files are dropped.
 pub(crate) fn dialogs_over(id: &str, call: Option<&str>) -> Vec<File> {

@@ -1598,6 +1598,20 @@ fn a_dialog_that_was_interrupted_while_the_board_was_away_goes_with_the_owners_n
     ended(next);
 }
 
+/// The board has the question, and nothing says that its dialog is still there.
+#[test]
+fn a_message_takes_no_dialog_off_where_nothing_can_be_noted() {
+    let board = Served::new();
+    // In the place of the folder for the notes.
+    std::fs::write(board.dir.join(".keelboard"), "").unwrap();
+    let hook = dialog(&board, board.addr, &[question(COLOUR)]);
+    let id = up(&board, 1).remove(0);
+    chat_went_on(&board, &prompt("By the way"));
+    assert_eq!(open(&board), [COLOUR]);
+    says(&board, &id, Some("a"), "");
+    assert_eq!(answers(&ended(hook).0), &json!({ COLOUR: "Red" }));
+}
+
 #[test]
 fn a_killed_hook_leaves_no_note_behind_the_end_of_the_turn() {
     let mut board = Served::new();

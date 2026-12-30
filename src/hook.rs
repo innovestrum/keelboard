@@ -32,7 +32,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::{Relayed, HOOK_PREFIX as PREFIX};
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{dialogs_over, is_over, Again, Claude, Dialog, Event, Mode, Stays};
+use crate::session::{dialogs_over, Again, Claude, Dialog, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod app;
@@ -470,7 +470,9 @@ fn end_left_over(client: &Client, mine: &Value, call: &Call) -> Result<(), Clien
     let left = mine["asks"].as_array().into_iter().flatten();
     for ask in left.filter(|ask| call.is_mine(ask)) {
         let (id, of) = (ask["id"].as_str(), ask["refs"]["call"].as_str());
-        let Some((id, _)) = id.zip(of).filter(|(_, of)| is_over(&call.session, of)) else {
+        // Where nothing can be noted, its dialog may still be there.
+        let is_over = |of| matches!(Dialog::noted(&call.session, of), Ok(None));
+        let Some((id, _)) = id.zip(of).filter(|(_, of)| is_over(of)) else {
             continue;
         };
         if !is_left(&call.session, id, ask) {
@@ -1382,21 +1384,19 @@ impl Round {
     }
 
     fn end(&self, id: &str, version: i64, reason: &str) -> Result<(), ClientError> {
-        let read = self.client.read(id)?;
+        let mut read = self.client.read(id)?;
+        let ended = self.dialog.as_ref().filter(|dialog| dialog.is_over());
+        if let Some(dialog) = ended {
+            // The hook that puts the chat's answers there goes first. What it didn't find, or couldn't end, is left.
+            dialog.after_its_end();
+            read = self.client.read(id)?;
+        }
         let mut ask = read["answer"].clone();
         ask["state"] = read["state"].clone();
-        if is_left(&self.session, id, &ask) {
-            return Ok(());
+        if !is_left(&self.session, id, &ask) {
+            let reason = ended.map_or(reason, |_| CLOSED);
+            self.client.withdraw(id, version, reason)?;
         }
-        let reason = match self.dialog.as_ref().filter(|dialog| dialog.is_over()) {
-            // The hook that puts the chat's answers there goes first. What it didn't find, or couldn't end, is left.
-            Some(dialog) => {
-                dialog.after_its_end();
-                CLOSED
-            }
-            None => reason,
-        };
-        self.client.withdraw(id, version, reason)?;
         Ok(())
     }
 }
