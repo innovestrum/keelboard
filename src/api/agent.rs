@@ -785,7 +785,7 @@ fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
     if !others.is_empty() {
         // Their ids and no more: what the owner says to them is for that session (ADR-0026).
         reply["withAnotherSession"] = others.iter().map(|id| short_id(id)).collect();
-        reply["if you go on in its place"] = "take it over".into();
+        reply["if you go on in its place"] = "take over its asks".into();
     }
     Ok(reply)
 }

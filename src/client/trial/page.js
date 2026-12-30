@@ -1,6 +1,6 @@
 "use strict";
 
-// Stands in for the owner's page around one template, in the file that `keelboard template try` writes (ADR-0017).
+// Stands in for the owner's page around one template, in the file that `keelboard manage-templates try` writes (ADR-0017).
 // The template runs in the same sandboxed frame, behind the same script. What becomes of an answer follows
 // src/page/card.js and src/page/made.js: words belong to an option, and what was made before a correction is old.
 

@@ -1,4 +1,4 @@
-//! `template try` (ADR-0017): one file that shows a template in any browser, with no board. It carries the
+//! `manage-templates try` (ADR-0017): one file that shows a template in any browser, with no board. It carries the
 //! template, the ask and its files, and a script of its own plays the page and the owner. The template runs in the
 //! same frame and behind the same script as on the board.
 
@@ -20,8 +20,9 @@ use crate::templates::document::{embedded, given, speak, Document};
 use crate::templates::file::Sheet;
 use crate::templates::{as_data, data_lacks};
 
-/// How each of these files begins: anything else under that name is the agent's and stays.
-const MARK: &str = "<!doctype html><!-- Made by `keelboard template try`";
+/// How each of these files begins, also one that was made when the command was `template try`: anything else under
+/// that name is the agent's and stays.
+const MARK: &str = "<!doctype html><!-- Made by `keelboard ";
 const PAGE: &str = include_str!("trial/page.html");
 const SCRIPT: &str = include_str!("trial/page.js");
 /// Every address in `data` begins with it, as on the board.

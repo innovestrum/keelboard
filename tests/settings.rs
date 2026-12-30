@@ -68,11 +68,11 @@ fn json_of(home: &Home, folder: &Path, args: &[&str]) -> Value {
 
 fn push(home: &Home, folder: &Path, id: &str) {
     fs::write(folder.join("ask.json"), ASK).unwrap();
-    home.well(folder, &["push", id, "ask.json"]);
+    home.well(folder, &["create-or-update-ask", id, "ask.json"]);
 }
 
 fn ids(home: &Home, folder: &Path) -> Vec<String> {
-    let mine = json_of(home, folder, &["mine"]);
+    let mine = json_of(home, folder, &["list-asks"]);
     let asks = mine["asks"].as_array().unwrap().iter();
     asks.map(|ask| ask["id"].as_str().unwrap().into()).collect()
 }
@@ -218,7 +218,7 @@ fn one_project_in_two_folders_is_left_out_and_comes_back_as_one() {
     home.well(&api, &["join", "--with", "../shop"]);
     home.well(&api, &["disconnect"]);
     assert_eq!(home.start(&shop).0, Value::Null);
-    home.refused(&shop, &["mine"]);
+    home.refused(&shop, &["list-asks"]);
     home.well(&api, &["join"]);
     assert_eq!(ids(&home, &shop).len(), 2);
     // Its folder may be gone.

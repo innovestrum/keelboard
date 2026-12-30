@@ -4,7 +4,7 @@
 - Issues: #94 (the design), #44, #66, #46, #67, #68, #69, #118, #123, #121 (building it)
 - Built so far: [both parts of #44](#order-of-building): the format, the store and its migration, the routes, what agents read, the frame, `ask`, the answer on the card and our `table`; and #66: the ready parts, the full window, `compare`, `gallery`, and the `files` of every ask drawn by `gallery`; and #46: the six commands, saved templates and their versions, and the interface's version; and #67: the wide page; and #68: the keys; and #69: `ask.labels`; and #118: rows of tiles in `gallery`, and a frame beside the text; and #123: one large picture in `gallery`; and #268: a picture for each option there
 - Changes [0007](0007-universal-board.md), [0008](0008-ask-format.md), [0009](0009-default-page-and-api.md), [0010](0010-tools-first.md), and a line each in 0004, 0005, 0011, 0014, 0015 and 0016: [what changes where](#what-changes-where)
-- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. `template` is `manage_templates` there
+- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. `template` is `manage_templates` there, and `keelboard manage-templates` on the command line ([0015](0015-command-line-for-agents.md#the-names-351), #351)
 
 ## Context
 

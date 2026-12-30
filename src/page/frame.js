@@ -38,7 +38,7 @@ const frame = (() => {
     if (root.mode === "closed") parts.closed.add(this);
     return root;
   };
-  /** Files that came in this document: that is how `keelboard template try` works without a board. */
+  /** Files that came in this document: that is how `keelboard manage-templates try` works without a board. */
   const unpacked = Object.entries(carried).map(([id, { type, base64 }]) => {
     const bytes = Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0));
     return [id, new Blob([bytes], { type })];

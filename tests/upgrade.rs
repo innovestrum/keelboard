@@ -156,7 +156,8 @@ exec '{real}' "$@"
         ask.as_object_mut().unwrap().extend(more);
         let file = format!("{id}.json");
         fs::write(self.shop.join(&file), ask.to_string()).unwrap();
-        self.home.well(&self.shop, &["push", id, &file]);
+        self.home
+            .well(&self.shop, &["create-or-update-ask", id, &file]);
     }
 
     fn shown(&self) -> Value {

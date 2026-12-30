@@ -1,5 +1,5 @@
 //! The document in which a template runs, with `ask` and the ready parts before its first line: in the frame on the
-//! owner's page ([`crate::api`]), and in the file that `template try` writes ([`crate::client`]).
+//! owner's page ([`crate::api`]), and in the file that `manage-templates try` writes ([`crate::client`]).
 
 use serde_json::{json, Map, Value};
 

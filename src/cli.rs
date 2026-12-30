@@ -481,5 +481,17 @@ mod tests {
         for name in ["serve", "Export", "-v", ""] {
             assert_eq!(parse(&[name]), Err(UsageError::Unknown(name.into())));
         }
+        // What the agents' commands were called before #351.
+        for name in [
+            "push", "inbox", "settle", "relay", "withdraw", "mine", "take", "template",
+        ] {
+            for args in [
+                &[name][..],
+                &[name, "q", "--version", "1"],
+                &[name, "--help"],
+            ] {
+                assert_eq!(parse(args), Err(UsageError::Unknown(name.into())));
+            }
+        }
     }
 }

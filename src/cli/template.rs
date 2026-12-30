@@ -1,4 +1,4 @@
-//! `template` and its six actions (ADR-0017). `guide` and `try` need no board, so they ask for no token either.
+//! `manage-templates` and its six actions (ADR-0017). `guide` and `try` need no board, so they ask for no token either.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -70,7 +70,7 @@ pub(super) fn parse(mut args: Arguments) -> Parsed {
         },
         _ => {
             return wrong(
-                "the command is: template guide | list | try <file.html> [--data <ask.json>] [--out <file>] \
+                "the command is: manage-templates guide | list | try <file.html> [--data <ask.json>] [--out <file>] \
                  | save <name> <file.html> [--data <ask.json>] [--version <n>] | read <name> [--version <n>] [--out <file>] \
                  | remove <name> --version <n>",
             )

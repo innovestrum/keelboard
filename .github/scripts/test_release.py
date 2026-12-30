@@ -261,8 +261,8 @@ class Released(unittest.TestCase):
     PROGRAM = b"""#!/bin/sh
 case "${1:-}" in
 --version) echo keelboard 9.9.9 ;;
-mine) [ -e "$KEELBOARD_DATA_DIR/up" ] && echo try-1 ;;
-push) cat >/dev/null ;;
+list-asks) [ -e "$KEELBOARD_DATA_DIR/up" ] && echo try-1 ;;
+create-or-update-ask) cat >/dev/null ;;
 *)  up="$KEELBOARD_DATA_DIR/up"
     trap 'rm "$up"; exit 0' TERM
     mkdir -p "$KEELBOARD_DATA_DIR"

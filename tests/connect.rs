@@ -27,7 +27,7 @@ fn a_project_that_was_left_out_gets_no_board_and_sends_nothing() {
     let home = Home::new();
     let (shop, other) = (home.folder("Garden Shop"), home.folder("Garden Shop 2"));
     home.connect(&shop);
-    let before = home.well(&shop, &["mine"]);
+    let before = home.well(&shop, &["list-asks"]);
     home.well(&other, &["disconnect"]);
     for event in [
         "SessionStart",
@@ -72,7 +72,7 @@ fn a_project_that_was_left_out_gets_no_board_and_sends_nothing() {
     assert!(about["instructions"].is_string() && tools > 5, "{about}");
 
     assert!(!home.0.join(".keelboard/_board").exists());
-    assert_eq!(home.well(&shop, &["mine"]), before);
+    assert_eq!(home.well(&shop, &["list-asks"]), before);
     let said = home.refused(&other, &["start"]);
     assert!(said.contains("left out of"), "{said}");
     // Without the program it is as quiet.
@@ -189,7 +189,7 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
             "{event}: {err}"
         );
     }
-    let said = home.refused(&shop, &["mine"]);
+    let said = home.refused(&shop, &["list-asks"]);
     assert!(
         said.contains("not_running") || said.contains("isn't running"),
         "{said}"
@@ -199,7 +199,7 @@ fn a_start_that_fails_is_said_and_holds_nothing_up() {
     fs::write(left_over, format!("1 {port}")).unwrap();
     // Many at once, who don't get in each other's way.
     let looks = [(); 12].map(|()| {
-        let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);
+        let mut look = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["list-asks"]);
         look.spawn().unwrap()
     });
     for look in looks {
@@ -236,7 +236,10 @@ fn a_question_goes_to_the_board_of_its_project_from_a_subfolder_and_a_worktree_t
     let ask = home.0.join("ask.json").display().to_string();
     let inside = ["Shop/src/deep", "Shop/.claude/worktrees/calm-owl"];
     for (n, folder) in inside.into_iter().enumerate() {
-        let said = home.well(&home.folder(folder), &["push", &format!("ask-{n}"), &ask]);
+        let said = home.well(
+            &home.folder(folder),
+            &["create-or-update-ask", &format!("ask-{n}"), &ask],
+        );
         assert!(said.contains(&format!("127.0.0.1:{port}/")), "{said}");
         let event = "PreToolUse";
         let (said, err) = given(home.hook(&home.folder(folder), event), &question(event));
@@ -364,7 +367,7 @@ fn a_disconnected_project_keeps_its_asks_and_stop_ends_no_other_program() {
     let shop = home.folder("Garden Shop");
     let port = home.connect(&shop);
     fs::write(shop.join("ask.json"), r#"{"title": "T", "question": "Q?"}"#).unwrap();
-    home.well(&shop, &["push", "kept", "ask.json"]);
+    home.well(&shop, &["create-or-update-ask", "kept", "ask.json"]);
     let said = home.well(&shop, &["disconnect"]);
     assert!(said.contains("`keelboard connect` gives it"), "{said}");
     assert!(!is_there(port));
@@ -395,7 +398,9 @@ fn a_board_counts_only_once_its_door_is_open() {
     // One that is at its backup, say.
     let starting = fs::File::create(&file).unwrap();
     starting.lock().unwrap();
-    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    assert!(home
+        .refused(&shop, &["list-asks"])
+        .contains("isn't running"));
     let said = home.refused(&shop, &["stop"]);
     assert!(said.contains("still starting"), "{said}");
     // Nothing is wrong, so a session that opens now is told nothing, and starts no other one.
@@ -416,7 +421,7 @@ fn a_board_counts_only_once_its_door_is_open() {
     sleep(Duration::from_millis(60));
     drop(looking);
     assert!(start.wait_with_output().unwrap().status.success());
-    home.well(&shop, &["mine"]);
+    home.well(&shop, &["list-asks"]);
     home.well(&shop, &["stop"]);
 
     // Without it nobody would find the board, so it says so and ends.
@@ -452,7 +457,7 @@ fn there_is_one_board_on_the_same_data_and_no_other_port_passes_for_the_projects
         "{said}"
     );
     assert!(is_there(port) && !is_there(other));
-    home.well(&shop, &["mine"]);
+    home.well(&shop, &["list-asks"]);
 
     // One that was killed keeps nobody out.
     let killed = Command::new("/bin/kill")
@@ -462,20 +467,24 @@ fn there_is_one_board_on_the_same_data_and_no_other_port_passes_for_the_projects
     while is_there(port) {
         sleep(Duration::from_millis(10));
     }
-    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    assert!(home
+        .refused(&shop, &["list-asks"])
+        .contains("isn't running"));
     let mut hand = by_hand();
     let mut said = String::new();
     BufReader::new(hand.stdout.as_mut().unwrap())
         .read_line(&mut said)
         .unwrap();
     assert!(said.contains("listening"), "{said}");
-    assert!(home.refused(&shop, &["mine"]).contains("isn't running"));
+    assert!(home
+        .refused(&shop, &["list-asks"])
+        .contains("isn't running"));
     let said = home.refused(&shop, &["start"]);
     assert!(said.contains(&format!("on port {other}")), "{said}");
     home.well(&shop, &["stop"]);
     assert!(hand.wait().unwrap().success());
     home.well(&shop, &["start"]);
-    home.well(&shop, &["mine"]);
+    home.well(&shop, &["list-asks"]);
 }
 
 #[test]
@@ -517,7 +526,7 @@ fn a_disconnected_folder_inside_a_connected_one_is_left_alone() {
         said.is_null() && err.contains("has left it out"),
         "{said} {err}"
     );
-    home.well(&shop, &["mine"]);
+    home.well(&shop, &["list-asks"]);
 }
 
 /// The way from Docker: `keelboard export` there, and this here.
@@ -539,7 +548,7 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     let mut push = home.command(
         &docker,
         env!("CARGO_BIN_EXE_keelboard"),
-        &["push", "moved", "ask.json"],
+        &["create-or-update-ask", "moved", "ask.json"],
     );
     assert!(push
         .env("KEELBOARD_ROLE_NAME", "new")
@@ -560,7 +569,7 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     assert!(home.refused(&shop, &["start"]).contains("left out of"));
     assert!(is_there(old), "somebody else's board was stopped");
     home.well(&shop, &["connect"]);
-    home.well(&shop, &["mine"]);
+    home.well(&shop, &["list-asks"]);
 
     let export = home.0.join("board.keelboard").display().to_string();
     // The board that the folder is connected with, without a variable.
@@ -571,7 +580,7 @@ fn a_board_moves_in_with_its_asks_from_an_export_and_one_elsewhere_can_stay_ther
     let missing = home.refused(&new, &["connect", &port, "--import", "/no/such/file"]);
     assert!(missing.contains("import"), "{missing}");
     assert!(
-        home.well(&new, &["mine"]).contains("moved"),
+        home.well(&new, &["list-asks"]).contains("moved"),
         "it lost its board"
     );
     home.refused(&new, &["connect", &url, "--import", &export]);

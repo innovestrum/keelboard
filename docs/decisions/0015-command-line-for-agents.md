@@ -7,6 +7,7 @@
 - Changed by [0021](0021-relayed-answer.md) (#145): `relay`, with `--choice`, `--quote`, `--link` and `--record`
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `--later` in `relay`
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): `--role`
+- Changed by #351 (owner, 2026-12-30, [#351](https://github.com/innovestrum/keelboard/issues/351)): the commands have [the names of the tools](#the-names-351). What this record says elsewhere of `push`, `inbox` and the others holds for them under the new names
 - Builds on: [0014](0014-agent-calls.md), [0011](0011-keys-and-sign-in.md), [0008](0008-ask-format.md). Settles the macOS build that [0002](0002-alpine-runtime-image.md) left open
 
 ## Context
@@ -21,7 +22,7 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 
 ### Commands
 
-`push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls. The board's own commands keep theirs. `keelboard --help` has the agents' part first and is all an agent needs to read.
+`push`, `inbox`, `settle`, `withdraw`, `mine`: the names of the calls, until [#351](#the-names-351). The board's own commands keep theirs. `keelboard --help` has the agents' part first and is all an agent needs to read.
 
 - **The id is an argument and the file holds only the ask,** so one file does for the draft, a correction and the final push. `-` reads standard input.
 - **`path` in place of `url`** names a file to send. The client puts `upload:<n>` there and works out the type from the file name; `type` beside `path` overrules that. In the reply, `downloads` has the paths. In `data`, `{"path": "rows.json"}` stands wherever the address is to be, and the board stores that as a text ([0017](0017-templates.md)). An object with any other field but `type` is the project's own.
@@ -38,6 +39,15 @@ Agents had the five calls as HTTP routes only. With `curl`, an agent has to coun
 - **`read` without `--out`** prints the file inside the JSON; with it, the reply says where the file is.
 - **`--out` ends in `.html`,** and a file that is there with something else in it stays (`bad_file`).
 - **`try` refuses with the board's own codes** what `save` would refuse of the file and `push` of the ask, but for the ask's `files` and the name of its template, which only a board knows.
+
+### The names (#351)
+
+A command has the name of its tool, with `-` in place of `_`: [the table](0016-mcp-server.md#the-names-346), so `keelboard read-answers` for what was `keelboard inbox`. The options, `rule`, the board's own commands and the calls over HTTP keep theirs.
+
+- **One word for one thing** is the reason: whoever reads the tools, the help, a reply and the documents meets the same name. It isn't fewer mistakes. With the whole help before it, Haiku named the right command for 24 tasks in 161 of 168 with the old names and in 164 with the new ones, Sonnet in 48 of 48 with both.
+- **No old name beside a new one,** as for the tools. An old one is refused as any unknown command is: the help on standard error, which has the new ones, and exit code 2. Hardly anybody has scripts with them yet, so it is done before 0.3.0.
+- **A rule in a client that allows a command by its name,** such as `Bash(keelboard inbox:*)`, has to be made once more.
+- **A file that `template try` wrote** is still known as one of ours, so `manage-templates try` writes it anew.
 
 ### Output
 
