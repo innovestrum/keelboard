@@ -224,7 +224,7 @@ fn read_all(files: &[Named]) -> Result<Vec<Vec<u8>>, ClientError> {
         .fold(0_u64, |n, file| n.saturating_add(file.meta.len()));
     if size > MOST_MAX_PUSH_MIB * MIB {
         return Err(ClientError::Ask(format!(
-            "/files: they take {size} bytes, and no board takes more than {MOST_MAX_PUSH_MIB} MiB in one push"
+            "/files: they take {size} bytes, and no board takes more than {MOST_MAX_PUSH_MIB} MiB in one call"
         )));
     }
     opened.into_iter().map(Opened::read).collect()

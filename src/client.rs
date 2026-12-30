@@ -797,7 +797,7 @@ impl Client {
 
     fn cursor_of(&self, inbox: &Value) -> Result<i64> {
         let cursor = inbox.get("cursor").and_then(Value::as_i64);
-        cursor.ok_or_else(|| self.no_board("its inbox has no cursor"))
+        cursor.ok_or_else(|| self.no_board("it sent no cursor"))
     }
 
     fn to_settle(&self, peeked: &Value) -> Result<u64> {

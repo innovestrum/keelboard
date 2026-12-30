@@ -18,6 +18,7 @@
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
 - Changed by #340, accepted (owner, 2026-12-30, [#340 decision](https://github.com/innovestrum/keelboard/issues/340#issuecomment-8207974054)): each tool says in plain sentences what it does and when another one is right, and its fields say what goes in. `push` has the picture's purpose in one sentence. The limit of the texts goes from 6,300 to 6,600 bytes. `since` without `waitSeconds` is no longer refused
 - Changed by #343 (owner, 2026-12-30, [#343](https://github.com/innovestrum/keelboard/issues/343)): the reply of `inbox` says [what comes next](#what-comes-next-with-an-answer-343). `relay` with `later` takes a `record` and leaves it out ([0021](0021-relayed-answer.md#put-off-elsewhere-256)). The texts stay as they are
+- Changed by #346 (owner, voice call, 2026-12-30, [#346](https://github.com/innovestrum/keelboard/issues/346)): the tools have [names of their own](#the-names-346). What this record says elsewhere of `push`, `inbox` and the others holds for them under the new names
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -69,7 +70,7 @@ Measured in the release profile on macOS arm64:
 
 ### The tools
 
-`push`, `inbox`, `settle`, `relay`, `withdraw`, `mine`, `take`, `template`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
+`push`, `inbox`, `settle`, `relay`, `withdraw`, `mine`, `take`, `template`: the names of the calls, until [#346](#the-names-346). `src/mcp/tools.json` has their texts and is the file to review.
 
 - **An agent pays for these texts in every session:** 6.6 KB for all eight, about a quarter of it for the fields of an ask, and 822 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 6,600 bytes: 300 more since #266, because in a trial every agent read the text of `push` before it made anything, and some never opened the skill, 400 more for `take` (#299), and 300 more so that the tools can be told apart (#340).
 - **`template` had to fit into the size that the first five had,** 4,800 bytes (#46). So the shapes of data for our three templates moved from `push` to its `list`, one more call for an agent that uses one; and the schemas no longer say `additionalProperties: false` nor the annotations that are the default. The server still refuses an unknown argument itself. The guide, 5 KB, comes only when asked for.
@@ -92,6 +93,28 @@ Measured in the release profile on macOS arm64:
 Two codes are the server's own: `usage` for arguments that are no call, and `busy` for a 17th call at once.
 
 - **Only `inbox` is marked as reading only:** `mine` can save files. `push` is marked as destructive, because with `version` it replaces an ask's texts and with `replaces` it withdraws one.
+
+### The names (#346)
+
+| Until 2026-12-30, and still the call | The tool |
+|---|---|
+| `push` | `create_or_update_ask` |
+| `inbox` | `read_answers` |
+| `settle` | `settle_answer` |
+| `relay` | `relay_owner_words` |
+| `withdraw` | `withdraw_ask` |
+| `mine` | `list_asks` |
+| `take` | `take_over_asks` |
+| `template` | `manage_templates` |
+
+Claude Code often shows an agent only the names first, and loads a description once the agent picks one. Asked by the names alone, among ten tools of others, which one it would load for each of 24 tasks, Haiku was right in 126 of 168 with the old names and in 164 of 168 with these; Sonnet in 47 and in 48 of 48. Five other sets were tried. The first, with `push_ask` and `relay_answer`, was no better than the old one: `push_ask` isn't taken for a correction, nor `relay_answer` for "I'll answer later".
+
+- **Only the tools have them.** On the command line and over HTTP a person or a program writes the name, and has the help or the document beside it.
+- **No old name beside a new one.** A client calls only what is in the list, so nobody would reach it. A call by one is refused as that of any unknown tool, `-32602`.
+- **A rule in a client that allows, forbids or asks about a tool by its name** has to be made once more. Hardly anybody used the tools yet, so now was the time.
+- **A text for a session with the tools** has the new names: theirs, the instructions, the hooks' lines, the skill `ask`, which sends a subagent without them to the commands in `keelboard --help`. **One that the command line prints too,** such as the guide for templates or a refusal of the board, names neither.
+- **Both limits stay.** Pointers from one tool to another went where the names now say it, and some sentences are shorter.
+- **Tried with the descriptions too** (2026-12-30): Haiku chose the right tool with the right arguments in 63 of 63 situations, and did all of relaying, correcting, withdrawing, putting off and taking over in 6 of 7 sessions. Under #340 it was 62 of 63 and 7 of 8. Sonnet had 63 of 63 and 3 of 3, before 62 of 63 and 3 of 3, with a draft in which a few words were others. A draft that said of a "later" only what the texts of #340 did had 3 of 8, so `relay_owner_words` now begins that sentence with "Also", and the instructions name it behind the "later".
 
 ### What comes next with an answer (#343)
 

@@ -84,7 +84,7 @@ pub enum Error {
     #[error("another session has taken ask {0} over, and the owner's answer goes to that one")]
     Taken(String),
     /// Without one a caller has all asks of its role, and nobody to take them from.
-    #[error("your calls name no session of Claude Code, so there is nothing to take over: inbox has all answers of your role")]
+    #[error("your calls name no session of Claude Code, so there is nothing to take over: you get all answers of your role")]
     NoSession,
     #[error("ask {id} is {status}")]
     NotOpen { id: String, status: String },
@@ -122,14 +122,14 @@ pub enum Error {
         current: i64,
         given: i64,
     },
-    #[error("a re-push of {0} must keep its createdAt")]
+    #[error("{0} sent again must keep its createdAt")]
     CreatedAtChanged(String),
     /// The older ask is closed when the new one goes up, so a correction comes too late to name one.
     #[error("a correction of {0} must keep its replaces")]
     ReplacesChanged(String),
     /// Never stored here, gone, only in asks of other roles, or an `upload:<n>` that didn't come with the
-    /// push. Which of them isn't said.
-    #[error("{id}: {field} names a file that this board doesn't have, that isn't this role's or that didn't come with the push")]
+    /// ask. Which of them isn't said.
+    #[error("{id}: {field} names a file that this board doesn't have, that isn't this role's or that didn't come with the ask")]
     UnknownFile {
         id: String,
         /// A JSON pointer, as in [`LongText`].

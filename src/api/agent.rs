@@ -748,7 +748,7 @@ async fn take(
         });
         reply["others"] = others.collect();
         reply["if these are the ones"] =
-            "take with that role, or by the id if there is none".into();
+            "take over with that role, or by the id if there is none".into();
     }
     Ok(json_response(&reply))
 }
@@ -785,7 +785,7 @@ fn list(store: &Store, by: &Asker) -> crate::Result<Value> {
     if !others.is_empty() {
         // Their ids and no more: what the owner says to them is for that session (ADR-0026).
         reply["withAnotherSession"] = others.iter().map(|id| short_id(id)).collect();
-        reply["if you go on in its place"] = "take".into();
+        reply["if you go on in its place"] = "take it over".into();
     }
     Ok(reply)
 }

@@ -473,12 +473,14 @@ pub(super) fn sweep(tx: &Transaction) -> Result<()> {
 /// Its texts are the board's, and so is what its options mean.
 pub(super) fn refuse_push(conn: &Connection, id: &str) -> Result<()> {
     let (about, change) = match find(conn, id)? {
-        Some(_) => ("a template", "template save"),
-        None if rules::proposed(conn, id)?.is_some() => ("the project's rule", "rule set"),
+        Some(_) => ("a template", "save the template again"),
+        None if rules::proposed(conn, id)?.is_some() => {
+            ("the project's rule", "change it with rule set")
+        }
         None => return Ok(()),
     };
     Err(Error::Invalid(format!(
-        "{} is about {about}: change it with {change}, or withdraw it",
+        "{} is about {about}: {change}, or withdraw it",
         short_id(id)
     )))
 }

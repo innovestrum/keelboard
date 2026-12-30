@@ -345,7 +345,7 @@ fn three_sessions_with_three_roles_and_nothing_set_have_their_own_answers_only()
     // Once each way to say it: beside the ask, in it, and on the command line.
     let ask = json!({ "title": "T", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
     let said = engineering.tool(
-        "push",
+        "create_or_update_ask",
         &json!({ "id": "q-e", "ask": ask, "role": "engineering" }),
     );
     assert_eq!(said["state"], "open", "{said}");
@@ -392,10 +392,10 @@ fn three_sessions_with_three_roles_and_nothing_set_have_their_own_answers_only()
     shop.answer("q-p");
     shop.answer("q-o");
     // The role was said once, and nothing says it now.
-    assert_eq!(ids(&engineering.tool("inbox", &json!({}))), ["q-e"]);
+    assert_eq!(ids(&engineering.tool("read_answers", &json!({}))), ["q-e"]);
     assert_eq!(product.inbox(&[]), ["q-p"]);
     assert_eq!(operations.inbox(&[]), ["q-o"]);
-    let settled = engineering.tool("settle", &json!({ "id": "q-e", "answerVersion": 1 }));
+    let settled = engineering.tool("settle_answer", &json!({ "id": "q-e", "answerVersion": 1 }));
     assert_eq!(settled["state"], "settled", "{settled}");
     let (code, refused) = product.run(&["settle", "q-o", "--answer", "1"]);
     assert_eq!((code, &refused["code"]), (3, &json!("wrong_role")));
@@ -525,22 +525,28 @@ fn a_session_with_subagents_settles_what_each_of_them_has_asked() {
     let shop = Shop::new();
     let mut claude = Claude::new(&shop, "s").seen();
     let ask = json!({ "title": "T", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
-    claude.tool("push", &json!({ "id": "before", "ask": ask }));
+    claude.tool(
+        "create_or_update_ask",
+        &json!({ "id": "before", "ask": ask }),
+    );
     for (id, role) in [("main", "engineering"), ("sub", "reviewer")] {
-        claude.tool("push", &json!({ "id": id, "ask": ask, "role": role }));
+        claude.tool(
+            "create_or_update_ask",
+            &json!({ "id": id, "ask": ask, "role": role }),
+        );
     }
     for id in ["before", "main", "sub"] {
         shop.answer(id);
     }
     assert_eq!(
-        ids(&claude.tool("inbox", &json!({}))),
+        ids(&claude.tool("read_answers", &json!({}))),
         ["before", "main", "sub"]
     );
     // Corrected without a word about the role, each keeps its own.
     let (_, one) = claude.run(&["mine", "sub"]);
     assert_eq!(one["ask"]["role"], "reviewer", "{one}");
     for id in ["before", "main", "sub"] {
-        let said = claude.tool("settle", &json!({ "id": id, "answerVersion": 1 }));
+        let said = claude.tool("settle_answer", &json!({ "id": id, "answerVersion": 1 }));
         assert_eq!(said["state"], "settled", "{said}");
     }
     // The first one is the session's.
@@ -665,7 +671,8 @@ fn a_new_session_hears_which_answers_others_have_left_and_nothing_if_there_are_n
     old.killed();
     let line = told(&new, "new", "startup");
     assert!(
-        line.contains(": answered, noted, reopened. `inbox`") && line.ends_with(": `take`."),
+        line.contains(": answered, noted, reopened. `read_answers`")
+            && line.ends_with(": `take_over_asks`."),
         "{line}"
     );
     assert!(line.contains("for your information") && !line.contains('\n'));
@@ -688,7 +695,7 @@ fn a_new_session_hears_which_answers_others_have_left_and_nothing_if_there_are_n
     assert_eq!(new.inbox(&role), ["answered", "noted"]);
     settle(&new, "answered", &["--answer", "1"]);
     settle(&new, "noted", &["--answer", "1"]);
-    assert!(told(&new, "t", "clear").contains(": reopened. `inbox`"));
+    assert!(told(&new, "t", "clear").contains(": reopened. `read_answers`"));
 }
 
 /// A session can name any board, and what comes from there is read by its agent.
@@ -711,7 +718,7 @@ fn the_line_about_what_was_left_has_ids_only_and_not_too_many() {
     let told = told["hookSpecificOutput"]["additionalContext"].as_str();
     assert!(
         told.unwrap()
-            .contains(": a, e, f, g, h and 2 more. `inbox`"),
+            .contains(": a, e, f, g, h and 2 more. `read_answers`"),
         "{told:?}"
     );
     for nothing in [r#"{"left":[]}"#, r#"{"left":"x"}"#, "{}", "[]"] {
@@ -745,7 +752,7 @@ fn a_list_of_ones_own_asks_names_those_of_the_role_that_another_session_waits_fo
     let seen = mine(&two, "engineering");
     assert_eq!(
         seen,
-        json!({ "asks": [], "withAnotherSession": ["q1"], "if you go on in its place": "take" }),
+        json!({ "asks": [], "withAnotherSession": ["q1"], "if you go on in its place": "take it over" }),
         "the answer is for the other one"
     );
     drop(one);
@@ -896,10 +903,13 @@ fn a_client_without_a_session_a_set_name_and_a_token_have_their_whole_role_as_be
         json!({ "id": "q3", "role": "Product", "ask": { "title": "T", "question": "Q?" } }),
         json!({ "id": "q3", "version": 1, "reason": "moot" }),
     ];
-    let calls = ["push", "withdraw"].iter().zip(calls).map(|(tool, given)| {
-        let params = json!({ "name": tool, "arguments": given });
-        json!({ "jsonrpc": "2.0", "id": tool, "method": "tools/call", "params": params })
-    });
+    let calls = ["create_or_update_ask", "withdraw_ask"]
+        .iter()
+        .zip(calls)
+        .map(|(tool, given)| {
+            let params = json!({ "name": tool, "arguments": given });
+            json!({ "jsonrpc": "2.0", "id": tool, "method": "tools/call", "params": params })
+        });
     let mut server = server.stdin(std::process::Stdio::piped()).spawn().unwrap();
     let mut replies = BufReader::new(server.stdout.take().unwrap()).lines();
     for call in calls {
@@ -1087,7 +1097,7 @@ fn a_server_of_another_client_takes_no_session_for_its_own() {
     let mut server = shop.home.command(&shop.folder, "/bin/sh", &["-c", &line]);
     let mut server = server.stdin(std::process::Stdio::piped()).spawn().unwrap();
     let ask = json!({ "title": "T", "question": "Q?" });
-    let params = json!({ "name": "push", "arguments": { "id": "q", "ask": ask } });
+    let params = json!({ "name": "create_or_update_ask", "arguments": { "id": "q", "ask": ask } });
     let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
     writeln!(server.stdin.as_mut().unwrap(), "{call}").unwrap();
     let mut reply = String::new();
@@ -1258,7 +1268,7 @@ fn has_answer(ids: &[&str]) -> String {
         .iter()
         .map(|id| format!(r#"Your ask "T" ({id}) has an answer on the owner's board: "A". "#));
     format!(
-        "{}`inbox` has it whole, and how it was given.",
+        "{}`read_answers` has it whole, and how it was given.",
         each.collect::<String>()
     )
 }
@@ -1289,7 +1299,7 @@ fn an_answer_to_an_ask_that_the_session_has_put_up_wakes_it_once() {
     shop.says("q", "", Via::Direct);
     goes_on(&mut hook);
     shop.says("q", "only \"small\" ones", PAGE);
-    let expected = r#"Your ask "T" (q) has an answer on the owner's board: "A (note: only \"small\" ones)". `inbox` has it whole, and how it was given."#;
+    let expected = r#"Your ask "T" (q) has an answer on the owner's board: "A (note: only \"small\" ones)". `read_answers` has it whole, and how it was given."#;
     assert_eq!(woken(hook), (true, expected.into()));
     // The page says so, though nobody listens for a moment.
     let (_, _, page) = reply(open(shop.addr(), "GET /api/board", &[]));
@@ -1319,7 +1329,7 @@ fn an_answer_about_a_new_template_wakes_the_session_that_wants_it() {
     let file = shop.home.0.join("map.html");
     fs::write(&file, r#"<!doctype html><title>map</title><script type="application/json" id="example">{"places":[]}</script><p>A map"#).unwrap();
     let save = json!({ "action": "save", "name": "map", "path": file });
-    let saved = claude.tool("template", &save);
+    let saved = claude.tool("manage_templates", &save);
     let id = saved["ask"]
         .as_str()
         .unwrap_or_else(|| panic!("{saved}"))
@@ -1369,14 +1379,14 @@ fn an_agent_that_waits_itself_or_has_read_the_answer_is_not_woken_for_it_again()
     assert_eq!(read["state"], "answered");
     assert_eq!(claude.run(&["mine", "q6"]).1["state"], "removed");
     assert_eq!(
-        claude.tool("mine", &json!({ "id": "q4" }))["state"],
+        claude.tool("list_asks", &json!({ "id": "q4" }))["state"],
         "answered"
     );
     assert_eq!(
         woken(claude.waits("s", "Stop")),
         (true, has_answer(&["q5"]))
     );
-    claude.tool("inbox", &json!({}));
+    claude.tool("read_answers", &json!({}));
     goes_on(&mut claude.waits("s", "Stop"));
 }
 
@@ -1413,7 +1423,7 @@ fn each_of_several_answers_comes_and_to_the_session_that_asked() {
     let mut hook = one.waits("s", "Stop");
     goes_on(&mut hook);
     shop.store(|s| drop(s.remove("garden-shop:a4", None).unwrap()));
-    let said = r#"The owner has taken your ask "T" (a4) off the board, which is no answer. `inbox` has it whole, and how it was given."#;
+    let said = r#"The owner has taken your ask "T" (a4) off the board, which is no answer. `read_answers` has it whole, and how it was given."#;
     assert_eq!(woken(hook), (true, said.into()));
     goes_on(&mut one.waits("s", "Stop"));
     goes_on(&mut other);
@@ -1720,7 +1730,7 @@ fn put_off(this: &str, it: &str, asks: &str) -> String {
 /// What it hears of the answer to a question of the chat that was put off. Nothing is left for it to settle.
 fn answered_later(title: &str, id: &str, words: &str) -> String {
     format!(
-        r#"Your ask "{title}" ({id}) has an answer on the owner's board: "{words}". `mine` with the id has it whole, and how it was given."#
+        r#"Your ask "{title}" ({id}) has an answer on the owner's board: "{words}". `list_asks` with the id has it whole, and how it was given."#
     )
 }
 
@@ -1952,7 +1962,7 @@ fn a_dialog_that_is_put_off_while_the_board_is_away_ends_all_the_same() {
     let (said, _) = given(after, &dialog(&[COLOUR], Some(&json!({}))));
     let told = said["hookSpecificOutput"]["additionalContext"].as_str();
     let ask = format!(r#""{COLOUR}" ({id})"#);
-    let comes = "`inbox` has theirs once it is there";
+    let comes = "`read_answers` has theirs once it is there";
     let expected = put_off("this", "it", &ask).replace("theirs wakes you", comes);
     assert_eq!(told, Some(&*expected));
 }
@@ -2155,7 +2165,7 @@ fn a_late_answer_whose_lock_got_no_reply_still_wakes_the_session() {
     assert_eq!(shop.status(&id), "settled");
 }
 
-/// The board wakes it with the words that `inbox` has the answer.
+/// The board wakes it with the words that `read_answers` has the answer.
 #[test]
 fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     let shop = Shop::new();
@@ -2165,7 +2175,10 @@ fn a_late_answer_to_a_session_that_is_opened_again_stays_in_its_inbox() {
     shop.takes(None, &id, "Blue", PAGE);
     let claude = Claude::named(&shop, "s", &json!({ "source": "resume" })).seen();
     let (is_woken, said) = woken(claude.waits("s", "SessionStart"));
-    assert!(is_woken && said.contains("`inbox` has it whole"), "{said}");
+    assert!(
+        is_woken && said.contains("`read_answers` has it whole"),
+        "{said}"
+    );
     assert_eq!(claude.inbox(&[]), [&*id]);
 
     // Changed after that, it is as in any other session, for this hook too.
@@ -2223,7 +2236,7 @@ fn an_ask_of_its_own_that_the_session_puts_off_for_the_owner_wakes_it_with_the_a
     claude.push("q", None);
     let mut hook = claude.waits("s", "Stop");
     let later = json!({ "id": "q", "version": 1, "later": true, "quote": "Tomorrow" });
-    let said = claude.tool("relay", &later);
+    let said = claude.tool("relay_owner_words", &later);
     assert_eq!(
         (&said["state"], &said["wakes"]),
         (&json!("later"), &json!(true))
@@ -2340,7 +2353,7 @@ fn a_session_that_goes_on_for_another_one_has_its_answers_and_the_old_ones_waits
     hook = old.waits("old", "Stop");
     goes_on(&mut hook);
 
-    let took = new.tool("take", &json!({ "role": "engineering" }));
+    let took = new.tool("take_over_asks", &json!({ "role": "engineering" }));
     let ask = |id: &str, state: &str| json!({ "id": id, "question": "Q?", "state": state });
     let all = [
         ask("q1", "open"),
@@ -2403,7 +2416,10 @@ fn what_a_session_cannot_take_is_refused_and_says_why() {
         let (exit, refused) = new.run(&["take", id, "--role", "engineering"]);
         assert_eq!((exit, &refused["code"]), (3, &json!(code)), "{refused}");
     }
-    assert_eq!(new.tool("take", &json!({ "ids": ["q"] }))["code"], "usage");
+    assert_eq!(
+        new.tool("take_over_asks", &json!({ "ids": ["q"] }))["code"],
+        "usage"
+    );
     assert_eq!(ids(&old.run(&["mine"]).1), ["q", "theirs", "done"]);
 }
 
@@ -2418,7 +2434,7 @@ fn a_session_that_says_another_role_than_the_old_one_hears_what_there_is() {
     old.push("plain", None);
     old.push("q", Some("engineering coordinator"));
     let others = json!([{ "id": "plain" }, { "id": "q", "role": "Engineering coordinator" }]);
-    let hint = "take with that role, or by the id if there is none";
+    let hint = "take over with that role, or by the id if there is none";
     let empty = json!({ "yours": [], "others": others, "if these are the ones": hint });
     assert_eq!(take("engineering"), empty);
     // Nor does one of its own make up for them.
@@ -2498,7 +2514,7 @@ fn a_question_of_the_chat_that_was_put_off_and_taken_is_the_new_sessions_to_sett
     goes_on(&mut waits);
     shop.takes(None, &id, "Blue", PAGE);
     let (is_woken, said) = woken(waits);
-    assert!(is_woken && said.contains("`inbox` has it"), "{said}");
+    assert!(is_woken && said.contains("`read_answers` has it"), "{said}");
     assert_eq!(new.inbox(&[]), [&*id]);
     settle(&new, &id, &["--answer", "2"]);
 }

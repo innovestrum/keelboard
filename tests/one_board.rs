@@ -207,7 +207,7 @@ fn what_a_project_brings_along_names_no_other_project() {
         .env("KEELBOARD_PROJECT_DIR", &shop)
         .env("KEELBOARD_PROJECT_NAME", "shop")
         .env("KEELBOARD_ROLE_NAME", "shop");
-    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "mine", "arguments": {} } });
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_asks", "arguments": {} } });
     let said = send(server, &format!("{call}\n"))
         .wait_with_output()
         .unwrap();
@@ -523,7 +523,7 @@ fn a_session_that_names_a_board_reaches_it_from_any_folder_and_a_token_as_the_ro
         server.env("CLAUDE_PROJECT_DIR", folder);
         server.env("CLAUDE_CODE_SESSION_ATTENDED", "0");
         server.envs(settings.iter().copied());
-        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "mine", "arguments": {} } });
+        let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "list_asks", "arguments": {} } });
         let said = send(server, &format!("{call}\n")).wait_with_output();
         String::from_utf8(said.unwrap().stdout).unwrap()
     };

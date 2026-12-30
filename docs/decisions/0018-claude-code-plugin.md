@@ -15,6 +15,7 @@
 - Changed by [0030](0030-beside-the-chat.md): a module stands beside the hooks and shows next to the chat what waits
 - [0033](0033-a-plugin-that-downloads-nothing.md) (accepted, #323): a second plugin, made out of this one, for Claude's plugin directory
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): [what a picture is for](#what-a-picture-is-for-266)
+- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. What is said here of the tools `push` and `template` is in `create_or_update_ask` and `manage_templates`
 
 ## Context
 

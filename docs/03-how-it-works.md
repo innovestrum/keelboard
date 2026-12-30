@@ -29,7 +29,7 @@ sequenceDiagram
 Three details matter:
 
 - **The owner prepares answers and sends them together.** One button on the page sends all that is prepared, and the page can do it by itself once the owner has been away for 3 minutes ([decision record 0009](decisions/0009-default-page-and-api.md#one-button-for-all-that-is-prepared-102)). The board saves them in one step, so an agent that waits is woken once. Each answer is still one line in the history, and one that is refused holds up no other.
-- **The decision is written down before the answer is settled.** If the agent stops in between, the ask is still unsettled, and the agent finds it again. If the owner changes the answer in between, `settle` is refused and brings the new one.
+- **The decision is written down before the answer is settled.** If the agent stops in between, the ask is still unsettled, and the agent finds it again. If the owner changes the answer in between, settling is refused and brings the new one.
 - **The board only has a short memory.** A settled ask stays readable for 7 days, files included. Then it goes, and the history keeps only lines saying that it was put up, answered and settled, never the question or the answer. The project's own records must hold the decision ([decision record 0012](decisions/0012-how-an-ask-ends.md)). The board's own backups, while they work, keep a deleted text for up to 8 more days ([decision record 0013](decisions/0013-backups.md)).
 
 ## The states of an ask
@@ -73,7 +73,7 @@ The answer **later** means "not now, but within days". The ask stays open, and t
 
 When the owner **reopens** a settled ask, it waits for a new answer. The old one stays visible, but the agent can't settle it again. Reopening doesn't undo what the agent has already done.
 
-**What the owner sees of it.** The page says whether an agent is listening that would be told of the answer, then that one has fetched the answer, and after `settle` that the agent has taken it on. It doesn't say when the work is done, because no agent tells the board. Asks that have ended leave the open ones for the archive, a table of what was decided, when, and where it was written down. There the owner reopens one or deletes one, several or all, after a question that says what can't be undone ([decision record 0009](decisions/0009-default-page-and-api.md#the-archive-70)).
+**What the owner sees of it.** The page says whether an agent is listening that would be told of the answer, then that one has fetched the answer, and once it is settled that the agent has taken it on. It doesn't say when the work is done, because no agent tells the board. Asks that have ended leave the open ones for the archive, a table of what was decided, when, and where it was written down. There the owner reopens one or deletes one, several or all, after a question that says what can't be undone ([decision record 0009](decisions/0009-default-page-and-api.md#the-archive-70)).
 
 ## What the board refuses
 

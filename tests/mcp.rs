@@ -244,6 +244,17 @@ fn has_sign(server: &Value) -> bool {
 
 // ---- the protocol ----
 
+const TOOLS: [&str; 8] = [
+    "create_or_update_ask",
+    "read_answers",
+    "settle_answer",
+    "relay_owner_words",
+    "withdraw_ask",
+    "list_asks",
+    "take_over_asks",
+    "manage_templates",
+];
+
 #[test]
 fn a_handshake_agrees_on_a_version_both_sides_know() {
     let board = Served::new();
@@ -272,10 +283,10 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
             "{asked}"
         );
         let instructions = about["instructions"].as_str().unwrap();
-        assert!(instructions.contains("into the project, `settle`, act"));
+        assert!(instructions.contains("into the project, `settle_answer`, act"));
         assert!(instructions.contains("a line: its topic, its link"));
         // In these words agents keep to it (ADR-0032).
-        assert!(instructions.contains("only have to decide: `push` it, with options"));
+        assert!(instructions.contains("only have to decide: `create_or_update_ask`, with options"));
         let step = "end your message in the chat with a question, 👉 before it";
         assert!(instructions.contains(step));
         assert!(instructions.contains("No 👉 where words alone answer."));
@@ -283,12 +294,9 @@ fn a_handshake_agrees_on_a_version_both_sides_know() {
         assert_eq!(client.request("ping", json!({}))["result"], json!({}));
         let tools = client.request("tools/list", json!({}));
         let names = tools["result"]["tools"].as_array().unwrap().iter();
-        assert_eq!(
-            names.map(|tool| &tool["name"]).collect::<Vec<_>>(),
-            ["push", "inbox", "settle", "relay", "withdraw", "mine", "take", "template"]
-        );
+        assert_eq!(names.map(|tool| &tool["name"]).collect::<Vec<_>>(), TOOLS);
         assert_eq!(tools["result"].get("resultType"), None, "{asked}");
-        assert_eq!(client.done("mine", json!({})), json!({ "asks": [] }));
+        assert_eq!(client.done("list_asks", json!({})), json!({ "asks": [] }));
     }
 }
 
@@ -304,7 +312,7 @@ fn a_request_that_says_its_version_needs_no_handshake() {
     for (method, params) in [
         ("server/discover", json!({ "_meta": meta })),
         ("tools/list", json!({ "_meta": meta })),
-        ("tools/call", json!({ "_meta": meta, "name": "mine" })),
+        ("tools/call", json!({ "_meta": meta, "name": "list_asks" })),
     ] {
         let reply = client.request(method, params);
         let result = &reply["result"];
@@ -398,7 +406,7 @@ fn a_wrong_request_is_refused_by_its_id_and_a_notification_never() {
             -32602,
         ),
         (
-            r#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"mine","arguments":[]}}"#,
+            r#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"list_asks","arguments":[]}}"#,
             -32602,
         ),
     ] {
@@ -413,7 +421,7 @@ fn a_wrong_request_is_refused_by_its_id_and_a_notification_never() {
     // Nobody is answered here: notifications, a reply to nothing, an empty line.
     for line in [
         r#"{"jsonrpc":"2.0","method":"notifications/roots/list_changed"}"#,
-        r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"mine"}}"#,
+        r#"{"jsonrpc":"2.0","method":"tools/call","params":{"name":"list_asks"}}"#,
         r#"{"jsonrpc":"2.0","method":"notifications/cancelled"}"#,
         r#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":77}}"#,
         r#"{"jsonrpc":"2.0","id":3,"result":{}}"#,
@@ -424,6 +432,21 @@ fn a_wrong_request_is_refused_by_its_id_and_a_notification_never() {
         client.line(line.as_bytes());
     }
     assert_eq!(client.request("ping", json!({}))["result"], json!({}));
+}
+
+/// By an old name one tool ran in the place of another, if this let it through.
+#[test]
+fn a_call_by_an_old_name_is_refused_as_one_of_an_unknown_tool() {
+    let board = Served::new();
+    let mut client = Session::of(&board, "engineering");
+    let old = [
+        "push", "inbox", "settle", "relay", "withdraw", "mine", "take", "template",
+    ];
+    for name in old {
+        let reply = client.request("tools/call", json!({ "name": name, "arguments": {} }));
+        assert_eq!(reply["error"]["code"], -32602, "{name}: {reply}");
+        assert_eq!(reply["error"]["message"], "there is no such tool", "{name}");
+    }
 }
 
 // ---- the round ----
@@ -437,7 +460,10 @@ fn a_draft_with_a_picture_is_reviewed_corrected_and_published() {
     let mut eng = Session::of(&board, "engineering");
     let mut draft = showing(json!([{ "name": "Now", "path": shot }]));
     draft["status"] = json!("draft");
-    let up = eng.done("push", json!({ "id": "look", "ask": draft }));
+    let up = eng.done(
+        "create_or_update_ask",
+        json!({ "id": "look", "ask": draft }),
+    );
     assert_eq!(
         up,
         json!({ "id": "look", "version": 1, "state": "draft", "long": [] })
@@ -445,7 +471,7 @@ fn a_draft_with_a_picture_is_reviewed_corrected_and_published() {
 
     let mut product = Session::of(&board, "product");
     let review = board.dir.join("review");
-    let read = product.done("mine", json!({ "id": "look", "dir": review }));
+    let read = product.done("list_asks", json!({ "id": "look", "dir": review }));
     assert_eq!(read["ask"]["title"], ask()["title"]);
     let saved = read["saved"][0]["path"].as_str().unwrap();
     assert!(saved.starts_with(review.to_str().unwrap()), "{saved}");
@@ -455,23 +481,26 @@ fn a_draft_with_a_picture_is_reviewed_corrected_and_published() {
     let mut better = read["ask"].clone();
     better["title"] = json!("Better");
     let better = eng.done(
-        "push",
+        "create_or_update_ask",
         json!({ "id": "look", "ask": better, "version": 1, "publish": null }),
     );
     assert_eq!(better["version"], 2);
     let publish = json!({ "id": "look", "publish": true, "version": 2 });
-    assert_eq!(eng.done("push", publish)["state"], "open");
+    assert_eq!(eng.done("create_or_update_ask", publish)["state"], "open");
 }
 
 #[test]
 fn an_ask_is_waited_for_and_settled_and_another_one_withdrawn() {
     let board = Served::new();
     let mut eng = Session::of(&board, "engineering");
-    eng.done("push", json!({ "id": "look", "ask": ask() }));
-    let nothing = eng.done("inbox", json!({}));
+    eng.done(
+        "create_or_update_ask",
+        json!({ "id": "look", "ask": ask() }),
+    );
+    let nothing = eng.done("read_answers", json!({}));
     assert_eq!(nothing, json!({ "cursor": 0, "asks": [] }));
 
-    let wait = eng.begin_tool("inbox", json!({ "waitSeconds": 50, "since": 0 }));
+    let wait = eng.begin_tool("read_answers", json!({ "waitSeconds": 50, "since": 0 }));
     // It has got to the board, or it finds the answer there: both are right.
     std::thread::sleep(Duration::from_millis(300));
     board.answer("look", "a", "Only small ones.");
@@ -480,16 +509,22 @@ fn an_ask_is_waited_for_and_settled_and_another_one_withdrawn() {
     let news = told(&news).json;
     assert_eq!(news["asks"][0]["note"], "Only small ones.");
     let settle = json!({ "id": "look", "answerVersion": 1, "record": "docs/12.md" });
-    let settled = eng.done("settle", settle);
+    let settled = eng.done("settle_answer", settle);
     assert_eq!(settled["state"], "settled");
     assert_eq!(settled["answer"]["record"], "docs/12.md");
     assert_eq!(settled.get("ask"), None, "the agent has just read it");
-    assert_eq!(eng.done("mine", json!({}))["asks"][0]["state"], "settled");
+    assert_eq!(
+        eng.done("list_asks", json!({}))["asks"][0]["state"],
+        "settled"
+    );
 
-    eng.done("push", json!({ "id": "chat", "ask": ask() }));
+    eng.done(
+        "create_or_update_ask",
+        json!({ "id": "chat", "ask": ask() }),
+    );
     let relay =
         json!({ "id": "chat", "version": 1, "choice": "b", "quote": "Drop them", "link": null });
-    let relayed = eng.done("relay", relay.clone());
+    let relayed = eng.done("relay_owner_words", relay.clone());
     assert_eq!(
         relayed["answer"]["via"],
         json!({ "kind": "relayed", "role": "engineering" })
@@ -498,19 +533,25 @@ fn an_ask_is_waited_for_and_settled_and_another_one_withdrawn() {
         (&relayed["state"], relayed.get("ask")),
         (&json!("settled"), None)
     );
-    eng.refused("relay", relay, "already_settled", "read code");
+    eng.refused("relay_owner_words", relay, "already_settled", "read code");
     let mut several = ask();
     several["several"] = true.into();
-    eng.done("push", json!({ "id": "many", "ask": several }));
+    eng.done(
+        "create_or_update_ask",
+        json!({ "id": "many", "ask": several }),
+    );
     let relay = json!({ "id": "many", "version": 1, "choices": ["b", "a"], "quote": "both" });
     let odd = json!({ "id": "many", "version": 1, "choices": "ab", "quote": "both" });
-    eng.refused("relay", odd, "usage", "mend");
-    let relayed = eng.done("relay", relay);
+    eng.refused("relay_owner_words", odd, "usage", "mend");
+    let relayed = eng.done("relay_owner_words", relay);
     assert_eq!(relayed["answer"]["choices"], json!(["a", "b"]));
 
-    eng.done("push", json!({ "id": "moot", "ask": ask() }));
+    eng.done(
+        "create_or_update_ask",
+        json!({ "id": "moot", "ask": ask() }),
+    );
     let withdraw = json!({ "id": "moot", "version": 1, "reason": "Found it." });
-    assert_eq!(eng.done("withdraw", withdraw)["state"], "withdrawn");
+    assert_eq!(eng.done("withdraw_ask", withdraw)["state"], "withdrawn");
     assert!(
         !board.dir.join("data").exists(),
         "the server opened a store"
@@ -527,22 +568,27 @@ fn a_path_is_absolute_or_it_is_refused() {
     for path in ["shot.png", "./shot.png", "../shot.png", "~/shot.png", ""] {
         let ask =
             showing(json!([{ "name": "n", "url": "/_blob/0" }, { "name": "n", "path": path }]));
-        let refusal = client.refused("push", json!({ "id": "q", "ask": ask }), "usage", "mend");
+        let refusal = client.refused(
+            "create_or_update_ask",
+            json!({ "id": "q", "ask": ask }),
+            "usage",
+            "mend",
+        );
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains("/files/1/path"), "{message}");
         let mut inside = showing(json!([]));
         inside["data"] = json!({ "beds": [{ "photo": { "path": path } }] });
         let push = json!({ "id": "q", "ask": inside });
-        let refusal = client.refused("push", push, "usage", "mend");
+        let refusal = client.refused("create_or_update_ask", push, "usage", "mend");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains("/data"), "{message}");
         let read = json!({ "id": "q", "dir": path });
-        client.refused("mine", read, "usage", "mend");
+        client.refused("list_asks", read, "usage", "mend");
     }
     assert!(proxy.seen().is_empty(), "something was sent");
     let nowhere = showing(json!([{ "name": "n", "path": board.dir.join("no.png") }]));
     client.refused(
-        "push",
+        "create_or_update_ask",
         json!({ "id": "q", "ask": nowhere }),
         "bad_file",
         "mend",
@@ -562,7 +608,7 @@ fn a_file_with_a_key_of_the_board_in_it_is_not_sent() {
         let mut draft = showing(json!([{ "name": "n", "path": board.dir.join(file) }]));
         draft["status"] = json!("draft");
         let push = json!({ "id": "q", "ask": draft });
-        let refusal = client.refused("push", push, "bad_file", "mend");
+        let refusal = client.refused("create_or_update_ask", push, "bad_file", "mend");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains("it wasn't sent"), "{message}");
     }
@@ -590,7 +636,7 @@ fn an_ask_goes_up_from_its_file_as_it_would_from_the_call() {
         (json!([ask()]).to_string(), "bad_ask", "a JSON object"),
     ] {
         fs::write(&file, text).unwrap();
-        let refusal = client.refused("push", push.clone(), code, "mend");
+        let refusal = client.refused("create_or_update_ask", push.clone(), code, "mend");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains(why), "{message}");
     }
@@ -609,19 +655,19 @@ fn an_ask_goes_up_from_its_file_as_it_would_from_the_call() {
         // A pipe in its place would hold up every push after it.
         (json!({ "id": "q", "askPath": "/dev/null" }), "bad_file"),
     ] {
-        client.refused("push", call, code, "mend");
+        client.refused("create_or_update_ask", call, code, "mend");
     }
     assert!(proxy.seen().is_empty(), "something was sent");
 
-    let up = client.done("push", push.clone());
+    let up = client.done("create_or_update_ask", push.clone());
     assert_eq!((&up["version"], &up["state"]), (&json!(1), &json!("open")));
     assert_eq!(up.get("unchanged"), None);
-    let again = client.done("push", push);
+    let again = client.done("create_or_update_ask", push);
     assert_eq!(
         (&again["version"], &again["unchanged"]),
         (&json!(1), &json!(true))
     );
-    let read = client.done("mine", json!({ "id": "q" }));
+    let read = client.done("list_asks", json!({ "id": "q" }));
     assert_eq!(read["ask"]["question"], ask()["question"]);
     assert_eq!(board.store(|s| s.blobs().unwrap().len()), 1);
 }
@@ -631,9 +677,9 @@ fn an_ask_goes_up_from_its_file_as_it_would_from_the_call() {
 fn an_inbox_that_does_not_wait_has_everything_whatever_the_cursor() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
     board.answer("q", "a", "");
-    let all = client.done("inbox", json!({}));
+    let all = client.done("read_answers", json!({}));
     assert_eq!(all["asks"][0]["id"], "q");
     let last = all["cursor"].as_i64().unwrap();
     for since in [0, last, last + 7] {
@@ -641,7 +687,7 @@ fn an_inbox_that_does_not_wait_has_everything_whatever_the_cursor() {
             json!({ "since": since }),
             json!({ "since": since, "waitSeconds": 0 }),
         ] {
-            assert_eq!(client.done("inbox", call.clone()), all, "{call}");
+            assert_eq!(client.done("read_answers", call.clone()), all, "{call}");
         }
     }
 }
@@ -651,18 +697,21 @@ fn an_inbox_says_what_comes_next_only_with_answers_that_can_be_settled_at_once()
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
     for id in ["gone", "again", "sure", "unsure"] {
-        client.done("push", json!({ "id": id, "ask": ask() }));
+        client.done("create_or_update_ask", json!({ "id": id, "ask": ask() }));
     }
     let by_the_owner = |id: &'static str| {
         board.store(move |s| s.answer_ask(id, from_page(s, id, "a")).unwrap());
     };
     by_the_owner("again");
-    client.done("settle", json!({ "id": "again", "answerVersion": 1 }));
+    client.done(
+        "settle_answer",
+        json!({ "id": "again", "answerVersion": 1 }),
+    );
     board.store(|s| {
         s.reopen("again").unwrap();
         s.remove("gone", None).unwrap();
     });
-    let nothing_to_do = client.done("inbox", json!({}));
+    let nothing_to_do = client.done("read_answers", json!({}));
     let kinds = nothing_to_do["asks"].as_array().unwrap().iter();
     let mut kinds: Vec<_> = kinds.map(|ask| ask["kind"].clone()).collect();
     kinds.sort_by_key(Value::to_string);
@@ -671,16 +720,16 @@ fn an_inbox_says_what_comes_next_only_with_answers_that_can_be_settled_at_once()
 
     by_the_owner("sure");
     for call in [json!({}), json!({ "waitSeconds": 1 })] {
-        let next = client.done("inbox", call)["next"].clone();
+        let next = client.done("read_answers", call)["next"].clone();
         let next = next.as_str().unwrap();
         assert!(
-            next.contains("each `answerVersion`") && next.contains("`settle`"),
+            next.contains("each `answerVersion`") && next.contains("`settle_answer`"),
             "{next}"
         );
     }
     // Nobody knows who sent this one: its own `next` says to ask first, and nothing may say to settle.
     board.answer("unsure", "a", "");
-    let inbox = client.done("inbox", json!({}));
+    let inbox = client.done("read_answers", json!({}));
     let mut asks = inbox["asks"].as_array().unwrap().iter();
     let unsure = asks.find(|ask| ask["id"] == "unsure").unwrap();
     assert!(unsure["next"]
@@ -695,14 +744,14 @@ fn an_inbox_says_what_comes_next_only_with_answers_that_can_be_settled_at_once()
 fn a_later_takes_a_record_and_still_needs_the_owners_words() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
     let mut later = json!({ "id": "q", "version": 1, "later": true, "record": "decisions.md" });
-    client.refused("relay", later.clone(), "no_evidence", "mend");
+    client.refused("relay_owner_words", later.clone(), "no_evidence", "mend");
     later["quote"] = "On Monday".into();
     let mut chosen = later.clone();
     chosen["choice"] = "a".into();
-    client.refused("relay", chosen, "invalid", "mend");
-    let put_off = client.done("relay", later);
+    client.refused("relay_owner_words", chosen, "invalid", "mend");
+    let put_off = client.done("relay_owner_words", later);
     assert_eq!(put_off["state"], "later");
     assert_eq!(put_off["answer"]["note"], "On Monday");
     assert_eq!(put_off["answer"].get("record"), None);
@@ -718,48 +767,70 @@ fn arguments_that_are_no_call_are_refused_here_and_repeated_nowhere() {
     let proxy = Proxy::new(board.addr, |_, _| Act::Pass);
     let mut client = Session::via(&board, &proxy);
     for (tool, arguments) in [
-        ("push", json!({})),
-        ("push", json!({ "id": "q" })),
-        ("push", json!({ "id": "q", "ask": ask().to_string() })),
-        ("push", json!({ "id": "q", "ask": ask(), "version": "1" })),
+        ("create_or_update_ask", json!({})),
+        ("create_or_update_ask", json!({ "id": "q" })),
         (
-            "push",
+            "create_or_update_ask",
+            json!({ "id": "q", "ask": ask().to_string() }),
+        ),
+        (
+            "create_or_update_ask",
+            json!({ "id": "q", "ask": ask(), "version": "1" }),
+        ),
+        (
+            "create_or_update_ask",
             json!({ "id": "q", "ask": ask(), "publish": true, "version": 1 }),
         ),
-        ("push", json!({ "id": "q", "publish": true })),
-        ("push", json!({ "ask": ask() })),
-        ("inbox", json!({ "since": -1 })),
-        ("inbox", json!({ "waitSeconds": 51 })),
-        ("inbox", json!({ "waitSeconds": i64::MAX })),
-        ("inbox", json!({ "waitSeconds": -1 })),
-        ("inbox", json!({ "wait": 5 })),
-        // Any of these could be meant as the settling of an answer, and none may take note of a removal.
-        ("settle", json!({ "id": "q" })),
-        ("settle", json!({ "id": "q", "answer_version": 1 })),
-        ("settle", json!({ "id": "q", "answerVersion": null })),
         (
-            "settle",
+            "create_or_update_ask",
+            json!({ "id": "q", "publish": true }),
+        ),
+        ("create_or_update_ask", json!({ "ask": ask() })),
+        ("read_answers", json!({ "since": -1 })),
+        ("read_answers", json!({ "waitSeconds": 51 })),
+        ("read_answers", json!({ "waitSeconds": i64::MAX })),
+        ("read_answers", json!({ "waitSeconds": -1 })),
+        ("read_answers", json!({ "wait": 5 })),
+        // Any of these could be meant as the settling of an answer, and none may take note of a removal.
+        ("settle_answer", json!({ "id": "q" })),
+        ("settle_answer", json!({ "id": "q", "answer_version": 1 })),
+        ("settle_answer", json!({ "id": "q", "answerVersion": null })),
+        (
+            "settle_answer",
             json!({ "id": "q", "answerVersion": 1, "removed": true }),
         ),
-        ("settle", json!({ "id": "q", "removed": false })),
-        ("settle", json!({ "id": "q", "removed": "true" })),
-        ("relay", json!({ "id": "q", "quote": "yes" })),
-        ("relay", json!({ "id": "q", "version": 1, "note": "yes" })),
-        ("withdraw", json!({ "id": "q", "version": 1 })),
-        ("mine", json!({ "dir": "/tmp" })),
-        ("mine", json!({ "id": 7 })),
-        ("mine", json!({ token: token })),
+        ("settle_answer", json!({ "id": "q", "removed": false })),
+        ("settle_answer", json!({ "id": "q", "removed": "true" })),
+        ("relay_owner_words", json!({ "id": "q", "quote": "yes" })),
+        (
+            "relay_owner_words",
+            json!({ "id": "q", "version": 1, "note": "yes" }),
+        ),
+        ("withdraw_ask", json!({ "id": "q", "version": 1 })),
+        ("list_asks", json!({ "dir": "/tmp" })),
+        ("list_asks", json!({ "id": 7 })),
+        ("list_asks", json!({ token: token })),
     ] {
         let refusal = client.refused(tool, arguments, "usage", "mend");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.starts_with(tool), "{message}");
     }
     // A token where an id or a path belongs. `Session` looks for it in every reply.
-    client.refused("mine", json!({ "id": token }), "bad_ask", "mend");
+    client.refused("list_asks", json!({ "id": token }), "bad_ask", "mend");
     let path = format!("/{token}.png");
     let ask = showing(json!([{ "name": "n", "path": path }]));
-    client.refused("push", json!({ "id": "q", "ask": ask }), "bad_file", "mend");
-    client.refused("mine", json!({ "id": "q", "dir": token }), "usage", "mend");
+    client.refused(
+        "create_or_update_ask",
+        json!({ "id": "q", "ask": ask }),
+        "bad_file",
+        "mend",
+    );
+    client.refused(
+        "list_asks",
+        json!({ "id": "q", "dir": token }),
+        "usage",
+        "mend",
+    );
     client.request("tools/call", json!({ "name": token }));
     client.request(token, json!({}));
     assert!(proxy.seen().is_empty(), "something was sent");
@@ -772,30 +843,38 @@ fn a_refusal_of_the_board_comes_with_its_code_what_it_brings_and_what_to_do() {
     let mut long = ask();
     long["title"] = json!("x".repeat(901));
     let push = json!({ "id": "q", "ask": long });
-    let refusal = client.refused("push", push, "too_long", "mend the call");
+    let refusal = client.refused("create_or_update_ask", push, "too_long", "mend the call");
     assert_eq!(refusal["texts"][0]["limit"], 900);
 
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
     let settle = |version: i64| json!({ "id": "q", "answerVersion": version });
-    client.refused("settle", settle(1), "not_answered", "read code");
+    client.refused("settle_answer", settle(1), "not_answered", "read code");
     board.answer("q", "a", "");
     board.answer("q", "b", "Changed my mind.");
-    let moved = client.refused("settle", settle(1), "answer_moved", "answer if it is there");
+    let moved = client.refused(
+        "settle_answer",
+        settle(1),
+        "answer_moved",
+        "answer if it is there",
+    );
     assert_eq!(moved["answer"]["answerVersion"], 2);
     assert_eq!(moved["answer"]["note"], "Changed my mind.");
     let withdraw = json!({ "id": "q", "version": 1, "reason": "moot" });
-    client.refused("withdraw", withdraw, "answered", "read code");
-    client.done("settle", settle(2));
-    client.refused("settle", settle(2), "already_settled", "read code");
+    client.refused("withdraw_ask", withdraw, "answered", "read code");
+    client.done("settle_answer", settle(2));
+    client.refused("settle_answer", settle(2), "already_settled", "read code");
 
-    client.done("push", json!({ "id": "gone", "ask": ask() }));
+    client.done(
+        "create_or_update_ask",
+        json!({ "id": "gone", "ask": ask() }),
+    );
     board.store(|s| s.remove("gone", None).unwrap());
     let settle = json!({ "id": "gone", "answerVersion": 1 });
-    client.refused("settle", settle, "removed", "read code");
-    client.done("settle", json!({ "id": "gone", "removed": true }));
+    client.refused("settle_answer", settle, "removed", "read code");
+    client.done("settle_answer", json!({ "id": "gone", "removed": true }));
 
     let mut product = Session::of(&board, "product");
-    product.refused("mine", json!({ "id": "q" }), "wrong_role", "read code");
+    product.refused("list_asks", json!({ "id": "q" }), "wrong_role", "read code");
 
     let failing = Proxy::new(board.addr, |_, _| {
         says(
@@ -804,18 +883,18 @@ fn a_refusal_of_the_board_comes_with_its_code_what_it_brings_and_what_to_do() {
         )
     });
     let mut client = Session::via(&board, &failing);
-    client.refused("mine", json!({}), "internal", "tell the owner");
+    client.refused("list_asks", json!({}), "internal", "tell the owner");
     let older = Proxy::new(board.addr, |_, _| Act::Rename("/inbox", "/not-yet"));
     let mut client = Session::via(&board, &older);
-    client.refused("inbox", json!({}), "unknown_call", "a person");
+    client.refused("read_answers", json!({}), "unknown_call", "a person");
 }
 
-/// Only the agent can tell whether it was its own `settle` that worked, or that of another session.
+/// Only the agent can tell whether it was its own call that worked, or that of another session.
 #[test]
 fn a_settle_whose_reply_was_lost_says_that_it_was_sent_again() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
     board.answer("q", "a", "");
     let cut = Proxy::new(board.addr, |n, _| match n {
         0 => Act::Cut(30),
@@ -823,7 +902,7 @@ fn a_settle_whose_reply_was_lost_says_that_it_was_sent_again() {
     });
     let mut client = Session::via(&board, &cut);
     let settle = json!({ "id": "q", "answerVersion": 1, "record": "docs/12.md" });
-    let locked = client.refused("settle", settle, "already_settled", "read code");
+    let locked = client.refused("settle_answer", settle, "already_settled", "read code");
     assert_eq!(locked["resent"], true);
     assert_eq!(locked["record"], "docs/12.md");
 }
@@ -848,7 +927,7 @@ fn a_server_without_a_usable_token_starts_and_says_so() {
         client.request("initialize", json!({ "protocolVersion": "2025-11-25" }));
         let tools = client.request("tools/list", json!({}));
         assert_eq!(tools["result"]["tools"].as_array().unwrap().len(), 8);
-        let refusal = client.refused("inbox", json!({}), code, "a person");
+        let refusal = client.refused("read_answers", json!({}), code, "a person");
         let message = refusal["message"].as_str().unwrap();
         assert!(message.contains(hint), "{message}");
     };
@@ -888,19 +967,19 @@ fn a_server_without_a_usable_token_starts_and_says_so() {
 fn a_token_that_ends_is_refused_and_its_successor_counts_at_once() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
-    client.done("mine", json!({}));
+    client.done("list_asks", json!({}));
     let mut access = Access::open(&board.dir.join("board")).unwrap();
     let role = Role::new("engineering").unwrap();
-    let wait = client.begin_tool("inbox", json!({ "waitSeconds": 50 }));
+    let wait = client.begin_tool("read_answers", json!({ "waitSeconds": 50 }));
     std::thread::sleep(Duration::from_millis(300));
     let next = access.new_role_token(&role).unwrap();
     let ended = client.next();
     assert_eq!(ended["id"], wait);
     assert_eq!(told(&ended).json["code"], "no_token");
-    client.refused("mine", json!({}), "no_token", "a person");
+    client.refused("list_asks", json!({}), "no_token", "a person");
     client.secrets.push(next.reveal()[4..].to_owned());
     fs::write(board.dir.join("engineering"), next.reveal()).unwrap();
-    client.done("mine", json!({}));
+    client.done("list_asks", json!({}));
 }
 
 #[test]
@@ -909,12 +988,12 @@ fn a_board_that_is_down_is_said_and_one_that_is_back_is_used() {
     board.stop();
     let mut client = Session::of(&board, "engineering");
     let later = "the same call again, later";
-    client.refused("inbox", json!({}), "unreachable", later);
+    client.refused("read_answers", json!({}), "unreachable", later);
     board.start();
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
 
     // A restart during a wait.
-    let wait = client.begin_tool("inbox", json!({ "waitSeconds": 50 }));
+    let wait = client.begin_tool("read_answers", json!({ "waitSeconds": 50 }));
     std::thread::sleep(Duration::from_millis(300));
     board.stop();
     std::thread::sleep(Duration::from_secs(1));
@@ -934,18 +1013,18 @@ fn a_cancelled_wait_gets_no_reply_and_others_go_on_meanwhile() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
     let wait = json!({ "waitSeconds": 3 });
-    let cancelled = client.begin_tool("inbox", wait.clone());
-    client.done("push", json!({ "id": "q", "ask": ask() }));
+    let cancelled = client.begin_tool("read_answers", wait.clone());
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": ask() }));
     client.cancel(cancelled);
     // Its id is free again, and the old wait ends before the new one.
     std::thread::sleep(Duration::from_millis(1500));
     client.asked = cancelled - 1;
     let started = Instant::now();
-    let reused = client.begin_tool("inbox", wait);
+    let reused = client.begin_tool("read_answers", wait);
     assert_eq!(client.next()["id"], reused);
     assert!(started.elapsed() > Duration::from_secs(2), "the old reply");
     client.asked += 1;
-    client.done("mine", json!({}));
+    client.done("list_asks", json!({}));
 }
 
 /// Two pushes hold their files in memory one after the other, so the second one waits here.
@@ -957,12 +1036,23 @@ fn a_push_that_is_cancelled_before_its_turn_does_nothing() {
         Act::Pass
     });
     let mut client = Session::via(&board, &slow);
-    let first = client.begin_tool("push", json!({ "id": "first", "ask": ask() }));
+    let first = client.begin_tool(
+        "create_or_update_ask",
+        json!({ "id": "first", "ask": ask() }),
+    );
     std::thread::sleep(Duration::from_millis(300));
-    let second = client.begin_tool("push", json!({ "id": "second", "ask": ask() }));
+    let second = client.begin_tool(
+        "create_or_update_ask",
+        json!({ "id": "second", "ask": ask() }),
+    );
     client.cancel(second);
     assert_eq!(client.next()["id"], first);
-    client.refused("mine", json!({ "id": "second" }), "not_found", "read code");
+    client.refused(
+        "list_asks",
+        json!({ "id": "second" }),
+        "not_found",
+        "read code",
+    );
 }
 
 #[test]
@@ -971,11 +1061,11 @@ fn one_call_too_many_is_refused_and_so_is_an_id_in_use() {
     let mut client = Session::of(&board, "engineering");
     let wait = json!({ "waitSeconds": 4 });
     let waits: Vec<u64> = (0..16)
-        .map(|_| client.begin_tool("inbox", wait.clone()))
+        .map(|_| client.begin_tool("read_answers", wait.clone()))
         .collect();
-    client.refused("mine", json!({}), "busy", "later");
+    client.refused("list_asks", json!({}), "busy", "later");
     client.asked = waits[3] - 1;
-    let twice = client.request("tools/call", json!({ "name": "mine" }));
+    let twice = client.request("tools/call", json!({ "name": "list_asks" }));
     assert_eq!(twice["error"]["code"], -32600, "{twice}");
     client.asked = 100;
     assert_eq!(client.request("ping", json!({}))["result"], json!({}));
@@ -985,19 +1075,22 @@ fn one_call_too_many_is_refused_and_so_is_an_id_in_use() {
         .collect();
     replies.sort_unstable();
     assert_eq!(replies, waits, "each one reply");
-    client.done("mine", json!({}));
+    client.done("list_asks", json!({}));
 }
 
 #[test]
 fn a_client_that_is_gone_takes_the_server_with_it() {
     let board = Served::new();
     let mut client = Session::of(&board, "engineering");
-    client.begin_tool("inbox", json!({ "waitSeconds": 50 }));
+    client.begin_tool("read_answers", json!({ "waitSeconds": 50 }));
     client.end();
 
     // What was asked for last is still done and answered.
     let mut client = Session::of(&board, "engineering");
-    client.begin_tool("push", json!({ "id": "last", "ask": ask() }));
+    client.begin_tool(
+        "create_or_update_ask",
+        json!({ "id": "last", "ask": ask() }),
+    );
     drop(client.input.take());
     assert_eq!(told(&client.next()).json["state"], "open");
     client.end();
@@ -1042,21 +1135,23 @@ fn a_text_that_looks_like_a_message_stays_a_text() {
     hostile["options"][0]["label"] = json!(nasty);
     hostile["data"] = json!({ &*nasty: nasty });
     hostile["refs"] = json!({ "topic": nasty });
-    client.done("push", json!({ "id": "q", "ask": hostile }));
+    client.done("create_or_update_ask", json!({ "id": "q", "ask": hostile }));
     let note: &'static str = Box::leak(nasty.clone().into_boxed_str());
     board.answer("q", "a", note);
-    let read = client.done("mine", json!({ "id": "q" }));
+    let read = client.done("list_asks", json!({ "id": "q" }));
     assert_eq!(read["ask"]["title"], nasty);
     assert_eq!(read["ask"]["data"][&*nasty], nasty);
-    let inbox = client.done("inbox", json!({}));
+    let inbox = client.done("read_answers", json!({}));
     assert_eq!(inbox["asks"][0]["note"], nasty);
     assert_eq!(inbox["asks"][0]["label"], nasty);
     let settle = json!({ "id": "q", "answerVersion": 9 });
-    let moved = client.refused("settle", settle, "answer_moved", "read code");
+    let moved = client.refused("settle_answer", settle, "answer_moved", "read code");
     assert_eq!(moved["answer"]["note"], nasty);
 }
 
 // ---- templates (ADR-0017) ----
+
+const TEMPLATES: &str = "manage_templates";
 
 #[test]
 fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
@@ -1065,7 +1160,7 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
     let at = |name: &str| board.dir.join(name).to_str().unwrap().to_owned();
     let guide = client.request(
         "tools/call",
-        json!({ "name": "template", "arguments": { "action": "guide" } }),
+        json!({ "name": TEMPLATES, "arguments": { "action": "guide" } }),
     );
     let guide = guide["result"]["content"][0]["text"]
         .as_str()
@@ -1076,11 +1171,11 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
     let empty = json!({ "action": "guide", "name": null, "version": null });
     let same = client.request(
         "tools/call",
-        json!({ "name": "template", "arguments": empty }),
+        json!({ "name": TEMPLATES, "arguments": empty }),
     );
     assert_eq!(same["result"]["content"][0]["text"], guide);
     let more = json!({ "action": "guide", "name": "seats" });
-    client.refused("template", more, "usage", "mend");
+    client.refused(TEMPLATES, more, "usage", "mend");
 
     let html = "<title>Seats</title><script type=\"application/json\" id=\"example\">{\"rows\": []}</script>";
     fs::write(at("seats.html"), html).unwrap();
@@ -1090,19 +1185,19 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
     board.write("ask.json", &showing);
     let trial = json!({ "action": "try", "path": at("seats.html"), "ask": at("ask.json") });
     // The server may stand in another directory than the agent, so a relative path means another file.
-    client.refused("template", trial.clone(), "usage", "mend");
+    client.refused(TEMPLATES, trial.clone(), "usage", "mend");
     showing["data"]["file"]["path"] = json!(at("rows.csv"));
     board.write("ask.json", &showing);
-    let tried = client.done("template", trial);
+    let tried = client.done(TEMPLATES, trial);
     assert_eq!(tried, json!({ "open": at("seats.try.html") }));
     assert!(fs::exists(at("seats.try.html")).unwrap());
 
     let save = json!({ "action": "save", "name": "seats", "path": at("seats.html") });
     let relative =
         json!({ "action": "save", "name": "seats", "path": at("seats.html"), "ask": "ask.json" });
-    client.refused("template", relative, "usage", "mend");
+    client.refused(TEMPLATES, relative, "usage", "mend");
     let with_ask = json!({ "action": "save", "name": "seats", "path": at("seats.html"), "ask": at("ask.json") });
-    let saved = client.done("template", with_ask);
+    let saved = client.done(TEMPLATES, with_ask);
     assert_eq!(
         (&saved["version"], &saved["state"]),
         (&json!(1), &json!("proposed"))
@@ -1113,23 +1208,23 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
         board.store(yes).unwrap();
     };
     accept(&saved);
-    assert_eq!(client.done("template", save.clone())["state"], "in use");
+    assert_eq!(client.done(TEMPLATES, save.clone())["state"], "in use");
     assert_eq!(
-        client.done("template", json!({ "action": "list" }))["templates"][3]["name"],
+        client.done(TEMPLATES, json!({ "action": "list" }))["templates"][3]["name"],
         "seats"
     );
     showing["template"] = json!("seats");
-    let up = client.done("push", json!({ "id": "q", "ask": showing }));
+    let up = client.done("create_or_update_ask", json!({ "id": "q", "ask": showing }));
     assert_eq!(up["template"], json!({ "name": "seats", "version": 1 }));
     let read = json!({ "action": "read", "name": "seats", "path": at("copy.html") });
-    assert_eq!(client.done("template", read)["saved"], at("copy.html"));
+    assert_eq!(client.done(TEMPLATES, read)["saved"], at("copy.html"));
     fs::write(at("seats.html"), format!("{html}<p>")).unwrap();
-    client.refused("template", save, "version_required", "read code");
+    client.refused(TEMPLATES, save, "version_required", "read code");
     let gone = json!({ "action": "remove", "name": "seats", "version": 1 });
-    let asked = client.done("template", gone.clone());
+    let asked = client.done(TEMPLATES, gone.clone());
     assert_eq!(asked["state"], "proposed");
     accept(&asked);
-    assert_eq!(client.done("template", gone)["state"], "removed");
+    assert_eq!(client.done(TEMPLATES, gone)["state"], "removed");
 
     for wrong in [
         json!({}),
@@ -1141,6 +1236,6 @@ fn a_template_is_tried_saved_named_and_removed_through_its_tool() {
         json!({ "action": "remove", "name": "seats" }),
         json!({ "action": "read", "name": "seats", "ask": at("ask.json") }),
     ] {
-        client.refused("template", wrong, "usage", "mend");
+        client.refused(TEMPLATES, wrong, "usage", "mend");
     }
 }

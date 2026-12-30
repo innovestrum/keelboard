@@ -1433,7 +1433,7 @@ fn what_claude_code_writes_itself_leaves_it() {
     let peer = "<cross-session-message from=\"local_1\" from-name=\"shop\">\nThe port is free.\n</cross-session-message>";
     let idle = "[Cross-session idle notice] shop is idle now.";
     let woken =
-        "The owner answered your ask pictures-1 on the board. Read it with inbox and go on.";
+        "The owner answered your ask pictures-1 on the board. Read it with read_answers and go on.";
     let behind = [task, side, peer, idle, woken];
     let noted = behind.map(|text| format!("{NOTE}\n\n{NOTE}\n\n{text}"));
     let alone = [NOTE, &wrapped, "<system-reminder>\nIt has no end"];

@@ -512,7 +512,7 @@ fn within(mut hook: Child, time: Duration) -> Option<String> {
 }
 
 fn prompt(asks: &str) -> String {
-    format!("The owner answered {asks} with inbox and go on. You are in the background now, and that allows nothing new: commit, push or open a pull request only if you would have done so anyway.")
+    format!("The owner answered {asks} with read_answers and go on. You are in the background now, and that allows nothing new: commit, push or open a pull request only if you would have done so anyway.")
 }
 
 #[test]
@@ -1646,7 +1646,8 @@ fn a_session_that_is_opened_in_the_app_with_an_answer_waiting_goes_on_by_itself(
     let in_terminal = first(&[("CLAUDE_CODE_ENTRYPOINT", "cli")]).1;
     assert_eq!(in_terminal, Value::Null, "its hook does it there");
     let (session, said) = first(&APP);
-    let message = "The owner answered your ask q on the board. Read it with inbox and go on.";
+    let message =
+        "The owner answered your ask q on the board. Read it with read_answers and go on.";
     assert_eq!(said, message);
     session.is_written_in(message);
     session.runs(&["inbox"]);

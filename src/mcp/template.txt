@@ -1,4 +1,4 @@
-The tool `template`, with absolute paths:
+`manage_templates`, with absolute paths:
   {"action": "try", "path": "/…/my.html", "ask": "/…/ask.json"}
       writes /…/my.try.html: use it in a browser, also at 375 px. Its bar shows what would be sent and
       plays the owner
@@ -6,4 +6,4 @@ The tool `template`, with absolute paths:
       asks the owner, who sees it with that ask or its example: `a` is yes. A name in use: add "version"
   {"action": "list"} | {"action": "read", "name": "seats", "path": "/…/new.html"}
   {"action": "remove", "name": "seats", "version": 1} asks too
-`push` with `version` shows an open ask with a mended template
+An open ask corrected with `version` shows a mended template
