@@ -17,6 +17,7 @@
 - Changed by #220 (owner, 2026-12-29): a step has [👉 before its question](0032-a-question-in-the-chat-is-answered-there.md#a-step-has-a-sign-220). Other texts of the instructions are shorter for it
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
 - Changed by #340, accepted (owner, 2026-12-30, [#340 decision](https://github.com/innovestrum/keelboard/issues/340#issuecomment-8207974054)): each tool says in plain sentences what it does and when another one is right, and its fields say what goes in. `push` has the picture's purpose in one sentence. The limit of the texts goes from 6,300 to 6,600 bytes. `since` without `waitSeconds` is no longer refused
+- Changed by #343 (owner, 2026-12-30, [#343](https://github.com/innovestrum/keelboard/issues/343)): the reply of `inbox` says [what comes next](#what-comes-next-with-an-answer-343). `relay` with `later` takes a `record` and leaves it out ([0021](0021-relayed-answer.md#put-off-elsewhere-256)). The texts stay as they are
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -91,6 +92,15 @@ Measured in the release profile on macOS arm64:
 Two codes are the server's own: `usage` for arguments that are no call, and `busy` for a 17th call at once.
 
 - **Only `inbox` is marked as reading only:** `mine` can save files. `push` is marked as destructive, because with `version` it replaces an ask's texts and with `replaces` it withdraws one.
+
+### What comes next with an answer (#343)
+
+Haiku wrote the decision down and carried it out in one go, and settled after that, though two tools say otherwise. So the reply of `inbox` ends with one `next` for all its answers: "the owner can still change each `answerVersion`: write only the decision down, `settle` it, and change nothing else before that is done".
+
+- **It comes from this server and not from the board.** It names a tool, and it was only seen to help here. The replies over HTTP and on the command line are as they were; `keelboard --help` says the order.
+- **Not without an `answerVersion`,** which a removed, reopened or failed ask doesn't have. In a mixed inbox the sentence names that field, so it speaks of the answers alone.
+- **Not while an answer has a `next` of its own** (0020). That one says to ask the owner first, and nothing beside it should say to settle: Haiku settled such an answer without asking in 3 of 3 sessions with no sentence of ours, and in 2 of 2 with it.
+- **Tried,** Haiku, a real board, an answer that the owner changes meanwhile: it settled before it acted in 4 of 7 sessions with this sentence, and in 0 of 6 without, 3 of them from #340. Three other wordings had 1 of 3, 1 of 4 and 1 of 4. Sonnet did it in 2 of 2 with it, and in nearly all without. So it helps a small model about half the time. It is no lock: an agent that acts first still can.
 
 ### Waiting
 

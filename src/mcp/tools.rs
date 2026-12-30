@@ -20,6 +20,10 @@ pub const PUSH: &str = "push";
 const TEMPLATE: &str = "template";
 const START: &str =
     "run `keelboard start`, or `~/.local/bin/keelboard start`, then the same call again";
+/// Once for a whole inbox. It names the field that only an answer to settle has: a removed or reopened ask has none.
+const WITH_ANSWERS: &str =
+    "the owner can still change each `answerVersion`: write only the decision down, `settle` it, \
+and change nothing else before that is done";
 /// Some clients end a call after 60 s.
 const LONGEST_WAIT: i64 = 50;
 
@@ -170,19 +174,33 @@ fn push(mut args: Arguments, role: Option<&str>) -> Result<Value> {
 fn inbox(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (wait, since) = (args.number("waitSeconds")?, args.number("since")?);
     args.no_more()?;
-    match (wait.unwrap_or_default(), since) {
+    let inbox = match (wait.unwrap_or_default(), since) {
         // A cursor says when to stop waiting, and never leaves anything out.
-        (0, _) => Ok(client(role)?.inbox()?),
+        (0, _) => client(role)?.inbox()?,
         (secs @ 1..=LONGEST_WAIT, since) => {
             let limit = Duration::from_secs(secs.unsigned_abs());
             match client(role)?.wait(since, limit)? {
-                Waited::New(inbox) | Waited::TimeOver(inbox) => Ok(inbox),
+                Waited::New(inbox) | Waited::TimeOver(inbox) => inbox,
             }
         }
-        _ => usage(format!(
-            "waitSeconds is at most {LONGEST_WAIT}. For longer, run keelboard inbox --wait 8h in the background"
-        )),
+        _ => {
+            return usage(format!(
+                "waitSeconds is at most {LONGEST_WAIT}. For longer, run keelboard inbox --wait 8h in the background"
+            ))
+        }
+    };
+    Ok(with_next(inbox))
+}
+
+/// The tools' texts say it too, but small models acted before they settled (#343). Not beside an answer that has a `next`
+/// of its own: that one is to be confirmed first, and this would tell the agent to settle it.
+fn with_next(mut inbox: Value) -> Value {
+    let asks = inbox["asks"].as_array().map_or(&[][..], Vec::as_slice);
+    let has = |field| asks.iter().any(|ask| ask.get(field).is_some());
+    if has("answerVersion") && !has("next") {
+        inbox["next"] = WITH_ANSWERS.into();
     }
+    inbox
 }
 
 /// One of the two has to be there: without it a forgotten version would take note of a removal.

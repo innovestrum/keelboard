@@ -514,6 +514,11 @@ fn an_answer_from_elsewhere_goes_up_with_its_evidence() {
         let done = board.eng(&[&relay[..], &["--choices", keys]].concat());
         assert_eq!((done.code, &done.out["answer"]["choices"]), (0, &want));
     }
+
+    board.has("friday");
+    let later = ["relay", "friday", "--version", "1", "--later", "--quote"];
+    let done = board.eng(&[&later[..], &["On Friday", "--record", "docs/12.md"]].concat());
+    assert_eq!((done.code, &done.out["state"]), (0, &json!("later")));
 }
 
 #[test]
