@@ -109,7 +109,7 @@ It had to fit: the instructions stayed under 770 bytes (825 since #245), and wit
 
 ### What a picture is for (#266)
 
-The first pictures for the README were made with the rule above and failed: from the map nobody could say why the recommended place wins ([#262](https://github.com/innovestrum/keelboard/issues/262)). The owner: agents lacked the goal, and what they are told has to be abstract, not a hint. So `push` and `keelboard --help` say:
+The first pictures for the README were made with the rule above and failed: from the map nobody could say why the recommended place wins ([#262](https://github.com/innovestrum/keelboard/issues/262)). The owner: agents lacked the goal, and what they are told has to be abstract, not a hint. So `keelboard --help` says, and `push` since #340 in fewer words:
 
 > The picture is there so that they see, without reading, how the options differ in what decides and why you recommend one. Look at it as they will, who know the project but not the details that you know: the less time it takes them, the better. What doesn't serve that goes.
 
