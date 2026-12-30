@@ -199,14 +199,17 @@ impl Store {
         was_taken(&self.conn, id)
     }
 
-    /// The sessions that have taken an ask after the event `since`, and still have it.
-    pub(crate) fn takers_since(&self, since: i64) -> Result<Vec<String>> {
-        let mut takers = self.conn.prepare(
+    /// The sessions that have put up, taken or changed an ask after the event `since`, and still have it: whoever
+    /// changes one has it from then on. A draft doesn't count, because [`Store::page_cursor`] passes over it: one after
+    /// `since` can be older than the call that got `since` from there.
+    pub(crate) fn seen_since(&self, since: i64) -> Result<Vec<String>> {
+        let mut seen = self.conn.prepare(
             "select distinct session from asks join events on subject = asks.id
-             where seq > ?1 and kind = ?2 and session is not null",
+             where seq > ?1 and kind glob 'ask.*' and actor not in (?2, ?3) and session is not null",
         )?;
-        let takers = takers.query_map(params![since, TAKEN], |r| r.get(0))?;
-        Ok(takers.collect::<rusqlite::Result<_>>()?)
+        let nobodys = [Actor::Owner, Actor::Board].map(Actor::key);
+        let seen = seen.query_map(params![since, nobodys[0], nobodys[1]], |r| r.get(0))?;
+        Ok(seen.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The asks that `by` is told of, in the order they arrived.

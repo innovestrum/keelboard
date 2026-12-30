@@ -489,6 +489,7 @@ async fn next_inbox(
     let until = Instant::now() + api.poll_wait;
     let mut waited_out = false;
     let mut listener = None;
+    board.has_called(by);
     // Where the board stood as this call began, once that is known.
     let mut began = None;
     loop {
@@ -497,13 +498,13 @@ async fn next_inbox(
             let mut asked = asked.clone();
             if let Some(began) = began {
                 // The caller can't know of a session that has come since, and would take it for one that is gone.
-                asked.from.there.extend(s.takers_since(began)?);
+                asked.from.there.extend(s.seen_since(began)?);
             }
             let mut cursor = s.owner_cursor(&asked)?;
             if let Some(since) = since {
                 if !s.has_news(&asked, cursor, since)? {
                     if !waited_out {
-                        return Ok(Err(s.page_cursor()?));
+                        return Ok(Err((s.page_cursor()?, asked)));
                     }
                     cursor = since;
                 }
@@ -530,12 +531,15 @@ async fn next_inbox(
                 waited_out,
             }))
         };
-        let board_at = match board.call(read).await?? {
+        let (board_at, asked) = match board.call(read).await?? {
             Ok(inbox) => return Ok(Inbox { listener, ..inbox }),
-            Err(board_at) => board_at,
+            Err(still) => still,
         };
         began.get_or_insert(board_at);
-        listener.get_or_insert_with(|| board.listen(by));
+        match &mut listener {
+            Some(listener) => listener.goes_on_as(asked),
+            None => listener = Some(board.listen(&asked)),
+        }
         // What moved may be another role's ask: then the wait goes on.
         let left = until.saturating_duration_since(Instant::now());
         waited_out = !board.moved_from(board_at, left).await;
