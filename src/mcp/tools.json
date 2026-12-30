@@ -64,7 +64,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "waitSeconds": {"type": "integer", "maximum": 50, "description": "Without `wakes`: up to 50, or `keelboard inbox --wait 8h` in the background"},
+        "waitSeconds": {"type": "integer", "maximum": 50, "description": "Without `wakes`: up to 50, or `keelboard read-answers --wait 8h` in the background"},
         "since": {"type": "integer", "description": "The last `cursor`"},
         "role": {"type": "string", "description": "Yours, if given"}
       }
@@ -133,7 +133,7 @@
   },
   {
     "name": "take_over_asks",
-    "description": "Take over another session's asks, if it has ended or gives them to you: answers then come to you, not to it. Then `read_answers`. To only look: `list_asks`.",
+    "description": "Take over another session's asks, if it has ended or gives them to you: answers then come to you. Then `read_answers`. To only look: `list_asks`.",
     "inputSchema": {
       "type": "object",
       "properties": {

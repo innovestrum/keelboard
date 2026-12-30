@@ -772,13 +772,13 @@ fn keelboard(board: SocketAddr, settings: &[(&str, &str)], args: &[&str]) -> (Op
 fn the_program_says_the_role_by_its_name_and_a_mistake_in_it_takes_a_person() {
     let board = Served::new();
     let name = ("KEELBOARD_ROLE_NAME", "engineering");
-    let (code, mine) = keelboard(board.home(), &[name], &["mine"]);
+    let (code, mine) = keelboard(board.home(), &[name], &["list-asks"]);
     assert_eq!((code, &mine["asks"][0]["id"]), (Some(0), &json!("q")));
     let mut access = Access::open(&board.owner.data_dir).unwrap();
     let token = access.new_role_token(&eng()).unwrap();
     let token = ("KEELBOARD_TOKEN", token.reveal());
     for addr in [board.home(), board.outside()] {
-        let (code, mine) = keelboard(addr, &[token], &["mine"]);
+        let (code, mine) = keelboard(addr, &[token], &["list-asks"]);
         assert_eq!((code, &mine["asks"][0]["id"]), (Some(0), &json!("q")));
     }
     for (addr, settings, why) in [
@@ -791,7 +791,7 @@ fn the_program_says_the_role_by_its_name_and_a_mistake_in_it_takes_a_person() {
             "bad_setting",
         ),
     ] {
-        let (code, refused) = keelboard(addr, settings, &["mine"]);
+        let (code, refused) = keelboard(addr, settings, &["list-asks"]);
         assert_eq!((code, &refused["code"]), (Some(5), &json!(why)));
         assert!(!refused.to_string().contains("kbr_0"), "{refused}");
     }

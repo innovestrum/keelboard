@@ -28,7 +28,7 @@ const ASK: &str = r#"{"title": "T", "question": "Q?", "options": [{"key": "a", "
 /// Puts `id` up for `folder`, as an agent of that project does, and returns the reply.
 fn push(home: &Home, folder: &Path, id: &str) -> Value {
     fs::write(folder.join("ask.json"), ASK).unwrap();
-    serde_json::from_str(&home.well(folder, &["push", id, "ask.json"])).unwrap()
+    serde_json::from_str(&home.well(folder, &["create-or-update-ask", id, "ask.json"])).unwrap()
 }
 
 fn at(port: u16) -> SocketAddr {
@@ -173,17 +173,17 @@ fn two_folders_of_one_name_with_one_role_and_one_id_settle_only_their_own() {
         format!("http://127.0.0.1:{port}/#shop-2:q1")
     );
     assert_eq!(answer(port, "shop-2:q1"), 200);
-    assert_eq!(ids(&home, &one, "inbox"), [""; 0]);
-    assert_eq!(ids(&home, &two, "inbox"), ["q1"]);
-    let refused = home.refused(&one, &["settle", "q1", "--answer", "1"]);
+    assert_eq!(ids(&home, &one, "read-answers"), [""; 0]);
+    assert_eq!(ids(&home, &two, "read-answers"), ["q1"]);
+    let refused = home.refused(&one, &["settle-answer", "q1", "--answer", "1"]);
     assert!(
         refused.contains("not_answered") && !refused.contains("shop:"),
         "{refused}"
     );
     // Whole, as in the link that the owner has in front of them.
-    let refused = home.refused(&one, &["settle", "shop-2:q1", "--answer", "1"]);
+    let refused = home.refused(&one, &["settle-answer", "shop-2:q1", "--answer", "1"]);
     assert!(refused.contains("an id has only"), "{refused}");
-    home.well(&two, &["settle", "shop-2:q1", "--answer", "1"]);
+    home.well(&two, &["settle-answer", "shop-2:q1", "--answer", "1"]);
     let left = board(port);
     assert_eq!(left["asks"][0]["status"], "open", "{left}");
 }
@@ -232,8 +232,8 @@ fn a_project_is_the_repository_and_not_what_is_opened_of_it() {
         home.start(folder);
         push(&home, folder, folder.file_name().unwrap().to_str().unwrap());
     }
-    assert_eq!(ids(&home, &shop, "mine"), ["deep", "src"]);
-    assert_eq!(ids(&home, &parent, "mine"), ["work", "notes"]);
+    assert_eq!(ids(&home, &shop, "list-asks"), ["deep", "src"]);
+    assert_eq!(ids(&home, &parent, "list-asks"), ["work", "notes"]);
     assert_eq!(key(&home, &shop), "shop");
     assert!(home.place(&deep).is_none() && home.place(&worktree).is_none());
 }
@@ -274,19 +274,19 @@ fn a_project_comes_back_with_what_it_had_and_takes_only_its_own_settings() {
     // After a restart of the computer, in a terminal that opens in the home folder.
     let said = home.well(&home.0, &["start"]);
     assert!(said.contains("all projects") && is_there(port), "{said}");
-    let refused = home.refused(&home.0, &["mine"]);
+    let refused = home.refused(&home.0, &["list-asks"]);
     assert!(refused.contains("which role is this"), "{refused}");
 
     home.well(&shop, &["join"]);
     push(&home, &shop, "kept");
     home.well(&shop, &["disconnect"]);
     assert!(home
-        .refused(&shop, &["mine"])
+        .refused(&shop, &["list-asks"])
         .contains("which role is this"));
     let links = "KEELBOARD_REF_LINKS=pr=https://tracker.example/{}";
     let said = home.well(&shop, &["join", "KEELBOARD_PROJECT_NAME=My shop", links]);
     assert!(said.contains("name:    My shop"), "{said}");
-    assert_eq!(ids(&home, &shop, "mine"), ["kept"]);
+    assert_eq!(ids(&home, &shop, "list-asks"), ["kept"]);
     let refused = home.refused(&shop, &["join", "KEELBOARD_PORT=8090"]);
     assert!(refused.contains("keelboard board"), "{refused}");
     let refused = home.refused(&shop, &["board", "KEELBOARD_ROLE_NAME=x"]);
@@ -300,14 +300,14 @@ fn a_project_moves_between_a_board_of_its_own_and_the_one_for_all() {
     let own = home.connect(&shop);
     push(&home, &shop, "own");
     home.start(&shop);
-    assert_eq!(ids(&home, &shop, "mine"), ["own"], "it kept its board");
+    assert_eq!(ids(&home, &shop, "list-asks"), ["own"], "it kept its board");
     home.well(&shop, &["join"]);
     assert!(!is_there(own));
     push(&home, &shop, "shared");
-    assert_eq!(ids(&home, &shop, "mine"), ["shared"]);
+    assert_eq!(ids(&home, &shop, "list-asks"), ["shared"]);
     assert_eq!(board(port)["asks"][0]["id"], "shop:shared");
     home.well(&shop, &["connect"]);
-    assert_eq!(ids(&home, &shop, "mine"), ["own"]);
+    assert_eq!(ids(&home, &shop, "list-asks"), ["own"]);
     assert!(is_there(port), "the others have lost their board");
     // Left out it is on neither.
     home.well(&shop, &["disconnect"]);
@@ -329,7 +329,7 @@ fn an_export_from_before_opens_with_its_asks_under_their_project() {
     fs::write(shop.join("ask.json"), ASK).unwrap();
     for id in ["open", "ended"] {
         let program = env!("CARGO_BIN_EXE_keelboard");
-        let mut push = home.command(&shop, program, &["push", id, "ask.json"]);
+        let mut push = home.command(&shop, program, &["create-or-update-ask", id, "ask.json"]);
         assert!(push.env(role[0], role[1]).status().unwrap().success());
     }
     assert_eq!(answer(old, "ended"), 200);
@@ -370,7 +370,7 @@ fn an_export_from_before_opens_with_its_asks_under_their_project() {
     // The agents of that project find them, with the plugin and without a word about a project.
     let program = env!("CARGO_BIN_EXE_keelboard");
     let inbox = |folder: &Path, settings: &[(&str, &str)]| {
-        let mut inbox = home.command(folder, program, &["inbox"]);
+        let mut inbox = home.command(folder, program, &["read-answers"]);
         let inbox = inbox.envs(settings.iter().copied()).output().unwrap();
         let inbox: Value = serde_json::from_slice(&inbox.stdout).unwrap();
         inbox["asks"].as_array().unwrap().len()
@@ -428,7 +428,7 @@ fn a_board_that_is_there_already_is_used_and_an_older_one_gets_nothing() {
         stream.write_all(reply.as_bytes()).unwrap();
         asked
     });
-    let mut mine = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["mine"]);
+    let mut mine = home.command(&shop, env!("CARGO_BIN_EXE_keelboard"), &["list-asks"]);
     let mine = mine.env("KEELBOARD_URL", format!("http://127.0.0.1:{port}"));
     let said = String::from_utf8(mine.output().unwrap().stderr).unwrap();
     assert!(said.contains("bring it up to date"), "{said}");
@@ -461,12 +461,12 @@ fn a_board_takes_no_name_that_would_put_open_asks_out_of_reach() {
     let refused = home.refused(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
     assert!(refused.contains("asks of that one"), "{refused}");
     assert!(is_there(port), "the board wasn't started again");
-    assert_eq!(ids(&home, &shop, "mine"), ["q1"]);
-    let withdraw = ["withdraw", "q1", "--version", "1", "--reason", "moot"];
+    assert_eq!(ids(&home, &shop, "list-asks"), ["q1"]);
+    let withdraw = ["withdraw-ask", "q1", "--version", "1", "--reason", "moot"];
     home.well(&shop, &withdraw);
     // It has ended, and its agents can still read what became of it.
     home.refused(&shop, &["board", "KEELBOARD_PROJECT_NAME=shop"]);
-    assert_eq!(ids(&home, &shop, "mine"), ["q1"]);
+    assert_eq!(ids(&home, &shop, "list-asks"), ["q1"]);
 }
 
 /// The owner is invited to change the path in there after a move, and a slip mustn't bring back what they left out.

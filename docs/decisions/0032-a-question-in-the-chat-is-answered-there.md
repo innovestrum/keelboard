@@ -3,7 +3,7 @@
 - Status: Accepted (owner, 2026-12-29, [#305](https://github.com/innovestrum/keelboard/issues/305))
 - Issue: #305. The owner there: such a question is more a need for their attention than an ask; the hook has to become much simpler too; and no field to answer it on the board, since "not everything can be done on the board"
 - Changed by #220, accepted (owner, voice calls and chat, 2026-12-29, [#220](https://github.com/innovestrum/keelboard/issues/220)): [a line for a permission prompt](#a-permission-prompt-220), and [a sign for a step](#a-step-has-a-sign-220)
-- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. The instructions and what a hook tells Claude have those, such as `read_answers` for `inbox`
+- Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. The instructions and what a hook tells Claude have those, such as `read_answers` for `inbox`. The commands have them too, `keelboard read-answers` ([0015](0015-command-line-for-agents.md#the-names-351), #351)
 - Supersedes: [0024](0024-every-question-on-the-board.md). What still holds of it is here, so nobody has to read both. What was tried for it and the reasons of then stay there
 - Builds on: [0018](0018-claude-code-plugin.md), [0026](0026-roles-and-sessions.md), [0029](0029-an-answer-wakes-a-closed-session.md), [0031](0031-the-way-to-the-session.md)
 

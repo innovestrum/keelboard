@@ -187,7 +187,7 @@ fn inbox(mut args: Arguments, role: Option<&str>) -> Result<Value> {
         }
         _ => {
             return usage(format!(
-                "waitSeconds is at most {LONGEST_WAIT}. For longer, run keelboard inbox --wait 8h in the background"
+                "waitSeconds is at most {LONGEST_WAIT}. For longer, run keelboard read-answers --wait 8h in the background"
             ))
         }
     };
@@ -417,9 +417,9 @@ mod tests {
         assert!(call("mine", Map::new()).0.contains("no such tool"));
     }
 
-    /// The words of the command line, which an agent with the tools would look for among them.
+    /// An agent would look for them among the tools. Over HTTP the calls still have these words.
     #[test]
-    fn no_text_names_a_tool_as_the_command_line_does() {
+    fn no_text_names_a_tool_as_it_was_called_before() {
         let guide = guide(include_str!("template.txt"));
         for text in [list().to_string(), guide, WITH_ANSWERS.into()] {
             for command in [

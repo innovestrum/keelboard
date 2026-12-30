@@ -654,7 +654,7 @@ fn the_waiting_hook_leaves_the_rest_to_the_one_that_relays_and_to_nobody_else() 
         let mut ids = up(&board, known.len() + 2);
         ids.retain(|id| !known.contains(id));
         let relay = [
-            "relay",
+            "relay-owner-words",
             &ids[0],
             "--version",
             "1",
@@ -752,7 +752,10 @@ fn what_a_program_put_off_is_not_the_owners_word_and_what_they_did_meanwhile_is(
         "Delete it all.",
         Via::Direct,
     );
-    let list = board.command("engineering", &["mine"]).output().unwrap();
+    let list = board
+        .command("engineering", &["list-asks"])
+        .output()
+        .unwrap();
     // The hook has read the list, and the owner writes after that.
     says(&board, &ids[1], Some("later"), "Ask Anna.");
     let list = String::from_utf8(list.stdout).unwrap();
@@ -877,7 +880,14 @@ fn the_waiting_hook_knows_the_chats_answer_in_a_reason() {
     let child = given(hook(&board, "30s"), &two);
     let ids = up(&board, 2);
     let reason = "Answered in the chat: Blue";
-    let withdraw = ["withdraw", &ids[0], "--version", "1", "--reason", reason];
+    let withdraw = [
+        "withdraw-ask",
+        &ids[0],
+        "--version",
+        "1",
+        "--reason",
+        reason,
+    ];
     let done = board.command("engineering", &withdraw).output().unwrap();
     assert!(done.status.success(), "{done:?}");
     assert_eq!(ended(child).0, Value::Null);
@@ -905,7 +915,13 @@ fn an_ask_that_the_owner_reopened_or_another_agent_corrected_is_left_to_them() {
     let mut ask = ask_of(&board, &other);
     ask["question"] = "Which shop is deleted?".into();
     board.write("other.json", &ask);
-    let push = ["push", &other, "other.json", "--version", "1"];
+    let push = [
+        "create-or-update-ask",
+        &other,
+        "other.json",
+        "--version",
+        "1",
+    ];
     let pushed = board.command("engineering", &push).output().unwrap();
     assert!(pushed.status.success(), "{pushed:?}");
     chat_went_on(&board, &said);
@@ -979,7 +995,14 @@ fn an_answer_that_a_program_gave_waits_for_the_owner() {
     let child = given(hook(&board, "30s"), &call(&[question(COLOUR)]).to_string());
     let id = up(&board, 2).into_iter().find(|new| *new != id).unwrap();
     says_by(&board, &id, Some("a"), "", Via::Direct);
-    let settle = ["settle", &id, "--answer", "1", "--record", "another agent"];
+    let settle = [
+        "settle-answer",
+        &id,
+        "--answer",
+        "1",
+        "--record",
+        "another agent",
+    ];
     let settled = board.command("engineering", &settle).output().unwrap();
     assert!(settled.status.success(), "{settled:?}");
     assert_eq!(ended(child).0, Value::Null);
@@ -1055,7 +1078,10 @@ fn an_ask_that_the_owner_removes_or_another_agent_changes_is_no_answer() {
     let other = up(&board, 2).remove(0);
     let reason = ask_of(&board, &other)["withdrawReason"].clone();
     assert!(!reason.as_str().unwrap().contains("in time"), "{reason}");
-    let inbox = board.command("engineering", &["inbox"]).output().unwrap();
+    let inbox = board
+        .command("engineering", &["read-answers"])
+        .output()
+        .unwrap();
     let inbox: Value = serde_json::from_slice(&inbox.stdout).unwrap();
     assert_eq!(inbox["asks"], json!([]));
 
@@ -1077,7 +1103,13 @@ fn an_ask_that_the_owner_removes_or_another_agent_changes_is_no_answer() {
         let mut ask = board.store(move |s| s.ask(&id).unwrap().unwrap().doc);
         ask[field] = value;
         board.write("other.json", &ask);
-        let push = ["push", &ids[0], "other.json", "--version", "1"];
+        let push = [
+            "create-or-update-ask",
+            &ids[0],
+            "other.json",
+            "--version",
+            "1",
+        ];
         let pushed = board.command("engineering", &push).output().unwrap();
         assert!(pushed.status.success(), "{pushed:?}");
         if !is_answered {
@@ -1103,7 +1135,7 @@ fn an_answer_that_is_locked_already_is_handed_on() {
     let ids = up(&board, 2);
     says(&board, &ids[0], Some("b"), "");
     let settle = [
-        "settle",
+        "settle-answer",
         &ids[0],
         "--answer",
         "1",
@@ -1282,7 +1314,7 @@ fn waiting(board: &Served) -> Vec<String> {
 }
 
 fn push(board: &Served, id: &str, ask: &Value) {
-    let push = board.command("engineering", &["push", id, "-"]);
+    let push = board.command("engineering", &["create-or-update-ask", id, "-"]);
     assert!(given(push, &ask.to_string()).wait().unwrap().success());
 }
 
@@ -1487,7 +1519,7 @@ fn a_question_that_an_older_program_put_up_is_not_stuck_and_no_answer_is_lost() 
         }
         ask["refs"] = json!({ "session": "5e55", "hookVersion": "2" });
         ask["options"] = json!([{ "key": "a", "label": "Yes" }]);
-        let args = ["push", id, "-", "--version", "1"];
+        let args = ["create-or-update-ask", id, "-", "--version", "1"];
         let push = board.command("engineering", &args);
         assert!(given(push, &ask.to_string()).wait().unwrap().success());
     };

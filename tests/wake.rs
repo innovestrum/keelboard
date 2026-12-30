@@ -339,7 +339,7 @@ impl Computer {
         self.until("it is awake", |c| c.wakes().len() == 1);
         self.goes_on(BUSY, "", 0);
         let copy = self.session_with("Garden Shop", ONE, &BACKGROUND).opens();
-        copy.runs(&["inbox"]);
+        copy.runs(&["read-answers"]);
         self.is(id, "wokenApp", "");
         copy
     }
@@ -484,7 +484,7 @@ impl Session<'_> {
         let ask = json!({ "title": "T; $(touch hit)", "question": "Q?", "options": [{ "key": "a", "label": "A" }] });
         let file = self.computer.home.0.join(format!("{id}.json"));
         fs::write(&file, ask.to_string()).unwrap();
-        self.runs(&["push", id, file.to_str().unwrap()])
+        self.runs(&["create-or-update-ask", id, file.to_str().unwrap()])
     }
 
     /// A command in the agent's shell.
@@ -776,7 +776,7 @@ fn an_answer_that_an_agent_has_taken_by_itself_wakes_nobody_after_a_restart() {
     session.push("by-inbox");
     computer.answer("by-inbox");
     computer.keeps("by-inbox", "due");
-    session.runs(&["inbox"]);
+    session.runs(&["read-answers"]);
     computer.keeps("by-inbox", "taken");
     computer.kill();
     for _ in 0..2 {
@@ -868,7 +868,7 @@ fn an_answer_wakes_the_session_that_has_taken_the_ask_and_not_the_one_that_put_i
     computer.is("answered", "waking", "");
     {
         let new = computer.session("Garden Shop", TWO).opens();
-        let took = new.runs(&["take"]);
+        let took = new.runs(&["take-over-asks"]);
         assert_eq!(took["yours"].as_array().unwrap().len(), 3, "{took}");
         assert!(new.hears().unwrap().contains("(answered)"));
     }
@@ -898,7 +898,7 @@ fn the_page_says_of_an_ask_that_was_taken_nothing_about_the_wake_of_the_old_sess
     computer.answer("q");
     computer.is("q", "woken", "");
     let new = computer.session("Garden Shop", TWO).opens();
-    new.runs(&["take", "q"]);
+    new.runs(&["take-over-asks", "q"]);
     computer.is("q", "", "");
     assert!(new.hears().unwrap().contains("(q)"));
     computer.stays_at(1);
@@ -910,7 +910,13 @@ fn a_later_that_an_agent_brought_from_the_chat_wakes_no_closed_session() {
     let computer = Computer::new();
     let session = computer.session("Garden Shop", ONE);
     session.push("q");
-    let said = session.runs(&["relay", "q", "--version=1", "--later", "--quote=Tomorrow"]);
+    let said = session.runs(&[
+        "relay-owner-words",
+        "q",
+        "--version=1",
+        "--later",
+        "--quote=Tomorrow",
+    ]);
     assert_eq!(said["state"], "later");
     drop(session);
     computer.stays_at(0);
@@ -1081,7 +1087,7 @@ fn a_session_that_was_woken_and_gets_nowhere_says_what_it_needs() {
     listed(r#""pid":7,"status":"busy","state":"working""#);
     computer.is("q", "woken", "");
     // Mostly it needs one for what it does with the answer.
-    session.runs(&["inbox"]);
+    session.runs(&["read-answers"]);
     sleep(Duration::from_secs(4));
     listed(r#""pid":7,"status":"waiting","state":"blocked""#);
     computer.is("q", "needsOwner", "");
@@ -1415,7 +1421,7 @@ fn a_board_that_is_killed_before_it_has_ended_a_copy_leaves_that_to_the_next_one
         copy.push("later");
         computer.kill();
         computer.start(step, &[]);
-        copy.runs(&["settle", "q", "--answer", "1", "--record", "done"]);
+        copy.runs(&["settle-answer", "q", "--answer", "1", "--record", "done"]);
         computer.goes_on(IDLE, UNWATCHED, 0);
         computer.has_killed_itself();
         let stops = usize::from(step == "kill:ended");
@@ -1650,7 +1656,7 @@ fn a_session_that_is_opened_in_the_app_with_an_answer_waiting_goes_on_by_itself(
         "The owner answered your ask q on the board. Read it with read_answers and go on.";
     assert_eq!(said, message);
     session.is_written_in(message);
-    session.runs(&["inbox"]);
+    session.runs(&["read-answers"]);
     assert_eq!(session.hears(), None, "once is enough");
     assert_eq!(first(&APP).1, Value::Null);
 }
@@ -2017,7 +2023,7 @@ fn an_ask_of_a_session_of_the_app_has_the_way_there_whatever_put_it_up() {
     let grid = computer.home.0.join("grid.html");
     let example = r#"<script type="application/json" id="example">{}</script>"#;
     fs::write(&grid, format!("<title>A grid</title>{example}")).unwrap();
-    let proposed = session.runs(&["template", "save", "grid", grid.to_str().unwrap()]);
+    let proposed = session.runs(&["manage-templates", "save", "grid", grid.to_str().unwrap()]);
     let rule = session.runs(&["rule", "set", "Ask me about money."]);
     let (mut dialog, _) = session.asks_in_a_dialog();
     computer.until("all are up", |c| {
@@ -2092,12 +2098,12 @@ fn the_way_leads_to_the_session_that_has_the_ask_now_and_stays_once_that_is_answ
     old.push("q");
     old.push("stays");
     let new = at(TWO, ELSEWHERE).opens();
-    new.runs(&["take", "q"]);
+    new.runs(&["take-over-asks", "q"]);
     assert_eq!(computer.way_to("q").as_deref(), Some(ELSEWHERE));
     assert_eq!(computer.way_to("stays").as_deref(), Some(IN_APP));
 
     computer.answer("q");
-    new.runs(&["settle", "q", "--answer", "1"]);
+    new.runs(&["settle-answer", "q", "--answer", "1"]);
     drop(new);
     let page = computer.page();
     let asks = page["asks"].as_array().unwrap();

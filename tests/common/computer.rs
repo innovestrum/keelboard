@@ -141,7 +141,7 @@ impl Home {
     }
 
     pub fn asks(&self, folder: &Path) -> Vec<Value> {
-        let mine: Value = serde_json::from_str(&self.well(folder, &["mine"])).unwrap();
+        let mine: Value = serde_json::from_str(&self.well(folder, &["list-asks"])).unwrap();
         mine["asks"].as_array().unwrap().clone()
     }
 }

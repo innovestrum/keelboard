@@ -1,7 +1,8 @@
-  keelboard template try my.html [--data ask.json]
+  keelboard manage-templates try my.html [--data ask.json]
       writes my.try.html: use it in a browser, also at 375 px. Its bar shows what would be sent and
       plays the owner
-  keelboard template save <name> my.html [--data ask.json]
+  keelboard manage-templates save <name> my.html [--data ask.json]
       asks the owner, who sees it with that ask or its example: `a` is yes. A name in use: add --version <n>
-  keelboard template list | read <name> [--version <n>] --out <file> | remove <name> --version <n> (asks too)
-  keelboard push <id> ask.json --version <its current one>      shows an open ask with a mended template
+  keelboard manage-templates list | read <name> [--version <n>] --out <file> | remove <name> --version <n> (asks too)
+  keelboard create-or-update-ask <id> ask.json --version <its current one>
+      shows an open ask with a mended template

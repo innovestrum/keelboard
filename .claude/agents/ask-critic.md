@@ -31,7 +31,7 @@ Tier: strong, checklist-shaped. One dispatch takes every ask of a push.
 
 ## keelboard bindings
 
-- Ask shape: `schema/question.schema.json`, but as a file for `keelboard push`: `path` in place of a file's `url`, and no `role`, `status` or `createdAt`, which the board fills in. The board checks the format, you don't.
+- Ask shape: `schema/question.schema.json`, but as a file for `keelboard create-or-update-ask`: `path` in place of a file's `url`, and no `role`, `status` or `createdAt`, which the board fills in. The board checks the format, you don't.
 - Issue and comments: `gh api repos/innovestrum/keelboard/issues/<N>` and `…/comments`. Decision lines start `Owner (board` or `Owner (chat`.
 - Decision records: `docs/decisions/`; steps: `docs/roadmap.md`.
 - `Bash` runs only `gh` reads and `git grep/log/show`. Never comment, label or edit.

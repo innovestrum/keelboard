@@ -1,4 +1,4 @@
-//! The file that `template try` writes, in a real browser: from the disk, with no board and no server.
+//! The file that `manage-templates try` writes, in a real browser: from the disk, with no board and no server.
 
 #![allow(clippy::unwrap_used)] // test helpers panic by design; `allow-unwrap-in-tests` covers only `#[test]` fns
 
@@ -19,7 +19,10 @@ fn tried(dir: &Path, name: &str, more: &[&str]) -> PathBuf {
     let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/try");
     let template = from.join(name).with_extension("html");
     let out = dir.join(name).with_extension("html");
-    let args = [&["template", "try", template.to_str().unwrap()], more];
+    let args = [
+        &["manage-templates", "try", template.to_str().unwrap()],
+        more,
+    ];
     let args = [args.concat(), vec!["--out", out.to_str().unwrap()]].concat();
     let done = keelboard(&from, &args).output().unwrap();
     assert!(done.status.success(), "{done:?}");

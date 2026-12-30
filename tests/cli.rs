@@ -80,7 +80,10 @@ impl Served {
     /// Puts up an ask with two options.
     fn has(&self, id: &str) {
         self.write("plain.json", &ask());
-        assert_eq!(self.eng(&["push", id, "plain.json"]).code, 0);
+        assert_eq!(
+            self.eng(&["create-or-update-ask", id, "plain.json"]).code,
+            0
+        );
     }
 }
 
@@ -137,7 +140,7 @@ fn an_ask_with_two_files_goes_up_is_waited_for_and_settled() {
     fs::write(board.dir.join("after.JPG"), b"jpeg").unwrap();
     let files = json!([{ "name": "Before", "path": "before.png" }, { "name": "After", "path": "after.JPG" }]);
     board.write("ask.json", &showing(files));
-    let up = board.eng(&["push", "look", "ask.json"]);
+    let up = board.eng(&["create-or-update-ask", "look", "ask.json"]);
     assert_eq!((up.code, &*up.err), (0, ""), "{up:?}");
     // What an agent hands to the owner in the chat.
     let page = format!("http://{}/#look", board.addr);
@@ -146,9 +149,9 @@ fn an_ask_with_two_files_goes_up_is_waited_for_and_settled() {
         json!({ "id": "look", "version": 1, "state": "open", "long": [], "page": page })
     );
 
-    let nothing = board.eng(&["inbox"]);
+    let nothing = board.eng(&["read-answers"]);
     assert_eq!(nothing.out, json!({ "cursor": 0, "asks": [] }));
-    let wait = board.waiting(&["inbox", "--wait", "1m"]);
+    let wait = board.waiting(&["read-answers", "--wait", "1m"]);
     board.answer("look", "a", "Only small ones.");
     let news = ended(wait);
     assert_eq!(news.code, 0, "{news:?}");
@@ -158,12 +161,19 @@ fn an_ask_with_two_files_goes_up_is_waited_for_and_settled() {
         (&json!("Keep"), &json!("Only small ones."))
     );
 
-    let record = ["settle", "look", "--answer", "1", "--record", "docs/12.md"];
+    let record = [
+        "settle-answer",
+        "look",
+        "--answer",
+        "1",
+        "--record",
+        "docs/12.md",
+    ];
     let locked = board.eng(&record);
     assert_eq!((locked.code, &locked.out["state"]), (0, &json!("settled")));
     assert_eq!(locked.out["answer"]["record"], "docs/12.md");
-    assert_eq!(board.eng(&["inbox"]).out["asks"], json!([]));
-    assert_eq!(board.eng(&["mine"]).out["asks"][0]["state"], "settled");
+    assert_eq!(board.eng(&["read-answers"]).out["asks"], json!([]));
+    assert_eq!(board.eng(&["list-asks"]).out["asks"][0]["state"], "settled");
     assert!(!board.dir.join("data").exists(), "a command opened a store");
 }
 
@@ -181,13 +191,13 @@ fn data_names_files_by_their_path() {
         "route": route, "nested": { "path": { "path": "north.png" } }
     });
     board.write("data.json", &ask);
-    let up = board.eng(&["push", "q", "data.json"]);
+    let up = board.eng(&["create-or-update-ask", "q", "data.json"]);
     assert_eq!(
         (up.code, &up.out["downloads"]),
         (0, &json!(["rows.json"])),
         "{up:?}"
     );
-    let read = board.eng(&["mine", "q", "--files", "saved"]).out;
+    let read = board.eng(&["list-asks", "q", "--files", "saved"]).out;
     let (data, north) = (&read["ask"]["data"], &read["ask"]["files"][0]["url"]);
     assert_eq!(
         [&data["beds"][0]["photo"], &data["nested"]["path"]],
@@ -205,7 +215,7 @@ fn data_names_files_by_their_path() {
 
     ask["data"]["rows"] = json!({ "path": "no.json" });
     board.write("data.json", &ask);
-    let missing = board.eng(&["push", "other", "data.json"]);
+    let missing = board.eng(&["create-or-update-ask", "other", "data.json"]);
     assert_eq!(
         (missing.code, &missing.out["code"]),
         (2, &json!("bad_file")),
@@ -213,7 +223,7 @@ fn data_names_files_by_their_path() {
     );
     ask["data"]["rows"] = json!({ "path": "rows.json", "type": 1 });
     board.write("data.json", &ask);
-    let wrong = board.eng(&["push", "other", "data.json"]);
+    let wrong = board.eng(&["create-or-update-ask", "other", "data.json"]);
     assert!(wrong.out.to_string().contains("/data: type"), "{wrong:?}");
 }
 
@@ -229,7 +239,12 @@ fn a_wait_ends_for_a_problem_the_agent_has_not_had_and_not_for_one_it_has() {
     let mut broken = ask();
     broken["template"] = json!("beds");
     board.write("broken.json", &broken);
-    assert_eq!(board.eng(&["push", "q", "broken.json"]).code, 0);
+    assert_eq!(
+        board
+            .eng(&["create-or-update-ask", "q", "broken.json"])
+            .code,
+        0
+    );
     let tell = |what: &'static str| {
         board.store(move |s| {
             let ask = s.ask("q").unwrap().unwrap();
@@ -248,8 +263,8 @@ fn a_wait_ends_for_a_problem_the_agent_has_not_had_and_not_for_one_it_has() {
         (done.code, ask["problems"]["seen"].as_array().unwrap().len())
     };
     let waits: [&[&str]; 2] = [
-        &["inbox", "--wait", "1m"],
-        &["inbox", "--wait", "1m", "--quiet", "1s"],
+        &["read-answers", "--wait", "1m"],
+        &["read-answers", "--wait", "1m", "--quiet", "1s"],
     ];
     // Before the wait, and during it.
     tell("before a wait");
@@ -267,7 +282,7 @@ fn a_wait_ends_for_a_problem_the_agent_has_not_had_and_not_for_one_it_has() {
     });
     assert_eq!(seen(&board.via(&cut, waits[0])), (0, 4));
     for quiet in [&[][..], &["--quiet", "1s"]] {
-        let again = [&["inbox", "--wait", "1s"], quiet].concat();
+        let again = [&["read-answers", "--wait", "1s"], quiet].concat();
         assert_eq!(seen(&board.eng(&again)), (6, 4));
     }
 }
@@ -285,7 +300,10 @@ fn a_draft_is_read_with_its_files_by_another_role_and_published() {
         { "name": "Sound", "path": "shot.png", "type": "audio/webm" },
     ]));
     ask["data"] = json!({ "map": "upload:1" });
-    let mut push = board.command("engineering", &["push", "q", "-", "--draft"]);
+    let mut push = board.command(
+        "engineering",
+        &["create-or-update-ask", "q", "-", "--draft"],
+    );
     let mut push = push.stdin(Stdio::piped()).spawn().unwrap();
     let mut stdin = push.stdin.take().unwrap();
     stdin.write_all(ask.to_string().as_bytes()).unwrap();
@@ -295,7 +313,7 @@ fn a_draft_is_read_with_its_files_by_another_role_and_published() {
     assert_eq!(up.out["downloads"], json!(["prices.csv"]));
     assert!(up.err.contains("prices.csv"), "{up:?}");
 
-    let review = ["mine", "q", "--files", "review/q"];
+    let review = ["list-asks", "q", "--files", "review/q"];
     let read = done(board.command("product", &review).output().unwrap());
     assert_eq!(read.code, 0, "{read:?}");
     let files = &read.out["ask"]["files"];
@@ -316,14 +334,14 @@ fn a_draft_is_read_with_its_files_by_another_role_and_published() {
     }
     assert_eq!(fs::read_dir(board.dir.join("review/q")).unwrap().count(), 3);
 
-    let publish = ["push", "q", "--publish", "--version", "1"];
+    let publish = ["create-or-update-ask", "q", "--publish", "--version", "1"];
     assert_eq!(board.eng(&publish).out["state"], "open");
     // What was read goes back as a correction: its files are on the board.
     let mut again = read.out["ask"].clone();
     again["title"] = json!("Better");
     again["status"] = json!("open");
     board.write("again.json", &again);
-    let better = board.eng(&["push", "q", "again.json", "--version", "1"]);
+    let better = board.eng(&["create-or-update-ask", "q", "again.json", "--version", "1"]);
     assert_eq!(
         (better.code, &better.out["version"]),
         (0, &json!(2)),
@@ -340,12 +358,15 @@ fn a_file_the_board_no_longer_has_is_named_and_the_ask_still_comes() {
         "ask.json",
         &showing(json!([{ "name": "n", "path": "shot.png" }])),
     );
-    assert_eq!(board.eng(&["push", "q", "ask.json"]).code, 0);
+    assert_eq!(
+        board.eng(&["create-or-update-ask", "q", "ask.json"]).code,
+        0
+    );
     let gone = Proxy::new(board.addr, |_, request| match request.contains("&file=") {
         true => says("404 Not Found", r#"{"code":"not_found","message":"gone"}"#),
         false => Act::Pass,
     });
-    let read = board.via(&gone, &["mine", "q", "--files", "out"]);
+    let read = board.via(&gone, &["list-asks", "q", "--files", "out"]);
     assert_eq!(
         (read.code, &read.out["saved"][0]["missing"]),
         (0, &json!(true))
@@ -360,7 +381,7 @@ fn what_is_wrong_with_the_ask_is_2_and_nothing_goes_up() {
     let board = Served::new();
     let bad = |name: &str, ask: &Value| {
         board.write("bad.json", ask);
-        let refusal = board.eng(&["push", "q", "bad.json"]);
+        let refusal = board.eng(&["create-or-update-ask", "q", "bad.json"]);
         refused(&refusal, 2, name);
         refusal
     };
@@ -396,22 +417,33 @@ fn what_is_wrong_with_the_ask_is_2_and_nothing_goes_up() {
         assert!(refusal.err.contains(hint), "{refusal:?}");
     }
     fs::write(board.dir.join("broken.json"), "{\"title\": ").unwrap();
-    refused(&board.eng(&["push", "q", "broken.json"]), 2, "bad_ask");
-    refused(&board.eng(&["push", "q", "nowhere.json"]), 2, "bad_ask");
-    refused(&board.eng(&["mine", "q&file=x"]), 2, "bad_ask");
+    refused(
+        &board.eng(&["create-or-update-ask", "q", "broken.json"]),
+        2,
+        "bad_ask",
+    );
+    refused(
+        &board.eng(&["create-or-update-ask", "q", "nowhere.json"]),
+        2,
+        "bad_ask",
+    );
+    refused(&board.eng(&["list-asks", "q&file=x"]), 2, "bad_ask");
     let mut draft = ask();
     draft["status"] = json!("open");
     board.write("open.json", &draft);
     refused(
-        &board.eng(&["push", "q", "open.json", "--draft"]),
+        &board.eng(&["create-or-update-ask", "q", "open.json", "--draft"]),
         2,
         "bad_ask",
     );
-    assert_eq!(board.eng(&["mine"]).out["asks"], json!([]));
+    assert_eq!(board.eng(&["list-asks"]).out["asks"], json!([]));
 
-    let usage = board.eng(&["push", "q"]);
+    let usage = board.eng(&["create-or-update-ask", "q"]);
     refused(&usage, 2, "usage");
-    assert!(usage.err.contains("push <id> <ask.json>"), "{usage:?}");
+    assert!(
+        usage.err.contains("create-or-update-ask <id> <ask.json>"),
+        "{usage:?}"
+    );
 }
 
 /// The board refuses before it has all of it, and the client is still sending.
@@ -423,7 +455,7 @@ fn a_push_over_the_boards_limit_hears_why() {
         "ask.json",
         &showing(json!([{ "name": "n", "path": "big.png" }])),
     );
-    let refusal = board.eng(&["push", "q", "ask.json"]);
+    let refusal = board.eng(&["create-or-update-ask", "q", "ask.json"]);
     refused(&refusal, 2, "uploads_too_big");
     assert_eq!(refusal.out["limit"], 1 << 20);
 }
@@ -449,7 +481,7 @@ fn a_push_stops_sending_once_the_refusal_is_there() {
         }
         sent
     });
-    let mut push = board.command("engineering", &["push", "q", "ask.json"]);
+    let mut push = board.command("engineering", &["create-or-update-ask", "q", "ask.json"]);
     push.env("KEELBOARD_URL", format!("http://{addr}"));
     refused(&done(push.output().unwrap()), 2, "uploads_too_big");
     let sent = counting.join().unwrap();
@@ -461,13 +493,13 @@ fn a_refusal_as_things_stand_is_3_and_brings_what_the_agent_needs() {
     let board = Served::new();
     board.has("q");
     refused(
-        &board.eng(&["settle", "q", "--answer", "1"]),
+        &board.eng(&["settle-answer", "q", "--answer", "1"]),
         3,
         "not_answered",
     );
     board.answer("q", "a", "");
     board.answer("q", "b", "Changed my mind.");
-    let moved = board.eng(&["settle", "q", "--answer", "1", "--record", "r"]);
+    let moved = board.eng(&["settle-answer", "q", "--answer", "1", "--record", "r"]);
     refused(&moved, 3, "answer_moved");
     let answer = &moved.out["answer"];
     assert_eq!(
@@ -475,7 +507,7 @@ fn a_refusal_as_things_stand_is_3_and_brings_what_the_agent_needs() {
         (&json!(2), &json!("b"))
     );
     assert_eq!(answer["note"], "Changed my mind.");
-    let withdraw = ["withdraw", "q", "--version", "1", "--reason", "moot"];
+    let withdraw = ["withdraw-ask", "q", "--version", "1", "--reason", "moot"];
     refused(&board.eng(&withdraw), 3, "answered");
 }
 
@@ -483,9 +515,9 @@ fn a_refusal_as_things_stand_is_3_and_brings_what_the_agent_needs() {
 fn an_answer_from_elsewhere_goes_up_with_its_evidence() {
     let board = Served::new();
     board.has("q");
-    let bare = board.eng(&["relay", "q", "--version", "1", "--choice", "a"]);
+    let bare = board.eng(&["relay-owner-words", "q", "--version", "1", "--choice", "a"]);
     refused(&bare, 2, "no_evidence");
-    let relay = ["relay", "q", "--version", "1", "--choice", "a"];
+    let relay = ["relay-owner-words", "q", "--version", "1", "--choice", "a"];
     let evidence = [
         "--quote",
         "--yes, keep them",
@@ -510,13 +542,27 @@ fn an_answer_from_elsewhere_goes_up_with_its_evidence() {
             let role = Role::new("engineering").unwrap();
             s.push(&role, id, ask.doc, Some(1)).unwrap();
         });
-        let relay = ["relay", id, "--version", "2", "--quote", "so I said"];
+        let relay = [
+            "relay-owner-words",
+            id,
+            "--version",
+            "2",
+            "--quote",
+            "so I said",
+        ];
         let done = board.eng(&[&relay[..], &["--choices", keys]].concat());
         assert_eq!((done.code, &done.out["answer"]["choices"]), (0, &want));
     }
 
     board.has("friday");
-    let later = ["relay", "friday", "--version", "1", "--later", "--quote"];
+    let later = [
+        "relay-owner-words",
+        "friday",
+        "--version",
+        "1",
+        "--later",
+        "--quote",
+    ];
     let done = board.eng(&[&later[..], &["On Friday", "--record", "docs/12.md"]].concat());
     assert_eq!((done.code, &done.out["state"]), (0, &json!("later")));
 }
@@ -526,13 +572,17 @@ fn a_removal_is_acknowledged_only_when_said_so() {
     let board = Served::new();
     board.has("q");
     board.store(|s| s.remove("q", None).unwrap());
-    let inbox = board.eng(&["inbox", "--wait", "1m"]);
+    let inbox = board.eng(&["read-answers", "--wait", "1m"]);
     assert_eq!(
         (inbox.code, &inbox.out["asks"][0]["kind"]),
         (0, &json!("removed"))
     );
-    refused(&board.eng(&["settle", "q", "--answer", "1"]), 3, "removed");
-    assert_eq!(board.eng(&["settle", "q", "--removed"]).code, 0);
+    refused(
+        &board.eng(&["settle-answer", "q", "--answer", "1"]),
+        3,
+        "removed",
+    );
+    assert_eq!(board.eng(&["settle-answer", "q", "--removed"]).code, 0);
 }
 
 #[test]
@@ -544,10 +594,10 @@ fn a_board_that_fails_is_1_and_one_that_is_older_is_5() {
             r#"{"code":"internal","message":"m"}"#,
         )
     });
-    refused(&board.via(&failing, &["mine"]), 1, "internal");
+    refused(&board.via(&failing, &["list-asks"]), 1, "internal");
     assert_eq!(failing.seen().len(), 1, "sent again");
     let older = Proxy::new(board.addr, |_, _| Act::Rename("/inbox", "/not-yet"));
-    refused(&board.via(&older, &["inbox"]), 5, "unknown_call");
+    refused(&board.via(&older, &["read-answers"]), 5, "unknown_call");
 }
 
 /// Whoever answers with a redirect would get the token with the next request.
@@ -562,7 +612,7 @@ fn a_redirect_is_not_followed_and_another_service_is_no_board() {
             "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{to}/\r\nContent-Length: 0\r\n\r\n"
         ))
     });
-    refused(&board.via(&redirects, &["mine"]), 5, "not_a_board");
+    refused(&board.via(&redirects, &["list-asks"]), 5, "not_a_board");
     assert!(elsewhere.accept().is_err(), "the redirect was followed");
     for (status, body) in [
         ("404 Not Found", "nothing here"),
@@ -570,7 +620,7 @@ fn a_redirect_is_not_followed_and_another_service_is_no_board() {
         ("200 OK", "[]"),
     ] {
         let other = Proxy::new(board.addr, move |_, _| says(status, body));
-        refused(&board.via(&other, &["mine"]), 5, "not_a_board");
+        refused(&board.via(&other, &["list-asks"]), 5, "not_a_board");
     }
 }
 
@@ -584,7 +634,7 @@ fn a_token_that_is_missing_open_to_others_or_not_one_is_5_and_never_shown() {
     let secret = token.trim();
     let owners = secret.replace("kbr_", "kbo_");
     let with = |vars: &[(&str, &str)]| {
-        let mut command = keelboard(&board.dir, &["mine"]);
+        let mut command = keelboard(&board.dir, &["list-asks"]);
         command.env("KEELBOARD_URL", format!("http://{}", nobody.addr));
         let done = done(command.envs(vars.iter().copied()).output().unwrap());
         refused(&done, 5, "bad_token");
@@ -613,22 +663,28 @@ fn a_token_that_is_missing_open_to_others_or_not_one_is_5_and_never_shown() {
     mode(&board.dir.join("engineering"), 0o600);
     board.write("ask.json", &ask());
     for args in [
-        &["push", "q", secret][..],
-        &["push", secret, "ask.json", "--version", "1"],
-        &["push", secret, "--publish", "--version", "1"],
-        &["settle", secret, "--removed"],
-        &["withdraw", secret, "--version", "1", "--reason", "x"],
-        &["mine", secret],
-        &["mine", secret, "--files", "x"],
+        &["create-or-update-ask", "q", secret][..],
+        &["create-or-update-ask", secret, "ask.json", "--version", "1"],
+        &[
+            "create-or-update-ask",
+            secret,
+            "--publish",
+            "--version",
+            "1",
+        ],
+        &["settle-answer", secret, "--removed"],
+        &["withdraw-ask", secret, "--version", "1", "--reason", "x"],
+        &["list-asks", secret],
+        &["list-asks", secret, "--files", "x"],
         &[secret],
-        &["inbox", secret],
+        &["read-answers", secret],
     ] {
         let out = board.command("engineering", args).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{out:?}");
         let shown = String::from_utf8([out.stdout, out.stderr].concat()).unwrap();
         assert!(!shown.contains(&secret[4..]), "{shown}");
     }
-    let far = keelboard(&board.dir, &["mine"])
+    let far = keelboard(&board.dir, &["list-asks"])
         .env("KEELBOARD_URL", "http://192.0.2.1:8080")
         .env("KEELBOARD_TOKEN", secret)
         .output();
@@ -638,11 +694,11 @@ fn a_token_that_is_missing_open_to_others_or_not_one_is_5_and_never_shown() {
 #[test]
 fn a_token_that_ends_is_5_during_a_wait_too() {
     let board = Served::new();
-    let wait = board.waiting(&["inbox", "--wait", "1m"]);
+    let wait = board.waiting(&["read-answers", "--wait", "1m"]);
     let mut access = Access::open(&board.dir.join("board")).unwrap();
     access.revoke(&Role::new("engineering").unwrap()).unwrap();
     refused(&ended(wait), 5, "no_token");
-    refused(&board.eng(&["mine"]), 5, "no_token");
+    refused(&board.eng(&["list-asks"]), 5, "no_token");
 }
 
 // ---- waiting ----
@@ -652,9 +708,9 @@ fn a_wait_ends_with_its_time_and_says_where_the_next_one_starts() {
     let board = Served::new();
     board.has("q");
     board.answer("q", "a", "");
-    assert_eq!(board.eng(&["settle", "q", "--answer", "1"]).code, 0);
+    assert_eq!(board.eng(&["settle-answer", "q", "--answer", "1"]).code, 0);
     let started = Instant::now();
-    let over = board.eng(&["inbox", "--wait", "2s"]);
+    let over = board.eng(&["read-answers", "--wait", "2s"]);
     assert_eq!((over.code, &over.out["asks"]), (6, &json!([])), "{over:?}");
     let took = started.elapsed();
     assert!(
@@ -665,13 +721,13 @@ fn a_wait_ends_with_its_time_and_says_where_the_next_one_starts() {
 
     // Reopened, it stays in the inbox, and there is nothing to do before the next answer.
     board.store(|s| s.reopen("q").unwrap());
-    let again = board.eng(&["inbox", "--wait", "1s"]);
+    let again = board.eng(&["read-answers", "--wait", "1s"]);
     assert_eq!(
         (again.code, &again.out["asks"][0]["kind"]),
         (6, &json!("reopened"))
     );
     let cursor = over.out["cursor"].to_string();
-    let news = board.eng(&["inbox", "--wait", "1m", "--since", &cursor]);
+    let news = board.eng(&["read-answers", "--wait", "1m", "--since", &cursor]);
     assert_eq!((news.code, &news.out), (0, &again.out), "an earlier cursor");
 }
 
@@ -679,7 +735,7 @@ fn a_wait_ends_with_its_time_and_says_where_the_next_one_starts() {
 fn a_wait_survives_a_restart_of_the_board() {
     let mut board = Served::new();
     board.has("q");
-    let wait = board.waiting(&["inbox", "--wait", "1m"]);
+    let wait = board.waiting(&["read-answers", "--wait", "1m"]);
     board.stop();
     std::thread::sleep(Duration::from_secs(2));
     board.start();
@@ -703,7 +759,7 @@ fn a_board_that_is_back_before_the_time_is_over_is_not_away() {
     // The stop still answers the wait, and the next tries come 1, 1.5, 2.5 and 4.5 s after it. So the second
     // time the board comes back during the last pause.
     for away in [2000, 5500] {
-        let wait = board.waiting(&["inbox", "--wait", "8s"]);
+        let wait = board.waiting(&["read-answers", "--wait", "8s"]);
         board.stop();
         std::thread::sleep(Duration::from_millis(away));
         board.start();
@@ -720,7 +776,7 @@ fn a_wait_is_no_longer_than_its_time_even_if_nobody_ever_answers() {
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", silent.local_addr().unwrap());
     let started = Instant::now();
-    let mut wait = board.command("engineering", &["inbox", "--wait", "3s"]);
+    let mut wait = board.command("engineering", &["read-answers", "--wait", "3s"]);
     refused(
         &done(wait.env("KEELBOARD_URL", url).output().unwrap()),
         4,
@@ -733,11 +789,15 @@ fn a_wait_is_no_longer_than_its_time_even_if_nobody_ever_answers() {
 #[test]
 fn a_board_that_stays_away_is_4() {
     let mut board = Served::new();
-    let wait = board.waiting(&["inbox", "--wait", "4s"]);
+    let wait = board.waiting(&["read-answers", "--wait", "4s"]);
     board.stop();
     refused(&ended(wait), 4, "no_reply");
     let started = Instant::now();
-    refused(&board.eng(&["inbox", "--wait", "8h"]), 4, "unreachable");
+    refused(
+        &board.eng(&["read-answers", "--wait", "8h"]),
+        4,
+        "unreachable",
+    );
     let took = started.elapsed();
     assert!(
         took > Duration::from_secs(5) && took < Duration::from_secs(20),
@@ -756,9 +816,12 @@ fn a_whole_sitting_is_one_wake_with_the_answers_as_they_are_at_its_end() {
         board.has(id);
     }
     board.answer("again", "a", "");
-    assert_eq!(board.eng(&["settle", "again", "--answer", "1"]).code, 0);
+    assert_eq!(
+        board.eng(&["settle-answer", "again", "--answer", "1"]).code,
+        0
+    );
     let quiet = Duration::from_secs(3);
-    let (wait, proxy) = board.watched(&["inbox", "--wait", "1m", "--quiet", "3s"]);
+    let (wait, proxy) = board.watched(&["read-answers", "--wait", "1m", "--quiet", "3s"]);
     let sitting: [&dyn Fn(); 5] = [
         &|| board.answer("changed", "a", "First thought."),
         &|| board.answer("changed", "b", ""),
@@ -812,7 +875,7 @@ fn the_time_of_a_wait_ends_the_quiet_time_too() {
     let board = Served::new();
     board.has("q");
     let started = Instant::now();
-    let wait = ["inbox", "--wait", "4s", "--quiet", "1h"];
+    let wait = ["read-answers", "--wait", "4s", "--quiet", "1h"];
     let (waits, proxy) = board.watched(&wait);
     board.answer("q", "a", "");
     board.hears(&proxy);
@@ -827,8 +890,8 @@ fn the_time_of_a_wait_ends_the_quiet_time_too() {
         took >= Duration::from_secs(4) && took < Duration::from_secs(10),
         "{took:?}"
     );
-    assert_eq!(board.eng(&["settle", "q", "--answer", "1"]).code, 0);
-    let nothing = board.eng(&["inbox", "--wait", "1s", "--quiet", "1s"]);
+    assert_eq!(board.eng(&["settle-answer", "q", "--answer", "1"]).code, 0);
+    let nothing = board.eng(&["read-answers", "--wait", "1s", "--quiet", "1s"]);
     assert_eq!(
         (nothing.code, &nothing.out),
         (6, &json!({ "cursor": news.out["cursor"], "asks": [] })),
@@ -844,10 +907,10 @@ fn what_is_there_at_the_start_has_its_quiet_time_and_a_cursor_leaves_it_out() {
     board.answer("q", "a", "");
     let quiet = |more: &[&str]| {
         let started = Instant::now();
-        let done = board.eng(&[&["inbox", "--quiet", "2s"], more].concat());
+        let done = board.eng(&[&["read-answers", "--quiet", "2s"], more].concat());
         (done, started.elapsed())
     };
-    let cursor = board.eng(&["inbox"]).out["cursor"].to_string();
+    let cursor = board.eng(&["read-answers"]).out["cursor"].to_string();
     for start in [&["--wait", "1m"][..], &["--wait", "1m", "--since", "0"]] {
         let (news, took) = quiet(start);
         assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
@@ -865,7 +928,7 @@ fn what_is_there_at_the_start_has_its_quiet_time_and_a_cursor_leaves_it_out() {
 fn a_restart_in_the_quiet_time_loses_nothing_and_starts_it_again() {
     let mut board = Served::new();
     board.has("q");
-    let (wait, proxy) = board.watched(&["inbox", "--wait", "1m", "--quiet", "3s"]);
+    let (wait, proxy) = board.watched(&["read-answers", "--wait", "1m", "--quiet", "3s"]);
     board.answer("q", "a", "");
     board.hears(&proxy);
     board.stop();
@@ -884,11 +947,11 @@ fn a_restart_in_the_quiet_time_loses_nothing_and_starts_it_again() {
     assert!(news.err.contains("the board is back"), "{news:?}");
 
     // Still away when the time is over: the answer stays where it is.
-    let wait = board.waiting(&["inbox", "--wait", "4s", "--quiet", "3s"]);
+    let wait = board.waiting(&["read-answers", "--wait", "4s", "--quiet", "3s"]);
     board.stop();
     refused(&ended(wait), 4, "no_reply");
     board.start();
-    assert_eq!(&board.eng(&["inbox"]).out["asks"][0], answer);
+    assert_eq!(&board.eng(&["read-answers"]).out["asks"][0], answer);
 }
 
 #[test]
@@ -906,7 +969,7 @@ fn a_last_reading_that_is_lost_is_made_again() {
                 false => Act::Pass,
             }
         });
-        let news = board.via(&cuts, &["inbox", "--wait", limit, "--quiet", quiet]);
+        let news = board.via(&cuts, &["read-answers", "--wait", limit, "--quiet", quiet]);
         assert_eq!((news.code, &news.out["asks"][0]["id"]), (0, &json!("q")));
         let readings = calls(&cuts).iter().filter(|call| *call == "inbox").count();
         assert_eq!(readings, 2);
@@ -918,7 +981,7 @@ fn a_last_reading_that_is_lost_is_made_again() {
 fn an_older_board_refuses_a_quiet_time_at_once() {
     let board = Served::new();
     let older = Proxy::new(board.addr, |_, _| Act::Rename("/inbox/peek", "/not-yet"));
-    let wait = ["inbox", "--wait", "8h", "--quiet", "60s"];
+    let wait = ["read-answers", "--wait", "8h", "--quiet", "60s"];
     refused(&board.via(&older, &wait), 5, "unknown_call");
     assert_eq!(older.seen().len(), 1);
 }
@@ -940,7 +1003,7 @@ fn a_push_whose_reply_was_cut_is_sent_again_byte_for_byte() {
         2 => Act::Cut(200),
         _ => Act::Pass,
     });
-    let up = board.via(&cuts, &["push", "q", "ask.json"]);
+    let up = board.via(&cuts, &["create-or-update-ask", "q", "ask.json"]);
     assert_eq!((up.code, &up.out["version"]), (0, &json!(1)), "{up:?}");
     assert!(up.err.contains("trying again"), "{up:?}");
     let seen = cuts.seen();
@@ -949,7 +1012,7 @@ fn a_push_whose_reply_was_cut_is_sent_again_byte_for_byte() {
     assert_eq!(board.store(|s| s.blobs().unwrap().len()), 1);
     // The agent has pushed it once. Only a second time is nothing new.
     assert_eq!(up.out.get("unchanged"), None);
-    let again = board.eng(&["push", "q", "ask.json"]);
+    let again = board.eng(&["create-or-update-ask", "q", "ask.json"]);
     assert_eq!((again.code, &again.out["unchanged"]), (0, &json!(true)));
 }
 
@@ -962,7 +1025,14 @@ fn a_settle_whose_reply_was_cut_says_so_and_does_not_claim_the_answer() {
         0 => Act::Cut(30),
         _ => Act::Pass,
     });
-    let settle = ["settle", "q", "--answer", "1", "--record", "docs/12.md"];
+    let settle = [
+        "settle-answer",
+        "q",
+        "--answer",
+        "1",
+        "--record",
+        "docs/12.md",
+    ];
     let locked = board.via(&cut, &settle);
     refused(&locked, 3, "already_settled");
     assert_eq!(
@@ -979,7 +1049,7 @@ fn a_reply_that_never_comes_through_is_4_and_says_that_it_may_have_worked() {
     let board = Served::new();
     board.write("ask.json", &ask());
     let cuts = Proxy::new(board.addr, |_, _| Act::Cut(0));
-    let lost = board.via(&cuts, &["push", "q", "ask.json"]);
+    let lost = board.via(&cuts, &["create-or-update-ask", "q", "ask.json"]);
     refused(&lost, 4, "no_reply");
     assert!(lost.err.contains("may have been done"), "{lost:?}");
     assert!(
@@ -987,7 +1057,7 @@ fn a_reply_that_never_comes_through_is_4_and_says_that_it_may_have_worked() {
         "{}",
         cuts.seen().len()
     );
-    assert_eq!(board.eng(&["mine"]).out["asks"][0]["id"], "q");
+    assert_eq!(board.eng(&["list-asks"]).out["asks"][0]["id"], "q");
 }
 
 #[test]
@@ -1002,14 +1072,19 @@ fn a_busy_board_is_asked_again_and_a_refusal_is_not() {
         1 => says("502 Bad Gateway", "<html>"),
         _ => Act::Pass,
     });
-    assert_eq!(board.via(&busy, &["push", "q", "ask.json"]).code, 0);
+    assert_eq!(
+        board
+            .via(&busy, &["create-or-update-ask", "q", "ask.json"])
+            .code,
+        0
+    );
     assert_eq!(busy.seen().len(), 3);
     let again = Proxy::new(board.addr, |_, _| Act::Pass);
     let mut other = ask();
     other["title"] = json!("Other");
     board.write("ask.json", &other);
     refused(
-        &board.via(&again, &["push", "q", "ask.json"]),
+        &board.via(&again, &["create-or-update-ask", "q", "ask.json"]),
         3,
         "version_required",
     );
@@ -1028,13 +1103,16 @@ fn text_from_the_board_never_reaches_a_terminal_raw() {
     ask["refs"] = json!({ "topic": nasty });
     ask["data"] = json!({ nasty: nasty });
     board.write("ask.json", &ask);
-    assert_eq!(board.eng(&["push", "q", "ask.json"]).code, 0);
+    assert_eq!(
+        board.eng(&["create-or-update-ask", "q", "ask.json"]).code,
+        0
+    );
     board.answer("q", "a", "\u{1b}[31mred\u{202e}\u{9b}");
-    let read = board.eng(&["mine", "q"]);
+    let read = board.eng(&["list-asks", "q"]);
     assert_eq!(read.out["ask"]["title"], nasty, "the data is another");
-    let inbox = board.eng(&["inbox"]);
+    let inbox = board.eng(&["read-answers"]);
     assert_eq!(inbox.out["asks"][0]["note"], "\u{1b}[31mred\u{202e}\u{9b}");
-    let moved = board.eng(&["settle", "q", "--answer", "9"]);
+    let moved = board.eng(&["settle-answer", "q", "--answer", "9"]);
     refused(&moved, 3, "answer_moved");
     let quoted = Proxy::new(board.addr, move |_, _| {
         says(
@@ -1042,7 +1120,7 @@ fn text_from_the_board_never_reaches_a_terminal_raw() {
             &json!({ "code": nasty, "message": nasty }).to_string(),
         )
     });
-    let refusal = board.via(&quoted, &["mine"]);
+    let refusal = board.via(&quoted, &["list-asks"]);
     let unknown = board.command("engineering", &[nasty]).output().unwrap();
     let unknown = String::from_utf8(unknown.stderr).unwrap();
     // `done` has looked at standard output already.
@@ -1062,14 +1140,14 @@ fn a_reader_that_is_gone_is_an_error_and_no_panic() {
         let out = command.stdout(unread::unread()).output().unwrap();
         (out.status.code(), String::from_utf8(out.stderr).unwrap())
     };
-    let (code, err) = unread(&["settle", "q", "--answer", "1"]);
+    let (code, err) = unread(&["settle-answer", "q", "--answer", "1"]);
     assert_eq!(code, Some(1), "{err}");
     assert!(
         err.contains("done, but the reply could not be written"),
         "{err}"
     );
-    assert_eq!(board.eng(&["mine"]).out["asks"][0]["state"], "settled");
-    assert_eq!(unread(&["settle", "q", "--answer", "1"]).0, Some(3));
+    assert_eq!(board.eng(&["list-asks"]).out["asks"][0]["state"], "settled");
+    assert_eq!(unread(&["settle-answer", "q", "--answer", "1"]).0, Some(3));
     assert_eq!(unread(&["--help"]), (Some(0), String::new()));
 }
 
@@ -1093,7 +1171,7 @@ fn the_owner_is_shown_a_template_with_an_ask_from_a_file() {
     let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
     write("seats.html", &seats("Seats"));
     // Its example names a picture, and the owner needs to see a real one.
-    let save = ["template", "save", "seats", "seats.html"];
+    let save = ["manage-templates", "save", "seats", "seats.html"];
     refused(&board.eng(&save), 2, "invalid");
     write("plan.csv", "a,b");
     let shown = json!([{ "title": "Friday", "question": "Which row?", "files": [{ "name": "x", "path": "none.png" }],
@@ -1121,7 +1199,7 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     write("seats.html", &seats("Seats"));
     board.write("rows.json", &json!({ "rows": [] }));
     let save = [
-        "template",
+        "manage-templates",
         "save",
         "seats",
         "seats.html",
@@ -1131,7 +1209,7 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     accept(&board.eng(&save));
     let list = done(
         board
-            .command("product", &["template", "list"])
+            .command("product", &["manage-templates", "list"])
             .output()
             .unwrap(),
     );
@@ -1140,14 +1218,14 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     named["template"] = json!("seats");
     named["data"] = json!({ "rows": [{ "name": "Row 1" }] });
     board.write("ask.json", &named);
-    let up = board.eng(&["push", "q", "ask.json"]);
+    let up = board.eng(&["create-or-update-ask", "q", "ask.json"]);
     assert_eq!(
         up.out["template"],
         json!({ "name": "seats", "version": 1 }),
         "{up:?}"
     );
 
-    let read = ["template", "read", "seats", "--out", "copy.html"];
+    let read = ["manage-templates", "read", "seats", "--out", "copy.html"];
     let copy = board.dir.join("copy.html");
     for _ in 0..2 {
         assert_eq!(
@@ -1160,7 +1238,7 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     write("copy.html", &seats("Better"));
     refused(&board.eng(&read), 2, "bad_file");
     let replace = [
-        "template",
+        "manage-templates",
         "save",
         "seats",
         "copy.html",
@@ -1175,25 +1253,25 @@ fn a_template_goes_from_a_file_to_an_ask_and_back() {
     let replaced = board.eng(&replace);
     assert_eq!(replaced.out["version"], 2);
     accept(&replaced);
-    let read_old = ["template", "read", "seats", "--version", "1"];
+    let read_old = ["manage-templates", "read", "seats", "--version", "1"];
     let old = board.eng(&read_old);
     assert!(old.out["html"].as_str().unwrap().contains("<title>Seats"));
     refused(
-        &board.eng(&["template", "remove", "seats", "--version", "1"]),
+        &board.eng(&["manage-templates", "remove", "seats", "--version", "1"]),
         3,
         "version_moved",
     );
-    let remove = ["template", "remove", "seats", "--version", "2"];
+    let remove = ["manage-templates", "remove", "seats", "--version", "2"];
     let gone = board.eng(&remove);
     assert_eq!(gone.out["state"], "proposed");
     accept(&gone);
     assert_eq!(board.eng(&remove).out["state"], "removed");
     refused(
-        &board.eng(&["push", "other", "ask.json"]),
+        &board.eng(&["create-or-update-ask", "other", "ask.json"]),
         2,
         "unknown_template",
     );
-    refused(&board.eng(&["template", "read", "seats"]), 3, "not_found");
+    refused(&board.eng(&read[..3]), 3, "not_found");
 }
 
 #[test]
@@ -1202,11 +1280,11 @@ fn a_file_with_a_key_or_without_text_is_saved_as_no_template() {
     let write = |name: &str, text: &str| fs::write(board.dir.join(name), text).unwrap();
     let key = fs::read_to_string(board.dir.join("engineering")).unwrap();
     write("key.html", &(seats("Key") + key.trim()));
-    let kept = board.eng(&["template", "save", "key", "key.html"]);
+    let kept = board.eng(&["manage-templates", "save", "key", "key.html"]);
     refused(&kept, 2, "bad_file");
     fs::write(board.dir.join("bytes.html"), b"\xff\xfe").unwrap();
     refused(
-        &board.eng(&["template", "save", "x", "bytes.html"]),
+        &board.eng(&["manage-templates", "save", "x", "bytes.html"]),
         2,
         "bad_file",
     );
@@ -1218,7 +1296,7 @@ fn the_guide_needs_no_board() {
     let dir = temp::temp_dir();
     fs::create_dir_all(&dir).unwrap();
     let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
-    let guide = run(&["template", "guide"]);
+    let guide = run(&["manage-templates", "guide"]);
     let text = String::from_utf8(guide.stdout).unwrap();
     assert!(guide.status.success() && text.len() <= 5 * 1024);
     for part in [
@@ -1226,13 +1304,13 @@ fn the_guide_needs_no_board() {
         "kb-compare",
         "kb-pick",
         "ask.answer(",
-        "template try",
+        "manage-templates try",
         "downloads",
     ] {
         assert!(text.contains(part), "{part}");
     }
     // The rest does need a token.
-    refused(&done(run(&["template", "list"])), 5, "bad_token");
+    refused(&done(run(&["manage-templates", "list"])), 5, "bad_token");
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -1243,7 +1321,7 @@ fn try_needs_no_board_and_writes_over_nothing_of_others() {
     let run = |args: &[&str]| keelboard(&dir, args).output().unwrap();
     let write = |name: &str, bytes: &[u8]| fs::write(dir.join(name), bytes).unwrap();
     write("seats.html", seats("Seats").as_bytes());
-    let tried = done(run(&["template", "try", "seats.html"]));
+    let tried = done(run(&["manage-templates", "try", "seats.html"]));
     let want = json!({ "open": "seats.try.html", "placeholders": ["plan.png"] });
     assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
     let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
@@ -1252,7 +1330,7 @@ fn try_needs_no_board_and_writes_over_nothing_of_others() {
     // The example may be another agent's: what it names is never read.
     write("plan.png", PNG);
     fs::remove_file(dir.join("seats.try.html")).unwrap();
-    let tried = done(run(&["template", "try", "seats.html"]));
+    let tried = done(run(&["manage-templates", "try", "seats.html"]));
     assert_eq!((tried.code, &tried.out), (0, &want), "{tried:?}");
     let page = fs::read_to_string(dir.join("seats.try.html")).unwrap();
     assert!(!page.contains("iVBORw0KGgpub3QgcmVhbGx5AP8="));
@@ -1262,7 +1340,7 @@ fn try_needs_no_board_and_writes_over_nothing_of_others() {
     own["data"] = json!({ "plan": { "path": "plan.png" }, "rows": [{}, { "name": "2" }] });
     write("ask.json", own.to_string().as_bytes());
     let with_ask = [
-        "template",
+        "manage-templates",
         "try",
         "seats.html",
         "--data",
@@ -1281,15 +1359,29 @@ fn try_needs_no_board_and_writes_over_nothing_of_others() {
 
     // Written anew each time, but never over a file of somebody else's.
     assert_eq!(done(run(&with_ask)).code, 0);
+    let before = page.replace(
+        "`keelboard manage-templates try`",
+        "`keelboard template try`",
+    );
+    assert_ne!(before, page);
+    write("x.html", before.as_bytes());
+    assert_eq!(done(run(&with_ask)).code, 0, "made by 0.2");
+    assert_eq!(fs::read_to_string(dir.join("x.html")).unwrap(), page);
     write("x.html", b"mine");
     refused(&done(run(&with_ask)), 2, "bad_file");
     assert_eq!(fs::read(dir.join("x.html")).unwrap(), b"mine");
-    let over_itself = ["template", "try", "seats.html", "--out", "seats.html"];
+    let over_itself = [
+        "manage-templates",
+        "try",
+        "seats.html",
+        "--out",
+        "seats.html",
+    ];
     refused(&done(run(&over_itself)), 2, "bad_file");
 
     // Nor anything that a program could read as its own.
     for file in ["profile", ".zshrc", "run.sh"] {
-        let there = ["template", "try", "seats.html", "--out", file];
+        let there = ["manage-templates", "try", "seats.html", "--out", file];
         refused(&done(run(&there)), 2, "bad_file");
         assert!(!dir.join(file).exists(), "{file}");
     }
@@ -1313,7 +1405,13 @@ fn try_takes_an_ask_and_the_same_one_corrected() {
     let second = with("new.png", json!([{}]));
     let run = |asks: Value| {
         write("asks.json", asks.to_string().as_bytes());
-        let args = ["template", "try", "seats.html", "--data", "asks.json"];
+        let args = [
+            "manage-templates",
+            "try",
+            "seats.html",
+            "--data",
+            "asks.json",
+        ];
         done(keelboard(&dir, &args).output().unwrap())
     };
     let tried = run(json!([first, second]));
@@ -1354,13 +1452,19 @@ fn try_refuses_what_saving_or_a_push_would() {
         ("large.html", "too_big"),
         ("missing.html", "bad_file"),
     ] {
-        refused(&done(run(&["template", "try", file])), 2, code);
+        refused(&done(run(&["manage-templates", "try", file])), 2, code);
     }
     let with = |field: &str, value: Value| {
         let mut own = ask();
         own[field] = value;
         write("ask.json", &own.to_string());
-        let args = ["template", "try", "seats.html", "--data", "ask.json"];
+        let args = [
+            "manage-templates",
+            "try",
+            "seats.html",
+            "--data",
+            "ask.json",
+        ];
         done(run(&args))
     };
     let missing = json!({ "plan": { "path": "no.png" } });

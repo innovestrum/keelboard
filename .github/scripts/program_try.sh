@@ -24,7 +24,7 @@ start() {
     "$program" &
     board=$!
     tries=0
-    until asks=$("$program" mine 2>/dev/null); do
+    until asks=$("$program" list-asks 2>/dev/null); do
         kill -0 "$board" 2>/dev/null || fail "the board ended by itself"
         tries=$((tries + 1))
         [ "$tries" -lt 20 ] || fail "no reply from the board"
@@ -41,7 +41,7 @@ stop() {
 said=$("$program" --version)
 [ "$said" = "keelboard $version" ] || fail "it says '$said', not $version"
 start
-"$program" push try-1 - >/dev/null <<'ASK'
+"$program" create-or-update-ask try-1 - >/dev/null <<'ASK'
 {"title": "Try", "question": "Does it work?", "options": [{"key": "a", "label": "Yes"}, {"key": "b", "label": "No"}]}
 ASK
 stop

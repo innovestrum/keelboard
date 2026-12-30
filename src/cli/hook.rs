@@ -60,7 +60,7 @@ answers waits, in the background, for what the owner says to the asks that this 
 itself, and to questions of a dialog that they have put off. It says so on standard error and ends with exit
 code 2, which wakes Claude. It changes only the latter: it locks their answer first. That one is put off it
 says once. One waits for each session, and it ends once none of its asks is open. While the agent waits with
-`inbox --wait`, it leaves the answers to that.
+`read-answers --wait`, it leaves the answers to that.
 
 pane reads nothing. It prints where the board is and the words for the pane beside the chat, or nothing if there
 is to be none.

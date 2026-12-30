@@ -14,6 +14,7 @@
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and `wrong_role` for one that another session has put up
 - Changed by [0026](0026-roles-and-sessions.md#a-session-that-goes-on-in-the-place-of-another-one-299) (accepted, owner, 2026-12-28, #299): one more call, `take`, with the refusals `no_session` and `taken`. In `peek` an ask of `own` has `taken` if another session had it before
 - Changed by #149: one more `kind`, `choices`, and `choices` in `relay`
+- Since #351 the commands have [other names](0015-command-line-for-agents.md#the-names-351) than the calls, which keep theirs: `keelboard inbox` is `keelboard read-answers`
 - Builds on: [0008](0008-ask-format.md), [0010](0010-tools-first.md), [0011](0011-keys-and-sign-in.md), [0012](0012-how-an-ask-ends.md). Its refusals have the form of [0009](0009-default-page-and-api.md)
 - Built in two PRs: the calls, then [files](#files) with a push. The second adds the limits and how a push with files is read; the owner accepts them with its merge
 

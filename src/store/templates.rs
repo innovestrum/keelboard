@@ -256,7 +256,7 @@ pub(super) fn check_file(name: &str, html: &str) -> Result<String> {
     check_html(name, html)
 }
 
-/// The same for the file alone, which `template try` checks before there is a board.
+/// The same for the file alone, which `manage-templates try` checks before there is a board.
 pub(crate) fn check_html(name: &str, html: &str) -> Result<String> {
     let fits = |html: &str| match html.len() {
         size if size > MAX_TEMPLATE_BYTES => Err(Error::TemplateTooBig {

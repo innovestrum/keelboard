@@ -68,7 +68,7 @@ flowchart LR
 | **MCP server** | Gives agents their eight calls as tools ([decision record 0016](decisions/0016-mcp-server.md)). MCP is a common standard for giving tools to AI models. It runs on the agent's machine and is part of the same program. | Built |
 | **Two doors** | One for this computer, without a key. One for other devices, with a key, only if the owner opens it ([decision record 0019](decisions/0019-two-doors.md)). | Built |
 | **Keys** | For the outside door: one for the owner and a token for each role, to prove who is calling ([decision record 0011](decisions/0011-keys-and-sign-in.md)). | Built |
-| **Command-line tool** | Offers the same eight calls in a terminal on the agent's machine. `push` also sends the files of an ask, and `inbox --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
+| **Command-line tool** | Offers the same eight calls in a terminal on the agent's machine. `create-or-update-ask` also sends the files of an ask, and `read-answers --wait` ends when the owner has answered. It talks to the board over HTTP and never opens the data directory ([decision record 0015](decisions/0015-command-line-for-agents.md)). | Built |
 | **Wake** | Tells a running agent that its answer arrived, or resumes a stopped one. | Planned: [#23](https://github.com/innovestrum/keelboard/issues/23), [#24](https://github.com/innovestrum/keelboard/issues/24) |
 | **Project pages and UI kit** | See [Concepts](02-concepts.md). | Planned: [#45](https://github.com/innovestrum/keelboard/issues/45) |
 
