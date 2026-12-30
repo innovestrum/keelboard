@@ -287,8 +287,9 @@ export function waitsChecks({ browser, board, push, fresh, seconds, size, pointA
         page = await open(options);
         await permission("claude-0123456789abcde3-1", "bakery");
         await permission("claude-0123456789abcde4-1", "atelier", null);
-        await page.until("they come in", `${HEIGHTS}.length >= 2`);
         await size(page, width, height);
+        // Where no ask is open each stands in the list and in the middle.
+        await page.until("they come in", `${HEIGHTS}.length === ${options.asks?.length === 0 ? 4 : 2}`);
         await page.until("the list is measured", `list.classList.contains("folds-all") === ${isOneLine}`);
         const heights = await page.get(HEIGHTS);
         await page.get(`document.head.append(el("style", { textContent: ".wait .lead > [data-part=sign] { display: none !important; }" }))`);
