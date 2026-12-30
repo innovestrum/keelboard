@@ -171,10 +171,8 @@ fn inbox(mut args: Arguments, role: Option<&str>) -> Result<Value> {
     let (wait, since) = (args.number("waitSeconds")?, args.number("since")?);
     args.no_more()?;
     match (wait.unwrap_or_default(), since) {
-        (0, None) => Ok(client(role)?.inbox()?),
-        (0, Some(_)) => {
-            usage("since goes with waitSeconds; without it the inbox always has everything")
-        }
+        // A cursor says when to stop waiting, and never leaves anything out.
+        (0, _) => Ok(client(role)?.inbox()?),
         (secs @ 1..=LONGEST_WAIT, since) => {
             let limit = Duration::from_secs(secs.unsigned_abs());
             match client(role)?.wait(since, limit)? {
@@ -400,7 +398,7 @@ mod tests {
         };
         assert_eq!(tools.as_array().unwrap().len(), 8);
         let size = tools.to_string().len();
-        assert!(size < 6300, "{size} bytes");
+        assert!(size < 6600, "{size} bytes");
         assert!(about("inbox").contains("record, settle, act"));
         assert!(about("settle").contains("then settle, and act only after that"));
         assert!(about("relay").contains("never your own conclusion"));

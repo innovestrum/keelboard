@@ -626,6 +626,26 @@ fn an_ask_goes_up_from_its_file_as_it_would_from_the_call() {
     assert_eq!(board.store(|s| s.blobs().unwrap().len()), 1);
 }
 
+/// Some agents say the cursor each time. An entry from before it is still to be settled.
+#[test]
+fn an_inbox_that_does_not_wait_has_everything_whatever_the_cursor() {
+    let board = Served::new();
+    let mut client = Session::of(&board, "engineering");
+    client.done("push", json!({ "id": "q", "ask": ask() }));
+    board.answer("q", "a", "");
+    let all = client.done("inbox", json!({}));
+    assert_eq!(all["asks"][0]["id"], "q");
+    let last = all["cursor"].as_i64().unwrap();
+    for since in [0, last, last + 7] {
+        for call in [
+            json!({ "since": since }),
+            json!({ "since": since, "waitSeconds": 0 }),
+        ] {
+            assert_eq!(client.done("inbox", call.clone()), all, "{call}");
+        }
+    }
+}
+
 // ---- refusals ----
 
 #[test]
@@ -646,7 +666,7 @@ fn arguments_that_are_no_call_are_refused_here_and_repeated_nowhere() {
         ),
         ("push", json!({ "id": "q", "publish": true })),
         ("push", json!({ "ask": ask() })),
-        ("inbox", json!({ "since": 3 })),
+        ("inbox", json!({ "since": -1 })),
         ("inbox", json!({ "waitSeconds": 51 })),
         ("inbox", json!({ "waitSeconds": i64::MAX })),
         ("inbox", json!({ "waitSeconds": -1 })),
