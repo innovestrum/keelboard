@@ -5,7 +5,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "id": {"type": "string", "description": "Beside `ask`: a-z, 0-9, -. New for a new ask"},
+        "id": {"type": "string", "description": "Beside `ask`: a-z, 0-9, -. New for each ask"},
         "ask": {
           "type": "object",
           "properties": {
@@ -64,7 +64,7 @@
     "inputSchema": {
       "type": "object",
       "properties": {
-        "waitSeconds": {"type": "integer", "maximum": 50, "description": "If `push` said no `wakes`: up to 50, or `keelboard inbox --wait 8h` in the background"},
+        "waitSeconds": {"type": "integer", "maximum": 50, "description": "If `push` said no `wakes`: up to 50 or `keelboard inbox --wait 8h` in the background"},
         "since": {"type": "integer", "description": "The last `cursor`"},
         "role": {"type": "string", "description": "Yours, if given"}
       }
@@ -126,7 +126,7 @@
       "type": "object",
       "properties": {
         "id": {"type": "string", "description": "To read it, also another role's draft"},
-        "dir": {"type": "string", "description": "With id: a folder, absolute"}
+        "dir": {"type": "string", "description": "With id: absolute, for its files"}
       }
     },
     "annotations": {"destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
