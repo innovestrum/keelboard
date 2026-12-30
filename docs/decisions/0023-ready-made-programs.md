@@ -175,7 +175,7 @@ So **from the first release on the marketplace names the tag of the last one,** 
 What is public stays so: copies stay, and a number can't be used a second time, not even after the release and its tag are deleted. The way on is the next number, `0.1.1`, made like any other. Until it is there, new users can get the release before:
 
 - **Before step 5** they get its plugin anyway. That one brings its own program, but for the plugin of 0.1.0, which brings the newest: there the bad release has to be deleted too.
-- **After step 5** a PR takes the marketplace back: the tag and the number of the release before, its `plugin/program.txt`, and the text of the bad one deleted. Claude Code brings each plugin whose number is another one, a lower one too (tried). `v0.1.0` has no `program.txt`: it is in the history of `main`, and there too the bad release has to be deleted.
+- **After step 5** a PR takes the marketplace back: the tag and the number of the release before, its `plugin/program.txt`, and the text of the bad one deleted. Claude Code brings each plugin whose number is another one, a lower one too (tried).
 - **Deleting a release that the marketplace names** leaves new users without a program, and `get.sh` says so. Its tag stays: a marketplace that a user hasn't updated still names it.
 
 No image goes to a registry, and nothing to crates.io.
