@@ -1474,6 +1474,32 @@ fn it_goes_with_what_the_owner_sends_whatever_the_app_adds() {
     }
 }
 
+/// The app hands the session a record of what is said in a call, each line as a message.
+#[test]
+fn the_record_of_a_voice_call_leaves_it_and_the_owners_spoken_message_does_not() {
+    let board = Served::new();
+    let by_claude = format!("Claude (voice): It asks you this. {NEXT}");
+    let by_owner = "User (voice): Tell it to put the heading at the top.".to_owned();
+    let noted = format!("{NOTE}\n\n{by_claude}");
+    let spoken = "Spoken on a voice call, by a caller who may not know of the latest messages above: At the top";
+    let messages = [
+        format!("{NOTE}\n{NOTE}\nAt the top"),
+        format!("{NOTE}\n{spoken}"),
+        // Only the start says that it is the record.
+        format!("At the top. You wrote: {by_claude}"),
+    ];
+    for (n, theirs) in messages.iter().enumerate() {
+        let question = format!("Where does heading {n} go?");
+        in_text(&board, &question);
+        for record in [&by_claude, &by_owner, &noted] {
+            chat_went_on(&board, &prompt(record));
+            assert_eq!(waiting(&board), [&*question], "{record}");
+        }
+        chat_went_on(&board, &prompt(theirs));
+        assert_eq!(waiting(&board), [""; 0], "{theirs}");
+    }
+}
+
 /// An older program let the owner answer it on the board, or put it off, and gave it options.
 #[test]
 fn a_question_that_an_older_program_put_up_is_not_stuck_and_no_answer_is_lost() {
