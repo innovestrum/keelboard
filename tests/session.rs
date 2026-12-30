@@ -1940,6 +1940,8 @@ fn a_dialog_waits_a_moment_for_the_questions_beside_one_that_is_put_off() {
     );
     assert_eq!(told, put_off("this", "them", &asks));
     claude.hook("Stop", &over("s", "Stop"));
+    claude.hook("UserPromptSubmit", &over("s", "UserPromptSubmit"));
+    assert_eq!([&ids[0], &ids[1]].map(|id| shop.status(id)), ["open"; 2]);
     // Claude hasn't heard that this one is put off too.
     let hook = claude.waits("s", "Stop");
     shop.puts_off(&ids[1], "Ask Bob first.");

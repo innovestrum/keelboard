@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use super::app::question_in_box;
 use super::message::{asks, Asks};
 use super::{
-    cut, ignore_refusal, is_starting, once_it_runs, short_hash, Call, Class, Client, ClientError,
-    Left, PREFIX, PUSHED, START,
+    cut, end_left_over, ignore_refusal, is_starting, once_it_runs, short_hash, Call, Class, Client,
+    ClientError, Left, PREFIX, PUSHED, START,
 };
 use crate::config::{is_attended, is_in_app};
 use crate::session::{asks_another, asks_nothing, asks_this, prompts_over};
@@ -143,7 +143,7 @@ pub(super) fn owner_wrote(call: &Call) -> Result<(), Left> {
     }
 }
 
-/// The session no longer waits. A hook that is still at its question finds that out by itself.
+/// The session no longer waits, nor at a dialog that is over. A hook that is still at its question finds that out by itself.
 pub(super) fn take_back(call: &Call) -> Result<(), Left> {
     let _ = asks_nothing(&call.session);
     let _ = prompts_over(&call.session);
@@ -153,7 +153,7 @@ pub(super) fn take_back(call: &Call) -> Result<(), Left> {
     for ask in in_chat(&mine, call) {
         take_off(&client, ask)?;
     }
-    Ok(())
+    Ok(end_left_over(&client, &mine, call)?)
 }
 
 pub(super) fn take_off(client: &Client, line: &Value) -> Result<(), ClientError> {

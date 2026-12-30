@@ -41,7 +41,7 @@ have left. tell-rule tells a subagent the first of the two.
 say-where adds the board's address to a question in the chat, or why the board doesn't have it.
 
 ask-user-question puts Claude's questions on the board, waits, and prints the owner's answers once all are
-there. If the owner puts one off, it prints those that are there, and the rest stays on the board. Otherwise
+there. A board that is busy or just starting it gives 20 seconds. If the owner puts one off, it prints those that are there, and the rest stays on the board. Otherwise
 it prints nothing, and the chat's answer counts. Keep --wait below the hook's own timeout, so that there is
 time to take the asks back.
 

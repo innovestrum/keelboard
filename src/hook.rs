@@ -3,7 +3,7 @@
 //! the end of a message the board only says that the session waits, see [`in_text`] (ADR-0032).
 //!
 //! One hook adds the board's address to the question in the chat, [`say_where`]. The next puts the questions up
-//! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board,
+//! and waits, [`ask_user_question`]. It hears nothing if the chat is first, so another one tells the board and it,
 //! [`chat_went_on`]. Whatever is in the way, the chat has the question.
 //!
 //! What the owner puts off ends the wait too, see [`later`]. What Claude puts on the board itself has a hook that only
@@ -18,6 +18,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::io::{self, Read};
 use std::os::unix::process::parent_id;
 use std::path::Path;
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,7 +32,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::{Relayed, HOOK_PREFIX as PREFIX};
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{Again, Claude, Event, Mode, Stays};
+use crate::session::{dialogs_over, Again, Claude, Dialog, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod app;
@@ -55,6 +56,8 @@ const TOOL: &str = "AskUserQuestion";
 const PUSHED: i64 = 1;
 /// The page knows a reason or a record that begins so, and says it in the owner's language (`saidInChat` in `texts.js`).
 const IN_CHAT: &str = "Answered in the chat: ";
+/// Why an ask is taken back whose answer the chat doesn't say.
+const CLOSED: &str = "The question was closed in the chat.";
 /// Either ends the text of a question in the chat, in brackets, and goes no further: neither the board nor
 /// Claude gets it.
 const ALSO_ON: &str = "Also on the board: ";
@@ -77,8 +80,8 @@ const MOST_LEFT: usize = 5;
 const NONE: &str = "None of these";
 /// Far more than four questions take.
 const MAX_INPUT: u64 = 4 << 20;
-/// For the first look at the board of a hook that a turn waits for. Shorter than the pause before a second try: a board
-/// that is off costs a turn nothing.
+/// For the first look at the board of a hook that a turn waits for, or of one that nothing would hold back later. Shorter
+/// than the pause before a second try: a board that is off costs a turn nothing.
 const LOOK: Duration = Duration::from_millis(500);
 /// The same in the background, where nobody waits. The board may be busy or start again, or just be starting: after a
 /// restart of the computer the first session starts it.
@@ -92,7 +95,8 @@ const ALL: Duration = Duration::from_secs(15);
 const POLL: Duration = Duration::from_secs(35);
 /// Before the board is asked again: it is away, or an answer has just changed.
 const PAUSE: Duration = Duration::from_secs(1);
-const PARENT_CHECK: Duration = Duration::from_secs(1);
+/// So often a hook that waits looks whether Claude Code and the dialog are still there.
+const CHECK: Duration = Duration::from_secs(1);
 /// Once a question of a dialog is put off, so long the owner has for the others, counted from what they did last. The page
 /// leads them there. An answer that comes after that isn't lost, but costs Claude a turn more.
 const GOES_ON: Duration = Duration::from_secs(20);
@@ -114,6 +118,8 @@ pub enum Left {
     Gone(String),
     #[error("the owner has answered there first")]
     InChat,
+    #[error("the dialog there is over")]
+    Over,
     #[error("the board takes too long, and some asks may still be on it")]
     Slow,
     #[error("no answer on the board in time")]
@@ -300,7 +306,12 @@ pub fn say_where(input: impl Read) -> Result<Value, Left> {
 
 /// The address of the board that takes the questions of the call.
 fn can_go_up(call: &Call) -> Result<String, Left> {
-    let client = call.client()?;
+    let client = call.client();
+    if client.as_ref().map_or_else(is_starting, |_| true) {
+        // Before the dialog is there: its end can come before the next hook has begun.
+        let _ = Dialog::opens(&call.session, &call.key());
+    }
+    let client = client?;
     client.cursor()?;
     let page = client.page();
     Round::new(client, call, call.asks()?)?;
@@ -312,12 +323,22 @@ fn can_go_up(call: &Call) -> Result<String, Left> {
 pub fn ask_user_question(input: impl Read, wait: Duration) -> Result<Value, Left> {
     let until = Instant::now() + wait;
     let call = Call::read(input)?;
-    let client = call.client()?;
+    let client = call.client();
+    if client.as_ref().is_err_and(|e| !is_starting(e)) {
+        client?;
+    }
+    let dialog = call.dialog()?;
     // The turn may be in another mode by now than when it began, and the owner may close it with this question open.
     call.note_session();
-    let cursor = client.cursor()?;
-    let round = Round::new(client.within(CALL), &call, call.asks()?)?;
-    Ok(call.answered(&Arc::new(round).wait(cursor, until)?))
+    // Without the note nothing holds a question back that the chat has answered meanwhile.
+    let limit = dialog.as_ref().map_or(LOOK, |_| START).min(wait);
+    let client = || once_it_runs(Instant::now() + limit, || call.client());
+    let patient = client()?.within(limit);
+    let cursor = patient.cursor()?;
+    let mut round = Round::new(client()?.within(CALL), &call, call.asks()?)?;
+    round.dialog = dialog;
+    let patient = patient.within(limit.max(CALL));
+    Ok(call.answered(&Arc::new(round).wait(&patient, cursor, until)?))
 }
 
 /// After the tool, at the end of a turn and when one is interrupted: takes back what is still on the board, or
@@ -329,6 +350,10 @@ pub fn chat_went_on(
     reply: impl FnOnce(&Value) -> io::Result<()>,
 ) -> Result<(), Left> {
     let call = Call::read(input)?;
+    // First of all, and held to the end: the hook of the dialog may be on its way to the board, or that may be away.
+    let one = call.is_over.then(|| call.key());
+    let _ended =
+        (call.event != "UserPromptSubmit").then(|| dialogs_over(&call.session, one.as_deref()));
     match &*call.event {
         event @ ("UserPromptSubmit" | "Stop" | "Interrupt") => {
             if ClientConfig::from_env().is_ok() {
@@ -403,7 +428,7 @@ fn end_asks(call: &Call, put_off: &mut Vec<Value>) -> Result<(), Left> {
         }
         // An answer that is there already stays in the role's inbox.
         if !is_left(&call.session, id, ask) {
-            let taken = client.withdraw(id, PUSHED, "The question was closed in the chat.");
+            let taken = client.withdraw(id, PUSHED, CLOSED);
             done = done.and(ignore_refusal(taken));
         }
     }
@@ -438,6 +463,23 @@ fn end_as_said(client: &Client, said: &Said) -> Result<Option<Value>, ClientErro
         _ => ignore_refusal(done)?,
     }
     Ok(note)
+}
+
+/// What a dialog has left on the board that ended while that was away, and whose hook was killed, as after Esc.
+fn end_left_over(client: &Client, mine: &Value, call: &Call) -> Result<(), ClientError> {
+    let left = mine["asks"].as_array().into_iter().flatten();
+    for ask in left.filter(|ask| call.is_mine(ask)) {
+        let (id, of) = (ask["id"].as_str(), ask["refs"]["call"].as_str());
+        // Where nothing can be noted, its dialog may still be there.
+        let is_over = |of| matches!(Dialog::noted(&call.session, of), Ok(None));
+        let Some((id, _)) = id.zip(of).filter(|(_, of)| is_over(of)) else {
+            continue;
+        };
+        if !is_left(&call.session, id, ask) {
+            ignore_refusal(client.withdraw(id, PUSHED, CLOSED))?;
+        }
+    }
+    Ok(())
 }
 
 /// The owner's own only: a program may have put the ask off (ADR-0020).
@@ -646,6 +688,20 @@ impl Call {
             if let Err(e) = claude.is_at(&self.session, name, again, event) {
                 eprintln!("keelboard: the session can't be written down: {e}");
             }
+        }
+    }
+
+    /// As the hook before it has noted it. `None` if that can't be done.
+    fn dialog(&self) -> Result<Option<Dialog>, Left> {
+        let key = self.key();
+        let noted = match self.was_marked {
+            true => Dialog::noted(&self.session, &key),
+            // That hook has not got so far.
+            false => Dialog::opens(&self.session, &key).map(Some),
+        };
+        match noted {
+            Ok(None) => Err(Left::Over),
+            noted => Ok(noted.ok().flatten()),
         }
     }
 
@@ -1020,6 +1076,7 @@ struct Round {
     /// Claude Code, as it was when it started this.
     parent: u32,
     claude: Option<Claude>,
+    dialog: Option<Dialog>,
 }
 
 impl Round {
@@ -1049,7 +1106,19 @@ impl Round {
             call: call.key(),
             parent: call.parent,
             claude: Claude::of_command(),
+            dialog: None,
         })
+    }
+
+    fn is_over(&self) -> bool {
+        self.dialog.as_ref().is_some_and(Dialog::is_over)
+    }
+
+    fn unless_over(&self) -> Result<(), Left> {
+        match self.is_over() {
+            true => Err(Left::Over),
+            false => Ok(()),
+        }
     }
 
     /// Claude Code has ended, or has gone to another session.
@@ -1063,26 +1132,34 @@ impl Round {
     }
 
     /// Puts all of them up and returns them with their answers, or put off. If neither comes, or the session ends, it
-    /// takes them back.
-    fn wait(self: &Arc<Self>, cursor: i64, until: Instant) -> Result<Vec<Asked>, Left> {
+    /// takes them back. `patient` gives a push the time that a board needs which is just starting.
+    fn wait(
+        self: &Arc<Self>,
+        patient: &Client,
+        cursor: i64,
+        until: Instant,
+    ) -> Result<Vec<Asked>, Left> {
         end_with_the_session(self).map_err(Left::Unwatched)?;
-        let done = self.put_up().and_then(|()| self.answered(cursor, until));
-        let mut asks = self.lock();
+        let done = self.put_up(patient);
+        let done = done.and_then(|()| self.answered(cursor, until));
         let reason = match &done {
-            Ok(()) => return Ok(std::mem::take(&mut *asks)),
+            Ok(()) => return Ok(std::mem::take(&mut *self.lock())),
             // The other hook is at the rest of them.
-            Err(Left::InChat) => return Err(Left::InChat),
+            Err(Left::InChat) if !self.is_over() => return Err(Left::InChat),
             Err(Left::TimeOver) => "It wasn't answered here in time. The question is in the chat.",
             Err(_) => {
                 "The question is in the chat only: not all of its asks could be answered here."
             }
         };
-        self.take_back(&mut asks, reason);
+        // One that is up without anybody who waits would stay.
+        while !self.take_back(&mut self.lock(), reason) && Instant::now() < until {
+            thread::sleep(PAUSE);
+        }
         done.map(|()| Vec::new())
     }
 
     /// Returns once each has an answer that is locked, or Claude goes on without it.
-    fn answered(&self, mut cursor: i64, until: Instant) -> Result<(), Left> {
+    fn answered(self: &Arc<Self>, mut cursor: i64, until: Instant) -> Result<(), Left> {
         // For those that nobody has touched, beside one that is put off.
         let mut goes_on: Option<Instant> = None;
         loop {
@@ -1095,7 +1172,7 @@ impl Round {
             let left = end.saturating_duration_since(asked);
             let moved = match is_over {
                 true => Ok(cursor),
-                false => self.client.next_cursor(cursor, left.min(POLL)),
+                false => self.next_cursor(cursor, left.min(POLL))?,
             };
             let standing = match moved {
                 Ok(moved) => {
@@ -1127,18 +1204,38 @@ impl Round {
         }
     }
 
-    fn put_up(&self) -> Result<(), Left> {
+    /// The board holds a wait for longer than a question should stay whose dialog is over.
+    fn next_cursor(
+        self: &Arc<Self>,
+        cursor: i64,
+        limit: Duration,
+    ) -> Result<Result<i64, ClientError>, Left> {
+        let (come, moved) = channel();
+        let round = Arc::clone(self);
+        thread::spawn(move || come.send(round.client.next_cursor(cursor, limit)));
+        loop {
+            let moved = moved.recv_timeout(CHECK);
+            self.unless_over()?;
+            if !matches!(moved, Err(RecvTimeoutError::Timeout)) {
+                return Ok(moved.expect("the thread sends before it ends"));
+            }
+        }
+    }
+
+    fn put_up(&self, patient: &Client) -> Result<(), Left> {
         let count = self.lock().len();
         for n in 0..count {
             // In between the end of the session can take them back.
             let ask = &mut self.lock()[n];
+            self.unless_over()?;
             let fields = ask.ask.as_object().cloned().unwrap_or_default();
             // Before the call: if its reply is lost, the ask may be up all the same.
             ask.state = State::Up(PUSHED);
-            let reply = self.client.push(&ask.id, fields, None)?;
+            let reply = patient.push(&ask.id, fields, None)?;
             ask.state = State::Up(reply["version"].as_i64().unwrap_or(PUSHED));
         }
-        Ok(())
+        // Whoever has ended it meanwhile may have found nothing on the board yet.
+        self.unless_over()
     }
 
     /// Locks nothing before each has an answer or is put off: until then the owner can change the others. If `is_over`,
@@ -1266,8 +1363,8 @@ impl Round {
     }
 
     /// Nobody waits for these asks any more. An answer that is there already stays in the role's inbox. Without
-    /// the board nothing can be done.
-    fn take_back(&self, asks: &mut [Asked], reason: &str) {
+    /// the board nothing can be done: returns whether it was there.
+    fn take_back(&self, asks: &mut [Asked], reason: &str) -> bool {
         for ask in asks {
             let State::Up(version) = ask.state else {
                 continue;
@@ -1278,18 +1375,26 @@ impl Round {
                     let _ = self.client.settle(&ask.id, Settles::Removal, None);
                 }
                 // The same would come of the others.
-                Err(e) if e.class() == Class::Away => return,
+                Err(e) if e.class() == Class::Away => return false,
                 _ => {}
             }
             ask.state = State::Ended;
         }
+        true
     }
 
     fn end(&self, id: &str, version: i64, reason: &str) -> Result<(), ClientError> {
-        let read = self.client.read(id)?;
+        let mut read = self.client.read(id)?;
+        let ended = self.dialog.as_ref().filter(|dialog| dialog.is_over());
+        if let Some(dialog) = ended {
+            // The hook that puts the chat's answers there goes first. What it didn't find, or couldn't end, is left.
+            dialog.after_its_end();
+            read = self.client.read(id)?;
+        }
         let mut ask = read["answer"].clone();
         ask["state"] = read["state"].clone();
         if !is_left(&self.session, id, &ask) {
+            let reason = ended.map_or(reason, |_| CLOSED);
             self.client.withdraw(id, version, reason)?;
         }
         Ok(())
@@ -1322,7 +1427,7 @@ fn end_with_the_session(round: &Arc<Round>) -> io::Result<()> {
         runtime.block_on(end);
         // Kept until the exit, so that no other ask goes up.
         let mut asks = round.lock();
-        if stays {
+        if stays && !round.is_over() {
             // The board ends it after each turn, and an answer to what it has asked wakes it again (ADR-0029), or comes
             // to it once the owner opens it.
             for ask in asks.iter() {
@@ -1349,7 +1454,7 @@ fn end_of_session(
     let mut hangup = signal(SignalKind::hangup())?;
     let closed = async move {
         while !round.is_closed() {
-            tokio::time::sleep(PARENT_CHECK).await;
+            tokio::time::sleep(CHECK).await;
         }
     };
     Ok(async move {

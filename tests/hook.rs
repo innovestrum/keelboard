@@ -8,6 +8,7 @@ use std::net::{SocketAddr, TcpListener};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use keelboard::{AnswerIn, Role, Via};
@@ -110,6 +111,13 @@ fn hook(board: &Served, wait: &str) -> Command {
         "engineering",
         &["hook", "ask-user-question", "--wait", wait],
     )
+}
+
+/// The same where the hooks of a session can leave word for each other.
+fn noting(board: &Served) -> Command {
+    let mut command = hook(board, "60s");
+    command.env("HOME", &board.dir);
+    command
 }
 
 /// The asks of `engineering` that are on the board, by their question, as (id, ask).
@@ -390,6 +398,7 @@ fn a_board_from_before_several_options_leaves_the_question_to_the_chat() {
     assert_eq!(statuses(&board), ["withdrawn"]);
 }
 
+/// Without a `HOME` no dialog can be noted, so nothing would hold a question back that comes later.
 #[test]
 fn a_board_that_is_off_or_says_nothing_is_noticed_within_a_second() {
     let board = Served::new();
@@ -1251,6 +1260,377 @@ fn a_restart_of_the_board_is_waited_for() {
     board.start();
     says(&board, &id, Some("b"), "");
     assert_eq!(answers(&ended(child).0), &json!({ COLOUR: "Blue" }));
+}
+
+/// The hook of a dialog that has `addr` for the board.
+fn dialog(board: &Served, addr: SocketAddr, questions: &[Value]) -> Child {
+    let mut command = noting(board);
+    command.env("KEELBOARD_URL", format!("http://{addr}"));
+    given(command, &call(questions).to_string())
+}
+
+/// How many dialogs of any session are noted as open.
+fn dialogs(board: &Served) -> usize {
+    let notes = std::fs::read_dir(board.dir.join(".keelboard/_sessions"));
+    let names = notes.into_iter().flatten().flatten().map(|n| n.file_name());
+    names
+        .filter(|name| name.to_str().unwrap().ends_with(".dialog"))
+        .count()
+}
+
+fn open(board: &Served) -> Vec<Value> {
+    let open = asks(board)
+        .into_iter()
+        .filter(|(_, ask)| ask["status"] == "open");
+    open.map(|(_, ask)| ask["question"].clone()).collect()
+}
+
+/// Nothing would put the question up after this hook, and no dialog waits for it.
+#[test]
+fn a_dialog_waits_for_a_board_that_is_slow_or_starts_again() {
+    let mut board = Served::new();
+    let proxy = Proxy::new(board.addr, |_, _| {
+        std::thread::sleep(Duration::from_millis(800));
+        Act::Pass
+    });
+    let slow = dialog(&board, proxy.addr, &[question(COLOUR)]);
+    let id = up(&board, 1).remove(0);
+    says(&board, &id, Some("b"), "");
+    assert_eq!(answers(&ended(slow).0), &json!({ COLOUR: "Blue" }));
+    board.stop();
+    let restarted = dialog(&board, board.addr, &[question(PLACE)]);
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    until(|| (open(&board) == [PLACE]).then_some(()));
+    let id = up(&board, 2).into_iter().find(|new| *new != id).unwrap();
+    says(&board, &id, Some("a"), "");
+    assert_eq!(answers(&ended(restarted).0), &json!({ PLACE: "Red" }));
+}
+
+#[test]
+fn a_dialog_gives_up_quietly_where_nothing_listens() {
+    let board = Served::new();
+    let nobody = "127.0.0.1:1".parse().unwrap();
+    let started = Instant::now();
+    let (reply, err) = ended(dialog(&board, nobody, &[question(COLOUR)]));
+    assert_eq!(reply, Value::Null);
+    assert!(err.contains("in the chat only"), "{err}");
+    let took = started.elapsed();
+    let some = Duration::from_secs(3)..Duration::from_secs(25);
+    assert!(some.contains(&took), "{took:?}");
+}
+
+/// The hook that ends it finds nothing on the board yet, or one of two.
+#[test]
+fn a_dialog_that_ends_while_its_questions_are_on_their_way_leaves_none() {
+    let two = [question(COLOUR), question(PLACE)];
+    let said = told(
+        &two,
+        &json!({ "answers": { COLOUR: "Blue", PLACE: "Red" } }),
+    );
+    let ends = [&said, &over("Stop"), &over("Interrupt")];
+    for (held, before) in [
+        ("GET /api/agent/inbox/peek", 0),
+        ("POST /api/agent/push", 0),
+        ("POST /api/agent/push", 1),
+    ] {
+        for end in ends {
+            let mut board = Served::new();
+            // As the real one. The hook is to see the end before it waits.
+            board.stop();
+            board.poll_wait = Duration::from_secs(25);
+            board.start();
+            let (come, sent) = channel();
+            let (done, is_over) = channel::<()>();
+            let mut passed = 0;
+            let passing = std::sync::Mutex::new(move |request: &str| {
+                if request.starts_with(held) {
+                    passed += 1;
+                    if passed == before + 1 {
+                        come.send(()).unwrap();
+                        is_over.recv_timeout(SOON).unwrap();
+                    }
+                }
+            });
+            let proxy = Proxy::new(board.addr, move |_, request| {
+                passing.lock().unwrap()(request);
+                Act::Pass
+            });
+            let hook = dialog(&board, proxy.addr, &two);
+            sent.recv_timeout(SOON).unwrap();
+            chat_went_on(&board, end);
+            done.send(()).unwrap();
+            let started = Instant::now();
+            let (reply, err) = ended(hook);
+            assert_eq!(reply, Value::Null);
+            assert!(err.contains("the dialog there is over"), "{err}");
+            assert!(started.elapsed() < Duration::from_secs(10));
+            let statuses = statuses(&board);
+            let left = match (held, before) {
+                ("GET /api/agent/inbox/peek", _) => vec![],
+                (_, 0) => vec!["withdrawn"],
+                // What was up has the chat's answer.
+                _ if *end == said => vec!["settled", "withdrawn"],
+                _ => vec!["withdrawn"; 2],
+            };
+            assert_eq!(statuses, left, "{held} {before} {end}");
+            assert_eq!(dialogs(&board), 0);
+        }
+    }
+}
+
+#[test]
+fn a_dialog_that_ends_while_the_board_is_away_is_taken_back_once_it_is_there() {
+    let two = [question(COLOUR), question(PLACE)];
+    let said = told(
+        &two,
+        &json!({ "answers": { COLOUR: "Blue", PLACE: "Red" } }),
+    );
+    let ends = |end: Value| {
+        let mut board = Served::new();
+        let hook = dialog(&board, board.addr, &two);
+        up(&board, 2);
+        board.stop();
+        let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+        command.env("HOME", &board.dir);
+        let started = Instant::now();
+        let (_, err) = ended(given(command, &end.to_string()));
+        assert!(err.contains("in the chat only"), "{err}");
+        assert!(started.elapsed() < Duration::from_secs(3));
+        // The hook has given up its last look by then, and a first try to take them back.
+        std::thread::sleep(Duration::from_secs(11));
+        board.start();
+        let (reply, err) = ended(hook);
+        assert_eq!(reply, Value::Null);
+        assert!(err.contains("the dialog there is over"), "{err}");
+        assert_eq!(statuses(&board), ["withdrawn"; 2], "{end}");
+    };
+    std::thread::scope(|all| {
+        for end in [said, over("Stop"), over("Interrupt")] {
+            all.spawn(|| ends(end));
+        }
+    });
+}
+
+/// A computer can be so busy that the owner, or another hook, is faster than the start of this one.
+#[test]
+fn a_dialog_that_is_over_before_its_hook_begins_leaves_nothing_and_the_same_one_again_goes_up() {
+    let board = Served::new();
+    let asked = [question(COLOUR)];
+    let marked = || {
+        let mut before = call(&asked);
+        before["hook_event_name"] = "PreToolUse".into();
+        let mut command = board.command("engineering", &["hook", "say-where"]);
+        command.env("HOME", &board.dir);
+        let (reply, _) = ended(given(command, &before.to_string()));
+        let mut marked = call(&asked);
+        marked["tool_input"] = reply["updatedInput"].clone();
+        marked.to_string()
+    };
+    let input = marked();
+    assert_eq!(dialogs(&board), 1);
+    let said = json!({ "answers": { COLOUR: "Blue" } });
+    chat_went_on(&board, &told(&asked, &said));
+    let (reply, err) = ended(given(noting(&board), &input));
+    assert_eq!(reply, Value::Null);
+    assert!(err.contains("the dialog there is over"), "{err}");
+    assert_eq!((asks(&board).len(), dialogs(&board)), (0, 0));
+
+    let again = given(noting(&board), &marked());
+    let id = up(&board, 1).remove(0);
+    says(&board, &id, Some("a"), "");
+    assert_eq!(answers(&ended(again).0), &json!({ COLOUR: "Red" }));
+    chat_went_on(&board, &told(&asked, &said));
+    assert_eq!(dialogs(&board), 0);
+}
+
+#[test]
+fn the_end_of_one_dialog_leaves_the_others_and_the_question_in_a_text() {
+    let mut board = Served::new();
+    board.stop();
+    let first = dialog(&board, board.addr, &[question(COLOUR)]);
+    let second = dialog(&board, board.addr, &[question(PLACE)]);
+    let mut elsewhere = call(&[question(COLOUR)]);
+    elsewhere["session_id"] = "5e55-2".into();
+    let elsewhere = given(noting(&board), &elsewhere.to_string());
+    until(|| (dialogs(&board) == 3).then_some(()));
+    let went_on = |input: &Value| {
+        let mut command = board.command("engineering", &["hook", "chat-went-on"]);
+        command.env("HOME", &board.dir);
+        ended(given(command, &input.to_string()));
+    };
+    went_on(&told(
+        &[question(COLOUR)],
+        &json!({ "answers": { COLOUR: "Blue" } }),
+    ));
+    // Nor does a message end one, such as what the owner sends while it is open.
+    went_on(&prompt("By the way"));
+    assert_eq!(dialogs(&board), 2);
+    board.start();
+    assert!(ended(first).1.contains("the dialog there is over"));
+    up(&board, 2);
+    in_text(&board, REPORT);
+    let mut left = open(&board);
+    left.sort_by_key(ToString::to_string);
+    assert_eq!(left, [PLACE, ASKED, COLOUR]);
+
+    chat_went_on(&board, &prompt("Blue"));
+    assert_eq!(open(&board).len(), 2);
+    chat_went_on(&board, &over("Stop"));
+    assert_eq!(open(&board), [COLOUR], "of the other session");
+    assert_eq!(ended(second).0, Value::Null);
+    signal("-TERM", elsewhere.id());
+    ended(elsewhere);
+}
+
+/// The board was busy as the owner answered, and the wait of the hook goes on there.
+#[test]
+fn a_dialog_that_ended_unheard_is_off_the_board_before_the_boards_wait_is_over() {
+    let mut board = Served::new();
+    board.stop();
+    board.poll_wait = Duration::from_secs(25);
+    board.start();
+    let hook = dialog(&board, board.addr, &[question(COLOUR)]);
+    up(&board, 1);
+    let mut ends = board.command("engineering", &["hook", "chat-went-on"]);
+    ends.env("KEELBOARD_URL", "http://127.0.0.1:1")
+        .env("HOME", &board.dir);
+    let started = Instant::now();
+    ended(given(ends, &over("Stop").to_string()));
+    assert_eq!(ended(hook).0, Value::Null);
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert_eq!(statuses(&board), ["withdrawn"]);
+}
+
+/// The hook of the dialog sees that it is over while the other one is still at the board. Killed, that one leaves the ask.
+#[test]
+fn the_chats_answer_is_on_the_board_before_the_dialogs_hook_takes_the_rest_back() {
+    // What the owner puts off while the two are at it stays.
+    for (is_killed, is_put_off) in [(false, false), (true, false), (true, true)] {
+        let board = Served::new();
+        let asked = [question(COLOUR)];
+        let waits = dialog(&board, board.addr, &asked);
+        let id = up(&board, 1).remove(0);
+        let (come, sent) = channel();
+        let proxy = Proxy::new(board.addr, move |_, request| {
+            if request.starts_with("POST /api/agent/relay") {
+                come.send(()).unwrap();
+                // The hook that waits looks twice in that time.
+                std::thread::sleep(Duration::from_secs(3));
+                if is_killed {
+                    return Act::Say(String::new());
+                }
+            }
+            Act::Pass
+        });
+        let mut ends = board.command("engineering", &["hook", "chat-went-on"]);
+        ends.env("KEELBOARD_URL", format!("http://{}", proxy.addr))
+            .env("HOME", &board.dir);
+        let said = told(&asked, &json!({ "answers": { COLOUR: "Blue" } }));
+        let mut ends = given(ends, &said.to_string());
+        sent.recv_timeout(SOON).unwrap();
+        if is_put_off {
+            // The hook that waits has seen the end by then, and read the ask.
+            std::thread::sleep(Duration::from_secs(2));
+            says(&board, &id, Some("later"), "On Friday.");
+        }
+        if is_killed {
+            ends.kill().unwrap();
+            ends.wait().unwrap();
+            assert_eq!(ended(waits).0, Value::Null);
+            let left = if is_put_off { "open" } else { "withdrawn" };
+            assert_eq!(statuses(&board), [left]);
+        } else {
+            assert_eq!(ended(ends).1, "");
+            assert_eq!(relayed(&board, &id).0, "b");
+            assert_eq!(ended(waits).0, Value::Null);
+        }
+    }
+}
+
+/// The hook has given up on a push, with the ask on the board, and tries to take it back.
+#[test]
+fn an_answer_in_the_chat_comes_first_also_while_an_ask_is_being_taken_back() {
+    let board = Served::new();
+    let asked = [question(COLOUR)];
+    let is_away = Arc::new(AtomicBool::new(true));
+    let away = Arc::clone(&is_away);
+    let proxy = Proxy::new(board.addr, move |n, request| {
+        let is_push = request.starts_with("POST /api/agent/push");
+        match n > 0 && away.load(Ordering::Relaxed) {
+            true if is_push => Act::Cut(0),
+            true => Act::Say(String::new()),
+            false => Act::Pass,
+        }
+    });
+    let waits = dialog(&board, proxy.addr, &asked);
+    let id = up(&board, 1).remove(0);
+    // The push has given up by then.
+    std::thread::sleep(Duration::from_secs(10));
+    let relaying = Proxy::new(board.addr, move |_, request| {
+        if request.starts_with("POST /api/agent/relay") {
+            is_away.store(false, Ordering::Relaxed);
+            std::thread::sleep(Duration::from_secs(4));
+        }
+        Act::Pass
+    });
+    let mut ends = board.command("engineering", &["hook", "chat-went-on"]);
+    ends.env("KEELBOARD_URL", format!("http://{}", relaying.addr))
+        .env("HOME", &board.dir);
+    let said = told(&asked, &json!({ "answers": { COLOUR: "Blue" } }));
+    assert_eq!(ended(given(ends, &said.to_string())).1, "");
+    assert_eq!(relayed(&board, &id).0, "b");
+    assert_eq!(ended(waits).0, Value::Null);
+}
+
+/// After Esc Claude Code ends the hook, and kills it when that takes longer than a second or so.
+#[test]
+fn a_dialog_that_was_interrupted_while_the_board_was_away_goes_with_the_owners_next_message() {
+    let mut board = Served::new();
+    let mut hook = dialog(&board, board.addr, &[question(COLOUR)]);
+    let id = up(&board, 1).remove(0);
+    board.stop();
+    let mut ends = board.command("engineering", &["hook", "chat-went-on"]);
+    ends.env("HOME", &board.dir);
+    ended(given(ends, &over("Interrupt").to_string()));
+    hook.kill().unwrap();
+    hook.wait().unwrap();
+    board.start();
+    let next = dialog(&board, board.addr, &[question(PLACE)]);
+    up(&board, 2);
+    chat_went_on(&board, &prompt("Rather something else"));
+    assert_eq!(ask_of(&board, &id)["status"], "withdrawn");
+    assert_eq!(open(&board), [PLACE], "that dialog is still there");
+    signal("-TERM", next.id());
+    ended(next);
+}
+
+/// The board has the question, and nothing says that its dialog is still there.
+#[test]
+fn a_message_takes_no_dialog_off_where_nothing_can_be_noted() {
+    let board = Served::new();
+    // In the place of the folder for the notes.
+    std::fs::write(board.dir.join(".keelboard"), "").unwrap();
+    let hook = dialog(&board, board.addr, &[question(COLOUR)]);
+    let id = up(&board, 1).remove(0);
+    chat_went_on(&board, &prompt("By the way"));
+    assert_eq!(open(&board), [COLOUR]);
+    says(&board, &id, Some("a"), "");
+    assert_eq!(answers(&ended(hook).0), &json!({ COLOUR: "Red" }));
+}
+
+#[test]
+fn a_killed_hook_leaves_no_note_behind_the_end_of_the_turn() {
+    let mut board = Served::new();
+    board.stop();
+    let mut killed = dialog(&board, board.addr, &[question(COLOUR)]);
+    until(|| (dialogs(&board) == 1).then_some(()));
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    assert_eq!(dialogs(&board), 1);
+    board.start();
+    chat_went_on(&board, &over("Stop"));
+    assert_eq!((dialogs(&board), asks(&board).len()), (0, 0));
 }
 
 #[test]
