@@ -73,7 +73,7 @@
   },
   {
     "name": "settle_answer",
-    "description": "Lock the owner's answer on the board; it ends the ask. First write it into the project's records, then settle, and act only after that: until then they can change it.",
+    "description": "The owner answered on the board: lock the answer; it ends the ask. First write it into the project's records, then settle, and act only after that: until then they can change it.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -88,7 +88,7 @@
   },
   {
     "name": "relay_owner_words",
-    "description": "Put the owner's answer from the chat or elsewhere on the board, never your own conclusion; it settles the ask. Also if they will answer later: send `later` with their words. One on the board: `settle_answer`. Read `later` in the reply before you act.",
+    "description": "The owner answered in the chat or elsewhere, not on the board: put it there in their words, never your own conclusion. Needs no `settle_answer`. If they'll answer later: send `later` with their words. Read `later` in the reply before you act.",
     "inputSchema": {
       "type": "object",
       "properties": {
