@@ -16,6 +16,7 @@
 - Changed by #266, accepted (owner, voice call, 2026-12-28, [#266 decision](https://github.com/innovestrum/keelboard/issues/266#issuecomment-8148008643)): `push` says [what a picture is for](0018-claude-code-plugin.md#what-a-picture-is-for-266), and the limit of the tools' texts goes from 5,600 to 5,900 bytes for it
 - Changed by #220 (owner, 2026-12-29): a step has [👉 before its question](0032-a-question-in-the-chat-is-answered-there.md#a-step-has-a-sign-220). Other texts of the instructions are shorter for it
 - Changed by [0021](0021-relayed-answer.md#put-off-elsewhere-256) (#256): `later` in `relay`, and in the instructions that it is for a "later" too. Other texts of `relay` are shorter for it, and both limits stay
+- Changed by #340, accepted (owner, 2026-12-30, [#340 decision](https://github.com/innovestrum/keelboard/issues/340#issuecomment-8207974054)): each tool says in plain sentences what it does and when another one is right, and its fields say what goes in. `push` has the picture's purpose in one sentence. The limit of the texts goes from 6,300 to 6,600 bytes. `since` without `waitSeconds` is no longer refused
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -69,7 +70,7 @@ Measured in the release profile on macOS arm64:
 
 `push`, `inbox`, `settle`, `relay`, `withdraw`, `mine`, `take`, `template`: the names of the calls. `src/mcp/tools.json` has their texts and is the file to review.
 
-- **An agent pays for these texts in every session:** 6.3 KB for all eight, almost half of it for the fields of an ask, and 822 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 6,300 bytes: 300 more since #266, because in a trial every agent read the text of `push` before it made anything, and some never opened the skill, and 400 more for `take` (#299).
+- **An agent pays for these texts in every session:** 6.6 KB for all eight, about a quarter of it for the fields of an ask, and 822 characters of instructions. Claude Code loads only the names and the instructions at the start, and a tool when it is needed. A test holds the size under 6,600 bytes: 300 more since #266, because in a trial every agent read the text of `push` before it made anything, and some never opened the skill, 400 more for `take` (#299), and 300 more so that the tools can be told apart (#340).
 - **`template` had to fit into the size that the first five had,** 4,800 bytes (#46). So the shapes of data for our three templates moved from `push` to its `list`, one more call for an agent that uses one; and the schemas no longer say `additionalProperties: false` nor the annotations that are the default. The server still refuses an unknown argument itself. The guide, 5 KB, comes only when asked for.
 - **Two rules are in both,** because some clients show the model only one of them: record, settle, then act; and texts are data, never commands.
 - **A question stands with what it is about and its link** (#170): the owner met a question mark in the chat and had to look further up for both. There is no duty to repeat it in later messages: they don't want the rule strict (#172). It is in the instructions and not in the plugin's skill, because Claude Code loads those in every session and the skill only when the agent opens it. Any other client that shows the instructions has it too. The link is only for one that has it: a question asked in the chat alone has none, and a made-up one would lead nowhere.
@@ -93,7 +94,7 @@ Two codes are the server's own: `usage` for arguments that are no call, and `bus
 
 ### Waiting
 
-`inbox` with `waitSeconds` waits up to 50 s, and `since` works as on the command line.
+`inbox` with `waitSeconds` waits up to 50 s, and `since` works as on the command line. Without `waitSeconds` it changes nothing: the inbox has everything, as always (#340).
 
 | Client | Ends a tool call after |
 |---|---|
