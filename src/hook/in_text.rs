@@ -25,6 +25,8 @@ const MOST_IN_REFS: usize = 200;
 const OF_THE_OWNER: [&str; 2] = ["bash-input", "create-pr-command"];
 /// It is idle, or has got a message. What it writes itself comes in a tag.
 const OF_ANOTHER_SESSION: &str = "[Cross-session ";
+/// The desktop app's record of a voice call. What the owner says to the session itself comes in a message of its own.
+const OF_A_VOICE_CALL: [&str; 2] = ["Claude (voice): ", "User (voice): "];
 /// To take it back. The owner's message waits for that.
 const TAKE_BACK: Duration = Duration::from_secs(2);
 
@@ -172,6 +174,7 @@ fn is_from_claude_code(call: &Call) -> bool {
     let name = tag.and_then(|tag| tag.split(['>', ' ']).next());
     name.is_some_and(|name| name.contains('-') && !OF_THE_OWNER.contains(&name))
         || left.starts_with(OF_ANOTHER_SESSION)
+        || OF_A_VOICE_CALL.iter().any(|by| left.starts_with(by))
         || wake::is_prompt(left)
 }
 

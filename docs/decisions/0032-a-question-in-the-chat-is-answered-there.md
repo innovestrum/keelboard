@@ -109,6 +109,7 @@ By the text of the message alone. The hook's input doesn't say who has sent it, 
 - **Notes in `<system-reminder>` at the start don't count.** The desktop app puts them in front of the owner's words, and what is behind them decides. Nothing behind them, and no picture with them: it is Claude Code's.
 - **A tag with a hyphen is Claude Code's,** so that a kind nobody has seen yet leaves the line. Two such tags are the owner's: `<bash-input>`, a command with `!`, and `<create-pr-command>`, a button of the app.
 - **Another session's message** has such a tag, and its notices begin with `[Cross-session `.
+- **The record of a voice call** is Claude Code's too: during a call the desktop app hands the session each line of it as a message, `Claude (voice): …` or `User (voice): …` (seen with 2.1.358, #350). What the owner says to the session comes in a message of its own and takes the line off; what the voice assistant answers itself doesn't.
 - **A prompt that Claude has set for a time,** as with `/loop`, reaches the hook as plain text, and takes the line off as if the owner had written it. Nothing tells the two apart.
 
 ### What is a question
