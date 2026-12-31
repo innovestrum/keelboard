@@ -86,7 +86,7 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
 fn ends_without(call: &Call) -> Result<(), Left> {
     match asked::ends(&call.session, &call.prompt_id) {
         Some((ask, turns)) if turns >= TURNS => {
-            no_longer_waits_at(call, &ask).map_err(|left| Left::Stays(Box::new(left)))
+            no_longer_waits_at(call, &ask).map_err(|left| Left::TookNoneOff(Box::new(left)))
         }
         _ => Err(Left::NoQuestion),
     }

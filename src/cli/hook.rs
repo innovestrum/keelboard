@@ -112,7 +112,7 @@ impl HookCommand {
     pub(super) fn run(self) -> ExitCode {
         self.reply().unwrap_or_else(|left| {
             note(&match left {
-                Left::NoQuestion | Left::Stays(_) | Left::IsUp => left.to_string(),
+                Left::NoQuestion | Left::TookNoneOff(_) | Left::IsUp => left.to_string(),
                 left => format!("the question is in the chat only: {left}"),
             });
             ExitCode::SUCCESS
