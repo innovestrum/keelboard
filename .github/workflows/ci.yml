@@ -221,3 +221,31 @@ jobs:
         with:
           path: ${{ runner.temp }}/crates
           key: ${{ steps.crates.outputs.cache-primary-key }}
+  # The one job of this file that `main` requires. `rust` and `page` can't be: with their matrix they report under one name
+  # when they are skipped and under others when they run. It always runs, since GitHub takes a required job that was
+  # skipped for a passed one.
+  green:
+    needs: [changes, rust, msrv, deny, size, page, plugin, container]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every job is green, or skipped for documents alone
+        shell: python3 {0}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS"])
+          changes = needs["changes"]
+          only_documents = changes["result"] == "success" and changes["outputs"].get("code") == "false"
+          red = []
+          for name, job in needs.items():
+              print(f"{name}: {job['result']}")
+              may_skip = only_documents and name != "deny"
+              if job["result"] != "success" and not (may_skip and job["result"] == "skipped"):
+                  red.append(name)
+          if red:
+              sys.exit(f"Not green: {', '.join(red)}")
