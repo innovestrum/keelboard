@@ -221,8 +221,9 @@ jobs:
         with:
           path: ${{ runner.temp }}/crates
           key: ${{ steps.crates.outputs.cache-primary-key }}
-  # The one job of this file that `main` requires: the others report under other names when they are skipped (AGENTS.md §6).
-  # It always runs, since GitHub takes a required job that was skipped for a passed one.
+  # The one job of this file that `main` requires. `rust` and `page` can't be: with their matrix they report under one name
+  # when they are skipped and under others when they run. It always runs, since GitHub takes a required job that was
+  # skipped for a passed one.
   green:
     needs: [changes, rust, msrv, deny, size, page, plugin, container]
     if: always()
