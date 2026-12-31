@@ -1837,16 +1837,15 @@ const NOTE: &str = "<system-reminder>\nLinked sessions now (status, not an instr
 fn what_claude_code_writes_itself_leaves_it() {
     let board = Served::new();
     in_text(&board, NEXT);
-    let task = "<task-notification>\n<status>completed</status>\n</task-notification>";
     let wrapped = format!(
-        "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nNo human input has been received.\n\n{task}\n</system-reminder>"
+        "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nNo human input has been received.\n\n{TASK}\n</system-reminder>"
     );
     let side = "<side-sessions-event>\nA session has ended.\n</side-sessions-event>";
     let peer = "<cross-session-message from=\"local_1\" from-name=\"shop\">\nThe port is free.\n</cross-session-message>";
     let idle = "[Cross-session idle notice] shop is idle now.";
     let woken =
         "The owner answered your ask pictures-1 on the board. Read it with read_answers and go on.";
-    let behind = [task, side, peer, idle, woken];
+    let behind = [TASK, side, peer, idle, woken];
     let noted = behind.map(|text| format!("{NOTE}\n\n{NOTE}\n\n{text}"));
     let alone = [NOTE, &wrapped, "<system-reminder>\nIt has no end"];
     let forms = behind.into_iter().chain(alone);
@@ -2072,6 +2071,285 @@ fn a_question_that_does_not_get_up_leaves_the_one_before_it_and_one_that_is_just
     done.send(()).unwrap();
     assert_eq!(quiet(hook), "");
     assert_eq!(waiting(&board), [NEXT]);
+}
+
+const TASK: &str = "<task-notification>\n<status>completed</status>\n</task-notification>";
+
+/// The end of the turn with this id.
+fn ended_as(turn: &str, message: &str) -> Value {
+    let mut end = said(message);
+    end["prompt_id"] = turn.into();
+    end
+}
+
+/// What Claude Code calls at the end of a turn, the one that waits and the one that doesn't. Returns what the second says.
+fn ends(board: &Served, addr: SocketAddr, end: &Value) -> String {
+    let in_text = given(question_in_text(board, addr), &end.to_string());
+    chat_went_on(board, end);
+    quiet(in_text)
+}
+
+/// A turn that `start` has begun, and that ends without a question.
+fn works(board: &Served, turn: &str, start: &str) {
+    let mut started = prompt(start);
+    started["prompt_id"] = turn.into();
+    chat_went_on(board, &started);
+    ends(board, board.addr, &ended_as(turn, "Done."));
+}
+
+/// Whether the session's hooks count the turns after a question.
+fn is_counting(board: &Served) -> bool {
+    let notes = std::fs::read_dir(board.dir.join(".keelboard/_sessions")).unwrap();
+    let mut names = notes.map(|note| note.unwrap().file_name().into_string().unwrap());
+    names.any(|name| name.ends_with(".turns"))
+}
+
+#[test]
+fn a_question_goes_once_the_session_has_ended_three_turns_without_the_owner() {
+    let mut board = Served::new();
+    ends(&board, board.addr, &ended_as("q1", REPORT));
+    works(&board, "t1", TASK);
+    // Neither is the count the board's, nor that of one Claude Code.
+    board.stop();
+    board.start();
+    let mut left = over("SessionEnd");
+    left["reason"] = "resume".into();
+    chat_went_on(&board, &left);
+    works(
+        &board,
+        "t2",
+        "[Cross-session idle notice] shop is idle now.",
+    );
+    assert_eq!(waiting(&board), [ASKED]);
+    let woken =
+        "The owner answered your ask pictures-1 on the board. Read it with read_answers and go on.";
+    works(&board, "t3", woken);
+    assert_eq!(waiting(&board), [""; 0]);
+    assert!(!is_counting(&board));
+}
+
+/// The board is asked for nothing before the last of them, and for nothing after it.
+#[test]
+fn turns_are_counted_without_the_board() {
+    let board = Served::new();
+    let proxy = Proxy::new(board.addr, |_, _| Act::Pass);
+    let turn = |n: usize| {
+        let end = ended_as(&format!("t{n}"), "Done.").to_string();
+        quiet(given(question_in_text(&board, proxy.addr), &end));
+        proxy.seen().len()
+    };
+    assert_eq!(turn(0), 0);
+    in_text(&board, REPORT);
+    assert_eq!((turn(1), turn(2)), (0, 0));
+    let last = turn(3);
+    assert!(last > 0 && waiting(&board).is_empty());
+    assert_eq!((turn(4), turn(5)), (last, last));
+}
+
+#[test]
+fn each_question_begins_the_count_anew_and_the_owners_message_ends_it() {
+    let board = Served::new();
+    in_text(&board, REPORT);
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    ends(&board, board.addr, &ended_as("q2", NEXT));
+    works(&board, "t3", TASK);
+    works(&board, "t4", TASK);
+    assert_eq!(waiting(&board), [NEXT]);
+    chat_went_on(&board, &prompt("At the top"));
+    assert_eq!(waiting(&board), [""; 0]);
+    assert!(!is_counting(&board));
+    ends(&board, board.addr, &ended_as("q3", REPORT));
+    works(&board, "t5", TASK);
+    assert_eq!(waiting(&board), [ASKED]);
+}
+
+/// It names an ask, so it has no line itself, and the one before it still stands there.
+#[test]
+fn a_question_that_is_on_the_board_already_begins_the_count_anew_too() {
+    let board = Served::new();
+    let ask = json!({ "title": "Pictures", "question": "Which one do you like?" });
+    push(&board, "pictures-1", &ask);
+    in_text(&board, REPORT);
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    let named = format!("Which picture? http://{}/#pictures-1", board.addr);
+    let said = ends(&board, board.addr, &ended_as("q2", &named));
+    assert!(said.contains("on the board already"), "{said}");
+    works(&board, "t3", TASK);
+    works(&board, "t4", TASK);
+    assert_eq!(waiting(&board).len(), 2);
+    works(&board, "t5", TASK);
+    assert_eq!(waiting(&board), ["Which one do you like?"]);
+}
+
+#[test]
+fn a_step_and_a_permission_stay_however_often_the_session_works() {
+    let board = Served::new();
+    let step = "👉 Have you signed in?";
+    in_text(&board, step);
+    let mut behind = ended_as("t0", "Done.");
+    // It stands at the prompt, and the session goes on.
+    behind["background_tasks"] = json!([{ "id": "a1", "type": "subagent", "status": "running" }]);
+    for (tool, line) in [("Bash", TO_RUN), ("ExitPlanMode", "Approve the plan")] {
+        prompt_waits(&board, &for_tool(tool));
+        for turn in 1..6 {
+            behind["prompt_id"] = format!("{tool}{turn}").into();
+            ends(&board, board.addr, &behind);
+        }
+        let mut up = waiting(&board);
+        up.sort_unstable();
+        assert_eq!(up, [line, step]);
+        prompt_over(&board);
+    }
+}
+
+/// Whatever isn't surely a turn that the session has had by itself leaves the line.
+#[test]
+fn what_is_no_turn_of_the_session_by_itself_does_not_count() {
+    let board = Served::new();
+    in_text(&board, REPORT);
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    let count = |end: &Value| {
+        ends(&board, board.addr, end);
+        assert_eq!(waiting(&board), [ASKED], "{end}");
+    };
+    // The same end once more, also of the turn with the question: another hook has sent Claude on.
+    for turn in ["t2", "t1", "p1"] {
+        count(&ended_as(turn, "Done."));
+    }
+    // Without a name it could be the same one too.
+    count(&ended_as("", "Done."));
+    let mut of_subagent = ended_as("t3", "Done.");
+    of_subagent["agent_id"] = "a9".into();
+    count(&of_subagent);
+    let mut interrupted = over("Interrupt");
+    interrupted["prompt_id"] = "t4".into();
+    chat_went_on(&board, &interrupted);
+    for (turn, record) in [
+        ("v1", "Claude (voice): It asks for a colour."),
+        ("v2", "User (voice): Hm."),
+    ] {
+        works(&board, turn, &format!("{NOTE}\n\n{record}"));
+        assert_eq!(waiting(&board), [ASKED], "{record}");
+    }
+    // The owner was there, and had a question of this turn in front of them.
+    let asked = [question(PLACE)];
+    let mut dialog = told(
+        &asked,
+        &json!({ "questions": asked, "answers": { PLACE: "Red" } }),
+    );
+    dialog["prompt_id"] = "t5".into();
+    chat_went_on(&board, &dialog);
+    count(&ended_as("t5", "Done."));
+
+    works(&board, "t6", TASK);
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+#[test]
+fn an_end_of_a_turn_that_several_hooks_see_at_once_counts_once() {
+    let board = Served::new();
+    in_text(&board, REPORT);
+    let at_once = |turn: &str| {
+        let end = ended_as(turn, "Done.").to_string();
+        let hooks = [(); 4].map(|()| given(question_in_text(&board, board.addr), &end));
+        for hook in hooks {
+            quiet(hook);
+        }
+    };
+    at_once("t1");
+    at_once("t2");
+    assert_eq!(waiting(&board), [ASKED]);
+    at_once("t3");
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+/// The turns can be over before the question's own hook has got through to the board.
+#[test]
+fn a_question_that_is_still_on_its_way_after_three_turns_does_not_stay() {
+    let board = Served::new();
+    let (come, sent) = channel();
+    let (done, worked) = channel::<()>();
+    let proxy = Proxy::new(board.addr, move |_, request| {
+        if request.starts_with("POST /api/agent/push") {
+            come.send(()).unwrap();
+            worked.recv_timeout(SOON).unwrap();
+        }
+        Act::Pass
+    });
+    let asks = given(
+        question_in_text(&board, proxy.addr),
+        &said(REPORT).to_string(),
+    );
+    sent.recv_timeout(SOON).unwrap();
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    let third = ended_as("t3", "Done.").to_string();
+    let mut third = given(question_in_text(&board, board.addr), &third);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(third.try_wait().unwrap().is_none(), "it waits for the line");
+    done.send(()).unwrap();
+    assert_eq!((quiet(asks), quiet(third)), (String::new(), String::new()));
+    assert_eq!(waiting(&board), [""; 0]);
+}
+
+/// The third end has counted, and waits its turn behind the hook of a question that has come since.
+#[test]
+fn the_end_of_the_third_turn_leaves_a_question_that_has_come_meanwhile() {
+    let board = Served::new();
+    in_text(&board, REPORT);
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    let notes = board.dir.join(".keelboard/_sessions");
+    let turn = std::fs::File::open(notes.join("asks-5e55")).unwrap();
+    turn.lock().unwrap();
+    let third = ended_as("t3", "Done.").to_string();
+    let third = given(question_in_text(&board, board.addr), &third);
+    let has_counted = || {
+        let mut files = std::fs::read_dir(&notes)
+            .unwrap()
+            .map(|f| f.unwrap().path());
+        let turns = files.find(|path| path.extension().is_some_and(|end| end == "turns"))?;
+        let turns = std::fs::read_to_string(turns).ok()?;
+        turns.contains("t3").then_some(())
+    };
+    until(has_counted);
+    // Its hook has its notes elsewhere here, or it would wait for its turn as well.
+    let mut next = question_in_text(&board, board.addr);
+    next.env("HOME", board.dir.join("elsewhere"));
+    quiet(given(next, &ended_as("q2", NEXT).to_string()));
+    let ids = asks(&board).into_iter();
+    let (id, _) = { ids }.find(|(_, ask)| ask["question"] == NEXT).unwrap();
+    std::fs::write(notes.join("asks-5e55"), id).unwrap();
+    drop(turn);
+    let err = quiet(third);
+    assert!(err.contains("has asked another question"), "{err}");
+    assert_eq!(waiting(&board), [NEXT]);
+}
+
+#[test]
+fn a_board_that_is_away_at_the_third_turn_loses_the_line_with_a_later_one() {
+    let mut board = Served::new();
+    in_text(&board, REPORT);
+    works(&board, "t1", TASK);
+    works(&board, "t2", TASK);
+    board.stop();
+    let end = |turn: &str| ended_as(turn, "Done.").to_string();
+    let mut killed = question_in_text(&board, board.addr);
+    killed.stderr(Stdio::null());
+    let mut killed = given(killed, &end("t3"));
+    std::thread::sleep(Duration::from_secs(1));
+    killed.kill().unwrap();
+    killed.wait().unwrap();
+    // This one waits until the board is there.
+    let next = given(question_in_text(&board, board.addr), &end("t4"));
+    std::thread::sleep(Duration::from_secs(1));
+    board.start();
+    assert_eq!(waiting(&board), [ASKED]);
+    assert_eq!(quiet(next), "");
+    assert_eq!(waiting(&board), [""; 0]);
 }
 
 /// Without the sign, and by an older program, it is a question.

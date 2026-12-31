@@ -24,6 +24,8 @@ use crate::config::{home_folder, is_attended, is_in_background, plugin_project, 
 use crate::project;
 use crate::store::is_id;
 
+pub(crate) mod asked;
+
 /// No key of a project has a `_`.
 const FOLDER: &str = "_sessions";
 /// The ending of the note that a dialog is open.
@@ -621,33 +623,6 @@ pub(crate) fn handed_on(id: &str, call: &str) -> Option<Value> {
     serde_json::from_slice(&said).ok()
 }
 
-/// Notes the question at the end of the session's last message, by the id of its ask, and waits until no other hook of
-/// the session is putting one up. The next one has its turn once the file is dropped.
-pub(crate) fn asks_this(id: &str, ask: &str) -> io::Result<File> {
-    let turn = File::open(note_question(id, ask)?)?;
-    turn.lock()?;
-    Ok(turn)
-}
-
-/// The owner has written since, or is through with that conversation.
-pub(crate) fn asks_nothing(id: &str) -> io::Result<()> {
-    note_question(id, "").map(drop)
-}
-
-fn note_question(id: &str, ask: &str) -> io::Result<PathBuf> {
-    let folder = folder().ok_or(io::ErrorKind::NotFound)?;
-    make(&folder)?;
-    let file = folder.join(asked_by(id));
-    fs::write(&file, ask)?;
-    Ok(file)
-}
-
-/// Whether it is another one by now. Where nothing could be noted, that isn't known.
-pub(crate) fn asks_another(id: &str, ask: &str) -> bool {
-    let last = folder().and_then(|folder| fs::read(folder.join(asked_by(id))).ok());
-    last.is_some_and(|last| last != ask.as_bytes())
-}
-
 /// A dialog in the chat, by a note that is there as long as the dialog is. The hook that has its questions on the board
 /// goes by it: nothing else tells it that the chat has the answers.
 pub(crate) struct Dialog {
@@ -759,10 +734,6 @@ pub(crate) fn prompts_over(id: &str) -> io::Result<()> {
 
 fn prompted_by(id: &str) -> String {
     format!("prompts-{}", plain(id))
-}
-
-fn asked_by(id: &str) -> String {
-    format!("asks-{}", plain(id))
 }
 
 fn dialog_by(id: &str, call: &str) -> String {

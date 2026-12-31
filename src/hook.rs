@@ -32,7 +32,7 @@ use crate::client::{Class, Client, ClientError, Settles};
 use crate::config::{is_attended, plugin_project, ClientConfig, ClientConfigError};
 use crate::model::{Relayed, HOOK_PREFIX as PREFIX};
 use crate::project::{self, Changes, ConnectError, Member, Place};
-use crate::session::{dialogs_over, Again, Claude, Dialog, Event, Mode, Stays};
+use crate::session::{asked, dialogs_over, Again, Claude, Dialog, Event, Mode, Stays};
 use crate::store::{check_unpushed, MAX_REMARK_CHARS, MAX_RULE_CHARS, MAX_WORDS_CHARS};
 
 mod app;
@@ -364,6 +364,8 @@ pub fn chat_went_on(
             }
         }
         "SessionEnd" if call.reason == "clear" => in_text::take_back(&call)?,
+        // The turn has asked the owner something, and they were there.
+        _ if call.is_over => asked::leaves_out(&call.session, &call.prompt_id),
         _ => {}
     }
     let left = call.is_over.then(|| later::handed_on(&call)).flatten();

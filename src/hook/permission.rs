@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use super::in_text::{in_chat, take_off, Line};
+use super::in_text::{in_chat, take_off, Line, WENT_ON};
 use super::{
     is_starting, once_it_runs, random_hex, Call, Client, ClientError, Left, PREFIX, START,
     TOOL as DIALOG,
@@ -92,7 +92,7 @@ fn take_off_answered(client: &Client, mine: &Value, call: &Call) -> Result<(), C
     let waiting = prompts(&call.session);
     let is_answered = |line: &&Value| waiting.iter().all(|(id, _)| line["id"] != *id);
     let mut lines = of_prompts(mine, call).filter(is_answered);
-    lines.try_for_each(|line| take_off(client, line))
+    lines.try_for_each(|line| take_off(client, line, WENT_ON))
 }
 
 fn of_prompts<'a>(mine: &'a Value, call: &'a Call) -> impl Iterator<Item = &'a Value> {

@@ -5,6 +5,7 @@
 - Changed by #220, accepted (owner, voice calls and chat, 2026-12-29, [#220](https://github.com/innovestrum/keelboard/issues/220)): [a line for a permission prompt](#a-permission-prompt-220), and [a sign for a step](#a-step-has-a-sign-220)
 - Changed by [0016](0016-mcp-server.md#the-names-346) (#346): the MCP tools have names of their own. The instructions and what a hook tells Claude have those, such as `read_answers` for `inbox`. The commands have them too, `keelboard read-answers` ([0015](0015-command-line-for-agents.md#the-names-351), #351)
 - Changed by #369: [which question means an ask](#the-hooks). The owner asked that what they have answered on the board no longer waits (voice, 2026-12-31, [#369](https://github.com/innovestrum/keelboard/issues/369)); the rule for it is an agent's choice
+- Changed by #370, accepted (owner, 2026-12-31, on the board, q370-2, [#370](https://github.com/innovestrum/keelboard/issues/370)): a line of a question goes [once the session has worked three times without them](#without-the-owner-370). By #313 such turns left it
 - Supersedes: [0024](0024-every-question-on-the-board.md). What still holds of it is here, so nobody has to read both. What was tried for it and the reasons of then stay there
 - Builds on: [0018](0018-claude-code-plugin.md), [0026](0026-roles-and-sessions.md), [0029](0029-an-answer-wakes-a-closed-session.md), [0031](0031-the-way-to-the-session.md)
 
@@ -81,6 +82,7 @@ A session that stands at one works on nothing until somebody looks into its chat
 | It goes | |
 |---|---|
 | with the owner's next message in that session | whatever that says, also a picture alone or a command with `!`. A message that Claude Code writes itself, such as the end of a task in the background, one of another session, and the board's own when it wakes the session, [leave it](#who-has-written-313) |
+| at the end of the third turn that the owner hasn't started, if it is a question | [below](#without-the-owner-370). A step, a permission and a plan stay |
 | when the session's next question comes | in one write, so the older one stays if that fails |
 | with `/clear` | |
 | after three days that nobody has touched it | in the board's hourly round, whether the session is open or closed. The link opens a closed one as well, so nothing else is looked at |
@@ -90,7 +92,7 @@ A session that stands at one works on nothing until somebody looks into its chat
 
 | Event | Command | |
 |---|---|---|
-| `Stop`, in the background | `hook question-in-text` | puts the line up, and ends |
+| `Stop`, in the background | `hook question-in-text` | puts the line up, or counts a turn without a question, and ends |
 | `UserPromptSubmit` | `hook chat-went-on` | takes it off |
 | `SessionEnd` with `clear` | `hook chat-went-on` | the same |
 | `Stop` and `SessionStart` with `resume`, in the background | `hook answers --wait 72h` | [waits for what Claude has put up itself](#what-claude-puts-up-itself-210) |
@@ -100,7 +102,7 @@ A session that stands at one works on nothing until somebody looks into its chat
 - **None of a subagent,** which asks the agent that has started it, and none with nobody at the session, as with `claude -p`.
 - **One that means an ask on the board leaves no line** (#369). It does if the link of an open ask, `…/#guest-orders`, stands beside it, or if it has no 👉, the message has the link anywhere, and it repeats that ask: word for word, or as a single question with a name in quotation marks from the ask's title. An ask that was put off or reopened is still on the board, so a repeat means it too, but its link beside another question doesn't.
 - **Any other question has its line,** and the answer to an ask doesn't take it off. So does one that repeats an ask in other words, with its link further up: rather a line too many than a question that nobody sees. The rule can still hide one, about something else of the same name.
-- **A board that is slow or starts again** is waited for, 20 seconds for each call. The session can go on meanwhile, so each hook notes its question in `~/.keelboard/_sessions` and looks there before and after it puts the line up: only the last question gets one, and none does if the owner has written since. If the note can't be written, a line can stay that nobody waits at, until the owner's next message. The hook of a dialog waits as long, and has [a note of its own](0018-claude-code-plugin.md#the-board-is-slow-or-starts-again-295) (#295).
+- **A board that is slow or starts again** is waited for, 20 seconds for each call. The session can go on meanwhile, so each hook notes its question in `~/.keelboard/_sessions` and looks there before and after it puts the line up: only the last question gets one, and none does if the owner has written since. If the note can't be written, a line can stay that nobody waits at, until the owner's next message, and no turn is counted. The hook of a dialog waits as long, and has [a note of its own](0018-claude-code-plugin.md#the-board-is-slow-or-starts-again-295) (#295).
 - **A board that is off** has no line, and the chat doesn't say so: nothing is lost there. The dialog of `AskUserQuestion` still says it, also of a board that only takes longer than half a second and has the question soon after.
 - **Without the plugin's hooks** another client has no line on the board, and the same rule on where to ask.
 
@@ -111,8 +113,26 @@ By the text of the message alone. The hook's input doesn't say who has sent it, 
 - **Notes in `<system-reminder>` at the start don't count.** The desktop app puts them in front of the owner's words, and what is behind them decides. Nothing behind them, and no picture with them: it is Claude Code's.
 - **A tag with a hyphen is Claude Code's,** so that a kind nobody has seen yet leaves the line. Two such tags are the owner's: `<bash-input>`, a command with `!`, and `<create-pr-command>`, a button of the app.
 - **Another session's message** has such a tag, and its notices begin with `[Cross-session `.
-- **The record of a voice call** is Claude Code's too: during a call the desktop app hands the session each line of it as a message, `Claude (voice): …` or `User (voice): …` (seen with 2.1.358, #350). What the owner says to the session comes in a message of its own and takes the line off; what the voice assistant answers itself doesn't.
+- **The record of a voice call** is Claude Code's too: during a call the desktop app hands the session each line of it as a message, `Claude (voice): …` or `User (voice): …` (seen with 2.1.358, #350). What the owner says to the session comes in a message of its own and takes the line off; what the voice assistant answers itself doesn't, and [doesn't count](#without-the-owner-370) either.
 - **A prompt that Claude has set for a time,** as with `/loop`, reaches the hook as plain text, and takes the line off as if the owner had written it. Nothing tells the two apart.
+
+### Without the owner (#370)
+
+A question that the owner has closed, or that has been settled another way, isn't answered in the chat, and its line stood there for three days. The owner's idea: once much has happened in a chat after its question, that no longer holds. Counted in the conversations of 16 days on their computer, the 60 questions after which the session went on by itself for at least two turns, none with a question of its own, and whether the owner's next message still answered it, judged by eye:
+
+| Turns by itself | Still answered |
+|---|---|
+| One, for comparison | about half |
+| Two | about 10 of 26 |
+| Three or more | about 5 of 34 |
+
+**So the line goes at the end of the third.** For the few that still hold, the chat has the question.
+
+- **A turn counts** if a task in the background, another session or the board has begun it, and it ends without a question. Each question of the session begins the count anew, also one that has no line because it means an ask on the board.
+- **Counted once each,** by Claude Code's `prompt_id`, however many hooks see its end. `UserPromptSubmit` and `Stop` of a turn have the same one, and each turn that a task or a hook of ours begins has a new one (tried with 2.1.358). Without it nothing is counted.
+- **What doesn't count,** so that rather a line too many stays: the question's own turn, if another hook has sent Claude on in it; one that was interrupted or ended with an API error, for which `Stop` doesn't run; the end of a subagent; one that the record of a voice call has begun, as the owner is there; and one in which they have answered a dialog.
+- **The count is a file for each question** in `~/.keelboard/_sessions`. So it holds when the board starts again and when the session is resumed, and the end of a turn costs no call to the board before the third. If the board is away then, the hook waits for it as for a question, and else the next turn takes the line off.
+- **To close the box in the desktop app changes nothing by itself,** as before: no hook runs, and the app's file for the session stays as it is (tried with the owner, app 20.9373.0). Only the storage of the app's window has it, and [that isn't read](#rejected). That a dialog was closed no hook hears either; its asks go [with the end of the turn](0018-claude-code-plugin.md#failure-and-abuse-cases).
 
 ### What is a question
 
@@ -126,7 +146,7 @@ By the text of the message alone. The hook's input doesn't say who has sent it, 
 
 - **The missed ones** go on after the question, mostly with a list and one more paragraph. A second sentence after it isn't taken along: "Why did it fail? The port was taken. I freed it." has the same form.
 - **A language or a writer without the question mark** is missed, as is often the case in Japanese.
-- **A mistake costs** a line that is gone with the owner's next message.
+- **A mistake costs** a line that is gone with the owner's next message, or after three turns without them.
 
 ### What Claude puts up itself (#210)
 
@@ -175,10 +195,14 @@ A simple decision of the coordinator's goes up with `keelboard push` and options
 - **A kind of its own in the store.** An older program couldn't read that, and nothing needs it.
 - **"Ask in the chat" as the rule:** they end with "Tell me when it's done", and none of 20 left a line.
 
+- **To read in the desktop app's storage that a box was closed** (#370, the owner's choice): it is in no documentation, is packed after a while, and has the owner's drafts and account data beside it.
+- **To take the line off after one or two turns** (#370): too many of these were still answered.
+
 ## Failure and abuse cases
 
 - **A crash or kill mid-operation:** the push is one write. A hook that is killed before it leaves no line, and one that is killed after it a right one. If the board is off when the owner writes in the chat, the line is there again with the board, until their next message or for three days.
-- **A concurrent or repeated call:** the same end of a turn gives the same id, and the second push changes nothing. A message that the owner had written during the turn, and that Claude Code sends right after it, can be faster than the hook's note: the line stays then until their next one. So it does if they answer an ask on the board while Claude still writes the message that repeats it.
+- **A concurrent or repeated call:** the same end of a turn gives the same id, and the second push changes nothing. A message that the owner had written during the turn, and that Claude Code sends right after it, can be faster than the hook's note: the line stays then until their next one, or for three turns without them. So it does if they answer an ask on the board while Claude still writes the message that repeats it.
+- **The third turn ends while something else happens:** its hook waits until no other of the session is at the board with a question, and looks there before it looks whether the session still waits at the same one. So it takes off a line that was still on its way, and never that of a later question. The owner's message ends the count first of all.
 - **A hostile or malformed input:** the question is text on the page, up to 300 characters, and never instructions. Any agent can push an ask that looks like the hook's, and gets only that: a line that nobody can answer.
 - **A session killed at a prompt** (`kill -9`, a power cut) says nothing any more. Its line stays until its next message, the × or for three days.
 - **A tool's name can be an MCP server's word.** It is plain text of up to 60 characters: one word, or several without a small letter in front. If a later Claude Code put something else in the place of the name, a single word or a text with a capital letter at each word, `Remove-Item Secrets`, would get through.
@@ -219,6 +243,8 @@ Not tried: the desktop app with this version, and three real days.
 
 Tried later: the desktop app (#220) and a terminal (#347).
 
+**Three turns without the owner** (#370), 2026-12-31, `claude -p` 2.1.358 held open and taken for attended, with Haiku and a board of its own: a question, and behind it four commands in the background that ended 15 seconds apart. The line stayed through the first two of these turns and went with the third. Not tried: the desktop app with this version.
+
 ## Compliance
 
-`tests/contract.rs` holds that such a question takes no answer, is given to nobody and goes after three days. `tests/hook.rs` drives when it comes and goes, with a board that is off, slow or starting. `tests/session.rs` and `tests/wake.rs` have the wait for Claude's own asks, what is put off, a closed session, and a question of 0024 with an answer. `tests/page/waits.mjs` and `way.mjs` have the page, `plugin/tests/pane.test.ts` the pane and when the module tells of a permission prompt, and the tests in `src/hook/message.rs` what a question is and which has the sign of a step. A review refuses an answer to a question of the chat by any other way than the chat, and a list of cases beside the rule.
+`tests/contract.rs` holds that such a question takes no answer, is given to nobody and goes after three days. `tests/hook.rs` drives when it comes and goes, which turns count, and a board that is off, slow or starting. `tests/session.rs` and `tests/wake.rs` have the wait for Claude's own asks, what is put off, a closed session, and a question of 0024 with an answer. `tests/page/waits.mjs` and `way.mjs` have the page, `plugin/tests/pane.test.ts` the pane and when the module tells of a permission prompt, and the tests in `src/hook/message.rs` what a question is and which has the sign of a step. A review refuses an answer to a question of the chat by any other way than the chat, and a list of cases beside the rule.
