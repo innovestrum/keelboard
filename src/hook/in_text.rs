@@ -14,7 +14,7 @@ use super::{
 };
 use crate::config::{is_attended, is_in_app};
 use crate::session::{asks_another, asks_nothing, asks_this, prompts_over};
-use crate::waits::{is_for_permission, STEP, WAITS};
+use crate::waits::{is_for_permission, unsigned, STEP, WAITS};
 use crate::wake;
 
 /// Of the question, in characters. The chat has all of it.
@@ -27,6 +27,8 @@ const OF_THE_OWNER: [&str; 2] = ["bash-input", "create-pr-command"];
 const OF_ANOTHER_SESSION: &str = "[Cross-session ";
 /// The desktop app's record of a voice call. What the owner says to the session itself comes in a message of its own.
 const OF_A_VOICE_CALL: [&str; 2] = ["Claude (voice): ", "User (voice): "];
+/// Around a name, in several languages. A single one is an apostrophe too.
+const QUOTES: [char; 8] = ['"', '«', '»', '“', '”', '„', '「', '」'];
 /// To take it back. The owner's message waits for that.
 const TAKE_BACK: Duration = Duration::from_secs(2);
 
@@ -51,8 +53,13 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     let _turn = asks_this(&call.session, &id);
     let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let mine = client.mine()?;
-    let is_up = |ask: &Value| ask["id"] == *id || is_named(ask, &client, &beside);
-    if open(&mine).any(is_up) {
+    let is_up = |ask: &Value| {
+        ask["id"] == *id
+            || is_named(ask, &client, &beside)
+            // A step isn't what an ask is for.
+            || !is_step && is_named(ask, &client, &call.message) && is_same(ask, &client, &question)
+    };
+    if unanswered(&mine).any(is_up) {
         return Err(Left::IsUp);
     }
     let line = Line {
@@ -200,19 +207,43 @@ pub(super) fn in_chat<'a>(
 }
 
 fn open(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
-    let asks = mine["asks"].as_array().map(Vec::as_slice);
-    let asks = asks.unwrap_or_default().iter();
-    asks.filter(|ask| ask["state"] == "open")
+    unanswered(mine).filter(|ask| ask["state"] == "open")
 }
 
-/// Whether Claude has put this ask up itself, and names it beside the question with its link.
-fn is_named(ask: &Value, client: &Client, beside: &str) -> bool {
+/// Also what the owner has put off or reopened: it is on the board still.
+fn unanswered(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
+    let asks = mine["asks"].as_array().map(Vec::as_slice);
+    let asks = asks.unwrap_or_default().iter();
+    asks.filter(|ask| matches!(ask["state"].as_str(), Some("open" | "later" | "reopened")))
+}
+
+/// Whether Claude has put this ask up itself, and names it in `text` with its link.
+fn is_named(ask: &Value, client: &Client, text: &str) -> bool {
     let link = format!("{}/#", client.page());
-    let mut linked = beside.split(&link).skip(1).filter_map(|rest| {
+    let mut linked = text.split(&link).skip(1).filter_map(|rest| {
         let mut address = rest.split(|c: char| !(c.is_ascii_alphanumeric() || "-:".contains(c)));
         // In a link the project stands in front.
         let id = address.next()?.trim_end_matches(':');
         id.rsplit(':').next()
     });
     linked.any(|id| ask["id"] == *id)
+}
+
+/// Whether `question` is the ask's own, or has a name in quotation marks that is in the ask's title too. What only looks
+/// alike is another question: rather a line too many than one that nobody sees.
+fn is_same(ask: &Value, client: &Client, question: &str) -> bool {
+    let Ok(ask) = client.read(ask["id"].as_str().unwrap_or_default()) else {
+        return false;
+    };
+    let said = |field: &str| ask["ask"][field].as_str().unwrap_or_default();
+    let words = |text| unsigned(text).0.split_whitespace();
+    let title: Vec<_> = names_in(said("title")).collect();
+    words(said("question")).eq(words(question)) || names_in(question).any(|n| title.contains(&n))
+}
+
+/// What stands in quotation marks, without the marks at its ends.
+fn names_in(text: &str) -> impl Iterator<Item = &str> {
+    let quoted = text.split(QUOTES).skip(1).step_by(2);
+    let names = quoted.map(|name| name.trim_matches(|c: char| !c.is_alphanumeric()));
+    names.filter(|name| !name.is_empty())
 }

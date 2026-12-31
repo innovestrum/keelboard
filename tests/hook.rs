@@ -2460,6 +2460,19 @@ fn a_box_of_another_turn_of_a_subagent_or_that_nobody_sees_asks_nothing() {
     }
 }
 
+/// A turn on `board` that Claude closes with `ask` in the app's box, below `message`. What the hook says to it.
+fn closes(board: &Served, result: &str, ask: &str, message: &str) -> String {
+    let lines = closed_with(&[(json!({ "ask": ask }), result)], &[], message);
+    let conversation = board.dir.join("conversation.jsonl");
+    let lines: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(&conversation, lines).unwrap();
+    let mut input = said(message);
+    input["transcript_path"] = conversation.to_str().into();
+    let mut command = question_in_text(board, board.addr);
+    command.env("CLAUDE_CODE_ENTRYPOINT", APP);
+    quiet(given(command, &input.to_string()))
+}
+
 #[test]
 fn an_ask_that_the_message_above_the_box_names_is_not_put_up_twice() {
     let board = Served::new();
@@ -2479,19 +2492,87 @@ fn an_ask_that_the_message_above_the_box_names_is_not_put_up_twice() {
             false,
         ),
     ] {
-        let lines = closed_with(
-            &[(json!({ "ask": "Which one is it?" }), IN_BOX)],
-            &[],
-            &message,
-        );
-        let conversation = board.dir.join("conversation.jsonl");
-        let lines: String = lines.iter().map(|line| format!("{line}\n")).collect();
-        std::fs::write(&conversation, lines).unwrap();
-        let mut input = said(&message);
-        input["transcript_path"] = conversation.to_str().into();
-        let mut command = question_in_text(&board, board.addr);
-        command.env("CLAUDE_CODE_ENTRYPOINT", APP);
-        let err = quiet(given(command, &input.to_string()));
+        let err = closes(&board, IN_BOX, "Which one is it?", &message);
         assert_eq!(err.contains("on the board already"), is_up, "{err}");
+    }
+}
+
+const FILM: &str = "Do we take this version in place of the one you know?";
+const FILM_ASK: &str = "film-1";
+
+/// A board with an ask about a film, and a message that has its link in the first of four items (#369).
+fn with_a_film() -> (Served, String) {
+    let board = Served::new();
+    let ask = json!({ "title": "«Who ate the bread?»: the girl smiles", "question": FILM });
+    push(&board, FILM_ASK, &ask);
+    let message = format!(
+        "\"The cat\" goes back once more: its paw looks like a mitten.\n\nWhere the others are:\n\n\
+         - **\"Who ate the bread?\"** waits for you: [the new version](http://{}/#garden-shop:{FILM_ASK})\n\
+         - **\"The cat\"** gets new pictures first\n\
+         - **\"Coffee\"** is being cut\n\
+         - **\"One more turn\"** comes after it",
+        board.addr
+    );
+    (board, message)
+}
+
+/// The board wakes the session for the film, and it ends that turn with nothing to ask.
+fn is_woken_for_the_film(board: &Served) {
+    let woken = format!(
+        "<task-notification>\n<summary>Stop hook feedback</summary>\nThe owner answered your ask {FILM_ASK} on the \
+         board. Read it with read_answers and go on.\n</task-notification>"
+    );
+    chat_went_on(board, &prompt(&woken));
+    closes(board, NO_BOX, "", "The new version is in.");
+}
+
+#[test]
+fn a_box_that_asks_once_more_what_is_on_the_board_leaves_no_line_after_the_answer() {
+    let same = [
+        "\u{2753} Do we take the new version of «Who ate the bread?»",
+        "Do we take the new “Who ate the bread”?",
+        "\u{2753} Do we take this version in place\nof the one you know?",
+    ];
+    for answer in ["yes", "later"] {
+        let (board, message) = with_a_film();
+        for ask in same {
+            let err = closes(&board, IN_BOX, ask, &message);
+            assert!(err.contains("on the board already"), "{ask}: {err}");
+        }
+        // At the end of the message it is the same.
+        let err = in_text(&board, &format!("{message}\n\n{}", same[1]));
+        assert!(err.contains("on the board already"), "{err}");
+        says(
+            &board,
+            FILM_ASK,
+            (answer == "later").then_some(answer),
+            "Yes",
+        );
+        is_woken_for_the_film(&board);
+        assert_eq!(waiting(&board), [FILM], "{answer}: only the ask itself");
+        // What is put off is on the board still. What has its answer isn't, so Claude means something else.
+        let err = closes(&board, IN_BOX, same[0], &message);
+        let is_up = err.contains("on the board already");
+        assert_eq!(is_up, answer == "later", "{answer}: {err}");
+    }
+}
+
+#[test]
+fn a_box_that_asks_something_else_than_the_linked_ask_keeps_its_line_after_that_ones_answer() {
+    for ask in [
+        "Do we need a third film for parents?",
+        "Do we take the new version of «The cat»?",
+        // Not in quotation marks, so it could be about anything.
+        "Who ate the bread at the shop?",
+        // The owner has to do something, and no ask is for that.
+        "\u{1f449} Have you put «Who ate the bread?» on your phone?",
+    ] {
+        let (board, message) = with_a_film();
+        assert_eq!(closes(&board, IN_BOX, ask, &message), "", "{ask}");
+        says(&board, FILM_ASK, None, "Yes");
+        is_woken_for_the_film(&board);
+        let mut up = waiting(&board);
+        up.retain(|question| question != FILM);
+        assert_eq!(up, [ask], "it still waits");
     }
 }
