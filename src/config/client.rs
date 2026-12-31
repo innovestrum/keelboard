@@ -283,9 +283,10 @@ pub(crate) fn folder_to_join() -> Result<Option<PathBuf>, ClientConfigError> {
     }
     let folder = std::env::current_dir().unwrap_or_default();
     match project::place(&folder) {
-        Place::Own(_) | Place::Member(_) => Ok(Some(folder)),
+        // A name says nothing of a board, and can be there for all projects: the owner's word goes before it.
+        Place::Own(_) | Place::Member(_) | Place::LeftOut => Ok(Some(folder)),
         _ if vars.contains_key(ROLE_NAME) => Ok(None),
-        Place::New(_) | Place::LeftOut => Ok(Some(folder)),
+        Place::New(_) => Ok(Some(folder)),
         Place::Nowhere => {
             let shared = project::other_apps();
             let shared = shared.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?;

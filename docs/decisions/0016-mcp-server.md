@@ -160,16 +160,16 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 
 ### Settings
 
-`KEELBOARD_TOKEN_FILE`, `KEELBOARD_URL` and `KEELBOARD_TOKEN`, as in 0015. **They are read on every call.** So the server starts without a token or a board, lists its tools and says what is wrong when one is called: a server that ends at the start only vanishes from the session. A new token in the same file counts at once.
+`KEELBOARD_TOKEN_FILE`, `KEELBOARD_URL` and `KEELBOARD_TOKEN`, as in 0015. **They are read on every call.** So the server starts whatever is wrong with them, lists its tools and says it when one is called: a server that ends at the start only vanishes from the session. A new token in the same file counts at once.
 
 ### A client that nothing prepares a board for (#367)
 
 With the plugin a hook starts the board and puts the project on it (0022, 0025). Nobody did that for Cursor, Codex or Claude Desktop: the tools were listed, and every call failed until somebody ran `keelboard join`. Whoever puts `keelboard mcp` into a client has said that they want the board, so the server does it itself.
 
-- **At the first call of a tool, not at the start.** Clients start every server they know, and directories such as Glama only list the tools: that writes and starts nothing. Nor does a call that is refused for its arguments.
+- **At the first call of a tool, not at the start.** Clients start every server they know, and directories such as Glama only list the tools: that writes and starts nothing. Nor does a call refused with `usage`. One that the board has to refuse needs a board first.
 - **What it does:** it writes down the project of the folder it runs in, starts the board if none runs, waits up to 5 seconds until its door is open, and says the project's name there. It looks at each call, so a board that was stopped is started again.
 - **Where not:** if the plugin has started it, which it sees by `KEELBOARD_PROJECT_DIR`; with `KEELBOARD_URL` or a token; and with `KEELBOARD_ROLE_NAME` in a folder that isn't on the board. That one goes to port 8080 as before: somebody has set it for a board that they start themselves. The client's name says nothing, so Claude Code without the plugin is such a client too.
-- **A project that was left out stays out.** The call says `not_connected`.
+- **A project that was left out stays out.** The call says `not_connected`, also with a name set, which can be in the user's profile for all projects. An address or a token still leads to its board.
 - **In no project,** `/`, the home folder or a temporary one, where a desktop app starts it, all such clients share the project "Other apps". It is an ordinary one, with the folder `~/.keelboard/Other apps`, so `disconnect` or `rule` work there. The home folder itself still is no project: everything in it would be that one.
 - **If the board can't start,** the reply is `not_running` with the reason and "a person has to mend this". If it is only slow, "the same call again, later". The next call tries again.
 - **`claude -p` without the plugin counts too.** 0025 leaves a project alone with nobody there, because hooks would ask about whatever a script does. Here an agent has called a tool on purpose.

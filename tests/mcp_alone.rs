@@ -274,8 +274,15 @@ fn a_project_that_was_left_out_stays_out() {
     home.well(&shop, &["disconnect"]);
     home.well(&shared, &["disconnect"]);
     home.well(&home.0, &["stop"]);
-    for folder in [&shop, Path::new("/"), &home.0] {
-        let told = Server::in_folder(&home, folder).push("q");
+    // The name can be from the user's profile, and so there in every project.
+    let name = ("KEELBOARD_ROLE_NAME", "engineering");
+    let of_shop = Server::with(&home, &shop, &[name]);
+    let others = [&shop, Path::new("/"), &home.0].map(|at| Server::in_folder(&home, at));
+    for mut server in others.into_iter().chain([of_shop]) {
+        // It has another role than the name: without the owner's word it would end here, and never at a board.
+        let mut asked = ask("q");
+        asked["role"] = "product".into();
+        let told = server.call("create_or_update_ask", asked);
         assert_eq!(told["code"], "not_connected", "{told}");
         assert!(told["message"].as_str().unwrap().contains("left it out"));
         assert!(told["next"].as_str().unwrap().contains("a person"));
