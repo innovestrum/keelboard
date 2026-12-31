@@ -26,7 +26,7 @@ pub(super) struct Asks {
 }
 
 /// Greek has a mark of its own, which mostly is a semicolon.
-const MARKS: &str = "?\u{ff1f}\u{61f}\u{55e}\u{1367}\u{203d}\u{2047}\u{2048}\u{37e}";
+pub(super) const MARKS: &str = "?\u{ff1f}\u{61f}\u{55e}\u{1367}\u{203d}\u{2047}\u{2048}\u{37e}";
 /// The other ends of a sentence. A colon is none: "Still open: which colour?"
 const STOPS: &str = ".!\u{2026}\u{3002}\u{ff01}\u{6d4}";
 /// Right after a question they say that it is quoted, or asked by the way.

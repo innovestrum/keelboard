@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use super::app::question_in_box;
-use super::message::{asks, Asks};
+use super::message::{asks, Asks, MARKS};
 use super::{
     cut, end_left_over, ignore_refusal, is_starting, once_it_runs, short_hash, Call, Class, Client,
     ClientError, Left, PREFIX, PUSHED, START,
@@ -53,13 +53,12 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     let _turn = asks_this(&call.session, &id);
     let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let mine = client.mine()?;
-    let is_up = |ask: &Value| {
-        ask["id"] == *id
-            || is_named(ask, &client, &beside)
-            // A step isn't what an ask is for.
-            || !is_step && is_named(ask, &client, &call.message) && is_same(ask, &client, &question)
+    let is_up = |ask: &Value| ask["id"] == *id || is_named(ask, &client, &beside);
+    // A step isn't what an ask is for.
+    let is_repeated = |ask: &Value| {
+        !is_step && is_named(ask, &client, &call.message) && is_same(ask, &client, &question)
     };
-    if unanswered(&mine).any(is_up) {
+    if open(&mine).any(is_up) || undecided(&mine).any(is_repeated) {
         return Err(Left::IsUp);
     }
     let line = Line {
@@ -207,11 +206,11 @@ pub(super) fn in_chat<'a>(
 }
 
 fn open(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
-    unanswered(mine).filter(|ask| ask["state"] == "open")
+    undecided(mine).filter(|ask| ask["state"] == "open")
 }
 
 /// Also what the owner has put off or reopened: it is on the board still.
-fn unanswered(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
+fn undecided(mine: &Value) -> impl DoubleEndedIterator<Item = &Value> {
     let asks = mine["asks"].as_array().map(Vec::as_slice);
     let asks = asks.unwrap_or_default().iter();
     asks.filter(|ask| matches!(ask["state"].as_str(), Some("open" | "later" | "reopened")))
@@ -229,8 +228,8 @@ fn is_named(ask: &Value, client: &Client, text: &str) -> bool {
     linked.any(|id| ask["id"] == *id)
 }
 
-/// Whether `question` is the ask's own, or has a name in quotation marks that is in the ask's title too. What only looks
-/// alike is another question: rather a line too many than one that nobody sees.
+/// Whether `question`, in a message that links the ask, puts the same once more: in the ask's own words, or with a name
+/// in quotation marks that is in its title too. What only looks alike is another question: rather a line too many.
 fn is_same(ask: &Value, client: &Client, question: &str) -> bool {
     let Ok(ask) = client.read(ask["id"].as_str().unwrap_or_default()) else {
         return false;
@@ -238,7 +237,11 @@ fn is_same(ask: &Value, client: &Client, question: &str) -> bool {
     let said = |field: &str| ask["ask"][field].as_str().unwrap_or_default();
     let words = |text| unsigned(text).0.split_whitespace();
     let title: Vec<_> = names_in(said("title")).collect();
-    words(said("question")).eq(words(question)) || names_in(question).any(|n| title.contains(&n))
+    // With a second question beside it, that one would be lost.
+    let marks = question.split(QUOTES).step_by(2).flat_map(str::chars);
+    let is_one = marks.filter(|c| MARKS.contains(*c)).count() < 2;
+    words(said("question")).eq(words(question))
+        || is_one && names_in(question).any(|name| title.contains(&name))
 }
 
 /// What stands in quotation marks, without the marks at its ends.

@@ -2550,7 +2550,7 @@ fn a_box_that_asks_once_more_what_is_on_the_board_leaves_no_line_after_the_answe
         );
         is_woken_for_the_film(&board);
         assert_eq!(waiting(&board), [FILM], "{answer}: only the ask itself");
-        // What is put off is on the board still. What has its answer isn't, so Claude means something else.
+        // What is put off is on the board still, and what has its answer isn't.
         let err = closes(&board, IN_BOX, same[0], &message);
         let is_up = err.contains("on the board already");
         assert_eq!(is_up, answer == "later", "{answer}: {err}");
@@ -2566,6 +2566,7 @@ fn a_box_that_asks_something_else_than_the_linked_ask_keeps_its_line_after_that_
         "Who ate the bread at the shop?",
         // The owner has to do something, and no ask is for that.
         "\u{1f449} Have you put «Who ate the bread?» on your phone?",
+        "Do we take the new “Who ate the bread”? And may I push the branch?",
     ] {
         let (board, message) = with_a_film();
         assert_eq!(closes(&board, IN_BOX, ask, &message), "", "{ask}");
@@ -2575,4 +2576,29 @@ fn a_box_that_asks_something_else_than_the_linked_ask_keeps_its_line_after_that_
         up.retain(|question| question != FILM);
         assert_eq!(up, [ask], "it still waits");
     }
+}
+
+#[test]
+fn what_is_put_off_or_reopened_is_only_meant_by_a_question_that_repeats_it() {
+    let (board, _) = with_a_film();
+    let link = format!("http://{}/#{FILM_ASK}", board.addr);
+    let (same, other) = (
+        format!("{FILM} {link}"),
+        format!("Shall I push the branch? {link}"),
+    );
+    assert!(in_text(&board, &other).contains("on the board already"));
+    says(&board, FILM_ASK, Some("later"), "");
+    assert!(in_text(&board, &same).contains("on the board already"));
+    assert_eq!(in_text(&board, &other), "");
+    chat_went_on(&board, &prompt("Yes"));
+    says(&board, FILM_ASK, None, "Yes");
+    board.store(|s| {
+        let role = Role::new("engineering").unwrap();
+        let version = s.answer(FILM_ASK).unwrap().unwrap().version;
+        s.settle(&role, FILM_ASK, Some(version), None).unwrap();
+        s.reopen(FILM_ASK).unwrap();
+    });
+    assert!(in_text(&board, &same).contains("on the board already"));
+    let another = other.replace("branch", "tag");
+    assert_eq!(in_text(&board, &another), "");
 }
