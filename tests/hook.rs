@@ -2567,6 +2567,7 @@ fn a_box_that_asks_something_else_than_the_linked_ask_keeps_its_line_after_that_
         // The owner has to do something, and no ask is for that.
         "\u{1f449} Have you put «Who ate the bread?» on your phone?",
         "Do we take the new “Who ate the bread”? And may I push the branch?",
+        "Να πάρουμε το νέο «Who ate the bread»; Να κάνω και push;",
     ] {
         let (board, message) = with_a_film();
         assert_eq!(closes(&board, IN_BOX, ask, &message), "", "{ask}");

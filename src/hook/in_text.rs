@@ -237,9 +237,9 @@ fn is_same(ask: &Value, client: &Client, question: &str) -> bool {
     let said = |field: &str| ask["ask"][field].as_str().unwrap_or_default();
     let words = |text| unsigned(text).0.split_whitespace();
     let title: Vec<_> = names_in(said("title")).collect();
-    // With a second question beside it, that one would be lost.
+    // With a second question beside it, that one would be lost. Greek asks with a semicolon.
     let marks = question.split(QUOTES).step_by(2).flat_map(str::chars);
-    let is_one = marks.filter(|c| MARKS.contains(*c)).count() < 2;
+    let is_one = marks.filter(|c| MARKS.contains(*c) || *c == ';').count() < 2;
     words(said("question")).eq(words(question))
         || is_one && names_in(question).any(|name| title.contains(&name))
 }
