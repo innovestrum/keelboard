@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use super::alone;
 use crate::client::text::{json_line, plain, shown};
 use crate::client::{
     ask_paths, paths_in, read_ask, try_template, Class, Client, ClientError, Settles, Waited,
 };
-use crate::config::{ClientConfig, ClientConfigError};
+use crate::config::ClientConfigError;
 use crate::model::Relayed;
 use crate::session::Claude;
 use crate::templates::guide;
@@ -130,7 +131,7 @@ fn reply(tool: &str, mut args: Arguments) -> Result<Value> {
 /// Made for each call: a token that was replaced in its file counts at once, and a server without one
 /// starts and can say so.
 fn client(role: Option<&str>) -> Result<Client> {
-    let config = ClientConfig::from_env().map_err(Failed::Setup)?;
+    let config = alone::config().map_err(Failed::Setup)?;
     let note = |line: &str| drop(writeln!(io::stderr(), "keelboard: {}", plain(line)));
     let claude = Claude::of_server();
     let client = Client::new(config).on_notice(note).at(claude, None);

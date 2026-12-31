@@ -26,7 +26,7 @@ mod place;
 mod running;
 mod upgrade;
 
-pub(crate) use place::{enter, would_be};
+pub(crate) use place::{enter, other_apps, would_be};
 pub use place::{join, join_with, leave_out, part, place, Member, Place, Was};
 pub(crate) use running::PASSED_ON;
 pub use running::{StartError, Started, StopError, Stopped};

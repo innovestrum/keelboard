@@ -20,6 +20,7 @@
 - Changed by #343 (owner, 2026-12-30, [#343](https://github.com/innovestrum/keelboard/issues/343)): the reply of `inbox` says [what comes next](#what-comes-next-with-an-answer-343). `relay` with `later` takes a `record` and leaves it out ([0021](0021-relayed-answer.md#put-off-elsewhere-256)). The texts stay as they are
 - Changed by #346 (owner, voice call, 2026-12-30, [#346](https://github.com/innovestrum/keelboard/issues/346)): the tools have [names of their own](#the-names-346). What this record says elsewhere of `push`, `inbox` and the others holds for them under the new names
 - Changed by #357 (owner, 2026-12-30, [#357](https://github.com/innovestrum/keelboard/issues/357)): `settle_answer` and `relay_owner_words` both end an ask, so each text begins with what tells them apart, where the owner answered. The limit stays
+- Changed by #367, accepted (owner, 2026-12-31, [#367 decision](https://github.com/innovestrum/keelboard/issues/367#issuecomment-8253384639)): in a client other than Claude Code with the plugin, the first call of a tool [puts the project on the board and starts it](#a-client-that-nothing-prepares-a-board-for-367)
 - Changed by #246: the server brings [its sign](#the-servers-sign-246) when it introduces itself
 - Builds on: [0010](0010-tools-first.md), [0014](0014-agent-calls.md), [0015](0015-command-line-for-agents.md), [0011](0011-keys-and-sign-in.md)
 
@@ -159,7 +160,21 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 
 ### Settings
 
-`KEELBOARD_TOKEN_FILE`, `KEELBOARD_URL` and `KEELBOARD_TOKEN`, as in 0015. **They are read on every call.** So the server starts without a token or a board, lists its tools and says what is wrong when one is called: a server that ends at the start only vanishes from the session. A new token in the same file counts at once.
+`KEELBOARD_TOKEN_FILE`, `KEELBOARD_URL` and `KEELBOARD_TOKEN`, as in 0015. **They are read on every call.** So the server starts whatever is wrong with them, lists its tools and says it when one is called: a server that ends at the start only vanishes from the session. A new token in the same file counts at once.
+
+### A client that nothing prepares a board for (#367)
+
+With the plugin a hook starts the board and puts the project on it (0022, 0025). Nobody did that for Cursor, Codex or Claude Desktop: the tools were listed, and every call failed until somebody ran `keelboard join`. Whoever puts `keelboard mcp` into a client has said that they want the board, so the server does it itself.
+
+- **At the first call of a tool, not at the start.** Clients start every server they know, and directories such as Glama only list the tools: that writes and starts nothing. Nor does a call refused with `usage`. One that the board has to refuse needs a board first.
+- **What it does:** it writes down the project of the folder it runs in, starts the board if none runs, waits up to 5 seconds until its door is open, and says the project's name there. It looks at each call, so a board that was stopped is started again.
+- **Where not:** if the plugin has started it, which it sees by `KEELBOARD_PROJECT_DIR`; with `KEELBOARD_URL` or a token; and with `KEELBOARD_ROLE_NAME` in a folder that isn't on the board. That one goes to port 8080 as before: somebody has set it for a board that they start themselves. The client's name says nothing, so Claude Code without the plugin is such a client too.
+- **A project that was left out stays out.** The call says `not_connected`, also with a name set, which can be in the user's profile for all projects. An address or a token still leads to its board.
+- **In no project,** `/`, the home folder or a temporary one, where a desktop app starts it, all such clients share the project "Other apps". It is an ordinary one, with the folder `~/.keelboard/Other apps`, so `disconnect` or `rule` work there. The home folder itself still is no project: everything in it would be that one.
+- **If the board can't start,** the reply is `not_running` with the reason and "a person has to mend this". If it is only slow, "the same call again, later". The next call tries again.
+- **`claude -p` without the plugin counts too.** 0025 leaves a project alone with nobody there, because hooks would ask about whatever a script does. Here an agent has called a tool on purpose.
+- **A repository can bring a file along** that makes a client start `keelboard mcp`. The client asks the person first. Then the project is on the board under its folder's name, and no file in it can change that.
+- **Tried** in Codex 0.180, with a small program in place of the model: listed alone, the home folder stayed empty; one call in a new folder and one in `/` put their asks up on one board (2026-12-31).
 
 ### Several calls, and calls that end early
 
@@ -188,4 +203,4 @@ A longer wait would break in the first two. In all of them the agent's turn stay
 
 ## Compliance
 
-`tests/mcp.rs` runs the binary over pipes against a real board: the handshake in each version and in unknown ones, malformed and oversized lines, a round through all eight tools, each `next`, a token in each wrong state, a call cancelled during a wait and one before its turn, 17 calls, a restart of the board, a client that goes or stops reading, and texts that look like messages. Every session in it checks that standard output has messages only and that no token is in any output. A review refuses a `println!` in `src/mcp`, a store opened there, and a text in `tools.json` that no agent needs.
+`tests/mcp.rs` runs the binary over pipes against a real board: the handshake in each version and in unknown ones, malformed and oversized lines, a round through all eight tools, each `next`, a token in each wrong state, a call cancelled during a wait and one before its turn, 17 calls, a restart of the board, a client that goes or stops reading, and texts that look like messages. `tests/mcp_alone.rs` does it without a board: listing alone leaves no trace, several servers at once start one board, one that can't start, and all that is to be left alone. Every session in it checks that standard output has messages only and that no token is in any output. A review refuses a `println!` in `src/mcp`, a store opened there, and a text in `tools.json` that no agent needs.

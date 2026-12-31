@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use crate::config::{ClientConfig, ClientConfigError};
 use crate::session::Claude;
 
+mod alone;
 mod protocol;
 mod tools;
 

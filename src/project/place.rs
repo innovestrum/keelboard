@@ -19,6 +19,8 @@ use crate::model::ProjectKey;
 /// Beside `board.json`, which is about a board of the project's own.
 const MEMBER: &str = "project.json";
 const MAX_KEY: usize = 32;
+/// The project of clients that run in no project's folder, such as a desktop app. The page calls it by this name.
+const OTHER_APPS: &str = "Other apps";
 
 /// How keelboard is in a folder.
 #[derive(Debug)]
@@ -256,6 +258,14 @@ pub(crate) fn enter(folder: &Path) -> Result<Place, ConnectError> {
         member_at(&root, folder)?.write()?;
     }
     Ok(place(folder))
+}
+
+/// The folder of the project for all clients that run in none. It is in `~/.keelboard` and like any other, so it can be
+/// left out or have a rule too.
+pub(crate) fn other_apps() -> Result<PathBuf, ConnectError> {
+    let folder = make_root()?.join(OTHER_APPS);
+    make(&folder)?;
+    Ok(folder)
 }
 
 /// The project that `folder` would be, for somebody who only looks. Another one may be faster and get the key.

@@ -17,7 +17,7 @@ keelboard start           # starts the board, puts the project on it and prints 
 keelboard doctor          # is all set up, and is the board closed to the network?
 ```
 
-If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Claude Code [install the plugin](agents.md#claude-code-plugin) as well: it starts the board when Claude Code opens in any project, if it doesn't run, and puts Claude's questions there. The board stays when Claude Code is closed. After a restart of the computer it is back with the next session, or with `keelboard start`, and not before.
+If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Claude Code [install the plugin](agents.md#claude-code-plugin) as well: it starts the board when Claude Code opens in any project, if it doesn't run, and puts Claude's questions there. The board stays when Claude Code is closed. After a restart of the computer it is back with the next session, the first call from [another client](agents.md#mcp-server), or `keelboard start`, and not before.
 
 **There is one board for all your projects** ([ADR-0025](decisions/0025-one-board-for-all-projects.md)). On the page each project has a mark of two letters. A press on it shows that project alone, and only its answers are sent then. The name at the top opens the list of all projects. Each project has its own archive.
 
@@ -30,13 +30,13 @@ If `keelboard` isn't found, use its whole path, `~/.local/bin/keelboard`. For Cl
 | In a project's folder | |
 |---|---|
 | `keelboard disconnect` | leaves the project out: no board, no line in the chat. Its asks are kept |
-| `keelboard join` | brings it back, or puts it there before Claude Code has opened in it. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS`, `KEELBOARD_ROLE_NAME`, `KEELBOARD_PANE` and `KEELBOARD_WAKE` |
+| `keelboard join` | brings it back, or puts it there before an agent has. It takes the project's own settings, `KEELBOARD_PROJECT_NAME`, `KEELBOARD_REF_LINKS`, `KEELBOARD_ROLE_NAME`, `KEELBOARD_PANE` and `KEELBOARD_WAKE` |
 | `keelboard join --with ../shop-api` | makes this folder [one project](#two-folders-as-one-project) with that one; `--apart` undoes it |
 | `keelboard rule` | what you want to be [asked about](agents.md#what-you-are-asked-about) here; `rule set "…"` and `rule clear` ask you on the board to change it |
 | `keelboard connect` | gives it [a board of its own](#more-than-one-board) |
 
 - **All of it is in `~/.keelboard/`:** in `_board/` the settings of the board, `board.json`, its `board.log`, and `data/` with the asks and the [backups](#back-up-and-restore); beside it a folder for each project, with what it is called, and `_sessions/`, which says which sessions of Claude Code are open, and what it takes to go on with one that is closed. Nothing is in a project itself, so nobody else in a team gets it with the code.
-- **A project** is the git repository that a folder is in, or else the folder. Subfolders and Claude Code's worktrees belong to it; a worktree elsewhere is a project of its own. Your home folder, `/` and temporary folders are none.
+- **A project** is the git repository that a folder is in, or else the folder. Subfolders and Claude Code's worktrees belong to it; a worktree elsewhere is a project of its own. Your home folder, `/` and temporary folders are none; an MCP client [without the plugin](agents.md#mcp-server) has the project "Other apps" there.
 - **If you move or rename a project's folder,** it is a new project, unless you change its path in its `project.json` first.
 - **A command finds the project by the folder** you are in. A `KEELBOARD_*` variable of your terminal goes before a setting.
 - **Without a project,** `KEELBOARD_DATA_DIR=~/keelboard-data keelboard` serves a board in this terminal, until Ctrl-C. Without the variable its data goes to `./data`.

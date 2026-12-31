@@ -73,6 +73,10 @@ pub enum ClientConfigError {
     /// Something else may have its port by now, another project's board for example.
     #[error("{0} isn't running. It starts with the next session of Claude Code here, or with `keelboard start`")]
     NotRunning(String),
+    #[error("the board didn't start: {0}")]
+    NotStarted(String),
+    #[error("the board is still starting")]
+    Starting,
 }
 
 impl ClientConfigError {
@@ -81,7 +85,9 @@ impl ClientConfigError {
         let code = match self {
             ClientConfigError::Token(_) => "bad_token",
             ClientConfigError::NotConnected(_) => "not_connected",
-            ClientConfigError::NotRunning(_) => "not_running",
+            ClientConfigError::NotRunning(_)
+            | ClientConfigError::NotStarted(_)
+            | ClientConfigError::Starting => "not_running",
             _ => "bad_setting",
         };
         json!({ "code": code, "message": self.to_string() })
@@ -89,7 +95,7 @@ impl ClientConfigError {
 
     pub fn class(&self) -> Class {
         match self {
-            ClientConfigError::NotRunning(_) => Class::Away,
+            ClientConfigError::NotRunning(_) | ClientConfigError::Starting => Class::Away,
             _ => Class::Setup,
         }
     }
@@ -264,6 +270,29 @@ fn given() -> Result<HashMap<String, String>, ConfigError> {
 /// Whether the session has a board of its own choice: it names one, or has a token, which is one board's.
 fn goes_elsewhere(vars: &HashMap<String, String>) -> bool {
     vars.contains_key(URL) || names_a_token(vars)
+}
+
+/// The folder whose project an MCP server has to put on the board by itself (ADR-0016). None if the plugin has started
+/// it, whatever client that is in, or if somebody has said which board it is for, or as whom it goes to one that it
+/// doesn't know.
+pub(crate) fn folder_to_join() -> Result<Option<PathBuf>, ClientConfigError> {
+    let vars = given()?;
+    // Set by the plugin in any case, also to nothing.
+    if std::env::var_os(PROJECT_DIR).is_some() || goes_elsewhere(&vars) {
+        return Ok(None);
+    }
+    let folder = std::env::current_dir().unwrap_or_default();
+    match project::place(&folder) {
+        // A name says nothing of a board, and can be there for all projects: the owner's word goes before it.
+        Place::Own(_) | Place::Member(_) | Place::LeftOut => Ok(Some(folder)),
+        _ if vars.contains_key(ROLE_NAME) => Ok(None),
+        Place::New(_) => Ok(Some(folder)),
+        Place::Nowhere => {
+            let shared = project::other_apps();
+            let shared = shared.map_err(|e| ClientConfigError::Unwritten(e.to_string()))?;
+            Ok(Some(shared))
+        }
+    }
 }
 
 /// The folder of the session that the plugin's hooks run in, and whether that goes to a board of its own choice.
