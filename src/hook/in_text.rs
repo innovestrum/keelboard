@@ -82,26 +82,31 @@ pub fn question_in_text(input: impl Read) -> Result<(), Left> {
     }
 }
 
-/// Takes the line of the session's question off, if this turn is the last that it stays for. A step and a permission still
-/// wait, however much the session does without them.
+/// A turn has ended without a question. After so many the line of the one before them goes.
 fn ends_without(call: &Call) -> Result<(), Left> {
-    let ended = asked::ends(&call.session, &call.prompt_id);
-    let Some((ask, _)) = ended.filter(|(_, turns)| *turns >= TURNS) else {
-        return Err(Left::NoQuestion);
-    };
+    match asked::ends(&call.session, &call.prompt_id) {
+        Some((ask, turns)) if turns >= TURNS => {
+            no_longer_waits_at(call, &ask).map_err(|left| Left::Stays(Box::new(left)))
+        }
+        _ => Err(Left::NoQuestion),
+    }
+}
+
+/// A step and a permission still wait, however much the session does without them.
+fn no_longer_waits_at(call: &Call, ask: &str) -> Result<(), Left> {
     // Its own hook may be at the board with it still.
     let _turn = asked::alone(&call.session);
     // If the board is away for longer, the next turn does it.
     let client = once_it_runs(Instant::now() + START, || call.client())?.within(START);
     let mine = client.mine()?;
     // Only now: a line of the next question is among them only if that is noted.
-    if asked::asks_another(&call.session, &ask) {
+    if asked::asks_another(&call.session, ask) {
         return Err(Left::WentOn);
     }
     for line in in_chat(&mine, call).filter(|ask| is_question(&ask["refs"])) {
         take_off(&client, line, NO_ANSWER)?;
     }
-    asked::count_is_over(&call.session, &ask);
+    asked::count_is_over(&call.session, ask);
     Ok(())
 }
 

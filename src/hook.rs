@@ -126,6 +126,8 @@ pub enum Left {
     TimeOver,
     #[error("the message doesn't end with a question")]
     NoQuestion,
+    #[error("the line of the question before this turn stays for now: {0}")]
+    Stays(Box<Left>),
     #[error("the question is on the board already")]
     IsUp,
     #[error("the owner has written in the session since, or it has asked another question")]

@@ -2326,6 +2326,8 @@ fn the_end_of_the_third_turn_leaves_a_question_that_has_come_meanwhile() {
     drop(turn);
     let err = quiet(third);
     assert!(err.contains("has asked another question"), "{err}");
+    // This turn has no question that could be there.
+    assert!(!err.contains("in the chat only"), "{err}");
     assert_eq!(waiting(&board), [NEXT]);
 }
 
