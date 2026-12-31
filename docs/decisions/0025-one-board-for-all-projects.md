@@ -5,6 +5,7 @@
 - Changes: point 6 of [0007](0007-universal-board.md), one project per board; in [0022](0022-set-up-with-the-plugin.md) the set-up in each project, and that a project nobody has connected is left alone
 - Changed by [0026](0026-roles-and-sessions.md) (accepted, #183): an agent says its role itself, and of one role each session has its own answers. A role shows beside the mark wherever an agent has said one
 - Changed by #176, accepted (owner, 2026-12-27, [#176 decision](https://github.com/innovestrum/keelboard/issues/176#issuecomment-8108174941)): [two folders can be one project](#two-folders-as-one-project-176), by the owner's word. `/keelboard:settings` in place of `/keelboard:setup` ([0022](0022-set-up-with-the-plugin.md))
+- Changed by [0016](0016-mcp-server.md#a-client-that-nothing-prepares-a-board-for-367), accepted (owner, 2026-12-31, [#367 decision](https://github.com/innovestrum/keelboard/issues/367#issuecomment-8253384639)): the MCP server puts a project on the board too, where no plugin does. What it asks in the home folder, `/` or a temporary one is under the project "Other apps"
 - Builds on: [0008](0008-ask-format.md), [0014](0014-agent-calls.md), [0018](0018-claude-code-plugin.md), [0019](0019-two-doors.md), [0032](0032-a-question-in-the-chat-is-answered-there.md)
 
 ## Context

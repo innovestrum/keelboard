@@ -191,7 +191,7 @@ fn stop(here: &Path) -> Result<String, ProjectError> {
     };
     let whose = board.whose();
     Ok(match board.stop()? {
-        Stopped::Now => format!("{whose} is stopped. It starts again with the next session of Claude Code, or with `keelboard start`"),
+        Stopped::Now => format!("{whose} is stopped. It starts again with the next session of Claude Code, the next call from another client, or `keelboard start`"),
         Stopped::Before => format!("{whose} wasn't running"),
     })
 }

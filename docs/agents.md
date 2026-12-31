@@ -18,7 +18,7 @@ cargo install --git https://github.com/innovestrum/keelboard --locked --root ~/.
 
 For a newer one on a board in use see [upgrade](run.md#upgrade). `keelboard --version` says which you have; two that end in `-dev` can't be told apart. On Linux you can also copy it out of the container, for the same kind of processor: `docker cp keelboard:/usr/local/bin/keelboard ~/.local/bin/`. Nobody has tried it on Windows yet.
 
-**In a project nothing has to be set up** with the [plugin](#claude-code-plugin). For another client run `keelboard join` once in the project's folder: it starts the board and puts the project on it ([more](run.md#by-hand)).
+**In a project nothing has to be set up** with the [plugin](#claude-code-plugin). Nor for another client with the [MCP server](#mcp-server): its first call starts the board and puts the project on it. For an agent that has only the command line run `keelboard join` once in the project's folder ([more](run.md#by-hand)).
 
 **To see whether all is set up,** run `keelboard doctor` there. It says what the project is called and which folders are in it, what the owner wants to be [asked about](#what-you-are-asked-about), its templates and the language of the page. It looks whether the plugin finds the program, whether the project is on a board, whether that answers, in which version, and under which role the agents ask, and whether both doors of the board are as closed as they should be. After a `MEND` it says what to do; the exit code is 1 then. `join`, `board`, `connect`, `disconnect`, `start`, `stop` and `doctor` print plain lines, unlike the other commands ([ADR-0022](decisions/0022-set-up-with-the-plugin.md)).
 
@@ -247,7 +247,18 @@ The plugin holds no program. If there is none when you open Claude Code, it gets
 
 The same calls as tools, for Claude Code and other MCP clients ([ADR-0016](decisions/0016-mcp-server.md)). `keelboard mcp` runs on the computer where the agent works. The client starts it, not you. [Install the program](#install-it) first. For Claude Code the [plugin](#claude-code-plugin) brings it; this is for other clients, and for Claude Code without the plugin.
 
-**In a project on the board** it needs no settings, if the client starts it in the project's folder: `keelboard join` there, once.
+**Another client,** such as Codex or Cursor, needs this command and nothing else. Its file for MCP servers often looks like this:
+
+```json
+{"mcpServers": {"keelboard": {"command": "keelboard", "args": ["mcp"]}}}
+```
+
+In Codex, the one that has been tried, it is `codex mcp add keelboard -- keelboard mcp`. If the client doesn't find the program, use its full path.
+
+- **The first call of a tool does the rest:** it starts the board if none runs, and puts the project on it whose folder the client works in. Until then nothing is started or written, also when the client lists the tools.
+- **In a folder that is no project,** such as `/`, your home folder or a temporary one, where a desktop app may start it, the asks are under one project, "Other apps". Its folder is `~/.keelboard/Other apps`: call a [command for a project](run.md#by-hand) there.
+- **A project that you have left out** stays out: the agent is told so.
+- **`KEELBOARD_URL` or a token** [leads elsewhere](#say-which-role-it-is) as always, and so does `KEELBOARD_ROLE_NAME` in a folder that isn't on the board yet. Then you start the board yourself.
 
 **Claude Code without the plugin, for a board that you started by hand.** Put the settings into the project's `.claude/settings.local.json`, which git should ignore. Then the server has them, and the agent's shell too:
 
@@ -264,13 +275,7 @@ If `KEELBOARD_ROLE_NAME` is exported in the terminal in which you start `claude`
 
 "Connected" says that the server runs, not that it reaches the board: ask the agent to read the inbox. With the settings only in the server, `claude mcp add keelboard --env KEELBOARD_ROLE_NAME=engineering -- keelboard mcp`, the tools work and the wait in the background, below, doesn't.
 
-**For everybody in a project,** `.mcp.json` in its root. The role isn't in it: each person sets the name, or a token, in `.claude/settings.local.json`, and one beside the other is refused:
-
-```json
-{"mcpServers": {"keelboard": {"command": "keelboard", "args": ["mcp"]}}}
-```
-
-Another client gets the same command, `keelboard mcp`, and the variable `KEELBOARD_ROLE_NAME`. Use the full path of the program if the client doesn't find it. Only Claude Code has been tried.
+**For everybody in a project,** `.mcp.json` in its root, with the same text as above. The role isn't in it: each person who needs one sets the name, or a token, in `.claude/settings.local.json`, and one beside the other is refused.
 
 | Tool | Arguments |
 |---|---|
